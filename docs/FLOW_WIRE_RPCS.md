@@ -152,6 +152,11 @@ have no row above.
 - Seen with a role in the [RPC map spike](superpowers/spikes/2026-11-10-rpc-map-ui-actions.md):
   `yBhWQ` (model families and their availability, project load), `ve2Lsc` (`[null,
   ["REGION"]]`, project load), `NfrxTb` (`[N]`; on page load `[16]` and `[17]` answered `[true]`; candidate: whether notice N was dismissed).
+- Avatar / likeness, read-only, in the [likeness spike](superpowers/spikes/2026-11-23-likeness-avatar-eligibility.md)
+  (names from the frontend bundle): `ve2Lsc` is `CheckUserLikenessEligibility` (`[null,
+  ["REGION"]]` for an ineligible account), `lv2lXd` is `GetLikenessRegistrationStatus` (NOT_FOUND
+  with no registration), `T3Zezf` is `GetLikenessRegistrationUrl` (request shape unknown),
+  `KaLHHf` is `DeleteUserLikeness` (never sent).
 - With no measured role: `mrlkwd`, `qJcgMc`, `Yizz8d`, `cPZSdc`, `KV2T2d`, `LPzVkd`, `xI9TVb`
   ([queue spike](superpowers/spikes/2026-09-08-migrated-queue-is-readable-on-zzl0ze.md),
   [upload spike](superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md)).
