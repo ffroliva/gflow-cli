@@ -16,13 +16,19 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.image_upscale import TargetResolution
+from gflow_cli.api.refusal import upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
-from gflow_cli.api.transports.batchexecute import parse_frames, rpc_errors
+from gflow_cli.api.transports.batchexecute import (
+    UNUSUAL_ACTIVITY_REASON,
+    parse_frames,
+    rpc_errors,
+)
 from gflow_cli.api.transports.migrated_composer import MIGRATED_PROJECT_URL
 from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
     nothing_submitted,
 )
@@ -223,10 +229,14 @@ def _unavailable_error(target_resolution: TargetResolution) -> UpscaleUnavailabl
     )
 
 
-def _sprcad_b64(text: str) -> str | None:
+def _sprcad_b64(text: str, scale: str) -> str | None:
     """The upscaled image's base64 in an ``SPrCad`` reply; raises on an RPC refusal."""
     for err in rpc_errors(text):
         if err.rpcid == UPSCALE_RPCID:
+            if UNUSUAL_ACTIVITY_REASON in err.reasons:
+                refusal = upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale)
+                log.warning("upscale.refused", rpc=err.rpcid, scale=scale, charged=refusal.charged)
+                raise refusal
             raise WireFormatError(
                 detail=f"SPrCad RPC refused: code={err.code} reasons={err.reasons}",
                 route="image_upscale",
@@ -240,7 +250,9 @@ def _sprcad_b64(text: str) -> str | None:
     return None
 
 
-def _sprcad_listener(found_b64: asyncio.Future[str]) -> Callable[[Response], Awaitable[None]]:
+def _sprcad_listener(
+    found_b64: asyncio.Future[str], scale: str
+) -> Callable[[Response], Awaitable[None]]:
     """A response listener that settles ``found_b64`` from the first ``SPrCad`` reply.
 
     An unreadable body is skipped, not a failure: Chrome evicted it on 6 of 12 measured
@@ -256,8 +268,8 @@ def _sprcad_listener(found_b64: asyncio.Future[str]) -> Callable[[Response], Awa
             log.debug("migrated_upscale.body_unreadable", error=str(exc))
             return
         try:
-            b64_val = _sprcad_b64(text)
-        except WireFormatError as exc:
+            b64_val = _sprcad_b64(text, scale)
+        except (WireFormatError, WafRejectionError) as exc:
             settle_exception(found_b64, exc)
             return
         if b64_val and not found_b64.done():
@@ -380,7 +392,7 @@ async def upscale_image_migrated(
             raise _unavailable_error(target_resolution)
 
     found_b64: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-    on_response = _sprcad_listener(found_b64)
+    on_response = _sprcad_listener(found_b64, scale_label.lower())
     page.on("response", on_response)
     try:
         await install_capture_hooks(page, "image")

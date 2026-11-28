@@ -21,6 +21,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.refusal import unusual_activity_refusal
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -872,18 +873,11 @@ def _submit_refusal(
         if err.reasons:
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            # Same class as the labs raise sites for the same reason, with no per-site
-            # override, so retryability is the class default there and here: a
-            # per-profile WAF score that decays (KNOWN_ISSUES).
-            return WafRejectionError(
-                detail=f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
+            # A refused submit with no generation record is not billed (spike
+            # 2026-09-27, #1548), and the refusal decays with time: not retryable.
+            return unusual_activity_refusal(
+                f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
                 route=route,
-                remediation_hint=(
-                    "Flow's bot check scored this browser profile as unusual activity; "
-                    "the prompt is not the cause and nothing was charged. Wait a few "
-                    "hours before retrying on this profile, or use another profile. "
-                    "See KNOWN_ISSUES: PUBLIC_ERROR_UNUSUAL_ACTIVITY."
-                ),
             )
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.

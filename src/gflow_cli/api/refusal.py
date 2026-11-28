@@ -1,17 +1,93 @@
-"""Terminal refusal error factory for Flow submit attempts (#1545 / Task 8)."""
+"""Typed errors for Flow's ``PUBLIC_ERROR_UNUSUAL_ACTIVITY`` refusal (#1545, #1563).
+
+Every raise site for this refusal builds its error here, so exit code (10), ``charged``,
+``next_action`` and the remediation hint agree across the submit, retry and upscale paths.
+``retry_after`` is never set: no cooldown has been measured, so none is promised.
+"""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.errors import WafRejectionError
 
-__all__ = ["waf_refusal_final"]
+if TYPE_CHECKING:
+    from gflow_cli.errors import Charged, NextAction
+
+__all__ = ["unusual_activity_refusal", "upscale_refusal", "waf_refusal_final"]
+
+_COOLDOWN = "the 30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md"
+#: Upscales whose export was measured to spend no credits (1080p video on 2026-10-07 and
+#: 2026-11-27; 2K image in the e2e suite). Every other scale is ``maybe`` until measured.
+_FREE_UPSCALES = frozenset({"1080p", "2k"})
+#: The status poll runs only after Flow accepted the export, so a refusal there may follow
+#: a billed request.
+_AFTER_ACCEPT_RPCS = frozenset({"jwpduf"})
+
+
+def _hint(charged: Charged, next_action: NextAction) -> str:
+    if next_action == "reconcile":
+        return (
+            "Flow refused this request as unusual activity, but it may already have accepted "
+            "and billed it. Check your Flow project and credit balance before running it "
+            f"again, and wait for {_COOLDOWN}."
+        )
+    if charged == "no":
+        return (
+            "Flow's bot check refused this request as unusual activity; the input is not the "
+            f"cause and nothing was charged. Wait for {_COOLDOWN} before running it again."
+        )
+    return (
+        "Flow's bot check refused this request as unusual activity; whether this request "
+        f"spends credits has not been measured. Wait for {_COOLDOWN} before running it again."
+    )
+
+
+def unusual_activity_refusal(
+    detail: str,
+    *,
+    route: str,
+    charged: Charged = "no",
+    next_action: NextAction = "wait",
+) -> WafRejectionError:
+    """A not-retryable refusal whose hint states what ``charged`` and ``next_action`` say."""
+    return WafRejectionError(
+        detail=detail,
+        route=route,
+        remediation_hint=_hint(charged, next_action),
+        charged=charged,
+        next_action=next_action,
+    )
+
+
+def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejectionError:
+    """The refusal of an upscale or export RPC at ``scale`` (``1080p``, ``4k``, ``2k``, ...).
+
+    A free scale reads ``no`` / ``wait``; an unmeasured one ``maybe`` / ``wait``; 4K, which
+    bills on click, and the post-accept status poll read ``maybe`` / ``reconcile``.
+    """
+    charged: Charged
+    next_action: NextAction
+    if scale == "4k" or rpcid in _AFTER_ACCEPT_RPCS:
+        charged, next_action = "maybe", "reconcile"
+    elif scale in _FREE_UPSCALES:
+        charged, next_action = "no", "wait"
+    else:
+        charged, next_action = "maybe", "wait"
+    return unusual_activity_refusal(
+        f"Flow refused the {scale} upscale RPC {rpcid}: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
+        route=f"batchexecute:{rpcid}",
+        charged=charged,
+        next_action=next_action,
+    )
 
 
 def waf_refusal_final(*, reason: str = "UNUSUAL_ACTIVITY") -> WafRejectionError:
     """Terminal refusal error when both submit attempts are refused by Flow (#1545 / Task 8).
 
     Tells callers and agents not to retry into a refusal window (charged="no",
-    retryable=False, next_action="none"). The remediation notes that both attempts
+    retryable=False, next_action="wait"). The remediation notes that both attempts
     were refused and nothing was charged, names `--browser-visibility headed`, and
     points to the 30-60 minute cooldown in docs/ACCOUNT_SAFETY.md. A relaunch that fails
     between the attempts is ``RelaunchFailed``, not this error.
@@ -27,5 +103,5 @@ def waf_refusal_final(*, reason: str = "UNUSUAL_ACTIVITY") -> WafRejectionError:
         remediation_hint=remediation,
         retryable=False,
         charged="no",
-        next_action="none",
+        next_action="wait",
     )

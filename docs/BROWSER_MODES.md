@@ -96,7 +96,7 @@ When Flow refuses a direct submit as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, nothing wa
 closes that browser process, starts a new headless one, mints a new token and sends the request
 **once** more, logging the `mint.retried` warning. A
 second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `retryable: false`
-and `next_action: "none"`. Wait out the cooldown in
+and `next_action: "wait"`. Wait out the cooldown in
 [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back) before trying again, or run with
 `--browser-visibility headed`. A failure after the request was sent is never resent: it reports
 `charged: "maybe"` and `next_action: "reconcile"`. If the new browser process cannot start,

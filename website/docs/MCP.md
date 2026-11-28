@@ -116,7 +116,7 @@ server's `GFLOW_CLI_BROWSER_VISIBILITY` applies. Under `auto`, a measured shape 
 headless browser that only mints the reCAPTCHA token and is sent over direct HTTP; any other
 shape, and any video with a `max_credits` cap, opens a headed browser. A refusal Flow did not
 charge is retried once from a new headless browser; a second one is final (`WafRejectionError`,
-`charged: "no"`, `retryable: false`, `next_action: "none"`). `headless` for a Flow UI shape is
+`charged: "no"`, `retryable: false`, `next_action: "wait"`). `headless` for a Flow UI shape is
 unsupported in v0.108.0 ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The
 completed result (blocking and queued alike) carries `route` (`direct` / `ui`), `visibility`
 (`headless` / `headed`) and `retried` (`true` when the single retry ran). The per-command list

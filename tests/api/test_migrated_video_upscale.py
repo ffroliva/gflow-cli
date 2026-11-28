@@ -367,8 +367,19 @@ async def test_migrated_video_upscale_undecodable_base64() -> None:
         await _run(page)
 
 
-@pytest.mark.parametrize("rpcid", ["p0UkFb", "jwpduf"])
-async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(rpcid: str) -> None:
+@pytest.mark.parametrize(
+    ("rpcid", "scale", "label", "charged", "next_action"),
+    [
+        ("p0UkFb", "1080p", "1080p Upscaled", "no", "wait"),
+        ("p0UkFb", "720p", "720p Upscaled", "maybe", "wait"),
+        ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
+        ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
+        ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
+    ],
+)
+async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
+    rpcid: str, scale: str, label: str, charged: str, next_action: str
+) -> None:
     status = [
         7,
         None,
@@ -380,10 +391,12 @@ async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(rpci
     async def refuse() -> None:
         await emit_response(holder[0], body, rpcid=rpcid)
 
-    page = fake_page([FakeItem("720p Upscaled", on_click=refuse)])
+    page = fake_page([FakeItem(label, on_click=refuse)])
     holder.append(page)
 
     with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
-        await _run(page, "720p", timeout_s=30.0)
-    assert exc_info.value.route == f"batchexecute:{rpcid}"
-    assert "Re-run the export" not in exc_info.value.remediation_hint
+        await _run(page, scale, timeout_s=30.0)
+    err = exc_info.value
+    assert err.route == f"batchexecute:{rpcid}"
+    assert (err.charged, err.next_action) == (charged, next_action)
+    assert "Re-run the export" not in err.remediation_hint

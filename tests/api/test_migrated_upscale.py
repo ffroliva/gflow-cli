@@ -14,6 +14,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
 )
 from tests.api._upscale_fakes import BATCHEXECUTE_URL, FakeItem, emit_response, fake_page
@@ -158,6 +159,30 @@ async def test_migrated_upscale_rpc_error_raises_wireformat() -> None:
 
     with pytest.raises(WireFormatError, match="SPrCad RPC refused"):
         await _run(page)
+
+
+@pytest.mark.parametrize(
+    ("resolution", "label", "charged", "next_action"),
+    [
+        (TargetResolution.RES_2K, "2K", "no", "wait"),
+        (TargetResolution.RES_4K, "4K", "maybe", "reconcile"),
+    ],
+)
+async def test_migrated_upscale_unusual_activity_raises_waf_rejection(
+    resolution: TargetResolution, label: str, charged: str, next_action: str
+) -> None:
+    reasons = ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", reasons]]]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "SPrCad", None, None, None, status]])
+    item, holder = _replying_item(label, body)
+    page = fake_page([item])
+    holder.append(page)
+
+    with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
+        await _run(page, resolution=resolution)
+    err = exc_info.value
+    assert err.route == "batchexecute:SPrCad"
+    assert (err.charged, err.next_action) == (charged, next_action)
 
 
 async def test_migrated_upscale_non_image_payload_raises_wireformat() -> None:
