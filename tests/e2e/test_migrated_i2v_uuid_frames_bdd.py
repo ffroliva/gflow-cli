@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs
 
 import pytest
 from playwright.async_api import Route
@@ -31,6 +33,7 @@ from gflow_cli.api.transports._mc_common import (
     INTERPOLATION_SUBMIT_RPC,
     SUBMIT_RPCS,
     UPLOAD_RPC,
+    UUID_RE,
     _i2v_body_problem,
     _interpolation_body_problem,
     _ligature,
@@ -73,6 +76,25 @@ def _find_two_captioned_images(
             if len(found) == 2:
                 break
     return found
+
+
+def _extract_nprqif_frame_slots(post_data: str) -> list[str]:
+    """Decode ``f.req`` from an ``nprQif`` POST body and return its ordered frame UUID slots."""
+    raw = parse_qs(post_data, keep_blank_values=True).get("f.req", [post_data])[0]
+    outer = json.loads(raw)
+    inner = json.loads(outer[0][0][1])
+    item = inner[0][0]
+    slots: list[str] = []
+    for elem in item:
+        if (
+            isinstance(elem, list)
+            and len(elem) >= 2
+            and elem[0] is None
+            and isinstance(elem[1], str)
+            and UUID_RE.fullmatch(elem[1])
+        ):
+            slots.append(elem[1])
+    return slots
 
 
 def _probe_png(directory: Path, name: str) -> Path:
@@ -179,6 +201,8 @@ async def _drive_aborted_submit(
                 )
                 intercepted["rpc"] = rpc
                 intercepted["problem"] = problem
+                if rpc == INTERPOLATION_SUBMIT_RPC:
+                    intercepted["frame_slots"] = _extract_nprqif_frame_slots(req.post_data or "")
                 submit_seen.set()
                 with contextlib.suppress(Exception):
                     await route.abort("aborted")
@@ -260,6 +284,7 @@ def _assert_nprqif_body(world: dict[str, Any]) -> None:
     intercepted = world["intercepted"]
     assert intercepted.get("rpc") == INTERPOLATION_SUBMIT_RPC, intercepted
     assert intercepted.get("problem") is None, f"nprQif body rejected: {intercepted['problem']}"
+    assert intercepted.get("frame_slots") == [world["start_id"], world["end_id"]], intercepted
 
 
 @then("the intercepted nprQif submit body carries the uploaded Start id and the End media id")
@@ -270,6 +295,7 @@ def _assert_mixed_nprqif_body(world: dict[str, Any]) -> None:
     intercepted = world["intercepted"]
     assert intercepted.get("rpc") == INTERPOLATION_SUBMIT_RPC, intercepted
     assert intercepted.get("problem") is None, f"nprQif body rejected: {intercepted['problem']}"
+    assert intercepted.get("frame_slots") == [bound["start"], world["end_id"]], intercepted
 
 
 @then("the intercepted nprQif submit body carries the Start media id for both Start and End")
@@ -279,3 +305,4 @@ def _assert_same_uuid_nprqif_body(world: dict[str, Any]) -> None:
     intercepted = world["intercepted"]
     assert intercepted.get("rpc") == INTERPOLATION_SUBMIT_RPC, intercepted
     assert intercepted.get("problem") is None, f"nprQif body rejected: {intercepted['problem']}"
+    assert intercepted.get("frame_slots") == [world["start_id"], world["start_id"]], intercepted

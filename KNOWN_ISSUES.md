@@ -178,9 +178,10 @@ now anchor on the grid tile's `/asb/<token>`, #1542). Capture:
 **Images also run there (2026-09-08).** The driver selects Image mode, Nano Banana 2
 (2.1 by 2026-10-08 — before v0.83.1 that made every `nano2` run exit 7, "does not carry
 requested model NARWHAL"; fixed in v0.83.1, #958) or Pro, any supported aspect and count 1–4, then observes the page's own synchronous
-`ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path; every
-uploaded id must appear in the submit body before the result is trusted. UUID/entity
-references, Agent instructions, and Imagen 4 remain pre-submit refusals on this host.
+`ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path, and captioned image UUIDs
+catalogued in the same `--project` bind in place (#995); every referenced id must appear in
+the submit body before the result is trusted. Other UUID/entity references, Agent
+instructions, and Imagen 4 remain pre-submit refusals on this host.
 
 **Models on the migrated host.** Its picker is driven for every tier the account's
 menu actually renders, `veo-lite-lp` included — matched by the `[Lower Priority]`
