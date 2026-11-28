@@ -74,11 +74,12 @@ headless, so the plan knows which shapes join the default.
   |---|---|---|
   | in-project clip, default and `--duration 5` | `fZytfe` reached, guard approved | same |
   | local `--source-video` + `--duration 5` | uploaded, `fZytfe` reached (key `macaron_cookie_extend_5s`) | not run |
-  | `--ref` image | `ReferenceNotFoundError`: picker offered nothing | **same error** |
+  | `--ref` (`og-image.png`) on an in-project clip | `ReferenceNotFoundError`: picker offered nothing | **same error** |
+  | `--ref` (the e2e's generated PNG) on an uploaded source | passed (task 6 e2e, headless) | — |
 
-**Outcome:** every shape behaves the same headless as headed. `--ref` is broken in both modes
-on this account ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)), so it is not a
-headless finding. The helper takes no input-shape argument.
+**Outcome:** every shape behaves the same headless as headed. The `--ref` failure reproduces in
+both modes with one image on an in-project clip ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)),
+so it is not a headless finding. The helper takes no input-shape argument.
 
 ---
 
@@ -90,12 +91,12 @@ headless finding. The helper takes no input-shape argument.
 `tests/test_cli_helpers*.py` (or the module that already tests `client_visibility`).
 
 **Tests created (red):**
-- [ ] `auto` + default transport → headless (scenario #1)
-- [ ] `headed` → headed; `headless` → headless (#2)
-- [ ] `auto` + `GFLOW_CLI_TRANSPORT=ui_automation` → headed (#3)
-- [ ] the labs extend session still launches headed under `auto` (#5)
-- [ ] a queued extend payload with `browser_visibility="headed"` plans headed on the worker (#19)
-- [ ] the extend path has no headed relaunch or second submit after a refusal: a fake page
+- [x] `auto` + default transport → headless (scenario #1)
+- [x] `headed` → headed; `headless` → headless (#2)
+- [x] `auto` + `GFLOW_CLI_TRANSPORT=ui_automation` → headed (#3)
+- [x] the labs extend session still launches headed under `auto` (#5)
+- [x] a queued extend payload with `browser_visibility="headed"` plans headed on the worker (#19)
+- [x] the extend path has no headed relaunch or second submit after a refusal: a fake page
   that answers the submit with the refusal card ends in the typed error with one submit (#9, #10)
 
 Commit red, with the failing line in the message.
@@ -107,13 +108,13 @@ Commit red, with the failing line in the message.
 **What:** Make task 2 green.
 
 **Steps:**
-- [ ] Add `extend_visibility(settings)` to `_cli_helpers.py`: `plan_visibility(setting, (Route.UI,))`
+- [x] Add `extend_visibility(settings)` to `_cli_helpers.py`: `plan_visibility(setting, (Route.UI,))`
   when `settings.transport == "ui_automation"`, else
   `plan_visibility(setting, ())`. Docstring cites the spike.
-- [ ] `cli_video._extend_migrated_session`: `FlowApiClient(profile_dir=…, visibility=extend_visibility(get_settings()))`.
-- [ ] `worker/daemon._run_video_extend_task`: pass `visibility=extend_visibility(settings)`
+- [x] `cli_video._extend_migrated_session`: `FlowApiClient(profile_dir=…, visibility=extend_visibility(get_settings()))`.
+- [x] `worker/daemon._run_video_extend_task`: pass `visibility=extend_visibility(settings)`
   (settings already carry the job's `browser_visibility`).
-- [ ] No change to `_extend_session` (labs) or `extend_chain`.
+- [x] No change to `_extend_session` (labs) or `extend_chain`.
 
 **Tests:** task 2 green; `tests/cli`, `tests/worker`, `tests/mcp` for extend unchanged and green.
 
@@ -125,9 +126,9 @@ Commit red, with the failing line in the message.
 shapes (scenario #16), so an agent and the e2e can tell which launch ran.
 
 **Steps:**
-- [ ] Find where `_report_migrated_extend` builds the JSON; add the fields through the
+- [x] Find where `_report_migrated_extend` builds the JSON; add the fields through the
   `json_output` helper at line 202 (or the same keys if the helper needs a result object).
-- [ ] The MCP tool's result exposes the same keys (check the queued result shape).
+- [x] The MCP tool's result exposes the same keys (check the queued result shape).
 
 **Tests:** unit test on the JSON keys; MCP result test.
 
@@ -138,9 +139,9 @@ shapes (scenario #16), so an agent and the e2e can tell which launch ran.
 **What:** No new parameter; the existing `browser_visibility` now changes the default outcome.
 
 **Steps:**
-- [ ] Walk the six mirror axes (`skills/check/SKILL.md` step 1b) for `gflow_extend_video`.
-- [ ] Update the tool docstring: extend runs headless under the default; `browser_visibility="headed"` shows the window.
-- [ ] Queued payload: `browser_visibility` round-trips through `worker/codec.py` (test from task 2).
+- [x] Walk the six mirror axes (`skills/check/SKILL.md` step 1b) for `gflow_extend_video`.
+- [x] Update the tool docstring: extend runs headless under the default; `browser_visibility="headed"` shows the window.
+- [x] Queued payload: `browser_visibility` round-trips through `worker/codec.py` (test from task 2).
 
 ---
 
@@ -149,24 +150,24 @@ shapes (scenario #16), so an agent and the e2e can tell which launch ran.
 **What:** The Iron Law run for both surfaces.
 
 **Steps:**
-- [ ] In `test_video_extend_migrated_e2e.py` and `test_video_extend_mcp_e2e.py`, assert the
+- [x] In `test_video_extend_migrated_e2e.py` and `test_video_extend_mcp_e2e.py`, assert the
   reported `visibility` equals `expected_visibility()` where the test reads a JSON result.
-- [ ] Run the zero-cost suite under `auto` (unset visibility) on a profile with Extend enabled.
-- [ ] Run one billed extend under `auto` (`GFLOW_CLI_E2E_RUN_VIDEO=1`, about 4 credits): the
+- [x] Run the zero-cost suite under `auto` (unset visibility) on a profile with Extend enabled.
+- [x] Run one billed extend under `auto` (`GFLOW_CLI_E2E_RUN_VIDEO=1`, about 4 credits): the
   JSON says `headless`, the clip is longer than its source.
-- [ ] Paste results (redacted) into the PR.
+- [x] Paste results (redacted) into the PR.
 
 ---
 
 ## Task 7 — Docs and changelog
 
 **Steps:**
-- [ ] `docs/BROWSER_MODES.md`: the `video extend` row becomes headless under `auto` on
+- [x] `docs/BROWSER_MODES.md`: the `video extend` row becomes headless under `auto` on
   flow.google.com (labs: headed); keep the kill-switch and forcing sections accurate.
-- [ ] `AGENTS.md` § Browser use: move extend out of the headed list; name the evidence.
-- [ ] `docs/MCP.md` extend entry, if it states visibility.
-- [ ] `CHANGELOG.md` `[Unreleased]`: one Changed entry with the override.
-- [ ] Comment on #1554 with the PR link; the issue stays open for the other surfaces (`Refs #1554`).
+- [x] `AGENTS.md` § Browser use: move extend out of the headed list; name the evidence.
+- [x] `docs/MCP.md` extend entry, if it states visibility.
+- [x] `CHANGELOG.md` `[Unreleased]`: one Changed entry with the override.
+- [x] Comment on #1554 with the PR link; the issue stays open for the other surfaces (`Refs #1554`).
 
 ---
 
@@ -198,4 +199,5 @@ shapes (scenario #16), so an agent and the e2e can tell which launch ran.
 | 2026-11-28 | No automatic headed retry after a headless refusal | A UI refusal arrives after the page sent a billed submit; relaunching would re-drive it | The direct path's one-time retry (measured unbilled only for `YhhmEf` / `eb1hJf`) |
 | 2026-11-28 | Labs extend stays headed | No account here reaches labs.google; unmeasured | Including it |
 | 2026-11-28 | All migrated extend input shapes join the headless default | Task 1: each shape behaves the same headless and headed; `--ref` fails in both (#1581) | Excluding `--ref` (would treat a mode-independent bug as a headless one) |
+| 2026-11-28 | Task 6 e2e under `auto`: zero-cost suite 6 passed, 1 skipped (Extend enabled); one billed extend passed | `pytest -m e2e_auth` (CLI + MCP) and `-m e2e -k one_paid_extend` with `GFLOW_CLI_E2E_RUN_VIDEO=1`, profile served flow.google.com, Windows | — |
 | 2026-11-28 | Task 6 must make the in-process extend e2e honour visibility | `_live_page` launches headed regardless (`ui_automation.py:238`), so those tests cannot prove the headless default | Relying on the CLI/MCP subprocess tests only (they cover 2 of 9 extend e2e tests) |
