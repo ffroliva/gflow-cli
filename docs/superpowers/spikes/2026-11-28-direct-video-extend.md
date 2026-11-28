@@ -1,7 +1,7 @@
 # Spike: `video extend` over direct HTTP (`fZytfe`) with a headless mint
 
 **Date:** 2026-11-28 · **Host served:** `flow.google.com` (build `boq_labs-ai-sandbox-frontend_20261120.00_p0`)
-· **Profile:** one account, headless Chrome · **Cost:** 4 credits (22 → 18), one direct submit
+· **Profile:** one account, headless Chrome · **Cost:** 8 credits (22 → 14): one direct submit, one headless UI extend
 · **Script:** [`scripts/dev/spike_direct_extend.py`](../../../scripts/dev/spike_direct_extend.py)
 
 ## Question
@@ -85,9 +85,39 @@ charged 4 credits; the page quoted 5 for the 5 s key.
 
 - **Capture:** one `fZytfe`, slot 1 the current workflow, action `VIDEO_GENERATION`, frames
   that differ by duration only in the key. All three rows read as registered.
-- **Spend:** 200, rendered, mp4 longer than the source. **GO: extend can go direct for this
-  shape** (an Omni 1.2 Flash 16:9 source, no references, default and 5 s durations; the 5 s
-  key was captured, not spent).
+- **Spend:** 200, rendered, mp4 longer than the source. The submit itself is accepted for this
+  shape (an Omni 1.2 Flash 16:9 source, no references; the 5 s key was captured, not spent).
+- **Revised by round 2 below:** the direct extension does not become the clip's current
+  version, so a direct route is **not** ready on this evidence.
+
+## Round 2: headless UI extend, and which version is current
+
+Run after the direct spend, on the same clip, to compare the simpler alternative
+([#1554](https://github.com/ffroliva/gflow-cli/issues/1554), the existing UI path run headless).
+
+1. `gflow video extend <media> "<prompt>" --project <pid> --browser-visibility headless
+   --max-credits 6 --yes --json`: exit 0. The page's quote was read headless (`quoted_credits:
+   4`), the cap passed, and the result is a 640x360 mp4 of **8.04 s** (1 957 143 B). Credits
+   18 → 14.
+2. A further `--capture` ($0) then recorded the page's next `fZytfe`. Slot 1 now holds a
+   **third** workflow, `4a264d44…`, with frame window `[0, 192]` (8 s).
+
+Reading:
+
+- The source was 4 s, and the direct extension made it 8 s. A UI extend that continued the
+  direct extension would have produced 12 s; it produced 8 s. So the page continued the
+  **original** 4 s version, and the direct workflow (`0d2c5ec9…`) never became the clip's
+  current version. The UI extension did (`4a264d44…`, 8 s window).
+- The frame window is the whole source: `[0, 24 x source seconds]` (`[0, 96]` for 4 s,
+  `[0, 192]` for 8 s).
+- After a page-driven extend the page makes the result current; after a bare `fZytfe` nothing
+  does. The [2026-11-08 spike](2026-11-08-extend-no-scene-create-omni-key.md) saw a later
+  `WuwhI` carrying the extend key, which may be that step. It is not measured.
+- Consequence for a direct route: the user would not see the extension as the clip in Flow,
+  and the next extend, from either path, would fork from the old version.
+- Headless UI extend works end to end on this account, including `--max-credits` from the
+  page's own quote. Reaching the submit took about 25 s headless (the capture runs above),
+  against about 5 s for the direct mint and POST; the render (38 s) is the same for both.
 
 ## Also observed
 
@@ -99,6 +129,8 @@ charged 4 credits; the page quoted 5 for the 5 s key.
 
 ## Not measured
 
+- **What makes an extension current.** Which request the page sends after `fZytfe` (possibly
+  `WuwhI`), and whether a direct client can send it. A direct route needs this first.
 - **References** (`--ref`) and a **local source** (`--source-video`, uploaded through
   `maseQ`): where their ids sit in the frame.
 - A spend at any duration other than the default, and a 9:16 source.
