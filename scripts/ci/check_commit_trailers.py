@@ -107,7 +107,7 @@ def _in_git_repo() -> bool:
 
 def _remote_develop_refs() -> list[str]:
     refs = []
-    for ref in ("origin/develop", "upstream/develop"):
+    for ref in ("refs/remotes/origin/develop", "refs/remotes/upstream/develop"):
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
             ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],  # noqa: S607
             capture_output=True,

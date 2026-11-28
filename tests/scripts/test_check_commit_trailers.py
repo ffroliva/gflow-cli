@@ -115,9 +115,9 @@ def test_main_without_arguments_reads_commits_on_no_remote_develop(
 
     monkeypatch.setattr(trailers, "_in_git_repo", lambda: True)
     monkeypatch.setattr(trailers, "_git_log", fake_log)
-    monkeypatch.setattr(trailers, "_remote_develop_refs", lambda: ["origin/develop"])
+    monkeypatch.setattr(trailers, "_remote_develop_refs", lambda: ["refs/remotes/origin/develop"])
     assert trailers.main([]) == 0
-    assert seen == [["HEAD", "--not", "origin/develop"]]
+    assert seen == [["HEAD", "--not", "refs/remotes/origin/develop"]]
 
 
 def test_main_without_arguments_refuses_when_no_remote_develop_exists(
@@ -162,6 +162,7 @@ def test_main_runs_against_real_git_repository(
     git("init")
     git("config", "user.name", "Jane Doe")
     git("config", "user.email", "jane@example.com")
+    git("config", "commit.gpgSign", "false")
     (tmp_path / "f.txt").write_text("base\n", encoding="utf-8")
     git("add", "f.txt")
     git("commit", "-m", "chore: base\n\nCo-authored-by: Claude <noreply@anthropic.com>")
@@ -169,6 +170,8 @@ def test_main_runs_against_real_git_repository(
 
     (tmp_path / "f.txt").write_text("second\n", encoding="utf-8")
     git("commit", "-am", "fix: good commit")
+    # A local branch named origin/develop at HEAD must not mask refs/remotes/origin/develop.
+    git("branch", "origin/develop", "HEAD")
     monkeypatch.chdir(tmp_path)
     assert trailers.main([]) == 0
 
