@@ -959,6 +959,24 @@ def request_rpcids(url: str, body: str) -> list[str]:
     return list(dict.fromkeys([*url_rpcids(url), *body_rpcids(body)]))
 
 
+def rpc_frame_bodies(body: str, rpcid: str) -> list[str]:
+    """Extract per-frame payloads from a batched ``f.req`` so sibling frames cannot bleed in."""
+    start = (body or "").find("f.req=")
+    if start >= 0:
+        try:
+            outer, _ = json.JSONDecoder().raw_decode(body, start + len("f.req="))
+        except ValueError:
+            outer = None
+        if isinstance(outer, list) and outer and isinstance(outer[0], list) and len(outer[0]) > 1:
+            frames = [
+                f"f.req={json.dumps([[frame]], separators=(',', ':'))}"
+                for frame in cast("list[Any]", outer[0])
+                if isinstance(frame, list) and frame and frame[0] == rpcid
+            ]
+            return frames or [""]
+    return [body]
+
+
 @dataclass
 class _ClipByPrompt:
     """Finds a t2v clip after a lost submit reply, or refuses (#1141).

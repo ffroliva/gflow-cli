@@ -48,6 +48,7 @@ from gflow_cli.api.transports._mc_common import (
     _submit_refusal,
     request_body,
     request_rpcids,
+    rpc_frame_bodies,
     url_rpcid,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
@@ -176,6 +177,31 @@ STRAY_AFTER_SUBMIT = (
 )
 
 
+async def _abort_fail_closed(
+    route: Any,
+    route_error: asyncio.Future[Any],
+    rpcid: str | None,
+    log_event: str,
+) -> None:
+    """Abort *route* before release; retry once and mark unconfirmed aborts non-retryable."""
+    try:
+        await route.abort()
+        log.warning(log_event, rpc=rpcid)
+        return
+    except Exception as first_exc:  # noqa: BLE001 - Playwright can raise before dispatch
+        log.warning("migrated.route_abort_retry", rpc=rpcid, error=type(first_exc).__name__)
+    try:
+        await route.abort()
+        log.warning(log_event, rpc=rpcid)
+        return
+    except Exception as second_exc:  # noqa: BLE001 - keep fail-closed and reconcile if unconfirmed
+        log.warning("migrated.route_abort_failed", rpc=rpcid, error=type(second_exc).__name__)
+        if route_error.done():
+            refusal: GFlowError = route_error.result()
+            refusal.charged, refusal.next_action, refusal.retryable = "maybe", "reconcile", False
+            refusal.remediation_hint = STRAY_AFTER_SUBMIT
+
+
 async def _aborted_by_check(
     route: Any,
     request_check: Callable[[str, str], GFlowError | None] | None,
@@ -190,7 +216,12 @@ async def _aborted_by_check(
     The guard judges here, before the request leaves (#1320): the request listener only
     records the same verdict as a backstop, because ending the wait from that event
     would unroute this guard before it runs."""
-    verdict = request_check(rpcid, body) if request_check and rpcid else None
+    verdict = None
+    if request_check and rpcid:
+        for frame_body in rpc_frame_bodies(body, rpcid):
+            verdict = request_check(rpcid, frame_body)
+            if verdict is not None:
+                break
     if verdict is None:
         return False
     if on_aborted is not None:
@@ -202,8 +233,7 @@ async def _aborted_by_check(
         if not isinstance(verdict, FlowHostMigratedError):
             verdict.next_action, verdict.retryable = "retry", True
         route_error.set_result(verdict)
-    await route.abort()
-    log.warning("migrated.request_refused_before_send", rpc=rpcid)
+    await _abort_fail_closed(route, route_error, rpcid, "migrated.request_refused_before_send")
     return True
 
 
@@ -390,37 +420,39 @@ class SubmitObserveMixin(MentionMixin):
                 return
             if request_check is not None:
                 for rid in rpcids:
-                    verdict = request_check(rid, body)
-                    if verdict is not None:
-                        # The guard below judges first and aborts; ending the wait here would
-                        # unroute it before it runs (#1320). Kept as the backstop for a request
-                        # no guard saw, raised once the run settles.
-                        verdicts.record(request, verdict)
-                        return
+                    for frame_body in rpc_frame_bodies(body, rid):
+                        verdict = request_check(rid, frame_body)
+                        if verdict is not None:
+                            # The guard below judges first and aborts; ending the wait here would
+                            # unroute it before it runs (#1320). Kept as the backstop for a request
+                            # no guard saw, raised once the run settles.
+                            verdicts.record(request, verdict)
+                            return
             for rid in rpcids:
                 if rid not in submit_rpcs:
                     continue
                 submit_requests.append((request, rid))
-                # The prompt comes first in the body, and a prompt can read like a key.
-                if key := MODEL_KEY.search(body.replace(adopt_prompt or "", "")):
-                    submit_key["key"] = key.group(0)
-                try:
-                    problem = _submit_body_problem(
-                        rid,
-                        body,
-                        expect_media_id=expect_media_id,
-                        expect_end_media_id=expect_end_media_id,
-                        expect_reference_ids=expect_reference_ids,
-                    )
-                except Exception:  # noqa: BLE001 - a listener must not raise; the route
-                    return  # guard runs the same check and aborts the submit on failure
-                # Recorded, not raised: this event fires before the route guard, which
-                # aborts the same request unsent and names it so. A problem only the
-                # observer saw means the route missed it and Flow got the request.
-                if problem is not None:
-                    err = WireFormatError(detail=problem, route=f"batchexecute:{rid}")
-                    verdicts.record(request, err)
-                    return
+                for frame_body in rpc_frame_bodies(body, rid):
+                    # The prompt comes first in the body, and a prompt can read like a key.
+                    if key := MODEL_KEY.search(frame_body.replace(adopt_prompt or "", "")):
+                        submit_key["key"] = key.group(0)
+                    try:
+                        problem = _submit_body_problem(
+                            rid,
+                            frame_body,
+                            expect_media_id=expect_media_id,
+                            expect_end_media_id=expect_end_media_id,
+                            expect_reference_ids=expect_reference_ids,
+                        )
+                    except Exception:  # noqa: BLE001 - a listener must not raise; the route
+                        return  # guard runs the same check and aborts the submit on failure
+                    # Recorded, not raised: this event fires before the route guard, which
+                    # aborts the same request unsent and names it so. A problem only the
+                    # observer saw means the route missed it and Flow got the request.
+                    if problem is not None:
+                        err = WireFormatError(detail=problem, route=f"batchexecute:{rid}")
+                        verdicts.record(request, err)
+                        return
             # An unwatched rpcid is RECORDED (`seen_submit_rpcs`, above) but never
             # adopted as our submit. Adopting by body content was tried and removed:
             # the predicate available here (`_i2v_body_problem`) requires `_i2v_` in
@@ -593,9 +625,14 @@ class SubmitObserveMixin(MentionMixin):
             rpcids: list[str] = []
             refused_rpc: str | None = None
             problem: str | None = None
+            body = ""
             try:
                 body = request_body(request)
                 rpcids = request_rpcids(str(getattr(request, "url", "")), body)
+            except Exception as exc:  # noqa: BLE001 - an unsettled route hangs the page
+                if any(rid in submit_rpcs for rid in rpcids):
+                    problem = f"migrated host: submit could not be checked ({type(exc).__name__})"
+            else:
                 for rid in rpcids:
                     if await _aborted_by_check(
                         route,
@@ -606,25 +643,29 @@ class SubmitObserveMixin(MentionMixin):
                         on_aborted=lambda: verdicts.judged(request, aborted=True),
                     ):
                         return
-                for rid in rpcids:
-                    if rid not in submit_rpcs:
-                        continue
-                    refused_rpc = rid
-                    problem = _submit_body_problem(
-                        rid,
-                        body,
-                        expect_media_id=expect_media_id,
-                        expect_end_media_id=expect_end_media_id,
-                        expect_reference_ids=expect_reference_ids,
-                    )
-                    if problem is not None:
-                        break
-            except Exception as exc:  # noqa: BLE001 - an unsettled route hangs the page
-                if refused_rpc is not None:
-                    problem = (
-                        f"migrated host: the {refused_rpc} submit could not be checked "
-                        f"({type(exc).__name__})"
-                    )
+                try:
+                    for rid in rpcids:
+                        if rid not in submit_rpcs:
+                            continue
+                        refused_rpc = rid
+                        for frame_body in rpc_frame_bodies(body, rid):
+                            problem = _submit_body_problem(
+                                rid,
+                                frame_body,
+                                expect_media_id=expect_media_id,
+                                expect_end_media_id=expect_end_media_id,
+                                expect_reference_ids=expect_reference_ids,
+                            )
+                            if problem is not None:
+                                break
+                        if problem is not None:
+                            break
+                except Exception as exc:  # noqa: BLE001 - an unsettled route hangs the page
+                    if refused_rpc is not None:
+                        problem = (
+                            f"migrated host: the {refused_rpc} submit could not be checked "
+                            f"({type(exc).__name__})"
+                        )
             has_submit = any(rid in submit_rpcs for rid in rpcids)
             # Judged before the await, so a run settling meanwhile reads the right verdict.
             verdicts.judged(request, aborted=problem is not None)
@@ -636,8 +677,9 @@ class SubmitObserveMixin(MentionMixin):
                 return
             if not route_error.done():
                 route_error.set_result(_aborted_before_send(problem, str(refused_rpc)))
-            await route.abort()
-            log.warning("migrated.submit_refused_before_send", rpc=refused_rpc)
+            await _abort_fail_closed(
+                route, route_error, refused_rpc, "migrated.submit_refused_before_send"
+            )
 
         # Both are ALWAYS armed, t2v included: a stale End chip makes the app submit
         # `nprQif` on a run that asked for no end frame. The route guard is where refusing

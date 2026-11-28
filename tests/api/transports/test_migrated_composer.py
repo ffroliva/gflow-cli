@@ -6201,11 +6201,15 @@ async def test_route_error_is_recorded_before_abort_round_trip_finishes_1529(
     from gflow_cli.errors import is_retryable
 
     monkeypatch.setattr(_mc_submit_observe, "SUBMIT_REPLY_BUDGET_S", 0.01)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    guard_task: asyncio.Task[None] | None = None
 
     class _HungAbortRoute(FakeRoute):
         async def abort(self) -> None:
+            entered.set()
+            await release.wait()
             self.outcome = "abort"
-            await asyncio.sleep(0.2)
 
     class _HungAbortPage(RoutingPage):
         def _fire_submit(self) -> None:
@@ -6218,20 +6222,28 @@ async def test_route_error_is_recorded_before_abort_round_trip_finishes_1529(
                 await self.routes[-1][1](route, req)
                 self.route_outcomes.append(route.outcome)
 
-            _keep(asyncio.get_event_loop().create_task(go()))
+            nonlocal guard_task
+            guard_task = asyncio.get_event_loop().create_task(go())
 
     page = _HungAbortPage()
     page.dom.prompt = "a crane"
 
-    with pytest.raises(WireFormatError, match="uploaded start frame") as ei:
-        await MigratedComposer().submit_and_observe(
-            page,
-            poll_timeout_s=0.05,
-            on_started=None,
-            project_id=PROJ,
-            expect_media_id=MEDIA_UP,
-        )
-    assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
+    try:
+        with pytest.raises(WireFormatError, match="uploaded start frame") as ei:
+            await MigratedComposer().submit_and_observe(
+                page,
+                poll_timeout_s=0.05,
+                on_started=None,
+                project_id=PROJ,
+                expect_media_id=MEDIA_UP,
+            )
+        assert entered.is_set()
+        assert guard_task is not None and not guard_task.done()
+        assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
+    finally:
+        release.set()
+        if guard_task is not None:
+            await guard_task
 
 
 async def test_image_route_error_is_recorded_before_abort_round_trip_finishes_1529(
@@ -6243,11 +6255,15 @@ async def test_image_route_error_is_recorded_before_abort_round_trip_finishes_15
     from tests.api.transports.test_migrated_images import REFERENCE
 
     monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", 0.01)
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    guard_task: asyncio.Task[None] | None = None
 
     class _HungAbortRoute(FakeRoute):
         async def abort(self) -> None:
+            entered.set()
+            await release.wait()
             self.outcome = "abort"
-            await asyncio.sleep(0.2)
 
     class _HungImageAbortPage(RoutingPage):
         def _fire_submit(self) -> None:
@@ -6260,15 +6276,162 @@ async def test_image_route_error_is_recorded_before_abort_round_trip_finishes_15
                 await self.routes[-1][1](route, req)
                 self.route_outcomes.append(route.outcome)
 
-            _keep(asyncio.get_event_loop().create_task(go()))
+            nonlocal guard_task
+            guard_task = asyncio.get_event_loop().create_task(go())
 
     page = _HungImageAbortPage()
     page.dom.prompt = "a blue cup"
 
-    with pytest.raises(WireFormatError) as ei:
-        await MigratedComposer().submit_images_and_observe(
-            page, GenerateImageRequest(prompt="a blue cup"), reference_ids=(REFERENCE,)
+    try:
+        with pytest.raises(WireFormatError) as ei:
+            await MigratedComposer().submit_images_and_observe(
+                page, GenerateImageRequest(prompt="a blue cup"), reference_ids=(REFERENCE,)
+            )
+        assert entered.is_set()
+        assert guard_task is not None and not guard_task.done()
+        assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
+    finally:
+        release.set()
+        if guard_task is not None:
+            await guard_task
+
+
+async def test_batched_submit_validates_submit_frame_only_not_sibling_frame_1529() -> None:
+    """#1529 review: sibling frames in a batch cannot supply missing media IDs for eb1hJf,
+    and unrelated sibling IDs/model keys do not fail a valid eb1hJf frame."""
+    import json
+
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    bad_payload = json.dumps(
+        [
+            [
+                ["uwAyfb", json.dumps(["extra", MEDIA_UP, "omni_t2v"]), None, "generic"],
+                ["eb1hJf", json.dumps(["wrong-media-id", "veo_3_1_i2v_s"]), None, "1"],
+            ]
+        ]
+    )
+
+    class _BadBatchPage(RoutingPage):
+        def _fire_submit(self) -> None:
+            req = FakeRequest(
+                "https://labs.google/fx/api/batchexecute?rpcids=uwAyfb,eb1hJf",
+                f"f.req={bad_payload}",
+            )
+
+            async def go() -> None:
+                for handler in list(self._handlers["request"]):
+                    await _maybe_await(handler(req))
+                route = FakeRoute()
+                await self.routes[-1][1](route, req)
+                self.route_outcomes.append(route.outcome)
+
+            _keep(asyncio.get_event_loop().create_task(go()))
+
+    bad_page = _BadBatchPage()
+    bad_page.dom.prompt = "a crane"
+
+    with pytest.raises(WireFormatError, match="uploaded start frame"):
+        await MigratedComposer().submit_and_observe(
+            bad_page,
+            poll_timeout_s=0.05,
+            on_started=None,
+            project_id=PROJ,
+            expect_media_id=MEDIA_UP,
         )
+    assert bad_page.route_outcomes == ["abort"]
+
+    good_payload = json.dumps(
+        [
+            [
+                ["uwAyfb", json.dumps(["unrelated", "other_t2v_key"]), None, "generic"],
+                ["eb1hJf", json.dumps([MEDIA_UP, "veo_3_1_i2v_s"]), None, "1"],
+            ]
+        ]
+    )
+
+    class _GoodBatchPage(RoutingPage):
+        def _fire_submit(self) -> None:
+            req = FakeRequest(
+                "https://labs.google/fx/api/batchexecute?rpcids=uwAyfb,eb1hJf",
+                f"f.req={good_payload}",
+            )
+
+            async def go() -> None:
+                for handler in list(self._handlers["request"]):
+                    await _maybe_await(handler(req))
+                route = FakeRoute()
+                await self.routes[-1][1](route, req)
+                self.route_outcomes.append(route.outcome)
+                self._fire_response(
+                    FakeResponse(
+                        _batch_url("eb1hJf"),
+                        _frame("eb1hJf", [None, 881, [[MEDIA]], [[_record(6)]]]),
+                    )
+                )
+                self._fire_response(
+                    FakeResponse(_batch_url("as29s"), _frame("as29s", _record(3, VIDEO_URL)))
+                )
+
+            _keep(asyncio.get_event_loop().create_task(go()))
+
+    good_page = _GoodBatchPage()
+    good_page.dom.prompt = "a crane"
+    rec = await MigratedComposer().submit_and_observe(
+        good_page, poll_timeout_s=2.0, on_started=None, project_id=PROJ, expect_media_id=MEDIA_UP
+    )
+    assert rec.is_done and good_page.route_outcomes == ["fallback"]
+
+
+async def test_failed_abort_on_refused_check_never_falls_back_1529() -> None:
+    """#1529 review: if request_check refuses a watched submit and route.abort() raises,
+    the guard retries abort and never releases via route.fallback()."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import is_retryable
+
+    def check(_rpcid: str, body: str) -> WireFormatError | None:
+        return WireFormatError(detail="bad fZytfe") if "bad" in body else None
+
+    class _FlakyAbortRoute(FakeRoute):
+        def __init__(self) -> None:
+            super().__init__()
+            self.abort_calls = 0
+
+        async def abort(self) -> None:
+            self.abort_calls += 1
+            if self.abort_calls == 1:
+                raise RuntimeError("transient abort glitch")
+            self.outcome = "abort"
+
+    class _FailClosedPage(RoutingPage):
+        def __init__(self) -> None:
+            super().__init__()
+            self.route_obj = _FlakyAbortRoute()
+
+        def _fire_submit(self) -> None:
+            req = FakeRequest(_batch_url("fZytfe"), "f.req=bad")
+
+            async def go() -> None:
+                for handler in list(self._handlers["request"]):
+                    await _maybe_await(handler(req))
+                await self.routes[-1][1](self.route_obj, req)
+                self.route_outcomes.append(self.route_obj.outcome)
+
+            _keep(asyncio.get_event_loop().create_task(go()))
+
+    page = _FailClosedPage()
+    page.dom.prompt = "keep going"
+    with pytest.raises(WireFormatError, match="bad fZytfe") as ei:
+        await MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=2.0,
+            on_started=None,
+            project_id=PROJ,
+            submit_rpcs=("fZytfe",),
+            request_check=check,
+        )
+    assert page.route_obj.abort_calls == 2
+    assert page.route_outcomes == ["abort"]
     assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
 
 
