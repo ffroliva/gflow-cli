@@ -424,7 +424,8 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 **Values:** `auto` | `headless` | `headed`
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
-UI launches **headed**. A run that holds any UI item launches headed for the whole run. A
+UI launches **headed**, except `video extend` on flow.google.com, which is measured headless and
+launches headless. A run that holds any UI item launches headed for the whole run. A
 refusal Flow did not charge is retried once from a new headless browser process. The
 per-command list is [BROWSER_MODES](BROWSER_MODES.md).
 **Per command:** `--browser-visibility auto|headless|headed` on the generation commands, and

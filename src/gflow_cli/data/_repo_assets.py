@@ -135,7 +135,6 @@ class AssetsRepo(RepositoryBase):
         *,
         model_key: str | None,
         workflow_id: str,
-        visibility: str | None = None,
     ) -> bool:
         """Record a finished extend that grew this clip in place (#1184); ``False``: no row.
 
@@ -143,7 +142,7 @@ class AssetsRepo(RepositoryBase):
         (from a freshly uploaded local-video extend) settles to completed. The stored
         duration is cleared because the clip is now longer. ``extend_workflow_id`` is the
         billed generation. A later extend overwrites these keys: they describe the latest
-        extend, including its path (``route`` "ui", ``visibility``, #1554). No row, no-op.
+        extend. No row, no-op.
         """
         with self._store.transaction(immediate=True):
             cursor = self._store.conn.execute(
@@ -158,16 +157,35 @@ class AssetsRepo(RepositoryBase):
                         COALESCE(metadata_json, '{}'),
                         '$.extended_by', ?,
                         '$.extend_workflow_id', ?,
-                        '$.extended_at', ?,
+                        '$.extended_at', ?
+                    )
+                WHERE profile_name = ? AND flow_media_id = ?
+                """,
+                (model_key, workflow_id, _utc_now(), profile_name, flow_media_id),
+            )
+        return cursor.rowcount > 0
+
+    def note_asset_ui_run(self, profile_name: str, flow_media_id: str, *, visibility: str) -> None:
+        """Record that the latest run on this clip drove Flow's UI at ``visibility`` (#1554).
+
+        The keys are the ones a direct run records (``route``, ``visibility``, ``retried``),
+        read back by MCP; they describe the latest run, so an extend replaces a direct
+        generation's values. No row, no-op.
+        """
+        with self._store.transaction(immediate=True):
+            self._store.conn.execute(
+                """
+                UPDATE assets
+                SET metadata_json = json_set(
+                        COALESCE(metadata_json, '{}'),
                         '$.route', 'ui',
                         '$.visibility', ?,
                         '$.retried', json('false')
                     )
                 WHERE profile_name = ? AND flow_media_id = ?
                 """,
-                (model_key, workflow_id, _utc_now(), visibility, profile_name, flow_media_id),
+                (visibility, profile_name, flow_media_id),
             )
-        return cursor.rowcount > 0
 
     def set_asset_display_name(
         self,

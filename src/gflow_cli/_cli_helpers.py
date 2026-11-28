@@ -298,8 +298,9 @@ def browser_visibility_option() -> Callable[[Any], Any]:
             "Browser window policy; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' "
             "(default) mints headless and retries a not-charged refusal once from a "
             "fresh headless browser; shapes the direct path cannot send open a visible "
-            "browser. 'headed' always shows the window. An explicit 'headless' also "
-            "runs Flow UI shapes headless, which is unsupported."
+            "browser, except a video extend on flow.google.com, which runs headless. "
+            "'headed' always shows the window. An explicit 'headless' also runs other "
+            "Flow UI shapes headless, which is unsupported."
         ),
     )
 

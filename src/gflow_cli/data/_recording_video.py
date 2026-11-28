@@ -246,18 +246,13 @@ class VideoRecordingMixin(RecorderCore):
         model_key: str | None,
         local_path: Path | None = None,
         cloud_storage_info: CloudStorageInfo | None = None,
-        visibility: str | None = None,
     ) -> bool:
         """Note a finished extend that grew ``media_id`` in place (#1184).
 
         Returns ``False`` for a clip the catalog does not hold, which is left unrecorded
         here; :meth:`record_migrated_extend` writes a row for such a clip instead."""
         if not self.repository.note_asset_extended(
-            profile_name,
-            media_id,
-            model_key=model_key,
-            workflow_id=workflow_id,
-            visibility=visibility,
+            profile_name, media_id, model_key=model_key, workflow_id=workflow_id
         ):
             return False
         if local_path is not None or cloud_storage_info is not None:
@@ -318,8 +313,8 @@ class VideoRecordingMixin(RecorderCore):
             outcome.model_key,
             local_path=local_path,
             cloud_storage_info=cloud_info,
-            visibility=visibility,
         ):
+            self._note_ui_run(profile_name, media_id, visibility)
             return
         succeeded = target is not None or record.is_done
         self.record_completed_video(
@@ -335,7 +330,6 @@ class VideoRecordingMixin(RecorderCore):
                 local_path=local_path,
                 project_id=project_id,
                 workflow_id=record.workflow_id,
-                visibility=visibility,
             ),
             cloud_storage_info=cloud_info,
             model=outcome.model_key,
@@ -343,12 +337,14 @@ class VideoRecordingMixin(RecorderCore):
         )
         if in_place:
             self.repository.note_asset_extended(
-                profile_name,
-                media_id,
-                model_key=outcome.model_key,
-                workflow_id=record.workflow_id,
-                visibility=visibility,
+                profile_name, media_id, model_key=outcome.model_key, workflow_id=record.workflow_id
             )
+        self._note_ui_run(profile_name, record.media_id, visibility)
+
+    def _note_ui_run(self, profile_name: str, media_id: str, visibility: str | None) -> None:
+        """The extend's launch on the row it settled; MCP reads it back (#1554)."""
+        if visibility is not None:
+            self.repository.note_asset_ui_run(profile_name, media_id, visibility=visibility)
 
     def record_started_video(
         self,

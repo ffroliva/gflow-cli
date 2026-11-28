@@ -46,6 +46,7 @@ import os
 import struct
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -106,25 +107,20 @@ async def _block_fzytfe(route: Any, request: Any) -> None:
 _LAUNCH = BrowserVisibility(expected_visibility())
 
 
-class _LiveClient:
-    """The ``teardown()`` the tests call, over a client opened outside ``async with``."""
-
-    def __init__(self, client: Any) -> None:
-        self._client = client
-
-    async def teardown(self) -> None:
-        await self._client.__aexit__(None, None, None)
-
-
-async def _live_page(profile: Path) -> tuple[_LiveClient, Any]:
+async def _live_page(profile: Path) -> tuple[Any, Any]:
     from gflow_cli.api.client import FlowApiClient
 
     client = FlowApiClient(profile_dir=profile, transport="ui_automation", visibility=_LAUNCH)
     await client.__aenter__()
-    page = client._page  # noqa: SLF001 - the e2e reads the live page
-    assert page is not None
-    await page.context.route("**/batchexecute*", _block_fzytfe)
-    return _LiveClient(client), page
+    try:
+        page = client._page  # noqa: SLF001 - the e2e reads the live page
+        assert page is not None
+        await page.context.route("**/batchexecute*", _block_fzytfe)
+    except BaseException:
+        await client.__aexit__(None, None, None)  # else Chrome and the lease outlive the test
+        raise
+    # The tests call ``.teardown()``; the client was opened outside ``async with``.
+    return SimpleNamespace(teardown=lambda: client.__aexit__(None, None, None)), page
 
 
 @pytest.mark.asyncio

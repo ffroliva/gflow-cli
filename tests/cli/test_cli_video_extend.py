@@ -858,6 +858,8 @@ async def test_the_migrated_session_reports_one_video_result(
 
     class _Recorder:
         record_migrated_extend = OperationRecorder.record_migrated_extend
+        _note_ui_run = OperationRecorder._note_ui_run  # pyright: ignore[reportPrivateUsage]
+        repository = SimpleNamespace(note_asset_ui_run=lambda *a, **k: None)
 
         def record_started_extend(self, *, started: Any, aspect: str, **_kw: Any) -> None:
             rows.append((started.media_id, aspect))
@@ -912,8 +914,10 @@ async def test_an_in_place_session_notes_the_clip_only_after_success(
 
     class _Recorder:
         record_migrated_extend = OperationRecorder.record_migrated_extend
+        _note_ui_run = OperationRecorder._note_ui_run  # pyright: ignore[reportPrivateUsage]
         repository = SimpleNamespace(
-            settle_pending_asset=lambda *a: settled.append(a[1])  # a failed run settles it
+            settle_pending_asset=lambda *a: settled.append(a[1]),  # a failed run settles it
+            note_asset_ui_run=lambda *a, **k: None,
         )
 
         def record_started_extend(self, *, source_media_id: str | None, **_kw: Any) -> None:

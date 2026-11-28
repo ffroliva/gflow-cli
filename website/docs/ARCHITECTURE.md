@@ -464,8 +464,11 @@ used only where it is strictly necessary.
   [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
   15/15 headless cold mints accepted on two accounts (30/30 counting both visibilities), and headless and headed video submits
   accepted 6/6 each on fresh browsers.
+- **Video extend on flow.google.com drives Flow's page headless.** It is a UI surface, but a
+  billed headless run was measured, so `auto` launches it headless
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
 - **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
-  reference-to-video, extend,
+  reference-to-video,
   edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,
   instructions, the agent-only composer, media trash/restore, local `--ref` image-to-image and
   credit-capped video still drive Flow's page in a headed browser. Headless operation of these
