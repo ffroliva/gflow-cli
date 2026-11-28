@@ -1264,7 +1264,7 @@ async def gflow_generate_image(
         "Text-to-video and start-frame image-to-video at measured model keys go over direct "
         "HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow "
         "did not charge is retried once from a new headless browser, and a second one is "
-        "final (retryable false, next_action none). Other shapes, and any capped video, open "
+        "final (retryable false, next_action wait). Other shapes, and any capped video, open "
         "a visible browser; browser_visibility overrides. The result names route, visibility "
         "and retried. "
         "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."

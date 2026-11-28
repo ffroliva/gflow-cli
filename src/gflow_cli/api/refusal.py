@@ -72,6 +72,7 @@ def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejection
     A free scale reads ``no`` / ``wait``; an unmeasured one ``maybe`` / ``wait``; 4K, which
     bills on click, and the post-accept status poll read ``maybe`` / ``reconcile``.
     """
+    scale = scale.strip().lower()
     charged: Charged
     next_action: NextAction
     if scale == "4k" or rpcid in _AFTER_ACCEPT_RPCS:

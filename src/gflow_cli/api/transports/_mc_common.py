@@ -23,6 +23,7 @@ from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
+from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -900,11 +901,14 @@ def _submit_refusal(
         if err.reasons:
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            # A refused submit with no generation record is not billed (spike
-            # 2026-09-27, #1548), and the refusal decays with time: not retryable.
+            # The direct path's rule: one refusal frame and no generation record is not
+            # billed (spike 2026-09-27, #1548); anything else may have been.
+            billed = not isinstance(classify_reply(err.rpcid, 200, text), RefusedNotBilled)
             return unusual_activity_refusal(
                 f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
                 route=route,
+                charged="maybe" if billed else "no",
+                next_action="reconcile" if billed else "wait",
             )
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.

@@ -116,3 +116,22 @@ def test_the_mcp_error_carries_the_same_outcome() -> None:
     for scale, expected in (("1080p", ("no", "wait")), ("4k", ("maybe", "reconcile"))):
         got = _gflow_error_dict(upscale_refusal(rpcid="p0UkFb", code=7, scale=scale))
         assert (got["charged"], got["next_action"], got["retryable"]) == (*expected, False)
+
+
+def test_a_ui_refusal_with_a_generation_record_reads_maybe_and_reconcile() -> None:
+    """The UI path applies the direct path's rule: a refusal frame beside a generation
+    record may follow a billed submit, so it never says nothing was charged."""
+    from gflow_cli.api.transports._mc_common import _submit_refusal
+    from tests.api.test_submit_policy import _envelope_with_error_and_record
+
+    err = _submit_refusal(_envelope_with_error_and_record("ogiZ0b", _UNUSUAL), ("ogiZ0b",))
+
+    assert isinstance(err, WafRejectionError)
+    assert (err.charged, err.next_action, is_retryable(err)) == ("maybe", "reconcile", False)
+    assert "nothing was charged" not in err.remediation_hint
+
+
+def test_upscale_refusal_reads_the_scale_case_insensitively() -> None:
+    err = upscale_refusal(rpcid="p0UkFb", code=7, scale=" 4K ")
+
+    assert (err.charged, err.next_action) == ("maybe", "reconcile")
