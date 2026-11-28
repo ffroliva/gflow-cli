@@ -66,7 +66,7 @@ In v0.108.0:
   (a billed headless run was measured, #1554); the kill switch keeps it headed.
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
   4K/720p/GIF upscale, scene/character create, instructions, the agent composer, media
-  trash/restore, local `--ref` i2i, credit-capped video). Headless UI is tracked in #1554.
+  trash/restore, local `--ref` i2i, other credit-capped video). Headless UI is tracked in #1554.
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
   were already browserless or headless.
 - `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`) selects the mode;

@@ -471,7 +471,7 @@ used only where it is strictly necessary.
   reference-to-video,
   edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,
   instructions, the agent-only composer, media trash/restore, local `--ref` image-to-image and
-  credit-capped video still drive Flow's page in a headed browser. Headless operation of these
+  other credit-capped video still drive Flow's page in a headed browser. Headless operation of these
   surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 - **`auth login`** is interactive and needs a display once.
 - **Selecting the mode.** `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`);

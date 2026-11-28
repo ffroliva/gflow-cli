@@ -569,7 +569,7 @@ class MediaEditSurface(GenerationSurface):
                 self._checkin_page(page)
         except Exception as exc:
             if isinstance(exc, WafRejectionError) and self.headless:
-                # #1554: never retried here (the page already sent a billed submit), but a
+                # #1554: never retried here (the page may have sent a billed submit), but a
                 # headless page may score lower than a headed one, so say how to try that.
                 exc.remediation_hint += (
                     " This run used a headless browser; a headed one may score higher: "
