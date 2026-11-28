@@ -63,17 +63,22 @@ headless, so the plan knows which shapes join the default.
 **Files:** none (record the result in the decision log and the PR).
 
 **Steps:**
-- [ ] Confirm the extend e2e passes `GFLOW_CLI_BROWSER_VISIBILITY` through to the CLI
-  subprocess and the MCP tool (`tests/e2e/_visibility.py`); if it clears it, set it in the run.
-- [ ] `GFLOW_CLI_BROWSER_VISIBILITY=headless uv run pytest -m e2e_auth -p no:randomly
-  tests/e2e/test_video_extend_migrated_e2e.py tests/e2e/test_video_extend_mcp_e2e.py` on a
-  profile with Extend enabled (background run, lease the profile).
-- [ ] Record per test: pass / fail / skip. The shapes are the submit contract, the
-  out-of-project refusal, the foreign-aspect guard, the zero cap (exit 45, CLI and MCP), and
-  local upload + `--duration 5` + `--ref`.
+- [x] Confirm the extend e2e passes `GFLOW_CLI_BROWSER_VISIBILITY` through. **It does not, for
+  most of the file:** the CLI-subprocess and MCP tests inherit it, but the in-process tests
+  (`_live_page`) build `UiAutomationTransport`, whose own-context launch hard-codes
+  `headless=False` (`api/transports/ui_automation.py:238`). Task 6 handles this.
+- [x] Measured instead with `scripts/dev/spike_direct_extend.py --capture --headless` (the
+  production `run_extend` with the billed submit aborted), 2026-11-28, one account:
 
-**Outcome rule:** a shape whose test fails headless stays headed in task 3, with the failure
-recorded. If every shape passes, the helper takes no input-shape argument.
+  | Shape | Headless | Headed control |
+  |---|---|---|
+  | in-project clip, default and `--duration 5` | `fZytfe` reached, guard approved | same |
+  | local `--source-video` + `--duration 5` | uploaded, `fZytfe` reached (key `macaron_cookie_extend_5s`) | not run |
+  | `--ref` image | `ReferenceNotFoundError`: picker offered nothing | **same error** |
+
+**Outcome:** every shape behaves the same headless as headed. `--ref` is broken in both modes
+on this account ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)), so it is not a
+headless finding. The helper takes no input-shape argument.
 
 ---
 
@@ -90,7 +95,6 @@ recorded. If every shape passes, the helper takes no input-shape argument.
 - [ ] `auto` + `GFLOW_CLI_TRANSPORT=ui_automation` → headed (#3)
 - [ ] the labs extend session still launches headed under `auto` (#5)
 - [ ] a queued extend payload with `browser_visibility="headed"` plans headed on the worker (#19)
-- [ ] (if task 1 excluded a shape) that shape plans headed under `auto`
 - [ ] the extend path has no headed relaunch or second submit after a refusal: a fake page
   that answers the submit with the refusal card ends in the typed error with one submit (#9, #10)
 
@@ -104,7 +108,7 @@ Commit red, with the failing line in the message.
 
 **Steps:**
 - [ ] Add `extend_visibility(settings)` to `_cli_helpers.py`: `plan_visibility(setting, (Route.UI,))`
-  when `settings.transport == "ui_automation"` (or a shape excluded by task 1), else
+  when `settings.transport == "ui_automation"`, else
   `plan_visibility(setting, ())`. Docstring cites the spike.
 - [ ] `cli_video._extend_migrated_session`: `FlowApiClient(profile_dir=…, visibility=extend_visibility(get_settings()))`.
 - [ ] `worker/daemon._run_video_extend_task`: pass `visibility=extend_visibility(settings)`
@@ -193,3 +197,5 @@ shapes (scenario #16), so an agent and the e2e can tell which launch ran.
 | 2026-11-28 | One helper in `_cli_helpers.py`, no new `Route` member | One surface; a new enum value would touch every `Route` match for a single caller | `Route.UI_HEADLESS`; a `MEASURED_HEADLESS_UI` registry (YAGNI until a second surface) |
 | 2026-11-28 | No automatic headed retry after a headless refusal | A UI refusal arrives after the page sent a billed submit; relaunching would re-drive it | The direct path's one-time retry (measured unbilled only for `YhhmEf` / `eb1hJf`) |
 | 2026-11-28 | Labs extend stays headed | No account here reaches labs.google; unmeasured | Including it |
+| 2026-11-28 | All migrated extend input shapes join the headless default | Task 1: each shape behaves the same headless and headed; `--ref` fails in both (#1581) | Excluding `--ref` (would treat a mode-independent bug as a headless one) |
+| 2026-11-28 | Task 6 must make the in-process extend e2e honour visibility | `_live_page` launches headed regardless (`ui_automation.py:238`), so those tests cannot prove the headless default | Relying on the CLI/MCP subprocess tests only (they cover 2 of 9 extend e2e tests) |
