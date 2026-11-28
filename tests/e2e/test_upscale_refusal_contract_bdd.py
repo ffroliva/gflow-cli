@@ -7,13 +7,13 @@ see ``docs/E2E_TESTING.md`` § BDD-bound e2e.
 download menu's 1080p click sends ``p0UkFb``, that the page's response event carries the
 reply, and that the listener reads it there.
 
-**How.** ``p0UkFb`` is fulfilled in the browser with a refusal frame, so nothing reaches
-Flow. A clip Flow has already rendered at 1080p sends no ``p0UkFb`` at all: Flow serves
-the stored file through ``as29s`` (measured 2026-11-28). So the refused run comes first,
-on a clip whose export is not rendered yet, and the positive control follows on the same
-clip with no interception: it must send ``p0UkFb`` and write the file, which proves the
-route matched the RPC the click really sends. A control run first would render the clip
-and leave nothing to refuse.
+**How.** The positive control runs first, with a pass-through route on ``batchexecute``:
+clip A's 1080p export must send ``p0UkFb`` and write the file, which proves the route
+matches the RPC the click really sends. Then clip B's ``p0UkFb`` is fulfilled in the
+browser with a refusal frame, so nothing reaches Flow. Two clips are needed because a
+clip Flow has already rendered at 1080p sends no ``p0UkFb`` at all: Flow serves the stored
+file through ``as29s`` (measured 2026-11-28), so the control leaves clip A with nothing to
+refuse. Clips that Flow does not offer 1080p for, or has already rendered, are passed over.
 
 **Cost.** Always 1080p, never 4K: the 1080p export measured 0 credits (2026-10-07 on the
 menu path, 2026-11-27 on the direct path). The UI transport is pinned so the menu path
@@ -30,11 +30,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.api.client import FlowApiClient
@@ -46,8 +48,8 @@ from gflow_cli.errors import UpscaleUnavailableError, WafRejectionError, exit_co
 scenarios("../features/upscale_refusal_contract.feature")
 
 _EXPORT_RPC = "p0UkFb"
-#: Clips tried before a missing 1080p offer or an already-rendered export becomes a skip.
-_CLIP_TRIES = 10
+#: Clips tried, across both runs, before missing offers and stored renders become a skip.
+_CLIP_TRIES = 15
 _STATUS = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [mc.UNUSUAL_ACTIVITY_REASON]]]]
 _REFUSAL_BODY = ")]}'\n\n1234\n" + json.dumps(
     [["wrb.fr", _EXPORT_RPC, None, None, None, _STATUS, "generic"]]
@@ -63,7 +65,11 @@ def _rpcids(req: Any) -> set[str]:
 
 
 @pytest.fixture
-def world(e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+def world(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[dict[str, Any]]:
+    """One browser for the whole scenario: relaunching per clip raced Chrome's own exit
+    on the profile lock after a slow close (``ProcessSingleton``)."""
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
         pytest.skip("GFLOW_CLI_E2E_PROFILE required")
@@ -77,64 +83,95 @@ def world(e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ]
     if not rows:
         pytest.skip(f"no catalogued clips for profile {profile!r}")
-    return {
-        "profile": e2e_profile_dir,
+    world: dict[str, Any] = {
         "rows": rows,
         "tmp": tmp_path,
         "seen": set(),
+        "used": set(),
         "fulfilled": 0,
+        "refuse": False,
     }
-
-
-async def _export(world: dict[str, Any], row: Any, *, refuse: bool) -> Path:
-    world["seen"], world["fulfilled"] = set(), 0
 
     async def route(r: Any, req: Any) -> None:
         rpcids = _rpcids(req)
         world["seen"] |= rpcids
-        if refuse and rpcids == {_EXPORT_RPC}:
+        if world["refuse"] and rpcids == {_EXPORT_RPC}:
             await r.fulfill(status=200, content_type="application/json", body=_REFUSAL_BODY)
             world["fulfilled"] += 1
             return
         await r.continue_()
 
-    async with FlowApiClient(profile_dir=world["profile"], transport="ui_automation") as client:
+    loop = asyncio.new_event_loop()
+    client = FlowApiClient(profile_dir=e2e_profile_dir, transport="ui_automation")
+    loop.run_until_complete(client.__aenter__())
+    try:
         assert client._context is not None  # noqa: SLF001
-        await client._context.route("**/batchexecute*", route)  # noqa: SLF001
-        out = world["tmp"] / f"{row.media_id}_{'refused' if refuse else 'control'}.mp4"
-        result = await client.upsample_video(
-            media_id=row.media_id, project_id=row.project_id, scale="1080p", out_path=out
-        )
+        loop.run_until_complete(client._context.route("**/batchexecute*", route))  # noqa: SLF001
+        world["client"], world["loop"] = client, loop
+        yield world
+    finally:
+        loop.run_until_complete(client.__aexit__(None, None, None))
+        loop.close()
+
+
+async def _export(world: dict[str, Any], row: Any) -> Path:
+    world["seen"], world["fulfilled"] = set(), 0
+    out = world["tmp"] / f"{row.media_id}_{'refused' if world['refuse'] else 'control'}.mp4"
+    result = await world["client"].upsample_video(
+        media_id=row.media_id, project_id=row.project_id, scale="1080p", out_path=out
+    )
     return Path(str(result))
 
 
-@given("a catalogued clip whose 1080p export Flow has not rendered yet")
-def _candidates(world: dict[str, Any]) -> None:
-    """Nothing is sent here; the When step tries clips until one sends ``p0UkFb``."""
-
-
-@when("its 1080p export's p0UkFb reply is replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame")
-def _refused_run(world: dict[str, Any]) -> None:
-    async def run() -> None:
-        passed: list[str] = []
-        for row in world["rows"][:_CLIP_TRIES]:
-            try:
-                await _export(world, row, refuse=True)
-            except UpscaleUnavailableError as exc:  # Flow offers no 1080p for this clip
-                passed.append(f"{row.media_id}: {exc.detail}")
-                continue
-            except WafRejectionError as exc:
-                world["row"], world["error"] = row, exc
-                return
-            # The export completed with p0UkFb intercepted: Flow served a stored render.
-            assert _EXPORT_RPC not in world["seen"], (
-                f"{_EXPORT_RPC} was sent but not refused: it shared a request with another "
-                f"rpc ({sorted(world['seen'])}), which the route passes through"
-            )
+async def _first(world: dict[str, Any]) -> None:
+    """Export clips in turn until one sends ``p0UkFb``; record the clip and its outcome."""
+    refuse = world["refuse"]
+    passed: list[str] = []
+    for row in world["rows"][:_CLIP_TRIES]:
+        if row.media_id in world["used"]:
+            continue
+        world["used"].add(row.media_id)
+        try:
+            saved = await _export(world, row)
+        except UpscaleUnavailableError as exc:  # Flow offers no 1080p for this clip
+            passed.append(f"{row.media_id}: {exc.detail}")
+            continue
+        except PlaywrightTimeoutError as exc:
+            if "not enabled" not in str(exc):
+                raise
+            # The clip's download control stayed disabled (not hydrated); #1564 owns that.
+            passed.append(f"{row.media_id}: download control disabled")
+            continue
+        except WafRejectionError as exc:
+            if not refuse:
+                raise  # a real refusal on the control run is a failure, not a skip
+            world["error"] = exc
+            return
+        if _EXPORT_RPC not in world["seen"]:  # a stored render: nothing was exported
             passed.append(f"{row.media_id}: already rendered (no {_EXPORT_RPC})")
-        pytest.skip(f"no clip with an unrendered 1080p export among {len(passed)}: {passed}")
+            continue
+        assert not refuse, (
+            f"{_EXPORT_RPC} was sent but not refused: it shared a request with another rpc "
+            f"({sorted(world['seen'])}), which the route passes through"
+        )
+        world["control"] = saved
+        return
+    pytest.skip(f"no clip with an unrendered 1080p export among {len(passed)}: {passed}")
 
-    asyncio.run(run())
+
+@given("a clip whose 1080p export with no interception sends p0UkFb and writes the file")
+def _control(world: dict[str, Any]) -> None:
+    world["loop"].run_until_complete(_first(world))
+    assert world["control"].is_file(), f"control export reported {world['control']}, no file"
+
+
+@when(
+    "another clip's 1080p export has its p0UkFb reply replaced with a "
+    "PUBLIC_ERROR_UNUSUAL_ACTIVITY frame"
+)
+def _refused_run(world: dict[str, Any]) -> None:
+    world["refuse"] = True
+    world["loop"].run_until_complete(_first(world))
 
 
 @then("gflow raises a WAF rejection with exit code 10")
@@ -150,12 +187,3 @@ def _outcome(world: dict[str, Any]) -> None:
     pd = world["error"].to_problem_details()
     assert (pd["charged"], pd["next_action"]) == ("no", "wait"), pd
     assert "retry_after" not in pd
-
-
-@then("the same export with no interception sends p0UkFb and writes the file")
-def _control(world: dict[str, Any]) -> None:
-    saved = asyncio.run(_export(world, world["row"], refuse=False))
-    assert _EXPORT_RPC in world["seen"], (
-        f"the export sent {sorted(world['seen'])}, not {_EXPORT_RPC}"
-    )
-    assert saved.is_file(), f"control export reported {saved} but wrote nothing"

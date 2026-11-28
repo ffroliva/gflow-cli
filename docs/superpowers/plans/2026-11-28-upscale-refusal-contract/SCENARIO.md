@@ -77,10 +77,10 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 2. Rows 10-11: the image `SPrCad` listener maps it per resolution.
 3. Rows 7, 12: `waf_final` and `_submit_refusal` facts agree with their hints.
 4. One mapping function in `src/gflow_cli/api/refusal.py`; no raise site builds its own.
-5. Row 1 as a $0 e2e: route-fulfil `p0UkFb` at 1080p with a refusal frame, then a
-   positive control with the route off on the same clip. Never 4K. The control follows the
-   refused run because a successful export renders the clip, after which Flow sends no
-   `p0UkFb` for it (row 20).
+5. Row 1 as a $0 e2e: a positive control with a pass-through route first (clip A must send
+   `p0UkFb` and write the file), then `p0UkFb` route-fulfilled at 1080p with a refusal frame
+   on a second clip. Never 4K. Two clips are needed because a successful export renders the
+   clip, after which Flow sends no `p0UkFb` for it (row 20).
 6. CHANGELOG `### Changed`: exit 7 -> 10 (43 -> 10 under `GFLOW_CLI_EXIT_CODES=2`) and
    `waf_final` `next_action` `none` -> `wait`; `docs/ERRORS.md` updated.
 
@@ -100,11 +100,10 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 @e2e @e2e_auth
 Feature: Upscale refusal contract
   Scenario: A 1080p export whose p0UkFb reply is a refusal frame reads not charged, wait
-    Given a catalogued clip whose 1080p export Flow has not rendered yet
-    When its 1080p export's p0UkFb reply is replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame
+    Given a clip whose 1080p export with no interception sends p0UkFb and writes the file
+    When another clip's 1080p export has its p0UkFb reply replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame
     Then gflow raises a WAF rejection with exit code 10
     And the refusal reads charged "no" and next_action "wait"
-    And the same export with no interception sends p0UkFb and writes the file
 ```
 
 ## Known-issues cross-reference

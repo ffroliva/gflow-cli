@@ -882,6 +882,24 @@ async def _recover_images(
     return images
 
 
+def _unusual_activity_submit(
+    text: str, rpcid: str, code: int | None, route: str
+) -> WafRejectionError | ContentPolicyError:
+    """The direct path's rule: one refusal frame and no generation record is not billed
+    (spike 2026-09-27, #1548); anything else may have been."""
+    try:
+        outcome = classify_reply(rpcid, 200, text)
+    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+        return exc
+    billed = not isinstance(outcome, RefusedNotBilled)
+    return unusual_activity_refusal(
+        f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
+        route=route,
+        charged="maybe" if billed else "no",
+        next_action="reconcile" if billed else "wait",
+    )
+
+
 def _submit_refusal(
     text: str, rpcids: tuple[str, ...]
 ) -> WafRejectionError | ContentPolicyError | None:
@@ -901,19 +919,7 @@ def _submit_refusal(
         if err.reasons:
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            # The direct path's rule: one refusal frame and no generation record is not
-            # billed (spike 2026-09-27, #1548); anything else may have been.
-            try:
-                outcome = classify_reply(err.rpcid, 200, text)
-            except ContentPolicyError as exc:  # a safety frame beside the refusal names it
-                return exc
-            billed = not isinstance(outcome, RefusedNotBilled)
-            return unusual_activity_refusal(
-                f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
-                route=route,
-                charged="maybe" if billed else "no",
-                next_action="reconcile" if billed else "wait",
-            )
+            return _unusual_activity_submit(text, err.rpcid, err.code, route)
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)

@@ -2944,7 +2944,7 @@ if [ "$rc" -ne 0 ]; then
     7)   echo "Flow API shape changed — upgrade gflow-cli or file a bug"; exit 1 ;;
     8)   echo "Auth profile is missing a required credential — run: gflow auth login"; exit 1 ;;
     9|12) echo "Operation timed out — if it was after submit, check the project in Flow before re-running"; exit 1 ;;
-    10)  echo "Flow rejected the request — adjust the prompt/request and retry"; exit 1 ;;
+    10)  echo "Flow refused the request — follow next_action in the error (wait, or reconcile a possible charge)"; exit 1 ;;
     11)  echo "Configuration error — fix the option or env var shown above"; exit 1 ;;
     13)  echo "Security guard blocked unsafe local state — follow the error guidance"; exit 1 ;;
     14)  echo "Sign-in rejected the browser (navigator.webdriver) — run: gflow auth login"; exit 1 ;;
