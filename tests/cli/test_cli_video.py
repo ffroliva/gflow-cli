@@ -859,6 +859,7 @@ def test_media_picker_metadata_ignores_unknown_and_unnamed_assets(
             if media_id == "uuid-unnamed":
                 return SimpleNamespace(
                     kind=AssetKind.IMAGE,
+                    flow_project_id=None,
                     metadata_json={},
                     local_files=[],
                 )
@@ -954,6 +955,7 @@ def test_media_picker_metadata_filters_non_images_and_stale_files(
     def _asset(kind: AssetKind, path: Path) -> SimpleNamespace:
         return SimpleNamespace(
             kind=kind,
+            flow_project_id=None,
             metadata_json={},
             local_files=[
                 SimpleNamespace(
@@ -975,6 +977,7 @@ def test_media_picker_metadata_filters_non_images_and_stale_files(
                 "uuid-image": _asset(AssetKind.IMAGE, valid),
                 "uuid-mutated": SimpleNamespace(
                     kind=AssetKind.IMAGE,
+                    flow_project_id=None,
                     metadata_json={},
                     local_files=[
                         SimpleNamespace(

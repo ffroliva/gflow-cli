@@ -60,7 +60,7 @@ _MIGRATED_VIDEO = (
     "extend from a Flow media UUID or local video file (with optional --duration "
     "3-10 and up to 3 local --ref images). Not driven there yet (exit 36): a video "
     "frame UUID the catalog does not record in this --project (or without a caption), "
-    "an r2v reference by Flow media UUID or @Name, a frame by @Name, character "
+    "an r2v reference by Flow media UUID or @Name, character "
     "references on t2v/i2v, a character given by id without a name, and extend "
     "chains, --scene and --seed. The agent-only composer (#799) takes text-to-video "
     "only."

@@ -1024,19 +1024,27 @@ the editor's frame slot via the media dialog, then Flow fires
 > are served for `--initial-frame` and `--end-frame` (including mixed local + UUID pairs,
 > [#1542](https://github.com/ffroliva/gflow-cli/issues/1542)):
 >
-> - **Local files:** gflow uploads the file through the editor's own Upload entry (it stays in
->   the project's library like any upload — a second run uploads it again), finds it in the
->   Frames picker under its run-unique upload name (`hero.png` uploads as `hero-a1b2c3d4.png`,
->   #792), and refuses to submit unless the app's own submit body carries that media id with
->   an i2v/interpolation model key (exit 7 otherwise, aborted before send so nothing is billed,
+> - **Default shape (direct HTTP, since v0.108.0):** a local `--initial-frame` at 9:16 with
+>   the default Veo 3.1 Lite model and no `--duration`, `--resolution`, `--end-frame`, or
+>   `--max-credits` uploads the frame and submits over direct HTTP with a headless browser
+>   ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)).
+> - **Local files (UI route):** other local start-frame shapes and local `--end-frame`
+>   interpolation upload the file through the editor's own Upload entry (it stays in the
+>   project's library like any upload — a second run uploads it again), find it in the Frames
+>   picker under its run-unique upload name (`hero.png` uploads as `hero-a1b2c3d4.png`, #792),
+>   and refuse to submit unless the app's own submit body carries that media id with an
+>   i2v/interpolation model key (exit 7 otherwise, aborted before send so nothing is billed,
 >   #1178).
-> - **In-project image UUIDs (#1542):** when the local catalog records the UUID in the target
->   `--project` with a Flow caption, gflow reads its `/asb/<token>` from the project grid
->   (reloading up to ~90 s for a just-generated tile), binds the matching option in the Frames
->   picker with **zero `maseQ` upload**, and asserts the outgoing `eb1hJf`/`nprQif` submit body
->   carries the exact UUID(s). Cross-project UUIDs, un-captioned UUIDs, and `@Name` frames
->   still exit 36 before launching Chrome. An account served labs.google keeps the labs driver
->   for those unported forms.
+> - **In-project image UUIDs (UI route, #1542):** when the local catalog records the UUID in
+>   the target `--project` with a Flow caption, gflow reads its `/asb/<token>` from the
+>   project grid (reloading up to ~90 s, plus at most one reload cycle, for a just-generated
+>   tile; a live tile not rendered in the grid also times out with exit 32), binds the
+>   matching option in the Frames picker with **zero `maseQ` upload** (on mixed local + UUID
+>   pairs, only the local frame uploads), and asserts the outgoing `eb1hJf`/`nprQif` submit
+>   body carries the exact UUID(s). Cross-project and un-captioned UUIDs still exit 36 at
+>   zero cost before submit; `@Name` frames fail earlier with a CLI usage error (exit 2,
+>   path does not exist). An account served labs.google keeps the labs driver for unported
+>   forms.
 
 ```text
 gflow video i2v --initial-frame INITIAL [--end-frame LAST] PROMPT [--model] [--duration] [--resolution] [--count] [--aspect] [--ui-mode] [...]

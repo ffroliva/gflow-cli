@@ -75,8 +75,19 @@ def _find_two_captioned_images(
     return found
 
 
+def _probe_png(directory: Path, name: str) -> Path:
+    """A real 256x256 PNG so Flow's ``maseQ`` upload accepts it (1x1 files are rejected)."""
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (256, 256), (70, 70, 70))
+    ImageDraw.Draw(img).ellipse((64, 64, 192, 192), fill=(40, 90, 220))
+    path = directory / name
+    img.save(path, format="PNG")
+    return path
+
+
 @given("an existing migrated Flow project with two catalogued images", target_fixture="world")
-def _project_assets(e2e_profile_dir: Path) -> dict[str, Any]:
+def _project_assets(e2e_profile_dir: Path, tmp_path: Path) -> dict[str, Any]:
     profile_name = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     project_id = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     if not project_id:
@@ -88,6 +99,7 @@ def _project_assets(e2e_profile_dir: Path) -> dict[str, Any]:
         )
     return {
         "profile_dir": e2e_profile_dir,
+        "tmp_path": tmp_path,
         "project_id": project_id,
         "start_id": assets[0][0],
         "start_caption": assets[0][1],
@@ -96,21 +108,36 @@ def _project_assets(e2e_profile_dir: Path) -> dict[str, Any]:
     }
 
 
-async def _drive_aborted_submit(world: dict[str, Any], *, with_end: bool) -> None:
+async def _drive_aborted_submit(
+    world: dict[str, Any],
+    *,
+    with_end: bool,
+    local_start: bool = False,
+    same_uuid_end: bool = False,
+) -> None:
     project_id: str = world["project_id"]
-    start_id: str = world["start_id"]
-    start_caption: str = world["start_caption"]
-    end_id: str | None = world["end_id"] if with_end else None
-    end_caption: str = world["end_caption"] if with_end else ""
+    start_path = _probe_png(world["tmp_path"], "mixed_start.png") if local_start else None
+    start_id: str | None = None if local_start else world["start_id"]
+    start_caption: str = "" if local_start else world["start_caption"]
+    if same_uuid_end:
+        end_id: str | None = world["start_id"]
+        end_caption = world["start_caption"]
+    elif with_end:
+        end_id = world["end_id"]
+        end_caption = world["end_caption"]
+    else:
+        end_id = None
+        end_caption = ""
 
     request = GenerateVideoRequest(
         prompt="slow gentle camera push",
         mode=Mode.I2V,
         aspect=Aspect.PORTRAIT,
         model=VideoModel.VEO_3_1_LITE,
+        start_image=start_path,
         start_image_ref_id=start_id,
         start_image_ref_display_name=start_caption,
-        start_image_ref_in_project=True,
+        start_image_ref_in_project=bool(start_id),
         end_image_ref_id=end_id,
         end_image_ref_display_name=end_caption,
         end_image_ref_in_project=bool(end_id),
@@ -118,6 +145,7 @@ async def _drive_aborted_submit(world: dict[str, Any], *, with_end: bool) -> Non
 
     uploads: list[str] = []
     intercepted: dict[str, Any] = {}
+    bound_ids: dict[str, str | None] = {"start": start_id, "end": end_id}
 
     async with FlowApiClient(
         profile_dir=world["profile_dir"],
@@ -131,7 +159,7 @@ async def _drive_aborted_submit(world: dict[str, Any], *, with_end: bool) -> Non
         if surface == "agent_only":
             pytest.skip("account served agent-only composer (#799); i2v needs classic composer")
 
-        wanted = (start_id, end_id) if end_id else (start_id,)
+        wanted = mef.existing_frame_ref_ids(request)
         submit_seen = asyncio.Event()
 
         async def _guard_route(route: Route) -> None:
@@ -142,10 +170,12 @@ async def _drive_aborted_submit(world: dict[str, Any], *, with_end: bool) -> Non
                 uploads.append(rpc)
             if rpc in SUBMIT_RPCS:
                 # Judge the body here without storing raw f.req (which holds reCAPTCHA tokens).
+                exp_start = bound_ids["start"] or ""
+                exp_end = bound_ids["end"]
                 problem = (
-                    _interpolation_body_problem(body, rpc, start_id, end_id)
-                    if end_id is not None
-                    else _i2v_body_problem(body, rpc, start_id)
+                    _interpolation_body_problem(body, rpc, exp_start, exp_end)
+                    if exp_end is not None
+                    else _i2v_body_problem(body, rpc, exp_start)
                 )
                 intercepted["rpc"] = rpc
                 intercepted["problem"] = problem
@@ -157,12 +187,16 @@ async def _drive_aborted_submit(world: dict[str, Any], *, with_end: bool) -> Non
                 await route.continue_()
 
         # Install the batchexecute route BEFORE lookup/frame binding so any accidental
-        # `maseQ` upload during picker binding is observed and fails the zero-upload assertion.
+        # `maseQ` upload during picker binding is observed and fails the upload-count assertion.
         await page.route(BATCHEXECUTE_GLOB, _guard_route)
         try:
             tokens = await mef.await_existing_frame_tokens(composer, page, project_id, wanted)
             await composer.apply_video_settings(page, request)
-            await mef.attach_video_frames(composer, page, project_id, request, tokens)
+            actual_start, actual_end = await mef.attach_video_frames(
+                composer, page, project_id, request, tokens
+            )
+            bound_ids["start"] = actual_start
+            bound_ids["end"] = actual_end
             await composer.send_prompt(page, request.prompt, append=False)
             submit_btn = page.locator("button").filter(has=_ligature(page, "arrow_forward")).first
             await composer._await_submit_enabled(  # noqa: SLF001
@@ -174,6 +208,7 @@ async def _drive_aborted_submit(world: dict[str, Any], *, with_end: bool) -> Non
             await page.unroute(BATCHEXECUTE_GLOB, _guard_route)
 
     world["uploads"] = uploads
+    world["bound_ids"] = bound_ids
     world["intercepted"] = intercepted
 
 
@@ -187,9 +222,30 @@ def _run_start_and_end(world: dict[str, Any]) -> None:
     asyncio.run(_drive_aborted_submit(world, with_end=True))
 
 
+@when(
+    "the migrated composer binds a local Start image and the End UUID frame "
+    "and intercepts the submit"
+)
+def _run_mixed_local_start_uuid_end(world: dict[str, Any]) -> None:
+    asyncio.run(_drive_aborted_submit(world, with_end=True, local_start=True))
+
+
+@when(
+    "the migrated composer binds the same Start UUID for both Start and End frames "
+    "and intercepts the submit"
+)
+def _run_same_uuid_start_and_end(world: dict[str, Any]) -> None:
+    asyncio.run(_drive_aborted_submit(world, with_end=True, same_uuid_end=True))
+
+
 @then("zero maseQ uploads were sent")
 def _assert_zero_uploads(world: dict[str, Any]) -> None:
     assert world["uploads"] == [], f"unexpected maseQ upload(s): {world['uploads']}"
+
+
+@then("exactly one maseQ upload was sent")
+def _assert_one_upload(world: dict[str, Any]) -> None:
+    assert len(world["uploads"]) == 1, f"expected 1 maseQ upload, got: {world['uploads']}"
 
 
 @then("the intercepted eb1hJf submit body carries the Start media id")
@@ -201,6 +257,25 @@ def _assert_eb1hjf_body(world: dict[str, Any]) -> None:
 
 @then("the intercepted nprQif submit body carries both Start and End media ids")
 def _assert_nprqif_body(world: dict[str, Any]) -> None:
+    intercepted = world["intercepted"]
+    assert intercepted.get("rpc") == INTERPOLATION_SUBMIT_RPC, intercepted
+    assert intercepted.get("problem") is None, f"nprQif body rejected: {intercepted['problem']}"
+
+
+@then("the intercepted nprQif submit body carries the uploaded Start id and the End media id")
+def _assert_mixed_nprqif_body(world: dict[str, Any]) -> None:
+    bound = world["bound_ids"]
+    assert bound["start"] and bound["start"] != world["end_id"], bound
+    assert bound["end"] == world["end_id"], bound
+    intercepted = world["intercepted"]
+    assert intercepted.get("rpc") == INTERPOLATION_SUBMIT_RPC, intercepted
+    assert intercepted.get("problem") is None, f"nprQif body rejected: {intercepted['problem']}"
+
+
+@then("the intercepted nprQif submit body carries the Start media id for both Start and End")
+def _assert_same_uuid_nprqif_body(world: dict[str, Any]) -> None:
+    bound = world["bound_ids"]
+    assert bound["start"] == world["start_id"] and bound["end"] == world["start_id"], bound
     intercepted = world["intercepted"]
     assert intercepted.get("rpc") == INTERPOLATION_SUBMIT_RPC, intercepted
     assert intercepted.get("problem") is None, f"nprQif body rejected: {intercepted['problem']}"

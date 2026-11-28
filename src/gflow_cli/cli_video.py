@@ -76,7 +76,7 @@ from gflow_cli.cli_video_reporting import (
     _report_migrated_extend,
 )
 from gflow_cli.config import UiMode, get_settings
-from gflow_cli.data.models import AssetKind, OperationKind
+from gflow_cli.data.models import AssetKind, AssetLookup, OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
@@ -514,16 +514,15 @@ class _I2VParams:
 
 def _record_frame_asset_meta(
     media_id: str,
-    asset: Any,
+    asset: AssetLookup,
     out: tuple[dict[str, str], dict[str, tuple[Path, str]], dict[str, str]],
 ) -> None:
     display_names, local_files, project_ids = out
     display_name = asset.metadata_json.get("display_name")
     if isinstance(display_name, str) and display_name:
         display_names[media_id] = display_name
-    flow_project_id = getattr(asset, "flow_project_id", None)
-    if isinstance(flow_project_id, str) and flow_project_id:
-        project_ids[media_id] = flow_project_id
+    if asset.flow_project_id:
+        project_ids[media_id] = asset.flow_project_id
     for local_file in asset.local_files:
         if (path := verified_local_path(local_file)) is not None:
             assert local_file.sha256 is not None

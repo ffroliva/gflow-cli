@@ -523,11 +523,14 @@ async def run_video(
     """The migrated-host twin of the labs ``_generate_video_locked`` tail: same
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
 
-    t2v, i2v from local start (and end) frames (uploaded through the editor and
-    bound on the Start/End chips by file name), and r2v from local ``--ref``
-    files. A frame or reference given by UUID / ``@Name`` is not ported yet. The
-    project is created by ``FlowApiClient`` before this runs (#864), so reaching
-    here without one means a caller bypassed the client.
+    t2v, i2v from local start/end frames (uploaded through the editor and bound
+    on the Start/End chips by run-unique file name) or captioned image UUIDs
+    catalogued in the same ``--project`` (#1542, bound in place by grid
+    ``/asb/<token>`` with zero upload), and r2v from local ``--ref`` files and/or
+    named characters. Cross-project or un-captioned frame UUIDs and unported
+    reference forms exit 36 before submit. The project is created by
+    ``FlowApiClient`` before this runs (#864), so reaching here without one means
+    a caller bypassed the client.
     """
     unported = _unported_form(request)
     pid, composer, surface = await _prepare_video_composer(

@@ -1266,6 +1266,10 @@ async def gflow_generate_image(
         "final (retryable false, next_action none). Other shapes, and any capped video, open "
         "a visible browser; browser_visibility overrides. The result names route, visibility "
         "and retried. "
+        "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
+        "catalog records in project with a caption; it is bound on the UI path with no upload, "
+        "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
+        "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
         "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
     ),
 )

@@ -98,7 +98,10 @@ async def await_existing_frame_tokens(
     """Read each frame UUID's ``/asb/<token>`` from the project grid, reloading if needed.
 
     Must run BEFORE :meth:`MigratedComposer.apply_video_settings` so any reload for a
-    just-generated tile cannot wipe selected video settings.
+    just-generated tile cannot wipe selected video settings. Because the deadline is
+    checked at the top of each loop iteration, the wait can overrun ``EXISTING_REF_WAIT_S``
+    by one reload cycle. A live tile that is not currently rendered in the grid also times
+    out and raises :class:`ReferenceNotFoundError` (exit 32).
     """
     from gflow_cli.api.transports import agent_only_composer as agent  # noqa: PLC0415 - cycle
 

@@ -157,7 +157,7 @@ the clip). Two real clips were generated this way on 2026-09-05 — spike
 `docs/superpowers/spikes/2026-09-05-migrated-host-wire-protocol.md`. Routing
 (`GFLOW_CLI_FLOW_HOST=auto`): flow.google.com is the **default** host for that
 command on every account — moved or not; `flow.google.com` forces it for
-everything, and `labs.google` switches the migrated composer off. Limits today: `t2v`, `i2v` from local start/end frames or captioned image UUIDs the catalog records in the same `--project` (#1542; matched by grid `/asb/<token>` with zero upload — cross-project/un-captioned UUIDs and `@Name` frames still exit 36), and `r2v` from local `--ref` files
+everything, and `labs.google` switches the migrated composer off. Limits today: `t2v`, `i2v` from local start/end frames or captioned image UUIDs the catalog records in the same `--project` (#1542; matched by grid `/asb/<token>` with zero upload — cross-project or un-captioned UUIDs still exit 36 before submit; `@Name` frames fail earlier with a CLI usage error, exit 2), and `r2v` from local `--ref` files
 (see the next paragraph), plus `image t2i` and `image i2i` (local files or same-`--project` catalogued UUIDs, #995) — unsupported
 forms still exit 36.
 

@@ -119,8 +119,9 @@ Other video modes still refuse characters (exit 36), and a video `@Name` exits 2
   this path never meets Flow's one-time upload-terms dialog. On `video i2v`, mixed local +
   UUID pairs are supported, and if a stored caption was renamed in Flow the Frames picker
   clears the search box to match the exact `/asb/<token>` in the unfiltered project list.
-  **Behaviour change:** a same-project image since deleted in Flow used to exit 36 at once;
-  it now spends up to ~90 s (`EXISTING_REF_WAIT_S`) reloading the grid, then exits 32.
+  **Behaviour change:** a same-project image since deleted in Flow (or not rendered in the
+  project grid) used to exit 36 at once; it now spends up to ~90 s (`EXISTING_REF_WAIT_S`,
+  plus at most one reload cycle) reloading the grid, then exits 32.
 - **A renamed image heals itself (#546).** If the image was renamed in Flow after gflow
   recorded it, the stored caption no longer matches the picker. gflow reads the current
   caption from the page's own `@` picker and retries within the same reload budget, then
