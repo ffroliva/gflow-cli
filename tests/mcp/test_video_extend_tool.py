@@ -215,6 +215,7 @@ async def test_mcp_extend_preserves_mixed_ref_order_and_runs_worker(
 
     assert result["status"] == "completed", result
     assert client_cls.call_args.kwargs["visibility"] is launch
+    assert (result["route"], result["visibility"]) == ("ui", launch.value)
     assert len(captured_calls) == 1
     call = captured_calls[0]
     assert call["source_video"] == clip.resolve()

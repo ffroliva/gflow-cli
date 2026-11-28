@@ -851,12 +851,13 @@ class FlowWorker:
         if output_file_val:
             out_path.parent.mkdir(parents=True, exist_ok=True)
 
+        visibility = extend_visibility(settings, transport=transport)
         async with FlowApiClient(
             profile_dir=profile_dir,
             transport=transport,
             out_dir=out_dir,
             settings=settings,
-            visibility=extend_visibility(settings, transport=transport),
+            visibility=visibility,
         ) as client:
             if project_id is None:
                 created = await client.create_project(
@@ -902,6 +903,7 @@ class FlowWorker:
                 media_id=outcome.source_media_id or req.source_media_id or outcome.record.media_id,
                 project_id=resolved_project,
                 outcome=outcome,
+                visibility=visibility.value,
             )
         except DataStoreError as exc:  # the catalog never fails a paid run
             logger.warning("Failed to record video extend", exc_info=exc)

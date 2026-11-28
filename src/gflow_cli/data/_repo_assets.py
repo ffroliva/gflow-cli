@@ -129,7 +129,13 @@ class AssetsRepo(RepositoryBase):
             )
 
     def note_asset_extended(
-        self, profile_name: str, flow_media_id: str, *, model_key: str | None, workflow_id: str
+        self,
+        profile_name: str,
+        flow_media_id: str,
+        *,
+        model_key: str | None,
+        workflow_id: str,
+        visibility: str | None = None,
     ) -> bool:
         """Record a finished extend that grew this clip in place (#1184); ``False``: no row.
 
@@ -137,7 +143,7 @@ class AssetsRepo(RepositoryBase):
         (from a freshly uploaded local-video extend) settles to completed. The stored
         duration is cleared because the clip is now longer. ``extend_workflow_id`` is the
         billed generation. A later extend overwrites these keys: they describe the latest
-        extend. No row, no-op.
+        extend, including its path (``route`` "ui", ``visibility``, #1554). No row, no-op.
         """
         with self._store.transaction(immediate=True):
             cursor = self._store.conn.execute(
@@ -152,11 +158,14 @@ class AssetsRepo(RepositoryBase):
                         COALESCE(metadata_json, '{}'),
                         '$.extended_by', ?,
                         '$.extend_workflow_id', ?,
-                        '$.extended_at', ?
+                        '$.extended_at', ?,
+                        '$.route', 'ui',
+                        '$.visibility', ?,
+                        '$.retried', json('false')
                     )
                 WHERE profile_name = ? AND flow_media_id = ?
                 """,
-                (model_key, workflow_id, _utc_now(), profile_name, flow_media_id),
+                (model_key, workflow_id, _utc_now(), visibility, profile_name, flow_media_id),
             )
         return cursor.rowcount > 0
 

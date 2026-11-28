@@ -1833,3 +1833,35 @@ async def test_only_the_migrated_extend_launches_headless_by_default(
     assert seen, "no client was built"
     expected = BrowserVisibility.HEADLESS if migrated else None
     assert seen[0].get("visibility") is expected
+
+
+def test_the_migrated_extend_json_names_its_route_and_launch() -> None:
+    """#1554: like the direct shapes, the extend result says which path and browser ran."""
+    from gflow_cli.api.transports.batchexecute import GenerationRecord
+    from gflow_cli.api.transports.migrated_extend import ExtendOutcome
+    from gflow_cli.cli_video_reporting import _migrated_extend_payload
+
+    record = GenerationRecord(
+        workflow_id="wf",
+        project_id=PROJECT,
+        media_id=MEDIA,
+        status=3,
+        video_url=None,
+        poster_url=None,
+        size_bytes=None,
+    )
+    outcome = ExtendOutcome(record=record, video=None, model_key="k", aspect="16:9", scene_id=None)
+    payload = _migrated_extend_payload(
+        outcome,
+        "out.mp4",
+        profile_name="p",
+        media_id=MEDIA,
+        project_id=PROJECT,
+        aspect=None,
+        visibility="headless",
+    )
+    assert (payload["route"], payload["visibility"], payload["retried"]) == (
+        "ui",
+        "headless",
+        False,
+    )

@@ -246,13 +246,18 @@ class VideoRecordingMixin(RecorderCore):
         model_key: str | None,
         local_path: Path | None = None,
         cloud_storage_info: CloudStorageInfo | None = None,
+        visibility: str | None = None,
     ) -> bool:
         """Note a finished extend that grew ``media_id`` in place (#1184).
 
         Returns ``False`` for a clip the catalog does not hold, which is left unrecorded
         here; :meth:`record_migrated_extend` writes a row for such a clip instead."""
         if not self.repository.note_asset_extended(
-            profile_name, media_id, model_key=model_key, workflow_id=workflow_id
+            profile_name,
+            media_id,
+            model_key=model_key,
+            workflow_id=workflow_id,
+            visibility=visibility,
         ):
             return False
         if local_path is not None or cloud_storage_info is not None:
@@ -279,8 +284,11 @@ class VideoRecordingMixin(RecorderCore):
         media_id: str,
         project_id: str | None,
         outcome: ExtendOutcome,
+        visibility: str | None = None,
     ) -> None:
         """Catalog one finished flow.google.com extend of ``media_id`` (CLI and worker).
+
+        ``visibility`` is the browser the run launched (#1554), reported back by MCP.
 
         An extend that grew the source in place (#1184) updates its row and file; a source
         the catalog does not hold yet (made in Flow's UI, or another machine) gets a row
@@ -310,6 +318,7 @@ class VideoRecordingMixin(RecorderCore):
             outcome.model_key,
             local_path=local_path,
             cloud_storage_info=cloud_info,
+            visibility=visibility,
         ):
             return
         succeeded = target is not None or record.is_done
@@ -326,6 +335,7 @@ class VideoRecordingMixin(RecorderCore):
                 local_path=local_path,
                 project_id=project_id,
                 workflow_id=record.workflow_id,
+                visibility=visibility,
             ),
             cloud_storage_info=cloud_info,
             model=outcome.model_key,
@@ -333,7 +343,11 @@ class VideoRecordingMixin(RecorderCore):
         )
         if in_place:
             self.repository.note_asset_extended(
-                profile_name, media_id, model_key=outcome.model_key, workflow_id=record.workflow_id
+                profile_name,
+                media_id,
+                model_key=outcome.model_key,
+                workflow_id=record.workflow_id,
+                visibility=visibility,
             )
 
     def record_started_video(
