@@ -163,7 +163,8 @@ place today:
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p
   video, 2K image) read `no` / `wait`; 720p and the 270p GIF, whose billing has not been measured,
-  read `maybe` / `wait`; 4K, which bills on click, and a refusal on the `jwpduf` status poll, which
+  read `maybe` / `wait`; 4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,

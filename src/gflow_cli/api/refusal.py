@@ -53,8 +53,8 @@ def unusual_activity_refusal(
     detail: str,
     *,
     route: str,
-    charged: Charged = "no",
-    next_action: NextAction = "wait",
+    charged: Charged,
+    next_action: NextAction,
 ) -> WafRejectionError:
     """A not-retryable refusal whose hint states what ``charged`` and ``next_action`` say."""
     return WafRejectionError(
@@ -69,8 +69,9 @@ def unusual_activity_refusal(
 def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejectionError:
     """The refusal of an upscale or export RPC at ``scale`` (``1080p``, ``4k``, ``2k``, ...).
 
-    A free scale reads ``no`` / ``wait``; an unmeasured one ``maybe`` / ``wait``; 4K, which
-    bills on click, and the post-accept status poll read ``maybe`` / ``reconcile``.
+    A free scale reads ``no`` / ``wait``; an unmeasured one ``maybe`` / ``wait``; 4K (video
+    bills on click; image is unmeasured and treated the same) and the post-accept status poll
+    read ``maybe`` / ``reconcile``.
     """
     scale = scale.strip().lower()
     charged: Charged

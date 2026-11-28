@@ -903,7 +903,11 @@ def _submit_refusal(
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
             # The direct path's rule: one refusal frame and no generation record is not
             # billed (spike 2026-09-27, #1548); anything else may have been.
-            billed = not isinstance(classify_reply(err.rpcid, 200, text), RefusedNotBilled)
+            try:
+                outcome = classify_reply(err.rpcid, 200, text)
+            except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+                return exc
+            billed = not isinstance(outcome, RefusedNotBilled)
             return unusual_activity_refusal(
                 f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
                 route=route,

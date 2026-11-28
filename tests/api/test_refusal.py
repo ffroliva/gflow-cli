@@ -135,3 +135,22 @@ def test_upscale_refusal_reads_the_scale_case_insensitively() -> None:
     err = upscale_refusal(rpcid="p0UkFb", code=7, scale=" 4K ")
 
     assert (err.charged, err.next_action) == ("maybe", "reconcile")
+
+
+def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_raise() -> None:
+    """``_submit_refusal`` returns an error; the classifier it consults raises on a safety
+    frame, which would escape the response listener and end the run as a timeout."""
+    import json
+
+    from gflow_cli.api.transports._mc_common import _submit_refusal
+    from gflow_cli.errors import CONTENT_SAFETY_REASONS, ContentPolicyError
+
+    safety = sorted(CONTENT_SAFETY_REASONS)[0]
+    frames = [
+        ["wrb.fr", "ogiZ0b", None, None, None, [7, None, [["t", [_UNUSUAL]]]]],
+        ["wrb.fr", "ogiZ0b", None, None, None, [3, None, [["t", [safety]]]]],
+    ]
+
+    err = _submit_refusal(")]}'\n\n1234\n" + json.dumps(frames), ("ogiZ0b",))
+
+    assert isinstance(err, ContentPolicyError)
