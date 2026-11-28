@@ -760,6 +760,17 @@ def client_visibility(
     return plan_visibility(settings.browser_visibility, routes)
 
 
+def extend_visibility(settings: Settings, *, transport: str | None = None) -> BrowserVisibility:
+    """The launch visibility of a video extend on flow.google.com (#1554).
+
+    The extend still drives Flow's UI, but that surface is measured headless
+    (``docs/superpowers/spikes/2026-11-28-direct-video-extend.md``), so ``auto`` launches it
+    headless. An explicit setting wins, and the kill switch keeps the headed UI.
+    """
+    routes = () if _direct_transport(transport) else (Route.UI,)
+    return plan_visibility(settings.browser_visibility, routes)
+
+
 async def video_client_visibility(
     settings: Settings, profile_dir: Path, routes: Sequence[Route]
 ) -> BrowserVisibility:

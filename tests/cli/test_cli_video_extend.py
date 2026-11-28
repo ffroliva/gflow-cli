@@ -954,7 +954,8 @@ async def test_a_same_day_rerun_does_not_overwrite_the_default_file(
     from gflow_cli.cli_video import _extend_migrated_session
 
     monkeypatch.setattr(
-        "gflow_cli.cli_video.get_settings", lambda: SimpleNamespace(output_dir=tmp_path)
+        "gflow_cli.cli_video.get_settings",
+        lambda: SimpleNamespace(output_dir=tmp_path, browser_visibility="auto"),
     )
     day = tmp_path / "videos" / date.today().isoformat()
     plain = day / f"{MEDIA}_extend.mp4"

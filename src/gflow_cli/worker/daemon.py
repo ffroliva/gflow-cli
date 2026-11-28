@@ -14,6 +14,7 @@ import structlog
 from gflow_cli import telemetry
 from gflow_cli._cli_helpers import (
     client_visibility,
+    extend_visibility,
     image_route,
     slugify_project_name,
     video_client_visibility,
@@ -855,6 +856,7 @@ class FlowWorker:
             transport=transport,
             out_dir=out_dir,
             settings=settings,
+            visibility=extend_visibility(settings, transport=transport),
         ) as client:
             if project_id is None:
                 created = await client.create_project(
