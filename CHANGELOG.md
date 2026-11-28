@@ -139,6 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   activity now reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
   `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and is no
   longer retryable, as a 4K video already did.
+- **Windows SQLite `-wal` and `-shm` sidecars are now pre-created empty and restricted before SQLite connects ([#1559](https://github.com/ffroliva/gflow-cli/issues/1559)).** `_secure_store_files` in `src/gflow_cli/data/store.py` previously restricted `-wal`/`-shm` after `PRAGMA journal_mode = WAL` and migrations, leaving a brief window under `GFLOW_CLI_DB_PATH` in a shared directory where SQLite first opened those sidecars with the directory's inherited ACL. Absent Windows sidecars beside the opened path are now created empty with `O_EXCL` (skipping existing paths and symlinks) and hardened before `sqlite3.connect` so SQLite reuses the owner-only files in place; empty sidecars created during a failed `DataStore.open` are removed on cleanup.
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
   first click on the clip editor's download button waits up to 3 s for the editor's first data reply,
