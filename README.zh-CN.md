@@ -35,6 +35,12 @@
 | `serve` | same rules | MCP 工具和 HTTP 端点与 CLI 完全相同地为每个请求选择路径；`browser_visibility` 是 `--browser-visibility` 的单次调用对应参数 |
 | `mcp run` | same rules | 同 `serve` |
 
+**无头**（Flow 的界面，已按无头测量）
+
+| 命令 | 浏览器模式 | 原因 |
+|---|---|---|
+| `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
+
 **有头**（Flow 的界面）
 
 | 命令 | v0.108.0 中的浏览器模式 | 原因 |
@@ -46,7 +52,6 @@
 | `image upscale` | headed | 驱动图片的下载菜单 |
 | `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
 | `video r2v` | headed | 参考图生视频尚未通过直接 HTTP 测量 |
-| `video extend` | headed | 尚未通过直接 HTTP 测量 |
 | `video edit` | headed | 尚未通过直接 HTTP 测量 |
 | `video i2v --end-frame` | headed | 结束帧，或已在项目中的起始帧，不是已测量的形态 |
 | `video upscale --scale 4k` | headed | 4K、720p、270p GIF，以及本地媒体库中没有的片段的 1080p，都驱动下载菜单 |

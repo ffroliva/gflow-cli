@@ -199,7 +199,12 @@ async def gflow_extend_video(  # noqa: PLR0913
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
     browser_visibility: common.BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
-    """Continue a local video file or Flow clip UUID by one segment on flow.google.com."""
+    """Continue a local video file or Flow clip UUID by one segment on flow.google.com.
+
+    Drives Flow's own Extend control in a headless browser under the default
+    ``browser_visibility`` ('auto'); pass 'headed' to show the window. The completed
+    result reports ``route`` ('ui'), ``visibility`` and ``retried``.
+    """
     checked, pre_err = _preflight_extend_inputs(
         source=source,
         prompt=prompt,

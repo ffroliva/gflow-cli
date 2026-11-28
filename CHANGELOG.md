@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`video extend` on flow.google.com runs headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+  It still drives Flow's own Extend control, now in a headless browser under the default
+  `auto` visibility, on the CLI, `gflow_extend_video` and its queued worker path.
+  `--browser-visibility headed` (MCP `browser_visibility="headed"`) shows the window, and
+  `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed. A billed headless extend was measured,
+  with Flow's quote read and enforced by `--max-credits`. The labs.google extend stays headed.
+  The `--json` result, and the MCP result, now report `route` (`ui`), `visibility` and `retried`.
+
 ## [0.108.0] — 2026-11-28
 
 ### Highlights: headless by default ([#1371](https://github.com/ffroliva/gflow-cli/issues/1371))
