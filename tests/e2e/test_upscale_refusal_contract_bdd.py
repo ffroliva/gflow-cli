@@ -19,8 +19,9 @@ and leave nothing to refuse.
 menu path, 2026-11-27 on the direct path). The UI transport is pinned so the menu path
 runs; a direct upscale bypasses the browser's routes.
 
-Run with:
-    GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth \
+Run with (the run lasts 2-3 minutes; on Windows the 60 s ``faulthandler_timeout`` stack
+dump can crash the process mid-run, so it is turned off here):
+    GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \
         tests/e2e/test_upscale_refusal_contract_bdd.py -v
 """
 
@@ -76,17 +77,24 @@ def world(e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ]
     if not rows:
         pytest.skip(f"no catalogued clips for profile {profile!r}")
-    return {"profile": e2e_profile_dir, "rows": rows, "tmp": tmp_path, "seen": set()}
+    return {
+        "profile": e2e_profile_dir,
+        "rows": rows,
+        "tmp": tmp_path,
+        "seen": set(),
+        "fulfilled": 0,
+    }
 
 
 async def _export(world: dict[str, Any], row: Any, *, refuse: bool) -> Path:
-    world["seen"] = set()
+    world["seen"], world["fulfilled"] = set(), 0
 
     async def route(r: Any, req: Any) -> None:
         rpcids = _rpcids(req)
         world["seen"] |= rpcids
         if refuse and rpcids == {_EXPORT_RPC}:
             await r.fulfill(status=200, content_type="application/json", body=_REFUSAL_BODY)
+            world["fulfilled"] += 1
             return
         await r.continue_()
 
@@ -132,7 +140,7 @@ def _refused_run(world: dict[str, Any]) -> None:
 @then("gflow raises a WAF rejection with exit code 10")
 def _waf(world: dict[str, Any]) -> None:
     err = world["error"]
-    assert _EXPORT_RPC in world["seen"], "the refusal did not come from the intercepted p0UkFb"
+    assert world["fulfilled"] == 1, "the refusal did not come from the injected p0UkFb reply"
     assert mc.UNUSUAL_ACTIVITY_REASON in err.detail
     assert exit_code_for(err) == 10
 

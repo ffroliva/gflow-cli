@@ -77,7 +77,8 @@ had left the process when it failed.
 |---|---|---|
 | The browser's cookies, the session tokens or the reCAPTCHA mint are unavailable, or the connection cannot be opened | no: nothing was sent | the same request runs on `ui_automation` in a new headed browser; the submit checkpoint is written first, so a cancel still applies |
 | Flow answers HTTP 200 with an error frame carrying `PUBLIC_ERROR_UNUSUAL_ACTIVITY` and no generation record | no | the request is sent **once** more, with a token from a new headless browser process ([the retry rule](BROWSER_MODES.md#the-retry-rule)) |
-| The second attempt is refused the same way, or the new browser process cannot start | no | final: `WafRejectionError` (exit 10), `charged: "no"`, `retryable: false`, `next_action: "wait"` |
+| The second attempt is refused the same way | no | final: `WafRejectionError` (exit 10), `charged: "no"`, `retryable: false`, `next_action: "wait"` |
+| The new browser process for the retry cannot start | no | `RelaunchFailed` (exit 15), `charged: "no"`, `next_action: "retry"`; its detail names the refusal |
 | A redirect, HTTP 401 or HTTP 403 after the request was sent | maybe | the run stops; it is not resent |
 | A timeout, a dropped connection, any other HTTP status, or a failure while polling or downloading | maybe | the run stops with `next_action: "reconcile"`; gflow does **not** resend, because Flow may have made the media |
 | Flow refuses the prompt | no | the same refusal error as the UI path |

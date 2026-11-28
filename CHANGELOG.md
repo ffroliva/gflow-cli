@@ -19,9 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hint no longer says nothing was charged. The MCP tools `gflow_upscale_image` and
   `gflow_upscale_video` return the same fields.
 - **A final submit refusal reads `next_action: wait`.** The `WafRejectionError` raised after the
-  direct path's single retry is also refused, and a UI-path submit refused as
-  `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, now carry `next_action: wait` (was `none`, and `retry` with
-  `charged: maybe` on the UI path, whose hint already said nothing was charged). Every hint for this
+  direct path's single retry is also refused now carries `next_action: wait` (was `none`). A
+  UI-path submit refused as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` follows the direct path's rule: one
+  refusal frame and no generation record reads `charged: no` / `next_action: wait`, and a refusal
+  beside a generation record reads `maybe` / `reconcile` (it read `maybe` / `retry`, while its
+  hint said nothing was charged). Every hint for this
   refusal names the same 30-60 minute cooldown in `docs/ACCOUNT_SAFETY.md`.
 
 ### Fixed
