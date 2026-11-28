@@ -1779,3 +1779,56 @@ def test_cli_an_unsupported_local_file_is_exit_11_before_any_project(
     assert error["charged"] == "no", error
     assert "transport" not in error.get("remediation_hint", ""), error
     assert created == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migrated", [True, False])
+async def test_only_the_migrated_extend_launches_headless_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, migrated: bool
+) -> None:
+    """#1554: the flow.google.com extend is measured headless; labs.google is not."""
+    from gflow_cli import config
+    from gflow_cli.api.submit_policy import BrowserVisibility
+    from gflow_cli.cli_video import _extend_migrated_session, _extend_session
+
+    for name in ("GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_HEADLESS", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(name, raising=False)
+    config.reset_settings()
+    seen: list[dict[str, Any]] = []
+    fake: Any = _MigratedClient(done=True) if migrated else _FakeClient(_listing_fixture())
+
+    def _client(**kw: Any) -> Any:
+        seen.append(kw)
+        return fake
+
+    monkeypatch.setattr("gflow_cli.cli_video.FlowApiClient", _client)
+    common: dict[str, Any] = {"profile_name": "p", "profile_dir": tmp_path, "media_id": MEDIA}
+    with contextlib.suppress(Exception):  # only the launch is under test
+        if migrated:
+            await _extend_migrated_session(
+                **common,
+                prompt="continue",
+                aspect=None,
+                output_file=tmp_path / "o.mp4",
+                project_id=PROJECT,
+                as_json=True,
+                recorder=None,
+            )
+        else:
+            await _extend_session(
+                **common,
+                prompts=("continue",),
+                segments=1,
+                aspect="16:9",
+                jitter_range=(0.0, 0.0),
+                output_file=None,
+                project_id=PROJECT,
+                scene_id=None,
+                seed=None,
+                as_json=True,
+                recorder=None,
+            )
+
+    assert seen, "no client was built"
+    expected = BrowserVisibility.HEADLESS if migrated else None
+    assert seen[0].get("visibility") is expected

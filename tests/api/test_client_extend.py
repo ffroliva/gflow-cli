@@ -370,3 +370,22 @@ async def test_migrated_extend_respects_labs_host_kill_switch(
             out_path=tmp_path / "x.mp4",
         )
     run.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_refused_migrated_extend_is_never_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1554: extend now runs headless by default, and Flow may score that page lower. A
+    refusal arrives after the page sent its billed submit, so a second run (headed or not)
+    would drive another one: the refusal must surface once, as raised."""
+    from gflow_cli.errors import RecaptchaError
+
+    c, page, run, _outcome = _migrated_client(tmp_path, monkeypatch, None)
+    run.side_effect = RecaptchaError("migrated host: Flow refused the extend as unusual activity")
+    with pytest.raises(RecaptchaError):
+        await c.extend_video_migrated(
+            media_id=MEDIA, project_id=PROJECT, prompt="go", aspect=None, out_path=tmp_path / "x"
+        )
+    assert run.await_count == 1
+    c._checkin_page.assert_called_once_with(page)
