@@ -67,6 +67,8 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 | 16 | D7 | free scale / menu / timeout or wrong bytes | Medium | `no` / `retry` | measured free (1080p) | Deferred (PR C) |
 | 17 | D7 | any / CLI / no `--json` on upscale commands | Medium | agents cannot read `charged` / `next_action` from the CLI | n/a | Deferred (PR D) |
 | 18 | D12 | rows 1-4, 10-11 | Low | `upscale.refused` log event with `rpc`, `scale`, `charged` | n/a | Unit |
+| 20 | D9 | 1080p / menu / clip already rendered at 1080p | Medium | Flow sends no `p0UkFb` or `jwpduf`; it serves the stored file through `as29s`. A refusal on `as29s` there is not mapped and ends as the capture timeout | measured 2026-11-28 (no `p0UkFb`, identical bytes on two runs) | Deferred (PR B) |
+| 21 | D3 | any / menu / Flow's bonus-credit promo over the clip editor | High | the promo (#1557) covers the download button; both upscales close it with the same handler as Create | measured 2026-11-28 (menu click timed out behind `g1-promo-dialog-backdrop`) | Unit + E2E |
 | 19 | D7 | `GFLOW_CLI_EXIT_CODES=2` | Medium | refusal exit stays 10 (was 43 as `WireFormatError`) | n/a | Unit (existing exit-map tests) |
 
 ## Must-cover before merge (Critical + High)
@@ -75,15 +77,17 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 2. Rows 10-11: the image `SPrCad` listener maps it per resolution.
 3. Rows 7, 12: `waf_final` and `_submit_refusal` facts agree with their hints.
 4. One mapping function in `src/gflow_cli/api/refusal.py`; no raise site builds its own.
-5. Row 1 as a $0 e2e: route-fulfil `p0UkFb` at 1080p with a refusal frame, after a
-   positive control with the route off. Never 4K.
+5. Row 1 as a $0 e2e: route-fulfil `p0UkFb` at 1080p with a refusal frame, then a
+   positive control with the route off on the same clip. Never 4K. The control follows the
+   refused run because a successful export renders the clip, after which Flow sends no
+   `p0UkFb` for it (row 20).
 6. CHANGELOG `### Changed`: exit 7 -> 10 (43 -> 10 under `GFLOW_CLI_EXIT_CODES=2`) and
    `waf_final` `next_action` `none` -> `wait`; `docs/ERRORS.md` updated.
 
 ## Deferred (follow-up PRs and spikes)
 
 1. PR B: retire a refused page instead of returning it to the pool (row 15); direct-path
-   `jwpduf` error frame (row 8).
+   `jwpduf` error frame (row 8); a refusal on `as29s` for an already-rendered export (row 20).
 2. PR C: timeout and wrong bytes on free scales read `no` / `retry` (row 16).
 3. PR D: `--json` on `gflow video upscale` and `gflow image upscale` (row 17).
 4. Spike: scope of an export refusal (page, process, profile) on `p0UkFb`.
@@ -95,12 +99,12 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 ```gherkin
 @e2e @e2e_auth
 Feature: Upscale refusal contract
-  Scenario: A refused 1080p export reads not charged, wait
-    Given a catalogued clip whose 1080p export succeeds with no interception
-    And Flow's p0UkFb reply is replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame
-    When the clip is exported at 1080p through the download menu
-    Then the run fails with WafRejectionError, exit 10
-    And charged is "no" and next_action is "wait"
+  Scenario: A 1080p export whose p0UkFb reply is a refusal frame reads not charged, wait
+    Given a catalogued clip whose 1080p export Flow has not rendered yet
+    When its 1080p export's p0UkFb reply is replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame
+    Then gflow raises a WAF rejection with exit code 10
+    And the refusal reads charged "no" and next_action "wait"
+    And the same export with no interception sends p0UkFb and writes the file
 ```
 
 ## Known-issues cross-reference

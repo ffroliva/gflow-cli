@@ -240,3 +240,17 @@ async def test_migrated_upscale_readable_refusal_wins_over_a_captured_blob() -> 
 
     with pytest.raises(WireFormatError, match="SPrCad RPC refused"):
         await _run(page)
+
+
+async def test_migrated_upscale_closes_the_promo_over_the_menu() -> None:
+    """The image menu gets the same promo handler as the video menu, removed on exit."""
+    from gflow_cli.api.transports._mc_common import PROMO_DIALOG_CLOSE
+
+    page = fake_page([FakeItem("2K")])
+
+    with pytest.raises(TransportTimeoutError):
+        await _run(page, timeout_s=0.01)
+
+    page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
+    page.add_locator_handler.assert_awaited_once()
+    page.remove_locator_handler.assert_awaited_once()

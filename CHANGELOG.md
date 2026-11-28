@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `charged: maybe` on the UI path, whose hint already said nothing was charged). Every hint for this
   refusal names the same 30-60 minute cooldown in `docs/ACCOUNT_SAFETY.md`.
 
+### Fixed
+
+- **`image upscale` and `video upscale` close Flow's bonus-credit promo.** The promo that
+  [#1557](https://github.com/ffroliva/gflow-cli/issues/1557) closes before Create also covers the
+  download button, so on an account showing it the menu-path upscale timed out before clicking
+  anything. Both upscales now close it the same way, and nothing else on the promo is clicked.
+
 ## [0.108.0] — 2026-11-28
 
 ### Highlights: headless by default ([#1371](https://github.com/ffroliva/gflow-cli/issues/1371))

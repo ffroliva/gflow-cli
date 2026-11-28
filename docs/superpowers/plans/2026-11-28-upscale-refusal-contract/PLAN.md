@@ -21,9 +21,12 @@ Builds on PR #1563, which first mapped the export refusal to `WafRejectionError`
       `tests/api/test_migrated_upscale.py`.
 - [x] 6. CHANGELOG `### Changed`; `docs/ERRORS.md`, `docs/MCP.md`, `docs/BROWSER_MODES.md` and
       their `website/docs/` mirrors.
-- [ ] 7. E2E (`e2e_auth`, $0): `tests/features/upscale_refusal_contract.feature`, bound from
-      `tests/e2e/test_upscale_refusal_contract_bdd.py`. Positive control with a pass-through
-      route first; then `p0UkFb` fulfilled in the browser with a refusal frame. 1080p only.
+- [x] 7. E2E (`e2e_auth`, $0): `tests/features/upscale_refusal_contract.feature`, bound from
+      `tests/e2e/test_upscale_refusal_contract_bdd.py`. `p0UkFb` fulfilled in the browser with
+      a refusal frame, then the positive control with no interception on the same clip. 1080p
+      only. Passed 2026-11-28; the balance was unchanged.
+- [x] 7b. Both upscales close Flow's bonus-credit promo (#1557's handler, moved to
+      `_mc_common.promo_dismissed`); the e2e found it covering the download button.
 - [ ] 8. `/gflow:check`, two independent reviews, council review, SonarCloud gate.
 
 ## Out of scope (follow-ups)

@@ -18,6 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.refusal import upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
+from gflow_cli.api.transports._mc_common import promo_dismissed
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     parse_frames,
@@ -371,40 +372,41 @@ async def upscale_image_migrated(
     Returns:
         Raw decoded JPEG/PNG bytes.
     """
-    with nothing_submitted():  # #1320: the menu click below is the first send
-        log.info("migrated_upscale.navigate", project_id=project_id, media_id=media_id)
-        await open_tile_download_menu(
-            page,
-            project_id=project_id,
-            media_id=media_id,
-            tile_selector=f'img[data-media-id="{media_id}"]',
-            tile_timeout_ms=30_000,
-            kind="image",
-            prefix="migrated upscale",
-            route="image_upscale",
-        )
+    async with promo_dismissed(page):  # #1557: the promo can cover the menu
+        with nothing_submitted():  # #1320: the menu click below is the first send
+            log.info("migrated_upscale.navigate", project_id=project_id, media_id=media_id)
+            await open_tile_download_menu(
+                page,
+                project_id=project_id,
+                media_id=media_id,
+                tile_selector=f'img[data-media-id="{media_id}"]',
+                tile_timeout_ms=30_000,
+                kind="image",
+                prefix="migrated upscale",
+                route="image_upscale",
+            )
 
-        scale_label = "4K" if target_resolution is TargetResolution.RES_4K else "2K"
-        btn_target = await find_download_menu_item(
-            page, scale_label, route="image_upscale", accepted=("2K", "4K")
-        )
-        if await is_menu_item_disabled(btn_target):
-            raise _unavailable_error(target_resolution)
+            scale_label = "4K" if target_resolution is TargetResolution.RES_4K else "2K"
+            btn_target = await find_download_menu_item(
+                page, scale_label, route="image_upscale", accepted=("2K", "4K")
+            )
+            if await is_menu_item_disabled(btn_target):
+                raise _unavailable_error(target_resolution)
 
-    found_b64: asyncio.Future[str] = asyncio.get_running_loop().create_future()
-    on_response = _sprcad_listener(found_b64, scale_label.lower())
-    page.on("response", on_response)
-    try:
-        await install_capture_hooks(page, "image")
-        await btn_target.click()
-        b64_data = await _await_image(page, found_b64, timeout_s)
-    finally:
-        page.remove_listener("response", on_response)
-        if not found_b64.done():
-            found_b64.cancel()
-        elif not found_b64.cancelled():
-            found_b64.exception()  # mark retrieved: a late refusal after a capture is moot
-        await restore_capture_hooks(page)
+        found_b64: asyncio.Future[str] = asyncio.get_running_loop().create_future()
+        on_response = _sprcad_listener(found_b64, scale_label.lower())
+        page.on("response", on_response)
+        try:
+            await install_capture_hooks(page, "image")
+            await btn_target.click()
+            b64_data = await _await_image(page, found_b64, timeout_s)
+        finally:
+            page.remove_listener("response", on_response)
+            if not found_b64.done():
+                found_b64.cancel()
+            elif not found_b64.cancelled():
+                found_b64.exception()  # mark retrieved: a late refusal after a capture is moot
+            await restore_capture_hooks(page)
 
     try:
         image_bytes = base64.b64decode(b64_data)

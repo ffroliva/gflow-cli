@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -51,7 +52,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable
 
     from playwright.async_api import Page
 
@@ -195,6 +196,32 @@ DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
 #: buttons: either answers for the account.
 #: docs/superpowers/spikes/2026-11-27-out-of-credits-state.md
 PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
+
+
+@asynccontextmanager
+async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
+    """Close Flow's bonus-credit promo whenever it covers a click inside the block (#1557).
+
+    The promo renders after the page settles, so a dismissal right after load comes too
+    early. Playwright runs this handler whenever the promo is up before (or while
+    retrying) an action; a page without it pays nothing. The handler is removed on exit
+    because the page is pooled.
+    """
+    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
+
+    async def close_promo(close: Any) -> None:
+        try:
+            await close.click(timeout=3000)
+            log.info("migrated.promo_dismissed", issue_ref="#1557")
+        except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
+            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
+
+    await page.add_locator_handler(promo, close_promo)
+    try:
+        yield
+    finally:
+        await page.remove_locator_handler(promo)
+
 
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
 #: `position: fixed`, `z-index: 1000`, and Flow's composer is bottom-anchored in the

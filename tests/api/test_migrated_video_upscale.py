@@ -400,3 +400,21 @@ async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
     assert err.route == f"batchexecute:{rpcid}"
     assert (err.charged, err.next_action) == (charged, next_action)
     assert "Re-run the export" not in err.remediation_hint
+
+
+async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
+    """#1557's promo covered the download button, so the menu click timed out (#1563 e2e).
+
+    The handler must be on the page while the menu is clicked and gone afterwards, even
+    when the export fails: the page goes back to the pool.
+    """
+    from gflow_cli.api.transports._mc_common import PROMO_DIALOG_CLOSE
+
+    page = fake_page(_video_menu(), captured_b64="bad-base64-length-!")
+
+    with pytest.raises(WireFormatError):
+        await _run(page)
+
+    page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
+    page.add_locator_handler.assert_awaited_once()
+    page.remove_locator_handler.assert_awaited_once()
