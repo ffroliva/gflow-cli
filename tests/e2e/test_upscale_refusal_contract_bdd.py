@@ -119,7 +119,10 @@ def _refused_run(world: dict[str, Any]) -> None:
                 world["row"], world["error"] = row, exc
                 return
             # The export completed with p0UkFb intercepted: Flow served a stored render.
-            assert _EXPORT_RPC not in world["seen"], "p0UkFb was refused yet the export completed"
+            assert _EXPORT_RPC not in world["seen"], (
+                f"{_EXPORT_RPC} was sent but not refused: it shared a request with another "
+                f"rpc ({sorted(world['seen'])}), which the route passes through"
+            )
             passed.append(f"{row.media_id}: already rendered (no {_EXPORT_RPC})")
         pytest.skip(f"no clip with an unrendered 1080p export among {len(passed)}: {passed}")
 

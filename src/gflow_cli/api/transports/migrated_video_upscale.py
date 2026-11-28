@@ -214,14 +214,9 @@ def _export_refusal_listener(
         for err in rpc_errors(text):
             if err.rpcid in _EXPORT_RPCIDS:
                 if UNUSUAL_ACTIVITY_REASON in err.reasons:
-                    refusal = upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
-                    log.warning(
-                        "upscale.refused",
-                        rpc=err.rpcid,
-                        scale=scale_norm,
-                        charged=refusal.charged,
+                    settle_exception(
+                        failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
                     )
-                    settle_exception(failed, refusal)
                     return
                 settle_exception(
                     failed,

@@ -66,7 +66,6 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _as_list_any,
     _write_outcome_unknown,
-    promo_dismissed,
 )
 from gflow_cli.api.transports._mc_common import (
     _GRID_TOKEN_JS as _GRID_TOKEN_JS,
@@ -314,6 +313,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     migrated_images_prefer as migrated_images_prefer,
 )
+from gflow_cli.api.transports._mc_common import promo_dismissed as _promo_dismissed
 from gflow_cli.api.transports._mc_common import (
     request_body as request_body,
 )
@@ -734,7 +734,7 @@ CREATE_LATE_REQUEST_GRACE_S = 1.0
 
 async def _click_create(page: Page, button: Locator) -> None:
     """Click Create. A click can time out after it dispatched, so the request decides."""
-    async with promo_dismissed(page):  # #1557: the promo can cover Create
+    async with _promo_dismissed(page):  # #1557: the promo can cover Create
         await _click_create_once(page, button)
 
 

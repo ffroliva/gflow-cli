@@ -235,9 +235,7 @@ def _sprcad_b64(text: str, scale: str) -> str | None:
     for err in rpc_errors(text):
         if err.rpcid == UPSCALE_RPCID:
             if UNUSUAL_ACTIVITY_REASON in err.reasons:
-                refusal = upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale)
-                log.warning("upscale.refused", rpc=err.rpcid, scale=scale, charged=refusal.charged)
-                raise refusal
+                raise upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale)
             raise WireFormatError(
                 detail=f"SPrCad RPC refused: code={err.code} reasons={err.reasons}",
                 route="image_upscale",

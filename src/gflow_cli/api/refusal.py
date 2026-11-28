@@ -1,13 +1,16 @@
 """Typed errors for Flow's ``PUBLIC_ERROR_UNUSUAL_ACTIVITY`` refusal (#1545, #1563).
 
-Every raise site for this refusal builds its error here, so exit code (10), ``charged``,
-``next_action`` and the remediation hint agree across the submit, retry and upscale paths.
+Every raise site for this refusal builds its error here, so exit code (10), ``charged`` and
+``next_action`` agree across the submit, retry and upscale paths, and every hint names the
+same cooldown. The final retry refusal adds its own note about the two attempts.
 ``retry_after`` is never set: no cooldown has been measured, so none is promised.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+
+import structlog
 
 from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.errors import WafRejectionError
@@ -16,6 +19,8 @@ if TYPE_CHECKING:
     from gflow_cli.errors import Charged, NextAction
 
 __all__ = ["unusual_activity_refusal", "upscale_refusal", "waf_refusal_final"]
+
+log = structlog.get_logger(__name__)
 
 _COOLDOWN = "the 30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md"
 #: Upscales whose export was measured to spend no credits (1080p video on 2026-10-07 and
@@ -75,6 +80,7 @@ def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejection
         charged, next_action = "no", "wait"
     else:
         charged, next_action = "maybe", "wait"
+    log.warning("upscale.refused", rpc=rpcid, scale=scale, charged=charged)
     return unusual_activity_refusal(
         f"Flow refused the {scale} upscale RPC {rpcid}: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
         route=f"batchexecute:{rpcid}",
