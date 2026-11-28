@@ -44,18 +44,19 @@ reference caps are enforced before submit.
 `--ref` is the odd one out: it always stages `referenceImages` (an image), never `referenceEntities`
 (a saved identity). That's the whole distinction — *identity* vs *image*.
 
-For a catalog-backed `--ref <uuid>`, gflow resolves the UUID to Flow's recorded
-`display_name`, searches that name in the browser picker, and then verifies the
-exact UUID in the surfaced tile. The name is discovery; the UUID remains identity,
-so duplicate names cannot select the wrong asset. This path does not scan the
-unfiltered picker grid. If the named tile is unavailable, `image i2i` can still
-use the catalog's recorded local file as its upload fallback. I2V start/end
-frames carry the same fallback even when they have a name, so a picker miss can
-upload the exact recorded bytes without scanning. The fallback is discarded if
-its catalog byte count or SHA-256 no longer matches the file on disk. A stale
-name or missing picker search never enables an unfiltered tile click. Redacted
-prompt history deliberately does not persist Flow captions because they may
-paraphrase the prompt.
+On `labs.google`, for a catalog-backed `--ref <uuid>`, gflow resolves the UUID to
+Flow's recorded `display_name`, searches that name in the browser picker, and then
+verifies the exact UUID in the surfaced tile. The name is discovery; the UUID remains
+identity, so duplicate names cannot select the wrong asset. That `labs.google` path
+does not scan the unfiltered picker grid: if the named tile is unavailable, `image i2i`
+and `video i2v` start/end frames fall back to uploading the catalog's recorded local
+file (discarded if its catalog byte count or SHA-256 no longer matches the file on
+disk), and a stale name or missing picker search never enables an unfiltered tile click.
+On `flow.google.com` (see [On flow.google.com](#on-flowgooglecom-images-and-video-r2v-723)
+below), same-project UUID binding anchors on the grid tile's exact `/asb/<token>` with
+no local-file upload fallback (and on `video i2v`, clears a stale caption search to
+match that exact token in the unfiltered project list). Redacted prompt history
+deliberately does not persist Flow captions because they may paraphrase the prompt.
 
 ## Per-generation-path support matrix
 
@@ -107,16 +108,19 @@ Other video modes still refuse characters (exit 36), and a video `@Name` exits 2
   carries media at one slot and characters at another. It must hold exactly the
   requested local references plus the committed character: one missing or one extra
   aborts the submit before Flow generates anything.
-- **An earlier image of the same project rides in place too ([#995](https://github.com/ffroliva/gflow-cli/issues/995)).**
-  `--ref <uuid>` (and an MCP image task's `refs`) is referenced through the same picker
-  path as `batch:N`, with no upload, when the local catalog records that image in the
-  `--project` being generated in and kept its Flow caption (the default
-  `GFLOW_CLI_HISTORY_PROMPTS=store`). The catalog only routes it: the tile must still be in
-  the page's project grid, so a stale row fails with exit 32 instead of attaching something
-  else. A UUID from another project, or one without a recorded caption, still exits 36.
-  Because nothing is uploaded, this path never meets Flow's one-time upload-terms dialog.
-  **Behaviour change:** a same-project image since deleted in Flow used to exit 36 at
-  once; it now spends up to ~90 s (`EXISTING_REF_WAIT_S`) reloading the grid, then exits 32.
+- **An earlier image of the same project rides in place too ([#995](https://github.com/ffroliva/gflow-cli/issues/995), [#1542](https://github.com/ffroliva/gflow-cli/issues/1542)).**
+  `image i2i --ref <uuid>` (and an MCP image task's `refs`) and `video i2v --initial-frame` /
+  `--end-frame <uuid>` (and MCP `gflow_generate_video(mode="i2v", ...)`) bind in place, with
+  no upload, when the local catalog records that image in the `--project` being generated in
+  and kept its Flow caption (the default `GFLOW_CLI_HISTORY_PROMPTS=store`). The catalog only
+  routes it: the tile must still be in the page's project grid (matched by `/asb/<token>`),
+  so a stale row fails with exit 32 instead of attaching something else. A UUID from another
+  project, or one without a recorded caption, still exits 36. Because nothing is uploaded,
+  this path never meets Flow's one-time upload-terms dialog. On `video i2v`, mixed local +
+  UUID pairs are supported, and if a stored caption was renamed in Flow the Frames picker
+  clears the search box to match the exact `/asb/<token>` in the unfiltered project list.
+  **Behaviour change:** a same-project image since deleted in Flow used to exit 36 at once;
+  it now spends up to ~90 s (`EXISTING_REF_WAIT_S`) reloading the grid, then exits 32.
 - **A renamed image heals itself (#546).** If the image was renamed in Flow after gflow
   recorded it, the stored caption no longer matches the picker. gflow reads the current
   caption from the page's own `@` picker and retries within the same reload budget, then
