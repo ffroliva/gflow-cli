@@ -88,7 +88,14 @@ def _frames(data: str) -> list[dict[str, Any]]:
     ]
 
 
-async def phase_capture(page: Any, project_id: str, media_id: str, durations: list[int]) -> None:
+async def phase_capture(
+    page: Any,
+    project_id: str,
+    media_id: str,
+    durations: list[int],
+    source_video: Path | None = None,
+    refs: tuple[Path, ...] = (),
+) -> None:
     for d in durations:
         _SEEN.clear()
         await page.evaluate("() => { window.__gflowActions = []; }")
@@ -99,7 +106,9 @@ async def phase_capture(page: Any, project_id: str, media_id: str, durations: li
                 mx.run_extend(
                     page,
                     project_id=project_id,
-                    media_id=media_id,
+                    media_id=None if source_video else media_id,
+                    source_video=source_video,
+                    reference_images=refs,
                     prompt=_PROMPT,
                     aspect=None,
                     poll_timeout_s=20.0,
@@ -108,7 +117,7 @@ async def phase_capture(page: Any, project_id: str, media_id: str, durations: li
                 timeout=150,
             )
         except Exception as exc:  # noqa: BLE001 - the abort makes run_extend end in error
-            ended = type(exc).__name__
+            ended = f"{type(exc).__name__}: {str(exc)[:400]}"
         q = parse_qs(urlsplit(_SEEN[0]["url"]).query) if _SEEN else {}
         frames = [f for s in _SEEN for f in _frames(s["data"])]
         sdv._log(  # noqa: SLF001
@@ -200,6 +209,8 @@ async def main() -> None:
     ap.add_argument("--replay", help="a --capture .jsonl holding the frame to send")
     ap.add_argument("--pick", type=int, default=0, help="which capture_d<N> to send")
     ap.add_argument("--fetch", help="$0: save the mp4 of this workflow id")
+    ap.add_argument("--source-video", type=Path, help="--capture: extend this local mp4 instead")
+    ap.add_argument("--ref", type=Path, action="append", default=[], help="--capture: ref image")
     ap.add_argument("--headless", action="store_true")
     args = ap.parse_args()
     if args.spend and not args.replay:
@@ -217,7 +228,12 @@ async def main() -> None:
         sdv._log("browser", headless=args.headless, project=args.project, media=args.media)  # noqa: SLF001
         if args.capture:
             await phase_capture(
-                page, args.project, args.media, [int(x) for x in args.durations.split(",")]
+                page,
+                args.project,
+                args.media,
+                [int(x) for x in args.durations.split(",")],
+                args.source_video,
+                tuple(args.ref),
             )
         if args.fetch:
             await page.goto(
