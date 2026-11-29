@@ -964,3 +964,27 @@ async def test_poll_error_frame_without_the_refusal_reason_keeps_polling(tmp_pat
     )
     assert flow.count("jwpduf") == 3
     assert result.status.succeeded
+
+
+@pytest.mark.asyncio
+async def test_unusual_activity_on_the_download_read_is_a_reconcile_refusal(tmp_path: Path) -> None:
+    """#1597: the ``as29s`` read after a finished poll reads a refusal frame too; no resend."""
+    flow = _happy(**{"as29s": [_error_frame("as29s", UNUSUAL_ACTIVITY_REASON)]})
+    transport = _transport(tmp_path, flow)
+    host = FakeHost()
+    with pytest.raises(WafRejectionError) as caught:
+        await run_with_retry(
+            host,
+            direct=lambda before: transport.generate_video(
+                request=_OMNI_T2V, project_id=_PROJECT, out_dir=tmp_path, on_before_submit=before
+            ),
+            ui=AsyncMock(side_effect=AssertionError("the UI path must not run")),
+            setting=VisibilitySetting.AUTO,
+        )
+    err = caught.value
+    assert exit_code_for(err) == 10
+    assert (err.charged, err.resolved_next_action()) == ("maybe", "reconcile")
+    assert err.route == "batchexecute:as29s"
+    assert (flow.count("YhhmEf"), flow.count("as29s")) == (1, 1)
+    assert not any(e.startswith("GET flow-content") for e in flow.events)
+    assert host.relaunches == []

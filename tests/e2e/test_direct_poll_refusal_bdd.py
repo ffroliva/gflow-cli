@@ -50,15 +50,18 @@ from gflow_cli.errors import WafRejectionError, exit_code_for
 scenarios("../features/direct_poll_refusal.feature")
 
 _STATUS = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [UNUSUAL_ACTIVITY_REASON]]]]
-_REFUSAL_BODY = ")]}'\n\n1234\n" + json.dumps(
-    [["wrb.fr", "jwpduf", None, None, None, _STATUS, "generic"]]
-)
+
+
+def _refusal_body(rpcid: str) -> str:
+    return ")]}'\n\n1234\n" + json.dumps([["wrb.fr", rpcid, None, None, None, _STATUS, "generic"]])
+
+
 #: The measured direct upscale source, as the catalog records it.
 _SOURCE_ROW = ("omni_1_2_flash", "landscape", 4.0)
 
 
 class _Swap(httpx.AsyncBaseTransport):
-    """Passes every request to the network, except a ``jwpduf`` poll while refusing."""
+    """Passes every request to the network, except the ``world["refuse"]`` rpc's request."""
 
     def __init__(self, world: dict[str, Any]) -> None:
         self._inner = httpx.AsyncHTTPTransport()
@@ -67,9 +70,9 @@ class _Swap(httpx.AsyncBaseTransport):
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         rpcid = request.url.params.get("rpcids", "")
         self._world["sent"].append(rpcid)
-        if self._world["refuse"] and rpcid == "jwpduf":
+        if self._world["refuse"] and rpcid == self._world["refuse"]:
             self._world["fulfilled"] += 1
-            return httpx.Response(200, text=_REFUSAL_BODY)
+            return httpx.Response(200, text=_refusal_body(rpcid))
         return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:
@@ -108,7 +111,7 @@ def world(
         "tmp": tmp_path,
         "sent": [],
         "fulfilled": 0,
-        "refuse": False,
+        "refuse": None,  # the rpc whose reply is replaced with a refusal frame
     }
     loop = asyncio.new_event_loop()
     client = FlowApiClient(profile_dir=e2e_profile_dir, transport="direct_http")
@@ -142,17 +145,27 @@ def _control(world: dict[str, Any]) -> None:
     assert mp4_track_dimensions(saved.read_bytes()) == (1920, 1080)
 
 
-@when("the same upscale has its jwpduf reply replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame")
-def _refused(world: dict[str, Any]) -> None:
-    world["refuse"] = True
+def _refused(world: dict[str, Any], rpcid: str) -> None:
+    world["refuse"] = rpcid
     with pytest.raises(WafRejectionError) as caught:
         world["loop"].run_until_complete(_upscale(world, "refused"))
     world["error"] = caught.value
 
 
+@when("the same upscale has its jwpduf reply replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame")
+def _refused_poll(world: dict[str, Any]) -> None:
+    _refused(world, "jwpduf")
+
+
+@when("the same upscale has its as29s reply replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame")
+def _refused_download_read(world: dict[str, Any]) -> None:
+    _refused(world, "as29s")
+
+
 @then("gflow raises a WAF rejection with exit code 10 after one p0UkFb")
 def _waf(world: dict[str, Any]) -> None:
-    assert world["fulfilled"] == 1, "the refusal did not come from the replaced jwpduf reply"
+    assert world["fulfilled"] == 1, "the refusal did not come from the replaced reply"
+    assert world["error"].route == f"batchexecute:{world['refuse']}"
     assert world["sent"].count("p0UkFb") == 1, world["sent"]
     assert world["client"].upscale_route is Route.DIRECT
     assert exit_code_for(world["error"]) == 10

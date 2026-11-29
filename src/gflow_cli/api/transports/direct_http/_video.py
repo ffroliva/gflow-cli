@@ -269,6 +269,21 @@ async def _notify(
         await pending
 
 
+def _raise_if_refused(text: str, rpcid: str, what: str) -> None:
+    """Raise when ``rpcid``'s reply is Flow's refusal frame (#1569, #1597).
+
+    Every read after the send runs after Flow accepted the submit, so the refusal may follow
+    a billed request: ``maybe`` / ``reconcile``.
+    """
+    if any(e.rpcid == rpcid and UNUSUAL_ACTIVITY_REASON in e.reasons for e in rpc_errors(text)):
+        raise unusual_activity_refusal(
+            f"Flow refused {what}: {UNUSUAL_ACTIVITY_REASON}",
+            route=f"batchexecute:{rpcid}",
+            charged="maybe",
+            next_action="reconcile",
+        )
+
+
 async def _poll(
     read: Callable[[str, object], Awaitable[str]],
     workflow_id: str,
@@ -285,15 +300,7 @@ async def _poll(
     while True:
         text = await read("jwpduf", [None, None, [[workflow_id]]])
         polls += 1
-        if any(
-            e.rpcid == "jwpduf" and UNUSUAL_ACTIVITY_REASON in e.reasons for e in rpc_errors(text)
-        ):
-            raise unusual_activity_refusal(
-                f"Flow refused the status poll for {workflow_id}: {UNUSUAL_ACTIVITY_REASON}",
-                route="batchexecute:jwpduf",
-                charged="maybe",
-                next_action="reconcile",
-            )
+        _raise_if_refused(text, "jwpduf", f"the status poll for {workflow_id}")
         record = existing_record(text, "jwpduf", workflow_id) or failed_record(
             text, "jwpduf", workflow_id
         )
@@ -329,6 +336,7 @@ async def _fetch_clip(
     no redirects, size checked against the record."""
     media_id, workflow_id = record.media_id, record.workflow_id
     text = await read("as29s", [workflow_id])
+    _raise_if_refused(text, "as29s", f"the download read for {workflow_id}")
     url = original_video_url(text, workflow_id)
     if url is None:
         raise WireFormatError(

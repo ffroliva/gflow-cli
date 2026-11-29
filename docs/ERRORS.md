@@ -174,9 +174,10 @@ place today:
   the scale's refusal outcome even after Flow accepted the export, so a 720p or 270p export
   reads `maybe` / `wait` rather than the `reconcile` a `jwpduf` refusal would give
   ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).
-  The direct path reads the same `jwpduf` refusal while it polls a 1080p upscale, a
-  text-to-video or an image-to-video, and stops at once with `maybe` / `reconcile` instead of
-  waiting out its poll budget.
+  The direct path reads the same refusal on the `jwpduf` poll and on the `as29s` read of the
+  finished clip's URL, for a 1080p upscale, a text-to-video or an image-to-video, and stops at
+  once with `maybe` / `reconcile` instead of waiting out its poll budget or reporting exit 7
+  ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).
   On the download-menu path, an upscale that times out after its click (`TransportTimeoutError`,
   exit 9), returns bytes that are not the file asked for, or has its export RPC refused for any
   other reason (`WireFormatError`, exit 7) follows the same scale rule: 1080p video and 2K image

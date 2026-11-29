@@ -10,3 +10,9 @@ Feature: A refusal on the direct path's status poll ends the run at once
     When the same upscale has its jwpduf reply replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame
     Then gflow raises a WAF rejection with exit code 10 after one p0UkFb
     And the refusal reads charged "maybe" and next_action "reconcile"
+
+  Scenario: A direct 1080p upscale whose as29s download read is a refusal frame reads maybe, reconcile
+    Given a catalogued clip whose direct 1080p upscale with no interception writes a 1080p file
+    When the same upscale has its as29s reply replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame
+    Then gflow raises a WAF rejection with exit code 10 after one p0UkFb
+    And the refusal reads charged "maybe" and next_action "reconcile"

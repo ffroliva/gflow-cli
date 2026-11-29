@@ -503,3 +503,20 @@ async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(tmp_path: Pat
     assert (flow.count("p0UkFb"), flow.count("jwpduf"), flow.count("as29s")) == (1, 1, 0)
     assert not any(e.startswith("relaunch") for e in flow.events)
     menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unusual_activity_on_the_download_read_is_a_reconcile_refusal(tmp_path: Path) -> None:
+    """#1597: a direct 1080p upscale whose ``as29s`` read is refused ends as exit 10."""
+    _catalog()
+    flow = _happy(as29s=[_errors("as29s", UNUSUAL_ACTIVITY_REASON, code=7)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WafRejectionError) as caught:
+        await _upscale(client, menu, tmp_path)
+
+    err = caught.value
+    assert (err.charged, err.resolved_next_action()) == ("maybe", "reconcile")
+    assert err.route == "batchexecute:as29s"
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
