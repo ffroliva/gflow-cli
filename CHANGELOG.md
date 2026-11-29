@@ -74,6 +74,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refusal on the direct path's download read is reported as a refusal
+  ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).** After the `jwpduf` poll reports a
+  direct 1080p upscale, text-to-video or image-to-video done, gflow reads the clip's URL with
+  `as29s`. A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` frame there now raises `WafRejectionError` (exit 10,
+  `charged: maybe`, `next_action: reconcile`) instead of `WireFormatError` (exit 7, "named no
+  original mp4"). Nothing is resent.
 - **A refused export of a clip Flow already rendered is reported as a refusal
   ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).** Exporting a clip again at a
   scale Flow has already rendered sends no export RPC; Flow serves the stored file through
