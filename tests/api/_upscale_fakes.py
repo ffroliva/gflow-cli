@@ -6,6 +6,7 @@ differ only by text, in an order that is not stable across locales.
 
 from __future__ import annotations
 
+import inspect
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -161,4 +162,6 @@ async def emit_response(page: MagicMock, body: str, *, rpcid: str) -> None:
     res.url = f"{BATCHEXECUTE_URL}?rpcids={rpcid}"
     res.text = AsyncMock(return_value=body)
     for handler in list(page.response_handlers):
-        await handler(res)
+        pending = handler(res)  # Playwright accepts sync and async handlers
+        if inspect.isawaitable(pending):
+            await pending

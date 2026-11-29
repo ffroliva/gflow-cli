@@ -47,7 +47,14 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 log = structlog.get_logger(__name__)
 
-_DEFAULT_TIMEOUT_S = 120.0
+#: Default MP4 export budget; slower 720p/1080p upscales on longer clips can exceed 120s.
+_DEFAULT_TIMEOUT_S = 240.0
+_MENU_ITEM = '[role="menuitem"]'
+#: The first click waits up to ``_HYDRATION_POLLS * _HYDRATION_POLL_MS`` for the editor's data.
+_HYDRATION_POLLS = 15
+_HYDRATION_POLL_MS = 200
+#: How long the first download click's menu may take before the click is repeated.
+_MENU_GRACE_MS = 2_800
 #: 4K video upscale on Flow Ultra measured ~97 s for a 4 s clip; longer 10-15 s clips need headroom.
 _4K_TIMEOUT_S = 360.0
 #: Flow renders the 270p GIF client-side, and the delay varies: measured 2026-10-07 the blob
@@ -149,17 +156,45 @@ def _check_mp4_resolution(video_bytes: bytes, scale: str) -> None:
         )
 
 
+async def _wait_for_clip_hydrated(page: Page, clip_loaded: asyncio.Event) -> None:
+    """Wait up to 3 s for the editor's first ``as29s`` reply (its body names no media id)."""
+    for _ in range(_HYDRATION_POLLS):
+        if clip_loaded.is_set():
+            return
+        await page.wait_for_timeout(_HYDRATION_POLL_MS)
+    log.info("migrated_video_upscale.hydration_not_seen")
+
+
 async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> None:
     """Open the clip's download menu: the clip editor first, the project grid second."""
-    await page.goto(
-        MIGRATED_CLIP_URL.format(project_id=project_id, media_id=media_id),
-        wait_until="domcontentloaded",
-    )
-    download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
-    if download_btn:
-        await download_btn.click()
-        await page.wait_for_timeout(500)
-        return
+    clip_loaded = asyncio.Event()
+
+    def _on_clip_response(response: Response) -> None:
+        if "as29s" in str(getattr(response, "url", "")):
+            clip_loaded.set()
+
+    page.on("response", _on_clip_response)
+    try:
+        await page.goto(
+            MIGRATED_CLIP_URL.format(project_id=project_id, media_id=media_id),
+            wait_until="domcontentloaded",
+        )
+        download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
+        if download_btn:
+            await _wait_for_clip_hydrated(page, clip_loaded)
+            await download_btn.click()
+            # Clicked again only if the menu is still absent: re-clicking the trigger of an
+            # open menu closes it, so a menu that opens within the grace is not clicked again.
+            if await wait_for_or_none(page, _MENU_ITEM, _MENU_GRACE_MS) is None:
+                log.info("migrated_video_upscale.menu_click_retry", media_id=media_id)
+                await download_btn.click()
+                if await wait_for_or_none(page, _MENU_ITEM, 2_000) is None:
+                    log.info("migrated_video_upscale.menu_not_open", media_id=media_id)
+                    return
+            await page.wait_for_timeout(500)
+            return
+    finally:
+        page.remove_listener("response", _on_clip_response)
     await open_tile_download_menu(
         page,
         project_id=project_id,
