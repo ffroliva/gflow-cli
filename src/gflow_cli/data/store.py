@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Self
 import structlog
 
 from gflow_cli.errors import DataMigrationError, DataStoreError
-from gflow_cli.winsec import harden_files_once
+from gflow_cli.winsec import create_owner_only_file, harden_files_once
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -51,22 +51,39 @@ def _win32_sidecar_paths(path: Path, real: str) -> tuple[str, ...]:
 def _restrict_win32_sidecars(path: Path, real: str) -> None:
     """Pre-create absent empty WAL/SHM files, then restrict them and the database.
 
-    SQLite reuses existing sidecars, so their owner-only ACL holds before it first
-    writes them (issue #1559). A pre-created sidecar is never removed again: a
-    ``-wal`` can hold another connection's committed frames.
+    Each sidecar is created owner-only, and SQLite reuses existing sidecars, so no
+    other account can open one before SQLite first writes it (issue #1559). A
+    pre-created sidecar is never removed again: a ``-wal`` can hold another
+    connection's committed frames. ``harden_files_once`` stays as the second line
+    for sidecars SQLite or another process created.
     """
     for sidecar in _win32_opened_sidecar_paths(path):
         try:
             with _create_lock:
-                # Windows CRT O_CREAT | O_EXCL follows dangling symlinks; skip any link first.
                 if os.path.lexists(sidecar):
                     continue
-                os.close(os.open(sidecar, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+                create_owner_only_file(sidecar)
         except FileExistsError:
             continue
         except OSError as exc:
-            logger.warning("file_acl_failed", error=type(exc).__name__)
+            logger.warning("data_store_sidecar_create_failed", error=type(exc).__name__)
     harden_files_once((real, *_win32_sidecar_paths(path, real)))
+
+
+def _create_db_file(real: str) -> None:
+    """Create the database file, owner-only from creation on Windows (issue #1559).
+
+    Raises :class:`FileExistsError` when it already exists.
+    """
+    if sys.platform == "win32":
+        try:
+            create_owner_only_file(real)
+            return
+        except FileExistsError:
+            raise
+        except OSError as exc:  # best-effort: harden_files_once still restricts it
+            logger.warning("data_store_db_create_failed", error=type(exc).__name__)
+    os.close(os.open(real, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
 
 
 def _secure_store_files(path: Path) -> str | None:
@@ -89,7 +106,7 @@ def _secure_store_files(path: Path) -> str | None:
         # O_EXCL never opens an existing database; the lock keeps another thread from
         # connecting between this open and close.
         with _create_lock:
-            os.close(os.open(real, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            _create_db_file(real)
     except FileExistsError:
         pass
     if not os.path.isfile(real):

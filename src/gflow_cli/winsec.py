@@ -65,6 +65,65 @@ def _current_user_sid() -> str:
     return match.group(0).decode("ascii")
 
 
+def create_owner_only_file(path: str) -> None:
+    """Create an empty *path* whose DACL grants only the current user, from the first instant.
+
+    Unlike create-then-``icacls``, no other account can open a handle while the file
+    still carries its directory's inherited ACL (issue #1559). The ACL matches what
+    :func:`harden_files_once` applies: protected, the user's SID with full control.
+    Raises :class:`FileExistsError` when the name exists, a symlink included (never
+    followed), and :class:`OSError` on any other failure. Windows only.
+    """
+    import ctypes  # noqa: PLC0415 - Windows-only API, loaded only where it is called
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class _SecurityAttributes(ctypes.Structure):
+        _fields_ = (  # noqa: RUF012 - ctypes reads this class attribute
+            ("nLength", wintypes.DWORD),
+            ("lpSecurityDescriptor", ctypes.c_void_p),
+            ("bInheritHandle", wintypes.BOOL),
+        )
+
+    try:
+        sid = _current_user_sid()
+    except (subprocess.SubprocessError, ValueError) as exc:
+        raise OSError(f"current user SID unavailable: {type(exc).__name__}") from exc
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+    descriptor = ctypes.c_void_p()
+    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        f"D:P(A;;FA;;;{sid})", 1, ctypes.byref(descriptor), None
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
+        handle = kernel32.CreateFileW(
+            path,
+            0x40000000,  # GENERIC_WRITE
+            0,  # no sharing while the handle is open
+            ctypes.byref(attributes),
+            1,  # CREATE_NEW: fail on any existing name
+            0x80 | 0x00200000,  # FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT
+            None,
+        )
+        if handle is None or handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        kernel32.CloseHandle(handle)
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
 def restrict_dir_to_current_user(path: Path) -> bool:
     """Best-effort Windows DACL hardening: strip inherited ACEs and grant only
     the current user, recursively (issue #472).
