@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed. A billed headless extend was measured,
   with Flow's quote read and enforced by `--max-credits`. The labs.google extend stays headed.
   The `--json` result, and the MCP result, now report `route` (`ui`), `visibility` and `retried`.
+- **`media trash` and `media restore` never open a headed browser by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When the direct read is off or
+  unavailable, Flow's trash mutation (`pGCYOe`) is sent from a flow.google.com page that now
+  launches headless under `auto`, on the CLI and on `gflow_media_trash` / `gflow_media_restore`.
+  Trash and restore were measured 2/2 headless against a headed control.
+  `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window, and `GFLOW_CLI_TRANSPORT=ui_automation`
+  keeps it headed. The `--json` and MCP results gain `route` (`direct` / `ui`) and `visibility`.
 - **Upscale refusals are a WAF refusal, with a per-scale outcome
   ([#1563](https://github.com/ffroliva/gflow-cli/pull/1563)).** When Flow refuses `image upscale`
   or `video upscale` as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on the download-menu path, the command now
@@ -45,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and is repeated once only if no menu has opened 2.8 s later (a menu that is merely slow is
   waited for, not clicked closed). An MP4 export now times out after 240 s instead of 120 s;
   the GIF (300 s) and 4K (360 s) budgets are unchanged. Thanks to @tiqovo.
+- **A refusal on the direct path's status poll ends the run at once
+  ([#1569](https://github.com/ffroliva/gflow-cli/issues/1569)).** When Flow answers the `jwpduf`
+  poll with a `PUBLIC_ERROR_UNUSUAL_ACTIVITY` error frame after accepting a direct 1080p upscale,
+  text-to-video or image-to-video, gflow now raises `WafRejectionError` (exit 10,
+  `charged: maybe`, `next_action: reconcile`) instead of polling until its timeout (600 s for the
+  upscale). Nothing is resent.
 - **`image upscale` and `video upscale` close Flow's bonus-credit promo.** The promo that
   [#1557](https://github.com/ffroliva/gflow-cli/issues/1557) closes before Create also covers the
   download button, so on an account showing it the menu-path upscale timed out before clicking

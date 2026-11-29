@@ -64,9 +64,11 @@ In v0.108.0:
   An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process.
 - **`video extend` on flow.google.com drives Flow's UI in a headless browser** under `auto`
   (a billed headless run was measured, #1554); the kill switch keeps it headed.
+- **`media trash` / `media restore`** send `pGCYOe` with no browser when the direct read is available;
+  their page-side fallback clicks nothing and runs headless under `auto` (measured, #1554).
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
-  4K/720p/GIF upscale, scene/character create, instructions, the agent composer, media
-  trash/restore, local `--ref` i2i, other credit-capped video). Headless UI is tracked in #1554.
+  4K/720p/GIF upscale, scene/character create, instructions, the agent composer,
+  local `--ref` i2i, other credit-capped video). Headless UI is tracked in #1554.
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
   were already browserless or headless.
 - `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`) selects the mode;

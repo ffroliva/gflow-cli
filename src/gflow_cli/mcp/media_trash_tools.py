@@ -14,7 +14,10 @@ from gflow_cli.services.media_trash import restore_media_service, trash_media_se
     description=(
         "Move a generated media item (image or video) to Flow's Trash over the wire (RPC pGCYOe). "
         "Credit-free (0 credits). Trashed items are hidden from project views but can be recovered "
-        "using gflow_media_restore. Requires explicit confirm=True to prevent accidental deletion."
+        "using gflow_media_restore. Requires explicit confirm=True to prevent accidental deletion. "
+        "Sent directly with no browser when the direct read is available; otherwise from a "
+        "flow.google.com page, headless under the default auto visibility. The result reports "
+        "route (direct|ui) and visibility."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -65,7 +68,10 @@ async def gflow_media_trash(
     name="gflow_media_restore",
     description=(
         "Restore a trashed media item back to its Flow project over the wire (RPC pGCYOe). "
-        "Credit-free (0 credits). Returns the restored item status and ID."
+        "Credit-free (0 credits). Returns the restored item status and ID. "
+        "Sent directly with no browser when the direct read is available; otherwise from a "
+        "flow.google.com page, headless under the default auto visibility. The result reports "
+        "route (direct|ui) and visibility."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
