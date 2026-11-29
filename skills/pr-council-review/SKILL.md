@@ -109,8 +109,10 @@ Pull in parallel via `ctx_batch_execute`:
   review summaries. CodeRabbit does not review a **draft** ("Draft PR not reviewed"), and it
   can skip a commit at its rate limit. `BOT_REVIEWS` also returns human inline comments, kept
   for the replies. A clean review can leave neither, so read the `CodeRabbit` row of
-  `PR_CHECKS` first: `pass` is a completed review, while `skipping` or `pending` means none
-  ran on this head. Report "no bot review" only when that row is not `pass`, no
+  the check run on `REVIEWED_SHA` first, read with
+  `gh api repos/{owner}/{repo}/commits/<REVIEWED_SHA>/check-runs` (`PR_CHECKS` describes the
+  current head, which may be newer): `success` is a completed review, while `skipped` or
+  `in_progress` means none ran on that commit. Report "no bot review" only when that check is not `success`, no
   bot-authored comment exists and the reviews query is empty, because a draft may still
   carry an earlier review. `@coderabbitai review` requests
   a review.
