@@ -506,8 +506,8 @@ async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
     ("rpcid", "scale", "label", "charged", "next_action"),
     [
         ("p0UkFb", "1080p", "1080p Upscaled", "no", "wait"),
-        ("p0UkFb", "720p", "720p Upscaled", "maybe", "wait"),
-        ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
+        ("p0UkFb", "720p", "720p Upscaled", "no", "wait"),
+        ("p0UkFb", "270p", "270p Animated GIF", "no", "wait"),
         ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
         ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
         ("as29s", "1080p", "1080p Upscaled", "no", "wait"),  # a stored render (#1570)
@@ -563,8 +563,8 @@ async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
     ("scale", "label", "charged", "next_action", "cost"),
     [
         ("1080p", "1080p Upscaled", "no", "retry", "spends no credits"),
-        ("720p", "720p Upscaled", "maybe", "retry", "has not been measured"),
-        ("270p", "270p Animated GIF", "maybe", "retry", "has not been measured"),
+        ("720p", "720p Upscaled", "no", "retry", "spends no credits"),
+        ("270p", "270p Animated GIF", "no", "retry", "spends no credits"),
         ("4k", "4K Upscaled 50 credits", "maybe", "reconcile", "spends credits"),
     ],
 )
@@ -587,8 +587,8 @@ async def test_export_timeout_outcome_follows_the_scale(
     ("scale", "label", "data", "charged", "next_action"),
     [
         ("1080p", "1080p Upscaled", _mp4((1280, 720)), "no", "retry"),
-        ("720p", "720p Upscaled", b"not an mp4 file", "maybe", "reconcile"),
-        ("270p", "270p Animated GIF", b"not a gif file", "maybe", "reconcile"),
+        ("720p", "720p Upscaled", b"not an mp4 file", "no", "retry"),
+        ("270p", "270p Animated GIF", b"not a gif file", "no", "retry"),
     ],
 )
 async def test_wrong_export_bytes_outcome_follows_the_scale(
@@ -600,15 +600,15 @@ async def test_wrong_export_bytes_outcome_follows_the_scale(
         await _run(page, scale)
     err = exc_info.value
     assert (err.charged, err.resolved_next_action()) == (charged, next_action)
-    if scale != "1080p":
-        assert "spends no credits" not in err.remediation_hint
+    assert "spends no credits" in err.remediation_hint
 
 
 @pytest.mark.parametrize(
     ("scale", "label", "charged", "next_action"),
     [
         ("1080p", "1080p Upscaled", "no", "retry"),
-        ("720p", "720p Upscaled", "maybe", "reconcile"),
+        ("720p", "720p Upscaled", "no", "retry"),
+        ("270p", "270p Animated GIF", "no", "retry"),
         ("4k", "4K Upscaled · 50 credits", "maybe", "reconcile"),
     ],
 )

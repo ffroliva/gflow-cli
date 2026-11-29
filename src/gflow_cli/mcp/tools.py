@@ -1905,12 +1905,13 @@ async def gflow_upscale_image(
         "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "Measured: 1080p export spent 0 credits (2026-10-07); 4k Ultra export spends credits "
+        "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
+        "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
         "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
         "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
-        "scales (720p, 270p, and 4k, which is unmeasured) run in a headless browser; 1080p "
-        "planned through the menu opens a visible one (browser_visibility overrides). The "
+        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
+        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
         "result names route and visibility."
     ),
 )

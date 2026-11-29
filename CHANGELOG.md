@@ -76,9 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1563](https://github.com/ffroliva/gflow-cli/pull/1563)).** When Flow refuses `image upscale`
   or `video upscale` as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on the download-menu path, the command now
   exits **10** (`WafRejectionError`) instead of **7** (`WireFormatError`); under
-  `GFLOW_CLI_EXIT_CODES=2` it is 10 instead of 43. It is never retryable. 1080p video and 2K image
-  read `charged: no` / `next_action: wait`; 720p and 270p read `maybe` / `wait` until their billing
-  is measured; 4K and a refusal on the `jwpduf` status poll read `maybe` / `reconcile`, and their
+  `GFLOW_CLI_EXIT_CODES=2` it is 10 instead of 43. It is never retryable. The scales measured to spend
+  no credits (1080p, 720p and the 270p GIF for video, 2K for image;
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599); a 720p export is the original
+  download for a clip whose original is 720p, and Flow's upscale for a smaller original, and
+  both were measured) read `charged: no` /
+  `next_action: wait`; 4K and a refusal on the `jwpduf` status poll read `maybe` / `reconcile`, and their
   hint no longer says nothing was charged. The MCP tools `gflow_upscale_image` and
   `gflow_upscale_video` return the same fields.
 - **A final submit refusal reads `next_action: wait`.** The `WafRejectionError` raised after the
@@ -103,13 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `as29s`. A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal there now raises `WafRejectionError`
   (exit 10) with the scale's outcome, instead of waiting out the export budget and timing out.
 - **An upscale that times out or returns the wrong file reads its scale's outcome
-  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
-  1080p video export or a 2K image upscale that times out, returns bytes that are not the
-  requested file, or has its export RPC refused for a reason other than unusual activity now
-  reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, an
+  upscale at a free scale (1080p, 720p or 270p video, 2K image) that times out, returns bytes that
+  are not the requested file, or has its export RPC refused for a reason other than unusual
+  activity now reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
   `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and is no
-  longer retryable, as a 4K video already did. 720p and the 270p GIF keep their outcomes, and
-  their hints no longer say that re-running spends no credits, which has not been measured.
+  longer retryable, as a 4K video already did.
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
   first click on the clip editor's download button waits up to 3 s for the editor's first data reply,

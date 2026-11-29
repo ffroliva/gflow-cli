@@ -161,9 +161,10 @@ place today:
   refused the same way on the UI path reads `no` / `wait` too.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
-  `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p
-  video, 2K image) read `no` / `wait`; 720p and the 270p GIF, whose billing has not been measured,
-  read `maybe` / `wait`; 4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,
+  720p and the 270p GIF for video, 2K for image;
+  [spike](superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
+  4K (a 4K video bills on click; 4K image billing is unmeasured and treated
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
@@ -171,8 +172,7 @@ place today:
   export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
   ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a
   fresh export ends it the same way, since it means the page itself is refused; there it reads
-  the scale's refusal outcome even after Flow accepted the export, so a 720p or 270p export
-  reads `maybe` / `wait` rather than the `reconcile` a `jwpduf` refusal would give
+  the scale's refusal outcome even after Flow accepted the export
   ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).
   The direct path reads the same refusal on the `jwpduf` poll and on the `as29s` read of the
   finished clip's URL, for a 1080p upscale, a text-to-video or an image-to-video, and stops at
@@ -180,11 +180,11 @@ place today:
   ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).
   On the download-menu path, an upscale that times out after its click (`TransportTimeoutError`,
   exit 9), returns bytes that are not the file asked for, or has its export RPC refused for any
-  other reason (`WireFormatError`, exit 7) follows the same scale rule: 1080p video and 2K image
-  read `no` / `retry` (re-running spends nothing), 4K reads `maybe` / `reconcile` and is never
-  retryable, and 720p and the 270p GIF keep their class's outcome (`maybe` / `retry` for a
-  timeout, `maybe` / `reconcile` for wrong bytes) until their billing is measured
-  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)). On the direct 1080p route a
+  other reason (`WireFormatError`, exit 7) follows the same scale rule: the free scales
+  (1080p, 720p and 270p video, 2K image) read `no` / `retry` (re-running spends nothing), and
+  4K reads `maybe` / `reconcile` and is never retryable
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct 1080p route a
   failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
