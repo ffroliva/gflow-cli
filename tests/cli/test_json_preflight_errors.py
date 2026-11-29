@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from gflow_cli import profile_store
@@ -100,12 +101,11 @@ def test_no_default_profile_under_json_names_the_available_profiles() -> None:
     assert error["available_profiles"] == ["alpha", "beta"]
 
 
-def test_gen_routing_error_under_json_is_a_json_error() -> None:
-    """The bridge verbs copy the mode verbs' raw --json option; their own routing errors
-    must still print JSON."""
-    result = _run(
-        ["video", "gen", "a prompt", "--initial-frame", "a.png", "--ref", "b.png", "--json"]
-    )
+@pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"], ["-o", "JSON"]])
+def test_gen_routing_error_under_json_is_a_json_error(fmt: list[str]) -> None:
+    """The bridge verbs copy the mode verbs' raw --json / -o options (the bridge passes the
+    -o value through unnormalized); their own routing errors must still print JSON."""
+    result = _run(["video", "gen", "a prompt", "--initial-frame", "a.png", "--ref", "b.png", *fmt])
     assert result.exit_code == 2
     error = _error(result.stdout)
     assert error["type"] == "https://gflow-cli.dev/errors/bad-parameter"

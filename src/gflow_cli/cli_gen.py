@@ -83,7 +83,8 @@ bridge_params(
 
 def _wants_json(values: dict[str, Any]) -> bool:
     """The bridge copies the mode verbs' raw ``--json`` / ``-o`` options (#1589)."""
-    return bool(values.get("json_alias")) or values.get("output_format") == "json"
+    fmt = values.get("output_format")
+    return bool(values.get("json_alias")) or (isinstance(fmt, str) and fmt.lower() == "json")
 
 
 def resolve_video_mode(*, initial: bool, end: bool, refs: bool) -> tuple[click.Command, str]:
