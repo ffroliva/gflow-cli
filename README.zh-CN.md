@@ -42,7 +42,7 @@
 | 命令 | 浏览器模式 | 原因 |
 |---|---|---|
 | `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
-| `media trash` | 无浏览器或 headless | 直接读取可用时不使用浏览器发送；否则从 flow.google.com 页面发送，已测量可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` 同样。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
+| `media trash` | 无浏览器或 headless | 直接读取可用时不使用浏览器发送；否则从 flow.google.com 页面发送，已测量可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` 同样。`GFLOW_CLI_TRANSPORT=ui_automation` 使页面回退保持有头 |
 
 **有头**（Flow 的界面）
 
