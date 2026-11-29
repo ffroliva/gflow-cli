@@ -169,7 +169,7 @@ async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> 
     """Open the clip's download menu: the clip editor first, the project grid second."""
     clip_loaded = asyncio.Event()
 
-    async def _on_clip_response(response: Response) -> None:
+    def _on_clip_response(response: Response) -> None:
         if "as29s" in str(getattr(response, "url", "")):
             clip_loaded.set()
 
@@ -184,7 +184,7 @@ async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> 
             await _wait_for_clip_hydrated(page, clip_loaded)
             await download_btn.click()
             # Clicked again only if the menu is still absent: re-clicking the trigger of an
-            # open menu closes it, so a slow menu is waited for, never clicked over.
+            # open menu closes it, so a menu that opens within the grace is not clicked again.
             if await wait_for_or_none(page, _MENU_ITEM, _MENU_GRACE_MS) is None:
                 log.info("migrated_video_upscale.menu_click_retry", media_id=media_id)
                 await download_btn.click()
