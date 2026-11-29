@@ -284,3 +284,54 @@ def test_image_upscale_transport_argument_keeps_it_headed(
         settings, tmp_path, "m-1", "2k", kind="image", transport="ui_automation"
     )
     assert launch is BrowserVisibility.HEADED
+
+
+# --- #1554: video upscale download-menu scales; 4K by decision ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "scale", "env", "launch"),
+    [
+        ("video", "720p", {}, BrowserVisibility.HEADLESS),
+        ("video", "270p", {}, BrowserVisibility.HEADLESS),
+        # 4K video: Ultra only; follows the measured menu path by decision (unmeasured).
+        ("video", "4k", {}, BrowserVisibility.HEADLESS),
+        # The image upscale stays headed, 4K included.
+        ("image", "4k", {}, BrowserVisibility.HEADED),
+        # 1080p through the menu (no catalogued direct source) is unmeasured.
+        ("video", "1080p", {}, BrowserVisibility.HEADED),
+        ("video", "720p", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        ("video", "720p", {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
+        ("video", "720p", {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+    ],
+)
+def test_upscale_menu_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kind: str,
+    scale: str,
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import upscale_visibility
+
+    settings = _image_settings(monkeypatch, **env)
+    assert upscale_visibility(settings, tmp_path, "m-1", scale, kind=kind) is launch
+
+
+def test_upscale_visibility_uses_a_planned_route_without_reading_the_catalog(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The MCP tool passes the route it already planned; no second catalog read."""
+    from gflow_cli import _cli_helpers
+
+    settings = _image_settings(monkeypatch)
+
+    def _no_read(*_: object) -> None:
+        raise AssertionError("catalog read")
+
+    monkeypatch.setattr("gflow_cli.api._flow_media_edit.upscale_catalog_row", _no_read)
+    launch = _cli_helpers.upscale_visibility(
+        settings, tmp_path, "m-1", "1080p", kind="video", route=Route.DIRECT
+    )
+    assert launch is BrowserVisibility.HEADLESS

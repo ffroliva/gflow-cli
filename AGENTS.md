@@ -70,8 +70,10 @@ In v0.108.0:
   direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
 - **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
   two accounts while headed passed (#1554).
+- **`video upscale` 720p / 270p GIF** drive the download menu headless (measured, 0 credits); 4K
+  video follows that path headless by decision (Ultra only, unmeasured; #1554).
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
-  4K/720p/GIF upscale, scene/character create, instructions, the agent composer,
+  1080p menu upscale, scene/character create, instructions, the agent composer,
   other credit-capped video; on an account served flow.google.com, gflow cannot drive
   instructions, scenes or characters yet in either mode, #639/#1587). Headless UI is tracked in #1554.
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read

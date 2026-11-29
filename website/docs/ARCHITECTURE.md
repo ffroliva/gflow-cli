@@ -477,9 +477,12 @@ used only where it is strictly necessary.
 - **Image upscale stays headed.** A headless 2K upscale was refused as unusual activity on one of
   two accounts while headed passed, so no image upscale scale is in `HEADLESS_UI_SURFACES`;
   `upscale_visibility` still decides the launch for the CLI and the MCP tool.
+- **The video download-menu upscales run headless.** 720p and 270p were measured headless (0
+  credits) and are in `HEADLESS_UI_SURFACES`; 4K video (Ultra only) follows them by decision,
+  unmeasured. 1080p through the menu stays headed.
 - **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
   reference-to-video,
-  edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,
+  edit, end-frame image-to-video, the 1080p menu upscale, scene and character create,
   instructions, the agent-only composer and other credit-capped video still drive Flow's page in a headed browser. Headless operation of these
   surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 - **`auth login`** is interactive and needs a display once.
