@@ -251,8 +251,10 @@ def test_image_visibility(
 @pytest.mark.parametrize(
     ("scale", "env", "launch"),
     [
-        ("2k", {}, BrowserVisibility.HEADLESS),
-        ("4k", {}, BrowserVisibility.HEADED),  # Ultra: not measured
+        # Refused headless on one account while headed passed: stays headed (#1554).
+        ("2k", {}, BrowserVisibility.HEADED),
+        ("4k", {}, BrowserVisibility.HEADED),
+        ("2k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headless"}, BrowserVisibility.HEADLESS),
         ("2k", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
         ("2k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
         ("2k", {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),  # unmeasured

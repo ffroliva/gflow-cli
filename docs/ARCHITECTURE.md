@@ -474,9 +474,9 @@ used only where it is strictly necessary.
 - **Image-to-image from local reference files runs headless** when the files are the only
   reason for the UI (an existing project, no other reference, and the request would otherwise
   go direct): `image_visibility` in `_cli_helpers.py`.
-- **Image upscale at 2K runs headless.** The download menu was measured headless at 2K, so
-  `"image upscale 2k"` is in `HEADLESS_UI_SURFACES`; `upscale_visibility` reads it for the CLI
-  and the MCP tool. 4K is unmeasured and stays headed.
+- **Image upscale stays headed.** A headless 2K upscale was refused as unusual activity on one of
+  two accounts while headed passed, so no image upscale scale is in `HEADLESS_UI_SURFACES`;
+  `upscale_visibility` still decides the launch for the CLI and the MCP tool.
 - **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
   reference-to-video,
   edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,

@@ -1841,8 +1841,7 @@ async def gflow_download_media(
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
         "2K spends no credits; whether 4K does has not been measured. "
-        "Under auto, a 2k upscale runs in a headless browser; 4k, labs.google and "
-        "GFLOW_CLI_TRANSPORT=ui_automation open a headed one."
+        "Under auto, it opens a headed browser."
     ),
 )
 @_guarded

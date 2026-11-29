@@ -68,8 +68,8 @@ In v0.108.0:
   their page-side fallback clicks nothing and runs headless under `auto` (measured, #1554).
 - **`image i2i` with one local `--ref` file** in an existing project, on a request that would go
   direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
-- **`image upscale --scale 2k`** drives the download menu in a headless browser under `auto` on
-  flow.google.com (measured, #1554); the kill switch and an explicit labs.google host keep it headed.
+- **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
+  two accounts while headed passed (#1554).
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
   4K/720p/GIF upscale, scene/character create, instructions, the agent composer,
   other credit-capped video; on an account served flow.google.com, gflow cannot drive

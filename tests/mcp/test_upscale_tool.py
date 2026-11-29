@@ -209,7 +209,7 @@ async def test_video_upscale_happy_path(tmp_path: Path, monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("scale", "env", "launch"),
     [
-        ("2k", {}, "headless"),  # measured headless (#1554)
+        ("2k", {}, "headed"),  # refused headless on one account (#1554)
         ("4k", {}, "headed"),  # Ultra: not measured
         ("2k", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, "headed"),
         ("4k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headless"}, "headless"),  # explicit wins

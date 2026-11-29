@@ -19,11 +19,24 @@ flow.google.com (Windows 11, Chrome stable). Readings were pre-registered in the
 
 ## Verdict
 
-- `image upscale --scale 2k` behaves the same headless: it joins the measured headless UI
-  surfaces (`"image upscale 2k"`). 4K (Ultra) was not run and stays headed.
+- `image upscale --scale 2k` behaved the same headless in this run. It was not shipped headless:
+  later the same day the account refused headless 2K upscales (see the addendum).
 - `image upload` and `image batch` cannot be driven on an account served flow.google.com in
   either mode, so their headless behaviour is **unmeasured**; they stay headed.
 
 ## Not measured
 
 `--scale 4k`, macOS, Linux, a second account, accounts Flow serves on labs.google.
+
+## Addendum: a headless refusal on the same day
+
+| Time (UTC) | Account | Headless | Headed |
+|---|---|---|---|
+| 21:09 | the measured account (free tier, after a day of runs) | 0/2, `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on `SPrCad` (e2e, CLI and MCP) | — |
+| 21:34 | a second account | 1/1 | 1/1 |
+| 21:45 (after a 36 min cooldown) | the measured account | 0/1, the same refusal | 1/1 |
+
+All refusals were unbilled. In the same window the video download-menu exports (720p, 270p)
+passed headless on the measured account, so the refusal is specific to the image upscale RPC.
+Reading: on an account whose score has risen, headless is the extra signal that tips `SPrCad`;
+the 2K image upscale stays headed.

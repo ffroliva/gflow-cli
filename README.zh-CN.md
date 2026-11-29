@@ -44,7 +44,6 @@
 | `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
 | `media trash` | 无浏览器或 headless | 直接读取可用时不使用浏览器发送；否则从 flow.google.com 页面发送，已测量可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` 同样。`GFLOW_CLI_TRANSPORT=ui_automation` 使页面回退保持有头 |
 | `image i2i --ref` | 单个本地文件为 headless | 在已有项目中仅使用一个本地参考文件、且文件上传后的请求可直接发送时：新文件直接上传并生成，项目中已有的文件通过 Flow 的 UI 附加，两者均在无头浏览器中运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。多个文件、其他参考、角色或未测量的模型则保持有头 |
-| `image upscale --scale 2k` | 在 `flow.google.com` 上为 headless | 驱动下载菜单；已测量 2K 可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。4K 保持有头 |
 
 **有头**（Flow 的界面）
 
@@ -53,7 +52,7 @@
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
 | `image upload` | headed | 在 flow.google.com 账户上需要已停用的 labs.google 会话令牌（[#1023](https://github.com/ffroliva/gflow-cli/issues/1023)），因此未测量无头运行 |
-| `image upscale --scale 4k` | headed | Ultra 放大；未测量无头运行 |
+| `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
 | `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
 | `video r2v` | headed | 参考图生视频尚未通过直接 HTTP 测量 |
 | `video edit` | headed | 尚未通过直接 HTTP 测量 |
@@ -434,7 +433,7 @@ gflow CLI / MCP server
 **其余限制：**
 
 - 一次性的 `auth login` 是交互式的，需要图形界面。
-- 参考图生视频、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行，`image upscale --scale 2k` 在 flow.google.com 上以无头方式运行（`GFLOW_CLI_TRANSPORT=ui_automation` 或显式的 `GFLOW_CLI_FLOW_HOST=labs.google` 保持有头）。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
+- 参考图生视频、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
 - 未测量的请求形态会回退到界面路径。
 - 无头令牌生成只在 Windows 上、在 Flow 提供 flow.google.com 服务的账号上测量过。macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量。
 - 无头浏览器会以 `HeadlessChrome` 标识自己。这不是隐身技术，Google 将来也可能区别对待它。

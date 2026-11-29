@@ -20,13 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **`image upscale --scale 2k` runs headless by default**
-  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The image's download menu is driven in a headless browser under `auto`,
-  on the CLI and on `gflow_upscale_image`; two 2K upscales matched a headed control. `--scale 4k`
-  (Ultra) and an explicit `GFLOW_CLI_FLOW_HOST=labs.google` are not measured and stay headed, and `GFLOW_CLI_TRANSPORT=ui_automation`
-  (or `--transport ui_automation`) keeps it headed. `image upload` and `image batch` stay headed: on an account served flow.google.com,
-  gflow cannot drive them yet in either mode (exit 3 on the retired labs session token, #1023;
-  exit 36, #639), so their headless behaviour is unmeasured.
+- **`image upscale`, `image upload` and `image batch` stay headed, with the evidence recorded**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A 2K upscale passed headless 5/5 on two accounts until, after a day of runs on
+  one of them, Flow refused three headless 2K upscales as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`
+  (unbilled) while accepting the headed one; the default therefore stays headed.
+  `upscale_visibility` now takes the caller's settings and the run's transport, so the MCP tool's
+  settings and `--transport ui_automation` reach the launch decision. `image upload` and
+  `image batch` cannot be driven yet on an account served flow.google.com in either mode
+  (exit 3 on the retired labs session token, #1023; exit 36, #639).
 - **`image i2i` with one local `--ref` file runs headless by default**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When the only reference is a local
   file, `--project` names an existing project, and the request, with the file in the shape an

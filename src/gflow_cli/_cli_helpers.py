@@ -771,9 +771,7 @@ def client_visibility(
 
 # Flow UI surfaces measured in a headless browser (#1554). ``auto`` launches these headless;
 # every other UI surface stays headed until it is measured.
-HEADLESS_UI_SURFACES: Final = frozenset(
-    {"video extend", "media trash", "image i2i --ref", "image upscale 2k"}
-)
+HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash", "image i2i --ref"})
 
 
 def ui_surface_visibility(
