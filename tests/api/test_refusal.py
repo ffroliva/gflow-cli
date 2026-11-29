@@ -154,3 +154,30 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
     err = _submit_refusal(")]}'\n\n1234\n" + json.dumps(frames), ("ogiZ0b",))
 
     assert isinstance(err, ContentPolicyError)
+
+
+# --- non-refusal upscale failures (#1571) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("scale", "expected"),
+    [
+        ("1080p", {"charged": "no", "next_action": "retry"}),
+        ("2K", {"charged": "no", "next_action": "retry"}),
+        ("4k", {"charged": "maybe", "next_action": "reconcile"}),
+        ("720p", {}),
+        ("270p", {}),
+    ],
+)
+def test_upscale_failure_outcome(scale: str, expected: dict[str, object]) -> None:
+    from gflow_cli.api.refusal import upscale_failure_outcome
+
+    assert upscale_failure_outcome(scale) == expected
+
+
+def test_upscale_cost_note_claims_no_cost_only_for_measured_scales() -> None:
+    from gflow_cli.api.refusal import upscale_cost_note
+
+    assert upscale_cost_note("1080p") == "it spends no credits"
+    assert "not been measured" in upscale_cost_note("720p")
+    assert "credit balance" in upscale_cost_note("4K")

@@ -41,19 +41,29 @@ from pytest_bdd import given, scenarios, then, when
 
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports import migrated_video_upscale as mvu
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_videos
-from gflow_cli.errors import UpscaleUnavailableError, WafRejectionError, exit_code_for
+from gflow_cli.errors import (
+    TransportTimeoutError,
+    UpscaleUnavailableError,
+    WafRejectionError,
+    exit_code_for,
+)
 
 scenarios("../features/upscale_refusal_contract.feature")
 
 _EXPORT_RPC = "p0UkFb"
 #: Clips tried, across both runs, before missing offers and stored renders become a skip.
-_CLIP_TRIES = 15
+_CLIP_TRIES = 40
 _STATUS = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [mc.UNUSUAL_ACTIVITY_REASON]]]]
 _REFUSAL_BODY = ")]}'\n\n1234\n" + json.dumps(
     [["wrb.fr", _EXPORT_RPC, None, None, None, _STATUS, "generic"]]
 )
+#: An accepted-looking reply that starts no render, so no export ever arrives (#1571).
+_EMPTY_BODY = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", _EXPORT_RPC, "[]", None, None, None]])
+#: The export budget while a reply is replaced: long enough for the menu, short for a test.
+_STALL_BUDGET_S = 25.0
 
 
 def _rpcids(req: Any) -> set[str]:
@@ -89,14 +99,14 @@ def world(
         "seen": set(),
         "used": set(),
         "fulfilled": 0,
-        "refuse": False,
+        "refuse": None,  # the p0UkFb reply to inject, or None to pass it through
     }
 
     async def route(r: Any, req: Any) -> None:
         rpcids = _rpcids(req)
         world["seen"] |= rpcids
         if world["refuse"] and rpcids == {_EXPORT_RPC}:
-            await r.fulfill(status=200, content_type="application/json", body=_REFUSAL_BODY)
+            await r.fulfill(status=200, content_type="application/json", body=world["refuse"])
             world["fulfilled"] += 1
             return
         await r.continue_()
@@ -142,9 +152,9 @@ async def _first(world: dict[str, Any]) -> None:
             # The clip's download control stayed disabled (not hydrated); #1564 owns that.
             passed.append(f"{row.media_id}: download control disabled")
             continue
-        except WafRejectionError as exc:
+        except (WafRejectionError, TransportTimeoutError) as exc:
             if not refuse:
-                raise  # a real refusal on the control run is a failure, not a skip
+                raise  # a real refusal or timeout on the control run is a failure
             world["error"] = exc
             return
         if _EXPORT_RPC not in world["seen"]:  # a stored render: nothing was exported
@@ -170,8 +180,29 @@ def _control(world: dict[str, Any]) -> None:
     "PUBLIC_ERROR_UNUSUAL_ACTIVITY frame"
 )
 def _refused_run(world: dict[str, Any]) -> None:
-    world["refuse"] = True
+    world["refuse"] = _REFUSAL_BODY
     world["loop"].run_until_complete(_first(world))
+
+
+@when("another clip's 1080p export has its p0UkFb reply replaced with an empty frame")
+def _stalled_run(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mvu, "export_timeout_s", lambda _scale: _STALL_BUDGET_S)
+    world["refuse"] = _EMPTY_BODY
+    world["loop"].run_until_complete(_first(world))
+
+
+@then("gflow raises a transport timeout")
+def _timeout(world: dict[str, Any]) -> None:
+    err = world["error"]
+    assert world["fulfilled"] == 1, "the stall did not come from the injected p0UkFb reply"
+    assert isinstance(err, TransportTimeoutError), err
+
+
+@then('the timeout reads charged "no" and next_action "retry"')
+def _timeout_outcome(world: dict[str, Any]) -> None:
+    pd = world["error"].to_problem_details()
+    assert (pd["charged"], pd["next_action"]) == ("no", "retry"), pd
+    assert "spends no credits" in pd["remediation_hint"]
 
 
 @then("gflow raises a WAF rejection with exit code 10")

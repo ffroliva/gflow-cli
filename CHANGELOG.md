@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **An upscale that times out or returns the wrong file reads its scale's outcome
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
+  1080p video export or a 2K image upscale that times out or returns bytes that are not the
+  requested file now reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or
+  `maybe` / `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and
+  is no longer retryable, as a 4K video already did. 720p and the 270p GIF keep their outcomes,
+  and their hints no longer say that re-running spends no credits, which has not been measured.
 - **`video extend` on flow.google.com runs headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
   It still drives Flow's own Extend control, now in a headless browser under the default
   `auto` visibility, on the CLI, `gflow_extend_video` and its queued worker path.
