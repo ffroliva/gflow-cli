@@ -49,6 +49,9 @@ log = structlog.get_logger(__name__)
 
 #: Default MP4 export budget; slower 720p/1080p upscales on longer clips can exceed 120s.
 _DEFAULT_TIMEOUT_S = 240.0
+_MENU_ITEM = '[role="menuitem"]'
+#: How long the first download click's menu may take before the click is repeated.
+_MENU_GRACE_MS = 2_800
 #: 4K video upscale on Flow Ultra measured ~97 s for a 4 s clip; longer 10-15 s clips need headroom.
 _4K_TIMEOUT_S = 360.0
 #: Flow renders the 270p GIF client-side, and the delay varies: measured 2026-10-07 the blob
@@ -156,6 +159,7 @@ async def _wait_for_clip_hydrated(page: Page, clip_loaded: asyncio.Event) -> Non
         if clip_loaded.is_set():
             return
         await page.wait_for_timeout(200)
+    log.info("migrated_video_upscale.hydration_not_seen")
 
 
 async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> None:
@@ -175,13 +179,16 @@ async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> 
         download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
         if download_btn:
             await _wait_for_clip_hydrated(page, clip_loaded)
-            for attempt in range(2):
+            await download_btn.click()
+            # Clicked again only if the menu is still absent: re-clicking the trigger of an
+            # open menu closes it, so a slow menu is waited for, never clicked over.
+            if await wait_for_or_none(page, _MENU_ITEM, _MENU_GRACE_MS) is None:
+                log.info("migrated_video_upscale.menu_click_retry", media_id=media_id)
                 await download_btn.click()
-                if await wait_for_or_none(page, '[role="menuitem"]', 2_000) is not None:
-                    await page.wait_for_timeout(500)
+                if await wait_for_or_none(page, _MENU_ITEM, 2_000) is None:
+                    log.info("migrated_video_upscale.menu_not_open", media_id=media_id)
                     return
-                if attempt == 0:
-                    await page.wait_for_timeout(800)
+            await page.wait_for_timeout(500)
             return
     finally:
         page.remove_listener("response", _on_clip_response)

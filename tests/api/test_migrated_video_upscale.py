@@ -394,6 +394,58 @@ async def test_open_download_menu_retries_click_when_menu_delayed(
     assert clicks == 2
 
 
+async def test_open_download_menu_waits_for_a_slow_menu_instead_of_clicking_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A menu that opens 2.5 s after the click is waited for: a second click would close it."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, timeout_ms: int) -> object | None:
+        if "download" in sel:
+            return _Btn()
+        return object() if timeout_ms >= 2_500 else None  # the menu renders at 2.5 s
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 1
+
+
+async def test_open_download_menu_goes_on_when_hydration_is_not_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No ``as29s`` reply: the hydration wait gives up after 3 s and the click still runs."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, _sel: str, _timeout_ms: int) -> object:
+        return _Btn()
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    waits = [c.args[0] for c in page.wait_for_timeout.await_args_list]
+    assert waits == [200] * 15 + [500]
+    assert clicks == 1
+
+
 async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
