@@ -274,7 +274,7 @@ Kaydı [`scripts/record_demo.ps1`](scripts/record_demo.ps1) ile yeniden oluştur
 | 🎯 **Başlarken** | [Kullanıcı Kılavuzu](docs/USER_GUIDE.md) · [Kullanım](docs/USAGE.md) · [Yapılandırma](docs/CONFIGURATION.md) |
 | **Depolama ve katalog** | [Harici Depolama](docs/EXTERNAL_STORAGE.md) · [Veri Katmanı](docs/DATA_LAYER.md) |
 | 🎭 **Karakterler** | [Karakterler](docs/CHARACTER.md), yeniden kullanılabilir özneler (`gflow character`) |
-| 🤖 **Ajan ve otomasyon** | [Talimatlar](docs/INSTRUCTIONS.md) (`gflow instructions`, kalıcı brifing kartları) · [Film](docs/MOVIE.md) (`gflow movie`, çok sahneli bildirimler) · [Araçlar](docs/TOOLS.md) (`--tool`, istem yeniden yazma) · [MCP sunucusu](docs/MCP.md) (`gflow mcp run` / `gflow serve`) |
+| 🤖 **Ajan ve otomasyon** | [Talimatlar](docs/INSTRUCTIONS.md) (`gflow instructions`, kalıcı brifing kartları) · [Film](docs/MOVIE.md) (`gflow movie`, çok sahneli manifest dosyaları) · [Araçlar](docs/TOOLS.md) (`--tool`, istem yeniden yazma) · [MCP sunucusu](docs/MCP.md) (`gflow mcp run` / `gflow serve`) |
 | 🔐 **Kimlik doğrulama ve oturumlar** | [Kimlik Doğrulama](docs/AUTHENTICATION.md) · [Bilinen sorunlar](KNOWN_ISSUES.md) |
 | 📣 **Nereden kurulur?** | [Pazar Yerleri](docs/MARKETPLACES.md) (her kanal ve gerçekte ne sunduğu) · [Kapsayıcı](docs/CONTAINER.md) (imajın neden iç gözlem yapabildiği ama üretim yapamadığı) |
 | 🏗️ **İç yapı** | [Mimari](docs/ARCHITECTURE.md) · [Güvenlik](docs/SECURITY.md) · [Kullanım verisi bildirimi](docs/TELEMETRY.md) · [Hata Ayıklama](docs/DEBUGGING.md) |
@@ -337,7 +337,7 @@ Görsel üretimi Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gf
 
 Tekli üretimlerin ötesinde:
 
-- `gflow movie` çok sahneli bildirimleri işler;
+- `gflow movie` çok sahneli manifest dosyalarını işler;
 - `gflow instructions` kalıcı Ajan Kipi brifing kartlarını yönetir (kredisiz);
 - `gflow character` yeniden kullanılabilir özneleri yönetir;
 - `gflow scene` kredisiz sunucu tarafı birleştirme yapar;
