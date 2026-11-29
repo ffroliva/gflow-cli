@@ -744,18 +744,24 @@ def upscale_visibility(
     kind: str = "video",
     *,
     transport: str | None = None,
+    route: Route | None = None,
 ) -> BrowserVisibility:
-    """An upscale's launch visibility: a video upscale routes on its local catalog row (no
-    network read); an image upscale drives the Flow UI, measured headless at 2K (#1554)."""
-    if kind != "video":
-        if settings.flow_host == "labs.google":  # only flow.google.com was measured
-            return client_visibility(settings)
-        surface = f"image upscale {scale.strip().lower()}"
-        return ui_surface_visibility(settings, surface, transport=transport)
-    from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
+    """An upscale's launch visibility (#1554).
 
-    row = upscale_catalog_row(settings, profile_dir, media_id)
-    return client_visibility(settings, (upscale_route(scale, row, transport=transport),))
+    A video upscale routes on its local catalog row (no network read; a caller that already
+    planned the route passes it). The download-menu path (an image upscale, or a video one
+    routed to the UI) launches headless for a scale in :data:`HEADLESS_UI_SURFACES`, except
+    with an explicit labs.google host: only flow.google.com was measured.
+    """
+    scale = scale.strip().lower()
+    if kind == "video" and route is None:
+        from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
+
+        row = upscale_catalog_row(settings, profile_dir, media_id)
+        route = upscale_route(scale, row, transport=transport)
+    if route is Route.DIRECT or settings.flow_host == "labs.google":
+        return client_visibility(settings, (route or Route.UI,))
+    return ui_surface_visibility(settings, f"{kind} upscale {scale}", transport=transport)
 
 
 def client_visibility(
@@ -771,7 +777,18 @@ def client_visibility(
 
 # Flow UI surfaces measured in a headless browser (#1554). ``auto`` launches these headless;
 # every other UI surface stays headed until it is measured.
-HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash", "image i2i --ref"})
+HEADLESS_UI_SURFACES: Final = frozenset(
+    {
+        "video extend",
+        "media trash",
+        "image i2i --ref",
+        "video upscale 720p",
+        "video upscale 270p",
+        # 4K needs an Ultra account, which was not available to measure: it follows the
+        # measured video download-menu path by an explicit decision (#1554).
+        "video upscale 4k",
+    }
+)
 
 
 def ui_surface_visibility(

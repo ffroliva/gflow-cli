@@ -40,7 +40,6 @@ from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.generation_route import plan_visibility
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid
@@ -2018,11 +2017,7 @@ async def _run_upscale_tool(
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
     route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-    visibility = (
-        plan_visibility(settings.browser_visibility, (route,))
-        if kind == "video"
-        else upscale_visibility(settings, profile_dir, media_id, scale_label, kind)
-    )
+    visibility = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=route)
     async with (
         _profile_lock(profile),
         FlowApiClient(
