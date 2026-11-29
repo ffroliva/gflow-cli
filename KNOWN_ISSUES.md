@@ -21,7 +21,7 @@ Living list of behaviour that's broken, surprising, or limited by design — alo
 - **Cause:** Flow's own model catalog lists these three families as leaving on 2026-12-05. gflow shows the date (`gflow models` column `retires on`, `retires_on` in `--json` and `gflow_list_models`) and warns on every run that selects one (`model.retiring` on stderr; a `warnings` entry over MCP). It never refuses on the date, which carries no time zone and may move: once Flow's menu stops offering a model, the run stops before submit, charged nothing; on flow.google.com's composer (exit 11) the message also names the date and the models Flow does offer. The agent composer (exit 11) and the labs picker (exit 18) refuse without the date.
 - **Limits:** with no `--model` on t2v or r2v, Flow uses its own current menu default, which gflow cannot read yet, so no warning is printed even if that default is leaving (i2v defaults to `veo-lite`, which stays). Whether Flow removes a retired model from the menu or leaves it disabled is unobserved until the date; the exit-11 path assumes removal.
 - **Workaround:** use `veo-lite` or `omni-1.2` (`omni-1.2-flash`). The short aliases `omni` and `flash` keep selecting Omni 1.1 until the date passes, so a script's model and price do not change underneath it; repointing them to Omni 1.2 is #1379.
-- **Evidence:** the dates are read from Flow's `HTrJv` catalog, recorded in `tests/fixtures/flow_htrjv_model_families.json` (re-record with `scripts/dev/record_htrjv_fixture.py`); `tests/api/test_model_catalog.py` fails when a refreshed capture moves a date.
+- **Evidence:** the dates are read from Flow's `HTrJv` catalog, recorded in `tests/fixtures/flow_htrjv_model_families.json` (re-record with `scripts/dev/record_htrjv_fixture.py`); `tests/api/test_model_catalog.py` fails when a refreshed capture moves a date or adds or drops a model, and `gflow doctor` (check `models.catalog_drift`) reports the same differences against Flow's live catalog (#1550).
 
 ### On Windows, `gflow update` from a pip install at 0.99.0 or older can leave gflow unusable
 
@@ -72,12 +72,14 @@ in use (`ProfileLockedError`, exit 11) as before. Linux is unmeasured.
 
 **Remedy / opt-out:** set `GFLOW_CLI_WIRE_READS=0` to always read in the browser
 ([CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_wire_reads)). If Flow ever answers signed out
-or HTTP 401, that process stops trying the direct read for that profile until a `--refresh`
-renewal that Flow authenticated, or a `gflow_auth_status` probe in that MCP server that Flow
-accepts (`gflow doctor` runs in its own process, so it cannot lift another process's mark).
-If it answers HTTP 429 or 503, that profile is left alone for the throttle window
-(`Retry-After`, capped at 60 s) and nothing retries in the browser: `credits user` exits 4 or
-6, and `credits list` records the error for that profile and keeps the other balances.
+or HTTP 401, that process stops trying the direct read for that profile for 5 minutes (300 s),
+or until a `--refresh` renewal that Flow authenticated (including `labs_stale` renewals for
+`flow.google.com` targets), or a `gflow_auth_status` probe that clears or gets a Flow answer
+(`gflow doctor` runs in its own process, so it cannot lift another process's mark;
+pre-response `health()` failures preserve an active mark). If it answers HTTP 429 or 503, that
+profile is left alone for the throttle window (`Retry-After`, capped at 60 s) and nothing
+retries in the browser: `credits user` exits 4 or 6, and `credits list` records the error for
+that profile and keeps the other balances.
 
 ---
 
@@ -115,7 +117,7 @@ close Chrome yourself. On the measured account, `/about` was gone on the next ru
 
 ### Flow is migrating to `flow.google.com`; generation coverage is partial but includes images
 
-- **Status:** Open (partially resolved) · **Severity:** High for unported forms · **Affected:** on accounts the rollout has reached, `gflow video t2v`, local-file `video i2v` / `r2v`, `gflow image t2i`, local-file `gflow image i2i`, and a **single-segment** `gflow video extend` (#882: Flow's own Extend control, driven from the clip editor) now run on the migrated host. Image mode supports Nano Banana 2.1 (`nano2`, which replaced Nano Banana 2 there, #958) / 2 Lite / Pro, all five aspect ratios its radiogroup renders (16:9, 4:3, 1:1, 3:4, 9:16 — 3:4 appeared by 2026-09-17, #864), and count 1–4. Image prompts can tag a **character** with `@Name` / `--reference-entity` + `--reference-entity-name` since #723 (attached through the composer's `@` picker; an id without a name exits 36). Local-file `video r2v` takes a character the same way, by `--reference-entity` + `--reference-entity-name` (#723). That matrix is the **classic** migrated composer's. On an **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gflow drives `image t2i` (all five aspects; count 1–4) and `video t2v` (one 9:16 or 16:9 clip) only — i2i, i2v, r2v and character references are refused there before anything is clicked. Image refs by UUID (except one the local catalog records in the same `--project`, referenced in place since #995), video `@Name`, `--reference-entity` on t2v/i2v, Agent instructions, Imagen 4, video frame refs by UUID/name, scenes, chained extend (`-n > 1`, `--scene`/`--resume-from`, `--seed`, an `--aspect` other than the source clip's), instructions and tools are not ported yet and fail before submit. **`character create` worked on the migrated host until its labs `createEntity` route was retired:** measured 2026-10-14 on a profile served flow.google.com, it exits 7 with "Flow RPCs have been deprecated" (404). Building a character from local images, `character create --image FILE [--body-image FILE]` (MCP `gflow_character_create`), drives the character editor on flow.google.com instead and generates nothing ([#639](https://github.com/ffroliva/gflow-cli/issues/639)); the prompt-generated create (`--face-prompt`) is not ported to that host yet. `character list` and `character show` (and MCP `gflow_character_list` / `gflow_character_show`) now read `flow.google.com`'s `Zzl0ze` project reply ([#875](https://github.com/ffroliva/gflow-cli/issues/875), [#987](https://github.com/ffroliva/gflow-cli/pull/987)). Of the remainder, only the i2v-by-UUID case rests on a positive observation of absence (the Frames picker tiles carry no media id); `scenes`, multi-segment `extend` (`-n > 1`, `--scene`/`--resume-from`, `--seed`), `instructions` and `tools` remain *unported by gflow*, never proven impossible on the host.
+- **Status:** Open (partially resolved) · **Severity:** High for unported forms · **Affected:** on accounts the rollout has reached, `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the local catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, `gflow image i2i` (local files or same-`--project` catalogued image UUIDs, #995), and a **single-segment** `gflow video extend` (#882: Flow's own Extend control, driven from the clip editor) now run on the migrated host. Image mode supports Nano Banana 2.1 (`nano2`, which replaced Nano Banana 2 there, #958) / 2 Lite / Pro, all five aspect ratios its radiogroup renders (16:9, 4:3, 1:1, 3:4, 9:16 — 3:4 appeared by 2026-09-17, #864), and count 1–4. Image prompts can tag a **character** with `@Name` / `--reference-entity` + `--reference-entity-name` since #723 (attached through the composer's `@` picker; an id without a name exits 36). Local-file `video r2v` takes a character the same way, by `--reference-entity` + `--reference-entity-name` (#723). That matrix is the **classic** migrated composer's. On an **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gflow drives `image t2i` (all five aspects; count 1–4) and `video t2v` (one 9:16 or 16:9 clip) only — i2i, i2v, r2v and character references are refused there before anything is clicked. Cross-project or un-captioned UUID image refs / video frame refs, video `@Name`, r2v UUID refs, `--reference-entity` on t2v/i2v, Agent instructions, Imagen 4, scenes, chained extend (`-n > 1`, `--scene`/`--resume-from`, `--seed`, an `--aspect` other than the source clip's), instructions and tools are not ported yet and fail before submit. **`character create` worked on the migrated host until its labs `createEntity` route was retired:** measured 2026-10-14 on a profile served flow.google.com, it exits 7 with "Flow RPCs have been deprecated" (404). Building a character from local images, `character create --image FILE [--body-image FILE]` (MCP `gflow_character_create`), drives the character editor on flow.google.com instead and generates nothing ([#639](https://github.com/ffroliva/gflow-cli/issues/639)); the prompt-generated create (`--face-prompt`) is not ported to that host yet. `character list` and `character show` (and MCP `gflow_character_list` / `gflow_character_show`) now read `flow.google.com`'s `Zzl0ze` project reply ([#875](https://github.com/ffroliva/gflow-cli/issues/875), [#987](https://github.com/ffroliva/gflow-cli/pull/987)). `scenes`, multi-segment `extend` (`-n > 1`, `--scene`/`--resume-from`, `--seed`), `instructions` and `tools` remain *unported by gflow*, never proven impossible on the host.
 - **Tracked:** [#639](https://github.com/ffroliva/gflow-cli/issues/639) · Reported 2026-09-02 against 0.59.0, 0.62.1, 0.63.0 and 0.65.0
 - **Confirmed live 2026-09-03 on a second, independent account** (`ffroliva`) — see [LIVE_VERIFICATION_v0.66.0](docs/LIVE_VERIFICATION_v0.66.0.md). A read-only probe of the migrated origin measured `i_total: 0`, reproducing the reporter's central measurement.
 - **`--reference-entity` was refused on `r2v` but not on `t2v`** ([#716](https://github.com/ffroliva/gflow-cli/issues/716), fixed in v0.71.0): the "not ported, exit 36" refusal above sat inside the r2v branch of the routing gate, so a `t2v` request carrying a character entity returned from that gate without its entities ever being inspected — and nothing downstream attaches one on this host. The generation was **submitted and billed** with the entity silently dropped, returning a plausible clip of the wrong person. The check is now mode-independent and ahead of every early return. If you ran `gflow video t2v @Name …` or `--reference-entity` on a moved account before this fix, the identity in those clips was never bound.
@@ -155,10 +157,8 @@ the clip). Two real clips were generated this way on 2026-09-05 — spike
 `docs/superpowers/spikes/2026-09-05-migrated-host-wire-protocol.md`. Routing
 (`GFLOW_CLI_FLOW_HOST=auto`): flow.google.com is the **default** host for that
 command on every account — moved or not; `flow.google.com` forces it for
-everything, and `labs.google` switches the migrated composer off. Limits today: only `t2v`, `i2v` from local start (and end) frames (no UUID/`@Name` frame —
-the migrated Frames picker exposes no media id in its DOM, so a frame is
-found by the run-unique name gflow uploads it under, #792), and `r2v` from local `--ref` files
-(see the next paragraph), plus `image t2i` and local-file `image i2i` — unsupported
+everything, and `labs.google` switches the migrated composer off. Limits today: `t2v`, `i2v` from local start/end frames or captioned image UUIDs the catalog records in the same `--project` (#1542; matched by grid `/asb/<token>` with zero upload — cross-project or un-captioned UUIDs still exit 36 before submit; `@Name` frames fail earlier with a CLI usage error, exit 2), and `r2v` from local `--ref` files
+(see the next paragraph), plus `image t2i` and `image i2i` (local files or same-`--project` catalogued UUIDs, #995) — unsupported
 forms still exit 36.
 
 **`r2v` from local `--ref` files also runs there (2026-09-06).** Each file is uploaded
@@ -169,16 +169,19 @@ Two details are load-bearing: the Ingredients submit is rpcid **`MZZa6b`** (t2v 
 leaves the picker open and inserts nothing. The submit body is asserted to carry every
 uploaded id, and a run whose references have not all attached is refused **before**
 submit, because the failure mode is a full-price clip with none of them on it.
-References by `@Name` and character entities stay on labs, for the same reason a frame by
-UUID does: the picker exposes no media id to anchor on. Capture:
+References by `@Name` and unpaired character entity ids stay on labs: the picker
+exposes no media id to anchor on (saved characters work on `r2v` when paired with
+`--reference-entity-name`, #723, and same-`--project` captioned `i2v` frame UUIDs
+now anchor on the grid tile's `/asb/<token>`, #1542). Capture:
 [2026-09-05-migrated-r2v-attach-surface](docs/superpowers/spikes/2026-09-05-migrated-r2v-attach-surface.md).
 
 **Images also run there (2026-09-08).** The driver selects Image mode, Nano Banana 2
 (2.1 by 2026-10-08 — before v0.83.1 that made every `nano2` run exit 7, "does not carry
 requested model NARWHAL"; fixed in v0.83.1, #958) or Pro, any supported aspect and count 1–4, then observes the page's own synchronous
-`ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path; every
-uploaded id must appear in the submit body before the result is trusted. UUID/entity
-references, Agent instructions, and Imagen 4 remain pre-submit refusals on this host.
+`ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path, and captioned image UUIDs
+catalogued in the same `--project` bind in place (#995); every referenced id must appear in
+the submit body before the result is trusted. Other UUID/entity references, Agent
+instructions, and Imagen 4 remain pre-submit refusals on this host.
 
 **Models on the migrated host.** Its picker is driven for every tier the account's
 menu actually renders, `veo-lite-lp` included — matched by the `[Lower Priority]`
@@ -1173,6 +1176,16 @@ profile reproducibly 403s on `batchGenerateImages` even after a fresh
 `gflow auth login --browser chrome`; the same code path on profile `ffroliva`
 (re-authenticated the same day) succeeded end-to-end across one t2i + a 4-image
 batch — so it is not a global incompatibility but a per-profile WAF state.
+
+**What gflow does about it (v0.108.0, #1371):** a refused submit is not billed, and
+gflow retries it **once**, from a new headless browser process. In the
+[direct video and headless mint spike](docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md),
+a page Flow had refused stayed refused for about 20 minutes, while fresh pages in new
+browser processes were accepted in both headless and headed mode: page freshness, not
+visibility, was the variable. Any refused page is discarded, so the next mint uses a new
+one. A second refusal is final, not charged, and its remediation names
+`--browser-visibility headed` and the 30–60 minute cooldown in
+[ACCOUNT_SAFETY § When Google does push back](docs/ACCOUNT_SAFETY.md#when-google-does-push-back).
 
 **Likely contributing factors:**
 - Repeated automated runs on the same profile within a short window

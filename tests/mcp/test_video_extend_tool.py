@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.transports.migrated_extend import ExtendOutcome
 from gflow_cli.api.video_extend import ExtendStarted, MigratedExtendRequest
@@ -103,9 +104,22 @@ async def test_mcp_extend_validation_rejects_bad_inputs(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("visibility", "launch"),
+    [
+        # #1554: extend is measured headless, so the default no longer opens a window.
+        (None, BrowserVisibility.HEADLESS),
+        ("headed", BrowserVisibility.HEADED),
+    ],
+)
 async def test_mcp_extend_preserves_mixed_ref_order_and_runs_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    visibility: str | None,
+    launch: BrowserVisibility,
 ) -> None:
+    monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
+    monkeypatch.delenv("GFLOW_CLI_TRANSPORT", raising=False)
     db_path = tmp_path / "gflow.db"
     out_dir = tmp_path / "out"
     out_dir.mkdir()
@@ -185,7 +199,7 @@ async def test_mcp_extend_preserves_mixed_ref_order_and_runs_worker(
 
     with (
         patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
-        patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_FakeClient()),
+        patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_FakeClient()) as client_cls,
     ):
         result = await ext_tools.gflow_extend_video(
             source=str(clip),
@@ -196,9 +210,12 @@ async def test_mcp_extend_preserves_mixed_ref_order_and_runs_worker(
             project=PROJECT,
             out_file="extended.mp4",
             wait=True,
+            browser_visibility=visibility,
         )
 
     assert result["status"] == "completed", result
+    assert client_cls.call_args.kwargs["visibility"] is launch
+    assert (result["route"], result["visibility"]) == ("ui", launch.value)
     assert len(captured_calls) == 1
     call = captured_calls[0]
     assert call["source_video"] == clip.resolve()

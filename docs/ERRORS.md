@@ -151,6 +151,44 @@ place today:
   scene back or the render itself) reads `yes` / `reconcile`. Its hint is the free
   re-render as a command that runs: `gflow scene create --project <id> <clip refs>
   --out-file <path>`.
+- A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
+  no generation record) is not billed, and is retried once from a new headless browser process.
+  A second refusal is final: `WafRejectionError`
+  with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
+  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and `--browser-visibility headed`
+  ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). Any failure after a direct submit was sent,
+  a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
+  refused the same way on the UI path reads `no` / `wait` too.
+- `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
+  `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
+  `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p
+  video, 2K image) read `no` / `wait`; 720p and the 270p GIF, whose billing has not been measured,
+  read `maybe` / `wait`; 4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  the same), and a refusal on the `jwpduf` status poll, which
+  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
+  cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  A clip Flow has already rendered at the requested scale is served through `as29s` with no
+  export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
+  ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a
+  fresh export ends it the same way, since it means the page itself is refused; there it reads
+  the scale's refusal outcome even after Flow accepted the export, so a 720p or 270p export
+  reads `maybe` / `wait` rather than the `reconcile` a `jwpduf` refusal would give
+  ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).
+  The direct path reads the same refusal on the `jwpduf` poll and on the `as29s` read of the
+  finished clip's URL, for a 1080p upscale, a text-to-video or an image-to-video, and stops at
+  once with `maybe` / `reconcile` instead of waiting out its poll budget or reporting exit 7
+  ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).
+  On the download-menu path, an upscale that times out after its click (`TransportTimeoutError`,
+  exit 9), returns bytes that are not the file asked for, or has its export RPC refused for any
+  other reason (`WireFormatError`, exit 7) follows the same scale rule: 1080p video and 2K image
+  read `no` / `retry` (re-running spends nothing), 4K reads `maybe` / `reconcile` and is never
+  retryable, and 720p and the 270p GIF keep their class's outcome (`maybe` / `retry` for a
+  timeout, `maybe` / `reconcile` for wrong bytes) until their billing is measured
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)). On the direct 1080p route a
+  failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
+  `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
+  either for the retry after a refusal (its detail names the refusal) or for a request that
+  reached no Flow endpoint and falls back to the UI path.
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
   guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
@@ -206,6 +244,7 @@ uses it for "findings present".
 | `https://gflow-cli.dev/errors/security` | `SecurityError` | 13 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/auth-browser-rejected` | `AuthBrowserRejectedError` | 14 | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/browser-session-closed` | `BrowserSessionClosedError` | 15 | `maybe` | `retry` |
+| `https://gflow-cli.dev/errors/relaunch-failed` | `RelaunchFailed` | 15 | `no` | `retry` |
 | `https://gflow-cli.dev/errors/data-integrity` | `DataIntegrityError` | 16 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/data-migration` | `DataMigrationError` | 16 | `maybe` | `fix_input` |
 | `https://gflow-cli.dev/errors/data-store` | `DataStoreError` | 16 | `maybe` | `fix_input` |
@@ -252,7 +291,7 @@ members. They have no exit code of their own.
 | `https://gflow-cli.dev/errors/cookie-store-unreadable` | MCP `gflow_auth_status` | — | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/profile-unavailable` | MCP `gflow_auth_status`, the headless Chrome cookie read could not run (`detail` names the error class) | — | `no` | `retry` |
 | `https://gflow-cli.dev/errors/verification-error` | MCP `gflow_auth_status` | — | `no` | `retry` |
-| `https://gflow-cli.dev/errors/indeterminate-outcome` | Worker, interrupted after a submit was attempted | — | `maybe` | `reconcile` |
+| `https://gflow-cli.dev/errors/indeterminate-outcome` | Worker, interrupted after a submit was attempted, or MCP task row missing after execution | — | `maybe` | `reconcile` |
 | `https://gflow-cli.dev/errors/daemon-recovery` | Worker, interrupted before any submit | — | `no` | `retry` |
 | `https://gflow-cli.dev/errors/cancelled` | Worker queue, a task cancelled before any submit: `gflow cancel` / MCP `tasks/cancel` (state `cancelled`), or a server shutdown that stopped it | — | `no` | `none` |
 

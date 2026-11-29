@@ -21,13 +21,15 @@ import pytest
 from click.testing import CliRunner
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from gflow_cli._cli_helpers import client_visibility
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports._mc_submit_observe import read_project_listing
 from gflow_cli.cli import main
-from gflow_cli.config import get_settings
+from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.mcp import media_trash_tools
 from gflow_cli.services import credits
 from gflow_cli.services.media_trash import restore_media_service
+from tests.e2e._visibility import expected_visibility
 
 scenarios("../features/media_trash_live.feature")
 
@@ -99,7 +101,9 @@ async def _assert_media_listing_state(
     profile_dir: Path, project_id: str, media_id: str, *, archived: bool
 ) -> None:
     settings = get_settings()
-    async with FlowApiClient(profile_dir=profile_dir, headless=settings.headless) as client:
+    async with FlowApiClient(
+        profile_dir=profile_dir, visibility=client_visibility(settings)
+    ) as client:
         page = client._page
         assert page is not None
         listing = await read_project_listing(page, project_id, budget_s=30.0)
@@ -286,7 +290,6 @@ def _run_trash_cli_browser(world: dict[str, Any]) -> None:
             "--profile",
             world["profile"],
         ],
-        env={"GFLOW_CLI_WIRE_READS": "0"},
     )
     world["cli_result"] = result
     if result.exit_code == 0:
@@ -308,7 +311,6 @@ def _run_restore_cli_browser(world: dict[str, Any]) -> None:
             "--profile",
             world["profile"],
         ],
-        env={"GFLOW_CLI_WIRE_READS": "0"},
     )
     world["cli_result"] = result
     if result.exit_code == 0:
@@ -333,6 +335,28 @@ def _json_status(world: dict[str, Any], expected_status: str) -> None:
         assert data.get("archived") is True
     elif expected_status == "restored":
         assert data.get("archived") is False
+
+
+def _assert_page_route(data: dict[str, Any]) -> None:
+    assert data.get("route") == "ui", data
+    assert data.get("visibility") == expected_visibility(), data
+
+
+@then("the JSON output reports the page route at the measured visibility")
+def _json_page_route(world: dict[str, Any]) -> None:
+    _assert_page_route(json.loads(world["cli_result"].stdout))
+
+
+@given("the direct read is off")
+def _direct_read_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Settings are cached in-process, so the env var alone (CliRunner ``env=``) is not read.
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "0")
+    reset_settings()
+
+
+@then("the MCP response reports the page route at the measured visibility")
+def _mcp_page_route(world: dict[str, Any]) -> None:
+    _assert_page_route(world["mcp_result"])
 
 
 @when('I invoke MCP tool "gflow_media_trash" with confirm true')

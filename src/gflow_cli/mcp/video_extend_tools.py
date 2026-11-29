@@ -181,7 +181,10 @@ def _preflight_extend_inputs(
         "auto-create a project when project is omitted. Preserves the source clip's aspect "
         "(optional aspect '9:16'/'16:9' verifies a match and refuses mismatches pre-submit). "
         "out_file, if given, must resolve inside the configured output directory. "
-        "Spends video credits; returns the local file path to the extended clip."
+        "Drives Flow's Extend control in a headless browser by default; browser_visibility "
+        "'headed' shows the window (so does the server's GFLOW_CLI_TRANSPORT=ui_automation). "
+        "Spends video credits; returns the local file path to the extended clip, with route "
+        "('ui'), visibility and retried."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -197,6 +200,7 @@ async def gflow_extend_video(  # noqa: PLR0913
     project_name: str | None = None,
     out_file: OutFileParam = None,
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
+    browser_visibility: common.BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Continue a local video file or Flow clip UUID by one segment on flow.google.com."""
     checked, pre_err = _preflight_extend_inputs(
@@ -237,6 +241,7 @@ async def gflow_extend_video(  # noqa: PLR0913
     if payload_err is not None:
         return payload_err
     assert payload is not None
+    payload["browser_visibility"] = browser_visibility
     result = await common._run_generation_task(  # pyright: ignore[reportPrivateUsage]
         profile=resolved_profile, task_type="extend", payload=payload, wait=wait
     )

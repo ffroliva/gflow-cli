@@ -19,6 +19,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
 )
 from tests.api._upscale_fakes import FakeItem, emit_response, fake_page
@@ -342,6 +343,7 @@ def test_a_gif_export_gets_a_longer_budget_than_an_mp4() -> None:
     from gflow_cli.api.transports.migrated_video_upscale import export_timeout_s
 
     assert export_timeout_s("270p") >= 300.0
+    assert export_timeout_s("720p") == 240.0
     assert export_timeout_s("1080p") == export_timeout_s("720p") < export_timeout_s("270p")
 
 
@@ -364,3 +366,288 @@ async def test_migrated_video_upscale_undecodable_base64() -> None:
 
     with pytest.raises(WireFormatError, match="undecodable stream data"):
         await _run(page)
+
+
+async def test_open_download_menu_retries_click_when_menu_delayed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, _timeout_ms: int) -> object | None:
+        if "download" in sel:
+            return _Btn()
+        return object() if clicks >= 2 else None
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = MagicMock()
+    page.goto = AsyncMock()
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 2
+
+
+async def test_open_download_menu_waits_for_a_slow_menu_instead_of_clicking_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A menu that opens 2.5 s after the click is waited for: a second click would close it."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, timeout_ms: int) -> object | None:
+        if "download" in sel:
+            return _Btn()
+        return object() if timeout_ms >= 2_500 else None  # the menu renders at 2.5 s
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 1
+
+
+async def test_open_download_menu_returns_after_two_clicks_when_no_menu_opens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No menu after the repeated click: two clicks, no settle wait, and the listener is gone;
+    the scale lookup that follows reports the missing menu (exit 23)."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, _timeout_ms: int) -> object | None:
+        return _Btn() if "download" in sel else None
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 2
+    assert 500 not in [c.args[0] for c in page.wait_for_timeout.await_args_list]
+    assert page.response_handlers == []
+
+
+async def test_open_download_menu_goes_on_when_hydration_is_not_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No ``as29s`` reply: the hydration wait gives up after 3 s and the click still runs."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, _sel: str, _timeout_ms: int) -> object:
+        return _Btn()
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    waits = [c.args[0] for c in page.wait_for_timeout.await_args_list]
+    assert waits == [200] * 15 + [500]
+    assert clicks == 1
+
+
+async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    timeouts: list[int] = []
+
+    class _Btn:
+        async def click(self) -> None:
+            return None
+
+    async def _fake_wait_for_or_none(_page: object, _sel: str, _timeout_ms: int) -> object:
+        return _Btn()
+
+    page = fake_page([])
+
+    async def _fake_wait_for_timeout(ms: int) -> None:
+        timeouts.append(ms)
+        if ms == 200 and len(timeouts) == 1:
+            await emit_response(page, ")]}'\n\n2\n[]", rpcid="as29s")
+
+    page.wait_for_timeout = AsyncMock(side_effect=_fake_wait_for_timeout)
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert timeouts == [200, 500]
+    assert page.response_handlers == []
+
+
+@pytest.mark.parametrize(
+    ("rpcid", "scale", "label", "charged", "next_action"),
+    [
+        ("p0UkFb", "1080p", "1080p Upscaled", "no", "wait"),
+        ("p0UkFb", "720p", "720p Upscaled", "maybe", "wait"),
+        ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
+        ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
+        ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
+        ("as29s", "1080p", "1080p Upscaled", "no", "wait"),  # a stored render (#1570)
+    ],
+)
+async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
+    rpcid: str, scale: str, label: str, charged: str, next_action: str
+) -> None:
+    status = [
+        7,
+        None,
+        [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]],
+    ]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", rpcid, None, None, None, status]])
+    holder: list[MagicMock] = []
+
+    async def refuse() -> None:
+        await emit_response(holder[0], body, rpcid=rpcid)
+
+    page = fake_page([FakeItem(label, on_click=refuse)])
+    holder.append(page)
+
+    with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
+        await _run(page, scale, timeout_s=30.0)
+    err = exc_info.value
+    assert err.route == f"batchexecute:{rpcid}"
+    assert (err.charged, err.next_action) == (charged, next_action)
+    assert "Re-run the export" not in err.remediation_hint
+
+
+async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
+    """#1557's promo covered the download button, so the menu click timed out (#1563 e2e).
+
+    The handler must be on the page while the menu is clicked and gone afterwards, even
+    when the export fails: the page goes back to the pool.
+    """
+    from gflow_cli.api.transports._mc_common import PROMO_DIALOG_CLOSE
+
+    page = fake_page(_video_menu(), captured_b64="bad-base64-length-!")
+
+    with pytest.raises(WireFormatError):
+        await _run(page)
+
+    page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
+    page.add_locator_handler.assert_awaited_once()
+    page.remove_locator_handler.assert_awaited_once()
+
+
+# --- a timeout or wrong bytes after the click, per scale (#1571) ----------------------
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "charged", "next_action", "cost"),
+    [
+        ("1080p", "1080p Upscaled", "no", "retry", "spends no credits"),
+        ("720p", "720p Upscaled", "maybe", "retry", "has not been measured"),
+        ("270p", "270p Animated GIF", "maybe", "retry", "has not been measured"),
+        ("4k", "4K Upscaled 50 credits", "maybe", "reconcile", "spends credits"),
+    ],
+)
+async def test_export_timeout_outcome_follows_the_scale(
+    scale: str, label: str, charged: str, next_action: str, cost: str
+) -> None:
+    page = fake_page([FakeItem(label)])
+
+    with pytest.raises(TransportTimeoutError) as exc_info:
+        await _run(page, scale, timeout_s=0.01)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+    from gflow_cli.errors import is_retryable
+
+    assert is_retryable(err) is (next_action == "retry")
+    assert cost in err.remediation_hint
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "data", "charged", "next_action"),
+    [
+        ("1080p", "1080p Upscaled", _mp4((1280, 720)), "no", "retry"),
+        ("720p", "720p Upscaled", b"not an mp4 file", "maybe", "reconcile"),
+        ("270p", "270p Animated GIF", b"not a gif file", "maybe", "reconcile"),
+    ],
+)
+async def test_wrong_export_bytes_outcome_follows_the_scale(
+    scale: str, label: str, data: bytes, charged: str, next_action: str
+) -> None:
+    page = fake_page([FakeItem(label)], captured_b64=_b64(data))
+
+    with pytest.raises(WireFormatError) as exc_info:
+        await _run(page, scale)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+    if scale != "1080p":
+        assert "spends no credits" not in err.remediation_hint
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "charged", "next_action"),
+    [
+        ("1080p", "1080p Upscaled", "no", "retry"),
+        ("720p", "720p Upscaled", "maybe", "reconcile"),
+        ("4k", "4K Upscaled · 50 credits", "maybe", "reconcile"),
+    ],
+)
+async def test_other_export_rpc_error_outcome_follows_the_scale(
+    scale: str, label: str, charged: str, next_action: str
+) -> None:
+    """A ``p0UkFb`` error that is not the unusual-activity refusal follows the scale rule."""
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", ["FAILED"]]]]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "p0UkFb", None, None, None, status]])
+    holder: list[MagicMock] = []
+
+    async def refuse() -> None:
+        await emit_response(holder[0], body, rpcid="p0UkFb")
+
+    page = fake_page([FakeItem(label, on_click=refuse)])
+    holder.append(page)
+
+    with pytest.raises(WireFormatError, match="p0UkFb refused") as exc_info:
+        await _run(page, scale, timeout_s=30.0)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+
+
+# --- a refusal on as29s, which serves an export Flow already rendered (#1570) -----------
+
+
+def _as29s_error(reason: str) -> str:
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [reason]]]]
+    return ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "as29s", None, None, None, status]])
+
+
+async def test_other_as29s_error_during_the_export_is_not_a_failure() -> None:
+    """``as29s`` also answers the page's own polls; only the refusal reason ends the export."""
+    holder: list[MagicMock] = []
+
+    async def noise() -> None:
+        await emit_response(holder[0], _as29s_error("PUBLIC_ERROR_OTHER"), rpcid="as29s")
+
+    page = fake_page([FakeItem("1080p Upscaled", on_click=noise)], captured_b64=_b64(_MP4_1080))
+    holder.append(page)
+
+    assert await _run(page, timeout_s=30.0) == _MP4_1080

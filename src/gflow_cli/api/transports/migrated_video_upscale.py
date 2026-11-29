@@ -18,7 +18,9 @@ from typing import TYPE_CHECKING
 import structlog
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote, resolve_max_credits
-from gflow_cli.api.transports.batchexecute import rpc_errors
+from gflow_cli.api.refusal import upscale_cost_note, upscale_failure_outcome, upscale_refusal
+from gflow_cli.api.transports._mc_common import promo_dismissed
+from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON, rpc_errors
 from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL
 from gflow_cli.api.transports.migrated_upscale import (
     DOWNLOAD_BUTTON_SELECTOR,
@@ -45,7 +47,14 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 log = structlog.get_logger(__name__)
 
-_DEFAULT_TIMEOUT_S = 120.0
+#: Default MP4 export budget; slower 720p/1080p upscales on longer clips can exceed 120s.
+_DEFAULT_TIMEOUT_S = 240.0
+_MENU_ITEM = '[role="menuitem"]'
+#: The first click waits up to ``_HYDRATION_POLLS * _HYDRATION_POLL_MS`` for the editor's data.
+_HYDRATION_POLLS = 15
+_HYDRATION_POLL_MS = 200
+#: How long the first download click's menu may take before the click is repeated.
+_MENU_GRACE_MS = 2_800
 #: 4K video upscale on Flow Ultra measured ~97 s for a 4 s clip; longer 10-15 s clips need headroom.
 _4K_TIMEOUT_S = 360.0
 #: Flow renders the 270p GIF client-side, and the delay varies: measured 2026-10-07 the blob
@@ -63,6 +72,9 @@ def export_timeout_s(scale_norm: str) -> float:
 
 VALID_VIDEO_SCALES = ("4k", "1080p", "720p", "270p")
 _EXPORT_RPCIDS = ("p0UkFb", "jwpduf")
+#: Serves an export Flow already rendered (no ``p0UkFb`` is sent, measured 2026-11-28). It
+#: also answers the page's own polls, so only its refusal ends the export (#1570).
+_STORED_EXPORT_RPCID = "as29s"
 #: Minimum SHORT side of the exported track per MP4 scale. The short side is what
 #: "1080p" / "4k" names in either orientation, and it is what tells the upscale apart
 #: from the 720p original (1280x720) or 1080p (1920x1080).
@@ -108,12 +120,6 @@ def mp4_track_dimensions(data: bytes) -> tuple[int, int] | None:
     return max(_tkhd_dimensions(data, 0, len(data)), key=lambda d: d[0] * d[1], default=None)
 
 
-#: The export finished but its bytes are not the file asked for; a retry is free (the
-#: 1080p export measured 0 credits, 2026-10-07) and the prompt is irrelevant here.
-_EXPORT_HINT = (
-    "Re-run the export; it spends no credits. If it keeps failing, Flow changed how it "
-    "delivers exports — file a bug at https://github.com/ffroliva/gflow-cli/issues."
-)
 #: 4K video upscaling bills credits on click, so post-click errors must never invite a blind retry.
 _4K_EXPORT_HINT = (
     "Check your Flow project and credit balance before re-running (4K video upscaling spends "
@@ -123,7 +129,13 @@ _SCALE_TOKEN_RE = re.compile(r"(?<![0-9a-z])(?:4k|2160p)(?![0-9a-z])", re.IGNORE
 
 
 def _export_hint(scale: str) -> str:
-    return _4K_EXPORT_HINT if scale == "4k" else _EXPORT_HINT
+    """The export finished but its bytes are not the file asked for (#1571)."""
+    if scale == "4k":
+        return _4K_EXPORT_HINT
+    return (
+        f"Re-run the export; {upscale_cost_note(scale)}. If it keeps failing, Flow changed how "
+        "it delivers exports — file a bug at https://github.com/ffroliva/gflow-cli/issues."
+    )
 
 
 def _check_mp4_resolution(video_bytes: bytes, scale: str) -> None:
@@ -135,6 +147,7 @@ def _check_mp4_resolution(video_bytes: bytes, scale: str) -> None:
             detail=f"{scale} export: could not read the MP4's track dimensions (no tkhd box)",
             route="video_upscale",
             remediation_hint=hint,
+            **upscale_failure_outcome(scale),
         )
     if min(dims) < _MIN_SHORT_SIDE[scale]:
         raise WireFormatError(
@@ -144,20 +157,49 @@ def _check_mp4_resolution(video_bytes: bytes, scale: str) -> None:
             ),
             route="video_upscale",
             remediation_hint=hint,
+            **upscale_failure_outcome(scale),
         )
+
+
+async def _wait_for_clip_hydrated(page: Page, clip_loaded: asyncio.Event) -> None:
+    """Wait up to 3 s for the editor's first ``as29s`` reply (its body names no media id)."""
+    for _ in range(_HYDRATION_POLLS):
+        if clip_loaded.is_set():
+            return
+        await page.wait_for_timeout(_HYDRATION_POLL_MS)
+    log.info("migrated_video_upscale.hydration_not_seen")
 
 
 async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> None:
     """Open the clip's download menu: the clip editor first, the project grid second."""
-    await page.goto(
-        MIGRATED_CLIP_URL.format(project_id=project_id, media_id=media_id),
-        wait_until="domcontentloaded",
-    )
-    download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
-    if download_btn:
-        await download_btn.click()
-        await page.wait_for_timeout(500)
-        return
+    clip_loaded = asyncio.Event()
+
+    def _on_clip_response(response: Response) -> None:
+        if "as29s" in str(getattr(response, "url", "")):
+            clip_loaded.set()
+
+    page.on("response", _on_clip_response)
+    try:
+        await page.goto(
+            MIGRATED_CLIP_URL.format(project_id=project_id, media_id=media_id),
+            wait_until="domcontentloaded",
+        )
+        download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
+        if download_btn:
+            await _wait_for_clip_hydrated(page, clip_loaded)
+            await download_btn.click()
+            # Clicked again only if the menu is still absent: re-clicking the trigger of an
+            # open menu closes it, so a menu that opens within the grace is not clicked again.
+            if await wait_for_or_none(page, _MENU_ITEM, _MENU_GRACE_MS) is None:
+                log.info("migrated_video_upscale.menu_click_retry", media_id=media_id)
+                await download_btn.click()
+                if await wait_for_or_none(page, _MENU_ITEM, 2_000) is None:
+                    log.info("migrated_video_upscale.menu_not_open", media_id=media_id)
+                    return
+            await page.wait_for_timeout(500)
+            return
+    finally:
+        page.remove_listener("response", _on_clip_response)
     await open_tile_download_menu(
         page,
         project_id=project_id,
@@ -197,8 +239,9 @@ def _export_refusal_listener(
     """A response listener that fails ``failed`` on an export RPC refusal.
 
     An unreadable body is skipped, not treated as a failure: Chrome routinely evicts
-    unrelated batchexecute bodies (``as29s`` polls) mid-export (#1014). An export that
-    never arrives is still caught by the capture timeout.
+    batchexecute bodies (``as29s`` polls) mid-export (#1014). An export that never arrives
+    is still caught by the capture timeout. An ``as29s`` refusal ends the export too: it
+    serves a stored render, and otherwise means the page itself is refused (#1570).
     """
 
     async def on_response(response: Response) -> None:
@@ -210,6 +253,12 @@ def _export_refusal_listener(
             log.debug("migrated_video_upscale.body_unreadable", url=response.url, error=str(exc))
             return
         for err in rpc_errors(text):
+            refused = UNUSUAL_ACTIVITY_REASON in err.reasons
+            if refused and err.rpcid in (*_EXPORT_RPCIDS, _STORED_EXPORT_RPCID):
+                settle_exception(
+                    failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
+                )
+                return
             if err.rpcid in _EXPORT_RPCIDS:
                 settle_exception(
                     failed,
@@ -220,6 +269,7 @@ def _export_refusal_listener(
                         ),
                         route="video_upscale",
                         remediation_hint=_export_hint(scale_norm),
+                        **upscale_failure_outcome(scale_norm),
                     ),
                 )
 
@@ -239,31 +289,27 @@ async def _await_capture(
         b64_data: str | None = await page.evaluate("() => window._gflowCapturedBase64")
         if b64_data:
             return b64_data
-    if scale_norm == "4k":
-        raise TransportTimeoutError(
-            detail=f"Timed out waiting for {scale_norm} video stream from Flow after {timeout_s}s",
-            route="video_upscale",
-            remediation_hint=(
-                "Flow had not finished rendering the 4K upscale. Check your Flow project and "
-                "balance before re-running (4K video upscaling spends credits)."
-            ),
-            retryable=False,
-            charged="maybe",
-            next_action="reconcile",
-        )
+    hint = (
+        "Flow had not finished rendering the 4K upscale. Check your Flow project and balance "
+        "before re-running (4K video upscaling spends credits)."
+        if scale_norm == "4k"
+        else f"Flow had not finished rendering the export. Re-run the command; "
+        f"{upscale_cost_note(scale_norm)}. A GIF can take several minutes to render."
+    )
     raise TransportTimeoutError(
         detail=f"Timed out waiting for {scale_norm} video stream from Flow after {timeout_s}s",
         route="video_upscale",
-        remediation_hint=(
-            "Flow had not finished rendering the export. Re-run the command: an export "
-            "spends no credits, and a GIF can take several minutes to render."
-        ),
+        remediation_hint=hint,
+        **upscale_failure_outcome(scale_norm),
     )
 
 
 def _bad_export(detail: str, scale_norm: str) -> WireFormatError:
     return WireFormatError(
-        detail=detail, route="video_upscale", remediation_hint=_export_hint(scale_norm)
+        detail=detail,
+        route="video_upscale",
+        remediation_hint=_export_hint(scale_norm),
+        **upscale_failure_outcome(scale_norm),
     )
 
 
@@ -302,48 +348,49 @@ async def upscale_video_migrated(
         Raw video (MP4 or GIF) bytes.
     """
     scale_norm = _normalize_scale(scale)
-    with nothing_submitted():  # #1320: the menu click below is the first send
-        log.info(
-            "migrated_video_upscale.navigate",
-            project_id=project_id,
-            media_id=media_id,
-            scale=scale_norm,
-        )
-        await _open_download_menu(page, project_id=project_id, media_id=media_id)
+    async with promo_dismissed(page):  # #1557: the promo can cover the menu
+        with nothing_submitted():  # #1320: the menu click below is the first send
+            log.info(
+                "migrated_video_upscale.navigate",
+                project_id=project_id,
+                media_id=media_id,
+                scale=scale_norm,
+            )
+            await _open_download_menu(page, project_id=project_id, media_id=media_id)
 
-        btn_target = await find_download_menu_item(
-            page, scale_norm, route="video_upscale", accepted=VALID_VIDEO_SCALES
-        )
-        if await is_menu_item_disabled(btn_target):
-            raise _unavailable_error(scale_norm)
-        if scale_norm == "4k":
-            cap = resolve_max_credits(max_credits, get_settings().max_credits)
-            if cap is not None:
-                raw_text = btn_target.inner_text
-                label = await raw_text() if callable(raw_text) else str(raw_text)
-                quoted = parse_credit_quote(_SCALE_TOKEN_RE.sub("", label))
-                enforce_credit_cap(quoted=quoted, max_credits=cap, route="video_upscale")
+            btn_target = await find_download_menu_item(
+                page, scale_norm, route="video_upscale", accepted=VALID_VIDEO_SCALES
+            )
+            if await is_menu_item_disabled(btn_target):
+                raise _unavailable_error(scale_norm)
+            if scale_norm == "4k":
+                cap = resolve_max_credits(max_credits, get_settings().max_credits)
+                if cap is not None:
+                    raw_text = btn_target.inner_text
+                    label = await raw_text() if callable(raw_text) else str(raw_text)
+                    quoted = parse_credit_quote(_SCALE_TOKEN_RE.sub("", label))
+                    enforce_credit_cap(quoted=quoted, max_credits=cap, route="video_upscale")
 
-    failed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-    on_response = _export_refusal_listener(failed, scale_norm)
-    try:
-        page.on("response", on_response)
-        await install_capture_hooks(page, "gif" if scale_norm == "270p" else "video")
-        await btn_target.click()
-        budget = timeout_s if timeout_s is not None else export_timeout_s(scale_norm)
-        b64_data = await _await_capture(page, failed, scale_norm, budget)
-        video_bytes = _decode_export(b64_data, scale_norm)
-        log.info(
-            "migrated_video_upscale.completed",
-            media_id=media_id,
-            scale=scale_norm,
-            bytes=len(video_bytes),
-        )
-        return video_bytes
-    finally:
-        page.remove_listener("response", on_response)
-        if not failed.done():
-            failed.cancel()
-        elif not failed.cancelled():
-            failed.exception()  # mark retrieved: a late refusal after a capture is moot
-        await restore_capture_hooks(page)
+        failed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        on_response = _export_refusal_listener(failed, scale_norm)
+        try:
+            page.on("response", on_response)
+            await install_capture_hooks(page, "gif" if scale_norm == "270p" else "video")
+            await btn_target.click()
+            budget = timeout_s if timeout_s is not None else export_timeout_s(scale_norm)
+            b64_data = await _await_capture(page, failed, scale_norm, budget)
+            video_bytes = _decode_export(b64_data, scale_norm)
+            log.info(
+                "migrated_video_upscale.completed",
+                media_id=media_id,
+                scale=scale_norm,
+                bytes=len(video_bytes),
+            )
+            return video_bytes
+        finally:
+            page.remove_listener("response", on_response)
+            if not failed.done():
+                failed.cancel()
+            elif not failed.cancelled():
+                failed.exception()  # mark retrieved: a late refusal after a capture is moot
+            await restore_capture_hooks(page)
