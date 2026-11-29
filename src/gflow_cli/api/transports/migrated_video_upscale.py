@@ -239,8 +239,9 @@ def _export_refusal_listener(
     """A response listener that fails ``failed`` on an export RPC refusal.
 
     An unreadable body is skipped, not treated as a failure: Chrome routinely evicts
-    unrelated batchexecute bodies (``as29s`` polls) mid-export (#1014). An export that
-    never arrives is still caught by the capture timeout.
+    batchexecute bodies (``as29s`` polls) mid-export (#1014). An export that never arrives
+    is still caught by the capture timeout. An ``as29s`` refusal ends the export too: it
+    serves a stored render, and otherwise means the page itself is refused (#1570).
     """
 
     async def on_response(response: Response) -> None:
@@ -253,17 +254,12 @@ def _export_refusal_listener(
             return
         for err in rpc_errors(text):
             refused = UNUSUAL_ACTIVITY_REASON in err.reasons
-            if refused and err.rpcid == _STORED_EXPORT_RPCID:
+            if refused and err.rpcid in (*_EXPORT_RPCIDS, _STORED_EXPORT_RPCID):
                 settle_exception(
                     failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
                 )
                 return
             if err.rpcid in _EXPORT_RPCIDS:
-                if refused:
-                    settle_exception(
-                        failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
-                    )
-                    return
                 settle_exception(
                     failed,
                     WireFormatError(

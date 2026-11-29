@@ -107,13 +107,12 @@ def world(
         "fulfilled": 0,
         "refuse": None,  # the reply to inject, or None to pass every reply through
         "refuse_rpc": _EXPORT_RPC,  # the rpc whose reply is replaced
-        "armed": True,  # False until the export's capture hooks are installed (as29s)
     }
 
     async def route(r: Any, req: Any) -> None:
         rpcids = _rpcids(req)
         world["seen"] |= rpcids
-        if world["refuse"] and world["armed"] and rpcids == {world["refuse_rpc"]}:
+        if world["refuse"] and rpcids == {world["refuse_rpc"]}:
             await r.fulfill(status=200, content_type="application/json", body=world["refuse"])
             world["fulfilled"] += 1
             return
@@ -227,7 +226,11 @@ def _stored(world: dict[str, Any]) -> None:
             for _ in range(2):  # a clip rendered by its first export is stored on its second
                 try:
                     saved = await _export(world, row)
-                except (UpscaleUnavailableError, PlaywrightTimeoutError):
+                except UpscaleUnavailableError:
+                    break
+                except PlaywrightTimeoutError as exc:
+                    if "not enabled" not in str(exc):
+                        raise
                     break
                 if _EXPORT_RPC not in world["seen"] and saved.is_file():
                     world["stored"] = row
@@ -246,10 +249,12 @@ def _as29s_refused(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> No
 
     async def arm(page: Any, kind: str) -> None:
         await original(page, kind)
-        world["armed"] = True  # page loading and hydration are past; the export starts
+        # Page loading and hydration are past; the export starts. A page poll answered
+        # after this point is refused too, so the export's own request is not singled out.
+        world["refuse"] = _refusal_body("as29s")
 
     monkeypatch.setattr(mvu, "install_capture_hooks", arm)
-    world.update(refuse=_refusal_body("as29s"), refuse_rpc="as29s", armed=False)
+    world.update(refuse=None, refuse_rpc="as29s")
     with pytest.raises(WafRejectionError) as caught:
         world["loop"].run_until_complete(_export(world, world["stored"]))
     world["error"] = caught.value
