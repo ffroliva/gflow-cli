@@ -30,9 +30,10 @@ __all__ = [
 log = structlog.get_logger(__name__)
 
 _COOLDOWN = "the 30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md"
-#: Upscales whose export was measured to spend no credits (1080p video on 2026-10-07 and
-#: 2026-11-27; 2K image in the e2e suite). Every other scale is ``maybe`` until measured.
-_FREE_UPSCALES = frozenset({"1080p", "2k"})
+#: Upscales whose export was measured to spend no credits: 1080p video (2026-10-07,
+#: 2026-11-27), 720p video and the 270p GIF (2026-11-29, #1574), 2K image (e2e suite). Any
+#: other scale is ``maybe`` until measured.
+_FREE_UPSCALES = frozenset({"1080p", "720p", "270p", "2k"})
 #: The status poll runs only after Flow accepted the export, so a refusal there may follow
 #: a billed request.
 _AFTER_ACCEPT_RPCS = frozenset({"jwpduf"})
@@ -76,9 +77,9 @@ def unusual_activity_refusal(
 def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejectionError:
     """The refusal of an upscale or export RPC at ``scale`` (``1080p``, ``4k``, ``2k``, ...).
 
-    A free scale reads ``no`` / ``wait``; an unmeasured one ``maybe`` / ``wait``; 4K (video
-    bills on click; image is unmeasured and treated the same) and the post-accept status poll
-    read ``maybe`` / ``reconcile``.
+    A free scale (1080p, 720p, 270p, 2K) reads ``no`` / ``wait``; an unmeasured one ``maybe`` /
+    ``wait``; 4K (video bills on click; image is unmeasured and treated the same) and the
+    post-accept status poll read ``maybe`` / ``reconcile``.
     """
     scale = scale.strip().lower()
     charged: Charged
@@ -109,10 +110,10 @@ class UpscaleFailureOutcome(TypedDict, total=False):
 def upscale_failure_outcome(scale: str) -> UpscaleFailureOutcome:
     """The outcome of an upscale that timed out or returned the wrong bytes after its click.
 
-    A free scale (1080p video, 2K image) is a free retry: ``no`` / ``retry``. 4K may have
-    billed (a 4K video bills on click; 4K image billing is unmeasured and treated the same):
-    ``maybe`` / ``reconcile``, never retried. An unmeasured scale (720p, the 270p GIF) keeps
-    its error class's own outcome (#1571).
+    A free scale (1080p, 720p and 270p video, 2K image) is a free retry: ``no`` / ``retry``.
+    4K may have billed (a 4K video bills on click; 4K image billing is unmeasured and treated
+    the same): ``maybe`` / ``reconcile``, never retried. Any other scale keeps its error
+    class's own outcome (#1571).
     """
     scale = scale.strip().lower()
     if scale in _FREE_UPSCALES:

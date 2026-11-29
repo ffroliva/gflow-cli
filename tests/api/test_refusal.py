@@ -17,8 +17,9 @@ from gflow_cli.errors import WafRejectionError, exit_code_for, is_retryable
     [
         ("1080p", "p0UkFb", "no", "wait"),
         ("2k", "SPrCad", "no", "wait"),
-        ("720p", "p0UkFb", "maybe", "wait"),
-        ("270p", "p0UkFb", "maybe", "wait"),
+        ("720p", "p0UkFb", "no", "wait"),
+        ("270p", "p0UkFb", "no", "wait"),
+        ("360p", "p0UkFb", "maybe", "wait"),  # a scale whose billing is not measured
         ("4k", "p0UkFb", "maybe", "reconcile"),
         ("4k", "SPrCad", "maybe", "reconcile"),
         ("1080p", "jwpduf", "maybe", "reconcile"),
@@ -43,7 +44,7 @@ def test_upscale_refusal_contract(scale: str, rpcid: str, charged: str, next_act
 
 
 @pytest.mark.parametrize(
-    ("scale", "rpcid"), [("4k", "p0UkFb"), ("720p", "p0UkFb"), ("1080p", "jwpduf")]
+    ("scale", "rpcid"), [("4k", "p0UkFb"), ("360p", "p0UkFb"), ("1080p", "jwpduf")]
 )
 def test_a_refusal_that_may_have_billed_never_says_nothing_was_charged(
     scale: str, rpcid: str
@@ -165,8 +166,9 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
         ("1080p", {"charged": "no", "next_action": "retry"}),
         ("2K", {"charged": "no", "next_action": "retry"}),
         ("4k", {"charged": "maybe", "next_action": "reconcile"}),
-        ("720p", {}),
-        ("270p", {}),
+        ("720p", {"charged": "no", "next_action": "retry"}),
+        ("270p", {"charged": "no", "next_action": "retry"}),
+        ("360p", {}),  # a scale whose billing is not measured
     ],
 )
 def test_upscale_failure_outcome(scale: str, expected: dict[str, object]) -> None:
@@ -179,5 +181,6 @@ def test_upscale_cost_note_claims_no_cost_only_for_measured_scales() -> None:
     from gflow_cli.api.refusal import upscale_cost_note
 
     assert upscale_cost_note("1080p") == "it spends no credits"
-    assert "not been measured" in upscale_cost_note("720p")
+    assert upscale_cost_note("720p") == "it spends no credits"
+    assert "not been measured" in upscale_cost_note("360p")
     assert "credit balance" in upscale_cost_note("4K")

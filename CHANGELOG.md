@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The 720p and 270p video exports read as free
+  ([#1599](https://github.com/ffroliva/gflow-cli/issues/1599)).** Both were measured to spend no
+  credits ([spike](docs/superpowers/spikes/2026-11-29-export-billing-720p-270p.md)), so a 720p or
+  270p export that Flow refuses as unusual activity now reads `charged: no` / `next_action: wait`
+  (was `maybe` / `wait`), and one that times out or returns the wrong file reads `no` / `retry`
+  (was `maybe` / `retry` or `maybe` / `reconcile`), like 1080p. Their hints say a re-run spends
+  no credits.
 - **The video download-menu upscales run headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Under `auto` on
   flow.google.com, `video upscale --scale 720p` and `--scale 270p` drive the download menu in a
   headless browser, on the CLI and on `gflow_upscale_video`: each ran twice headless matching a
