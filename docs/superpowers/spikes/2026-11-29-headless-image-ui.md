@@ -14,7 +14,7 @@ flow.google.com (Windows 11, Chrome stable). Readings were pre-registered in the
 | Command | Headless | Headed (control) | Error |
 |---|---|---|---|
 | `image upscale <id> --scale 2k --json` | **2/2**, file saved, 27 s / 14 s | **2/2**, 14 s / 15 s | — |
-| `image upload <file>` | 0/2 | 0/2 | exit 3 on route `auth/session`: the retired labs.google session token ([#803](https://github.com/ffroliva/gflow-cli/issues/803)) |
+| `image upload <file>` | 0/2 | 0/2 | exit 3 on route `auth/session`: the retired labs.google session token ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)) |
 | `image batch <manifest>` (one prompt) | 0/2 | 0/2 | exit 36: the batch composer is not ported to flow.google.com ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 
 ## Verdict

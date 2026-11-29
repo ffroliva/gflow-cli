@@ -221,3 +221,29 @@ def test_image_upscale_short_o_with_a_directory_points_to_out(runner: CliRunner)
     result = _invoke(runner, ["image", "upscale", _MEDIA_ID, "--scale", "2k", "-o", "./imgs"])
     assert result.exit_code == 2
     assert "use --out ./imgs" in result.output
+
+
+@pytest.mark.parametrize(
+    ("extra", "launch"),
+    [([], "headless"), (["--transport", "ui_automation"], "headed")],
+)
+def test_upscale_launches_at_the_planned_visibility(
+    runner: CliRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    extra: list[str],
+    launch: str,
+) -> None:
+    """#1554: a 2K upscale launches headless under auto; the per-run kill switch keeps it headed."""
+    from gflow_cli.api.submit_policy import BrowserVisibility
+    from gflow_cli.config import reset_settings
+
+    for key in ("GFLOW_CLI_TRANSPORT", "GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_FLOW_HOST"):
+        monkeypatch.delenv(key, raising=False)
+    reset_settings()
+    client = _mock_client(tmp_path / f"{_MEDIA_ID}_2k.png")
+    args = ["image", "upscale", _MEDIA_ID, "--scale", "2k", "--project", _PROJECT_ID, *extra]
+    with patch("gflow_cli.cli_image.FlowApiClient", return_value=client) as client_cls:
+        result = _invoke(runner, args, tmp_path=tmp_path)
+    assert result.exit_code == 0, result.output
+    assert client_cls.call_args.kwargs["visibility"] is BrowserVisibility(launch)

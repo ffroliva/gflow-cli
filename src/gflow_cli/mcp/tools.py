@@ -40,6 +40,7 @@ from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.generation_route import plan_visibility
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid
@@ -1840,7 +1841,8 @@ async def gflow_download_media(
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
         "2K spends no credits; whether 4K does has not been measured. "
-        "Under auto, a 2k upscale runs in a headless browser; 4k opens a headed one."
+        "Under auto, a 2k upscale runs in a headless browser; 4k, labs.google and "
+        "GFLOW_CLI_TRANSPORT=ui_automation open a headed one."
     ),
 )
 @_guarded
@@ -2017,7 +2019,11 @@ async def _run_upscale_tool(
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
     route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-    visibility = upscale_visibility(settings, profile_dir, media_id, scale_label, kind)
+    visibility = (
+        plan_visibility(settings.browser_visibility, (route,))
+        if kind == "video"
+        else upscale_visibility(settings, profile_dir, media_id, scale_label, kind)
+    )
     async with (
         _profile_lock(profile),
         FlowApiClient(

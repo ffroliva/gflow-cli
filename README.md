@@ -60,7 +60,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `image batch` | headed | The stay-mounted UI batch drives the composer |
-| `image upload` | headed | Uploads through the project's UI |
+| `image upload` | headed | Needs the retired labs.google session token on an account served flow.google.com ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so headless is unmeasured |
 | `image upscale --scale 4k` | headed | Ultra upscale; not measured headless |
 | `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
 | `video r2v` | headed | Reference-to-video is not measured over direct HTTP |

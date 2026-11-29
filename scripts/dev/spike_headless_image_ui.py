@@ -61,6 +61,7 @@ def _gflow(args: list[str], mode: str) -> tuple[int, str, str, float]:
         encoding="utf-8",
         env=env,
         check=False,
+        timeout=900,  # one stuck browser run must not hang the whole spike
     )
     return proc.returncode, proc.stdout, proc.stderr, round(time.monotonic() - started, 1)
 

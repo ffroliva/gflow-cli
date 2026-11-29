@@ -671,7 +671,9 @@ async def _run_upscale(
     out_path = output_root / "images" / date.today().isoformat() / f"{media_id}_{scale_label}.png"
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=upscale_visibility(settings, profile_dir, media_id, scale_label, kind="image"),
+        visibility=upscale_visibility(
+            settings, profile_dir, media_id, scale_label, kind="image", transport=transport
+        ),
         transport=transport,
         out_dir=output_root,
     ) as client:
