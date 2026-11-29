@@ -12,23 +12,24 @@ the Veo credit balance?
 
 ## Method
 
-The installed CLI, unchanged: `gflow credits user --json` before, then
+The CLI, unchanged, run from the script's environment: `gflow credits user --json` before, then
 `gflow video upscale <id> --scale <scale> --project <id> --json` on a catalogued clip, then the
-balance again at once and 30 s later. Each arm takes the newest clip Flow offers the scale for.
-A drift control reads the balance twice, 60 s apart, with no export. The readings were
+balance again at once and 30 s later. Each arm takes the newest clip Flow offers the scale for;
+`--skip N` starts further back in the catalog to reach a clip not exported before. A drift control
+reads the balance twice, 60 s apart, with no export. The readings were
 pre-registered in the script's docstring.
 
 ## Observations
 
-| Run | Export | Clip | Balance (before → after → +30 s) | Reading |
-|---|---|---|---|---|
-| 1 | 720p of an Omni 1.2 Flash clip (360p original, so Flow upscales) | A | 64 → 62 → 62 | confounded (below) |
-| 1 | 720p of a Veo 3.1 Lite clip (720p original: a download) | D | 62 → 62 → 62 | 0 credits |
-| 1 | 270p GIF of a Veo 3.1 Lite clip | E | 62 → 62 → 62 | 0 credits |
-| 2 | drift control | none | 62 → 62 | balance stable |
-| 2 | 720p of clip A again (now a stored render) | A | 62 → 62 → 62 | 0 credits |
-| 3 | drift control, then 720p of another Omni clip | B | 62 → 62 → 62 | 0 credits |
-| 4 | drift control, then 720p of a third Omni clip | C | 62 → 62 → 62 | 0 credits |
+| Run | Script arm | Export | Clip | Balance (before → after → +30 s) | Reading |
+|---|---|---|---|---|---|
+| 1 | A | 720p of an Omni 1.2 Flash clip (360p original, so Flow upscales) | O1 | 64 → 62 → 62 | confounded (below) |
+| 1 | B | 720p of a Veo 3.1 Lite clip (720p original: a download) | L1 | 62 → 62 → 62 | 0 credits |
+| 1 | C | 270p GIF of a Veo 3.1 Lite clip | L2 | 62 → 62 → 62 | 0 credits |
+| 2 | drift | drift control | none | 62 → 62 | balance stable |
+| 2 | A | 720p of clip O1 again (now a stored render) | O1 | 62 → 62 → 62 | 0 credits |
+| 3 | drift, A `--skip 1` | 720p of another Omni clip | O2 | 62 → 62 → 62 | 0 credits |
+| 4 | drift, A `--skip 2` | 720p of a third Omni clip | O3 | 62 → 62 → 62 | 0 credits |
 
 One account, served flow.google.com, Windows 11, Chrome stable, the download-menu route.
 
@@ -41,10 +42,11 @@ drift control, spent nothing.
 
 - **720p:** 0 credits in two controlled fresh upscales (Omni 1.2 Flash) and one original
   download (Veo 3.1 Lite). Re-exporting a stored 720p render also spent nothing.
-- **270p GIF:** 0 credits in one export. Flow renders the GIF in the page, which fits.
+- **270p GIF:** 0 credits in one export. That fits Flow rendering the GIF in the page (an
+  inference from the 2026-10-07 timing notes, not measured here).
 - These are few observations on one account and one model each. They support treating 720p and
   270p like 1080p (a refusal reads `no` / `wait`, a timeout `no` / `retry`). That change belongs
-  in its own pull request, with this note as its evidence.
+  in its own pull request, with this note as its evidence (#1599).
 
 ## Not measured
 
