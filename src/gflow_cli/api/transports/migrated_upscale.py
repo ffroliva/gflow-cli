@@ -16,7 +16,7 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.image_upscale import TargetResolution
-from gflow_cli.api.refusal import upscale_refusal
+from gflow_cli.api.refusal import upscale_cost_note, upscale_failure_outcome, upscale_refusal
 from gflow_cli.api.transports._common import raise_if_known_landing
 from gflow_cli.api.transports._mc_common import promo_dismissed
 from gflow_cli.api.transports.batchexecute import (
@@ -329,7 +329,9 @@ async def restore_capture_hooks(page: Page) -> None:
         pass
 
 
-async def _await_image(page: Page, found_b64: asyncio.Future[str], timeout_s: float) -> str:
+async def _await_image(
+    page: Page, found_b64: asyncio.Future[str], timeout_s: float, scale: str
+) -> str:
     """The ``SPrCad`` reply's image, or the page's blob of it when Chrome lost the body."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + timeout_s
@@ -343,6 +345,8 @@ async def _await_image(page: Page, found_b64: asyncio.Future[str], timeout_s: fl
     raise TransportTimeoutError(
         detail=f"Timed out after {timeout_s}s waiting for {UPSCALE_RPCID} response from Flow",
         route="image_upscale",
+        remediation_hint=f"Flow had not returned the {scale} image; {upscale_cost_note(scale)}.",
+        **upscale_failure_outcome(scale),
     )
 
 
@@ -397,7 +401,7 @@ async def upscale_image_migrated(
         try:
             await install_capture_hooks(page, "image")
             await btn_target.click()
-            b64_data = await _await_image(page, found_b64, timeout_s)
+            b64_data = await _await_image(page, found_b64, timeout_s, scale_label)
         finally:
             page.remove_listener("response", on_response)
             if not found_b64.done():
@@ -412,12 +416,14 @@ async def upscale_image_migrated(
         raise WireFormatError(
             detail="upsampleImage returned undecodable image data",
             route="upsampleImage",
+            **upscale_failure_outcome(scale_label),
         ) from exc
 
     if extension_from_magic(image_bytes) not in (".jpg", ".png"):
         raise WireFormatError(
             detail="upscaled output is not a valid PNG/JPEG",
             route="upsampleImage",
+            **upscale_failure_outcome(scale_label),
         )
 
     log.info(

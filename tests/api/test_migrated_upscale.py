@@ -254,3 +254,38 @@ async def test_migrated_upscale_closes_the_promo_over_the_menu() -> None:
     page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
     page.add_locator_handler.assert_awaited_once()
     page.remove_locator_handler.assert_awaited_once()
+
+
+# --- a timeout or wrong bytes after the click, per scale (#1571) ----------------------
+
+
+@pytest.mark.parametrize(
+    ("resolution", "label", "charged", "next_action"),
+    [
+        (TargetResolution.RES_2K, "2K", "no", "retry"),
+        (TargetResolution.RES_4K, "4K", "maybe", "reconcile"),
+    ],
+)
+async def test_image_upscale_timeout_outcome_follows_the_scale(
+    resolution: TargetResolution, label: str, charged: str, next_action: str
+) -> None:
+    page = fake_page([FakeItem(label)])
+
+    with pytest.raises(TransportTimeoutError) as exc_info:
+        await _run(page, resolution=resolution, timeout_s=0.01)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+    from gflow_cli.errors import is_retryable
+
+    assert is_retryable(err) is (next_action == "retry")
+
+
+async def test_image_upscale_wrong_bytes_at_2k_is_a_free_retry() -> None:
+    bogus = base64.b64encode(b"\xff\xd8\x00not-a-jpeg").decode("ascii")
+    item_2k, holder = _replying_item("2K", _make_sprcad_body(bogus))
+    page = fake_page([item_2k])
+    holder.append(page)
+
+    with pytest.raises(WireFormatError) as exc_info:
+        await _run(page)
+    assert (exc_info.value.charged, exc_info.value.resolved_next_action()) == ("no", "retry")
