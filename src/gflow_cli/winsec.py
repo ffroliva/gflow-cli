@@ -74,6 +74,8 @@ def create_owner_only_file(path: str) -> None:
     Raises :class:`FileExistsError` when the name exists, a symlink included (never
     followed), and :class:`OSError` on any other failure. Windows only.
     """
+    if sys.platform != "win32":  # also narrows the Windows-only ctypes API for type checkers
+        raise OSError("create_owner_only_file is Windows only")
     import ctypes  # noqa: PLC0415 - Windows-only API, loaded only where it is called
     from ctypes import wintypes  # noqa: PLC0415
 
