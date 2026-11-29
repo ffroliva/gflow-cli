@@ -72,7 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exits **10** (`WafRejectionError`) instead of **7** (`WireFormatError`); under
   `GFLOW_CLI_EXIT_CODES=2` it is 10 instead of 43. It is never retryable. The scales measured to spend
   no credits (1080p, 720p and the 270p GIF for video, 2K for image;
-  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)) read `charged: no` /
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599); a 720p export is the original
+  download for a clip whose original is 720p, and Flow's upscale for a smaller original, and
+  both were measured) read `charged: no` /
   `next_action: wait`; 4K and a refusal on the `jwpduf` status poll read `maybe` / `reconcile`, and their
   hint no longer says nothing was charged. The MCP tools `gflow_upscale_image` and
   `gflow_upscale_video` return the same fields.
