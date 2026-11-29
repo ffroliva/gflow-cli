@@ -52,14 +52,14 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video extend` | headless on `flow.google.com`; headed on labs.google | Drives Flow's Extend control; a billed headless extend was measured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
 | `media trash` | none or headless | Sent with no browser when the direct read is available; otherwise from a flow.google.com page, measured headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Also `media restore`. `GFLOW_CLI_TRANSPORT=ui_automation` keeps the page fallback headed |
 | `image i2i --ref` | headless with one local file | One local reference file in an existing project, on a request that would go direct once the file is uploaded: a new file is uploaded and generated directly, a file already in the project is attached through Flow's UI, both from a headless browser ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). More files, another reference, a character or an unmeasured model keep it headed |
-| `image upscale --scale 2k` | headless | Drives the download menu; measured headless at 2K ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). 4K stays headed |
+| `image upscale --scale 2k` | headless on `flow.google.com` | Drives the download menu; measured headless at 2K ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). 4K stays headed |
 
 **Headed** (Flow's UI)
 
 | Command | Browser mode in v0.108.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
-| `image batch` | headed | The stay-mounted UI batch drives the composer |
+| `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `image upload` | headed | Needs the retired labs.google session token on an account served flow.google.com ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so headless is unmeasured |
 | `image upscale --scale 4k` | headed | Ultra upscale; not measured headless |
 | `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
