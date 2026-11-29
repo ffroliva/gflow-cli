@@ -20,13 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **An upscale that times out or returns the wrong file reads its scale's outcome
-  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
-  1080p video export or a 2K image upscale that times out or returns bytes that are not the
-  requested file now reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or
-  `maybe` / `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and
-  is no longer retryable, as a 4K video already did. 720p and the 270p GIF keep their outcomes,
-  and their hints no longer say that re-running spends no credits, which has not been measured.
+- **`image i2i` with one local `--ref` file runs headless by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When the only reference is a local
+  file, `--project` names an existing project, and the request, with the file in the shape an
+  upload produces, would go direct, the browser starts headless under `auto` and a fallback to Flow's UI keeps it headless,
+  on the CLI and on `gflow_generate_image` (queued). Before, such a run launched or relaunched a
+  headed browser even when the new file went direct. Two quota runs of the UI attach matched a
+  headed control. Anything else (two or more files, a UUID reference, a character, a new project,
+  an unmeasured model, agentic mode, an `@` mention, a proxy, labs.google,
+  `GFLOW_CLI_TRANSPORT=ui_automation`) keeps it headed. `instructions`, `scene create` / `show` and `character create` / `list` / `show` /
+  `rm` stay headed: on an account served flow.google.com, gflow cannot drive them yet in either mode
+  ([#639](https://github.com/ffroliva/gflow-cli/issues/639),
+  [#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so their headless behaviour is
+  unmeasured.
 - **`video extend` on flow.google.com runs headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
   It still drives Flow's own Extend control, now in a headless browser under the default
   `auto` visibility, on the CLI, `gflow_extend_video` and its queued worker path.
@@ -60,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An upscale that times out or returns the wrong file reads its scale's outcome
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
+  1080p video export or a 2K image upscale that times out, returns bytes that are not the
+  requested file, or has its export RPC refused for a reason other than unusual activity now
+  reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
+  `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and is no
+  longer retryable, as a 4K video already did. 720p and the 270p GIF keep their outcomes, and
+  their hints no longer say that re-running spends no credits, which has not been measured.
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
   first click on the clip editor's download button waits up to 3 s for the editor's first data reply,

@@ -155,6 +155,10 @@ async def _first(world: dict[str, Any]) -> None:
         except (WafRejectionError, TransportTimeoutError) as exc:
             if not refuse:
                 raise  # a real refusal or timeout on the control run is a failure
+            if isinstance(exc, TransportTimeoutError) and not world["fulfilled"]:
+                # A stored render past the shortened budget: no p0UkFb was replaced.
+                passed.append(f"{row.media_id}: timed out before any {_EXPORT_RPC}")
+                continue
             world["error"] = exc
             return
         if _EXPORT_RPC not in world["seen"]:  # a stored render: nothing was exported

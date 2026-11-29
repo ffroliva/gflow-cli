@@ -1126,6 +1126,8 @@ async def gflow_generate_image(
         browser_visibility: Browser window policy for this job (mirrors the CLI
             ``--browser-visibility``; overrides ``GFLOW_CLI_BROWSER_VISIBILITY``): 'auto',
             'headless' or 'headed', case-insensitive; any other value is a 400.
+            Under 'auto', one local reference file in an existing project runs in a headless
+            browser when it is the only reason for the UI path.
 
     Returns:
         Dict with 'status', 'files' (list of local file paths), and metadata.
@@ -1838,7 +1840,7 @@ async def gflow_download_media(
         "profile selects the auth profile (defaults to the active profile). "
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
-        "Spends no credits: image upscale is free."
+        "2K spends no credits; whether 4K does has not been measured."
     ),
 )
 @_guarded

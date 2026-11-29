@@ -40,6 +40,7 @@ from gflow_cli._cli_helpers import (
     client_visibility,
     default_project,
     image_route,
+    image_visibility,
     out_file_option,
     output_format_option,
     run_with_handlers,
@@ -67,10 +68,11 @@ from gflow_cli.api.image import (
     reference_cap_for,
 )
 from gflow_cli.api.image_upscale import TargetResolution, UpsampleImageRequest
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
-from gflow_cli.config import UiMode, get_settings, parse_jitter_range
+from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
 from gflow_cli.data.recorder import (
     OperationRecorder,
@@ -1776,18 +1778,22 @@ def i2i(  # NOSONAR
     )
 
 
-def _planned_i2i_route(
-    params: I2IParams, profile_name: str, project_id: str | None, transport: str | None
-) -> Route:
-    """The route an i2i request takes, decided before launch on the request the client sends.
-
-    A new project holds none of the references, so a run without ``--project`` routes UI.
-    """
+def _planned_i2i_visibility(
+    settings: Settings,
+    params: I2IParams,
+    profile_name: str,
+    project_id: str | None,
+    transport: str | None,
+) -> BrowserVisibility:
+    """The launch visibility of an i2i request, decided before launch on the request the
+    client sends. A new project holds none of the references, so a run without ``--project``
+    routes UI."""
     if project_id is None:
-        return Route.UI
+        return client_visibility(settings, (Route.UI,))
     refs = [r for r in params.classified_refs if isinstance(r, ImageRef)]
     uuid_refs = _enrich_uuid_refs(refs, profile_name, project_id=project_id)
-    return image_route(i2i_request(params, uuid_refs), transport=transport)
+    request = i2i_request(params, uuid_refs)
+    return image_visibility(settings, request, project_id=project_id, transport=transport)
 
 
 async def _run_i2i(
@@ -1816,9 +1822,8 @@ async def _run_i2i(
     try:
         async with FlowApiClient(
             profile_dir=profile_dir,
-            visibility=client_visibility(
-                settings,
-                (_planned_i2i_route(params, profile_name, project_id, transport),),
+            visibility=_planned_i2i_visibility(
+                settings, params, profile_name, project_id, transport
             ),
             transport=transport,
             out_dir=out if out is not None else output_root,

@@ -13,8 +13,7 @@ import structlog
 
 from gflow_cli import telemetry
 from gflow_cli._cli_helpers import (
-    client_visibility,
-    image_route,
+    image_visibility,
     slugify_project_name,
     ui_surface_visibility,
     video_client_visibility,
@@ -352,8 +351,8 @@ class FlowWorker:
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
-                        visibility=client_visibility(
-                            settings, (image_route(req, transport=transport),)
+                        visibility=image_visibility(
+                            settings, req, project_id=project_id, transport=transport
                         ),
                         transport=transport,
                         out_dir=out_dir,

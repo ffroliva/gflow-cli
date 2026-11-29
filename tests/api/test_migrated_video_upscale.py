@@ -601,3 +601,31 @@ async def test_wrong_export_bytes_outcome_follows_the_scale(
     assert (err.charged, err.resolved_next_action()) == (charged, next_action)
     if scale != "1080p":
         assert "spends no credits" not in err.remediation_hint
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "charged", "next_action"),
+    [
+        ("1080p", "1080p Upscaled", "no", "retry"),
+        ("720p", "720p Upscaled", "maybe", "reconcile"),
+        ("4k", "4K Upscaled · 50 credits", "maybe", "reconcile"),
+    ],
+)
+async def test_other_export_rpc_error_outcome_follows_the_scale(
+    scale: str, label: str, charged: str, next_action: str
+) -> None:
+    """A ``p0UkFb`` error that is not the unusual-activity refusal follows the scale rule."""
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", ["FAILED"]]]]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "p0UkFb", None, None, None, status]])
+    holder: list[MagicMock] = []
+
+    async def refuse() -> None:
+        await emit_response(holder[0], body, rpcid="p0UkFb")
+
+    page = fake_page([FakeItem(label, on_click=refuse)])
+    holder.append(page)
+
+    with pytest.raises(WireFormatError, match="p0UkFb refused") as exc_info:
+        await _run(page, scale, timeout_s=30.0)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
