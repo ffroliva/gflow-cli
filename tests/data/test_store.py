@@ -533,29 +533,50 @@ def test_open_hardens_windows_sidecars_before_sqlite_connects(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
-def test_open_cleans_up_precreated_sidecars_on_failed_open(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("fresh", [True, False], ids=["fresh", "reopen"])
+def test_open_restricts_sidecars_a_concurrent_close_removed_before_first_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool
 ) -> None:
-    """Failed DataStore.open removes empty pre-created sidecars, keeping prior files (#1559)."""
+    """Sidecars another connection's last close removed are restricted before migrations (#1559)."""
+    _grant_everyone_read(tmp_path)
+    user = _win_current_user()
+    db = tmp_path / "gflow.db"
+    if not fresh:
+        DataStore.open(db).close()
+    sidecars = (db.with_name("gflow.db-wal"), db.with_name("gflow.db-shm"))
+    real_connect = sqlite3.connect
+    real_apply = DataStore.apply_migrations
+    checked: list[bool] = []
+
+    def connect_then_concurrent_close(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        conn = real_connect(*args, **kwargs)
+        for sidecar in sidecars:  # what SQLite does when another last connection closes
+            sidecar.unlink()
+        return conn
+
+    def apply_after_check(store: DataStore) -> None:
+        for sidecar in sidecars:
+            assert sidecar.is_file()
+            _assert_single_user_acl(sidecar, user)
+        checked.append(True)
+        real_apply(store)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_then_concurrent_close)
+    monkeypatch.setattr(DataStore, "apply_migrations", apply_after_check)
+    with DataStore.open(db):
+        assert checked == [True]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_failed_open_never_deletes_a_sidecar(tmp_path: Path) -> None:
+    """A -wal can hold another writer's committed frames, so a failed open leaves it (#1559)."""
+    user = _win_current_user()
     corrupt = tmp_path / "corrupt.db"
     corrupt.write_bytes(b"not a sqlite database" * 4)
     with pytest.raises(DataStoreError):
         DataStore.open(corrupt)
-    assert not corrupt.with_name("corrupt.db-wal").exists()
-    assert not corrupt.with_name("corrupt.db-shm").exists()
-
-    corrupt2 = tmp_path / "corrupt2.db"
-    existing_wal = corrupt2.with_name("corrupt2.db-wal")
-    existing_wal.touch()
-
-    def refuse_connect(*_args: Any, **_kwargs: Any) -> Any:
-        raise sqlite3.OperationalError("boom")
-
-    monkeypatch.setattr(sqlite3, "connect", refuse_connect)
-    with pytest.raises(DataStoreError):
-        DataStore.open(corrupt2)
-    assert existing_wal.exists()
-    assert not corrupt2.with_name("corrupt2.db-shm").exists()
+    for name in ("corrupt.db-wal", "corrupt.db-shm"):
+        _assert_single_user_acl(corrupt.with_name(name), user)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
@@ -666,14 +687,10 @@ def test_open_never_hardens_windows_non_db_or_symlink_targets(tmp_path: Path) ->
     never_created = tmp_path / "never_created.txt"
     dangling_wal = tmp_path / "dangling.db-wal"
     dangling_wal.symlink_to(never_created)
-    _real, created = _secure_store_files(tmp_path / "dangling.db")
-    try:
-        assert not never_created.exists()
-        assert [os.path.normcase(p) for p in created] == [
-            os.path.normcase(str(tmp_path / "dangling.db-shm"))
-        ]
-    finally:
-        store_module._cleanup_empty_sidecars(created)
+    _secure_store_files(tmp_path / "dangling.db")
+    assert not never_created.exists()
+    assert dangling_wal.is_symlink()
+    assert (tmp_path / "dangling.db-shm").is_file()
 
     target2 = real_dir / "target2.db"
     link2 = tmp_path / "linked2.db"

@@ -7,7 +7,7 @@ import sqlite3
 import stat
 import sys
 import threading
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
@@ -48,9 +48,13 @@ def _win32_sidecar_paths(path: Path, real: str) -> tuple[str, ...]:
     return opened if opened == real_sidecars else (*opened, *real_sidecars)
 
 
-def _precreate_win32_sidecars(path: Path) -> tuple[str, ...]:
-    """Pre-create absent empty WAL/SHM files so ACLs hold before SQLite first writes them."""
-    created: list[str] = []
+def _restrict_win32_sidecars(path: Path, real: str) -> None:
+    """Pre-create absent empty WAL/SHM files, then restrict them and the database.
+
+    SQLite reuses existing sidecars, so their owner-only ACL holds before it first
+    writes them (issue #1559). A pre-created sidecar is never removed again: a
+    ``-wal`` can hold another connection's committed frames.
+    """
     for sidecar in _win32_opened_sidecar_paths(path):
         try:
             with _create_lock:
@@ -58,24 +62,14 @@ def _precreate_win32_sidecars(path: Path) -> tuple[str, ...]:
                 if os.path.lexists(sidecar):
                     continue
                 os.close(os.open(sidecar, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-            created.append(sidecar)
         except FileExistsError:
             continue
         except OSError as exc:
             logger.warning("file_acl_failed", error=type(exc).__name__)
-    return tuple(created)
+    harden_files_once((real, *_win32_sidecar_paths(path, real)))
 
 
-def _cleanup_empty_sidecars(paths: tuple[str, ...]) -> None:
-    """Remove empty pre-created sidecars if an open fails before SQLite populates them."""
-    for sidecar in paths:
-        with suppress(OSError):
-            st = os.lstat(sidecar)
-            if stat.S_ISREG(st.st_mode) and st.st_size == 0:
-                os.unlink(sidecar)
-
-
-def _secure_store_files(path: Path) -> tuple[str | None, tuple[str, ...]]:
+def _secure_store_files(path: Path) -> str | None:
     """Create the database owner-only, or drop group/other access from an existing one.
 
     Runs before SQLite opens the file. An existing directory is left alone:
@@ -99,11 +93,10 @@ def _secure_store_files(path: Path) -> tuple[str | None, tuple[str, ...]]:
     except FileExistsError:
         pass
     if not os.path.isfile(real):
-        return None, ()  # no regular db, so "<path>-wal" is no sidecar
+        return None  # no regular db, so "<path>-wal" is no sidecar
     if sys.platform == "win32":
-        created = _precreate_win32_sidecars(path)
-        harden_files_once((real, *_win32_sidecar_paths(path, real)))
-        return real, created
+        _restrict_win32_sidecars(path, real)
+        return real
     for target in (real, f"{real}-wal", f"{real}-shm"):
         try:
             mode = os.lstat(target).st_mode
@@ -117,7 +110,7 @@ def _secure_store_files(path: Path) -> tuple[str | None, tuple[str, ...]]:
                 file=os.path.basename(target),
                 error=type(exc).__name__,
             )
-    return real, ()
+    return real
 
 
 def _utc_now() -> str:
@@ -308,15 +301,17 @@ class DataStore:
 
     @classmethod
     def open(cls, path: Path) -> DataStore:
-        created_sidecars: tuple[str, ...] = ()
         try:
-            real, created_sidecars = _secure_store_files(path)
+            real = _secure_store_files(path)
             conn = sqlite3.connect(path, isolation_level=None)
             try:
                 conn.row_factory = sqlite3.Row
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.execute("PRAGMA journal_mode = WAL")
                 conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+                if sys.platform == "win32" and real is not None:
+                    # Another connection's last close since the first pass removes the sidecars.
+                    _restrict_win32_sidecars(path, real)
                 store = cls(conn=conn, path=path)
                 store.apply_migrations()
                 if sys.platform == "win32" and real is not None:
@@ -326,14 +321,9 @@ class DataStore:
                 conn.close()
                 raise
         except DataMigrationError:
-            _cleanup_empty_sidecars(created_sidecars)
             raise
         except (sqlite3.Error, OSError) as exc:
-            _cleanup_empty_sidecars(created_sidecars)
             raise DataStoreError(detail=str(exc), route="data.open") from exc
-        except BaseException:
-            _cleanup_empty_sidecars(created_sidecars)
-            raise
 
     @classmethod
     def open_readonly(cls, path: Path) -> DataStore:
