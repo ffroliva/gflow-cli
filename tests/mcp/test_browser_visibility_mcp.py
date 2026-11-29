@@ -285,6 +285,52 @@ async def test_upscale_video_takes_browser_visibility_and_reports_the_path(
     assert res["visibility"] == "headless"
 
 
+async def test_upscale_video_without_scale_reports_the_scale_exported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1344: the MCP twin of a bare ``video upscale``: no scale is sent to the client and
+    the reply names the scale the menu exported."""
+    from gflow_cli.api.generation_route import Route
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.tools import gflow_upscale_video
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    out_file = tmp_path / "up_720p.mp4"
+    out_file.write_bytes(b"\x00" * 16)
+    asked: dict[str, Any] = {}
+
+    class _Client:
+        upscale_route = Route.UI
+
+        def __init__(self, **kwargs: Any) -> None:
+            self.visibility = kwargs["visibility"]
+
+        async def upsample_video(self, **kwargs: Any) -> Path:
+            asked.update(kwargs)
+            self.upscale_scale = "720p"
+            return out_file
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+    monkeypatch.setattr("gflow_cli.mcp.tools._resolve_and_validate_profile", lambda _p: "default")
+    monkeypatch.setattr("gflow_cli.mcp.tools.FlowApiClient", _Client)
+    try:
+        res = await gflow_upscale_video(
+            media_id="7c9e6679-7425-40de-944b-e07fc1f90ae7", project="proj-1"
+        )
+    finally:
+        reset_settings()
+
+    assert res["status"] == "ok", res
+    assert asked["scale"] is None
+    assert res["scale"] == "720p"
+
+
 async def test_upscale_video_reports_the_route_taken_not_the_planned_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -76,6 +76,48 @@ _SCALE = re.compile(r"\d+[pk]", re.IGNORECASE | re.ASCII)
 _WORD_SPLIT = re.compile(r"[^\da-z]+", re.IGNORECASE | re.ASCII)
 
 
+async def _settled_menu_item(
+    page: Page, token: str, *, route: str
+) -> tuple[Locator, Locator | None]:
+    """The open menu's items, and its ``token`` item once settled (``None`` if absent)."""
+    items = page.locator('[role="menuitem"]')
+    try:
+        await items.first.wait_for(state="visible", timeout=_MENU_TIMEOUT_MS)
+    except PlaywrightTimeoutError as exc:
+        raise UiSelectorDriftError(
+            detail=f"migrated upscale: the download menu did not open on {page.url}",
+            route=route,
+        ) from exc
+    match = items.filter(has_text=menu_token_pattern(token))
+    try:
+        # A grace period before "not offered" (exit 22, do not retry) is concluded.
+        await match.first.wait_for(state="visible", timeout=_ITEM_SETTLE_MS)
+        return items, match.first
+    except PlaywrightTimeoutError:
+        return items, None
+
+
+async def listed_scales(items: Locator) -> list[str]:
+    """Every scale token (``270p``, ``4K``) the menu ``items`` carry, in menu order."""
+    texts = await items.all_inner_texts()
+    return [w for t in texts for w in _WORD_SPLIT.split(t) if _SCALE.fullmatch(w)]
+
+
+async def offered_default_scale(
+    page: Page, preferred: str, lower: tuple[str, ...], *, route: str
+) -> str:
+    """``preferred`` when the open menu lists it, else the first of ``lower`` it lists.
+
+    Falls back to ``preferred`` when the menu lists none of them, so the caller's item
+    lookup reports exit 22 (other scales listed) or exit 23 (no token readable).
+    """
+    items, match = await _settled_menu_item(page, preferred, route=route)
+    if match is not None:
+        return preferred
+    listed = {s.lower() for s in await listed_scales(items)}
+    return next((s for s in lower if s in listed), preferred)
+
+
 async def find_download_menu_item(
     page: Page, token: str, *, route: str, accepted: tuple[str, ...]
 ) -> Locator:
@@ -97,23 +139,10 @@ async def find_download_menu_item(
     holds); a menu with no scale token at all, or one whose text does carry ``token``,
     means the anchor itself missed (exit 23).
     """
-    items = page.locator('[role="menuitem"]')
-    try:
-        await items.first.wait_for(state="visible", timeout=_MENU_TIMEOUT_MS)
-    except PlaywrightTimeoutError as exc:
-        raise UiSelectorDriftError(
-            detail=f"migrated upscale: the download menu did not open on {page.url}",
-            route=route,
-        ) from exc
-    match = items.filter(has_text=menu_token_pattern(token))
-    try:
-        # A grace period before "not offered" (exit 22, do not retry) is concluded.
-        await match.first.wait_for(state="visible", timeout=_ITEM_SETTLE_MS)
-        return match.first
-    except PlaywrightTimeoutError:
-        pass
-    texts = await items.all_inner_texts()
-    offered = [w for t in texts for w in _WORD_SPLIT.split(t) if _SCALE.fullmatch(w)]
+    items, match = await _settled_menu_item(page, token, route=route)
+    if match is not None:
+        return match
+    offered = await listed_scales(items)
     if offered and token.lower() not in {o.lower() for o in offered}:
         usable = [o for o in offered if o.lower() in {a.lower() for a in accepted}]
         raise UpscaleUnavailableError(

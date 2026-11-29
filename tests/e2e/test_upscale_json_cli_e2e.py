@@ -9,6 +9,8 @@ offers no such scale for must print the JSON error with exit 22, and the next on
 **Cost.** 0 credits: a 2K image upscale and a 1080p export measured 0 credits (2026-10-07,
 menu path). Each run can leave one 1080p export of a clip in its project.
 
+A third test runs ``video upscale`` with no ``--scale`` on a Veo 3.1 Lite clip (#1344).
+
 Run with:
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \
         tests/e2e/test_upscale_json_cli_e2e.py -v
@@ -42,7 +44,7 @@ _CASES = {
 
 
 def _catalogued(
-    kind: str, env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
+    kind: str, env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, where: str | None = None
 ) -> list[tuple[str, str]]:
     """Recent catalogued items of ``kind`` from the user's real catalog, newest first.
 
@@ -59,7 +61,7 @@ def _catalogued(
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
         rows = conn.execute(
             "SELECT flow_media_id, flow_project_id FROM assets WHERE kind = ? "
-            f"AND profile_name = ? AND flow_project_id IS NOT NULL {_CASES[kind][1]} "
+            f"AND profile_name = ? AND flow_project_id IS NOT NULL {where or _CASES[kind][1]} "
             "ORDER BY created_at DESC LIMIT ?",
             (kind, profile, _TRIES),
         ).fetchall()
@@ -102,4 +104,33 @@ def test_upscale_json_prints_the_saved_result(
     assert payload["visibility"] in {"headed", "headless"}
     saved = Path(payload["path"])
     assert saved.is_file()
+    assert payload["bytes"] == saved.stat().st_size > 0
+
+
+def test_video_upscale_without_scale_exports_a_scale_flow_lists(
+    e2e_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1344: no ``--scale`` on a Veo 3.1 Lite clip exports instead of exiting 22.
+
+    That clip's menu listed 270p and 720p on 2026-11-18, and 720p, 1080p and 4K on other
+    accounts later, so the default is 1080p or 720p: both measured free. Never 4K.
+    """
+    out_dir = tmp_path / "upscaled"
+    clips = _catalogued("video", e2e_env, monkeypatch, where="AND model = 'veo_3_1_lite'")
+    media_id, project_id = clips[0]
+    proc = subprocess.run(
+        [sys.executable, "-m", "gflow_cli", "video", "upscale", media_id]
+        + ["--project", project_id, "--out", str(out_dir), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=e2e_env,
+    )
+    assert proc.returncode == 0, (
+        f"exit {proc.returncode}: {proc.stdout[-2000:]} {proc.stderr[-2000:]}"
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["scale"] in {"1080p", "720p"}, payload
+    saved = Path(payload["path"])
+    assert saved.name == f"{media_id}_{payload['scale']}.mp4"
     assert payload["bytes"] == saved.stat().st_size > 0

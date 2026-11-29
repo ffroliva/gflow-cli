@@ -36,6 +36,7 @@ console = Console()
         "MEDIA_ID is the UUID of a platform video — find one with `gflow data list videos`.\n\n"
         "\b\n"
         "Examples:\n"
+        "  gflow video upscale <mediaId>\n"
         "  gflow video upscale <mediaId> --scale 4k\n"
         "  gflow video upscale <mediaId> --scale 1080p\n"
         "  gflow video upscale <mediaId> --scale 720p\n"
@@ -49,13 +50,13 @@ console = Console()
 @click.option(
     "--scale",
     type=click.Choice(["4k", "1080p", "720p", "270p"], case_sensitive=False),
-    default="1080p",
-    show_default=True,
+    default=None,
     help=(
         "Target quality: 4k (Ultra 2160p upscale; spends credits), 1080p (enhanced Full HD), "
         "720p (the original download, or Flow's upscale of a smaller original), or 270p "
-        "(animated GIF export). Flow lists only some scales for some models; "
-        "an unlisted one exits 22."
+        "(animated GIF export). Flow lists only some scales for some clips; "
+        "an unlisted one exits 22. Default: 1080p when Flow lists it for the clip, "
+        "otherwise the highest listed scale below 1080p (never 4k)."
     ),
 )
 @upscale_out_dir_option()
@@ -72,13 +73,13 @@ console = Console()
 @click.option("--profile", default=None, help="Profile name (overrides default).")
 def upscale(
     media_id: str,
-    scale: str,
+    scale: str | None,
     out_dir: Path | None,
     project_id: str | None,
     profile: str | None,
     as_json: bool = False,
 ) -> None:
-    """Upscale or export MEDIA_ID to the requested --scale and save it locally."""
+    """Upscale or export MEDIA_ID to --scale (or the default rule) and save it locally."""
     if not is_media_uuid(media_id):
         raise click.BadParameter(
             "MEDIA_ID must be a bare UUID (8-4-4-4-12 hex).", param_hint="MEDIA_ID"
@@ -95,7 +96,7 @@ def upscale(
             profile_dir=provider_dir,
             media_id=media_id,
             project_id=resolved_project,
-            scale=scale.lower(),
+            scale=scale.lower() if scale else None,
             out_dir=out_dir,
             as_json=as_json,
         ),
@@ -109,7 +110,7 @@ async def _run_video_upscale(
     profile_dir: Path,
     media_id: str,
     project_id: str,
-    scale: str,
+    scale: str | None,
     out_dir: Path | None,
     as_json: bool = False,
 ) -> None:
@@ -119,16 +120,18 @@ async def _run_video_upscale(
 
     settings = get_settings()
     output_root = out_dir if out_dir is not None else settings.output_dir
-    ext = "gif" if scale == "270p" else "mp4"
-    out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{scale}.{ext}"
+    planned = scale or "1080p"  # the default plans 1080p; the client names the file it got
+    ext = "gif" if planned == "270p" else "mp4"
+    out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{planned}.{ext}"
 
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=upscale_visibility(settings, profile_dir, media_id, scale),
+        visibility=upscale_visibility(settings, profile_dir, media_id, planned),
         out_dir=output_root,
     ) as client:
         if not as_json:
-            console.print(f"Upscaling video [bold]{media_id}[/bold] to {scale}...")
+            target_text = scale or "1080p, or the highest scale Flow lists below it"
+            console.print(f"Upscaling video [bold]{media_id}[/bold] to {target_text}...")
         target = await client.upsample_video(
             media_id=media_id,
             project_id=project_id,
@@ -140,7 +143,7 @@ async def _run_video_upscale(
             json_output.upscale_result(
                 media_id=media_id,
                 project_id=project_id,
-                scale=scale,
+                scale=scale or client.upscale_scale,
                 target=target,
                 route=client.upscale_route.value,
                 visibility=client.visibility.value,

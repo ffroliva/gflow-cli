@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `playwright` pin moves to `>=1.65.2,<1.66.0` (#1337).** The default engine's driver
   was held at 1.61.x; the `patchright` extra keeps its own exact pin. Playwright 1.65 no longer
   disables Chrome Translate, so gflow now disables it itself on every launch.
+- **`gflow video upscale` without `--scale` exports the best free scale Flow offers ([#1344](https://github.com/ffroliva/gflow-cli/issues/1344)).** The default is 1080p when the clip's download menu lists it, otherwise the highest listed scale below 1080p (720p, then the 270p GIF), so a Veo 3.1 Lite or 360p Omni 1.2 Flash clip saves 720p instead of exiting 22. It never picks 4K, which spends credits. A direct 1080p that Flow refuses continues in the menu. The file name and `--json` `scale` name the scale exported; an explicit `--scale` keeps exit 22. MCP `gflow_upscale_video` with `scale` omitted does the same.
 - **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
   now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
   (GitHub credits nobody without one), and a commit whose committer is an AI identity. An indented

@@ -1045,7 +1045,7 @@
   "upload_reference": "async (self, project_id: 'str', path: 'Path') -> 'ImageRef'",
   "upload_reference_in_place": "async (self, project_id: 'str', path: 'Path') -> 'ImageRef | None'",
   "upsample_image": "async (self, *, media_id: 'str', project_id: 'str', target_resolution: 'TargetResolution', out_path: 'Path', recaptcha_action: 'str' = 'IMAGE_GENERATION') -> 'AnyPath'",
-  "upsample_video": "async (self, *, media_id: 'str', project_id: 'str', scale: 'str' = '1080p', out_path: 'Path') -> 'AnyPath'"
+  "upsample_video": "async (self, *, media_id: 'str', project_id: 'str', scale: 'str | None' = '1080p', out_path: 'Path') -> 'AnyPath'"
  },
  "module_names": {
   "FlowApiClient": "type gflow_cli.api.client.FlowApiClient",

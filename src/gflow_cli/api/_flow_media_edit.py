@@ -137,6 +137,9 @@ class MediaEditSurface(GenerationSurface):
     #: which can differ from the planned one when a direct attempt ends ``NotSent``. Set by
     #: every path of that call; declared without a default so the facade contract is unchanged.
     upscale_route: Route
+    #: The scale the last successful ``upsample_video`` exported: the one asked for, or with
+    #: none asked for, the one the default resolved to (#1344).
+    upscale_scale: str
 
     async def capability_listing(self, project_id: str) -> JsonObject:
         """`projectInitialData` for *project_id*, fetched once per client session.
@@ -411,7 +414,7 @@ class MediaEditSurface(GenerationSurface):
         *,
         media_id: str,
         project_id: str,
-        scale: str = "1080p",
+        scale: str | None = "1080p",
         out_path: Path,
     ) -> AnyPath:
         """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p GIF.
@@ -419,6 +422,11 @@ class MediaEditSurface(GenerationSurface):
         Drives the migrated Flow editor to export an upsampled 1080p Full HD video or
         animated GIF. There is no labs.google route for this, so
         ``GFLOW_CLI_FLOW_HOST=labs.google`` (the kill switch) refuses it with exit 36.
+
+        ``scale=None`` is the default rule (#1344): 1080p (direct for a measured source),
+        and when Flow does not offer it, the highest scale its menu lists below 1080p; the
+        file is then named ``<media_id>_<scale>`` in ``out_path``'s directory and
+        :attr:`upscale_scale` names the scale exported.
         """
         if self.served_route(prefer_migrated=True) != "migrated":
             raise FlowHostMigratedError(
@@ -439,14 +447,17 @@ class MediaEditSurface(GenerationSurface):
             scale=scale,
         )
         try:
-            source = self._direct_upscale_source(media_id, scale)
+            self.upscale_scale = (scale or "1080p").strip().lower()
+            source = self._direct_upscale_source(media_id, self.upscale_scale)
             if source is None:
                 self.upscale_route = Route.UI
                 video_bytes = await self._upscale_via_menu(project_id, media_id, scale)
             else:
-                video_bytes = await self._upscale_through_retry(project_id, source, scale)
-            ext = ".gif" if scale.strip().lower() == "270p" else ".mp4"
-            if out_path.suffix.lower() != ext:
+                video_bytes = await self._default_upscale_through_retry(project_id, source, scale)
+            ext = ".gif" if self.upscale_scale == "270p" else ".mp4"
+            if scale is None:
+                out_path = out_path.with_name(f"{media_id}_{self.upscale_scale}{ext}")
+            elif out_path.suffix.lower() != ext:
                 out_path = out_path.with_suffix(ext)
 
             target = self._write_target(out_path)
@@ -461,17 +472,41 @@ class MediaEditSurface(GenerationSurface):
         except Exception as exc:
             await self._raise_with_incident(exc, phase="video_upscale")
 
-    async def _upscale_via_menu(self, project_id: str, media_id: str, scale: str) -> bytes:
+    async def _upscale_via_menu(self, project_id: str, media_id: str, scale: str | None) -> bytes:
         """The clip's download menu on a checked-out page (every scale; #1338's exit 22)."""
         from gflow_cli.api.transports.migrated_video_upscale import upscale_video_migrated
 
+        def exported(chosen: str) -> None:
+            self.upscale_scale = chosen
+
         page = await self._checkout_page()
         try:
+            if scale is None:
+                return await upscale_video_migrated(
+                    page, project_id=project_id, media_id=media_id, scale=None, on_scale=exported
+                )
             return await upscale_video_migrated(
                 page, project_id=project_id, media_id=media_id, scale=scale
             )
         finally:
             self._checkin_page(page)
+
+    async def _default_upscale_through_retry(
+        self, project_id: str, source: UpscaleSource, scale: str | None
+    ) -> bytes:
+        """The direct 1080p upscale; with no scale asked for, a refusal goes to the menu.
+
+        Flow refusing the 1080p of this clip (exit 22) spends no credits, so the default
+        rule continues in the menu, which offers the clip's other scales (#1344).
+        """
+        try:
+            return await self._upscale_through_retry(project_id, source, scale)
+        except UpscaleUnavailableError:
+            if scale is not None:
+                raise
+            logger.info("video.upscale_default_falls_back_to_menu", media_id=source.media_id)
+            self.upscale_route = Route.UI
+            return await self._upscale_via_menu(project_id, source.media_id, None)
 
     def _direct_upscale_source(self, media_id: str, scale: str) -> UpscaleSource | None:
         """The catalogued source for a direct 1080p upscale, or ``None`` for the menu.
@@ -487,7 +522,7 @@ class MediaEditSurface(GenerationSurface):
         return upscale_source(media_id, scale, row)
 
     async def _upscale_through_retry(
-        self, project_id: str, source: UpscaleSource, scale: str
+        self, project_id: str, source: UpscaleSource, scale: str | None
     ) -> bytes:
         """``p0UkFb`` through the refusal retry loop; its UI step is the download menu."""
 
