@@ -1177,11 +1177,27 @@ def _local_sha() -> str:
     [
         ({"ref_paths": (Path("a.jpg"),)}, True),
         (
-            {"refs": (ImageRef(name="m", local_path="a.jpg", local_sha256=_local_sha()),)},
+            {
+                "refs": (
+                    ImageRef(
+                        name="m", local_path="a.jpg", local_sha256=_local_sha(), in_project=True
+                    ),
+                )
+            },
             True,
         ),
+        # A catalogued file from another project is a foreign UUID reference.
+        (
+            {"refs": (ImageRef(name="m", local_path="a.jpg", local_sha256=_local_sha()),)},
+            False,
+        ),
+        # The direct rules for references still apply: one reference, a measured model.
+        ({"ref_paths": (Path("a.jpg"), Path("b.jpg"))}, False),
+        ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.GEM_PIX_2}, False),
         ({"refs": (ImageRef(name="m"),)}, False),  # a bare UUID ref is not a local file
         ({"ref_paths": (Path("a.jpg"),), "reference_entities": ("c",)}, False),
+        # A character passed by name only is still a character.
+        ({"ref_paths": (Path("a.jpg"),), "reference_entity_names": ("Alice",)}, False),
         ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.IMAGEN_3_5}, False),
         ({}, False),  # no reference at all
     ],

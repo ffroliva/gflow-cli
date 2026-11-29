@@ -59,11 +59,12 @@ def _gflow(args: list[str], mode: str) -> tuple[int, str, float]:
     return proc.returncode, proc.stdout + proc.stderr[-400:], round(time.monotonic() - started, 1)
 
 
-def _names(out: str) -> set[str]:
+def _names(out: str) -> set[str] | None:
+    """The listed names, or None when the reply holds no parseable JSON document."""
     try:
-        data: Any = json.loads(out[: out.rindex("}") + 1])
+        data, _ = json.JSONDecoder().raw_decode(out[out.index("{") :])
     except ValueError:
-        return set()
+        return None
     chars = data.get("characters", []) if isinstance(data, dict) else []
     return {str(c.get("display_name") or c.get("name")) for c in chars if isinstance(c, dict)}
 
@@ -97,10 +98,11 @@ def _run_mode(mode: str, args: argparse.Namespace) -> list[dict[str, Any]]:
             argv = [*argv, "--json"]
         code, out, secs = _gflow(argv, mode)
         record: dict[str, Any] = {"mode": mode, "step": name, "exit": code, "seconds": secs}
-        if code == 0 and name == "list after":
-            record["ok"] = set(made) <= _names(out)
-        elif code == 0 and name == "list final":
-            record["ok"] = not (set(made) & _names(out))
+        names = _names(out) if code == 0 and name.startswith("list") else None
+        if name == "list after":
+            record["ok"] = names is not None and set(made) <= names
+        elif name == "list final":
+            record["ok"] = names is not None and not (set(made) & names)
         else:
             record["ok"] = code == 0
         if not record["ok"]:

@@ -711,14 +711,9 @@ def image_visibility(
     project_id: str | None,
     transport: str | None = None,
 ) -> BrowserVisibility:
-    """The launch visibility of an image request.
-
-    A request whose only reason for the UI is its local reference files is the measured
-    ``image i2i --ref`` surface: every reference comes from a local file (a new file in
-    ``ref_paths``, or a catalogued one resolved to a ref that keeps its ``local_path``), the
-    project already exists, and the same request without the references routes direct.
-    Anything else follows :func:`client_visibility`.
-    """
+    """The launch visibility of an image request: the measured ``image i2i --ref`` surface
+    when local files are its only reason for the UI (``direct_route.local_file_refs_only``)
+    in an existing project, otherwise :func:`client_visibility`."""
     route = image_route(request, transport=transport)
     local_refs_only = (
         route is Route.UI

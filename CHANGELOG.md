@@ -26,10 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   direct, the browser starts headless under `auto` and a fallback to Flow's UI keeps it headless,
   on the CLI and on `gflow_generate_image` (queued). Before, such a run launched or relaunched a
   headed browser even when the new file went direct. Two quota runs of the UI attach matched a
-  headed control. Anything
-  else beside the files (a UUID reference, a character, a new project, an unmeasured model,
-  agentic mode, an `@` mention, a proxy, labs.google, `GFLOW_CLI_TRANSPORT=ui_automation`) keeps
-  it headed. `instructions`, `scene create` / `show` and `character create` / `list` / `show` /
+  headed control. Anything else beside the files (a UUID reference, a character, a new project,
+  an unmeasured model, agentic mode, an `@` mention, a proxy, labs.google,
+  `GFLOW_CLI_TRANSPORT=ui_automation`) keeps it headed. `instructions`, `scene create` / `show` and `character create` / `list` / `show` /
   `rm` stay headed: on an account served flow.google.com they fail the same way in both modes
   ([#639](https://github.com/ffroliva/gflow-cli/issues/639),
   [#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so their headless behaviour is

@@ -17,6 +17,7 @@ from gflow_cli.api.generation_route import (
     choose_video_route,
     direct_can_serve,
 )
+from gflow_cli.api.image import ImageRef
 from gflow_cli.config import UiMode, get_settings, resolve_ui_mode
 
 if TYPE_CHECKING:
@@ -48,19 +49,32 @@ def image_route(request: GenerateImageRequest) -> Route:
     )
 
 
+# Stands in for a not-yet-uploaded file when the request is routed as if it were uploaded.
+_UPLOADED_STAND_IN = "00000000-0000-4000-8000-000000000000"
+
+
 def local_file_refs_only(request: GenerateImageRequest) -> bool:
     """True when local reference files are the request's only reason for the UI path.
 
-    Every reference comes from a local file (a new file in ``ref_paths``, or a catalogued one
-    resolved to a ref that keeps its ``local_path``), no character is referenced, and the same
-    request without its references routes direct. Measured headless (#1554).
+    Every reference comes from a local file: a new file in ``ref_paths``, or a file the
+    catalog holds in this project, resolved to an in-project ref that keeps its
+    ``local_path``. Each is replaced by the shape an upload produces (an in-project,
+    captioned ref with no file) and that request must route direct, so the direct rules for
+    references (one reference, a measured model) still apply. No character. Measured
+    headless (#1554).
     """
-    return (
-        bool(request.ref_paths or request.refs)
-        and all(ref.local_path for ref in request.refs)
-        and not request.reference_entities
-        and image_route(replace(request, ref_paths=(), refs=())) is Route.DIRECT
+    if not (request.ref_paths or request.refs) or request.reference_entity_names:
+        return False
+    if request.reference_entities or not all(r.local_path and r.in_project for r in request.refs):
+        return False
+    uploaded = tuple(
+        ImageRef(name=r.name, display_name=r.display_name or "file", in_project=True)
+        for r in request.refs
+    ) + tuple(
+        ImageRef(name=_UPLOADED_STAND_IN, display_name="file", in_project=True)
+        for _ in request.ref_paths
     )
+    return image_route(replace(request, ref_paths=(), refs=uploaded)) is Route.DIRECT
 
 
 def video_route(request: GenerateVideoRequest) -> Route:

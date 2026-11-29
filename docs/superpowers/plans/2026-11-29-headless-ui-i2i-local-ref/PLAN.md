@@ -23,7 +23,7 @@ plans the same; live e2e for CLI and MCP under `auto`.
 
 - [x] Spikes: instructions (0/11 both modes), characters (create fails in both modes, #1587),
   scenes (410 in both modes), i2i local ref (2/2 headless, 2/2 headed).
-- [x] Red tests: `tests/test_cli_browser_visibility.py::test_image_visibility` (9 rows),
+- [x] Red tests: `tests/test_cli_browser_visibility.py::test_image_visibility` (10 rows), `tests/api/test_generation_route.py::test_local_file_refs_only`,
   `tests/worker/test_daemon.py::test_worker_i2i_with_only_a_local_ref_plans_the_measured_launch`.
 - [x] `image_visibility`, `"image i2i --ref"` in `HEADLESS_UI_SURFACES`, both callers.
 - [x] Docs: BROWSER_MODES (row moved; instructions/scene/character rows carry the evidence),

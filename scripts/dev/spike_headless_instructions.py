@@ -69,7 +69,10 @@ def _gflow(args: list[str], mode: str) -> tuple[int, str, float]:
 
 
 def _titles(stdout: str) -> dict[str, bool]:
-    data: Any = json.loads(stdout)
+    try:
+        data: Any = json.loads(stdout[stdout.index("{") :])
+    except ValueError:  # a non-JSON reply: report it, keep going so the cards are removed
+        return {}
     cards = data.get("cards", []) if isinstance(data, dict) else []
     return {c.get("title"): bool(c.get("enabled")) for c in cards if isinstance(c, dict)}
 

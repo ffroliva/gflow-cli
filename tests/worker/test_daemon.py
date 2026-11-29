@@ -11,6 +11,7 @@ import pytest
 
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.video import VideoResult, VideoStatus
+from gflow_cli.config import reset_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     DataIntegrityError,
@@ -1407,6 +1408,9 @@ async def test_worker_i2i_with_only_a_local_ref_plans_the_measured_launch(
     launch: BrowserVisibility,
 ) -> None:
     """#1554: the MCP queued i2i with one local file in an existing project runs headless."""
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_TRANSPORT", "GFLOW_CLI_BROWSER_VISIBILITY"):
+        monkeypatch.delenv(key, raising=False)
+    reset_settings()
     monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
     ref = tmp_path / "ref.png"
     ref.write_bytes(b"png")

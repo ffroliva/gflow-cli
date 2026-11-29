@@ -55,7 +55,7 @@ browser has been measured, so `auto` runs them headless.
 | `video upscale --scale 4k` | headed | 4K, 720p and the 270p GIF, and 1080p of a clip the local catalog does not hold, drive the download menu |
 | `scene create` | headed | Reads the retired labs.google session token; refused identically headless and headed on an account served flow.google.com (HTTP 410), so headless is unmeasured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554), [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `scene show` | headed | As `scene create` |
-| `character create` | headed | Fails the same way headless and headed on flow.google.com today ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so headless is unmeasured |
+| `character create` | headed | On an account served flow.google.com, gflow cannot drive it yet in either mode ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so headless is unmeasured |
 | `character list` | headed | Reads the project's characters (also `character show` and `character rm`); headless is unmeasured until a character can be created ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)) |
 | `instructions add` | headed | Every `instructions` subcommand reads a labs.google route that an account served flow.google.com refuses, identically headless and headed, so headless is unmeasured ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
