@@ -809,6 +809,7 @@ def client_visibility(
 # every other UI surface stays headed until it is measured.
 HEADLESS_UI_SURFACES: Final = frozenset(
     {
+        "video t2v capped",
         "video extend",
         "media trash",
         "image i2i --ref",
@@ -836,20 +837,36 @@ def ui_surface_visibility(
 
 
 async def video_client_visibility(
-    settings: Settings, profile_dir: Path, routes: Sequence[Route]
+    settings: Settings,
+    profile_dir: Path,
+    routes: Sequence[Route] | None = None,
+    *,
+    request: GenerateVideoRequest | None = None,
+    transport: str | None = None,
 ) -> BrowserVisibility:
     """:func:`client_visibility` for video, after the browser-free zero-balance check.
 
     A planned direct clip meeting a balance of 0 ends with exit 37 before any browser
     launches; an unreadable balance skips the check. This is the only balance check: once
-    the profile's Chrome runs, it holds the on-disk cookie jar the read needs.
+    the profile's Chrome runs, it holds the on-disk cookie jar the read needs. With
+    ``request``, a capped text-to-video whose cap is its only reason for the UI launches
+    headless (#1554); without ``routes``, the request's own route is planned.
     """
+    if routes is None:  # one clip, planned on its own request
+        assert request is not None
+        routes = (video_route(request, transport=transport),)
     if Route.DIRECT in routes:
         from gflow_cli.api.transports.direct_http._transport import (  # noqa: PLC0415
             refuse_empty_balance,
         )
 
         await refuse_empty_balance(profile_dir)
+    if (
+        request is not None
+        and _direct_transport(transport)
+        and direct_route.cap_is_the_only_ui_reason(request)
+    ):
+        return ui_surface_visibility(settings, "video t2v capped", transport=transport)
     return client_visibility(settings, routes)
 
 

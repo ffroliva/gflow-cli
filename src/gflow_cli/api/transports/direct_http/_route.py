@@ -16,8 +16,10 @@ from gflow_cli.api.generation_route import (
     choose_upscale_route,
     choose_video_route,
     direct_can_serve,
+    video_target,
 )
 from gflow_cli.api.image import ImageRef
+from gflow_cli.api.video import Mode
 from gflow_cli.config import UiMode, get_settings, resolve_ui_mode
 
 if TYPE_CHECKING:
@@ -89,6 +91,19 @@ def video_route(request: GenerateVideoRequest) -> Route:
         proxy_configured=flow_wire.proxy_configured(),
         effective_max_credits=request.max_credits,
     )
+
+
+def cap_is_the_only_ui_reason(request: GenerateVideoRequest) -> bool:
+    """True for a credit-capped text-to-video whose uncapped request routes direct.
+
+    A cap sends a video to the UI, where Flow's quote is read; when nothing else would, the
+    run is the measured headless capped-text-to-video surface (#1554).
+    """
+    if request.mode is not Mode.T2V or request.max_credits is None:
+        return False
+    uncapped = replace(request, max_credits=None)
+    # An explicit measured key: a bare t2v's key is the account's selection, read on the page.
+    return video_target(uncapped) is not None and video_route(uncapped) is Route.DIRECT
 
 
 def upscale_route(scale: str, catalog_row: object | None) -> Route:

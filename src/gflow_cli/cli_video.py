@@ -323,7 +323,7 @@ async def _generate_and_report(
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
     try:
-        visibility = await video_client_visibility(settings, profile_dir, (video_route(request),))
+        visibility = await video_client_visibility(settings, profile_dir, request=request)
         async with FlowApiClient(
             profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
         ) as client:

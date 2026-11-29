@@ -169,7 +169,8 @@ def _video_result() -> VideoResult:
 
 async def test_mcp_max_credits_video_routes_ui(wired: MagicMock) -> None:
     """A measured shape goes direct and headless; the same shape with a cap goes to the UI,
-    headed, because only the UI reads Flow's quote (SCENARIO row 11)."""
+    because only the UI reads Flow's quote (SCENARIO row 11), still headless: the cap is its
+    only reason for the UI (#1554)."""
     from gflow_cli.mcp.tools import gflow_generate_video
 
     wired.return_value.generate_video = AsyncMock(return_value=_video_result())
@@ -180,7 +181,7 @@ async def test_mcp_max_credits_video_routes_ui(wired: MagicMock) -> None:
 
     capped = await gflow_generate_video(prompt="a river", max_credits=5, **_MEASURED_T2V)
     assert capped["status"] == "completed"
-    assert _client_kwargs(wired)["visibility"] is BrowserVisibility.HEADED
+    assert _client_kwargs(wired)["visibility"] is BrowserVisibility.HEADLESS
     sent = wired.return_value.generate_video.await_args.kwargs["req"]
     assert sent.max_credits == 5
 
