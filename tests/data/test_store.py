@@ -591,6 +591,22 @@ def test_create_owner_only_file_refuses_an_existing_name(tmp_path: Path) -> None
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_create_owner_only_file_never_follows_a_dangling_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere.txt"
+    link = tmp_path / "gflow.db-wal"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip(f"this account cannot create symlinks: {exc}")
+    with pytest.raises(FileExistsError):
+        winsec.create_owner_only_file(str(link))
+    assert not target.exists()
+    assert link.is_symlink()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
 def test_failed_sidecar_create_logs_a_create_event(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

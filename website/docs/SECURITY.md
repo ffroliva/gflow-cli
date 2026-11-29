@@ -139,7 +139,7 @@ gflow creates `gflow.db` readable and writable only by its owner: mode `0600` on
 
 Limits:
 
-- On Windows, a sidecar that SQLite creates itself carries the directory's inherited ACL until gflow restricts it: when gflow could not create it first, or when another connection's last close removes it between gflow's pass and SQLite's first write. A handle another account opens in that window keeps working after the ACL changes, so keep a `GFLOW_CLI_DB_PATH` database in a private directory.
+- On Windows, a sidecar that SQLite creates itself carries the directory's inherited ACL until gflow restricts it: when gflow could not create it first, or when another connection's last close removes it between gflow's pass and SQLite's first write. The same window applies to a new `gflow.db` when gflow cannot create it owner-only and falls back to a plain create (logged as `data_store_db_create_failed`). A handle another account opens in that window keeps working after the ACL changes, so keep a `GFLOW_CLI_DB_PATH` database in a private directory.
 - On Windows, permissions someone explicitly granted on an existing `gflow.db`, `-wal`, or `-shm` file are kept.
 - Another account that shared the database through group, other, POSIX ACL or inherited Windows permissions loses access to it.
 - On POSIX, a database file that another account owns stays accessible to that account. On macOS, ACLs inherited from the directory are kept.
