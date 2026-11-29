@@ -7,6 +7,7 @@
 #   1. ruff lint + format (fast, catches import order / style / unused imports)
 #   2. repo-hygiene (blocks tracked images, CDP lock files, hardcoded Windows paths)
 #   2b. size-gate (file/class length + ruff complexity ratchet, #1249)
+#   2c. no-ai-attribution (commit-msg stage; install: pre-commit install --hook-type commit-msg)
 #
 # The hygiene hook is the primary defence against accidental leakage of:
 #   - generated output artefacts (*.jpg, *.jpeg, test_assets/smoke_*/, test_assets/debug_*/)
@@ -58,6 +59,12 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+
+      - id: no-ai-attribution
+        name: No AI attribution in the commit message
+        language: python
+        entry: python scripts/ci/check_commit_trailers.py --message-file
+        stages: [commit-msg]
 
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0

@@ -12,6 +12,18 @@ fresh ``gh pr checkout`` is not blamed for develop's history and another contrib
 ``develop`` ref never masks unmerged commits. Run manually:
 
     python scripts/ci/check_commit_trailers.py
+
+Two further modes: ``--message-file PATH`` checks one commit message (the versioned
+``commit-msg`` hook), and ``--push BEFORE AFTER`` checks the commits of a push to a
+protected branch. A new branch (all-zeros ``BEFORE``) or a force push that dropped
+``BEFORE`` falls back to the pushed tip commit alone and never fails on the missing ref.
+
+Vendor domains: an address on an AI vendor's own domain (``@anthropic.com``,
+``@openai.com`` ...) is treated as an AI identity whoever owns it, so a human who
+commits with a vendor address is refused. The rule favours no false negative; the
+escape is to author or co-author with a personal or noreply address (``git commit
+--amend --reset-author``), and to add the domain to ``_AI_DOMAIN`` only for a vendor
+that issues addresses to bots.
 """
 
 from __future__ import annotations
@@ -119,8 +131,42 @@ def _git_log(revisions: list[str]) -> str:
     ).stdout
 
 
+def _is_commit(sha: str) -> bool:
+    return (
+        subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", "cat-file", "-e", f"{sha}^{{commit}}"],  # noqa: S607
+            capture_output=True,
+        ).returncode
+        == 0
+    )
+
+
+def push_range(before: str, after: str) -> list[str]:
+    """Return ``git log`` arguments for a push: ``before..after``, else the tip commit only."""
+    if before.strip("0") and _is_commit(before):
+        return [f"{before}..{after}"]
+    return ["-n", "1", after]  # shortcut: a new branch checks only its tip, not its history
+
+
+def _check_message_file(path: str) -> int:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            message = handle.read()
+    except OSError as exc:
+        print(f"cannot read {path}: {exc}", file=sys.stderr)
+        return 2
+    problems = offending_lines(message)
+    for line in problems:
+        print(f"AI attribution is not allowed: {line}")
+    return 1 if problems else 0
+
+
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]  # cp1252 consoles
+    if len(argv) == 2 and argv[0] == "--message-file":
+        return _check_message_file(argv[1])
+    if len(argv) == 3 and argv[0] == "--push":
+        argv = push_range(argv[1], argv[2])
     try:
         if not argv:
             if not _in_git_repo():
