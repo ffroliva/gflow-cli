@@ -254,7 +254,7 @@ def _as29s_refused(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> No
         world["refuse"] = _refusal_body("as29s")
 
     monkeypatch.setattr(mvu, "install_capture_hooks", arm)
-    world.update(refuse=None, refuse_rpc="as29s")
+    world["refuse_rpc"] = "as29s"
     with pytest.raises(WafRejectionError) as caught:
         world["loop"].run_until_complete(_export(world, world["stored"]))
     world["error"] = caught.value

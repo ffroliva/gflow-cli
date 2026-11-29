@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.api.transports.migrated_video_upscale import (
     mp4_track_dimensions,
     upscale_video_migrated,
@@ -511,6 +510,7 @@ async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
         ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
         ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
         ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
+        ("as29s", "1080p", "1080p Upscaled", "no", "wait"),  # a stored render (#1570)
     ],
 )
 async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
@@ -638,23 +638,6 @@ async def test_other_export_rpc_error_outcome_follows_the_scale(
 def _as29s_error(reason: str) -> str:
     status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [reason]]]]
     return ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "as29s", None, None, None, status]])
-
-
-async def test_unusual_activity_on_as29s_during_the_export_is_a_refusal() -> None:
-    """A rendered clip's export sends no ``p0UkFb``; Flow serves it through ``as29s``."""
-    holder: list[MagicMock] = []
-
-    async def refuse() -> None:
-        await emit_response(holder[0], _as29s_error(UNUSUAL_ACTIVITY_REASON), rpcid="as29s")
-
-    page = fake_page([FakeItem("1080p Upscaled", on_click=refuse)])
-    holder.append(page)
-
-    with pytest.raises(WafRejectionError) as exc_info:
-        await _run(page, timeout_s=30.0)
-    err = exc_info.value
-    assert err.route == "batchexecute:as29s"
-    assert (err.charged, err.next_action) == ("no", "wait")
 
 
 async def test_other_as29s_error_during_the_export_is_not_a_failure() -> None:
