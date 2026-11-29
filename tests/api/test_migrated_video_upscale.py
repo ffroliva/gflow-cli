@@ -608,6 +608,7 @@ async def test_wrong_export_bytes_outcome_follows_the_scale(
     [
         ("1080p", "1080p Upscaled", "no", "retry"),
         ("720p", "720p Upscaled", "no", "retry"),
+        ("270p", "270p Animated GIF", "no", "retry"),
         ("4k", "4K Upscaled · 50 credits", "maybe", "reconcile"),
     ],
 )

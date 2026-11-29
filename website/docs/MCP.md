@@ -119,7 +119,7 @@ shape, and any video with a `max_credits` cap, opens a headed browser. The excep
 `auto` runs it headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)), as do the page fallback of
 `gflow_media_trash` / `gflow_media_restore`, a `gflow_generate_image` call whose only reference
 is one local file in an existing project, when the request would go direct once the file is uploaded,
-and the `gflow_upscale_video` download-menu scales (720p, 270p, and 4K, which is unmeasured). A refusal Flow did not
+and the `gflow_upscale_video` download-menu scales (720p, 270p, and 4K, whose headless run is unmeasured). A refusal Flow did not
 charge is retried once from a new headless browser; a second one is final (`WafRejectionError`,
 `charged: "no"`, `retryable: false`, `next_action: "wait"`). `headless` for any other Flow UI shape is
 unsupported in v0.108.0 ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The

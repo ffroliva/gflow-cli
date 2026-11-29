@@ -1910,8 +1910,8 @@ async def gflow_upscale_image(
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
         "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
         "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
-        "scales (720p, 270p, and 4k, which is unmeasured) run in a headless browser; 1080p "
-        "planned through the menu opens a visible one (browser_visibility overrides). The "
+        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
+        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
         "result names route and visibility."
     ),
 )
