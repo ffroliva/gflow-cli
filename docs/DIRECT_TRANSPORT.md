@@ -81,7 +81,7 @@ had left the process when it failed.
 | The new browser process for the retry cannot start | no | `RelaunchFailed` (exit 15), `charged: "no"`, `next_action: "retry"`; its detail names the refusal |
 | The `jwpduf` status poll, after the submit was accepted, answers with an error frame carrying `PUBLIC_ERROR_UNUSUAL_ACTIVITY` | maybe | the poll stops at once: `WafRejectionError` (exit 10), `charged: "maybe"`, `retryable: false`, `next_action: "reconcile"`; it is not resent ([#1569](https://github.com/ffroliva/gflow-cli/issues/1569)) |
 | A redirect, HTTP 401 or HTTP 403 after the request was sent | maybe | the run stops; it is not resent |
-| A timeout, a dropped connection, any other HTTP status, or a failure while polling or downloading | maybe | the run stops with `next_action: "reconcile"`; gflow does **not** resend, because Flow may have made the media |
+| A timeout, a dropped connection, any other HTTP status, or any other failure while polling or downloading | maybe | the run stops with `next_action: "reconcile"`; gflow does **not** resend, because Flow may have made the media |
 | Flow refuses the prompt | no | the same refusal error as the UI path |
 | The reply holds fewer images than requested | yes | the returned images are saved and the run succeeds with a `client.images_missing` warning, as when the UI path reads Flow's reply ([USAGE](USAGE.md#json-output---json)) |
 | A planned direct video meets a balance of 0 | no | exit 37 before any browser starts |

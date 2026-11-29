@@ -51,6 +51,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WafRejectionError,
     WireFormatError,
+    exit_code_for,
 )
 from tests.api.test_flow_retry import FakeHost
 from tests.api.transports.test_direct_http import _maseq_reply
@@ -943,17 +944,23 @@ async def test_unusual_activity_on_the_poll_ends_it_as_a_reconcile_refusal(
             ui=AsyncMock(side_effect=AssertionError("the UI path must not run")),
             setting=VisibilitySetting.AUTO,
         )
-    assert (caught.value.charged, caught.value.resolved_next_action()) == ("maybe", "reconcile")
+    err = caught.value
+    assert exit_code_for(err) == 10
+    assert (err.charged, err.resolved_next_action()) == ("maybe", "reconcile")
+    assert err.route == "batchexecute:jwpduf"
     assert (flow.count("YhhmEf"), flow.count("jwpduf")) == (1, 1)
     assert host.relaunches == []
 
 
 @pytest.mark.asyncio
 async def test_poll_error_frame_without_the_refusal_reason_keeps_polling(tmp_path: Path) -> None:
-    """A ``jwpduf`` error frame naming another reason is not a refusal; the poll goes on."""
-    flow = _happy(jwpduf=[_error_frame("jwpduf", "PUBLIC_ERROR_SOMETHING_ELSE"), _done()])
+    """A ``jwpduf`` error frame naming another reason, or a refusal frame for another rpc,
+    is not a refusal of the poll; the poll goes on."""
+    other_reason = _error_frame("jwpduf", "PUBLIC_ERROR_SOMETHING_ELSE")
+    other_rpc = _error_frame("as29s", UNUSUAL_ACTIVITY_REASON)
+    flow = _happy(jwpduf=[other_reason, other_rpc, _done()])
     result = await _transport(tmp_path, flow).generate_video(
         request=_OMNI_T2V, project_id=_PROJECT, out_dir=tmp_path
     )
-    assert flow.count("jwpduf") == 2
+    assert flow.count("jwpduf") == 3
     assert result.status.succeeded
