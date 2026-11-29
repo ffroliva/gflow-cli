@@ -47,6 +47,8 @@ from scripts.ci import check_commit_trailers as trailers
         "Co-authored-by: Claude <>",
         "Assisted-by: Claude:claude-opus-4",
         "Co-authored-by : Claude <noreply@anthropic.com>",
+        "Co-authored-by: @claude",
+        "Co-authored-by: Claude <noreply@anthropic>",
     ],
 )
 def test_an_ai_attribution_line_is_reported(line: str) -> None:
@@ -63,6 +65,11 @@ def test_a_footer_above_the_trailer_block_is_reported() -> None:
 def test_a_trailer_followed_by_another_paragraph_is_reported() -> None:
     trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
     assert trailers.offending_lines(f"fix: x\n\n{trailer}\n\nThanks for review.\n") == [trailer]
+
+
+def test_an_indented_footer_is_reported() -> None:
+    footer = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    assert trailers.offending_lines(f"fix: x\n\n  {footer}\n") == [footer]
 
 
 @pytest.mark.parametrize(

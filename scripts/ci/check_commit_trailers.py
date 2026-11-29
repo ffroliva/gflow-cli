@@ -65,20 +65,18 @@ def offending_lines(message: str) -> list[str]:
     Credit is due to the human contributor, so ``Assisted-by:`` (which only ever names a
     tool) is refused, and so is a ``Co-authored-by:`` that carries an AI address or no
     address at all (GitHub credits nobody without one). A human co-author with an address
-    passes whatever the name, such as Claude Dupont. An indented line is quoted text,
-    which git never reads as a trailer, so an example quoted in the body passes.
+    passes whatever the name, such as Claude Dupont. An indented trailer is quoted
+    text, which git never reads as a trailer, so an example quoted in the body passes.
     """
     found = []
     for raw in message.splitlines():
-        if raw[:1].isspace():
-            continue
-        line = raw.strip()
-        credit = _CREDIT_TRAILER.match(line)
+        line = raw.strip().lstrip("﻿")
+        credit = None if raw[:1].isspace() else _CREDIT_TRAILER.match(line)
         if _FOOTER.match(line) or (
             credit
             and (
                 credit.group(1).lower() == "assisted-by"
-                or "@" not in credit.group(2)
+                or not _EMAIL.search(credit.group(2))
                 or is_ai_email(credit.group(2))
             )
         ):
