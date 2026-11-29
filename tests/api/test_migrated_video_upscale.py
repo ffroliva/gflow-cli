@@ -510,6 +510,7 @@ async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
         ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
         ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
         ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
+        ("as29s", "1080p", "1080p Upscaled", "no", "wait"),  # a stored render (#1570)
     ],
 )
 async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
@@ -629,3 +630,24 @@ async def test_other_export_rpc_error_outcome_follows_the_scale(
         await _run(page, scale, timeout_s=30.0)
     err = exc_info.value
     assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+
+
+# --- a refusal on as29s, which serves an export Flow already rendered (#1570) -----------
+
+
+def _as29s_error(reason: str) -> str:
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [reason]]]]
+    return ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "as29s", None, None, None, status]])
+
+
+async def test_other_as29s_error_during_the_export_is_not_a_failure() -> None:
+    """``as29s`` also answers the page's own polls; only the refusal reason ends the export."""
+    holder: list[MagicMock] = []
+
+    async def noise() -> None:
+        await emit_response(holder[0], _as29s_error("PUBLIC_ERROR_OTHER"), rpcid="as29s")
+
+    page = fake_page([FakeItem("1080p Upscaled", on_click=noise)], captured_b64=_b64(_MP4_1080))
+    holder.append(page)
+
+    assert await _run(page, timeout_s=30.0) == _MP4_1080

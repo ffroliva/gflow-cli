@@ -72,6 +72,9 @@ def export_timeout_s(scale_norm: str) -> float:
 
 VALID_VIDEO_SCALES = ("4k", "1080p", "720p", "270p")
 _EXPORT_RPCIDS = ("p0UkFb", "jwpduf")
+#: Serves an export Flow already rendered (no ``p0UkFb`` is sent, measured 2026-11-28). It
+#: also answers the page's own polls, so only its refusal ends the export (#1570).
+_STORED_EXPORT_RPCID = "as29s"
 #: Minimum SHORT side of the exported track per MP4 scale. The short side is what
 #: "1080p" / "4k" names in either orientation, and it is what tells the upscale apart
 #: from the 720p original (1280x720) or 1080p (1920x1080).
@@ -236,8 +239,9 @@ def _export_refusal_listener(
     """A response listener that fails ``failed`` on an export RPC refusal.
 
     An unreadable body is skipped, not treated as a failure: Chrome routinely evicts
-    unrelated batchexecute bodies (``as29s`` polls) mid-export (#1014). An export that
-    never arrives is still caught by the capture timeout.
+    batchexecute bodies (``as29s`` polls) mid-export (#1014). An export that never arrives
+    is still caught by the capture timeout. An ``as29s`` refusal ends the export too: it
+    serves a stored render, and otherwise means the page itself is refused (#1570).
     """
 
     async def on_response(response: Response) -> None:
@@ -249,12 +253,13 @@ def _export_refusal_listener(
             log.debug("migrated_video_upscale.body_unreadable", url=response.url, error=str(exc))
             return
         for err in rpc_errors(text):
+            refused = UNUSUAL_ACTIVITY_REASON in err.reasons
+            if refused and err.rpcid in (*_EXPORT_RPCIDS, _STORED_EXPORT_RPCID):
+                settle_exception(
+                    failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
+                )
+                return
             if err.rpcid in _EXPORT_RPCIDS:
-                if UNUSUAL_ACTIVITY_REASON in err.reasons:
-                    settle_exception(
-                        failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
-                    )
-                    return
                 settle_exception(
                     failed,
                     WireFormatError(

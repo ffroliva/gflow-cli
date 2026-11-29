@@ -66,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refused export of a clip Flow already rendered is reported as a refusal
+  ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).** Exporting a clip again at a
+  scale Flow has already rendered sends no export RPC; Flow serves the stored file through
+  `as29s`. A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal there now raises `WafRejectionError`
+  (exit 10) with the scale's outcome, instead of waiting out the export budget and timing out.
 - **An upscale that times out or returns the wrong file reads its scale's outcome
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
   1080p video export or a 2K image upscale that times out, returns bytes that are not the

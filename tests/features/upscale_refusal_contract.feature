@@ -15,3 +15,9 @@ Feature: A refused 1080p export reaches the user as a WAF refusal with its outco
     When another clip's 1080p export has its p0UkFb reply replaced with an empty frame
     Then gflow raises a transport timeout
     And the timeout reads charged "no" and next_action "retry"
+
+  Scenario: A stored 1080p export whose as29s reply is a refusal frame reads not charged, wait
+    Given a clip Flow has already rendered at 1080p, whose export with no interception sends no p0UkFb and writes the file
+    When the same clip's export has its as29s replies replaced with a PUBLIC_ERROR_UNUSUAL_ACTIVITY frame once the export starts
+    Then gflow raises a WAF rejection with exit code 10 from as29s
+    And the refusal reads charged "no" and next_action "wait"

@@ -167,6 +167,13 @@ place today:
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  A clip Flow has already rendered at the requested scale is served through `as29s` with no
+  export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
+  ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a
+  fresh export ends it the same way, since it means the page itself is refused; there it reads
+  the scale's refusal outcome even after Flow accepted the export, so a 720p or 270p export
+  reads `maybe` / `wait` rather than the `reconcile` a `jwpduf` refusal would give
+  ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).
   The direct path reads the same `jwpduf` refusal while it polls a 1080p upscale, a
   text-to-video or an image-to-video, and stops at once with `maybe` / `reconcile` instead of
   waiting out its poll budget.
