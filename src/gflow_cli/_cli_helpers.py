@@ -35,6 +35,7 @@ been removed. Both error handlers now import
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import inspect
@@ -67,7 +68,7 @@ from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
 
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -220,6 +221,30 @@ def _sync_format_args(
 _JSON_OUTPUT_META: Final = "gflow.json_output"
 
 
+@contextlib.contextmanager
+def json_usage_errors(as_json: bool) -> Generator[None]:
+    """Under ``--json``, flag the context for the preflight helpers and turn a
+    ``ClickException`` raised in the block into one JSON error (#1589)."""
+    if not as_json:
+        yield
+        return
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None:
+        ctx.meta[_JSON_OUTPUT_META] = True
+    try:
+        yield
+    except click.ClickException as exc:
+        json_output.emit(
+            json_output.preflight_payload(
+                exc.format_message(),
+                kind="bad-parameter",
+                cls=type(exc).__name__,
+                exit_code=exc.exit_code,
+            )
+        )
+        sys.exit(exc.exit_code)
+
+
 def output_format_option(
     dest: str = "output_format",
     *,
@@ -251,23 +276,8 @@ def output_format_option(
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             chosen_fmt = _resolve_chosen_format(kwargs, dest, default)
             _sync_format_args(kwargs, chosen_fmt, dest, takes_dest, takes_as_json)
-            if chosen_fmt != OutputFormat.JSON.value:
+            with json_usage_errors(chosen_fmt == OutputFormat.JSON.value):
                 return f(*args, **kwargs)
-            ctx = click.get_current_context(silent=True)
-            if ctx is not None:
-                ctx.meta[_JSON_OUTPUT_META] = True  # read by the preflight helpers (#1589)
-            try:
-                return f(*args, **kwargs)
-            except click.ClickException as exc:
-                json_output.emit(
-                    json_output.preflight_payload(
-                        exc.format_message(),
-                        kind="bad-parameter",
-                        cls=type(exc).__name__,
-                        exit_code=exc.exit_code,
-                    )
-                )
-                sys.exit(exc.exit_code)
 
         with_json = click.option(
             "--json",
@@ -1187,7 +1197,7 @@ def _make_provider_dir(profile_name: str) -> Path:
 
 
 def _preflight_exit(
-    rich_message: str, detail: str, kind: str, cls: str, **payload: Any
+    rich_message: str, detail: str, kind: json_output.PreflightKind, cls: str, **payload: Any
 ) -> NoReturn:
     """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
     ctx = click.get_current_context(silent=True)

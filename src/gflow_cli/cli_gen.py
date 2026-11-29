@@ -11,7 +11,13 @@ from typing import Any
 
 import click
 
-from gflow_cli._cli_helpers import BridgeCommand, bridge_params, run_bridged, spends_credits
+from gflow_cli._cli_helpers import (
+    BridgeCommand,
+    bridge_params,
+    json_usage_errors,
+    run_bridged,
+    spends_credits,
+)
 from gflow_cli.cli_image import i2i, t2i
 from gflow_cli.cli_video import i2v, r2v, t2v
 from gflow_cli.tools.runtime import IMAGE_EXTS
@@ -49,7 +55,8 @@ def resolve_image_mode(*, refs: bool) -> tuple[click.Command, str]:
 @click.pass_context
 def image_gen(ctx: click.Context, positionals: tuple[str, ...], **values: Any) -> None:
     """Route to `image t2i` or `image i2i` (#1193)."""
-    mode, why = resolve_image_mode(refs=bool(values["refs"]))
+    with json_usage_errors(_wants_json(values)):
+        mode, why = resolve_image_mode(refs=bool(values["refs"]))
     run_bridged(ctx, mode, why)
 
 
@@ -72,6 +79,11 @@ bridge_params(
         ),
     },
 )
+
+
+def _wants_json(values: dict[str, Any]) -> bool:
+    """The bridge copies the mode verbs' raw ``--json`` / ``-o`` options (#1589)."""
+    return bool(values.get("json_alias")) or values.get("output_format") == "json"
 
 
 def resolve_video_mode(*, initial: bool, end: bool, refs: bool) -> tuple[click.Command, str]:
@@ -144,12 +156,13 @@ def _refuse_an_image_as_the_prompt(positionals: tuple[str, ...]) -> None:
 @click.pass_context
 def video_gen(ctx: click.Context, positionals: tuple[str, ...], **values: Any) -> None:
     """Route to `video t2v`, `video i2v` or `video r2v` (#1193)."""
-    _refuse_an_image_as_the_prompt(positionals)
-    mode, why = resolve_video_mode(
-        initial=values["initial_frame"] is not None,
-        end=values["end_frame"] is not None,
-        refs=bool(values["refs"]),
-    )
+    with json_usage_errors(_wants_json(values)):
+        _refuse_an_image_as_the_prompt(positionals)
+        mode, why = resolve_video_mode(
+            initial=values["initial_frame"] is not None,
+            end=values["end_frame"] is not None,
+            refs=bool(values["refs"]),
+        )
     run_bridged(ctx, mode, why)
 
 

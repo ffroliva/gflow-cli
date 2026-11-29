@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 import traceback
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for, outcome_members
 
@@ -89,7 +89,8 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
 
 #: Failures raised before a command's handler ran, with the type URI and outcome the MCP
 #: server already uses for the same failure (``mcp/tools.py``), so both surfaces agree.
-_PREFLIGHT_KINDS: dict[str, tuple[str, NextAction]] = {
+PreflightKind = Literal["no-profile", "no-default-profile", "bad-parameter"]
+_PREFLIGHT_KINDS: dict[PreflightKind, tuple[str, NextAction]] = {
     "no-profile": ("No Profile Found", "reauth"),
     "no-default-profile": ("No Default Profile", "fix_input"),
     "bad-parameter": ("Invalid Parameter", "fix_input"),
@@ -99,7 +100,7 @@ _PREFLIGHT_KINDS: dict[str, tuple[str, NextAction]] = {
 def preflight_payload(
     detail: str,
     *,
-    kind: str,
+    kind: PreflightKind,
     cls: str,
     exit_code: int = 2,
     title: str | None = None,

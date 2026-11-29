@@ -98,3 +98,15 @@ def test_no_default_profile_under_json_names_the_available_profiles() -> None:
     assert error["type"] == "https://gflow-cli.dev/errors/no-default-profile"
     assert (error["charged"], error["next_action"]) == ("no", "fix_input")
     assert error["available_profiles"] == ["alpha", "beta"]
+
+
+def test_gen_routing_error_under_json_is_a_json_error() -> None:
+    """The bridge verbs copy the mode verbs' raw --json option; their own routing errors
+    must still print JSON."""
+    result = _run(
+        ["video", "gen", "a prompt", "--initial-frame", "a.png", "--ref", "b.png", "--json"]
+    )
+    assert result.exit_code == 2
+    error = _error(result.stdout)
+    assert error["type"] == "https://gflow-cli.dev/errors/bad-parameter"
+    assert error["class"] == "UsageError"
