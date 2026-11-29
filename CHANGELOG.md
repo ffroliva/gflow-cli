@@ -20,6 +20,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A credit-capped text-to-video of an explicit measured key runs headless by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When `--max-credits` (or `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) is the
+  only reason a text-to-video takes Flow's UI, because the uncapped request is an explicit measured
+  direct key (a bare text-to-video, whose key is the account's selection, stays headed), Flow's quote is read and enforced in a headless browser under `auto`, on the CLI and on
+  `gflow_generate_video` (queued). It reached the submit 2/2 headless matching a headed control
+  with the submit aborted, and a billed headless run completed at the quoted 4 credits on one
+  account (3/3); another account refused the same run as unusual activity both headless and
+  headed, unbilled, so that refusal reflects the account's state. A capped video of any other shape stays
+  headed. `video i2v --end-frame` stays headed (a billed headless run was refused while the
+  headed control completed), and `video edit` stays headed (exit 23 in both modes, #1605).
+- **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
+  now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
+  (GitHub credits nobody without one), and a commit whose committer is an AI identity. An indented
+  example quoted in a commit body passes, as does prose such as "Generated with Claude Code (see
+  PR)" (the bare footer now needs a URL in its parentheses), and run with no arguments it excludes only
+  `refs/remotes/origin/develop` and `refs/remotes/upstream/develop`.
+- **The video download-menu upscales run headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Under `auto` on
+  flow.google.com, `video upscale --scale 720p` and `--scale 270p` drive the download menu in a
+  headless browser, on the CLI and on `gflow_upscale_video`: each ran twice headless matching a
+  headed control and spent no credits, including on an account that was refusing headless image
+  upscales at the time. `video upscale --scale 4k` (Ultra only) follows the same path headless by
+  decision; it was not measured, as no Ultra account was available, and it spends credits on the
+  click, which is never retried. 1080p planned through the
+  menu (a clip outside the measured direct shape) and every image upscale stay headed.
+  `GFLOW_CLI_TRANSPORT=ui_automation`, an explicit `GFLOW_CLI_FLOW_HOST=labs.google` and
+  `--browser-visibility headed` keep the window. The MCP upscale tools now plan from the route
+  they already computed, so the catalog row is read once.
 - **`image upscale`, `image upload` and `image batch` stay headed, with the evidence recorded**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A 2K upscale passed headless 5/5 on two accounts until, after a day of runs on
   one of them, Flow refused three headless 2K upscales as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`
@@ -59,9 +86,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1563](https://github.com/ffroliva/gflow-cli/pull/1563)).** When Flow refuses `image upscale`
   or `video upscale` as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on the download-menu path, the command now
   exits **10** (`WafRejectionError`) instead of **7** (`WireFormatError`); under
-  `GFLOW_CLI_EXIT_CODES=2` it is 10 instead of 43. It is never retryable. 1080p video and 2K image
-  read `charged: no` / `next_action: wait`; 720p and 270p read `maybe` / `wait` until their billing
-  is measured; 4K and a refusal on the `jwpduf` status poll read `maybe` / `reconcile`, and their
+  `GFLOW_CLI_EXIT_CODES=2` it is 10 instead of 43. It is never retryable. The scales measured to spend
+  no credits (1080p, 720p and the 270p GIF for video, 2K for image;
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599); a 720p export is the original
+  download for a clip whose original is 720p, and Flow's upscale for a smaller original, and
+  both were measured) read `charged: no` /
+  `next_action: wait`; 4K and a refusal on the `jwpduf` status poll read `maybe` / `reconcile`, and their
   hint no longer says nothing was charged. The MCP tools `gflow_upscale_image` and
   `gflow_upscale_video` return the same fields.
 - **A final submit refusal reads `next_action: wait`.** The `WafRejectionError` raised after the
@@ -80,6 +110,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused them before sending with "expected an interpolation model key". A key now counts as
   start+end when it has a whole `fl` segment anywhere after `i2v`, which also covers the
   catalogued `*_fl_low_priority` keys; plain i2v keys are still refused.
+- **`--json` prints a JSON error for failures before the command runs
+  ([#1589](https://github.com/ffroliva/gflow-cli/issues/1589)).** No profile selected, no saved
+  session for the profile, and a usage error raised by the command (an unresolvable `--project`,
+  a malformed media id) printed Rich or Click text under `--json`. They now print one
+  `{"status": "fail", "error": {...}}` object with `exit_code` 2, `charged: "no"` and the type
+  the MCP server uses for the same failure (`no-profile` with `reauth`, `no-default-profile` or
+  `bad-parameter` with `fix_input`); text output is unchanged. Errors Click raises while parsing
+  options still print text.
 - **A refusal on the direct path's download read is reported as a refusal
   ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).** After the `jwpduf` poll reports a
   direct 1080p upscale, text-to-video or image-to-video done, gflow reads the clip's URL with
@@ -92,13 +130,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `as29s`. A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal there now raises `WafRejectionError`
   (exit 10) with the scale's outcome, instead of waiting out the export budget and timing out.
 - **An upscale that times out or returns the wrong file reads its scale's outcome
-  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
-  1080p video export or a 2K image upscale that times out, returns bytes that are not the
-  requested file, or has its export RPC refused for a reason other than unusual activity now
-  reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, an
+  upscale at a free scale (1080p, 720p or 270p video, 2K image) that times out, returns bytes that
+  are not the requested file, or has its export RPC refused for a reason other than unusual
+  activity now reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
   `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and is no
-  longer retryable, as a 4K video already did. 720p and the 270p GIF keep their outcomes, and
-  their hints no longer say that re-running spends no credits, which has not been measured.
+  longer retryable, as a 4K video already did.
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
   first click on the clip editor's download button waits up to 3 s for the editor's first data reply,

@@ -70,9 +70,13 @@ In v0.108.0:
   direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
 - **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
   two accounts while headed passed (#1554).
+- **`video upscale` 720p / 270p GIF** drive the download menu headless (measured, 0 credits); 4K
+  video follows that path headless by decision (Ultra only, unmeasured; #1554).
+- **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
+  browser under `auto` (measured, #1554); other capped videos stay headed.
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
-  4K/720p/GIF upscale, scene/character create, instructions, the agent composer,
-  other credit-capped video; on an account served flow.google.com, gflow cannot drive
+  1080p menu upscale, scene/character create, instructions, the agent composer,
+  credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
   instructions, scenes or characters yet in either mode, #639/#1587). Headless UI is tracked in #1554.
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
   were already browserless or headless.
@@ -226,7 +230,7 @@ the five other mirror axes), which no command here can check and no CI gate can 
 
 - Branch naming: `feature/`, `bugfix/`, `hotfix/`, `chore/`, `docs/`, `test/`, `release/` — never `claude/` or unprefixed.
 - `develop` is the integration branch; `main` is protected. Releases tag off `main` only.
-- **Never add AI attribution to commit messages.** No `Co-Authored-By:` trailer naming an AI assistant and no "🤖 Generated with Claude Code" footer, even when an agent harness's own instructions ask for one; a `Co-Authored-By:` trailer for a human co-author is fine. CI enforces this on every pull request (`scripts/ci/check_commit_trailers.py`); it reads only commits that are on neither the base nor `develop`, and it also refuses a commit authored by an AI identity, which a squash merge would turn into a trailer. To fix a failure, reword the branch's commits before merging; release PRs are never squashed.
+- **Never add AI attribution to commit messages.** No `Co-Authored-By:` trailer naming an AI assistant and no "🤖 Generated with Claude Code" footer, even when an agent harness's own instructions ask for one; a `Co-Authored-By:` trailer for a human co-author, with their e-mail address, is fine. CI enforces this on every pull request (`scripts/ci/check_commit_trailers.py`); it reads only commits that are on neither the base nor `develop`, and it also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no address, and a commit authored or committed by an AI identity, which a squash merge would turn into a trailer. To fix a failure, reword the branch's commits before merging; release PRs are never squashed.
 - Run `/gflow:check` (or the Impeccable Routine) before every commit.
 - All releases require a signed annotated tag (`git tag -s vX.Y.Z`); CI rejects unsigned tags.
 

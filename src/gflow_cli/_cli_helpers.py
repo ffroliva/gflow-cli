@@ -35,6 +35,7 @@ been removed. Both error handlers now import
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import inspect
@@ -46,7 +47,7 @@ import traceback
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeVar
 
 import click
 import structlog
@@ -67,7 +68,7 @@ from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
 
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -216,6 +217,34 @@ def _sync_format_args(
         current_ctx.params["as_json"] = chosen_fmt == "json"
 
 
+#: ``click`` context key set when the command was asked for JSON output (#1589).
+_JSON_OUTPUT_META: Final = "gflow.json_output"
+
+
+@contextlib.contextmanager
+def json_usage_errors(as_json: bool) -> Generator[None]:
+    """Under ``--json``, flag the context for the preflight helpers and turn a
+    ``ClickException`` raised in the block into one JSON error (#1589)."""
+    if not as_json:
+        yield
+        return
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None:
+        ctx.meta[_JSON_OUTPUT_META] = True
+    try:
+        yield
+    except click.ClickException as exc:
+        json_output.emit(
+            json_output.preflight_payload(
+                exc.format_message(),
+                kind="bad-parameter",
+                cls=type(exc).__name__,
+                exit_code=exc.exit_code,
+            )
+        )
+        sys.exit(exc.exit_code)
+
+
 def output_format_option(
     dest: str = "output_format",
     *,
@@ -247,7 +276,8 @@ def output_format_option(
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             chosen_fmt = _resolve_chosen_format(kwargs, dest, default)
             _sync_format_args(kwargs, chosen_fmt, dest, takes_dest, takes_as_json)
-            return f(*args, **kwargs)
+            with json_usage_errors(chosen_fmt == OutputFormat.JSON.value):
+                return f(*args, **kwargs)
 
         with_json = click.option(
             "--json",
@@ -744,18 +774,24 @@ def upscale_visibility(
     kind: str = "video",
     *,
     transport: str | None = None,
+    route: Route | None = None,
 ) -> BrowserVisibility:
-    """An upscale's launch visibility: a video upscale routes on its local catalog row (no
-    network read); an image upscale drives the Flow UI, measured headless at 2K (#1554)."""
-    if kind != "video":
-        if settings.flow_host == "labs.google":  # only flow.google.com was measured
-            return client_visibility(settings)
-        surface = f"image upscale {scale.strip().lower()}"
-        return ui_surface_visibility(settings, surface, transport=transport)
-    from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
+    """An upscale's launch visibility (#1554).
 
-    row = upscale_catalog_row(settings, profile_dir, media_id)
-    return client_visibility(settings, (upscale_route(scale, row, transport=transport),))
+    A video upscale routes on its local catalog row (no network read; a caller that already
+    planned the route passes it). The download-menu path (an image upscale, or a video one
+    routed to the UI) launches headless for a scale in :data:`HEADLESS_UI_SURFACES`, except
+    with an explicit labs.google host: only flow.google.com was measured.
+    """
+    scale = scale.strip().lower()
+    if kind == "video" and route is None:
+        from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
+
+        row = upscale_catalog_row(settings, profile_dir, media_id)
+        route = upscale_route(scale, row, transport=transport)
+    if route is Route.DIRECT or settings.flow_host == "labs.google":
+        return client_visibility(settings, (route or Route.UI,))
+    return ui_surface_visibility(settings, f"{kind} upscale {scale}", transport=transport)
 
 
 def client_visibility(
@@ -771,7 +807,19 @@ def client_visibility(
 
 # Flow UI surfaces measured in a headless browser (#1554). ``auto`` launches these headless;
 # every other UI surface stays headed until it is measured.
-HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash", "image i2i --ref"})
+HEADLESS_UI_SURFACES: Final = frozenset(
+    {
+        "video t2v capped",
+        "video extend",
+        "media trash",
+        "image i2i --ref",
+        "video upscale 720p",
+        "video upscale 270p",
+        # 4K needs an Ultra account, which was not available to measure: it follows the
+        # measured video download-menu path by an explicit decision (#1554).
+        "video upscale 4k",
+    }
+)
 
 
 def ui_surface_visibility(
@@ -789,20 +837,36 @@ def ui_surface_visibility(
 
 
 async def video_client_visibility(
-    settings: Settings, profile_dir: Path, routes: Sequence[Route]
+    settings: Settings,
+    profile_dir: Path,
+    routes: Sequence[Route] | None = None,
+    *,
+    request: GenerateVideoRequest | None = None,
+    transport: str | None = None,
 ) -> BrowserVisibility:
     """:func:`client_visibility` for video, after the browser-free zero-balance check.
 
     A planned direct clip meeting a balance of 0 ends with exit 37 before any browser
     launches; an unreadable balance skips the check. This is the only balance check: once
-    the profile's Chrome runs, it holds the on-disk cookie jar the read needs.
+    the profile's Chrome runs, it holds the on-disk cookie jar the read needs. With
+    ``request``, a capped text-to-video whose cap is its only reason for the UI launches
+    headless (#1554); without ``routes``, the request's own route is planned.
     """
+    if routes is None:  # one clip, planned on its own request
+        assert request is not None
+        routes = (video_route(request, transport=transport),)
     if Route.DIRECT in routes:
         from gflow_cli.api.transports.direct_http._transport import (  # noqa: PLC0415
             refuse_empty_balance,
         )
 
         await refuse_empty_balance(profile_dir)
+    if (
+        request is not None
+        and _direct_transport(transport)
+        and direct_route.cap_is_the_only_ui_reason(request)
+    ):
+        return ui_surface_visibility(settings, "video t2v capped", transport=transport)
     return client_visibility(settings, routes)
 
 
@@ -1116,11 +1180,17 @@ def _resolve_profile(profile: str | None) -> str:
     try:
         return profile_store.resolve_profile(None)
     except profile_store.NoProfilesError as exc:
-        _console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        sys.exit(2)
+        _preflight_exit(
+            f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", type(exc).__name__
+        )
     except profile_store.NoDefaultProfileError as exc:
-        _console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        sys.exit(2)
+        _preflight_exit(
+            f"[yellow]{escape(str(exc))}[/yellow]",
+            str(exc),
+            "no-default-profile",
+            type(exc).__name__,
+            available_profiles=exc.available,
+        )
 
 
 def _make_provider_dir(profile_name: str) -> Path:
@@ -1132,12 +1202,27 @@ def _make_provider_dir(profile_name: str) -> Path:
     """
     pdir = auth_mod.profile_dir(profile_name)
     if not pdir.exists():
-        _console.print(
+        _preflight_exit(
             f"[red]No session for profile '{profile_name}'.[/red] "
             "Run [bold]gflow auth login[/bold] first.",
+            f"No session for profile '{profile_name}'. Run gflow auth login first.",
+            "no-profile",
+            "ProfileDirectoryNotFound",
+            title="Profile Directory Not Found",
         )
-        sys.exit(2)
     return pdir
+
+
+def _preflight_exit(
+    rich_message: str, detail: str, kind: json_output.PreflightKind, cls: str, **payload: Any
+) -> NoReturn:
+    """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None and ctx.meta.get(_JSON_OUTPUT_META):
+        json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls, **payload))
+    else:
+        _console.print(rich_message)
+    sys.exit(2)
 
 
 # ---------------------------------------------------------------------------

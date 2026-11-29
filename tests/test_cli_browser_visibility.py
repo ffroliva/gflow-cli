@@ -284,3 +284,112 @@ def test_image_upscale_transport_argument_keeps_it_headed(
         settings, tmp_path, "m-1", "2k", kind="image", transport="ui_automation"
     )
     assert launch is BrowserVisibility.HEADED
+
+
+# --- #1554: video upscale download-menu scales; 4K by decision ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "scale", "env", "launch"),
+    [
+        ("video", "720p", {}, BrowserVisibility.HEADLESS),
+        ("video", "270p", {}, BrowserVisibility.HEADLESS),
+        # 4K video: Ultra only; follows the measured menu path by decision (unmeasured).
+        ("video", "4k", {}, BrowserVisibility.HEADLESS),
+        # The image upscale stays headed, 4K included.
+        ("image", "4k", {}, BrowserVisibility.HEADED),
+        # 1080p through the menu (no catalogued direct source) is unmeasured.
+        ("video", "1080p", {}, BrowserVisibility.HEADED),
+        ("video", "720p", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        ("video", "720p", {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
+        ("video", "720p", {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+    ],
+)
+def test_upscale_menu_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kind: str,
+    scale: str,
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import upscale_visibility
+
+    settings = _image_settings(monkeypatch, **env)
+    assert upscale_visibility(settings, tmp_path, "m-1", scale, kind=kind) is launch
+
+
+def test_upscale_visibility_uses_a_planned_route_without_reading_the_catalog(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The MCP tool passes the route it already planned; no second catalog read."""
+    from gflow_cli import _cli_helpers
+
+    settings = _image_settings(monkeypatch)
+
+    def _no_read(*_: object) -> None:
+        raise AssertionError("catalog read")
+
+    monkeypatch.setattr("gflow_cli.api._flow_media_edit.upscale_catalog_row", _no_read)
+    launch = _cli_helpers.upscale_visibility(
+        settings, tmp_path, "m-1", "1080p", kind="video", route=Route.DIRECT
+    )
+    assert launch is BrowserVisibility.HEADLESS
+
+
+# --- #1554: credit-capped text-to-video (the cap is the only reason for the UI) -------------
+
+
+def _video(**kw: object) -> object:
+    from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
+
+    fields: dict[str, object] = {
+        "prompt": "a harbour",
+        "mode": Mode.T2V,
+        "model": VideoModel.OMNI_1_2_FLASH,
+        "duration": 4,
+        "resolution": "360p",
+        "aspect": Aspect.PORTRAIT,
+    }
+    fields.update(kw)
+    if isinstance(fields.get("mode"), str):
+        fields["mode"] = Mode(fields["mode"])
+    return GenerateVideoRequest(**fields)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kw", "env", "launch"),
+    [
+        # A measured direct t2v made UI only by its cap: measured headless (#1554).
+        ({"max_credits": 10}, {}, BrowserVisibility.HEADLESS),
+        # Capped, but the shape is not a measured direct key: the UI for another reason.
+        ({"max_credits": 10, "resolution": "720p"}, {}, BrowserVisibility.HEADED),
+        # A bare t2v: its key is the account's selection, never read before the quote.
+        ({"max_credits": 10, "model": None}, {}, BrowserVisibility.HEADED),
+        # Only a text-to-video was measured; agentic mode is the UI for another reason.
+        (
+            {"max_credits": 10, "mode": "i2v", "start_image": Path("f.png")},
+            {},
+            BrowserVisibility.HEADED,
+        ),
+        ({"max_credits": 10}, {"GFLOW_CLI_UI_MODE": "agentic"}, BrowserVisibility.HEADED),
+        ({"max_credits": 10}, {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        ({"max_credits": 10}, {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+    ],
+)
+async def test_capped_t2v_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kw: dict[str, object],
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import video_client_visibility, video_route
+
+    settings = _image_settings(monkeypatch, **env)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    request = _video(**kw)
+    routes = (video_route(request),)  # type: ignore[arg-type]
+    got = await video_client_visibility(settings, tmp_path, routes, request=request)  # type: ignore[arg-type]
+    assert got is launch

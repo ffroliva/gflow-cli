@@ -27,7 +27,7 @@ from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_images, list_videos
 from gflow_cli.errors import UpscaleUnavailableError
-from tests.e2e._visibility import OUTER_VISIBILITY
+from tests.e2e._visibility import OUTER_VISIBILITY, expected_visibility
 
 pytestmark = [pytest.mark.e2e]
 
@@ -273,7 +273,12 @@ async def test_migrated_video_export_270p_gif_e2e(
     ]
     if not usable:
         pytest.skip(f"no catalogued videos for profile {profile!r} to export")
-    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+    # The production launch rule (#1554): the 270p menu export is headless under ``auto``.
+    visibility = upscale_visibility(
+        get_settings(), e2e_profile_dir, usable[0].media_id, "270p", kind="video"
+    )
+    assert visibility.value == expected_visibility()
+    async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=visibility) as client:
         _row, result = await _export_first_offered(
             client,
             usable,
@@ -286,6 +291,52 @@ async def test_migrated_video_export_270p_gif_e2e(
     assert len(data) > 100_000, f"implausibly small for an animated GIF: {len(data)} bytes"
     seen = _events(install_log_capture)
     assert "migrated_video_upscale.completed" in seen, f"events: {seen}"
+
+
+@pytest.mark.e2e_video
+@pytest.mark.asyncio
+async def test_mcp_video_upscale_720p_runs_headless_e2e(
+    e2e_profile_dir: Path,
+    real_catalog: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The MCP twin of the 720p menu export: headless under ``auto`` (#1554), 0 credits."""
+    from gflow_cli.mcp import tools
+
+    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO", "") != "1":
+        pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to include the 720p export e2e")
+    profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
+    if not profile:
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
+    rows = [
+        r
+        for r in list_videos(
+            db_path=get_settings().resolved_db_path(), profile=profile, limit=20, offset=0
+        )
+        if r.project_id
+    ]
+    if not rows:
+        pytest.skip(f"no catalogued videos for profile {profile!r} to export")
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    result: dict[str, Any] = {}
+    try:
+        # Flow decides per clip which scales its menu offers: a clip without 720p is exit 22.
+        for row in rows:
+            result = await tools.gflow_upscale_video(
+                media_id=row.media_id, scale="720p", out_dir=str(tmp_path), profile=profile
+            )
+            if (result.get("error") or {}).get("exit_code") != 22:
+                break
+    finally:
+        reset_settings()
+    if (result.get("error") or {}).get("exit_code") == 22:
+        pytest.skip("no catalogued clip offers a 720p export")
+
+    assert result.get("status") == "ok", f"MCP 720p export failed: {result}"
+    assert (result.get("route"), result.get("visibility")) == ("ui", expected_visibility())
+    assert Path(result["path"]).stat().st_size > 10_000
 
 
 @pytest.mark.e2e_auth  # zero credits: nothing is clicked

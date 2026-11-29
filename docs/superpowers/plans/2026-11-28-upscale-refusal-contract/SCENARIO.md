@@ -16,7 +16,7 @@ nothing was charged.
 | Failure | Exit | `charged` | `next_action` | Evidence |
 |---|---|---|---|---|
 | `UNUSUAL_ACTIVITY` on `p0UkFb`, 1080p | 10 | `no` | `wait` | 1080p export measured free (2026-10-07 menu, 2026-11-27 direct) |
-| `UNUSUAL_ACTIVITY` on `p0UkFb`, 720p / 270p | 10 | `maybe` | `wait` | unmeasured: billing of these exports has not been observed |
+| `UNUSUAL_ACTIVITY` on `p0UkFb`, 720p / 270p | 10 | `no` | `wait` | measured 0 credits (2026-11-29, #1574; changed by #1599) |
 | `UNUSUAL_ACTIVITY` on `p0UkFb`, 4K | 10 | `maybe` | `reconcile` | 4K bills on click; refusal billing unmeasured |
 | `UNUSUAL_ACTIVITY` on `jwpduf` (any scale) | 10 | `maybe` | `reconcile` | the status poll runs after the export was accepted |
 | `UNUSUAL_ACTIVITY` on `as29s` during an export (stored render) | 10 | per scale, as `p0UkFb` | per scale | a rendered clip sends no `p0UkFb` (#1570) |
@@ -27,7 +27,7 @@ nothing was charged.
 | Scale not offered by Flow | 22 | `no` | `none` | unchanged (#1338) |
 | Other export RPC error, timeout or wrong bytes, free scale (menu path) | 7 / 9 | `no` | `retry` | 1080p video and 2K image measured free (#1571) |
 | Other export RPC error, timeout or wrong bytes, 4K | 7 / 9 | `maybe` | `reconcile` | 4K may bill; never retryable (#1571) |
-| Other export RPC error, timeout or wrong bytes, 720p / 270p | 7 / 9 | `maybe` | class default (`reconcile` / `retry`) | billing unmeasured; the hint says so (#1571) |
+| Other export RPC error, timeout or wrong bytes, 720p / 270p | 7 / 9 | `no` | `retry` | measured 0 credits (#1574; changed by #1599) |
 | Any failure after the send, direct 1080p route | 7 / 9 | `maybe` | `reconcile` | the direct path never resends |
 
 `retry_after` is never set: no cooldown has been measured, so no number is promised. The
@@ -52,7 +52,7 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 | # | Dimension | Scale / route / stage / retry / surface | Severity | Expected behaviour | Tag | Test category |
 |---|---|---|---|---|---|---|
 | 1 | D2 D7 | 1080p / menu / `p0UkFb` reply / none / CLI | High | `WafRejectionError`, exit 10, `no` / `wait`; hint says nothing was charged and names the cooldown | refusal frame measured on submits; on `p0UkFb` unmeasured | Unit + E2E (`e2e_auth`, route-fulfilled) |
-| 2 | D2 D7 | 720p, 270p / menu / `p0UkFb` / none / CLI | High | exit 10, `maybe` / `wait`; hint does not claim nothing was charged | unmeasured | Unit |
+| 2 | D2 D7 | 720p, 270p / menu / `p0UkFb` / none / CLI | High | exit 10, `no` / `wait` | measured (#1574) | Unit |
 | 3 | D2 D7 | 4K / menu / `p0UkFb` / none / CLI | Critical | exit 10, `maybe` / `reconcile`; hint says check the project and balance before re-running; never "nothing was charged" | unmeasured | Unit |
 | 4 | D2 D7 | any / menu / `jwpduf` reply / none / CLI | Critical | exit 10, `maybe` / `reconcile` | unmeasured | Unit |
 | 5 | D7 | any / menu / `p0UkFb` other reason / none / CLI | Medium | `WireFormatError`, exit 7, unchanged | measured (#1014 era) | Unit (existing) |
@@ -93,7 +93,7 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 2. PR C: timeout and wrong bytes on free scales read `no` / `retry` (row 16), delivered by #1571.
 3. PR D: `--json` on `gflow video upscale` and `gflow image upscale` (row 17).
 4. Spike: scope of an export refusal (page, process, profile) on `p0UkFb`.
-5. Spike: billing of the 720p and 270p exports on the wire.
+5. Spike: billing of the 720p and 270p exports on the wire (done: 0 credits, #1574).
 6. Spike (paid, owner approval required): whether a refused 4K upscale is billed.
 
 ## Suggested BDD scenarios

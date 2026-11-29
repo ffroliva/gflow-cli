@@ -242,27 +242,43 @@ def _validate_fife_final_url(url: str) -> None:
         raise ValueError(msg) from None
 
 
+def _keep_headless_fallback(
+    setting: VisibilitySetting | str, launched: BrowserVisibility, measured: bool
+) -> VisibilitySetting:
+    """The setting the retry loop applies to a UI fallback.
+
+    A run launched headless under ``auto`` for a measured headless UI surface (#1554) keeps
+    that headless browser when its direct attempt falls back to the UI; anything else keeps
+    the setting, so ``auto`` still falls back headed.
+    """
+    resolved = VisibilitySetting(setting)
+    if resolved is VisibilitySetting.AUTO and launched is BrowserVisibility.HEADLESS and measured:
+        return VisibilitySetting.HEADLESS
+    return resolved
+
+
 def image_fallback_setting(
     setting: VisibilitySetting | str,
     launched: BrowserVisibility,
     request: GenerateImageRequest,
 ) -> VisibilitySetting:
-    """The setting the image retry loop applies to a UI fallback.
-
-    A run launched headless under ``auto`` for the measured local-reference surface (#1554)
-    keeps that headless browser when its direct attempt falls back to the UI; anything else
-    keeps the setting, so ``auto`` still falls back headed.
-    """
+    """:func:`_keep_headless_fallback` for the local-reference image surface."""
     from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
 
-    resolved = VisibilitySetting(setting)
-    if (
-        resolved is VisibilitySetting.AUTO
-        and launched is BrowserVisibility.HEADLESS
-        and direct_route.local_file_refs_only(request)
-    ):
-        return VisibilitySetting.HEADLESS
-    return resolved
+    return _keep_headless_fallback(setting, launched, direct_route.local_file_refs_only(request))
+
+
+def video_fallback_setting(
+    setting: VisibilitySetting | str,
+    launched: BrowserVisibility,
+    request: GenerateVideoRequest,
+) -> VisibilitySetting:
+    """:func:`_keep_headless_fallback` for the capped measured-shape text-to-video surface."""
+    from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
+
+    return _keep_headless_fallback(
+        setting, launched, direct_route.cap_is_the_only_ui_reason(request)
+    )
 
 
 class GenerationSurface(WorkspaceSurface):
@@ -1000,7 +1016,9 @@ class GenerationSurface(WorkspaceSurface):
                 on_started=on_started,
                 **resolver_kw,
             ),
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=video_fallback_setting(
+                self.settings.browser_visibility, cast("RetryHost", self).visibility, request
+            ),
             on_checkpoint=on_checkpoint,
             observe=self._observed,
         )

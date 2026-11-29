@@ -40,7 +40,6 @@ from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.generation_route import plan_visibility
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid
@@ -1265,9 +1264,10 @@ async def gflow_generate_image(
         "Text-to-video and start-frame image-to-video at measured model keys go over direct "
         "HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow "
         "did not charge is retried once from a new headless browser, and a second one is "
-        "final (retryable false, next_action wait). Other shapes, and any capped video, open "
-        "a visible browser; browser_visibility overrides. The result names route, visibility "
-        "and retried. "
+        "final (retryable false, next_action wait). A capped text-to-video of an explicit "
+        "measured key reads the quote in a headless browser; other shapes and other capped "
+        "videos open a visible one; browser_visibility overrides. The result names route, "
+        "visibility and retried. "
         "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
         "catalog records in project with a caption; it is bound on the UI path with no upload, "
         "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
@@ -1906,11 +1906,13 @@ async def gflow_upscale_image(
         "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "Measured: 1080p export spent 0 credits (2026-10-07); 4k Ultra export spends credits "
+        "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
+        "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
         "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
-        "headless browser that only mints the reCAPTCHA token; every other upscale drives "
-        "the clip's download menu in a visible browser (browser_visibility overrides). The "
+        "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
+        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
+        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
         "result names route and visibility."
     ),
 )
@@ -2018,11 +2020,7 @@ async def _run_upscale_tool(
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
     route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-    visibility = (
-        plan_visibility(settings.browser_visibility, (route,))
-        if kind == "video"
-        else upscale_visibility(settings, profile_dir, media_id, scale_label, kind)
-    )
+    visibility = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=route)
     async with (
         _profile_lock(profile),
         FlowApiClient(

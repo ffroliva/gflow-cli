@@ -44,6 +44,9 @@
 | `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
 | `media trash` | 无浏览器或 headless | 直接读取可用时不使用浏览器发送；否则从 flow.google.com 页面发送，已测量可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` 同样。`GFLOW_CLI_TRANSPORT=ui_automation` 使页面回退保持有头 |
 | `image i2i --ref` | 单个本地文件为 headless | 在已有项目中仅使用一个本地参考文件、且文件上传后的请求可直接发送时：新文件直接上传并生成，项目中已有的文件通过 Flow 的 UI 附加，两者均在无头浏览器中运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。多个文件、其他参考、角色或未测量的模型则保持有头 |
+| `video upscale --scale 720p` | 在 `flow.google.com` 上为 headless | 驱动下载菜单；720p 和 270p GIF 已测量可无头运行，0 积分（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video upscale --scale 4k` | 在 `flow.google.com` 上为 headless（未测量） | 仅 Ultra；按决定沿用已测量的菜单路径（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video t2v --max-credits` | 仅因积分上限需要 UI 时为 headless | 显式指定的已测量形态（例如 `--model omni-1.2-flash --duration 4 --resolution 360p`）加上积分上限时，以无头方式读取 Flow 报价（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 **有头**（Flow 的界面）
 
@@ -55,9 +58,9 @@
 | `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
 | `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
 | `video r2v` | headed | 参考图生视频尚未通过直接 HTTP 测量 |
-| `video edit` | headed | 尚未通过直接 HTTP 测量 |
-| `video i2v --end-frame` | headed | 结束帧，或已在项目中的起始帧，不是已测量的形态 |
-| `video upscale --scale 4k` | headed | 4K、720p、270p GIF，以及本地媒体库中没有的片段的 1080p，都驱动下载菜单 |
+| `video edit` | headed | 在 flow.google.com 账户上 gflow 暂时无法在任一模式下驱动（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)） |
+| `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video upscale --scale 1080p` (menu) | headed | 本地媒体库中没有的片段的 1080p 驱动下载菜单；未测量无头运行 |
 | `scene create` | headed | 场景在 UI 中构建 |
 | `scene show` | headed | 在 UI 中读取场景 |
 | `character create` | headed | 角色创建是 UI 界面 |
@@ -65,7 +68,7 @@
 | `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
 | `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
 | `data sync` | headed | 在该配置文件的浏览器中读取项目 |
-| `video t2v --max-credits` | headed | 任何设置了积分上限的视频（`--max-credits`、`GFLOW_CLI_MAX_CREDITS`、MCP `max_credits`）都在 UI 中读取 Flow 的报价；直接视频路径没有线上报价 |
+| `video t2v --max-credits` (other shapes) | headed | 未测量形态的积分上限视频在 UI 中读取 Flow 的报价；直连视频没有线上报价 |
 
 **不使用浏览器**
 
@@ -433,7 +436,7 @@ gflow CLI / MCP server
 **其余限制：**
 
 - 一次性的 `auth login` 是交互式的，需要图形界面。
-- 参考图生视频、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
+- 参考图生视频、`video edit`、带尾帧的图生视频、超出已测量直连形态的 1080p 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行，720p、GIF 和（未测量的）4K 视频放大以无头方式运行。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
 - 未测量的请求形态会回退到界面路径。
 - 无头令牌生成只在 Windows 上、在 Flow 提供 flow.google.com 服务的账号上测量过。macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量。
 - 无头浏览器会以 `HeadlessChrome` 标识自己。这不是隐身技术，Google 将来也可能区别对待它。

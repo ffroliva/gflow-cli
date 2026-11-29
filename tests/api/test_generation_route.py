@@ -1242,3 +1242,41 @@ def test_image_fallback_setting(
     reset_settings()
     request = GenerateImageRequest(prompt="a cube", ref_paths=(Path("a.jpg"),) if local else ())
     assert image_fallback_setting(setting, launched, request) is expected
+
+
+@pytest.mark.parametrize(
+    ("setting", "launched", "cap", "resolution", "expected"),
+    [
+        # A capped measured-shape t2v launched headless keeps headless on the UI fallback.
+        ("auto", BrowserVisibility.HEADLESS, 10, "360p", VisibilitySetting.HEADLESS),
+        # Launched headed, uncapped, or an unmeasured shape: the setting is unchanged.
+        ("auto", BrowserVisibility.HEADED, 10, "360p", VisibilitySetting.AUTO),
+        ("auto", BrowserVisibility.HEADLESS, None, "360p", VisibilitySetting.AUTO),
+        ("auto", BrowserVisibility.HEADLESS, 10, "720p", VisibilitySetting.AUTO),
+        ("headed", BrowserVisibility.HEADLESS, 10, "360p", VisibilitySetting.HEADED),
+    ],
+)
+def test_video_fallback_setting(
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    launched: BrowserVisibility,
+    cap: int | None,
+    resolution: str,
+    expected: VisibilitySetting,
+) -> None:
+    from gflow_cli.api._flow_generation import video_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    reset_settings()
+    request = GenerateVideoRequest(
+        prompt="a harbour",
+        mode=Mode.T2V,
+        model=VideoModel.OMNI_1_2_FLASH,
+        duration=4,
+        resolution=resolution,
+        aspect=VideoAspect.PORTRAIT,
+        max_credits=cap,
+    )
+    assert video_fallback_setting(setting, launched, request) is expected
