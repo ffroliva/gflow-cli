@@ -510,6 +510,7 @@ async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
         ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
         ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
         ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
+        ("as29s", "1080p", "1080p Upscaled", "no", "wait"),  # a stored render (#1570)
     ],
 )
 async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
@@ -553,3 +554,100 @@ async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
     page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
     page.add_locator_handler.assert_awaited_once()
     page.remove_locator_handler.assert_awaited_once()
+
+
+# --- a timeout or wrong bytes after the click, per scale (#1571) ----------------------
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "charged", "next_action", "cost"),
+    [
+        ("1080p", "1080p Upscaled", "no", "retry", "spends no credits"),
+        ("720p", "720p Upscaled", "maybe", "retry", "has not been measured"),
+        ("270p", "270p Animated GIF", "maybe", "retry", "has not been measured"),
+        ("4k", "4K Upscaled 50 credits", "maybe", "reconcile", "spends credits"),
+    ],
+)
+async def test_export_timeout_outcome_follows_the_scale(
+    scale: str, label: str, charged: str, next_action: str, cost: str
+) -> None:
+    page = fake_page([FakeItem(label)])
+
+    with pytest.raises(TransportTimeoutError) as exc_info:
+        await _run(page, scale, timeout_s=0.01)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+    from gflow_cli.errors import is_retryable
+
+    assert is_retryable(err) is (next_action == "retry")
+    assert cost in err.remediation_hint
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "data", "charged", "next_action"),
+    [
+        ("1080p", "1080p Upscaled", _mp4((1280, 720)), "no", "retry"),
+        ("720p", "720p Upscaled", b"not an mp4 file", "maybe", "reconcile"),
+        ("270p", "270p Animated GIF", b"not a gif file", "maybe", "reconcile"),
+    ],
+)
+async def test_wrong_export_bytes_outcome_follows_the_scale(
+    scale: str, label: str, data: bytes, charged: str, next_action: str
+) -> None:
+    page = fake_page([FakeItem(label)], captured_b64=_b64(data))
+
+    with pytest.raises(WireFormatError) as exc_info:
+        await _run(page, scale)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+    if scale != "1080p":
+        assert "spends no credits" not in err.remediation_hint
+
+
+@pytest.mark.parametrize(
+    ("scale", "label", "charged", "next_action"),
+    [
+        ("1080p", "1080p Upscaled", "no", "retry"),
+        ("720p", "720p Upscaled", "maybe", "reconcile"),
+        ("4k", "4K Upscaled · 50 credits", "maybe", "reconcile"),
+    ],
+)
+async def test_other_export_rpc_error_outcome_follows_the_scale(
+    scale: str, label: str, charged: str, next_action: str
+) -> None:
+    """A ``p0UkFb`` error that is not the unusual-activity refusal follows the scale rule."""
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", ["FAILED"]]]]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "p0UkFb", None, None, None, status]])
+    holder: list[MagicMock] = []
+
+    async def refuse() -> None:
+        await emit_response(holder[0], body, rpcid="p0UkFb")
+
+    page = fake_page([FakeItem(label, on_click=refuse)])
+    holder.append(page)
+
+    with pytest.raises(WireFormatError, match="p0UkFb refused") as exc_info:
+        await _run(page, scale, timeout_s=30.0)
+    err = exc_info.value
+    assert (err.charged, err.resolved_next_action()) == (charged, next_action)
+
+
+# --- a refusal on as29s, which serves an export Flow already rendered (#1570) -----------
+
+
+def _as29s_error(reason: str) -> str:
+    status = [7, None, [["type.googleapis.com/google.rpc.ErrorInfo", [reason]]]]
+    return ")]}'\n\n1234\n" + json.dumps([["wrb.fr", "as29s", None, None, None, status]])
+
+
+async def test_other_as29s_error_during_the_export_is_not_a_failure() -> None:
+    """``as29s`` also answers the page's own polls; only the refusal reason ends the export."""
+    holder: list[MagicMock] = []
+
+    async def noise() -> None:
+        await emit_response(holder[0], _as29s_error("PUBLIC_ERROR_OTHER"), rpcid="as29s")
+
+    page = fake_page([FakeItem("1080p Upscaled", on_click=noise)], captured_b64=_b64(_MP4_1080))
+    holder.append(page)
+
+    assert await _run(page, timeout_s=30.0) == _MP4_1080

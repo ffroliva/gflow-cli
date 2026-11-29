@@ -167,9 +167,24 @@ place today:
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  A clip Flow has already rendered at the requested scale is served through `as29s` with no
+  export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
+  ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a
+  fresh export ends it the same way, since it means the page itself is refused; there it reads
+  the scale's refusal outcome even after Flow accepted the export, so a 720p or 270p export
+  reads `maybe` / `wait` rather than the `reconcile` a `jwpduf` refusal would give
+  ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).
   The direct path reads the same `jwpduf` refusal while it polls a 1080p upscale, a
   text-to-video or an image-to-video, and stops at once with `maybe` / `reconcile` instead of
   waiting out its poll budget.
+  On the download-menu path, an upscale that times out after its click (`TransportTimeoutError`,
+  exit 9), returns bytes that are not the file asked for, or has its export RPC refused for any
+  other reason (`WireFormatError`, exit 7) follows the same scale rule: 1080p video and 2K image
+  read `no` / `retry` (re-running spends nothing), 4K reads `maybe` / `reconcile` and is never
+  retryable, and 720p and the 270p GIF keep their class's outcome (`maybe` / `retry` for a
+  timeout, `maybe` / `reconcile` for wrong bytes) until their billing is measured
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)). On the direct 1080p route a
+  failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path.

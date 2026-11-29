@@ -1840,7 +1840,7 @@ async def gflow_download_media(
         "profile selects the auth profile (defaults to the active profile). "
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
-        "Spends no credits: image upscale is free."
+        "2K spends no credits; whether 4K does has not been measured."
     ),
 )
 @_guarded

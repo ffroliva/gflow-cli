@@ -298,7 +298,8 @@ gflow image upscale <mediaId> --scale 2k --project <projectId>
 
 Notes:
 
-- **Credit-free** — upscaling is an image operation and spends no credits.
+- **2K is credit-free**; whether 4K spends credits has not been measured, so a 4K failure
+  after the click reads `charged: maybe` / `next_action: reconcile`.
 - **4K is Ultra-only.** On a non-Ultra account a 4K request fails with exit code 22
   (`UpscaleUnavailableError`, detected from the disabled UI state or 403) and a hint to use `--scale 2k` or upgrade.
   A scale the image's download menu does not list is also exit 22, naming the scales it does list (#1338).
