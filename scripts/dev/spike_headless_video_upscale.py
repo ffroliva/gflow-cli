@@ -18,7 +18,7 @@ Pre-registered readings (written before the first run)
 Usage::
 
     uv run python scripts/dev/spike_headless_video_upscale.py --profile <name> \
-        --media-id <clip id> --project <its project> --scales 720p 270p 4k --runs 2
+        --media-id <clip id> --project <its project> --scales 720p 270p --runs 2
 """
 
 from __future__ import annotations
@@ -57,7 +57,9 @@ def main() -> None:
     parser.add_argument("--profile", required=True)
     parser.add_argument("--media-id", required=True)
     parser.add_argument("--project", required=True)
-    parser.add_argument("--scales", nargs="+", default=["720p", "270p", "4k"])
+    parser.add_argument(
+        "--scales", nargs="+", default=["720p", "270p"], help="add 4k explicitly: it bills on Ultra"
+    )
     parser.add_argument("--runs", type=int, default=2)
     args = parser.parse_args()
     print(json.dumps({"credits_before": _balance(args.profile)}))
