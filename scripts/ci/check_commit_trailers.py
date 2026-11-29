@@ -145,6 +145,9 @@ def push_range(before: str, after: str) -> list[str]:
     """Return ``git log`` arguments for a push: ``before..after``, else the tip commit only."""
     if before.strip("0") and _is_commit(before):
         return [f"{before}..{after}"]
+    print(
+        f"::notice::push range unavailable (before={before[:12]}): only the tip commit was checked"
+    )
     return ["-n", "1", after]  # shortcut: a new branch checks only its tip, not its history
 
 

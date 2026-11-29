@@ -59,15 +59,23 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci/check_commit_trailers.py "$HEAD_SHA" "^origin/${BASE_REF}" ^origin/develop
 
-      # A direct push to develop or main has no pull request, so its commits are read from
-      # the push range. The script falls back to the tip commit for a new branch or a force
-      # push that dropped `before`, and never fails on an unreachable `before`.
+      # A direct push to develop or main has no pull request. develop runs use
+      # cancel-in-progress, so a cancelled run's push would never be checked from
+      # before..after; develop therefore checks everything not yet released (not on main).
+      # main checks the push range; the script falls back to the tip commit for a new
+      # branch or a force push that dropped `before`, and never fails on an unreachable one.
       - name: No AI attribution in pushed commits
         if: ${{ !cancelled() && github.event_name == 'push' }}
         env:
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.sha }}
-        run: python3 scripts/ci/check_commit_trailers.py --push "$BEFORE_SHA" "$AFTER_SHA"
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_NAME" = "develop" ]; then
+            python3 scripts/ci/check_commit_trailers.py "$AFTER_SHA" ^origin/main
+          else
+            python3 scripts/ci/check_commit_trailers.py --push "$BEFORE_SHA" "$AFTER_SHA"
+          fi
 
   # ── Security gate: dependency CVE audit against locked deps ──────────────
   deps-audit:
