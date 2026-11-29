@@ -32,7 +32,7 @@ A zero video balance ends a planned direct video with exit 37 before any browser
 ## Headless (Flow's UI, measured headless)
 
 These commands drive Flow's own page, as the headed ones below do, but a run in a headless
-browser has been measured against a headed control, so `auto` runs them headless.
+browser has been measured, so `auto` runs them headless.
 
 | Command | Browser mode | Why |
 |---|---|---|

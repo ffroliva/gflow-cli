@@ -289,7 +289,6 @@ def _run_trash_cli_browser(world: dict[str, Any]) -> None:
             "--profile",
             world["profile"],
         ],
-        env={"GFLOW_CLI_WIRE_READS": "0"},
     )
     world["cli_result"] = result
     if result.exit_code == 0:
@@ -311,7 +310,6 @@ def _run_restore_cli_browser(world: dict[str, Any]) -> None:
             "--profile",
             world["profile"],
         ],
-        env={"GFLOW_CLI_WIRE_READS": "0"},
     )
     world["cli_result"] = result
     if result.exit_code == 0:
@@ -341,7 +339,10 @@ def _json_status(world: dict[str, Any], expected_status: str) -> None:
 def _measured_visibility() -> str:
     """Under ``auto`` the page fallback launches headless (#1554); an explicit setting wins."""
     setting = os.environ.get("GFLOW_CLI_BROWSER_VISIBILITY", "auto").strip().lower() or "auto"
-    return "headless" if setting == "auto" else setting
+    if setting != "auto":
+        return setting
+    kill_switch = os.environ.get("GFLOW_CLI_TRANSPORT", "").strip() == "ui_automation"
+    return "headed" if kill_switch else "headless"
 
 
 def _assert_page_route(data: dict[str, Any]) -> None:
@@ -356,6 +357,7 @@ def _json_page_route(world: dict[str, Any]) -> None:
 
 @given("the direct read is off")
 def _direct_read_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Settings are cached in-process, so the env var alone (CliRunner ``env=``) is not read.
     monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "0")
     reset_settings()
 

@@ -40,4 +40,4 @@ auth or selector change, so no predict run.
   MCP.md, the two MCP tool descriptions, CHANGELOG.
 - [x] `tests/features/media_trash_live.feature`: the CLI fallback scenario asserts the page route
   at the measured visibility; a new MCP scenario does the same with the direct read off.
-- [ ] Live e2e under `auto`, CLI and MCP.
+- [x] Live e2e under `auto`, CLI and MCP: 8/8 passed (the CLI fallback scenario now resets settings, so it reaches the page path; before, the cached settings sent it direct).

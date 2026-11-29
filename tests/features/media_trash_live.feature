@@ -32,6 +32,7 @@ Feature: Trashing and restoring an image on a live profile spends zero credits (
   Scenario: Trashing and restoring an image via CLI forcing browser fallback spends zero credits (#1363)
     Given the e2e profile is signed in to Flow
     And an existing generated image asset is cataloged for the project
+    And the direct read is off
     When I run "gflow media trash <media_id> --yes --json" forcing browser fallback
     Then the command exits with code 0
     And the JSON output reports status "trashed"
