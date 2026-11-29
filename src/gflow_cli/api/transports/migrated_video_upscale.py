@@ -50,6 +50,9 @@ log = structlog.get_logger(__name__)
 #: Default MP4 export budget; slower 720p/1080p upscales on longer clips can exceed 120s.
 _DEFAULT_TIMEOUT_S = 240.0
 _MENU_ITEM = '[role="menuitem"]'
+#: The first click waits up to ``_HYDRATION_POLLS * _HYDRATION_POLL_MS`` for the editor's data.
+_HYDRATION_POLLS = 15
+_HYDRATION_POLL_MS = 200
 #: How long the first download click's menu may take before the click is repeated.
 _MENU_GRACE_MS = 2_800
 #: 4K video upscale on Flow Ultra measured ~97 s for a 4 s clip; longer 10-15 s clips need headroom.
@@ -154,11 +157,11 @@ def _check_mp4_resolution(video_bytes: bytes, scale: str) -> None:
 
 
 async def _wait_for_clip_hydrated(page: Page, clip_loaded: asyncio.Event) -> None:
-    """Wait briefly for ``/edit/<media_id>`` to receive its initial ``as29s`` hydration."""
-    for _ in range(15):
+    """Wait up to 3 s for the editor's first ``as29s`` reply (its body names no media id)."""
+    for _ in range(_HYDRATION_POLLS):
         if clip_loaded.is_set():
             return
-        await page.wait_for_timeout(200)
+        await page.wait_for_timeout(_HYDRATION_POLL_MS)
     log.info("migrated_video_upscale.hydration_not_seen")
 
 

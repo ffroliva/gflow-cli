@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
-  first click on the clip editor's download button waits up to 3 s for the clip's data to load,
+  first click on the clip editor's download button waits up to 3 s for the editor's first data reply,
   and is repeated once only if no menu has opened 2.8 s later (a menu that is merely slow is
   waited for, not clicked closed). An MP4 export now times out after 240 s instead of 120 s;
   the GIF (300 s) and 4K (360 s) budgets are unchanged. Thanks to @tiqovo.
