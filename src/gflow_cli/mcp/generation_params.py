@@ -174,8 +174,8 @@ def build_video_payload(inputs: VideoPayloadInputs) -> dict[str, Any]:
 def upscale_route_for(
     settings: Any, profile_dir: Path, media_id: str, scale: str, kind: str
 ) -> Route:
-    """A video upscale routes on its local catalog row (no network read); an image upscale
-    drives the Flow UI. The same decision as the CLI's ``upscale_visibility``."""
+    """The route an upscale takes: a video upscale routes on its local catalog row (no network
+    read); an image upscale drives the Flow UI. ``upscale_visibility`` decides the launch."""
     if kind != "video":
         return Route.UI
     from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415

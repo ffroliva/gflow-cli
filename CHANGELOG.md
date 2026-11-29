@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`image upscale`, `image upload` and `image batch` stay headed, with the evidence recorded**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A 2K upscale passed headless 5/5 on two accounts until, after a day of runs on
+  one of them, Flow refused three headless 2K upscales as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`
+  (unbilled) while accepting the headed one; the default therefore stays headed.
+  `upscale_visibility` now takes the caller's settings and the run's transport, so the MCP tool's
+  settings and `--transport ui_automation` reach the launch decision. `image upload` and
+  `image batch` cannot be driven yet on an account served flow.google.com in either mode
+  (exit 3 on the retired labs session token, #1023; exit 36, #639).
 - **`image i2i` with one local `--ref` file runs headless by default**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When the only reference is a local
   file, `--project` names an existing project, and the request, with the file in the shape an
@@ -72,6 +80,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused them before sending with "expected an interpolation model key". A key now counts as
   start+end when it has a whole `fl` segment anywhere after `i2v`, which also covers the
   catalogued `*_fl_low_priority` keys; plain i2v keys are still refused.
+- **A refusal on the direct path's download read is reported as a refusal
+  ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).** After the `jwpduf` poll reports a
+  direct 1080p upscale, text-to-video or image-to-video done, gflow reads the clip's URL with
+  `as29s`. A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` frame there now raises `WafRejectionError` (exit 10,
+  `charged: maybe`, `next_action: reconcile`) instead of `WireFormatError` (exit 7, "named no
+  original mp4"). Nothing is resent.
+- **A refused export of a clip Flow already rendered is reported as a refusal
+  ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).** Exporting a clip again at a
+  scale Flow has already rendered sends no export RPC; Flow serves the stored file through
+  `as29s`. A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal there now raises `WafRejectionError`
+  (exit 10) with the scale's outcome, instead of waiting out the export budget and timing out.
+- **An upscale that times out or returns the wrong file reads its scale's outcome
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571)).** On the download-menu path, a
+  1080p video export or a 2K image upscale that times out, returns bytes that are not the
+  requested file, or has its export RPC refused for a reason other than unusual activity now
+  reads `charged: no` / `next_action: retry` (it read `maybe` / `retry` or `maybe` /
+  `reconcile`). A 4K image upscale that times out now reads `maybe` / `reconcile` and is no
+  longer retryable, as a 4K video already did. 720p and the 270p GIF keep their outcomes, and
+  their hints no longer say that re-running spends no credits, which has not been measured.
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
   first click on the clip editor's download button waits up to 3 s for the editor's first data reply,

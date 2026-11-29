@@ -8,7 +8,7 @@ same cooldown. The final retry refusal adds its own note about the two attempts.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 import structlog
 
@@ -18,7 +18,14 @@ from gflow_cli.errors import WafRejectionError
 if TYPE_CHECKING:
     from gflow_cli.errors import Charged, NextAction
 
-__all__ = ["unusual_activity_refusal", "upscale_refusal", "waf_refusal_final"]
+__all__ = [
+    "UpscaleFailureOutcome",
+    "unusual_activity_refusal",
+    "upscale_cost_note",
+    "upscale_failure_outcome",
+    "upscale_refusal",
+    "waf_refusal_final",
+]
 
 log = structlog.get_logger(__name__)
 
@@ -89,6 +96,40 @@ def upscale_refusal(*, rpcid: str, code: int | None, scale: str) -> WafRejection
         charged=charged,
         next_action=next_action,
     )
+
+
+class UpscaleFailureOutcome(TypedDict, total=False):
+    """The ``charged`` / ``next_action`` overrides for an upscale failure; ``retryable``
+    follows ``next_action``."""
+
+    charged: Charged
+    next_action: NextAction
+
+
+def upscale_failure_outcome(scale: str) -> UpscaleFailureOutcome:
+    """The outcome of an upscale that timed out or returned the wrong bytes after its click.
+
+    A free scale (1080p video, 2K image) is a free retry: ``no`` / ``retry``. 4K may have
+    billed (a 4K video bills on click; 4K image billing is unmeasured and treated the same):
+    ``maybe`` / ``reconcile``, never retried. An unmeasured scale (720p, the 270p GIF) keeps
+    its error class's own outcome (#1571).
+    """
+    scale = scale.strip().lower()
+    if scale in _FREE_UPSCALES:
+        return {"charged": "no", "next_action": "retry"}
+    if scale == "4k":
+        return {"charged": "maybe", "next_action": "reconcile"}
+    return {}
+
+
+def upscale_cost_note(scale: str) -> str:
+    """What re-running an upscale at ``scale`` costs, for a remediation hint."""
+    scale = scale.strip().lower()
+    if scale in _FREE_UPSCALES:
+        return "it spends no credits"
+    if scale == "4k":
+        return "check your Flow project and credit balance first (a 4K upscale may spend credits)"
+    return f"whether a {scale} export spends credits has not been measured"
 
 
 def waf_refusal_final(*, reason: str = "UNUSUAL_ACTIVITY") -> WafRejectionError:

@@ -243,3 +243,44 @@ def test_image_visibility(
     monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
     request = GenerateImageRequest(prompt="a cube", **request_kwargs)
     assert image_visibility(settings, request, project_id=project_id) is launch
+
+
+# --- #1554: image upscale at 2K (measured headless) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("scale", "env", "launch"),
+    [
+        # Refused headless on one account while headed passed: stays headed (#1554).
+        ("2k", {}, BrowserVisibility.HEADED),
+        ("4k", {}, BrowserVisibility.HEADED),
+        ("2k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headless"}, BrowserVisibility.HEADLESS),
+        ("2k", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        ("2k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+        ("2k", {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),  # unmeasured
+    ],
+)
+def test_image_upscale_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    scale: str,
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import upscale_visibility
+
+    settings = _image_settings(monkeypatch, **env)
+    assert upscale_visibility(settings, tmp_path, "m-1", scale, kind="image") is launch
+
+
+def test_image_upscale_transport_argument_keeps_it_headed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``--transport ui_automation`` on the command is the per-run kill switch."""
+    from gflow_cli._cli_helpers import upscale_visibility
+
+    settings = _image_settings(monkeypatch)
+    launch = upscale_visibility(
+        settings, tmp_path, "m-1", "2k", kind="image", transport="ui_automation"
+    )
+    assert launch is BrowserVisibility.HEADED

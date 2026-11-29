@@ -32,5 +32,6 @@ Builds on PR #1563, which first mapped the export refusal to `WafRejectionError`
 ## Out of scope (follow-ups)
 
 PR B: retire a refused page (#1568); direct-path `jwpduf` error frame (delivered by #1569). PR C: timeout and wrong bytes on
-free scales read `no` / `retry`. PR D: `--json` on the upscale commands. Spikes: refusal scope
+free scales read `no` / `retry` (delivered by #1571). PR D: `--json` on the upscale commands
+(delivered by #1572). Spikes: refusal scope
 on `p0UkFb`, 720p/270p billing, 4K refusal billing (paid, needs the maintainer's approval).

@@ -546,6 +546,7 @@ class WireFormatError(FlowApiError):
         remediation_hint: str | None = None,
         discovery: dict[str, Any] | None = None,
         charged: Charged | None = None,
+        next_action: NextAction | None = None,
     ) -> None:
         super().__init__(
             detail,
@@ -554,6 +555,7 @@ class WireFormatError(FlowApiError):
             route=route,
             remediation_hint=remediation_hint,
             charged=charged,
+            next_action=next_action,
         )
         self.discovery = discovery or {}
 

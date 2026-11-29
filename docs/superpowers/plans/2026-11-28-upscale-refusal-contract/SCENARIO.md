@@ -19,14 +19,16 @@ nothing was charged.
 | `UNUSUAL_ACTIVITY` on `p0UkFb`, 720p / 270p | 10 | `maybe` | `wait` | unmeasured: billing of these exports has not been observed |
 | `UNUSUAL_ACTIVITY` on `p0UkFb`, 4K | 10 | `maybe` | `reconcile` | 4K bills on click; refusal billing unmeasured |
 | `UNUSUAL_ACTIVITY` on `jwpduf` (any scale) | 10 | `maybe` | `reconcile` | the status poll runs after the export was accepted |
+| `UNUSUAL_ACTIVITY` on `as29s` during an export (stored render) | 10 | per scale, as `p0UkFb` | per scale | a rendered clip sends no `p0UkFb` (#1570) |
 | `UNUSUAL_ACTIVITY` on `SPrCad`, 2K image | 10 | `no` | `wait` | 2K image upscale measured free (e2e) |
 | `UNUSUAL_ACTIVITY` on `SPrCad`, 4K image | 10 | `maybe` | `reconcile` | unmeasured; 4K is the paid tier |
 | `UNUSUAL_ACTIVITY` on a generation submit (`_submit_refusal`) | 10 | `no` | `wait` | refused submit without a generation record is not billed (spike 2026-09-27, #1548) |
 | Direct submit refused twice (`waf_final`) | 10 | `no` | `wait` (was `none`) | as above; the refusal decays with time |
 | Scale not offered by Flow | 22 | `no` | `none` | unchanged (#1338) |
-| Other export RPC error | 7 | `maybe` | `reconcile` | unchanged |
-| Timeout or wrong bytes, free scale | 9 / 7 | `no` | `retry` | target; delivered by a follow-up PR |
-| Timeout or wrong bytes, 4K | 9 / 7 | `maybe` | `reconcile` | 4K timeout already; wrong bytes in a follow-up PR |
+| Other export RPC error, timeout or wrong bytes, free scale (menu path) | 7 / 9 | `no` | `retry` | 1080p video and 2K image measured free (#1571) |
+| Other export RPC error, timeout or wrong bytes, 4K | 7 / 9 | `maybe` | `reconcile` | 4K may bill; never retryable (#1571) |
+| Other export RPC error, timeout or wrong bytes, 720p / 270p | 7 / 9 | `maybe` | class default (`reconcile` / `retry`) | billing unmeasured; the hint says so (#1571) |
+| Any failure after the send, direct 1080p route | 7 / 9 | `maybe` | `reconcile` | the direct path never resends |
 
 `retry_after` is never set: no cooldown has been measured, so no number is promised. The
 remediation hint points at the cooldown section of `docs/ACCOUNT_SAFETY.md` and never
@@ -64,7 +66,7 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 | 13 | D13 | rows 1-4, 10-12 / MCP `gflow_upscale_video`, `gflow_upscale_image` | High | tool error carries the same `charged` / `next_action` (one error object, no adapter mapping) | n/a | Unit (existing MCP error mapping) |
 | 14 | D13 | rows 1-4 / `gflow serve` | Medium | same as MCP (same server) | n/a | covered by row 13 |
 | 15 | D5 | any / menu / refusal / page checked back into the pool | High | a refused page should be retired, not reused | measured (#1548: refusal sticks to the page) | Deferred (PR B) |
-| 16 | D7 | free scale / menu / timeout or wrong bytes | Medium | `no` / `retry` | measured free (1080p) | Deferred (PR C) |
+| 16 | D7 | free scale / menu / timeout or wrong bytes | Medium | `no` / `retry` | measured free (1080p) | Delivered (#1571) |
 | 17 | D7 | any / CLI / no `--json` on upscale commands | Medium | agents cannot read `charged` / `next_action` from the CLI | n/a | Deferred (PR D) |
 | 18 | D12 | rows 1-4, 10-11 | Low | `upscale.refused` log event with `rpc`, `scale`, `charged` | n/a | Unit |
 | 20 | D9 | 1080p / menu / clip already rendered at 1080p | Medium | Flow sends no `p0UkFb` or `jwpduf`; it serves the stored file through `as29s`. A refusal on `as29s` there is not mapped and ends as the capture timeout | measured 2026-11-28 (no `p0UkFb`, identical bytes on two runs) | Deferred (PR B) |
@@ -88,7 +90,7 @@ the live wire), **unmeasured** (inferred; a spike is filed).
 
 1. PR B: retire a refused page instead of returning it to the pool (row 15); direct-path
    `jwpduf` error frame (row 8); a refusal on `as29s` for an already-rendered export (row 20).
-2. PR C: timeout and wrong bytes on free scales read `no` / `retry` (row 16).
+2. PR C: timeout and wrong bytes on free scales read `no` / `retry` (row 16), delivered by #1571.
 3. PR D: `--json` on `gflow video upscale` and `gflow image upscale` (row 17).
 4. Spike: scope of an export refusal (page, process, profile) on `p0UkFb`.
 5. Spike: billing of the 720p and 270p exports on the wire.
