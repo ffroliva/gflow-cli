@@ -53,7 +53,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.transports import _mc_media
+from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
     flow_landing_kind,
@@ -200,6 +200,9 @@ from gflow_cli.api.transports._mc_common import (
     PICKER as PICKER,
 )
 from gflow_cli.api.transports._mc_common import (
+    PICKER_CONFIRM as PICKER_CONFIRM,
+)
+from gflow_cli.api.transports._mc_common import (
     PICKER_OPTION as PICKER_OPTION,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -313,6 +316,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     migrated_images_prefer as migrated_images_prefer,
 )
+from gflow_cli.api.transports._mc_common import promo_dismissed as _promo_dismissed
 from gflow_cli.api.transports._mc_common import (
     request_body as request_body,
 )
@@ -375,9 +379,10 @@ def _refuse_unported_video(unported: str) -> FlowHostMigratedError:
     return FlowHostMigratedError(
         detail=(
             "Flow served flow.google.com, where gflow drives text-to-video, "
-            "image-to-video from local start (and end) frames, and reference-to-video "
-            f"from local files; {unported} is not ported yet (#639) — pass "
-            "--initial-frame / --ref as local files"
+            "image-to-video from local start/end frames or catalogued image UUIDs in "
+            "this --project, and reference-to-video from local files; "
+            f"{unported} is not ported yet (#639) — pass --initial-frame / --ref as "
+            "local files, or use an image UUID catalogued in this --project"
         ),
     )
 
@@ -465,6 +470,16 @@ async def _submit_video_with_evidence(
         started_ids.append(started.media_id)
         return on_started(started) if on_started is not None else None
 
+    # Only run-unique maseQ uploads are safe for lost-reply adoption (#1112): an existing
+    # in-project image UUID may already appear on older clips in this project (#1542).
+    uploaded_frame_ids = tuple(
+        mid
+        for is_uploaded, mid in (
+            (request.start_image is not None, expect_media_id),
+            (request.end_image is not None, expect_end_media_id),
+        )
+        if is_uploaded and mid
+    )
     try:
         return await composer.submit_and_observe(
             page,
@@ -474,7 +489,7 @@ async def _submit_video_with_evidence(
             expect_media_id=expect_media_id,
             expect_end_media_id=expect_end_media_id,
             expect_reference_ids=reference_ids + entity_ids,
-            adopt_ids=tuple(i for i in (expect_media_id, expect_end_media_id) if i) + reference_ids,
+            adopt_ids=uploaded_frame_ids + reference_ids,
             adopt_prompt=(
                 request.prompt if request.mode is Mode.T2V and request.count == 1 else None
             ),
@@ -509,11 +524,14 @@ async def run_video(
     """The migrated-host twin of the labs ``_generate_video_locked`` tail: same
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
 
-    t2v, i2v from local start (and end) frames (uploaded through the editor and
-    bound on the Start/End chips by file name), and r2v from local ``--ref``
-    files. A frame or reference given by UUID / ``@Name`` is not ported yet. The
-    project is created by ``FlowApiClient`` before this runs (#864), so reaching
-    here without one means a caller bypassed the client.
+    t2v, i2v from local start/end frames (uploaded through the editor and bound
+    on the Start/End chips by run-unique file name) or captioned image UUIDs
+    catalogued in the same ``--project`` (#1542, bound in place by grid
+    ``/asb/<token>`` with zero upload), and r2v from local ``--ref`` files and/or
+    named characters. Cross-project or un-captioned frame UUIDs and unported
+    reference forms exit 36 before submit. The project is created by
+    ``FlowApiClient`` before this runs (#864), so reaching here without one means
+    a caller bypassed the client.
     """
     unported = _unported_form(request)
     pid, composer, surface = await _prepare_video_composer(
@@ -535,16 +553,22 @@ async def run_video(
     # Everything up to the submit click spends nothing (#1320); a stray Enter while a
     # mention picker closes could submit, so the watch withholds the claim if one left.
     with SubmitWatch(page) as watch, nothing_submitted(sent=watch.seen):
+        existing_ids = migrated_existing_frames.existing_frame_ref_ids(request)
+        # Resolve in-project UUID grid tokens BEFORE apply_video_settings() so any reload
+        # waiting for a newly generated tile cannot wipe chosen video settings (#1542).
+        frame_tokens = (
+            await migrated_existing_frames.await_existing_frame_tokens(
+                composer, page, pid, existing_ids
+            )
+            if existing_ids
+            else {}
+        )
         quoted_credits = await composer.apply_video_settings(page, request)
-        media_id: str | None = None
-        end_media_id: str | None = None
+        media_id, end_media_id = await migrated_existing_frames.attach_video_frames(
+            composer, page, pid, request, frame_tokens
+        )
         reference_ids: tuple[str, ...] = ()
         entity_ids: tuple[str, ...] = ()
-        frame = request.start_image
-        if request.mode is Mode.I2V and frame is not None:
-            media_id = await composer.attach_start_frame(page, pid, frame)
-        if request.mode is Mode.I2V and request.end_image is not None:
-            end_media_id = await composer.attach_end_frame(page, pid, request.end_image)
         if request.mode is Mode.R2V and request.reference_images:
             reference_ids = await composer.attach_references(page, pid, request.reference_images)
         if request.reference_entities:
@@ -733,23 +757,8 @@ CREATE_LATE_REQUEST_GRACE_S = 1.0
 
 async def _click_create(page: Page, button: Locator) -> None:
     """Click Create. A click can time out after it dispatched, so the request decides."""
-    # #1557: the bonus-credit promo renders after the page settles, so the dismissal right
-    # after load comes too early. Playwright runs this handler whenever the promo is up
-    # before (or while retrying) the click; an account without it pays nothing.
-    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
-
-    async def close_promo(close: Locator) -> None:
-        try:
-            await close.click(timeout=3000)
-            log.info("migrated.promo_dismissed", issue_ref="#1557")
-        except Exception as e:  # noqa: BLE001 - best-effort; the Create click reports a blocker
-            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
-
-    await page.add_locator_handler(promo, close_promo)
-    try:
+    async with _promo_dismissed(page):  # #1557: the promo can cover Create
         await _click_create_once(page, button)
-    finally:
-        await page.remove_locator_handler(promo)  # the page is pooled; leave no handler on it
 
 
 async def _click_create_once(page: Page, button: Locator) -> None:

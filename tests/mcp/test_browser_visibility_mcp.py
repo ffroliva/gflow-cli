@@ -203,7 +203,7 @@ async def test_mcp_final_refusal_envelope_not_retryable(wired: MagicMock) -> Non
     error = result["error"]
     assert error["retryable"] is False
     assert error["charged"] == "no"
-    assert error["next_action"] == "none"
+    assert error["next_action"] == "wait"
 
 
 async def test_mcp_relaunch_failed_envelope_not_charged(wired: MagicMock) -> None:

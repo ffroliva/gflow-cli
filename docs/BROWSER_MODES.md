@@ -29,6 +29,15 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 A zero video balance ends a planned direct video with exit 37 before any browser starts.
 
+## Headless (Flow's UI, measured headless)
+
+These commands drive Flow's own page, as the headed ones below do, but a billed run in a
+headless browser has been measured, so `auto` runs them headless.
+
+| Command | Browser mode | Why |
+|---|---|---|
+| `video extend` | headless on `flow.google.com`; headed on labs.google | Drives Flow's Extend control. A billed extend in a headless browser completed, with Flow's own quote read and enforced by `--max-credits` ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The labs.google path is unmeasured. `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
+
 ## Headed (Flow's UI)
 
 | Command | Browser mode in v0.108.0 | Why |
@@ -40,7 +49,6 @@ A zero video balance ends a planned direct video with exit 37 before any browser
 | `image upscale` | headed | Drives the image's download menu |
 | `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
 | `video r2v` | headed | Reference-to-video is not measured over direct HTTP |
-| `video extend` | headed | Not measured over direct HTTP |
 | `video edit` | headed | Not measured over direct HTTP |
 | `video i2v --end-frame` | headed | An end frame, or a start frame that is already in the project, is not a measured shape |
 | `video upscale --scale 4k` | headed | 4K, 720p and the 270p GIF, and 1080p of a clip the local catalog does not hold, drive the download menu |
@@ -96,7 +104,7 @@ When Flow refuses a direct submit as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, nothing wa
 closes that browser process, starts a new headless one, mints a new token and sends the request
 **once** more, logging the `mint.retried` warning. A
 second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `retryable: false`
-and `next_action: "none"`. Wait out the cooldown in
+and `next_action: "wait"`. Wait out the cooldown in
 [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back) before trying again, or run with
 `--browser-visibility headed`. A failure after the request was sent is never resent: it reports
 `charged: "maybe"` and `next_action: "reconcile"`. If the new browser process cannot start,
@@ -149,7 +157,7 @@ below (the in-flight count, the start history, the armed page) carries from one 
 - **Kill switch:** `GFLOW_CLI_TRANSPORT=ui_automation` (in the environment or `.env`) sends
   every request through Flow's UI, headed, as before v0.108.0.
 - An explicit `--browser-visibility headless` (or `GFLOW_CLI_BROWSER_VISIBILITY` / the deprecated
-  `GFLOW_CLI_HEADLESS=true`) also runs Flow UI shapes headless at the user's choice; this is
+  `GFLOW_CLI_HEADLESS=true`) also runs the other Flow UI shapes headless at the user's choice; this is
   unsupported in v0.108.0, see [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 
 Evidence: [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)

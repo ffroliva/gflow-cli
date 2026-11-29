@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -21,6 +22,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.refusal import unusual_activity_refusal
+from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -50,7 +53,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable
 
     from playwright.async_api import Page
 
@@ -194,6 +197,32 @@ DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
 #: buttons: either answers for the account.
 #: docs/superpowers/spikes/2026-11-27-out-of-credits-state.md
 PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
+
+
+@asynccontextmanager
+async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
+    """Close Flow's bonus-credit promo whenever it covers a click inside the block (#1557).
+
+    The promo renders after the page settles, so a dismissal right after load comes too
+    early. Playwright runs this handler whenever the promo is up before (or while
+    retrying) an action; a page without it pays nothing. The handler is removed on exit
+    because the page is pooled.
+    """
+    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
+
+    async def close_promo(close: Any) -> None:
+        try:
+            await close.click(timeout=3000)
+            log.info("migrated.promo_dismissed", issue_ref="#1557")
+        except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
+            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
+
+    await page.add_locator_handler(promo, close_promo)
+    try:
+        yield
+    finally:
+        await page.remove_locator_handler(promo)
+
 
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
 #: `position: fixed`, `z-index: 1000`, and Flow's composer is bottom-anchored in the
@@ -545,14 +574,44 @@ IMAGE_MODEL_WIRE_TOKENS: dict[ImageModel, tuple[str, ...]] = {
 }
 
 
+def _unported_i2v_form(request: GenerateVideoRequest) -> str | None:
+    """The unported i2v frame form on flow.google.com, or ``None`` when supported (#1542)."""
+    slots = (
+        (
+            "an end frame",
+            request.end_image_ref_id,
+            request.end_image_ref_in_project,
+            request.end_image_ref_display_name,
+            request.end_image_ref_name,
+        ),
+        (
+            "a frame",
+            request.start_image_ref_id,
+            request.start_image_ref_in_project,
+            request.start_image_ref_display_name,
+            request.start_image_ref_name,
+        ),
+    )
+    for noun, ref_id, in_project, display_name, ref_name in slots:
+        if ref_id:
+            if not in_project:
+                return (
+                    f"{noun} given by Flow media UUID the catalog does not record in this --project"
+                )
+            if not display_name.strip():
+                return f"{noun} given by Flow media UUID without a catalog caption"
+        if ref_name:
+            return f"{noun} given by @Name"
+    if not isinstance(request.start_image, Path) and not request.start_image_ref_id:
+        return "image-to-video without a local start frame or in-project media UUID"
+    return None
+
+
 def _unported_form(request: GenerateVideoRequest) -> str | None:
-    """The noun for what this request asks of the new host that slice 1 does not
-    drive, or ``None`` when the composer takes it. i2v is ported for **local**
-    start AND end frames: the Frames picker on this host lists assets by display
-    name with no UUID in its DOM (2026-09-05 spike), so a frame given by media UUID
-    or ``@Name`` has nothing to anchor on yet. The End chip itself was measured on
-    2026-09-15 (scripts/dev/spike_migrated_end_frame.py): two empty chips, Start
-    and End by text, and clicking the End chip opens the library picker."""
+    """The noun for what this request asks of the new host that is not driven yet,
+    or ``None`` when the composer takes it. i2v is ported for local start/end frames
+    AND for image UUIDs the catalog records in the target ``--project`` with a Flow
+    caption (#1542), matching the ``image i2i`` contract (#913/#995)."""
     # Character entities are a different attach surface (a chip with an entity_id, in a
     # different wire slot), ported for r2v only. This check is MODE-INDEPENDENT and must stay
     # ahead of every early return (#716): it used to live inside the R2V branch, so a
@@ -581,7 +640,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
     if request.mode is Mode.T2V:
         return None
     if request.mode is Mode.R2V:
-        # Local files only, for the same reason i2v is: the picker lists assets by
+        # Local files only, for the same reason i2v used to be: the picker lists assets by
         # display name and exposes no media id, so a reference gflow did not upload
         # itself has nothing to anchor on. Character entities are the exception above:
         # they are addressed by name on purpose, and verified by entity id after the fact.
@@ -590,17 +649,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
         return None
     if request.mode is not Mode.I2V:  # pragma: no cover - a fourth Mode would land here
         return f"the {request.mode.value} mode"
-    if request.end_image_ref_id:
-        return "an end frame given by Flow media UUID"
-    if request.end_image_ref_name:
-        return "an end frame given by @Name"
-    if request.start_image_ref_id:
-        return "a frame given by Flow media UUID"
-    if request.start_image_ref_name:
-        return "a frame given by @Name"
-    if not isinstance(request.start_image, Path):
-        return "image-to-video without a local start frame"
-    return None
+    return _unported_i2v_form(request)
 
 
 def migrated_can_serve(request: GenerateVideoRequest, project_id: str | None) -> bool:
@@ -853,6 +902,24 @@ async def _recover_images(
     return images
 
 
+def _unusual_activity_submit(
+    text: str, rpcid: str, code: int | None, route: str
+) -> WafRejectionError | ContentPolicyError:
+    """The direct path's rule: one refusal frame and no generation record is not billed
+    (spike 2026-09-27, #1548); anything else may have been."""
+    try:
+        outcome = classify_reply(rpcid, 200, text)
+    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+        return exc
+    billed = not isinstance(outcome, RefusedNotBilled)
+    return unusual_activity_refusal(
+        f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
+        route=route,
+        charged="maybe" if billed else "no",
+        next_action="reconcile" if billed else "wait",
+    )
+
+
 def _submit_refusal(
     text: str, rpcids: tuple[str, ...]
 ) -> WafRejectionError | ContentPolicyError | None:
@@ -872,19 +939,7 @@ def _submit_refusal(
         if err.reasons:
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            # Same class as the labs raise sites for the same reason, with no per-site
-            # override, so retryability is the class default there and here: a
-            # per-profile WAF score that decays (KNOWN_ISSUES).
-            return WafRejectionError(
-                detail=f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
-                route=route,
-                remediation_hint=(
-                    "Flow's bot check scored this browser profile as unusual activity; "
-                    "the prompt is not the cause and nothing was charged. Wait a few "
-                    "hours before retrying on this profile, or use another profile. "
-                    "See KNOWN_ISSUES: PUBLIC_ERROR_UNUSUAL_ACTIVITY."
-                ),
-            )
+            return _unusual_activity_submit(text, err.rpcid, err.code, route)
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)
@@ -1709,13 +1764,16 @@ async def toolbar_upload(  # noqa: PLR0913
     timeout_s: float,
     noun: str,
     request_name: str,
+    reply_from: str,
     route: str,
     timeout_hint: str,
-) -> tuple[int, str | None]:
-    """Hand ``files`` to the toolbar uploader and return the app's own upload reply.
+) -> str | None:
+    """Hand ``files`` to the toolbar uploader and return the text of the app's own reply.
 
     ``read_reply`` turns a matching response into ``(status, text)``, or ``None`` to keep
-    waiting (a resumable upload answers more than once). Nothing is replayed.
+    waiting (a resumable upload answers more than once). A final status other than 200 is
+    exit 27, named after ``reply_from`` ("<reply_from> answered HTTP <status>"); the text
+    of a 200 may be ``None`` when it could not be read. Nothing is replayed.
     """
     reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
     # The response listener alone cannot tell "the page never asked" from "Flow was
@@ -1748,7 +1806,7 @@ async def toolbar_upload(  # noqa: PLR0913
         dialogs_before = await page.locator(DIALOG).count()
         await chooser.set_files(files)
         try:
-            return await asyncio.wait_for(reply, timeout=timeout_s)
+            answer = await asyncio.wait_for(reply, timeout=timeout_s)
         except TimeoutError:
             try:
                 opened = await page.locator(DIALOG).count() > dialogs_before
@@ -1782,3 +1840,11 @@ async def toolbar_upload(  # noqa: PLR0913
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
+    status, text = answer
+    if status != 200:
+        raise MediaUploadRejectedError(
+            detail=f"migrated host: {reply_from} answered HTTP {status}",
+            status=status,
+            route=route,
+        )
+    return text

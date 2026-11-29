@@ -275,6 +275,7 @@ def _migrated_extend_payload(
     media_id: str,
     project_id: str,
     aspect: str | None,
+    visibility: str | None = None,
 ) -> dict[str, Any]:
     """The ``--json`` result of one migrated extend (``rendered`` is the file, if any)."""
     record = outcome.record
@@ -309,6 +310,10 @@ def _migrated_extend_payload(
         "aborted": not ok,
         "profile": profile_name,
         "host": "flow.google.com",
+        # The page builds the submit (route "ui"); ``visibility`` is the browser it ran in.
+        "route": "ui",
+        "visibility": visibility,
+        "retried": False,
         **({} if ok else {"charged": "maybe", "next_action": "reconcile"}),
         "request": {
             "model": outcome.model_key,
@@ -330,6 +335,7 @@ def _record_migrated_extend(  # noqa: PLR0913
     media_id: str,
     project_id: str | None,
     outcome: migrated_extend.ExtendOutcome,
+    visibility: str | None = None,
 ) -> None:
     """Catalog a migrated extend; a catalog failure never fails the paid run."""
     if recorder is None:
@@ -342,6 +348,7 @@ def _record_migrated_extend(  # noqa: PLR0913
             media_id=outcome.source_media_id or media_id,
             project_id=project_id,
             outcome=outcome,
+            visibility=visibility,
         )
     except DataStoreError as exc:
         _logger.warning("extend_record_failed", error_class=type(exc).__name__)
@@ -358,6 +365,7 @@ def _report_migrated_extend(  # noqa: PLR0913
     as_json: bool,
     output_format: str = "table",
     console: Console | None = None,
+    visibility: str | None = None,
 ) -> None:
     """Emit the migrated extend's result, then raise if Flow did not complete it."""
     c = console or Console()
@@ -378,6 +386,7 @@ def _report_migrated_extend(  # noqa: PLR0913
                 media_id=media_id,
                 project_id=project_id,
                 aspect=aspect,
+                visibility=visibility,
             )
         )
     else:

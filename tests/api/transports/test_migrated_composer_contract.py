@@ -185,11 +185,11 @@ PATCHED_GLOBAL_READERS: dict[tuple[str, str], str] = {
         "EXISTING_REF_WAIT_S",
     ): "gflow_cli.api.transports._mc_mention",
     (
-        "UploadFrameMixin._pick_frame_by_name",
+        "UploadFrameMixin._confirm_frame_bound",
         "FRAME_COMMIT_GRACE_S",
     ): "gflow_cli.api.transports._mc_upload_frame",
     (
-        "UploadFrameMixin._pick_frame_by_name",
+        "UploadFrameMixin._confirm_frame_bound",
         "FRAME_COMMIT_HIDDEN_S",
     ): "gflow_cli.api.transports._mc_upload_frame",
     (
@@ -201,7 +201,7 @@ PATCHED_GLOBAL_READERS: dict[tuple[str, str], str] = {
         "FRAME_SEARCH_RETRY_PAUSE_S",
     ): "gflow_cli.api.transports._mc_upload_frame",
     (
-        "UploadFrameMixin._pick_frame_by_name",
+        "UploadFrameMixin._confirm_frame_bound",
         "FRAME_THUMB_VISIBLE_S",
     ): "gflow_cli.api.transports._mc_upload_frame",
     (

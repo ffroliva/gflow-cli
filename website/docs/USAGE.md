@@ -982,11 +982,12 @@ Options:
 > `--project <id>` runs on Flow's migrated `flow.google.com` host on every account; without
 > `--project`, gflow first creates a project — through labs.google where that route answers,
 > otherwise on flow.google.com ([#864](https://github.com/ffroliva/gflow-cli/issues/864)) —
-> and the run then routes exactly as if you had passed it. `i2v` with a local
-> `--initial-frame` runs there too — **including with a local `--end-frame`**
-> (start+end interpolation, #639; see [`gflow video i2v`](#gflow-video-i2v)) — as does
-> `r2v` from local `--ref` files (see [`gflow video r2v`](#gflow-video-r2v)). An end frame
-> or start frame given by UUID or `@Name`, and video character references outside `r2v`,
+> and the run then routes exactly as if you had passed it. `i2v` runs there too — from local
+> `--initial-frame` / `--end-frame` files **or** captioned image UUIDs the local catalog
+> records in the same `--project` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542);
+> see [`gflow video i2v`](#gflow-video-i2v)) — as does
+> `r2v` from local `--ref` files (see [`gflow video r2v`](#gflow-video-r2v)). A frame
+> given by a cross-project/un-captioned UUID or `@Name`, and video character references outside `r2v`,
 > are not ported to the migrated composer yet; `r2v` takes a character with
 > `--reference-entity` paired with `--reference-entity-name` (#723). `image t2i` and local-file `image i2i` also run on a moved
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
@@ -1019,22 +1020,31 @@ the editor's frame slot via the media dialog, then Flow fires
 (initial+end interpolation).
 
 > **On Flow's migrated `flow.google.com` host (#639)** — a moved account, or
-> `GFLOW_CLI_FLOW_HOST=flow.google.com` — only a **local** `--initial-frame` is served, with
-> `--project <id>`: gflow uploads the file through the editor's own Upload entry (it stays in
-> the project's library like any upload — a second run uploads it again), finds it in the
-> Start-frame picker under the name it was uploaded with (see below), and refuses
-> to submit unless the app's own
-> submit body carries that upload's media id with an image-to-video model key (exit 7
-> otherwise, aborted before it is sent, so nothing is billed (#1178; see exit 7): the labs #125 shape,
-> where an unbound frame would go out as text-to-video).
-> A UUID or `@Name` frame exits 36 there; a local `--end-frame` is ported (#639). An
-> account served labs.google keeps the labs driver for the unported forms.
+> `GFLOW_CLI_FLOW_HOST=flow.google.com` — both **local** files and **in-project image UUIDs**
+> are served for `--initial-frame` and `--end-frame` (including mixed local + UUID pairs,
+> [#1542](https://github.com/ffroliva/gflow-cli/issues/1542)):
 >
-> What lands in the library is a **run-unique copy** — `hero.png` uploads as
-> `hero-a1b2c3d4.png` (#792). The picker is searched by display name, so identical names
-> from earlier runs used to be indistinguishable and the search could bind a stale one;
-> the random tag makes the match exact by construction. Expect the tagged names when you
-> browse the project's library on flow.google.com.
+> - **Default shape (direct HTTP, since v0.108.0):** a local `--initial-frame` at 9:16 with
+>   the default Veo 3.1 Lite model and no `--duration`, `--resolution`, `--end-frame`, or
+>   `--max-credits` uploads the frame and submits over direct HTTP with a headless browser
+>   ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)).
+> - **Local files (UI route):** other local start-frame shapes and local `--end-frame`
+>   interpolation upload the file through the editor's own Upload entry (it stays in the
+>   project's library like any upload — a second run uploads it again), find it in the Frames
+>   picker under its run-unique upload name (`hero.png` uploads as `hero-a1b2c3d4.png`, #792),
+>   and refuse to submit unless the app's own submit body carries that media id with an
+>   i2v/interpolation model key (exit 7 otherwise, aborted before send so nothing is billed,
+>   #1178).
+> - **In-project image UUIDs (UI route, #1542):** when the local catalog records the UUID in
+>   the target `--project` with a Flow caption, gflow reads its `/asb/<token>` from the
+>   project grid (reloading up to ~90 s, plus at most one reload cycle, for a just-generated
+>   tile; a live tile not rendered in the grid also times out with exit 32), binds the
+>   matching option in the Frames picker with **zero `maseQ` upload** (on mixed local + UUID
+>   pairs, only the local frame uploads), and asserts the outgoing `eb1hJf`/`nprQif` submit
+>   body carries the exact UUID(s). Cross-project and un-captioned UUIDs still exit 36 at
+>   zero cost before submit; `@Name` frames fail earlier with a CLI usage error (exit 2,
+>   path does not exist). An account served labs.google keeps the labs driver for unported
+>   forms.
 
 ```text
 gflow video i2v --initial-frame INITIAL [--end-frame LAST] PROMPT [--model] [--duration] [--resolution] [--count] [--aspect] [--ui-mode] [...]
@@ -1077,11 +1087,14 @@ readback could not prove the upload saved (`RpcResponseUnavailableError`; check 
 project before re-running); **27** — Flow's upload endpoint rejected a
 local frame file (`MediaUploadRejectedError`; try re-encoding, e.g.
 `ffmpeg -i in.jpg -q:v 2 -map_metadata -1 out.jpg`, or reference the asset by
-UUID instead); **9** — a frame UUID could not be located in the project's media
-picker **and** had no integrity-verified local fallback to upload
+UUID instead); **9** — on `labs.google`, a frame UUID could not be located in the
+project's media picker **and** had no integrity-verified local fallback to upload
 (`TransportTimeoutError`; wrong `--project`, foreign UUID, or the recorded
 local file is missing/changed — since v0.58.0 a reachable verified local file
-rescues a picker miss instead of failing).
+rescues a picker miss instead of failing); **32** — on `flow.google.com` (#1542),
+a same-project frame UUID's tile did not appear in the project grid within ~90 s or
+was missing/ambiguous in the Frames picker (`ReferenceNotFoundError`; no local-file
+upload fallback).
 
 ## `gflow video r2v`
 
@@ -1328,8 +1341,9 @@ reach for it before spending anything.
 > slider is set, waits for the label to re-price, and refuses a missing, unconfirmed or
 > over-limit quote (exit 45, nothing billed). The settings popover is opened only when
 > `--duration` or `--max-credits` needs it. `--browser-visibility auto|headless|headed`
-> overrides `GFLOW_CLI_BROWSER_VISIBILITY`; extend drives Flow's UI, so `auto` runs it headed
-> ([BROWSER_MODES.md](BROWSER_MODES.md)). When Flow shows the Extend menu item disabled,
+> overrides `GFLOW_CLI_BROWSER_VISIBILITY`; extend drives Flow's UI, which is measured headless
+> on flow.google.com, so `auto` runs it headless (`headed` shows the window; the labs.google
+> extend stays headed) ([BROWSER_MODES.md](BROWSER_MODES.md)). When Flow shows the Extend menu item disabled,
 > gflow does not click it and exits 35, or 37 when Flow also shows its insufficient-credits
 > warning; nothing is submitted ([#1334](https://github.com/ffroliva/gflow-cli/issues/1334)).
 > The result is downloaded to `--out-file` (default: `videos/<date>/<source>_extend.mp4` in
@@ -2872,7 +2886,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `7`  | `WireFormatError`     | Unexpected response shape — Flow API changed. **Also a refused video submit** (flow.google.com, [#1178](https://github.com/ffroliva/gflow-cli/issues/1178)): the submit was not the run asked for (a dropped frame, another asset) and gflow aborted it before it was sent — the hint then says *billed nothing*; without that hint it was already sent and may be billed, so check the project before re-running. **Also `RpcResponseUnavailableError`** (flow.google.com): Chrome lost the reply body of a project create, rename or upload ([#1009](https://github.com/ffroliva/gflow-cli/issues/1009)), or a project create or rename got no reply within 120 s ([#1037](https://github.com/ffroliva/gflow-cli/issues/1037)), and gflow could not confirm the outcome by reading the project back | File a bug (do NOT include captured tokens or signed URLs). **For `RpcResponseUnavailableError` the write may have saved:** open the project and check its title or the uploaded file before re-running, or you may get a duplicate (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
 | `8`  | `AuthMissingError`    | Required auth credential is absent from profile   | `gflow auth login --profile <name>`                        |
 | `9`  | `TransportTimeoutError` | Browser/API operation exceeded its timeout (incl. an i2v frame UUID not found in the media picker, #287; or a wedged submission stage — the error names the stage and your Playwright version) | Retry; raise the relevant timeout. **If the detail says `clicking submit`, `not terminal`, `unreadable` or `was lost`, or `--json` shows `retryable: false`, the submit already went out ([#1010](https://github.com/ffroliva/gflow-cli/issues/1010)): check the project in Flow before re-running, because a re-run bills again.** A lost **image** reply is recovered from the project grid since v0.89.1 ([#1075](https://github.com/ffroliva/gflow-cli/issues/1075)), so exit 9 there means the grid did not show exactly the requested images. A lost **video** reply is followed to the clip when the run uploaded a file (`--ref`, `--initial-frame`, `--end-frame`; [#1112](https://github.com/ffroliva/gflow-cli/issues/1112)), so exit 9 with `unreadable` there means no clip, or more than one, carried the upload. A one-clip t2v run is followed by its exact prompt and model ([#1141](https://github.com/ffroliva/gflow-cli/issues/1141)), so `was lost` there means the project listing could not name exactly one clip; t2v with `--count` above 1 and character-only r2v still exit 9. For a frame-UUID miss verify the UUID belongs to the `--project` passed; for a `stage_stalled` abort check your Playwright is in range (see [KNOWN_ISSUES](KNOWN_ISSUES.md)) |
-| `10` | `WafRejectionError`   | Flow security layer rejected the request          | Change prompt/request and retry; a second `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal on a direct submit is final (`next_action: none`): wait out the cooldown in [ACCOUNT_SAFETY.md](ACCOUNT_SAFETY.md) |
+| `10` | `WafRejectionError`   | Flow security layer rejected the request          | A `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is not caused by the prompt. Follow the error's `next_action`: `reconcile` (a 4K upscale, or a refusal after Flow accepted the request) means check the Flow project and credit balance before running again; `wait` means wait out the cooldown first. A second such refusal on a direct submit is final (`next_action: wait`): wait out the cooldown in [ACCOUNT_SAFETY.md](ACCOUNT_SAFETY.md) |
 | `11` | `ConfigurationError`  | Local configuration or browser mode is invalid, including a malformed row in a `gflow run` config, an `image batch` manifest, a `movie` manifest or a `video chain` manifest (#935: `image batch` reported these as exit 2 before); a `--project` id Flow answers with its `/404?reason=project` page, meaning not found or not accessible to this account ([#974](https://github.com/ffroliva/gflow-cli/issues/974), [#1053](https://github.com/ffroliva/gflow-cli/issues/1053)); an output folder gflow cannot write to (`--out`, `GFLOW_CLI_OUTPUT_DIR`, `GFLOW_CLI_STORAGE_URI`), after a generation that succeeded: the asset is still in the Flow project ([#1091](https://github.com/ffroliva/gflow-cli/issues/1091); a generated video clip keeps exit 6); a cloud `GFLOW_CLI_STORAGE_URI` combined with `video t2v`/`i2v`/`r2v --out-file`, `video chain` or `movie run --stitch`, refused before billing ([#1008](https://github.com/ffroliva/gflow-cli/issues/1008)) — on the migrated `flow.google.com` host also a request the host cannot take as given (no `--project`, a model its menu does not offer, a `--duration` its settings pane renders no control for); includes `ProfileLockedError` (same-profile lease contention: another `gflow`/daemon/MCP call already owns this profile; also a Chrome window you opened yourself holding the profile, [#984](https://github.com/ffroliva/gflow-cli/issues/984) — close it or use another `--profile`), `ProfileAccessError` (Windows Chrome cannot write the profile directory; raised at the generation client's launch), and `ProfileEngineDowngradeError` (the profile was last written by a newer Chromium major than the bundled engine about to open it — see [AUTHENTICATION § Chromium downgrade guard](AUTHENTICATION.md#chromium-downgrade-guard)) | Fix the option/env var shown in the error; for lease contention wait, use a different `--profile`, or set `GFLOW_CLI_LEASE_WAIT_SECONDS=N` to wait bounded; for profile access denial grant write access to the complete profile directory or use a writable profile; upgrade gflow-cli/Playwright or re-run `gflow auth login` for a downgrade refusal |
 | `12` | `AuthLoginTimeoutError` | Browser sign-in was not completed in time       | Re-run login or raise `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`       |
 | `13` | `SecurityError`       | Unsafe local profile or secret handling blocked   | Follow the error's safety guidance                         |
@@ -2894,11 +2908,11 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |
 | `31` | `FlowAppError`        | Flow did not serve the page gflow asked for. Two shapes: its error-boundary page rendered instead of the editor (a transient client-side crash), or it redirected to `flow.google.com/about` instead of the project ([#756](https://github.com/ffroliva/gflow-cli/issues/756)) | Crash: retry shortly; if it persists, Flow itself is degraded. `/about`: run `gflow auth login --profile <name>` and finish Google's "Confirm it's you" if it asks; then open the project in a browser on that host and confirm this account can reach it. A retry is **measured** not to help — 5/5 consecutive attempts during a live occurrence landed on `/about` again ([2026-09-11](superpowers/spikes/2026-09-11-about-redirect-is-stable-for-an-account.md); the [2026-09-10 run](superpowers/spikes/2026-09-10-about-redirect-stability.md) got 0/5 only because the redirect had stopped reproducing) — so gflow does not flag it retryable. One cause is measured since: Google wanted the account to "Confirm it's you" while its cookies were healthy ([2026-09-23](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-23-about-cta-leads-to-google-reauth.md)); `gflow auth login` waits on that check ([#902](https://github.com/ffroliva/gflow-cli/issues/902)) |
-| `32` | `ReferenceNotFoundError` | A referenced media NAME is not in this project's picker. Flow indexes a short auto-caption, not the generation prompt, so a prompt used as a reference name never matches. On flow.google.com it is also raised for an image character (#723) when no picker option is titled exactly the name, several are, or the match is media; after up to ~90 s of reloads, for a catalogued same-`--project` UUID ref (#995) whose image is no longer in the project grid (deleted in Flow); and when an `@` reference attaches out of order, landing before a chip already in the prompt (#997), before anything is submitted | Reference the asset by its media UUID (if Flow deleted it, regenerate it or pass its local file), pass a local file with `--ref`, or check what exists with `gflow data list images`. For a character the picker never offers (#1333), check the name with `gflow character list --project <id>`; when several options or a media asset share the name, rename the colliding asset in Flow, or give the character a unique one-word name. Out of order: re-run; if it repeats, report it with the reference count and window size |
+| `32` | `ReferenceNotFoundError` | A referenced media NAME is not in this project's picker. Flow indexes a short auto-caption, not the generation prompt, so a prompt used as a reference name never matches. On flow.google.com it is also raised for an image character (#723) when no picker option is titled exactly the name, several are, or the match is media; after up to ~90 s of reloads, for a catalogued same-`--project` UUID ref (`image i2i --ref`, #995, or `video i2v` Start/End frame, #1542) whose image is no longer in the project grid (deleted in Flow); and when an `@` reference attaches out of order, landing before a chip already in the prompt (#997), before anything is submitted | Reference the asset by its media UUID (if Flow deleted it, regenerate it or pass its local file), pass a local file with `--ref`, or check what exists with `gflow data list images`. For a character the picker never offers (#1333), check the name with `gflow character list --project <id>`; when several options or a media asset share the name, rename the colliding asset in Flow, or give the character a unique one-word name. Out of order: re-run; if it repeats, report it with the reference count and window size |
 | `33` | — (`gflow doctor` verdict) | Doctor found warn/fail findings — a successful diagnosis, not an error class | Review the report; see [`gflow doctor`](#gflow-doctor) |
 | `34` | `SyncPartialError`    | `gflow data sync` failed on some projects but succeeded on others — completed writes stay committed | Retryable: re-run the same command; it resumes with what is still nameless (see [`gflow data sync`](#gflow-data-sync)) |
 | `35` | `ExtendUnavailableError` | No Veo extend model is orderable for this account and aspect — the extend family is tier-gated and there is no square variant — or, on flow.google.com, Flow shows the Extend menu item disabled for the account (beside a plan-upgrade link; a plan upgrade or a top-up may clear it, #1334). **Never auto-retry**: neither clears on its own. |
-| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; local-file video i2v/r2v; `image t2i`; local-file `image i2i`; and `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), other image UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
+| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
 | `37` | `InsufficientCreditsError` | The account's balance is short **for the model it asked for**, so Flow **replaced** the submit control with its `Insufficient credits warning` instead of disabling it. Short, not necessarily empty: measured 2026-09-07, an account holding **50** credits requesting `--model veo-quality` (**100**) rendered the warning. Recognised by the warning's class, so it does not depend on the UI language ([#745](https://github.com/ffroliva/gflow-cli/issues/745)). Explicitly **not** selector drift (23): reporting it as drift told users to file a frontend bug over a credit shortfall | Check the balance with `gflow credits user`, then pick a cheaper `--model` (`veo-lite` costs 10), top up, or wait for the allowance to reset. Nothing was submitted, so no credit was spent. `gflow image` draws on a separate daily quota and may still work |
 | `38` | `FlowAccountChooserError` | The post-migration hop landed on Google's account chooser and the profile's recorded account (`.gflow_account`) could not be selected automatically (row absent, click-through did not return to the editor, or `--account` mismatch) | **Not retryable**: run `gflow auth login --profile <name>` and complete the chooser manually, while signed in as the recorded account (re-run `gflow auth login` if the chooser offers a different session) |
 | `39` | `FlowAccessUnavailableError` | Flow loaded and routed to its own "you don't have access" screen (`<flow-pinhole-unavailable-screen>`): this Google account has no Flow entitlement. Detected by component, not by URL — the hop is client-side (`flow.google.com/` answers 200) and the path varies (`/unavailable`, `/u/8/unavailable`). Explicitly **not** auth expiry (3/8) and **not** selector drift (23): nothing expired and nothing drifted | **Not retryable, and signing in again cannot change it.** Flow needs an age-verified account in a supported region on a Google AI Plus/Pro/Ultra or qualifying Workspace plan — check which applies at [Google's eligibility page](https://support.google.com/flow/answer/16353333) and open https://flow.google.com in a browser on this account to confirm |
@@ -2944,7 +2958,7 @@ if [ "$rc" -ne 0 ]; then
     7)   echo "Flow API shape changed — upgrade gflow-cli or file a bug"; exit 1 ;;
     8)   echo "Auth profile is missing a required credential — run: gflow auth login"; exit 1 ;;
     9|12) echo "Operation timed out — if it was after submit, check the project in Flow before re-running"; exit 1 ;;
-    10)  echo "Flow rejected the request — adjust the prompt/request and retry"; exit 1 ;;
+    10)  echo "Flow refused the request — follow next_action in the error (wait, or reconcile a possible charge)"; exit 1 ;;
     11)  echo "Configuration error — fix the option or env var shown above"; exit 1 ;;
     13)  echo "Security guard blocked unsafe local state — follow the error guidance"; exit 1 ;;
     14)  echo "Sign-in rejected the browser (navigator.webdriver) — run: gflow auth login"; exit 1 ;;

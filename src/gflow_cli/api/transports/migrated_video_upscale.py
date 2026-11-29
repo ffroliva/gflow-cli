@@ -18,7 +18,9 @@ from typing import TYPE_CHECKING
 import structlog
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote, resolve_max_credits
-from gflow_cli.api.transports.batchexecute import rpc_errors
+from gflow_cli.api.refusal import upscale_refusal
+from gflow_cli.api.transports._mc_common import promo_dismissed
+from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON, rpc_errors
 from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL
 from gflow_cli.api.transports.migrated_upscale import (
     DOWNLOAD_BUTTON_SELECTOR,
@@ -236,6 +238,11 @@ def _export_refusal_listener(
             return
         for err in rpc_errors(text):
             if err.rpcid in _EXPORT_RPCIDS:
+                if UNUSUAL_ACTIVITY_REASON in err.reasons:
+                    settle_exception(
+                        failed, upscale_refusal(rpcid=err.rpcid, code=err.code, scale=scale_norm)
+                    )
+                    return
                 settle_exception(
                     failed,
                     WireFormatError(
@@ -327,48 +334,49 @@ async def upscale_video_migrated(
         Raw video (MP4 or GIF) bytes.
     """
     scale_norm = _normalize_scale(scale)
-    with nothing_submitted():  # #1320: the menu click below is the first send
-        log.info(
-            "migrated_video_upscale.navigate",
-            project_id=project_id,
-            media_id=media_id,
-            scale=scale_norm,
-        )
-        await _open_download_menu(page, project_id=project_id, media_id=media_id)
+    async with promo_dismissed(page):  # #1557: the promo can cover the menu
+        with nothing_submitted():  # #1320: the menu click below is the first send
+            log.info(
+                "migrated_video_upscale.navigate",
+                project_id=project_id,
+                media_id=media_id,
+                scale=scale_norm,
+            )
+            await _open_download_menu(page, project_id=project_id, media_id=media_id)
 
-        btn_target = await find_download_menu_item(
-            page, scale_norm, route="video_upscale", accepted=VALID_VIDEO_SCALES
-        )
-        if await is_menu_item_disabled(btn_target):
-            raise _unavailable_error(scale_norm)
-        if scale_norm == "4k":
-            cap = resolve_max_credits(max_credits, get_settings().max_credits)
-            if cap is not None:
-                raw_text = btn_target.inner_text
-                label = await raw_text() if callable(raw_text) else str(raw_text)
-                quoted = parse_credit_quote(_SCALE_TOKEN_RE.sub("", label))
-                enforce_credit_cap(quoted=quoted, max_credits=cap, route="video_upscale")
+            btn_target = await find_download_menu_item(
+                page, scale_norm, route="video_upscale", accepted=VALID_VIDEO_SCALES
+            )
+            if await is_menu_item_disabled(btn_target):
+                raise _unavailable_error(scale_norm)
+            if scale_norm == "4k":
+                cap = resolve_max_credits(max_credits, get_settings().max_credits)
+                if cap is not None:
+                    raw_text = btn_target.inner_text
+                    label = await raw_text() if callable(raw_text) else str(raw_text)
+                    quoted = parse_credit_quote(_SCALE_TOKEN_RE.sub("", label))
+                    enforce_credit_cap(quoted=quoted, max_credits=cap, route="video_upscale")
 
-    failed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-    on_response = _export_refusal_listener(failed, scale_norm)
-    try:
-        page.on("response", on_response)
-        await install_capture_hooks(page, "gif" if scale_norm == "270p" else "video")
-        await btn_target.click()
-        budget = timeout_s if timeout_s is not None else export_timeout_s(scale_norm)
-        b64_data = await _await_capture(page, failed, scale_norm, budget)
-        video_bytes = _decode_export(b64_data, scale_norm)
-        log.info(
-            "migrated_video_upscale.completed",
-            media_id=media_id,
-            scale=scale_norm,
-            bytes=len(video_bytes),
-        )
-        return video_bytes
-    finally:
-        page.remove_listener("response", on_response)
-        if not failed.done():
-            failed.cancel()
-        elif not failed.cancelled():
-            failed.exception()  # mark retrieved: a late refusal after a capture is moot
-        await restore_capture_hooks(page)
+        failed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        on_response = _export_refusal_listener(failed, scale_norm)
+        try:
+            page.on("response", on_response)
+            await install_capture_hooks(page, "gif" if scale_norm == "270p" else "video")
+            await btn_target.click()
+            budget = timeout_s if timeout_s is not None else export_timeout_s(scale_norm)
+            b64_data = await _await_capture(page, failed, scale_norm, budget)
+            video_bytes = _decode_export(b64_data, scale_norm)
+            log.info(
+                "migrated_video_upscale.completed",
+                media_id=media_id,
+                scale=scale_norm,
+                bytes=len(video_bytes),
+            )
+            return video_bytes
+        finally:
+            page.remove_listener("response", on_response)
+            if not failed.done():
+                failed.cancel()
+            elif not failed.cancelled():
+                failed.exception()  # mark retrieved: a late refusal after a capture is moot
+            await restore_capture_hooks(page)

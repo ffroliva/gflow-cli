@@ -105,6 +105,7 @@ from gflow_cli.api.transports.batchexecute import (  # noqa: E402
     parse_frames,
     rpc_errors,
 )
+from gflow_cli.api.transports.direct_http import _gateway  # noqa: E402
 from gflow_cli.api.transports.direct_http._mint import PageTokenSource  # noqa: E402
 from gflow_cli.api.transports.direct_http._mint import _mint as mint_token  # noqa: E402
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel  # noqa: E402
@@ -228,7 +229,9 @@ class Wire:
                 "at": self.tokens.at,
             }
         )
-        req = dh._post_request(rpcid, f"/project/{project_id}", self.tokens, self.headers, body)  # noqa: SLF001
+        req = _gateway._post_request(  # noqa: SLF001
+            rpcid, f"/project/{project_id}", self.tokens, self.headers, body
+        )
         if source_path:
             req.url = req.url.copy_set_param("source-path", source_path)
         t0 = time.perf_counter()
@@ -243,7 +246,9 @@ class Wire:
     async def send_body(
         self, rpcid: str, body: str, project_id: str
     ) -> tuple[int | None, str, int]:
-        req = dh._post_request(rpcid, f"/project/{project_id}", self.tokens, self.headers, body)  # noqa: SLF001
+        req = _gateway._post_request(  # noqa: SLF001
+            rpcid, f"/project/{project_id}", self.tokens, self.headers, body
+        )
         t0 = time.perf_counter()
         try:
             resp = await self.hx.send(req)

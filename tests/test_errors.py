@@ -960,17 +960,17 @@ def test_waf_refusal_final_is_not_retryable_and_not_charged() -> None:
     assert exit_code_for(err) == 10
     assert err.charged == "no"
     assert err.retryable is False
-    assert err.next_action == "none"
+    assert err.next_action == "wait"
     assert is_retryable(err) is False
 
     pd = err.to_problem_details()
     assert pd["charged"] == "no"
-    assert pd["next_action"] == "none"
+    assert pd["next_action"] == "wait"
     assert pd["type"] == "https://gflow-cli.dev/errors/waf-rejection"
 
     mcp_dict = _gflow_error_dict(err)
     assert mcp_dict["charged"] == "no"
-    assert mcp_dict["next_action"] == "none"
+    assert mcp_dict["next_action"] == "wait"
     assert mcp_dict["retryable"] is False
 
 
