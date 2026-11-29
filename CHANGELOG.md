@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
+  now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
+  (GitHub credits nobody without one), and a commit whose committer is an AI identity. An indented
+  example quoted in a commit body passes, as does prose such as "Generated with Claude Code (see
+  PR)" (the bare footer now needs a URL in its parentheses), and run with no arguments it excludes only
+  `refs/remotes/origin/develop` and `refs/remotes/upstream/develop`.
 - **The video download-menu upscales run headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Under `auto` on
   flow.google.com, `video upscale --scale 720p` and `--scale 270p` drive the download menu in a
   headless browser, on the CLI and on `gflow_upscale_video`: each ran twice headless matching a
