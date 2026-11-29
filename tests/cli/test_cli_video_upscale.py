@@ -40,9 +40,11 @@ def _invoke(
 
     with ExitStack() as stack:
         stack.enter_context(patch("gflow_cli.cli_image._resolve_profile", return_value="default"))
-        stack.enter_context(patch("gflow_cli.cli_video._resolve_profile", return_value="default"))
         stack.enter_context(
-            patch("gflow_cli.cli_video._make_provider_dir", return_value=Path("/tmp/p"))
+            patch("gflow_cli.cli_video_upscale._resolve_profile", return_value="default")
+        )
+        stack.enter_context(
+            patch("gflow_cli.cli_video_upscale._make_provider_dir", return_value=Path("/tmp/p"))
         )
         if catalog_project is not None or "lookup_project_in_catalog" in str(stack):
             stack.enter_context(
@@ -58,7 +60,9 @@ def _invoke(
                 )
             )
         if client is not None:
-            stack.enter_context(patch("gflow_cli.cli_video.FlowApiClient", return_value=client))
+            stack.enter_context(
+                patch("gflow_cli.cli_video_upscale.FlowApiClient", return_value=client)
+            )
         return runner.invoke(main, args, catch_exceptions=False)
 
 
@@ -149,3 +153,60 @@ def test_video_upscale_unavailable_exit_22(runner: CliRunner, tmp_path: Path) ->
         tmp_path=tmp_path,
     )
     assert result.exit_code == 22, result.output
+
+
+# --- --json (#1572) ------------------------------------------------------------------
+
+
+def test_video_upscale_json_prints_the_mcp_result_shape(runner: CliRunner, tmp_path: Path) -> None:
+    import json
+
+    from gflow_cli.api.generation_route import Route
+    from gflow_cli.api.submit_policy import BrowserVisibility
+
+    saved = tmp_path / f"{_MEDIA_ID}_1080p.mp4"
+    saved.write_bytes(b"x" * 7)
+    client = _mock_client(saved)
+    client.upscale_route = Route.DIRECT
+    client.visibility = BrowserVisibility.HEADLESS
+    result = _invoke(
+        runner,
+        ["video", "upscale", _MEDIA_ID, "--scale", "1080p", "--project", _PROJECT_ID, "--json"],
+        client=client,
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "status": "ok",
+        "media_id": _MEDIA_ID,
+        "project_id": _PROJECT_ID,
+        "scale": "1080p",
+        "path": str(saved),
+        "bytes": 7,
+        "route": "direct",
+        "visibility": "headless",
+    }
+
+
+def test_video_upscale_json_refusal_reads_charged_and_next_action(runner: CliRunner) -> None:
+    import json
+
+    from gflow_cli.api.refusal import upscale_refusal
+
+    client = _mock_client(Path("unused.mp4"))
+    client.upsample_video = AsyncMock(
+        side_effect=upscale_refusal(rpcid="p0UkFb", code=7, scale="1080p")
+    )
+    result = _invoke(
+        runner,
+        ["video", "upscale", _MEDIA_ID, "--scale", "1080p", "--project", _PROJECT_ID, "-o", "json"],
+        client=client,
+    )
+    assert result.exit_code == 10
+    error = json.loads(result.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "wait")
+
+
+def test_video_upscale_short_o_with_a_directory_points_to_out(runner: CliRunner) -> None:
+    result = _invoke(runner, ["video", "upscale", _MEDIA_ID, "-o", "./clips"])
+    assert result.exit_code == 2
+    assert "use --out ./clips" in result.output

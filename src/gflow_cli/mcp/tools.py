@@ -2027,24 +2027,18 @@ async def _run_upscale_tool(
     ):
         target = await upscale(client, resolved_project, out_path)
 
-    from gflow_cli.storage import is_cloud_path
+    from gflow_cli.json_output import upscale_result
 
-    target_path = Path(str(target))
-    file_bytes = (
-        target_path.stat().st_size if target_path.exists() and not is_cloud_path(target) else 0
-    )
-    return {
-        "status": "ok",
-        "media_id": media_id,
-        "project_id": resolved_project,
-        "scale": scale_label,
-        "path": str(target),
-        "bytes": file_bytes,
+    return upscale_result(
+        media_id=media_id,
+        project_id=resolved_project,
+        scale=scale_label,
+        target=target,
         # The route taken, not the planned one; only upsample_video sets it (an image
         # upscale has no direct route, so its planned route is the one taken).
-        "route": (client.upscale_route if kind == "video" else route).value,
-        "visibility": client.visibility.value,
-    }
+        route=(client.upscale_route if kind == "video" else route).value,
+        visibility=client.visibility.value,
+    )
 
 
 @server.tool(

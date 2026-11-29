@@ -314,7 +314,6 @@ _PARAM_ALIASES: dict[str, str] = {
     "enable_mode": "enabled",  # CLI --enable-mode / tool `enabled`: same switch
     "disabled": "enabled",
     "output_file": "out_file",  # --out-file PATH (#1158)
-    "out_dir_deprecated": "out_dir",  # video upscale: deprecated -o DIR for --out DIR
     "yes": "confirm",  # CLI --yes confirmation flag -> MCP confirm boolean (#1363)
 }
 

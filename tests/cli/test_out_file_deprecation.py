@@ -13,7 +13,6 @@ from click.testing import CliRunner as _CliRunner
 
 from gflow_cli._cli_helpers import (
     OutputFormatOption,
-    UpscaleLegacyShortOption,
     out_file_option,
 )
 from gflow_cli.cli import main
@@ -118,7 +117,7 @@ def test_click_tree_guard() -> None:
 
     Exactly the nine commands, plus the --out-file bridge verbs, have --out-file.
     Any option anywhere spelled -o or --output must NOT be a Path.
-    Every -o/--output is an OutputFormatOption (except video upscale legacy -o guard).
+    Every -o/--output is an OutputFormatOption.
     """
     commands: dict[str, click.Command] = {}
 
@@ -151,7 +150,7 @@ def test_click_tree_guard() -> None:
                     assert not isinstance(param.type, click.Path), (
                         f"{path} option {param.opts} is an invalid path-typed -o/--output"
                     )
-                    assert isinstance(param, (OutputFormatOption, UpscaleLegacyShortOption)), (
+                    assert isinstance(param, OutputFormatOption), (
                         f"{path} option {param.opts} is not an OutputFormatOption"
                     )
 
@@ -307,9 +306,9 @@ def test_video_upscale_out_deprecation(tmp_path: Path) -> None:
 
     with (
         patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
-        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
-        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
-        patch("gflow_cli.cli_video.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_video_upscale._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video_upscale._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video_upscale.FlowApiClient", return_value=mock_client),
     ):
         res_new = runner.invoke(
             main, ["video", "upscale", _MEDIA_ID, "--out", str(dir1), "--project", "PROJ1"]

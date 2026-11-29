@@ -284,3 +284,34 @@ def edit_video_result(
         project_id=result.project_id,
         workflow_id=result.workflow_id,
     )
+
+
+def upscale_result(
+    *,
+    media_id: str,
+    project_id: str,
+    scale: str,
+    target: Any,
+    route: str,
+    visibility: str,
+) -> dict[str, Any]:
+    """The result of ``image upscale`` / ``video upscale``, shared by ``--json`` and MCP.
+
+    ``route`` is the route taken (``direct`` or ``ui``); ``bytes`` is 0 for a cloud target.
+    """
+    from pathlib import Path
+
+    from gflow_cli.storage import is_cloud_path
+
+    path = Path(str(target))
+    size = path.stat().st_size if not is_cloud_path(target) and path.exists() else 0
+    return {
+        "status": "ok",
+        "media_id": media_id,
+        "project_id": project_id,
+        "scale": scale,
+        "path": str(target),
+        "bytes": size,
+        "route": route,
+        "visibility": visibility,
+    }
