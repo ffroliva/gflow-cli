@@ -18,7 +18,7 @@ import json
 import traceback
 from typing import TYPE_CHECKING, Any
 
-from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for
+from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for, outcome_members
 
 # Re-exported: command modules emitting their own --json payload exit with the same code.
 from gflow_cli.errors import exit_code_for as exit_code_for
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult
+    from gflow_cli.errors import NextAction
     from gflow_cli.services.doctor import DoctorReport
 
 
@@ -88,32 +89,40 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
 
 #: Failures raised before a command's handler ran, with the type URI and outcome the MCP
 #: server already uses for the same failure (``mcp/tools.py``), so both surfaces agree.
-_PREFLIGHT_KINDS: dict[str, tuple[str, str]] = {
+_PREFLIGHT_KINDS: dict[str, tuple[str, NextAction]] = {
     "no-profile": ("No Profile Found", "reauth"),
     "no-default-profile": ("No Default Profile", "fix_input"),
     "bad-parameter": ("Invalid Parameter", "fix_input"),
 }
 
 
-def preflight_payload(detail: str, *, kind: str, cls: str, exit_code: int = 2) -> dict[str, Any]:
+def preflight_payload(
+    detail: str,
+    *,
+    kind: str,
+    cls: str,
+    exit_code: int = 2,
+    title: str | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
     """A failure raised before the command's handler ran (#1589): nothing reached Flow.
 
     ``kind`` is ``no-profile`` (no profile, or no saved session for it),
     ``no-default-profile`` or ``bad-parameter`` (a usage error raised by the command).
+    ``title`` and ``extra`` members follow the MCP envelope for the same failure.
     """
-    title, next_action = _PREFLIGHT_KINDS[kind]
+    default_title, next_action = _PREFLIGHT_KINDS[kind]
     return {
         "status": "fail",
         "error": {
             "type": f"https://gflow-cli.dev/errors/{kind}",
-            "title": title,
+            "title": title or default_title,
             "detail": detail,
-            "charged": "no",
-            "next_action": next_action,
+            **outcome_members("no", next_action),
             "class": cls,
             "exit_code": exit_code,
             "exit_code_legacy": exit_code,
-            "retryable": False,
+            **extra,
         },
     }
 

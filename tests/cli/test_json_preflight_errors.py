@@ -58,6 +58,10 @@ def test_missing_session_under_json_is_a_json_error(tmp_path: Path) -> None:
     assert result.exit_code == 2
     error = _error(result.stdout)
     assert error["type"] == "https://gflow-cli.dev/errors/no-profile"
+    assert (error["class"], error["title"]) == (
+        "ProfileDirectoryNotFound",
+        "Profile Directory Not Found",
+    )
     assert (error["charged"], error["next_action"]) == ("no", "reauth")
     assert "ghost" in str(error["detail"])
 
@@ -80,3 +84,17 @@ def test_missing_session_in_text_mode_is_unchanged(tmp_path: Path) -> None:
     assert result.exit_code == 2
     assert "No session for profile 'ghost'" in result.output
     assert not result.stdout.lstrip().startswith("{")
+
+
+def test_no_default_profile_under_json_names_the_available_profiles() -> None:
+    with patch.object(
+        profile_store,
+        "resolve_profile",
+        side_effect=profile_store.NoDefaultProfileError(["alpha", "beta"]),
+    ):
+        result = _run(["video", "upscale", _MEDIA_ID, "--project", _PROJECT_ID, "--json"])
+    assert result.exit_code == 2
+    error = _error(result.stdout)
+    assert error["type"] == "https://gflow-cli.dev/errors/no-default-profile"
+    assert (error["charged"], error["next_action"]) == ("no", "fix_input")
+    assert error["available_profiles"] == ["alpha", "beta"]

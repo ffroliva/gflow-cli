@@ -1153,9 +1153,17 @@ def _resolve_profile(profile: str | None) -> str:
     try:
         return profile_store.resolve_profile(None)
     except profile_store.NoProfilesError as exc:
-        _preflight_exit(f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", exc)
+        _preflight_exit(
+            f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", type(exc).__name__
+        )
     except profile_store.NoDefaultProfileError as exc:
-        _preflight_exit(f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-default-profile", exc)
+        _preflight_exit(
+            f"[yellow]{escape(str(exc))}[/yellow]",
+            str(exc),
+            "no-default-profile",
+            type(exc).__name__,
+            available_profiles=exc.available,
+        )
 
 
 def _make_provider_dir(profile_name: str) -> Path:
@@ -1172,18 +1180,19 @@ def _make_provider_dir(profile_name: str) -> Path:
             "Run [bold]gflow auth login[/bold] first.",
             f"No session for profile '{profile_name}'. Run gflow auth login first.",
             "no-profile",
+            "ProfileDirectoryNotFound",
+            title="Profile Directory Not Found",
         )
     return pdir
 
 
 def _preflight_exit(
-    rich_message: str, detail: str, kind: str, exc: Exception | None = None
+    rich_message: str, detail: str, kind: str, cls: str, **payload: Any
 ) -> NoReturn:
     """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.meta.get(_JSON_OUTPUT_META):
-        cls = type(exc).__name__ if exc is not None else "AuthMissingError"
-        json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls))
+        json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls, **payload))
     else:
         _console.print(rich_message)
     sys.exit(2)
