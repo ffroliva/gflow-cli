@@ -48,6 +48,13 @@ def test_an_ai_attribution_line_is_reported(line: str) -> None:
     assert trailers.offending_lines(f"fix: a thing\n\nbody\n\n{line}\n") == [line]
 
 
+def test_a_footer_above_the_trailer_block_is_reported() -> None:
+    # The usual layout: the footer is its own paragraph above the trailers.
+    footer = "🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+    message = f"fix: a thing\n\n{footer}\n\nSigned-off-by: Jane Doe <jane@example.com>\n"
+    assert trailers.offending_lines(message) == [footer]
+
+
 @pytest.mark.parametrize(
     "message",
     [

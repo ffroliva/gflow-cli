@@ -67,21 +67,20 @@ def is_ai_email(text: str) -> bool:
 
 
 def offending_lines(message: str) -> list[str]:
-    """Return the lines of ``message``'s trailer block that credit an AI assistant.
+    """Return the lines of ``message`` that credit an AI assistant.
 
-    Only the final blank-line-separated paragraph is inspected so quoted example trailers
-    in the body pass. Trailer lines with e-mails are judged by e-mail address, while
-    ``Co-authored-by:`` / ``Assisted-by:`` trailers without e-mails reject standalone
-    assistant names without matching human names such as Claude Dupont or Jules Martin.
+    A footer is reported on any line; trailers only in the final blank-line-separated
+    paragraph, so quoted example trailers in the body pass. A trailer with an e-mail is
+    judged by the address; a ``Co-authored-by:`` / ``Assisted-by:`` trailer without one is
+    refused when its value is a bare assistant name, so Claude Dupont or Jules Martin pass.
     """
+    # The footer usually sits in its own paragraph above the trailers; its shape is strict
+    # enough to read on every line.
+    found = [line for raw in message.splitlines() if _FOOTER.match(line := raw.strip())]
     paragraphs = [p for p in _BLANK_LINE.split(message.strip()) if p.strip()]
-    if not paragraphs:
-        return []
-    found = []
-    for raw in paragraphs[-1].splitlines():
+    for raw in paragraphs[-1].splitlines() if paragraphs else []:
         line = raw.strip()
         if _FOOTER.match(line):
-            found.append(line)
             continue
         if _ANY_TRAILER.match(line) and is_ai_email(line):
             found.append(line)
