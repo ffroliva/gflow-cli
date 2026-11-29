@@ -281,6 +281,10 @@ Options:
                             catalog when omitted; pass it explicitly for images
                             gflow didn't record (e.g. generated in the web UI).
   --out PATH                Output directory (see "Output paths" below).
+  -o, --output [json|table] Output format. json prints the result, or on failure the
+                            RFC 9457 error with `charged` and `next_action`, on stdout
+                            (the MCP tool's fields). `-o DIR` is refused: use --out DIR.
+  --json                    Alias for -o json.
   --profile NAME            Profile name (overrides default).
   --transport ui_automation Override transport strategy (advanced).
 ```
@@ -403,6 +407,10 @@ Options:
                             GFLOW_CLI_BROWSER_VISIBILITY. auto (default) runs a
                             measured shape headless and the rest headed
                             (docs/BROWSER_MODES.md).
+  -o, --output [json|table] Output format. json prints the result, or on failure the
+                            RFC 9457 error with `charged` and `next_action`, on stdout
+                            (the MCP tool's fields). `-o DIR` is refused: use --out DIR.
+  --json                    Alias for -o json.
   --profile NAME            Profile name (overrides default).
 ```
 
@@ -411,7 +419,14 @@ Examples:
 ```bash
 gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p
 gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 270p
+gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p --json
 ```
+
+With `--json`, a saved export prints `{"status": "ok", "media_id", "project_id", "scale",
+"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`), the
+same fields `gflow_upscale_video` returns. A failure prints `{"status": "fail", "error": {...}}`
+with the exit code, `charged` and `next_action`, so a refused 1080p export reads `charged: "no"`,
+`next_action: "wait"`, exit 10 ([ERRORS](ERRORS.md)).
 
 Notes:
 

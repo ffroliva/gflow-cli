@@ -138,3 +138,86 @@ def test_upscale_4k_unavailable_maps_exit_22(runner: CliRunner, tmp_path: Path) 
         tmp_path=tmp_path,
     )
     assert result.exit_code == 22, result.output
+
+
+# --- --json (#1572) ------------------------------------------------------------------
+
+
+def test_image_upscale_json_prints_the_mcp_result_shape(runner: CliRunner, tmp_path: Path) -> None:
+    import json
+
+    from gflow_cli.api.submit_policy import BrowserVisibility
+
+    saved = tmp_path / f"{_MEDIA_ID}_2k.png"
+    saved.write_bytes(b"x" * 5)
+    client = _mock_client(saved)
+    client.visibility = BrowserVisibility.HEADED
+    result = _invoke(
+        runner,
+        ["image", "upscale", _MEDIA_ID, "--scale", "2k", "--project", _PROJECT_ID, "--json"],
+        client=client,
+        tmp_path=tmp_path,
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "status": "ok",
+        "media_id": _MEDIA_ID,
+        "project_id": _PROJECT_ID,
+        "scale": "2k",
+        "path": str(saved),
+        "bytes": 5,
+        "route": "ui",
+        "visibility": "headed",
+    }
+
+
+def test_image_upscale_json_refusal_reads_charged_and_next_action(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    import json
+
+    from gflow_cli.api.refusal import upscale_refusal
+
+    client = _mock_client(tmp_path / "unused.png")
+    client.upsample_image = AsyncMock(
+        side_effect=upscale_refusal(rpcid="SPrCad", code=7, scale="4k")
+    )
+    result = _invoke(
+        runner,
+        ["image", "upscale", _MEDIA_ID, "--scale", "4k", "--project", _PROJECT_ID, "--json"],
+        client=client,
+        tmp_path=tmp_path,
+    )
+    assert result.exit_code == 10
+    error = json.loads(result.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("maybe", "reconcile")
+
+
+def test_image_upscale_json_keeps_the_project_note_off_stdout(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    import json
+
+    from gflow_cli.api.submit_policy import BrowserVisibility
+
+    saved = tmp_path / f"{_MEDIA_ID}_2k.png"
+    saved.write_bytes(b"x")
+    client = _mock_client(saved)
+    client.visibility = BrowserVisibility.HEADED
+    other = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    result = _invoke(
+        runner,
+        ["image", "upscale", _MEDIA_ID, "--scale", "2k", "--project", _PROJECT_ID, "--json"],
+        client=client,
+        tmp_path=tmp_path,
+        catalog_project=other,
+    )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["project_id"] == _PROJECT_ID
+    assert "differs from the catalog" in result.stderr
+
+
+def test_image_upscale_short_o_with_a_directory_points_to_out(runner: CliRunner) -> None:
+    result = _invoke(runner, ["image", "upscale", _MEDIA_ID, "--scale", "2k", "-o", "./imgs"])
+    assert result.exit_code == 2
+    assert "use --out ./imgs" in result.output

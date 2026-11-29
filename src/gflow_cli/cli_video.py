@@ -33,8 +33,6 @@ from gflow_cli._cli_helpers import (
     spends_credits,
     tool_option,
     ui_surface_visibility,
-    upscale_out_dir_option,
-    upscale_visibility,
     video_client_visibility,
     video_route,
 )
@@ -76,6 +74,7 @@ from gflow_cli.cli_video_reporting import (
     _relocate_and_record_completed_video,
     _report_migrated_extend,
 )
+from gflow_cli.cli_video_upscale import upscale
 from gflow_cli.config import UiMode, get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
@@ -2569,112 +2568,7 @@ def extend(  # noqa: PLR0913
     )
 
 
-@spends_credits(True)
-@video.command(
-    "upscale",
-    short_help="Upscale a Flow-generated video to 4K/1080p (or export as 270p GIF).",
-    help=(
-        "Upscale a Flow-generated video to 4K (Ultra, spends credits) or 1080p Full HD, "
-        "download it at 720p, or export as a 270p animated GIF and save it locally.\n\n"
-        "MEDIA_ID is the UUID of a platform video — find one with `gflow data list videos`.\n\n"
-        "\b\n"
-        "Examples:\n"
-        "  gflow video upscale <mediaId> --scale 4k\n"
-        "  gflow video upscale <mediaId> --scale 1080p\n"
-        "  gflow video upscale <mediaId> --scale 720p\n"
-        "  gflow video upscale <mediaId> --scale 270p\n"
-        "  gflow video upscale <mediaId> --scale 1080p --out ~/Downloads\n"
-    ),
-)
-@browser_visibility_option()
-@click.argument("media_id")
-@click.option(
-    "--scale",
-    type=click.Choice(["4k", "1080p", "720p", "270p"], case_sensitive=False),
-    default="1080p",
-    show_default=True,
-    help=(
-        "Target quality: 4k (Ultra 2160p upscale; spends credits), 1080p (enhanced Full HD), "
-        "720p (the original download, or Flow's upscale of a smaller original), or 270p "
-        "(animated GIF export). Flow lists only some scales for some models; "
-        "an unlisted one exits 22."
-    ),
-)
-@upscale_out_dir_option()
-@click.option(
-    "--project",
-    "project_id",
-    default=None,
-    callback=_validate_project_id,
-    help=(
-        "Project that owns the video. Resolved from the local catalog when "
-        "omitted; pass it explicitly for videos gflow didn't record."
-    ),
-)
-@click.option("--profile", default=None, help="Profile name (overrides default).")
-def upscale(
-    media_id: str,
-    scale: str,
-    out_dir: Path | None,
-    project_id: str | None,
-    profile: str | None,
-) -> None:
-    """Upscale or export MEDIA_ID to the requested --scale and save it locally."""
-    if not is_media_uuid(media_id):
-        raise click.BadParameter(
-            "MEDIA_ID must be a bare UUID (8-4-4-4-12 hex).", param_hint="MEDIA_ID"
-        )
-    profile_name = _resolve_profile(profile)
-    from gflow_cli.cli_image import resolve_upscale_project_id
-
-    resolved_project = resolve_upscale_project_id(
-        media_id=media_id, explicit=project_id, profile_name=profile_name
-    )
-    provider_dir = _make_provider_dir(profile_name)
-    run_with_handlers(
-        lambda: _run_video_upscale(
-            profile_dir=provider_dir,
-            media_id=media_id,
-            project_id=resolved_project,
-            scale=scale.lower(),
-            out_dir=out_dir,
-        ),
-        cli_command="video upscale",
-    )
-
-
-async def _run_video_upscale(
-    *,
-    profile_dir: Path,
-    media_id: str,
-    project_id: str,
-    scale: str,
-    out_dir: Path | None,
-) -> None:
-    from datetime import date
-
-    from gflow_cli._cli_helpers import safe_path_text
-
-    settings = get_settings()
-    output_root = out_dir if out_dir is not None else settings.output_dir
-    ext = "gif" if scale == "270p" else "mp4"
-    out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{scale}.{ext}"
-
-    async with FlowApiClient(
-        profile_dir=profile_dir,
-        visibility=upscale_visibility(profile_dir, media_id, scale),
-        out_dir=output_root,
-    ) as client:
-        console.print(f"Upscaling video [bold]{media_id}[/bold] to {scale}...")
-        target = await client.upsample_video(
-            media_id=media_id,
-            project_id=project_id,
-            scale=scale,
-            out_path=out_path,
-        )
-        console.print(f"[bold green]Saved:[/bold green] {safe_path_text(target)}")
-
-
+video.add_command(upscale)
 video.add_command(edit)
 video.add_command(transcribe)
 video.add_command(captions)

@@ -93,7 +93,6 @@ __all__ = [
     "OutputFormatOption",
     "OutputFormatType",
     "VALID_OUTPUT_FORMATS",
-    "UpscaleLegacyShortOption",
     "_FLOW_ID_RE",
     "_handle_gflow_error",
     "_handle_unhandled_error",
@@ -320,39 +319,25 @@ def out_file_option(
     )
 
 
-class UpscaleLegacyShortOption(click.Option):
-    """Rejects legacy `-o DIR` on upscale with remediation (#1158)."""
-
-    def process_value(self, ctx: click.Context, value: Any) -> Any:
-        if value is not None:
-            raise click.UsageError(f"use --out {value}", ctx=ctx)
-        return None
-
-
 def upscale_out_dir_option(
     dest: str = "out_dir",
     *,
     help: str = "Output directory (defaults to the configured gflow output dir).",
 ) -> Callable[[Any], Any]:
-    """Decorator adding ``--out DIR`` and rejecting deprecated short form ``-o DIR`` (#1158)."""
+    """Decorator adding ``--out DIR`` (#1158).
+
+    Pair it with ``output_format_option(is_upscale_out=True)``: ``-o`` selects the output
+    format, and ``-o DIR`` is refused with ``use --out DIR``.
+    """
 
     def decorator(f: Callable[..., Any]) -> Callable[..., Any]:
-        with_legacy = click.option(
-            "-o",
-            f"{dest}_deprecated",
-            type=click.UNPROCESSED,
-            default=None,
-            expose_value=False,
-            hidden=True,
-            cls=UpscaleLegacyShortOption,
-        )(f)
         return click.option(
             "--out",
             dest,
             type=click.Path(path_type=Path, file_okay=False, dir_okay=True),
             default=None,
             help=help,
-        )(with_legacy)
+        )(f)
 
     return decorator
 

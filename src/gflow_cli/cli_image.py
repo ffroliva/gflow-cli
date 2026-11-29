@@ -48,6 +48,7 @@ from gflow_cli._cli_helpers import (
     spends_credits,
     thinking_level_option,
     tool_option,
+    upscale_out_dir_option,
     validate_t2i_flags,
 )
 from gflow_cli.api import routes
@@ -520,19 +521,14 @@ async def _run_upload(
         "subscription; on other plans use --scale 2k."
     ),
 )
+@output_format_option(allow_id=False, is_upscale_out=True)
 @click.argument("media_id")
 @click.option(
     "--scale",
     required=True,
     help="Target resolution: 2k or 4k (4k is Ultra-only). 1k is the original.",
 )
-@click.option(
-    "--out",
-    "out_dir",
-    type=click.Path(file_okay=False, path_type=Path),
-    default=None,
-    help="Output directory (defaults to the configured gflow output dir).",
-)
+@upscale_out_dir_option()
 @click.option(
     "--project",
     "project_id",
@@ -558,6 +554,7 @@ def upscale(
     project_id: str | None,
     profile: str | None,
     transport: str | None,
+    as_json: bool = False,
 ) -> None:
     """Upscale MEDIA_ID to the requested --scale and save it locally."""
     # Validate scale + mediaId format before doing anything (fail fast, exit 2).
@@ -594,8 +591,10 @@ def upscale(
             scale_label=scale.strip().lower(),
             out_dir=out_dir,
             transport=transport,
+            as_json=as_json,
         ),
         cli_command="image upscale",
+        as_json=as_json,
     )
 
 
@@ -631,7 +630,7 @@ def _resolve_upscale_project_id(*, media_id: str, explicit: str | None, profile_
     cataloged = _lookup_project_in_catalog(media_id, profile_name)
     if explicit is not None:
         if cataloged is not None and cataloged != explicit:
-            console.print(
+            Console(stderr=True).print(  # stderr: stdout may carry --json
                 f"[yellow]Note:[/yellow] --project {explicit} differs from the catalog's "
                 f"{cataloged} for this media id; using --project as given."
             )
@@ -662,6 +661,7 @@ async def _run_upscale(
     scale_label: str,
     out_dir: Path | None,
     transport: str | None = None,
+    as_json: bool = False,
 ) -> None:
     settings = get_settings()
     output_root = out_dir if out_dir is not None else settings.output_dir
@@ -671,14 +671,27 @@ async def _run_upscale(
         transport=transport,
         out_dir=output_root,
     ) as client:
-        console.print(f"Upscaling [bold]{media_id}[/bold] to {scale_label.upper()}...")
+        if not as_json:
+            console.print(f"Upscaling [bold]{media_id}[/bold] to {scale_label.upper()}...")
         target = await client.upsample_image(
             media_id=media_id,
             project_id=project_id,
             target_resolution=resolution,
             out_path=out_path,
         )
-        console.print(f"[bold green]Saved:[/bold green] {safe_path_text(target)}")
+    if as_json:
+        json_output.emit(
+            json_output.upscale_result(
+                media_id=media_id,
+                project_id=project_id,
+                scale=scale_label,
+                target=target,
+                route=Route.UI.value,  # an image upscale has no direct route
+                visibility=client.visibility.value,
+            )
+        )
+        return
+    console.print(f"[bold green]Saved:[/bold green] {safe_path_text(target)}")
 
 
 # ---------------------------------------------------------------------------
