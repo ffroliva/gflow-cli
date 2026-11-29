@@ -29,6 +29,7 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.mcp import media_trash_tools
 from gflow_cli.services import credits
 from gflow_cli.services.media_trash import restore_media_service
+from tests.e2e._visibility import expected_visibility
 
 scenarios("../features/media_trash_live.feature")
 
@@ -336,18 +337,9 @@ def _json_status(world: dict[str, Any], expected_status: str) -> None:
         assert data.get("archived") is False
 
 
-def _measured_visibility() -> str:
-    """Under ``auto`` the page fallback launches headless (#1554); an explicit setting wins."""
-    setting = os.environ.get("GFLOW_CLI_BROWSER_VISIBILITY", "auto").strip().lower() or "auto"
-    if setting != "auto":
-        return setting
-    kill_switch = os.environ.get("GFLOW_CLI_TRANSPORT", "").strip() == "ui_automation"
-    return "headed" if kill_switch else "headless"
-
-
 def _assert_page_route(data: dict[str, Any]) -> None:
     assert data.get("route") == "ui", data
-    assert data.get("visibility") == _measured_visibility(), data
+    assert data.get("visibility") == expected_visibility(), data
 
 
 @then("the JSON output reports the page route at the measured visibility")

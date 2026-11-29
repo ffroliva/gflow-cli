@@ -6,7 +6,7 @@
 ## Question
 
 `gflow media trash` and `media restore` send Flow's trash mutation `pGCYOe` directly when the
-direct read is on (`GFLOW_CLI_WIRE_READS`). Otherwise they fall back to
+direct read is on and available (`GFLOW_CLI_WIRE_READS`). Otherwise they fall back to
 `FlowApiClient.trash_media` / `restore_media`, which load flow.google.com, read the page's
 `at` / `fsid` / `bl` tokens and send `pGCYOe` from the page
 (`_media_trash_wire.page_set_archived`). The fallback clicks nothing and mints no reCAPTCHA
@@ -23,7 +23,7 @@ then the headed control. Readings were pre-registered in the script's docstring.
 
 | Round | Input | Headless | Headed control | Reading |
 |---|---|---|---|---|
-| 1 | the image's media id sent to `FlowApiClient` directly | 0/2, `pGCYOe` `code=5` | 0/2, same error | control failed: **unmeasured**. An image is trashed by its workflow id ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)); the round bypassed that resolution |
+| 1 | the image's media id sent to `FlowApiClient` directly | 0/2, `pGCYOe` `code=5` | 0/2, same error | control failed: **unmeasured**. An image is trashed by its workflow id ([#1451](https://github.com/ffroliva/gflow-cli/issues/1451)); the round bypassed that resolution. The committed script runs round 2's method only |
 | 2 | the same image through the production service | **2/2** trash and restore parsed (`archived` true, then false), 15.8 s and 16.9 s | **2/2**, 17.8 s and 18.8 s | same behaviour |
 
 One account, served flow.google.com, Windows 11, Chrome stable.

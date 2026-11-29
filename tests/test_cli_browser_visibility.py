@@ -138,3 +138,12 @@ def test_unmeasured_ui_surface_stays_headed_under_auto(
 
     settings = _settings_for(monkeypatch, setting, "")
     assert ui_surface_visibility(settings, "character create") is launch
+
+
+def test_explicit_transport_argument_wins_over_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The queued worker passes the job's transport explicitly (``worker/daemon.py``)."""
+    from gflow_cli._cli_helpers import ui_surface_visibility
+
+    settings = _settings_for(monkeypatch, "", "")
+    launch = ui_surface_visibility(settings, "video extend", transport="ui_automation")
+    assert launch is BrowserVisibility.HEADED

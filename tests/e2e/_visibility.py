@@ -11,8 +11,14 @@ import os
 
 #: Read at import, before any fixture clears the variable for the code under test.
 OUTER_VISIBILITY = os.environ.get("GFLOW_CLI_BROWSER_VISIBILITY") or "auto"
+OUTER_KILL_SWITCH = os.environ.get("GFLOW_CLI_TRANSPORT", "").strip() == "ui_automation"
 
 
 def expected_visibility() -> str:
-    """The visibility a measured direct shape reports under :data:`OUTER_VISIBILITY`."""
-    return "headed" if OUTER_VISIBILITY == "headed" else "headless"
+    """The visibility a measured shape or surface reports under the outer environment.
+
+    An explicit setting wins; under ``auto`` the kill switch (``ui_automation``) is headed.
+    """
+    if OUTER_VISIBILITY in ("headed", "headless"):
+        return OUTER_VISIBILITY
+    return "headed" if OUTER_KILL_SWITCH else "headless"

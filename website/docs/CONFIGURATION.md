@@ -433,7 +433,7 @@ per-command list is [BROWSER_MODES](BROWSER_MODES.md).
 
 | Value | Measured shapes (direct HTTP) | Flow UI surfaces |
 |---|---|---|
-| `auto` | headless | headed |
+| `auto` | headless | headed, except the surfaces measured headless ([BROWSER_MODES](BROWSER_MODES.md)) |
 | `headed` | headed | headed |
 | `headless` | headless | headless: unsupported in v0.108.0, see [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) |
 
