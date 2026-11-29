@@ -19,6 +19,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     UiSelectorDriftError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
 )
 from tests.api._upscale_fakes import FakeItem, emit_response, fake_page
@@ -364,3 +365,56 @@ async def test_migrated_video_upscale_undecodable_base64() -> None:
 
     with pytest.raises(WireFormatError, match="undecodable stream data"):
         await _run(page)
+
+
+@pytest.mark.parametrize(
+    ("rpcid", "scale", "label", "charged", "next_action"),
+    [
+        ("p0UkFb", "1080p", "1080p Upscaled", "no", "wait"),
+        ("p0UkFb", "720p", "720p Upscaled", "maybe", "wait"),
+        ("p0UkFb", "270p", "270p Animated GIF", "maybe", "wait"),
+        ("p0UkFb", "4k", "4K Upscaled 50 credits", "maybe", "reconcile"),
+        ("jwpduf", "1080p", "1080p Upscaled", "maybe", "reconcile"),
+    ],
+)
+async def test_migrated_video_upscale_unusual_activity_raises_waf_rejection(
+    rpcid: str, scale: str, label: str, charged: str, next_action: str
+) -> None:
+    status = [
+        7,
+        None,
+        [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]],
+    ]
+    body = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", rpcid, None, None, None, status]])
+    holder: list[MagicMock] = []
+
+    async def refuse() -> None:
+        await emit_response(holder[0], body, rpcid=rpcid)
+
+    page = fake_page([FakeItem(label, on_click=refuse)])
+    holder.append(page)
+
+    with pytest.raises(WafRejectionError, match="PUBLIC_ERROR_UNUSUAL_ACTIVITY") as exc_info:
+        await _run(page, scale, timeout_s=30.0)
+    err = exc_info.value
+    assert err.route == f"batchexecute:{rpcid}"
+    assert (err.charged, err.next_action) == (charged, next_action)
+    assert "Re-run the export" not in err.remediation_hint
+
+
+async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
+    """#1557's promo covered the download button, so the menu click timed out (#1563 e2e).
+
+    The handler must be on the page while the menu is clicked and gone afterwards, even
+    when the export fails: the page goes back to the pool.
+    """
+    from gflow_cli.api.transports._mc_common import PROMO_DIALOG_CLOSE
+
+    page = fake_page(_video_menu(), captured_b64="bad-base64-length-!")
+
+    with pytest.raises(WireFormatError):
+        await _run(page)
+
+    page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
+    page.add_locator_handler.assert_awaited_once()
+    page.remove_locator_handler.assert_awaited_once()

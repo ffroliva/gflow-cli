@@ -171,7 +171,7 @@ async def test_second_refusal_raises_final_waf_no_third_send() -> None:
     assert script.sends == 2
     assert len(host.relaunches) == 1
     err = caught.value
-    assert (err.charged, err.retryable, err.resolved_next_action()) == ("no", False, "none")
+    assert (err.charged, err.retryable, err.resolved_next_action()) == ("no", False, "wait")
     assert events[-1] == "submit_refused"  # the job is reset to claimed: not charged
 
 

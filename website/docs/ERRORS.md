@@ -154,10 +154,19 @@ place today:
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
   no generation record) is not billed, and is retried once from a new headless browser process.
   A second refusal is final: `WafRejectionError`
-  with `charged: no`, `retryable: false` and `next_action: none`; its hint names the cooldown in
+  with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
   [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and `--browser-visibility headed`
   ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). Any failure after a direct submit was sent,
-  a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent.
+  a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
+  refused the same way on the UI path reads `no` / `wait` too.
+- `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
+  `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
+  `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p
+  video, 2K image) read `no` / `wait`; 720p and the 270p GIF, whose billing has not been measured,
+  read `maybe` / `wait`; 4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  the same), and a refusal on the `jwpduf` status poll, which
+  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
+  cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path.

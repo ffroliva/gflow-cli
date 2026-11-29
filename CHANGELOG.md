@@ -20,6 +20,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed. A billed headless extend was measured,
   with Flow's quote read and enforced by `--max-credits`. The labs.google extend stays headed.
   The `--json` result, and the MCP result, now report `route` (`ui`), `visibility` and `retried`.
+- **Upscale refusals are a WAF refusal, with a per-scale outcome
+  ([#1563](https://github.com/ffroliva/gflow-cli/pull/1563)).** When Flow refuses `image upscale`
+  or `video upscale` as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on the download-menu path, the command now
+  exits **10** (`WafRejectionError`) instead of **7** (`WireFormatError`); under
+  `GFLOW_CLI_EXIT_CODES=2` it is 10 instead of 43. It is never retryable. 1080p video and 2K image
+  read `charged: no` / `next_action: wait`; 720p and 270p read `maybe` / `wait` until their billing
+  is measured; 4K and a refusal on the `jwpduf` status poll read `maybe` / `reconcile`, and their
+  hint no longer says nothing was charged. The MCP tools `gflow_upscale_image` and
+  `gflow_upscale_video` return the same fields.
+- **A final submit refusal reads `next_action: wait`.** The `WafRejectionError` raised after the
+  direct path's single retry is also refused now carries `next_action: wait` (was `none`). A
+  UI-path submit refused as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` follows the direct path's rule: one
+  refusal frame and no generation record reads `charged: no` / `next_action: wait`, and a refusal
+  beside a generation record reads `maybe` / `reconcile` (it read `maybe` / `retry`, while its
+  hint said nothing was charged). Every hint for this
+  refusal names the same 30-60 minute cooldown in `docs/ACCOUNT_SAFETY.md`.
+
+### Fixed
+
+- **`image upscale` and `video upscale` close Flow's bonus-credit promo.** The promo that
+  [#1557](https://github.com/ffroliva/gflow-cli/issues/1557) closes before Create also covers the
+  download button, so on an account showing it the menu-path upscale timed out before clicking
+  anything. Both upscales now close it the same way, and nothing else on the promo is clicked.
 
 ## [0.108.0] — 2026-11-28
 

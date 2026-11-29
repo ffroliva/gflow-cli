@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -21,6 +22,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.refusal import unusual_activity_refusal
+from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
@@ -50,7 +53,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable
 
     from playwright.async_api import Page
 
@@ -194,6 +197,32 @@ DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
 #: buttons: either answers for the account.
 #: docs/superpowers/spikes/2026-11-27-out-of-credits-state.md
 PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
+
+
+@asynccontextmanager
+async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
+    """Close Flow's bonus-credit promo whenever it covers a click inside the block (#1557).
+
+    The promo renders after the page settles, so a dismissal right after load comes too
+    early. Playwright runs this handler whenever the promo is up before (or while
+    retrying) an action; a page without it pays nothing. The handler is removed on exit
+    because the page is pooled.
+    """
+    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
+
+    async def close_promo(close: Any) -> None:
+        try:
+            await close.click(timeout=3000)
+            log.info("migrated.promo_dismissed", issue_ref="#1557")
+        except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
+            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
+
+    await page.add_locator_handler(promo, close_promo)
+    try:
+        yield
+    finally:
+        await page.remove_locator_handler(promo)
+
 
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
 #: `position: fixed`, `z-index: 1000`, and Flow's composer is bottom-anchored in the
@@ -873,6 +902,24 @@ async def _recover_images(
     return images
 
 
+def _unusual_activity_submit(
+    text: str, rpcid: str, code: int | None, route: str
+) -> WafRejectionError | ContentPolicyError:
+    """The direct path's rule: one refusal frame and no generation record is not billed
+    (spike 2026-09-27, #1548); anything else may have been."""
+    try:
+        outcome = classify_reply(rpcid, 200, text)
+    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+        return exc
+    billed = not isinstance(outcome, RefusedNotBilled)
+    return unusual_activity_refusal(
+        f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
+        route=route,
+        charged="maybe" if billed else "no",
+        next_action="reconcile" if billed else "wait",
+    )
+
+
 def _submit_refusal(
     text: str, rpcids: tuple[str, ...]
 ) -> WafRejectionError | ContentPolicyError | None:
@@ -892,19 +939,7 @@ def _submit_refusal(
         if err.reasons:
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            # Same class as the labs raise sites for the same reason, with no per-site
-            # override, so retryability is the class default there and here: a
-            # per-profile WAF score that decays (KNOWN_ISSUES).
-            return WafRejectionError(
-                detail=f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
-                route=route,
-                remediation_hint=(
-                    "Flow's bot check scored this browser profile as unusual activity; "
-                    "the prompt is not the cause and nothing was charged. Wait a few "
-                    "hours before retrying on this profile, or use another profile. "
-                    "See KNOWN_ISSUES: PUBLIC_ERROR_UNUSUAL_ACTIVITY."
-                ),
-            )
+            return _unusual_activity_submit(text, err.rpcid, err.code, route)
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)

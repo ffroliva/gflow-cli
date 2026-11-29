@@ -316,6 +316,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     migrated_images_prefer as migrated_images_prefer,
 )
+from gflow_cli.api.transports._mc_common import promo_dismissed as _promo_dismissed
 from gflow_cli.api.transports._mc_common import (
     request_body as request_body,
 )
@@ -756,23 +757,8 @@ CREATE_LATE_REQUEST_GRACE_S = 1.0
 
 async def _click_create(page: Page, button: Locator) -> None:
     """Click Create. A click can time out after it dispatched, so the request decides."""
-    # #1557: the bonus-credit promo renders after the page settles, so the dismissal right
-    # after load comes too early. Playwright runs this handler whenever the promo is up
-    # before (or while retrying) the click; an account without it pays nothing.
-    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
-
-    async def close_promo(close: Locator) -> None:
-        try:
-            await close.click(timeout=3000)
-            log.info("migrated.promo_dismissed", issue_ref="#1557")
-        except Exception as e:  # noqa: BLE001 - best-effort; the Create click reports a blocker
-            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
-
-    await page.add_locator_handler(promo, close_promo)
-    try:
+    async with _promo_dismissed(page):  # #1557: the promo can cover Create
         await _click_create_once(page, button)
-    finally:
-        await page.remove_locator_handler(promo)  # the page is pooled; leave no handler on it
 
 
 async def _click_create_once(page: Page, button: Locator) -> None:

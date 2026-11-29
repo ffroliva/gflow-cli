@@ -252,14 +252,14 @@ def _step_no_credits_charged(world: dict[str, Any]) -> None:
     assert world.get("credits_charged", 0) == 0
 
 
-@then("the error is not retryable and suggests no next action")
+@then("the error is not retryable and says to wait")
 def _step_error_not_retryable(world: dict[str, Any]) -> None:
     from gflow_cli.errors import WafRejectionError
 
     err = world.get("error")
     assert isinstance(err, WafRejectionError)
     assert getattr(err, "retryable", None) is False
-    assert getattr(err, "next_action", None) == "none"
+    assert getattr(err, "next_action", None) == "wait"
     assert getattr(err, "charged", None) == "no"
 
 
