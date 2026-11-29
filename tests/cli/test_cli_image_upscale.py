@@ -238,6 +238,7 @@ def test_upscale_launches_at_the_planned_visibility(
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.config import reset_settings
 
+    monkeypatch.chdir(tmp_path)  # no checkout .env reaches the settings
     for key in ("GFLOW_CLI_TRANSPORT", "GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_FLOW_HOST"):
         monkeypatch.delenv(key, raising=False)
     reset_settings()

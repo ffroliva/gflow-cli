@@ -54,15 +54,18 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 def _gflow(args: list[str], mode: str) -> tuple[int, str, str, float]:
     env = {**os.environ, "GFLOW_CLI_BROWSER_VISIBILITY": mode, "PYTHONUTF8": "1"}
     started = time.monotonic()
-    proc = subprocess.run(  # noqa: S603 - fixed argv, the spike's own CLI
-        [sys.executable, "-m", "gflow_cli", *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
-        check=False,
-        timeout=900,  # one stuck browser run must not hang the whole spike
-    )
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv, the spike's own CLI
+            [sys.executable, "-m", "gflow_cli", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            check=False,
+            timeout=900,  # one stuck browser run must not hang the whole spike
+        )
+    except subprocess.TimeoutExpired:  # record the timeout and keep comparing
+        return -1, "", "timed out after 900 s", round(time.monotonic() - started, 1)
     return proc.returncode, proc.stdout, proc.stderr, round(time.monotonic() - started, 1)
 
 
