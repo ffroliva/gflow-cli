@@ -737,13 +737,12 @@ def upscale_route(scale: str, catalog_row: object | None, *, transport: str | No
 
 
 def upscale_visibility(
-    profile_dir: Path, media_id: str, scale: str, kind: str = "video"
+    settings: Settings, profile_dir: Path, media_id: str, scale: str, kind: str = "video"
 ) -> BrowserVisibility:
     """An upscale's launch visibility: a video upscale routes on its local catalog row (no
-    network read); an image upscale drives the Flow UI."""
-    settings = get_settings()
+    network read); an image upscale drives the Flow UI, measured headless at 2K (#1554)."""
     if kind != "video":
-        return client_visibility(settings)
+        return ui_surface_visibility(settings, f"image upscale {scale.strip().lower()}")
     from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
 
     row = upscale_catalog_row(settings, profile_dir, media_id)
@@ -763,7 +762,9 @@ def client_visibility(
 
 # Flow UI surfaces measured in a headless browser (#1554). ``auto`` launches these headless;
 # every other UI surface stays headed until it is measured.
-HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash", "image i2i --ref"})
+HEADLESS_UI_SURFACES: Final = frozenset(
+    {"video extend", "media trash", "image i2i --ref", "image upscale 2k"}
+)
 
 
 def ui_surface_visibility(

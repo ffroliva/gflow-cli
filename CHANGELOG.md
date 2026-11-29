@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`image upscale --scale 2k` runs headless by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The image's download menu is driven in a headless browser under `auto`,
+  on the CLI and on `gflow_upscale_image`; two 2K upscales matched a headed control. `--scale 4k`
+  (Ultra) is not measured and stays headed, and `GFLOW_CLI_TRANSPORT=ui_automation` keeps it
+  headed. `image upload` and `image batch` stay headed: on an account served flow.google.com,
+  gflow cannot drive them yet in either mode (exit 3 on the retired labs session token, #803;
+  exit 36, #639), so their headless behaviour is unmeasured.
 - **`image i2i` with one local `--ref` file runs headless by default**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When the only reference is a local
   file, `--project` names an existing project, and the request, with the file in the shape an

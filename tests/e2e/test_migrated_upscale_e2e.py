@@ -20,12 +20,14 @@ import pytest
 import structlog
 from PIL import Image
 
+from gflow_cli._cli_helpers import upscale_visibility
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.transports.migrated_video_upscale import mp4_track_dimensions
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_images, list_videos
 from gflow_cli.errors import UpscaleUnavailableError
+from tests.e2e._visibility import expected_visibility
 
 pytestmark = [pytest.mark.e2e]
 
@@ -123,7 +125,12 @@ async def test_migrated_image_upscale_2k_e2e(
     assert row.project_id is not None
     out_file = tmp_path / f"{row.media_id}_2k.jpg"
 
-    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+    # The production launch rule (#1554): a 2K image upscale is headless under ``auto``.
+    visibility = upscale_visibility(
+        get_settings(), e2e_profile_dir, row.media_id, "2k", kind="image"
+    )
+    assert visibility.value == expected_visibility()
+    async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=visibility) as client:
         result = await client.upsample_image(
             media_id=row.media_id,
             project_id=row.project_id,
@@ -187,6 +194,7 @@ async def test_mcp_upscale_image_2k_e2e(
         reset_settings()
 
     assert result.get("status") == "ok", f"MCP upscale failed: {result}"
+    assert result.get("visibility") == expected_visibility(), result
     saved = Path(result["path"])
     assert saved.is_file(), f"reported {saved} but nothing written"
     with Image.open(saved) as im:
