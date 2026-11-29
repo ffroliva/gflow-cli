@@ -261,9 +261,10 @@ def _worker_client(images: list[GeneratedImage], fail_from: int) -> MagicMock:
     return client
 
 
-def test_worker_download_failure_keeps_every_image_at_its_position(
+def test_worker_partial_download_completes_with_every_image_at_its_position(
     temp_db: DataStore, tmp_path: Path
 ) -> None:
+    """#1477: one of two files saved is a partial result: the task completes."""
     from gflow_cli.worker.daemon import FlowWorker
     from gflow_cli.worker.queue import QueueRepository
 
@@ -287,11 +288,13 @@ def test_worker_download_failure_keeps_every_image_at_its_position(
 
     row = repo.get_task("task-1035")
     assert row is not None
-    assert row.status == "failed"
+    assert row.status == "completed"
     assert row.flow_media_id == "w1"
+    assert isinstance(row.checkpoint, dict)
+    assert row.checkpoint["missing_media_ids"] == ["w2"]
     ops = _ops(temp_db)
     assert len(ops) == 1
-    assert ops[0]["status"] == "failed"
+    assert ops[0]["status"] == OperationStatus.SUCCEEDED.value
     assert ops[0]["flow_project_id"] == PROJECT
     assert _asset(temp_db, "w1")["copies"] == 1
     assert _asset(temp_db, "w2")["copies"] == 0
@@ -326,6 +329,150 @@ def test_mcp_failed_reply_carries_the_media_and_project_id(
     assert result["status"] == "failed", result
     assert result["flow_media_id"] == "w1"
     assert result["flow_project_id"] == PROJECT
+
+
+# ---------------------------------------------------------------------------
+# #1477: some images saved is a partial result, not a failure
+# ---------------------------------------------------------------------------
+
+
+def _second_download_fails(client: MagicMock) -> MagicMock:
+    client.create_project = AsyncMock(return_value=ProjectInfo(project_id=PROJECT, title="t"))
+    client.transport.last_image_route = "migrated"
+    calls: list[int] = []
+
+    async def _download(_img: GeneratedImage, target: Path) -> Path:
+        calls.append(1)
+        if len(calls) > 1:
+            raise PermissionError(13, "Permission denied")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\x89PNG")
+        return target
+
+    client.download_image = AsyncMock(side_effect=_download)
+    return client
+
+
+def _two_images_client(make: Any) -> MagicMock:
+    return _second_download_fails(
+        make(
+            images=[_make_generated_image(media_name="p1"), _make_generated_image(media_name="p2")]
+        )
+    )
+
+
+def _assert_one_succeeded_op_missing_p2(store: DataStore) -> None:
+    ops = _ops(store)
+    assert len(ops) == 1, [tuple(o) for o in ops]
+    assert ops[0]["status"] == OperationStatus.SUCCEEDED.value
+    assert _asset(store, "p1")["copies"] == 1
+    assert _asset(store, "p2")["copies"] == 0
+
+
+def test_t2i_partial_download_reports_the_saved_file_and_the_missing_id(tmp_path: Path) -> None:
+    import json
+
+    from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE
+
+    client = _two_images_client(_make_t2i_client)
+    args = ["image", "t2i", "a cat", "--count", "2", "--out", str(tmp_path / "out"), "--json"]
+    result = _invoke(args, client, tmp_path)
+
+    assert result.exit_code == PARTIAL_RESULT_EXIT_CODE == 80, result.output
+    payload = json.loads(result.stdout)
+    assert payload["partial"] is True
+    assert payload["requested"] == 2
+    assert payload["returned"] == 1
+    assert payload["missing_media_ids"] == ["p2"]
+    assert payload["charged"] == "yes"
+    assert payload["next_action"] == "reconcile"
+    assert [i["media_name"] for i in payload["images"]] == ["p1"]
+    assert Path(payload["images"][0]["local_path"]).is_file()
+    assert "p2" in result.stderr
+    with _store() as store:
+        _assert_one_succeeded_op_missing_p2(store)
+
+
+def test_i2i_partial_download_prints_the_table_and_names_the_missing_id(tmp_path: Path) -> None:
+    ref = "ddb6ef97-262d-49f4-8269-4a28c0fae6a2"
+    client = _two_images_client(_make_i2i_client)
+    args = ["image", "i2i", "blue", "--ref", ref, "--count", "2", "--out", str(tmp_path / "out")]
+    result = _invoke(args, client, tmp_path)
+
+    assert result.exit_code == 80, result.output
+    assert "p1" in result.stdout
+    assert "p2" in result.stderr
+    with _store() as store:
+        _assert_one_succeeded_op_missing_p2(store)
+
+
+def test_no_image_saved_stays_a_failure_naming_every_id(tmp_path: Path) -> None:
+    client = _failing_download(
+        _make_t2i_client(
+            images=[_make_generated_image(media_name="f1"), _make_generated_image(media_name="f2")]
+        )
+    )
+    args = ["image", "t2i", "a cat", "--count", "2", "--out", str(tmp_path / "out")]
+    result = _invoke(args, client, tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert "f1" in result.stderr
+    assert "f2" in result.stderr
+    with _store() as store:
+        _assert_one_failed_op_holding(store, ["f1", "f2"])
+
+
+def _mcp_generate(temp_db: DataStore, tmp_path: Path, client: MagicMock, **kwargs: Any) -> Any:
+    from gflow_cli.mcp.tools import _TokenBucket, gflow_generate_image
+
+    with (
+        patch("gflow_cli.mcp.tools._rate_limiter", _TokenBucket(capacity=8, refill_rate=0.0)),
+        patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
+        patch("gflow_cli.worker.daemon.FlowApiClient", return_value=client),
+        patch(
+            "gflow_cli.mcp.tools.get_settings",
+            return_value=MagicMock(
+                resolved_db_path=lambda: temp_db.path,
+                profile_subdir=lambda _: tmp_path / "profile_default",
+                timeout_seconds=30,
+                output_dir=tmp_path / "out",
+            ),
+        ),
+    ):
+        return asyncio.run(gflow_generate_image(prompt="a cat", project=PROJECT, **kwargs))
+
+
+def _assert_partial_reply(reply: dict[str, Any]) -> None:
+    assert reply["status"] == "completed", reply
+    assert reply["partial"] is True
+    assert reply["requested"] == 2
+    assert reply["returned"] == 1
+    assert reply["missing_media_ids"] == ["w2"]
+    assert len(reply["files"]) == 1
+    assert Path(reply["files"][0]).is_file()
+
+
+def test_mcp_partial_download_completes_with_the_saved_file(
+    temp_db: DataStore, tmp_path: Path
+) -> None:
+    from gflow_cli.mcp.tools import task_payload
+
+    client = _worker_client([_image("w1"), _image("w2")], fail_from=1)
+    reply = _mcp_generate(temp_db, tmp_path, client, count=2, out_file="cat.png")
+
+    _assert_partial_reply(reply)
+    # tasks/get reads the same row through task_payload
+    _assert_partial_reply(task_payload("default", reply["task_id"], temp_db.path))
+
+
+def test_mcp_complete_run_carries_no_partial_keys(temp_db: DataStore, tmp_path: Path) -> None:
+    client = _worker_client([_image("w1"), _image("w2")], fail_from=2)
+    reply = _mcp_generate(temp_db, tmp_path, client, count=2, out_file="cat.png")
+
+    assert reply["status"] == "completed", reply
+    assert "partial" not in reply
+    assert "missing_media_ids" not in reply
+    assert len(reply["files"]) == 2
 
 
 # ---------------------------------------------------------------------------

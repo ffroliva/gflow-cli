@@ -34,6 +34,7 @@ from gflow_cli.api.image import (
     ImageRef,
     ThinkingLevel,
     images_missing_warning,
+    partial_result_fields,
     recorded_in_project,
 )
 from gflow_cli.api.image import Aspect as ImageAspect
@@ -67,6 +68,7 @@ __all__ = [
     "build_video_request",
     "decode_payload",
     "encode_payload",
+    "task_partial",
     "task_warnings",
 ]
 
@@ -290,6 +292,26 @@ def task_warnings(task: QueueTask) -> dict[str, Any]:
     """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``."""
     warnings = [*_retirement_warnings(task), *_missing_image_warnings(task)]
     return {"warnings": warnings} if warnings else {}
+
+
+def task_partial(task: QueueTask) -> dict[str, Any]:
+    """#1477: the partial-result members of a completed image task, else ``{}``.
+
+    Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
+    ``tasks/get`` say the same thing.
+    """
+    checkpoint: object = task.checkpoint
+    requested: object = task.payload.get("count", 1)
+    # isinstance: a hand-edited row; the reply must still go out
+    if not isinstance(checkpoint, dict) or type(requested) is not int:
+        return {}
+    cp = cast("dict[str, object]", checkpoint)
+    missing, media_ids = cp.get("missing_media_ids"), cp.get("media_ids")
+    if not isinstance(missing, list) or not isinstance(media_ids, list):
+        return {}
+    missing_ids = [str(m) for m in cast("list[object]", missing)]
+    returned = len(cast("list[object]", media_ids)) - len(missing_ids)
+    return partial_result_fields(requested, returned, missing_ids)
 
 
 def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:

@@ -373,6 +373,7 @@ def test_two_images_on_the_ui_transport_raise_no_missing_warning(
     data = json.loads(proc.stdout)
     assert data["count"] == 2
     assert "warnings" not in data
+    assert "partial" not in data  # #1477: a full run is not a partial result
     assert "client.images_missing" not in proc.stderr
     assert _image_transports(e2e_env) == [None, None]
 

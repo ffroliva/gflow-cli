@@ -600,16 +600,20 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
         file_count=len(file_paths),
     )
 
-    return {
-        "status": "completed",
-        "task_id": task_id,
-        "flow_project_id": flow_project_id,
-        "flow_media_id": completed_task.flow_media_id,
-        "flow_workflow_id": flow_workflow_id,
-        "seed": seed,
-        "files": file_paths,
-        **path_fields,
-    } | codec.task_warnings(completed_task)
+    return (
+        {
+            "status": "completed",
+            "task_id": task_id,
+            "flow_project_id": flow_project_id,
+            "flow_media_id": completed_task.flow_media_id,
+            "flow_workflow_id": flow_workflow_id,
+            "seed": seed,
+            "files": file_paths,
+            **path_fields,
+        }
+        | codec.task_partial(completed_task)
+        | codec.task_warnings(completed_task)
+    )
 
 
 async def _run_generation_task(
@@ -1136,6 +1140,9 @@ async def gflow_generate_image(
         'seed' is the catalogued seed of 'flow_media_id': the seed Flow chose on the
         classic image paths; 0 on the agentic / agent-only arms, which observe none;
         null when none was recorded. It cannot be requested.
+        When a download fails after some images were saved, the task is still
+        'completed': 'files' lists the saved ones, and 'partial' (true), 'requested',
+        'returned', 'missing_media_ids', 'charged' and 'next_action' are added (#1477).
         On failure, 'status' is 'failed' or 'error' with an RFC 9457 'error' dict; when
         Flow made media before the failure, 'flow_media_id' and 'flow_project_id' name it.
     """

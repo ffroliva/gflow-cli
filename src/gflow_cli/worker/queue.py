@@ -48,6 +48,7 @@ def make_checkpoint_document(
     media_ids: Sequence[str] = (),
     workflow_ids: Sequence[str] = (),
     catalog_operation_id: str | None = None,
+    missing_media_ids: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Build a versioned, redacted checkpoint document for a queue task.
 
@@ -68,6 +69,8 @@ def make_checkpoint_document(
     }
     if catalog_operation_id is not None:
         doc["catalog_operation_id"] = catalog_operation_id
+    if missing_media_ids:  # #1477: images made but not saved (a partial result)
+        doc["missing_media_ids"] = list(missing_media_ids)
     return doc
 
 
@@ -261,6 +264,7 @@ class QueueRepository:
         media_ids: Sequence[str] = (),
         workflow_ids: Sequence[str] = (),
         catalog_operation_id: str | None = None,
+        missing_media_ids: Sequence[str] = (),
     ) -> None:
         """Build (via :func:`make_checkpoint_document` — the redaction allow-list)
         and persist a checkpoint. This is the writer callers SHOULD use: routing
@@ -278,6 +282,7 @@ class QueueRepository:
                 media_ids=media_ids,
                 workflow_ids=workflow_ids,
                 catalog_operation_id=catalog_operation_id,
+                missing_media_ids=missing_media_ids,
             ),
         )
 

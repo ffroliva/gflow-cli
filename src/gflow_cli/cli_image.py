@@ -59,6 +59,7 @@ from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import (
     IMAGES_MISSING_HINT,
+    PARTIAL_RESULT_EXIT_CODE,
     AgentInstruction,
     Aspect,
     GenerateImageRequest,
@@ -1168,6 +1169,7 @@ async def _generate_verify_download(
     STARTED operation and their ids land in ``undownloaded``; the caller's failure
     funnel passes them on so that row ends FAILED. Generation and attribution
     errors raise before the download and keep their own path.
+    #1477: with some files saved, it returns a partial result (``saved_paths`` short).
     """
     project_id = project.project_id
     # Kwarg passed only when a resolver exists (#546) — duck-typed client
@@ -1194,7 +1196,14 @@ async def _generate_verify_download(
             saved_paths=saved_paths,
             requested=count,
         )
-    except BaseException:  # Ctrl-C mid-download must keep the ids too
+    except BaseException as exc:  # Ctrl-C mid-download must keep the ids too
+        if saved_paths and isinstance(exc, Exception):
+            missing = [img.media_name for img in images[len(saved_paths) :]]
+            logger.warning(
+                "image.partial_download", flow_media_ids=missing, exc_type=type(exc).__name__
+            )
+            _print_undownloaded_hint(client, profile_name, project_id, missing)
+            return images, saved_paths
         undownloaded.extend(
             record_undownloaded_images_safe(
                 recorder,
@@ -1362,7 +1371,7 @@ async def _run_t2i(
             )
 
             if output_format == OutputFormat.ID.value:
-                for img in images:
+                for img in images[: len(saved_paths)]:
                     click.echo(img.media_name)
             elif is_json:
                 json_output.emit(
@@ -1391,6 +1400,7 @@ async def _run_t2i(
                 input_media_ids=[],
                 operation_kind="t2i",
             )
+            _exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. A failed download already
         # left a STARTED row for `undownloaded` (#1035); this turns it FAILED.
@@ -1411,6 +1421,12 @@ async def _run_t2i(
         recorder.close()
 
 
+def _exit_if_partial(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
+    """#1477: exit 80 when some images were not saved; the result is already out."""
+    if len(saved_paths) < len(images):
+        raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+
+
 def _print_missing_images_note(requested: int, returned: int) -> None:
     """#1489: one line under the table when Flow returned fewer images than requested."""
     if returned < requested:
@@ -1424,7 +1440,7 @@ def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) ->
     table.add_column("seed", justify="right")
     table.add_column("dimensions")
     table.add_column("output_path", overflow="fold")
-    for img, path in zip(images, saved_paths, strict=True):
+    for img, path in zip(images, saved_paths, strict=False):  # a prefix when partial (#1477)
         w, h = img.dimensions
         table.add_row(img.media_name, str(img.seed), f"{w}x{h}", safe_path_text(path))
     console.print(table)
@@ -1914,7 +1930,7 @@ async def _run_i2i(
             )
 
             if output_format == OutputFormat.ID.value:
-                for img in images:
+                for img in images[: len(saved_paths)]:
                     click.echo(img.media_name)
             elif is_json:
                 json_output.emit(
@@ -1949,6 +1965,7 @@ async def _run_i2i(
                 input_media_ids=[ref.name for ref in req.refs],
                 operation_kind="i2i",
             )
+            _exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. ``req`` is None when the
         # failure predates request construction (e.g. project resolution).
@@ -1976,7 +1993,7 @@ def _print_i2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) ->
     table.add_column("seed", justify="right")
     table.add_column("dimensions")
     table.add_column("output_path", overflow="fold")
-    for img, path in zip(images, saved_paths, strict=True):
+    for img, path in zip(images, saved_paths, strict=False):  # a prefix when partial (#1477)
         w, h = img.dimensions
         table.add_row(img.media_name, str(img.seed), f"{w}x{h}", safe_path_text(path))
     console.print(table)

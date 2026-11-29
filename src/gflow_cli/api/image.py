@@ -27,7 +27,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from gflow_cli.config import UiMode
@@ -44,6 +44,8 @@ __all__ = [
     "build_agent_brief_cards",
     "IMAGES_MISSING_HINT",
     "images_missing_warning",
+    "PARTIAL_RESULT_EXIT_CODE",
+    "partial_result_fields",
     "_build_batch_generate_images_body",
 ]
 
@@ -68,6 +70,31 @@ def images_missing_warning(requested: int, returned: int) -> list[dict[str, Any]
     if returned >= requested:
         return []
     return [{"type": "images_missing", "requested": requested, "returned": returned}]
+
+
+#: #1477: the CLI exit code of a multi-image run that saved some of its images. Not an
+#: error, so outside ``errors.EXIT_CODE_MAP`` (like doctor's 33) and the same in both
+#: modes: 10-39 are taken, 40-63 are the stable core's cause range, 64-78 the BSD sysexits.
+PARTIAL_RESULT_EXIT_CODE = 80
+
+
+def partial_result_fields(
+    requested: int, returned: int, missing_media_ids: Sequence[str]
+) -> dict[str, Any]:
+    """#1477: the members of a result whose downloads stopped part-way, else ``{}``.
+
+    ``returned`` counts the saved files. The images were made, so a re-run spends again.
+    """
+    if not missing_media_ids:
+        return {}
+    return {
+        "partial": True,
+        "requested": requested,
+        "returned": returned,
+        "missing_media_ids": list(missing_media_ids),
+        "charged": "yes",
+        "next_action": "reconcile",
+    }
 
 
 class Aspect(StrEnum):

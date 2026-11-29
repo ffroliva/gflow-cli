@@ -1998,6 +1998,18 @@ it was exit 1 before. To get the file, open the project in
 Flow; `gflow data list images` shows the row with `copy_count` 0. A download interrupted
 with Ctrl-C leaves that operation STARTED, which `gflow doctor` reports as stuck after 24 h.
 
+**Some images saved is a partial result, exit 80**
+([#1477](https://github.com/ffroliva/gflow-cli/issues/1477)). With `--count` above 1, when
+the download of one image fails after at least one was saved, `image t2i` and `image i2i`
+keep and print the saved files, name the missing media id(s) and the project URL on stderr,
+and exit **80**. `--json` lists the saved images and adds `partial: true`, `requested`,
+`returned` (images saved), `missing_media_ids`, `charged: "yes"` and
+`next_action: "reconcile"`. The catalog records the run as succeeded, with the missing
+images' rows kept and no local copy. Exit 0 means every image was saved; a script that
+accepts partial results can test `|| [ $? -eq 80 ]`
+([ERRORS](ERRORS.md#partial-image-results)). `image batch` and `gflow run` still report
+such a row as failed, with its saved files kept.
+
 ```text
 gflow data download MEDIA_ID [--out DIR] [--profile NAME] [--json]
 

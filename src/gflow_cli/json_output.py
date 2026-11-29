@@ -202,9 +202,13 @@ def image_result(
     surfaced (nothing dropped); ``local_path`` is the on-disk PNG the CLI
     downloaded. ``ref_count`` is set only by i2i (None ⇒ key omitted).
     ``requested`` adds ``warnings`` when Flow returned fewer images (#1489).
+    ``saved_paths`` shorter than ``images`` is a partial result (#1477): the saved
+    ones are listed and the rest named in ``missing_media_ids``.
     """
+    from gflow_cli.api.image import images_missing_warning, partial_result_fields
+
     items: list[dict[str, Any]] = []
-    for img, path in zip(images, saved_paths, strict=True):
+    for img, path in zip(images, saved_paths, strict=False):  # saved_paths is a prefix
         width, height = img.dimensions
         items.append(
             {
@@ -232,11 +236,10 @@ def image_result(
         payload.update(_path_fields(images[0]))  # one submit: every image shares its path
     if ref_count is not None:
         payload["ref_count"] = ref_count
-    if requested is not None:
-        from gflow_cli.api.image import images_missing_warning
-
-        if warnings := images_missing_warning(requested, len(items)):
-            payload["warnings"] = warnings
+    if requested is not None and (warnings := images_missing_warning(requested, len(images))):
+        payload["warnings"] = warnings
+    missing = [img.media_name for img in images[len(items) :]]
+    payload.update(partial_result_fields(requested or len(images), len(items), missing))
     return payload
 
 

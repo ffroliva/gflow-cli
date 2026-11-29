@@ -214,7 +214,8 @@ place today:
 
 Exit codes come from `errors.EXIT_CODE_MAP`; a class without its own entry inherits
 its parent's, and an unmapped class exits 1. Exit 33 is not an error: `gflow doctor`
-uses it for "findings present".
+uses it for "findings present". Exit 80 is not an error either: see
+[Partial image results](#partial-image-results).
 
 | `type` | Class | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
@@ -307,6 +308,32 @@ HTTP `status`: no HTTP call failed.
 
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row
 disagrees with what the code emits.
+
+## Partial image results
+
+`image t2i` and `image i2i` with `--count` above 1 exit **80** when some of the images
+were saved and the download of the next one failed
+([#1477](https://github.com/ffroliva/gflow-cli/issues/1477)). It is a usable result, not
+an error, so it has no `type` and is outside `EXIT_CODE_MAP`; exit 0 stays reserved for a
+run that saved every image it asked for. Exit 80 is the same in both exit-code modes.
+
+The saved files are printed (and listed under `images` with `--json`), the media ids that
+were not saved are printed on stderr, and the `--json` result adds:
+
+| Member | Meaning |
+|---|---|
+| `partial` | `true` |
+| `requested` | Images asked for (`--count`) |
+| `returned` | Images saved |
+| `missing_media_ids` | Media ids Flow made that were not saved; they stay in the Flow project |
+| `charged` | `yes`: the images were made, so re-running them spends the daily image quota again |
+| `next_action` | `reconcile`: fetch the missing ids from the project rather than regenerating |
+
+The catalog records the run as succeeded: the missing images keep their asset rows with
+no local file. When no image was saved the run stays a failure, and its stderr hint names
+every media id. Over MCP the same run is a `completed` task carrying the same members
+(see [MCP.md](MCP.md)). A script that accepts partial results can test for it:
+`gflow image t2i ... --count 2 || [ $? -eq 80 ]`.
 
 ## Exit codes: the stable core (opt-in in this release)
 

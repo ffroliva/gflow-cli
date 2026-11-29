@@ -340,6 +340,17 @@ A video is then recoverable with `gflow_download_media`; an image is not (that t
 video-only, #877), so open the project in Flow. The catalog keeps the image's asset row,
 with no local copy, under one FAILED operation.
 
+**A multi-image task that saved some of its images completes as a partial result**
+([#1477](https://github.com/ffroliva/gflow-cli/issues/1477)). When `gflow_generate_image`
+asks for `count` > 1 and a download fails after at least one image was saved, the task is
+`completed`, not `failed`: `files` lists the saved images, and the reply (on `wait=true` and
+`tasks/get` alike) adds `partial: true`, `requested`, `returned` (images saved),
+`missing_media_ids`, `charged: "yes"` and `next_action: "reconcile"`. The missing images
+stay in the Flow project; fetch them from there rather than generating again, which spends
+the daily image quota again. A complete task carries none of these keys. When no image was
+saved the task still fails as described above. The CLI reports the same run with exit 80
+([ERRORS](ERRORS.md#partial-image-results)).
+
 ---
 
 ## 4. Setup Instructions
