@@ -87,8 +87,8 @@ had left the process when it failed.
 | A planned direct video meets a balance of 0 | no | exit 37 before any browser starts |
 
 Every rejected submit reply drops the cached session token, so a stale one cannot stick in a
-long-running MCP server or worker; a refusal of the `jwpduf` poll after an accepted submit does
-not drop it. A reCAPTCHA mint is retried for up to 10 seconds while the
+long-running MCP server or worker; a refusal of the `jwpduf` poll or the `as29s` read after an
+accepted submit does not drop it. A reCAPTCHA mint is retried for up to 10 seconds while the
 page loads its reCAPTCHA script, because a mint spends nothing. The armed page is reused for the
 life of one command, or of one MCP tool call or worker job (a long-running `gflow serve` or
 `gflow mcp run` opens a new browser session per job); a page idle for more than 600 s re-arms

@@ -269,7 +269,7 @@ async def _notify(
         await pending
 
 
-def _raise_if_refused(text: str, rpcid: str, what: str) -> None:
+def _raise_on_refusal_frame(text: str, rpcid: str, what: str) -> None:
     """Raise when ``rpcid``'s reply is Flow's refusal frame (#1569, #1597).
 
     Every read after the send runs after Flow accepted the submit, so the refusal may follow
@@ -300,7 +300,7 @@ async def _poll(
     while True:
         text = await read("jwpduf", [None, None, [[workflow_id]]])
         polls += 1
-        _raise_if_refused(text, "jwpduf", f"the status poll for {workflow_id}")
+        _raise_on_refusal_frame(text, "jwpduf", f"the status poll for {workflow_id}")
         record = existing_record(text, "jwpduf", workflow_id) or failed_record(
             text, "jwpduf", workflow_id
         )
@@ -336,7 +336,7 @@ async def _fetch_clip(
     no redirects, size checked against the record."""
     media_id, workflow_id = record.media_id, record.workflow_id
     text = await read("as29s", [workflow_id])
-    _raise_if_refused(text, "as29s", f"the download read for {workflow_id}")
+    _raise_on_refusal_frame(text, "as29s", f"the download read for {workflow_id}")
     url = original_video_url(text, workflow_id)
     if url is None:
         raise WireFormatError(
