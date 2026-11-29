@@ -112,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the MCP server uses for the same failure (`no-profile` with `reauth`, `no-default-profile` or
   `bad-parameter` with `fix_input`); text output is unchanged. Errors Click raises while parsing
   options still print text.
+- **A defect in gflow's own code while binding the Omni 1.2 duration slider is no longer reported as exit 23 "slider missing" (#1577).** Only a Playwright error is read as drift; the transport also keeps one credit-quote selector constant.
 - **A refusal on the direct path's download read is reported as a refusal
   ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).** After the `jwpduf` poll reports a
   direct 1080p upscale, text-to-video or image-to-video done, gflow reads the clip's URL with

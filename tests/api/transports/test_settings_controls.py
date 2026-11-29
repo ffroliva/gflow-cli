@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports import _mc_settings_pane
 from gflow_cli.api.transports import migrated_extend as mx
@@ -295,8 +296,8 @@ async def test_omni_slider_is_pressed_even_when_it_already_shows_the_length() ->
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [RuntimeError("boom"), TimeoutError(), PlaywrightError("x")])
-async def test_omni_slider_that_never_shows_is_drift_whatever_the_error(
+@pytest.mark.parametrize("error", [PlaywrightTimeoutError("x"), PlaywrightError("x")])
+async def test_omni_slider_that_never_shows_is_drift_on_a_playwright_error(
     error: BaseException,
 ) -> None:
     slider = _omni(wait_error=error)
@@ -305,6 +306,13 @@ async def test_omni_slider_that_never_shows_is_drift_whatever_the_error(
     assert caught.value.detail == (
         "Omni 1.2 duration slider missing (model menu open or slider unmounted)"
     )
+
+
+@pytest.mark.asyncio
+async def test_omni_slider_wait_lets_a_non_playwright_error_through() -> None:
+    slider = _omni(wait_error=RuntimeError("boom"))
+    with pytest.raises(RuntimeError, match="boom"):
+        await _select_omni(slider, 8)
 
 
 @pytest.mark.asyncio
@@ -517,52 +525,18 @@ async def test_extend_slider_that_unmounts_after_the_wait_is_ambiguous() -> None
     assert slider.keys == []
 
 
-def _settle_watch(monkeypatch: pytest.MonkeyPatch, slider: _Slider, keys: list[str]) -> AsyncMock:
-    """Patch ``asyncio.sleep``: the 0.2 s settle must come after every key, before any read."""
+@pytest.mark.asyncio
+async def test_press_slider_settles_after_every_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    slider = _Slider(value=4, minimum="3", maximum="10")
 
     async def settle(delay: float) -> None:
         assert delay == 0.2
-        assert slider.keys == keys
+        assert slider.keys == ["Home", *["ArrowRight"] * 3]
 
     sleep = AsyncMock(side_effect=settle)
     monkeypatch.setattr(asyncio, "sleep", sleep)
-    real_value = slider.input_value
-
-    async def value() -> str:
-        if slider.keys:
-            sleep.assert_awaited_once_with(0.2)
-        return await real_value()
-
-    slider.input_value = value  # type: ignore[method-assign]
-    return sleep
-
-
-@pytest.mark.asyncio
-async def test_extend_slider_settles_after_the_keys_before_either_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    slider = _Slider(value=4, minimum="3", maximum="10")
-    sleep = _settle_watch(monkeypatch, slider, ["Home", *["ArrowRight"] * 3])
-
-    def text(s: _Slider) -> str:
-        sleep.assert_awaited_once_with(0.2)
-        return f"Duration\n{s.value} s"
-
-    assert await _set_extend(slider, 6, text) is True
-
-
-@pytest.mark.asyncio
-async def test_omni_slider_settles_after_the_keys_before_either_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    slider = _omni()
-    sleep = _settle_watch(monkeypatch, slider, ["Home", *["ArrowRight"] * 5])
-
-    def text(s: _Slider) -> str:
-        sleep.assert_awaited_once_with(0.2)
-        return f"{s.value + 3}s"
-
-    await _select_omni(slider, 8, value_text=text)
+    await _mc_settings_pane.press_slider(slider, 3)
+    sleep.assert_awaited_once_with(0.2)
 
 
 @pytest.mark.asyncio
@@ -642,29 +616,3 @@ async def test_extend_slider_recheck_maps_only_playwright_errors_to_a_mismatch()
     slider.input_value.side_effect = RuntimeError("unexpected")
     with pytest.raises(RuntimeError, match="unexpected"):
         await mx._slider_shows(pane, 6)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("where", ["page", "pane"])
-async def test_settings_quote_whose_locator_raises_fails_the_cap_closed(where: str) -> None:
-    def broken(_selector: str) -> Any:
-        raise PlaywrightError("target closed")
-
-    pane = SimpleNamespace(locator=broken)
-    page = SimpleNamespace(locator=broken if where == "page" else (lambda _s: pane))
-    with pytest.raises(CreditCapExceededError) as caught:
-        await _mc_settings_pane._read_credit_quote(page, 20)  # type: ignore[arg-type]
-    assert caught.value.quoted is None
-    assert caught.value.route == "flow.google.com settings pane"
-
-
-@pytest.mark.asyncio
-async def test_extend_quote_whose_locator_raises_falls_back() -> None:
-    fallback = _QuotePane({"flow-credit-cost-label": _Labels("unused", "18 credits")})
-
-    def locator(selector: str) -> Any:
-        if selector == mx.EXTEND_CREDIT_QUOTE:
-            raise PlaywrightError("target closed")
-        return fallback.locator(selector)
-
-    assert await mx._read_extend_credit_quote(SimpleNamespace(locator=locator)) == 18

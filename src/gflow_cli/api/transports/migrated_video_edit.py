@@ -44,6 +44,7 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _select_resolution,
 )
+from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
 from gflow_cli.api.transports._mc_upload_video import upload_video_for_mention
 from gflow_cli.api.transports.migrated_composer import (
     MigratedComposer,
@@ -117,9 +118,7 @@ MAIN_COMPOSER_SELECTOR = f"flow-prompt-box {COMPOSER}"
 CHIP_CONTAINER_SELECTOR = "flow-prompt-box button.chip-container"
 VIDEO_CHIP_SELECTOR = "flow-prompt-box button.chip-container:has(mat-icon:text-is('videocam'))"
 MAIN_MENTION_CHIP_SELECTOR = f"flow-prompt-box {MENTION_CHIP}"
-MAIN_CREDIT_LABEL = (
-    ".cdk-overlay-pane flow-prompt-box-settings flow-credit-cost-label.settings-credit-cost"
-)
+MAIN_CREDIT_LABEL = f"{SETTINGS_PANE} {CREDIT_QUOTE_LABEL}"
 
 CLIP_EDITOR_BOX = "flow-edit-video-prompt-box"
 CLIP_EDITOR_MODEL_TRIGGER = f"{CLIP_EDITOR_BOX} button:has(mat-icon:text-is('arrow_drop_down'))"

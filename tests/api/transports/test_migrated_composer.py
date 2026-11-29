@@ -30,7 +30,6 @@ from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports import _mc_submit_observe, _mc_upload_frame, migrated_composer
-from gflow_cli.api.transports._mc_settings_pane import CREDIT_COST_LABEL
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
 from gflow_cli.errors import (
     EXIT_CODE_MAP,
@@ -692,7 +691,7 @@ class FakePage:
     def locator(self, css: str, *, scope: FakeLocator | None = None) -> FakeLocator:
         dom = self.dom
         self.selector_calls.append(css)
-        if css == CREDIT_COST_LABEL or css == "flow-credit-cost-label.settings-credit-cost":
+        if css == "flow-credit-cost-label.settings-credit-cost":
             return FakeLocator(self, "credit_cost", ["quote"] if dom.pane_open else [])
         if css == ".cdk-overlay-pane flow-prompt-box-settings":
             return FakeLocator(self, "settings_pane", ["pane"] if dom.pane_open else [])
