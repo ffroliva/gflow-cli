@@ -123,7 +123,7 @@
     "_i2v_body_problem": "function (body: 'str', rpcid: 'str', media_id: 'str', end_media_id: 'str | None' = None) -> 'str | None' sha=c7dde3b0b1e0fffc",
     "_image_body_problem": "function (body: 'str', reference_ids: 'tuple[str, ...]', model: 'ImageModel | None' = None, entity_ids: 'tuple[str, ...]' = ()) -> 'str | None' sha=f9f69190ab30f73e",
     "_image_body_references": "function (body: 'str') -> 'tuple[set[str], set[str]] | None' sha=894cd344b1672362",
-    "_interpolation_body_problem": "function (body: 'str', rpcid: 'str', start_media_id: 'str | None', end_media_id: 'str | None') -> 'str | None' sha=38a4952a7c36b212",
+    "_interpolation_body_problem": "function (body: 'str', rpcid: 'str', start_media_id: 'str | None', end_media_id: 'str | None') -> 'str | None' sha=fe08fe3f8c0dc379",
     "_ligature": "function (page: 'Any', name: 'str') -> 'Any' sha=6dbbb5aa3089b887",
     "_navigated_project_id": "function (url: 'str', before: 'str') -> 'str | None' sha=2497784af52c6199",
     "_project_snapshot": "function (page: 'Page', project_id: 'str', *, upload_name: 'str | None' = None) -> 'tuple[str, list[dict[str, str]]]' sha=c259640096b1d429",
