@@ -518,5 +518,6 @@ async def test_unusual_activity_on_the_download_read_is_a_reconcile_refusal(tmp_
     err = caught.value
     assert (err.charged, err.resolved_next_action()) == ("maybe", "reconcile")
     assert err.route == "batchexecute:as29s"
-    assert flow.count("p0UkFb") == 1
+    assert (flow.count("p0UkFb"), flow.count("as29s")) == (1, 1)
+    assert not any(e.startswith("GET flow-content") for e in flow.events)
     menu.assert_not_awaited()

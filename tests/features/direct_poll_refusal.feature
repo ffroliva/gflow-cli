@@ -1,7 +1,8 @@
 @e2e @e2e_auth
-Feature: A refusal on the direct path's status poll ends the run at once
-  After Flow accepts a direct 1080p upscale, gflow polls jwpduf for the upscaled record.
-  Flow can answer that poll with HTTP 200 and a PUBLIC_ERROR_UNUSUAL_ACTIVITY error frame.
+Feature: A refusal on the direct path's status poll or download read ends the run at once
+  After Flow accepts a direct 1080p upscale, gflow polls jwpduf for the upscaled record and
+  reads the finished clip's URL with as29s. Flow can answer either read with HTTP 200 and a
+  PUBLIC_ERROR_UNUSUAL_ACTIVITY error frame.
   The request may already have been accepted, so the refusal reads charged "maybe" and
   next_action "reconcile", exit 10, and nothing is resent.
 
