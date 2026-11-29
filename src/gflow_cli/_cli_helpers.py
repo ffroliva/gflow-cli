@@ -298,8 +298,9 @@ def browser_visibility_option() -> Callable[[Any], Any]:
             "Browser window policy; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' "
             "(default) mints headless and retries a not-charged refusal once from a "
             "fresh headless browser; shapes the direct path cannot send open a visible "
-            "browser. 'headed' always shows the window. An explicit 'headless' also "
-            "runs Flow UI shapes headless, which is unsupported."
+            "browser, except a video extend on flow.google.com, which runs headless. "
+            "'headed' always shows the window. An explicit 'headless' also runs other "
+            "Flow UI shapes headless, which is unsupported."
         ),
     )
 
@@ -757,6 +758,17 @@ def client_visibility(
     UI-only commands pass nothing and launch headed under ``auto``; a run with any UI item
     launches headed for the whole run; an explicit setting wins.
     """
+    return plan_visibility(settings.browser_visibility, routes)
+
+
+def extend_visibility(settings: Settings, *, transport: str | None = None) -> BrowserVisibility:
+    """The launch visibility of a video extend on flow.google.com (#1554).
+
+    The extend still drives Flow's UI, but that surface is measured headless
+    (``docs/superpowers/spikes/2026-11-28-direct-video-extend.md``), so ``auto`` launches it
+    headless. An explicit setting wins, and the kill switch keeps the headed UI.
+    """
+    routes = () if _direct_transport(transport) else (Route.UI,)
     return plan_visibility(settings.browser_visibility, routes)
 
 

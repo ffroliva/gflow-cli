@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`gflow video i2v` (and `video generate` / MCP `gflow_generate_video`) binds in-project image UUIDs as Start and End frames on `flow.google.com` with zero upload ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)).** Porting the `#913`/`#995` in-place image reference contract to video frames, `GenerateVideoRequest` gains `start_image_ref_in_project` and `end_image_ref_in_project`, populated via `recorded_in_project(...)` across CLI (`cli_video.py`), MCP (`mcp/tools.py` via `start_image_ref_flow_project_id` / `end_image_ref_flow_project_id`), and worker (`worker/codec.py`). When the local catalog records an image UUID in the target `--project` with a Flow caption, the migrated composer resolves each frame's `/asb/<token>` from the project grid before `apply_video_settings()` (reloading up to ~90 s for a just-generated tile), binds the exact matching option in the Frames picker without uploading (`maseQ` count = 0), strips trailing ellipsis `…` from truncated catalog captions, falls back via `search.fill("")` to the unfiltered picker list if a caption was renamed in Flow, handles `#792` confirm cohorts, and verifies the outgoing `eb1hJf` / `nprQif` submit body carries the exact UUID(s). Mixed local + UUID Start/End pairs and duplicate Start/End UUIDs are supported; reused UUIDs are kept out of lost-reply `adopt_ids` so an older clip sharing the frame cannot be wrongly adopted. Cross-project or un-captioned UUIDs still exit 36 at zero cost before submit. **Behaviour change (mirroring `#995`):** a same-project image UUID since deleted in Flow (or not rendered in the project grid) used to exit 36 immediately; it now spends up to ~90 s (`EXISTING_REF_WAIT_S`, plus at most one reload cycle) reloading the project grid, then exits 32 (`ReferenceNotFoundError`).
 
+### Changed
+
+- **`video extend` on flow.google.com runs headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+  It still drives Flow's own Extend control, now in a headless browser under the default
+  `auto` visibility, on the CLI, `gflow_extend_video` and its queued worker path.
+  `--browser-visibility headed` (MCP `browser_visibility="headed"`) shows the window, and
+  `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed. A billed headless extend was measured,
+  with Flow's quote read and enforced by `--max-credits`. The labs.google extend stays headed.
+  The `--json` result, and the MCP result, now report `route` (`ui`), `visibility` and `retried`.
+
 ## [0.108.0] — 2026-11-28
 
 ### Highlights: headless by default ([#1371](https://github.com/ffroliva/gflow-cli/issues/1371))

@@ -23,6 +23,7 @@ from gflow_cli._cli_helpers import (
     apply_tool_option,
     browser_visibility_option,
     default_project,
+    extend_visibility,
     no_max_credits_option,
     out_file_option,
     output_format_option,
@@ -2100,7 +2101,8 @@ async def _extend_migrated_session(  # noqa: PLR0913
         OutputFormat.JSON.value,
         OutputFormat.ID.value,
     )
-    async with FlowApiClient(profile_dir=profile_dir) as client:
+    visibility = extend_visibility(get_settings())
+    async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         resolved_project = project_id
         if resolved_project is None:
             created = await client.create_project(
@@ -2137,6 +2139,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         media_id=effective_media,
         project_id=resolved_project,
         outcome=outcome,
+        visibility=visibility.value,
     )
     _report_migrated_extend(
         outcome,
@@ -2147,6 +2150,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         aspect=aspect,
         as_json=as_json,
         output_format=output_format,
+        visibility=visibility.value,
     )
 
 

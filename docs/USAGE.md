@@ -1341,8 +1341,9 @@ reach for it before spending anything.
 > slider is set, waits for the label to re-price, and refuses a missing, unconfirmed or
 > over-limit quote (exit 45, nothing billed). The settings popover is opened only when
 > `--duration` or `--max-credits` needs it. `--browser-visibility auto|headless|headed`
-> overrides `GFLOW_CLI_BROWSER_VISIBILITY`; extend drives Flow's UI, so `auto` runs it headed
-> ([BROWSER_MODES.md](BROWSER_MODES.md)). When Flow shows the Extend menu item disabled,
+> overrides `GFLOW_CLI_BROWSER_VISIBILITY`; extend drives Flow's UI, which is measured headless
+> on flow.google.com, so `auto` runs it headless (`headed` shows the window; the labs.google
+> extend stays headed) ([BROWSER_MODES.md](BROWSER_MODES.md)). When Flow shows the Extend menu item disabled,
 > gflow does not click it and exits 35, or 37 when Flow also shows its insufficient-credits
 > warning; nothing is submitted ([#1334](https://github.com/ffroliva/gflow-cli/issues/1334)).
 > The result is downloaded to `--out-file` (default: `videos/<date>/<source>_extend.mp4` in

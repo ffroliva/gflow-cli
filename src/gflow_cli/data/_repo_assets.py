@@ -129,7 +129,12 @@ class AssetsRepo(RepositoryBase):
             )
 
     def note_asset_extended(
-        self, profile_name: str, flow_media_id: str, *, model_key: str | None, workflow_id: str
+        self,
+        profile_name: str,
+        flow_media_id: str,
+        *,
+        model_key: str | None,
+        workflow_id: str,
     ) -> bool:
         """Record a finished extend that grew this clip in place (#1184); ``False``: no row.
 
@@ -159,6 +164,28 @@ class AssetsRepo(RepositoryBase):
                 (model_key, workflow_id, _utc_now(), profile_name, flow_media_id),
             )
         return cursor.rowcount > 0
+
+    def note_asset_ui_run(self, profile_name: str, flow_media_id: str, *, visibility: str) -> None:
+        """Record that the latest run on this clip drove Flow's UI at ``visibility`` (#1554).
+
+        The keys are the ones a direct run records (``route``, ``visibility``, ``retried``),
+        read back by MCP; they describe the latest run, so an extend replaces a direct
+        generation's values. No row, no-op.
+        """
+        with self._store.transaction(immediate=True):
+            self._store.conn.execute(
+                """
+                UPDATE assets
+                SET metadata_json = json_set(
+                        COALESCE(metadata_json, '{}'),
+                        '$.route', 'ui',
+                        '$.visibility', ?,
+                        '$.retried', json('false')
+                    )
+                WHERE profile_name = ? AND flow_media_id = ?
+                """,
+                (visibility, profile_name, flow_media_id),
+            )
 
     def set_asset_display_name(
         self,

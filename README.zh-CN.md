@@ -37,6 +37,12 @@
 | `serve` | same rules | MCP 工具和 HTTP 端点与 CLI 完全相同地为每个请求选择路径；`browser_visibility` 是 `--browser-visibility` 的单次调用对应参数 |
 | `mcp run` | same rules | 同 `serve` |
 
+**无头**（Flow 的界面，已按无头测量）
+
+| 命令 | 浏览器模式 | 原因 |
+|---|---|---|
+| `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
+
 **有头**（Flow 的界面）
 
 | 命令 | v0.108.0 中的浏览器模式 | 原因 |
@@ -48,7 +54,6 @@
 | `image upscale` | headed | 驱动图片的下载菜单 |
 | `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
 | `video r2v` | headed | 参考图生视频尚未通过直接 HTTP 测量 |
-| `video extend` | headed | 尚未通过直接 HTTP 测量 |
 | `video edit` | headed | 尚未通过直接 HTTP 测量 |
 | `video i2v --end-frame` | headed | 结束帧，或已在项目中的起始帧，不是已测量的形态 |
 | `video upscale --scale 4k` | headed | 4K、720p、270p GIF，以及本地媒体库中没有的片段的 1080p，都驱动下载菜单 |
@@ -338,7 +343,7 @@ gflow auth login --browser chrome
 
 ### 能在无头环境或服务器上运行吗？
 
-大部分可以。登录时需要一次图形界面。之后，已测量的图片和视频请求形态在无头 Chrome 中生成 reCAPTCHA 令牌，并通过直接 HTTP 发送给 Flow，不会出现可见窗口。仍需驱动 Flow 界面的命令（例如 `video r2v`、`video extend`、`video edit`、`character create`）会打开有头窗口并需要图形界面；在 Linux 服务器上即需要 Xvfb。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量（见[架构与当前限制](#架构与当前限制)）。
+大部分可以。登录时需要一次图形界面。之后，已测量的图片和视频请求形态在无头 Chrome 中生成 reCAPTCHA 令牌，并通过直接 HTTP 发送给 Flow，不会出现可见窗口。仍需驱动 Flow 界面的命令（例如 `video r2v`、`video edit`、`character create`）会打开有头窗口并需要图形界面（`flow.google.com` 上的 `video extend` 也驱动界面，但以无头方式运行）；在 Linux 服务器上即需要 Xvfb。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量（见[架构与当前限制](#架构与当前限制)）。
 
 ### 除了 labs.google，它也支持 flow.google.com 吗？
 
@@ -428,7 +433,7 @@ gflow CLI / MCP server
 **其余限制：**
 
 - 一次性的 `auth login` 是交互式的，需要图形界面。
-- 参考图生视频、`video extend`、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器、`media trash`/`restore`、基于本地 `--ref` 文件的图生图，以及任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
+- 参考图生视频、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器、`media trash`/`restore`、基于本地 `--ref` 文件的图生图，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
 - 未测量的请求形态会回退到界面路径。
 - 无头令牌生成只在 Windows 上、在 Flow 提供 flow.google.com 服务的账号上测量过。macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量。
 - 无头浏览器会以 `HeadlessChrome` 标识自己。这不是隐身技术，Google 将来也可能区别对待它。

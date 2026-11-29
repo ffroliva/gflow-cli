@@ -45,8 +45,10 @@ BrowserVisibilityParam = Annotated[
             "'auto' (the default): shapes the direct path can send run with a headless "
             "browser that only mints the reCAPTCHA token, and a refusal Flow did not charge "
             "is retried once from a new headless browser; shapes it cannot send, a capped "
-            "video (max_credits) among them, open a visible browser. 'headed' always shows "
-            "the window. 'headless' also runs Flow UI shapes headless, which is unsupported. "
+            "video (max_credits) among them, open a visible browser, except a video extend "
+            "on flow.google.com, which is measured headless and runs headless. 'headed' "
+            "always shows the window. 'headless' also runs other Flow UI shapes headless, "
+            "which is unsupported. "
             "Case-insensitive; any other value is a 400."
         )
     ),

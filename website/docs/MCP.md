@@ -114,9 +114,11 @@ An omitted parameter cannot clear that environment default for one MCP call.
 400 problem-details envelope), the twin of the CLI's `--browser-visibility`; omitted, the
 server's `GFLOW_CLI_BROWSER_VISIBILITY` applies. Under `auto`, a measured shape runs with a
 headless browser that only mints the reCAPTCHA token and is sent over direct HTTP; any other
-shape, and any video with a `max_credits` cap, opens a headed browser. A refusal Flow did not
+shape, and any video with a `max_credits` cap, opens a headed browser. The exception is
+`gflow_extend_video` on `flow.google.com`: it drives Flow's UI, which is measured headless, so
+`auto` runs it headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A refusal Flow did not
 charge is retried once from a new headless browser; a second one is final (`WafRejectionError`,
-`charged: "no"`, `retryable: false`, `next_action: "none"`). `headless` for a Flow UI shape is
+`charged: "no"`, `retryable: false`, `next_action: "none"`). `headless` for any other Flow UI shape is
 unsupported in v0.108.0 ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The
 completed result (blocking and queued alike) carries `route` (`direct` / `ui`), `visibility`
 (`headless` / `headed`) and `retried` (`true` when the single retry ran). The per-command list
