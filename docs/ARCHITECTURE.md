@@ -467,6 +467,10 @@ used only where it is strictly necessary.
 - **Video extend on flow.google.com drives Flow's page headless.** It is a UI surface, but a
   billed headless run was measured, so `auto` launches it headless
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **Media trash and restore never need a headed browser.** `pGCYOe` goes direct when the
+  direct read is on; the fallback sends it from a flow.google.com page without a click, and
+  that page is measured headless. The set of measured headless UI surfaces is
+  `HEADLESS_UI_SURFACES` in `_cli_helpers.py`, read by `ui_surface_visibility`.
 - **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
   reference-to-video,
   edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,

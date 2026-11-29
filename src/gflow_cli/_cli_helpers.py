@@ -46,7 +46,7 @@ import traceback
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
 
 import click
 import structlog
@@ -761,15 +761,23 @@ def client_visibility(
     return plan_visibility(settings.browser_visibility, routes)
 
 
-def extend_visibility(settings: Settings, *, transport: str | None = None) -> BrowserVisibility:
-    """The launch visibility of a video extend on flow.google.com (#1554).
+# Flow UI surfaces measured in a headless browser (#1554). ``auto`` launches these headless;
+# every other UI surface stays headed until it is measured.
+HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash"})
 
-    The extend still drives Flow's UI, but that surface is measured headless
-    (``docs/superpowers/spikes/2026-11-28-direct-video-extend.md``), so ``auto`` launches it
-    headless. An explicit setting wins, and the kill switch keeps the headed UI.
+
+def ui_surface_visibility(
+    settings: Settings, surface: str, *, transport: str | None = None
+) -> BrowserVisibility:
+    """The launch visibility of a Flow UI ``surface`` (#1554).
+
+    A surface in :data:`HEADLESS_UI_SURFACES` launches headless under ``auto``; any other
+    surface, and every surface under the kill switch (``GFLOW_CLI_TRANSPORT=ui_automation``),
+    launches headed. An explicit setting wins. The evidence for each surface is in
+    ``docs/BROWSER_MODES.md``.
     """
-    routes = () if _direct_transport(transport) else (Route.UI,)
-    return plan_visibility(settings.browser_visibility, routes)
+    measured = surface in HEADLESS_UI_SURFACES and _direct_transport(transport)
+    return plan_visibility(settings.browser_visibility, () if measured else (Route.UI,))
 
 
 async def video_client_visibility(

@@ -17,6 +17,7 @@ import structlog
 from gflow_cli.api import flow_wire
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.flow_wire import WireReadUnavailable
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.repository import DataRepository
@@ -38,6 +39,8 @@ class MediaTrashResult:
     archived: bool = False
     restore_hint: str | None = None
     charged: str = "no"
+    route: str = "direct"  # "direct" (no browser) or "ui" (sent from a Flow page)
+    visibility: str | None = None  # the browser's launch mode on the "ui" route
 
     def as_json(self) -> dict[str, Any]:
         """Dictionary formatted for --json output."""
@@ -49,6 +52,8 @@ class MediaTrashResult:
             "status": self.status,
             "archived": self.archived,
             "charged": self.charged,
+            "route": self.route,
+            "visibility": self.visibility,
         }
         if self.restore_hint is not None:
             data["restore_hint"] = self.restore_hint
@@ -220,7 +225,8 @@ async def _dispatch_mutation(
     archived: bool,
     action: str,
     wire_reads: bool,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], BrowserVisibility | None]:
+    """Send ``pGCYOe``; return Flow's reply and the browser's visibility (None: no browser)."""
     wire_res: dict[str, Any] | None = None
     if wire_reads:
         try:
@@ -229,11 +235,15 @@ async def _dispatch_mutation(
         except WireReadUnavailable as exc:
             log.info(f"media.{action}_wire_fallback", reason=exc.reason.value, media_id=media_id)
 
-    if wire_res is None:
-        async with FlowApiClient(profile_dir=profile_dir) as client:
-            client_fn = client.trash_media if archived else client.restore_media
-            wire_res = await client_fn(media_id, project_id)
-    return wire_res
+    if wire_res is not None:
+        return wire_res, None
+    from gflow_cli._cli_helpers import ui_surface_visibility  # noqa: PLC0415 - import cycle
+
+    # The page-side fallback is measured headless (#1554).
+    visibility = ui_surface_visibility(get_settings(), "media trash")
+    async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
+        client_fn = client.trash_media if archived else client.restore_media
+        return await client_fn(media_id, project_id), visibility
 
 
 async def set_archived_media_service(
@@ -268,7 +278,7 @@ async def set_archived_media_service(
         log.info(f"media.{action}_image_workflow_id", media_id=media_id, wire_id=wire_id)
 
     # The wire layer checks Flow's echo against ``wire_id``, the id actually sent.
-    wire_res = await _dispatch_mutation(
+    wire_res, visibility = await _dispatch_mutation(
         profile_dir,
         wire_id,
         resolved_project_id,
@@ -309,6 +319,8 @@ async def set_archived_media_service(
         status="trashed" if archived else "restored",
         archived=final_archived,
         restore_hint=restore_hint,
+        route="direct" if visibility is None else "ui",
+        visibility=None if visibility is None else visibility.value,
     )
 
 
