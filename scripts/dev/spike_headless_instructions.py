@@ -68,11 +68,12 @@ def _gflow(args: list[str], mode: str) -> tuple[int, str, float]:
     return proc.returncode, proc.stdout, round(time.monotonic() - started, 1)
 
 
-def _titles(stdout: str) -> dict[str, bool]:
+def _titles(stdout: str) -> dict[str, bool] | None:
+    """The listed titles, or None for a non-JSON reply (cleanup still continues)."""
     try:
         data: Any = json.loads(stdout[stdout.index("{") :])
-    except ValueError:  # a non-JSON reply: report it, keep going so the cards are removed
-        return {}
+    except ValueError:
+        return None
     cards = data.get("cards", []) if isinstance(data, dict) else []
     return {c.get("title"): bool(c.get("enabled")) for c in cards if isinstance(c, dict)}
 
@@ -103,12 +104,13 @@ def _run_mode(mode: str, args: argparse.Namespace) -> list[dict[str, Any]]:
     for name, argv in steps:
         code, out, secs = _gflow(argv, mode)
         record: dict[str, Any] = {"mode": mode, "step": name, "exit": code, "seconds": secs}
-        if code == 0 and name == "list after":
-            titles = _titles(out)
-            record["ok"] = all(t in titles for t in (base, f"{base}-uuid", f"{base}-file"))
-            record["ok"] = record["ok"] and titles.get(base) is True
-        elif code == 0 and name == "list final":
-            record["ok"] = not any(t.startswith(base) for t in _titles(out))
+        titles = _titles(out) if code == 0 and name.startswith("list") else None
+        if name == "list after":
+            expected = (base, f"{base}-uuid", f"{base}-file")
+            record["ok"] = titles is not None and all(t in titles for t in expected)
+            record["ok"] = record["ok"] and titles is not None and titles.get(base) is True
+        elif name == "list final":
+            record["ok"] = titles is not None and not any(t.startswith(base) for t in titles)
         else:
             record["ok"] = code == 0
         if not record["ok"]:

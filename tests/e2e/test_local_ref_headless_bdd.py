@@ -43,7 +43,7 @@ def _project(e2e_env: RedactedEnv, tmp_path: Path) -> dict[str, Any]:
     args = ["image", "t2i", "a plain grey tile", "--model", "nano2", "--out", str(tmp_path)]
     seed = _run_gflow([*args, "--json"], e2e_env)
     assert seed.returncode == 0, f"t2i failed; stderr tail: {seed.stderr[-800:]!r}"
-    images = sorted(p for p in tmp_path.iterdir() if p.suffix in (".jpg", ".png"))
+    images = sorted(p for p in tmp_path.iterdir() if p.suffix in (".jpg", ".png", ".webp"))
     assert images, f"t2i saved no image in {tmp_path}"
     project_id = str(_json_payload(seed.stdout)["project_id"])
     return {"env": e2e_env, "project_id": project_id, "seed_image": images[0]}

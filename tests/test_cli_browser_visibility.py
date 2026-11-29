@@ -159,8 +159,13 @@ _REF = Path("ref.jpg")
 
 
 def _image_settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> config.Settings:
-    monkeypatch.delenv("GFLOW_CLI_TRANSPORT", raising=False)
-    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    for key in (
+        "GFLOW_CLI_TRANSPORT",
+        "GFLOW_CLI_FLOW_HOST",
+        "GFLOW_CLI_BROWSER_VISIBILITY",
+        "GFLOW_CLI_UI_MODE",
+    ):
+        monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     config.reset_settings()

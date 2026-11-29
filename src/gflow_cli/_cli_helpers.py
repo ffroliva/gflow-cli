@@ -714,16 +714,9 @@ def image_visibility(
     """The launch visibility of an image request: the measured ``image i2i --ref`` surface
     when local files are its only reason for the UI (``direct_route.local_file_refs_only``)
     in an existing project, otherwise :func:`client_visibility`."""
-    route = image_route(request, transport=transport)
-    local_refs_only = (
-        route is Route.UI
-        and project_id is not None
-        and _direct_transport(transport)
-        and direct_route.local_file_refs_only(request)
-    )
-    if local_refs_only:
+    if project_id is not None and direct_route.local_file_refs_only(request):
         return ui_surface_visibility(settings, "image i2i --ref", transport=transport)
-    return client_visibility(settings, (route,))
+    return client_visibility(settings, (image_route(request, transport=transport),))
 
 
 def video_route(request: GenerateVideoRequest, *, transport: str | None = None) -> Route:

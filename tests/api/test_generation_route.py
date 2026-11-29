@@ -1207,7 +1207,8 @@ def test_local_file_refs_only(
 ) -> None:
     from gflow_cli.api.transports.direct_http._route import local_file_refs_only
 
-    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
     reset_settings()
     assert local_file_refs_only(GenerateImageRequest(prompt="a cube", **kwargs)) is expected
@@ -1235,7 +1236,8 @@ def test_image_fallback_setting(
 ) -> None:
     from gflow_cli.api._flow_generation import image_fallback_setting
 
-    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
     reset_settings()
     request = GenerateImageRequest(prompt="a cube", ref_paths=(Path("a.jpg"),) if local else ())

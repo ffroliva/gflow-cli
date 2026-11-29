@@ -117,8 +117,8 @@ headless browser that only mints the reCAPTCHA token and is sent over direct HTT
 shape, and any video with a `max_credits` cap, opens a headed browser. The exception is
 `gflow_extend_video` on `flow.google.com`: it drives Flow's UI, which is measured headless, so
 `auto` runs it headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)), as do the page fallback of
-`gflow_media_trash` / `gflow_media_restore` and a `gflow_generate_image` call whose only references
-are local files in an existing project. A refusal Flow did not
+`gflow_media_trash` / `gflow_media_restore` and a `gflow_generate_image` call whose only reference
+is one local file in an existing project, when the request would go direct once the file is uploaded. A refusal Flow did not
 charge is retried once from a new headless browser; a second one is final (`WafRejectionError`,
 `charged: "no"`, `retryable: false`, `next_action: "wait"`). `headless` for any other Flow UI shape is
 unsupported in v0.108.0 ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The

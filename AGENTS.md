@@ -66,12 +66,12 @@ In v0.108.0:
   (a billed headless run was measured, #1554); the kill switch keeps it headed.
 - **`media trash` / `media restore`** send `pGCYOe` with no browser when the direct read is available;
   their page-side fallback clicks nothing and runs headless under `auto` (measured, #1554).
-- **`image i2i` with only local `--ref` files** in an existing project, on a request that would
-  otherwise go direct, launches headless under `auto`, including the UI fallback (measured, #1554).
+- **`image i2i` with one local `--ref` file** in an existing project, on a request that would go
+  direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
   4K/720p/GIF upscale, scene/character create, instructions, the agent composer,
-  other credit-capped video; instructions, scenes and characters cannot be driven on
-  flow.google.com in either mode today, #639/#1587). Headless UI is tracked in #1554.
+  other credit-capped video; on an account served flow.google.com, gflow cannot drive
+  instructions, scenes or characters yet in either mode, #639/#1587). Headless UI is tracked in #1554.
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
   were already browserless or headless.
 - `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`) selects the mode;

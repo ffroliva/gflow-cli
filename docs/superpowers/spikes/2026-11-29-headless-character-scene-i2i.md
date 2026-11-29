@@ -56,4 +56,6 @@ a new project and other models are not measured and stay headed.
 
 ## Not measured
 
-macOS, Linux, a second account, accounts Flow serves on labs.google.
+macOS, Linux, a second account, accounts Flow serves on labs.google. A new file whose direct
+upload fails falls back to Flow's file-upload dialog in the same headless browser; that
+attach path was not observed (the measured UI path is the in-project picker).
