@@ -19,7 +19,7 @@ from gflow_cli.errors import WafRejectionError, exit_code_for, is_retryable
         ("2k", "SPrCad", "no", "wait"),
         ("720p", "p0UkFb", "no", "wait"),
         ("270p", "p0UkFb", "no", "wait"),
-        ("360p", "p0UkFb", "maybe", "wait"),  # a scale whose billing is not measured
+        ("360p", "p0UkFb", "maybe", "wait"),  # not a valid scale: exercises the unmeasured fallback
         ("4k", "p0UkFb", "maybe", "reconcile"),
         ("4k", "SPrCad", "maybe", "reconcile"),
         ("1080p", "jwpduf", "maybe", "reconcile"),
@@ -168,7 +168,7 @@ def test_a_refusal_beside_a_safety_frame_returns_the_policy_error_and_does_not_r
         ("4k", {"charged": "maybe", "next_action": "reconcile"}),
         ("720p", {"charged": "no", "next_action": "retry"}),
         ("270p", {"charged": "no", "next_action": "retry"}),
-        ("360p", {}),  # a scale whose billing is not measured
+        ("360p", {}),  # not a valid scale: exercises the unmeasured fallback
     ],
 )
 def test_upscale_failure_outcome(scale: str, expected: dict[str, object]) -> None:
