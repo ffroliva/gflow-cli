@@ -53,6 +53,7 @@ Feature: Trashing and restoring an image on a live profile spends zero credits (
     When I invoke MCP tool "gflow_media_trash" with confirm true
     Then the MCP response reports status "trashed"
     And the MCP response reports the page route at the measured visibility
+    And Flow's project listing reports the media archived
     And zero credits were charged
     When I invoke MCP tool "gflow_media_restore"
     Then the MCP response reports status "restored"

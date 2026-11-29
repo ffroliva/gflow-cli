@@ -58,10 +58,9 @@ async def _one_run(profile: str, media_id: str, mode: str) -> dict[str, Any]:
     config.reset_settings()
     started = time.monotonic()
     record: dict[str, Any] = {"mode": mode}
-    trashed = False
+    trashed = True  # pessimistic: a reply that fails to parse may still have trashed it
     try:
         trash = await trash_media_service(media_id, profile=profile, route="spike.trash")
-        trashed = True
         record["trash"] = {"status": trash.status, "archived": trash.archived}
         restore = await restore_media_service(media_id, profile=profile, route="spike.restore")
         trashed = False
