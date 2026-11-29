@@ -42,6 +42,11 @@ from scripts.ci import check_commit_trailers as trailers
         "Assisted-by: Copilot",
         "Co-authored-by: Cursor Agent",
         "Generated with Claude Code (https://claude.com/claude-code)",
+        "Co-authored-by: GitHub Copilot",
+        "Co-authored-by: Claude 3.5 Sonnet",
+        "Co-authored-by: Claude <>",
+        "Assisted-by: Claude:claude-opus-4",
+        "Co-authored-by : Claude <noreply@anthropic.com>",
     ],
 )
 def test_an_ai_attribution_line_is_reported(line: str) -> None:
@@ -55,6 +60,11 @@ def test_a_footer_above_the_trailer_block_is_reported() -> None:
     assert trailers.offending_lines(message) == [footer]
 
 
+def test_a_trailer_followed_by_another_paragraph_is_reported() -> None:
+    trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
+    assert trailers.offending_lines(f"fix: x\n\n{trailer}\n\nThanks for review.\n") == [trailer]
+
+
 @pytest.mark.parametrize(
     "message",
     [
@@ -62,7 +72,8 @@ def test_a_footer_above_the_trailer_block_is_reported() -> None:
         "fix: a thing\n\nCo-Authored-By: Jane Doe <jane@example.com>\n",
         "fix: a thing\n\nCo-authored-by: Claude Dupont <claude.dupont@example.fr>\n",
         "fix: a thing\n\nCo-authored-by: Jules Martin <jules@example.fr>\n",
-        "fix: a thing\n\nCo-authored-by: Claude Dupont\n",
+        "fix: a thing\n\nSigned-off-by: Jane Doe <jane@anthropic.com>\n",
+        "fix: a thing\n\nNote: contact support@openai.com for quota.\n",
         "fix: a thing\n\nCo-authored-by: Jane Roe <jane@raider.com>\n",
         "fix: a thing\n\nCo-authored-by: Ann <ann@philanthropic.org>\n",
         "fix: a thing\n\nCo-authored-by: Claudette <12345+claudette@users.noreply.github.com>\n",
@@ -76,7 +87,8 @@ def test_a_footer_above_the_trailer_block_is_reported() -> None:
         "fix: x\n\nGenerated with Claude Code (the CLI) triggered this edge case.\n",
         (
             "docs: quote example\n\n"
-            "Co-authored-by: Claude <noreply@anthropic.com>\n\n"
+            "Refused example:\n\n"
+            "    Co-authored-by: Claude <noreply@anthropic.com>\n\n"
             "Signed-off-by: Jane Doe <jane@example.com>\n"
         ),
     ],
@@ -162,9 +174,9 @@ def test_main_runs_against_real_git_repository(
             import os
 
             env = {**os.environ, **extra_env}
-        subprocess.run(
-            ["git", "-C", str(tmp_path), *args], check=True, env=env, capture_output=True
-        )
+        # An empty hooksPath keeps a global commit-msg hook from stripping the test trailer.
+        argv = ["git", "-c", "core.hooksPath=", "-C", str(tmp_path), *args]
+        subprocess.run(argv, check=True, env=env, capture_output=True)
 
     git("init")
     git("config", "user.name", "Jane Doe")

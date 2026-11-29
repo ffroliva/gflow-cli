@@ -37,13 +37,7 @@ _BOT_LOGIN = re.compile(
     r"|github-advanced-security|github-code-quality)[\w.-]*\[bot\])$",
     re.IGNORECASE,
 )
-_ANY_TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*:\s*(.+)$")
-_CREDIT_TRAILER = re.compile(r"^(?:co-authored-by|assisted-by):\s*(.+)$", re.IGNORECASE)
-_AI_NAME = re.compile(
-    r"^(?:claude(?:\s+(?:code|opus|sonnet|haiku)\b.*)?|copilot|codex|gemini|chatgpt"
-    r"|cursor(?:\s+agent)?|devin|jules|aider|opencode|windsurf|amp|droid|coderabbit(?:ai)?)$",
-    re.IGNORECASE,
-)
+_CREDIT_TRAILER = re.compile(r"^(co-authored-by|assisted-by)\s*:(.*)$", re.IGNORECASE)
 # A robot-emoji "Generated with/by" footer from any tool, or the bare Claude Code footer;
 # prose such as "Generated with Claude Code (see PR)" passes by requiring a URL in parens.
 _FOOTER = re.compile(
@@ -51,7 +45,6 @@ _FOOTER = re.compile(
     r"|generated with \[?claude code\]?\s*(?:\(https?://|\.?$))",
     re.IGNORECASE,
 )
-_BLANK_LINE = re.compile(r"(?:\r?\n)[ \t]*(?:\r?\n)+")
 
 
 def _is_ai_address(email: str) -> bool:
@@ -69,27 +62,27 @@ def is_ai_email(text: str) -> bool:
 def offending_lines(message: str) -> list[str]:
     """Return the lines of ``message`` that credit an AI assistant.
 
-    A footer is reported on any line; trailers only in the final blank-line-separated
-    paragraph, so quoted example trailers in the body pass. A trailer with an e-mail is
-    judged by the address; a ``Co-authored-by:`` / ``Assisted-by:`` trailer without one is
-    refused when its value is a bare assistant name, so Claude Dupont or Jules Martin pass.
+    Credit is due to the human contributor, so ``Assisted-by:`` (which only ever names a
+    tool) is refused, and so is a ``Co-authored-by:`` that carries an AI address or no
+    address at all (GitHub credits nobody without one). A human co-author with an address
+    passes whatever the name, such as Claude Dupont. An indented line is quoted text,
+    which git never reads as a trailer, so an example quoted in the body passes.
     """
-    # The footer usually sits in its own paragraph above the trailers; its shape is strict
-    # enough to read on every line.
-    found = [line for raw in message.splitlines() if _FOOTER.match(line := raw.strip())]
-    paragraphs = [p for p in _BLANK_LINE.split(message.strip()) if p.strip()]
-    for raw in paragraphs[-1].splitlines() if paragraphs else []:
+    found = []
+    for raw in message.splitlines():
+        if raw[:1].isspace():
+            continue
         line = raw.strip()
-        if _FOOTER.match(line):
-            continue
-        if _ANY_TRAILER.match(line) and is_ai_email(line):
-            found.append(line)
-            continue
         credit = _CREDIT_TRAILER.match(line)
-        if credit and "@" not in credit.group(1):
-            name = credit.group(1).strip().strip("().")
-            if _AI_NAME.match(name):
-                found.append(line)
+        if _FOOTER.match(line) or (
+            credit
+            and (
+                credit.group(1).lower() == "assisted-by"
+                or "@" not in credit.group(2)
+                or is_ai_email(credit.group(2))
+            )
+        ):
+            found.append(line)
     return found
 
 
@@ -159,7 +152,7 @@ def main(argv: list[str]) -> int:
         identities, _, message = rest.partition("\n")
         author, _, committer = identities.partition("\t")
         problems = offending_lines(message)
-        if committer and is_ai_email(committer):
+        if is_ai_email(committer):
             problems.insert(0, f"committer {committer}")
         if is_ai_email(author):
             problems.insert(0, f"author {author}")

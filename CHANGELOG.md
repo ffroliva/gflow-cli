@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
+  now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
+  (GitHub credits nobody without one), and a commit whose committer is an AI identity. An indented
+  example quoted in a commit body passes, and run with no arguments it excludes only
+  `refs/remotes/origin/develop` and `refs/remotes/upstream/develop`.
 - **`image upscale`, `image upload` and `image batch` stay headed, with the evidence recorded**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A 2K upscale passed headless 5/5 on two accounts until, after a day of runs on
   one of them, Flow refused three headless 2K upscales as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`
