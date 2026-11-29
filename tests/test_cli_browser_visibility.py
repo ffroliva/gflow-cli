@@ -86,23 +86,18 @@ def test_help_text_names_env_and_values(path: tuple[str, ...]) -> None:
     assert "GFLOW_CLI_BROWSER_VISIBILITY" in flat
 
 
-@pytest.mark.parametrize(
-    ("setting", "transport", "launch"),
-    [
-        # #1554: video extend on flow.google.com is measured headless (the 2026-11-28 spike),
-        # so ``auto`` launches it headless; an explicit setting and the UI kill switch win.
-        ("", "", BrowserVisibility.HEADLESS),
-        ("headed", "", BrowserVisibility.HEADED),
-        ("headless", "", BrowserVisibility.HEADLESS),
-        ("", "ui_automation", BrowserVisibility.HEADED),
-        ("headless", "ui_automation", BrowserVisibility.HEADLESS),
-    ],
-)
-def test_extend_visibility(
-    monkeypatch: pytest.MonkeyPatch, setting: str, transport: str, launch: BrowserVisibility
-) -> None:
-    from gflow_cli._cli_helpers import extend_visibility
+_LAUNCH_ROWS = [
+    # #1554: a measured headless UI surface launches headless under ``auto``; an explicit
+    # setting and the UI kill switch win.
+    ("", "", BrowserVisibility.HEADLESS),
+    ("headed", "", BrowserVisibility.HEADED),
+    ("headless", "", BrowserVisibility.HEADLESS),
+    ("", "ui_automation", BrowserVisibility.HEADED),
+    ("headless", "ui_automation", BrowserVisibility.HEADLESS),
+]
 
+
+def _settings_for(monkeypatch: pytest.MonkeyPatch, setting: str, transport: str) -> config.Settings:
     if setting:
         monkeypatch.setenv("GFLOW_CLI_BROWSER_VISIBILITY", setting)
     if transport:
@@ -110,5 +105,45 @@ def test_extend_visibility(
     else:
         monkeypatch.delenv("GFLOW_CLI_TRANSPORT", raising=False)
     config.reset_settings()
+    return config.get_settings()
 
-    assert extend_visibility(config.get_settings()) is launch
+
+@pytest.mark.parametrize("surface", ["video extend", "media trash"])
+@pytest.mark.parametrize(("setting", "transport", "launch"), _LAUNCH_ROWS)
+def test_measured_ui_surface_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    surface: str,
+    setting: str,
+    transport: str,
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import ui_surface_visibility
+
+    settings = _settings_for(monkeypatch, setting, transport)
+    assert ui_surface_visibility(settings, surface) is launch
+
+
+@pytest.mark.parametrize(
+    ("setting", "launch"),
+    [
+        ("", BrowserVisibility.HEADED),
+        ("headless", BrowserVisibility.HEADLESS),
+        ("headed", BrowserVisibility.HEADED),
+    ],
+)
+def test_unmeasured_ui_surface_stays_headed_under_auto(
+    monkeypatch: pytest.MonkeyPatch, setting: str, launch: BrowserVisibility
+) -> None:
+    from gflow_cli._cli_helpers import ui_surface_visibility
+
+    settings = _settings_for(monkeypatch, setting, "")
+    assert ui_surface_visibility(settings, "character create") is launch
+
+
+def test_explicit_transport_argument_wins_over_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The queued worker passes the job's transport explicitly (``worker/daemon.py``)."""
+    from gflow_cli._cli_helpers import ui_surface_visibility
+
+    settings = _settings_for(monkeypatch, "", "")
+    launch = ui_surface_visibility(settings, "video extend", transport="ui_automation")
+    assert launch is BrowserVisibility.HEADED

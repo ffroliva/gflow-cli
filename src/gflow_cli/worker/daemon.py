@@ -14,9 +14,9 @@ import structlog
 from gflow_cli import telemetry
 from gflow_cli._cli_helpers import (
     client_visibility,
-    extend_visibility,
     image_route,
     slugify_project_name,
+    ui_surface_visibility,
     video_client_visibility,
     video_route,
 )
@@ -851,7 +851,7 @@ class FlowWorker:
         if output_file_val:
             out_path.parent.mkdir(parents=True, exist_ok=True)
 
-        visibility = extend_visibility(settings, transport=transport)
+        visibility = ui_surface_visibility(settings, "video extend", transport=transport)
         async with FlowApiClient(
             profile_dir=profile_dir,
             transport=transport,

@@ -42,6 +42,7 @@
 | 命令 | 浏览器模式 | 原因 |
 |---|---|---|
 | `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
+| `media trash` | 无浏览器或 headless | 直接读取可用时不使用浏览器发送；否则从 flow.google.com 页面发送，已测量可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` 同样。`GFLOW_CLI_TRANSPORT=ui_automation` 使页面回退保持有头 |
 
 **有头**（Flow 的界面）
 
@@ -62,7 +63,6 @@
 | `character create` | headed | 角色创建是 UI 界面 |
 | `character list` | headed | 在 UI 中读取项目的角色（`character show` 和 `character rm` 同样） |
 | `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
-| `media trash` | headed | 移入回收站和恢复是 UI 操作（`media restore` 同样） |
 | `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
 | `data sync` | headed | 在该配置文件的浏览器中读取项目 |
 | `video t2v --max-credits` | headed | 任何设置了积分上限的视频（`--max-credits`、`GFLOW_CLI_MAX_CREDITS`、MCP `max_credits`）都在 UI 中读取 Flow 的报价；直接视频路径没有线上报价 |
@@ -433,7 +433,7 @@ gflow CLI / MCP server
 **其余限制：**
 
 - 一次性的 `auth login` 是交互式的，需要图形界面。
-- 参考图生视频、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器、`media trash`/`restore`、基于本地 `--ref` 文件的图生图，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
+- 参考图生视频、`video edit`、带尾帧的图生视频、4K/720p/GIF 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器、基于本地 `--ref` 文件的图生图，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
 - 未测量的请求形态会回退到界面路径。
 - 无头令牌生成只在 Windows 上、在 Flow 提供 flow.google.com 服务的账号上测量过。macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量。
 - 无头浏览器会以 `HeadlessChrome` 标识自己。这不是隐身技术，Google 将来也可能区别对待它。

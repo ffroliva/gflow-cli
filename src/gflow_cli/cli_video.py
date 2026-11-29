@@ -23,7 +23,6 @@ from gflow_cli._cli_helpers import (
     apply_tool_option,
     browser_visibility_option,
     default_project,
-    extend_visibility,
     no_max_credits_option,
     out_file_option,
     output_format_option,
@@ -33,6 +32,7 @@ from gflow_cli._cli_helpers import (
     slugify_project_name,
     spends_credits,
     tool_option,
+    ui_surface_visibility,
     upscale_out_dir_option,
     upscale_visibility,
     video_client_visibility,
@@ -2101,7 +2101,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         OutputFormat.JSON.value,
         OutputFormat.ID.value,
     )
-    visibility = extend_visibility(get_settings())
+    visibility = ui_surface_visibility(get_settings(), "video extend")
     async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         resolved_project = project_id
         if resolved_project is None:
