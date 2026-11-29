@@ -124,7 +124,7 @@ async def _run_video_upscale(
 
     async with FlowApiClient(
         profile_dir=profile_dir,
-        visibility=upscale_visibility(profile_dir, media_id, scale),
+        visibility=upscale_visibility(settings, profile_dir, media_id, scale),
         out_dir=output_root,
     ) as client:
         if not as_json:

@@ -297,7 +297,7 @@ def browser_visibility_option() -> Callable[[Any], Any]:
             "Browser window policy; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' "
             "(default) mints headless and retries a not-charged refusal once from a "
             "fresh headless browser; shapes the direct path cannot send open a visible "
-            "browser, except a video extend on flow.google.com, which runs headless. "
+            "browser, except the Flow UI shapes measured headless (docs/BROWSER_MODES.md). "
             "'headed' always shows the window. An explicit 'headless' also runs other "
             "Flow UI shapes headless, which is unsupported."
         ),
@@ -737,17 +737,25 @@ def upscale_route(scale: str, catalog_row: object | None, *, transport: str | No
 
 
 def upscale_visibility(
-    profile_dir: Path, media_id: str, scale: str, kind: str = "video"
+    settings: Settings,
+    profile_dir: Path,
+    media_id: str,
+    scale: str,
+    kind: str = "video",
+    *,
+    transport: str | None = None,
 ) -> BrowserVisibility:
     """An upscale's launch visibility: a video upscale routes on its local catalog row (no
-    network read); an image upscale drives the Flow UI."""
-    settings = get_settings()
+    network read); an image upscale drives the Flow UI, measured headless at 2K (#1554)."""
     if kind != "video":
-        return client_visibility(settings)
+        if settings.flow_host == "labs.google":  # only flow.google.com was measured
+            return client_visibility(settings)
+        surface = f"image upscale {scale.strip().lower()}"
+        return ui_surface_visibility(settings, surface, transport=transport)
     from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
 
     row = upscale_catalog_row(settings, profile_dir, media_id)
-    return client_visibility(settings, (upscale_route(scale, row),))
+    return client_visibility(settings, (upscale_route(scale, row, transport=transport),))
 
 
 def client_visibility(

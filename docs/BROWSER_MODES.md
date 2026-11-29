@@ -45,9 +45,9 @@ browser has been measured, so `auto` runs them headless.
 | Command | Browser mode in v0.108.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
-| `image batch` | headed | The stay-mounted UI batch drives the composer |
-| `image upload` | headed | Uploads through the project's UI |
-| `image upscale` | headed | Drives the image's download menu |
+| `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet in either mode (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)), so headless is unmeasured |
+| `image upload` | headed | Needs the retired labs.google session token, refused identically headless and headed (exit 3, [#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so headless is unmeasured |
+| `image upscale --scale 2k` | headed | Headless was refused on one of two accounts while headed passed: after a day of runs, `SPrCad` answered `PUBLIC_ERROR_UNUSUAL_ACTIVITY` to three headless 2K upscales and accepted the headed one (unbilled); the other account passed both ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `--scale 4k` (Ultra) follows the same path and stays headed |
 | `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
 | `video r2v` | headed | Reference-to-video is not measured over direct HTTP |
 | `video edit` | headed | Not measured over direct HTTP |

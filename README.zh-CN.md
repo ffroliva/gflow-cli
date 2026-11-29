@@ -50,9 +50,9 @@
 | 命令 | v0.108.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
-| `image batch` | headed | 常驻的 UI 批处理驱动编辑器 |
-| `image upload` | headed | 通过项目 UI 上传 |
-| `image upscale` | headed | 驱动图片的下载菜单 |
+| `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
+| `image upload` | headed | 在 flow.google.com 账户上需要已停用的 labs.google 会话令牌（[#1023](https://github.com/ffroliva/gflow-cli/issues/1023)），因此未测量无头运行 |
+| `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
 | `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
 | `video r2v` | headed | 参考图生视频尚未通过直接 HTTP 测量 |
 | `video edit` | headed | 尚未通过直接 HTTP 测量 |
