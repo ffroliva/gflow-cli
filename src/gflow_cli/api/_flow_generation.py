@@ -80,7 +80,7 @@ from gflow_cli.api._flow_session import (
     _storage_key_from_path,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api._flow_workspace import _MIGRATED_FLOW_HOST, WorkspaceSurface  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.api.submit_policy import VisibilitySetting
+from gflow_cli.api.submit_policy import BrowserVisibility, VisibilitySetting
 
 logger = structlog.get_logger(__name__)
 
@@ -240,6 +240,29 @@ def _validate_fife_final_url(url: str) -> None:
         parts = urlsplit(url)
         msg = f"Refusing image download redirected to {parts.scheme}://{parts.hostname!r}"
         raise ValueError(msg) from None
+
+
+def image_fallback_setting(
+    setting: VisibilitySetting | str,
+    launched: BrowserVisibility,
+    request: GenerateImageRequest,
+) -> VisibilitySetting:
+    """The setting the image retry loop applies to a UI fallback.
+
+    A run launched headless under ``auto`` for the measured local-reference surface (#1554)
+    keeps that headless browser when its direct attempt falls back to the UI; anything else
+    keeps the setting, so ``auto`` still falls back headed.
+    """
+    from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
+
+    resolved = VisibilitySetting(setting)
+    if (
+        resolved is VisibilitySetting.AUTO
+        and launched is BrowserVisibility.HEADLESS
+        and direct_route.local_file_refs_only(request)
+    ):
+        return VisibilitySetting.HEADLESS
+    return resolved
 
 
 class GenerationSurface(WorkspaceSurface):
@@ -684,7 +707,9 @@ class GenerationSurface(WorkspaceSurface):
             ui=lambda: transport().generate_images_ui(
                 project_id=project_id, request=request, name_resolver=name_resolver
             ),
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=image_fallback_setting(
+                self.settings.browser_visibility, cast("RetryHost", self).visibility, request
+            ),
             on_checkpoint=on_checkpoint,
             observe=lambda images, retried: [self._observed(i, retried) for i in images],
         )

@@ -1126,6 +1126,8 @@ async def gflow_generate_image(
         browser_visibility: Browser window policy for this job (mirrors the CLI
             ``--browser-visibility``; overrides ``GFLOW_CLI_BROWSER_VISIBILITY``): 'auto',
             'headless' or 'headed', case-insensitive; any other value is a 400.
+            Under 'auto', one local reference file in an existing project runs in a headless
+            browser when it is the only reason for the UI path.
 
     Returns:
         Dict with 'status', 'files' (list of local file paths), and metadata.

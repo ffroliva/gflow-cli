@@ -41,7 +41,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | Count 1 to 4 | yes | live generations: 2, 3 and 4 entries in one request returned 2, 3 and 4 images |
 | One image already in the project, referenced through its catalog record, count 1 to 4 | yes | live ref generations (2, 3 and 4 entries returned 2, 3 and 4 images) |
 | One `--reference-entity` with its `--reference-entity-name`, count 1 to 4 | yes | live generations: 2, 3 and 4 entries returned 2, 3 and 4 images |
-| A local `--ref` file | no | the UI path uploads it |
+| A local `--ref` file | no | the UI path uploads it, headless when the files are its only reason ([BROWSER_MODES](BROWSER_MODES.md)) |
 | A `gflow run` row with a `"ref"` or a character | no | whether the reference can be sent direct is known only once the referenced image exists in the project, after the route is chosen |
 | An `@Name` mention in the prompt | no | the UI picker resolves it |
 | Any other model (`imagen4`) | no | wire name not captured |
