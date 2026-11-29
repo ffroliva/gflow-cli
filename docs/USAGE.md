@@ -2600,6 +2600,14 @@ use. When set:
   `charged` (`no` / `maybe` / `yes`) and
   `next_action` (#1201) — and exits with the same non-zero code as the Rich path.
   Every `type`, its exit code and those defaults: [ERRORS.md](ERRORS.md).
+- A failure before the command runs is a JSON error too, with exit 2 and `charged: "no"`, using
+  the same `type` the MCP server returns for it: no profile, or no saved session for it
+  (`no-profile`, `next_action: "reauth"`); several profiles and no default
+  (`no-default-profile`, `fix_input`); a usage error raised by the command, such as an
+  unresolvable `--project` or a malformed media id (`bad-parameter`, `fix_input`). An option
+  Click rejects while parsing the command line (an unknown option, a value outside a choice
+  list) still prints Click's text error
+  ([#1589](https://github.com/ffroliva/gflow-cli/issues/1589)).
 - One exception: a `video t2v/i2v/r2v` that Flow accepted and then reported
   failed emits the `VideoResult` above with `status: "fail"`, not a
   problem-details object. It has no `type` or `retryable`; it carries

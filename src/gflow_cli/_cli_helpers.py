@@ -35,6 +35,7 @@ been removed. Both error handlers now import
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import inspect
@@ -46,7 +47,7 @@ import traceback
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeVar
 
 import click
 import structlog
@@ -67,7 +68,7 @@ from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
 
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
@@ -216,6 +217,34 @@ def _sync_format_args(
         current_ctx.params["as_json"] = chosen_fmt == "json"
 
 
+#: ``click`` context key set when the command was asked for JSON output (#1589).
+_JSON_OUTPUT_META: Final = "gflow.json_output"
+
+
+@contextlib.contextmanager
+def json_usage_errors(as_json: bool) -> Generator[None]:
+    """Under ``--json``, flag the context for the preflight helpers and turn a
+    ``ClickException`` raised in the block into one JSON error (#1589)."""
+    if not as_json:
+        yield
+        return
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None:
+        ctx.meta[_JSON_OUTPUT_META] = True
+    try:
+        yield
+    except click.ClickException as exc:
+        json_output.emit(
+            json_output.preflight_payload(
+                exc.format_message(),
+                kind="bad-parameter",
+                cls=type(exc).__name__,
+                exit_code=exc.exit_code,
+            )
+        )
+        sys.exit(exc.exit_code)
+
+
 def output_format_option(
     dest: str = "output_format",
     *,
@@ -247,7 +276,8 @@ def output_format_option(
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             chosen_fmt = _resolve_chosen_format(kwargs, dest, default)
             _sync_format_args(kwargs, chosen_fmt, dest, takes_dest, takes_as_json)
-            return f(*args, **kwargs)
+            with json_usage_errors(chosen_fmt == OutputFormat.JSON.value):
+                return f(*args, **kwargs)
 
         with_json = click.option(
             "--json",
@@ -1133,11 +1163,17 @@ def _resolve_profile(profile: str | None) -> str:
     try:
         return profile_store.resolve_profile(None)
     except profile_store.NoProfilesError as exc:
-        _console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        sys.exit(2)
+        _preflight_exit(
+            f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", type(exc).__name__
+        )
     except profile_store.NoDefaultProfileError as exc:
-        _console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        sys.exit(2)
+        _preflight_exit(
+            f"[yellow]{escape(str(exc))}[/yellow]",
+            str(exc),
+            "no-default-profile",
+            type(exc).__name__,
+            available_profiles=exc.available,
+        )
 
 
 def _make_provider_dir(profile_name: str) -> Path:
@@ -1149,12 +1185,27 @@ def _make_provider_dir(profile_name: str) -> Path:
     """
     pdir = auth_mod.profile_dir(profile_name)
     if not pdir.exists():
-        _console.print(
+        _preflight_exit(
             f"[red]No session for profile '{profile_name}'.[/red] "
             "Run [bold]gflow auth login[/bold] first.",
+            f"No session for profile '{profile_name}'. Run gflow auth login first.",
+            "no-profile",
+            "ProfileDirectoryNotFound",
+            title="Profile Directory Not Found",
         )
-        sys.exit(2)
     return pdir
+
+
+def _preflight_exit(
+    rich_message: str, detail: str, kind: json_output.PreflightKind, cls: str, **payload: Any
+) -> NoReturn:
+    """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None and ctx.meta.get(_JSON_OUTPUT_META):
+        json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls, **payload))
+    else:
+        _console.print(rich_message)
+    sys.exit(2)
 
 
 # ---------------------------------------------------------------------------
