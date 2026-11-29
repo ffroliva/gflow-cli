@@ -84,3 +84,31 @@ def test_help_text_names_env_and_values(path: tuple[str, ...]) -> None:
     flat = " ".join(result.output.split())
     assert "--browser-visibility [auto|headless|headed]" in flat
     assert "GFLOW_CLI_BROWSER_VISIBILITY" in flat
+
+
+@pytest.mark.parametrize(
+    ("setting", "transport", "launch"),
+    [
+        # #1554: video extend on flow.google.com is measured headless (the 2026-11-28 spike),
+        # so ``auto`` launches it headless; an explicit setting and the UI kill switch win.
+        ("", "", BrowserVisibility.HEADLESS),
+        ("headed", "", BrowserVisibility.HEADED),
+        ("headless", "", BrowserVisibility.HEADLESS),
+        ("", "ui_automation", BrowserVisibility.HEADED),
+        ("headless", "ui_automation", BrowserVisibility.HEADLESS),
+    ],
+)
+def test_extend_visibility(
+    monkeypatch: pytest.MonkeyPatch, setting: str, transport: str, launch: BrowserVisibility
+) -> None:
+    from gflow_cli._cli_helpers import extend_visibility
+
+    if setting:
+        monkeypatch.setenv("GFLOW_CLI_BROWSER_VISIBILITY", setting)
+    if transport:
+        monkeypatch.setenv("GFLOW_CLI_TRANSPORT", transport)
+    else:
+        monkeypatch.delenv("GFLOW_CLI_TRANSPORT", raising=False)
+    config.reset_settings()
+
+    assert extend_visibility(config.get_settings()) is launch

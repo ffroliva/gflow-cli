@@ -30,6 +30,6 @@ def test_browser_modes_command_column_matches_in_doc_readme_and_zh(readme: str) 
     text = (_REPO / readme).read_text(encoding="utf-8")
     block = re.search(r"<!-- browser-modes-table -->(.*?)<!-- /browser-modes-table -->", text, re.S)
     assert block, f"{readme}: no browser-modes-table block"
-    assert len(doc) == 3, doc
+    assert len(doc) == 4, doc  # direct, measured-headless UI, headed UI, no browser
     assert _groups(block.group(1)) == doc
     assert "docs/BROWSER_MODES.md" in block.group(1)

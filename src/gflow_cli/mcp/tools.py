@@ -815,9 +815,8 @@ def _enrich_image_refs(
         if asset is None:
             continue
         entry = _ref_meta_entry(asset)
-        # Image-only: lets the worker mark a ref of the task's own project
-        # in_project (#995). Kept out of _ref_meta_entry so it never makes an
-        # i2v frame look usable.
+        # Kept out of _ref_meta_entry so a bare flow_project_id alone never satisfies
+        # the i2v "usable frame" check (#995/#1542).
         if asset.flow_project_id:
             entry["flow_project_id"] = asset.flow_project_id
         if entry:
@@ -840,61 +839,61 @@ def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
     return entry
 
 
+def _resolve_i2v_payload_refs(
+    data_repo: DataRepository, profile: str, payload: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Enrich i2v UUID frames with catalog caption, local fallback, and project id (#1542)."""
+    for ref_key in ("start_image_ref", "end_image_ref"):
+        ref_id = payload.get(ref_key)
+        if ref_id is None:
+            continue
+        asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
+        if asset is None:
+            return _bad_param(
+                "Reference Not Found",
+                f"'{ref_id}' was not found in your asset catalog for profile "
+                f"{profile!r}. Generate the image first, or pass a local file path.",
+            )
+        if asset.kind is not AssetKind.IMAGE:
+            return _bad_param(
+                "Reference Not Usable",
+                f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
+            )
+        entry = _ref_meta_entry(asset)
+        if not entry:
+            return _bad_param(
+                "Reference Not Usable",
+                f"'{ref_id}' has neither a catalog display name nor a verified "
+                "local image fallback.",
+            )
+        if display_name := entry.get("display_name"):
+            payload[f"{ref_key}_display_name"] = display_name
+        if local_path := entry.get("local_path"):
+            payload[f"{ref_key}_local_path"] = local_path
+            payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
+        if asset.flow_project_id:
+            payload[f"{ref_key}_flow_project_id"] = asset.flow_project_id
+    return None
+
+
 def _resolve_payload_refs(
     data_repo: DataRepository,
     profile: str,
     payload: dict[str, Any],
     task_type: str,
 ) -> dict[str, Any] | None:
-    """Resolve media-id refs in ``payload`` in place, by task type.
-
-    I2V start/end frame refs retain their UUID identity and gain catalog picker
-    metadata. R2V ``refs`` are merged into ``reference_images`` for local upload.
-    Image task types: refs are *enriched* with
-    display_name/local_path so the transport selects the existing asset in the
-    picker (see _enrich_image_refs). Returns an error envelope on the first
-    unresolvable VIDEO UUID, else ``None`` (image enrichment never errors).
-    """
+    """Resolve media-id refs in ``payload`` in place, by task type."""
     if task_type not in _VIDEO_TASK_TYPES:
         _enrich_image_refs(data_repo, profile, payload)
         return None
     if task_type == "i2v":
-        for ref_key in ("start_image_ref", "end_image_ref"):
-            ref_id = payload.get(ref_key)
-            if ref_id is None:
-                continue
-            asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
-            if asset is None:
-                return _bad_param(
-                    "Reference Not Found",
-                    f"'{ref_id}' was not found in your asset catalog for profile "
-                    f"{profile!r}. Generate the image first, or pass a local file path.",
-                )
-            if asset.kind is not AssetKind.IMAGE:
-                return _bad_param(
-                    "Reference Not Usable",
-                    f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
-                )
-            entry = _ref_meta_entry(asset)
-            if not entry:
-                return _bad_param(
-                    "Reference Not Usable",
-                    f"'{ref_id}' has neither a catalog display name nor a verified "
-                    "local image fallback.",
-                )
-            if display_name := entry.get("display_name"):
-                payload[f"{ref_key}_display_name"] = display_name
-            if local_path := entry.get("local_path"):
-                payload[f"{ref_key}_local_path"] = local_path
-                payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
-        return None
+        return _resolve_i2v_payload_refs(data_repo, profile, payload)
     if "refs" in payload:
         resolved_paths: list[str] = []
         for ref in payload["refs"]:
             path, err = _resolve_ref_local_path(data_repo, profile, ref)
             if err is not None:
                 return err
-            # path is never None when err is None (see _resolve_ref_local_path).
             assert path is not None
             resolved_paths.append(path)
         payload["reference_images"] = list(payload.get("reference_images", [])) + resolved_paths
@@ -1267,6 +1266,10 @@ async def gflow_generate_image(
         "final (retryable false, next_action wait). Other shapes, and any capped video, open "
         "a visible browser; browser_visibility overrides. The result names route, visibility "
         "and retried. "
+        "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
+        "catalog records in project with a caption; it is bound on the UI path with no upload, "
+        "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
+        "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
         "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
     ),
 )
@@ -1303,17 +1306,16 @@ async def gflow_generate_video(  # NOSONAR
             images. See ``docs/REFERENCE_STRATEGIES.md``.
         mode: Generation mode — 't2v', 'i2v', or 'r2v'.
         aspect: Aspect ratio — '9:16' or '16:9'.
-        initial_frame: Path to start frame image (required for i2v). On an
-            account Google has moved to flow.google.com a **local file** is the
-            only form served there — on the direct path uploaded over HTTP; on the UI
-            path uploaded through the editor, then bound from the Frames picker under a
-            **run-unique** name (``hero.png`` is listed
-            as ``hero-<8 hex>.png``), so a re-run of the same file cannot bind an
-            earlier upload (#792); a Flow media UUID returns the
-            exit-36-equivalent envelope.
-        end_frame: Path to end frame image (optional for i2v). Local files are
-            driven on flow.google.com; UUID/@Name refs return the
-            exit-36-equivalent envelope on a moved account.
+        initial_frame: Path or in-project Flow media UUID for the start frame (required
+            for i2v). On flow.google.com, a local file at the measured key goes over
+            direct HTTP, otherwise uploads on the UI path under a run-unique name (#792);
+            captioned image UUIDs catalogued in ``project`` bind in place on the UI path
+            with zero upload (#1542). Cross-project UUIDs (or un-captioned UUIDs with a
+            verified local fallback) return the exit-36-equivalent envelope, while
+            uncatalogued/unusable UUIDs and non-path strings such as ``@Name`` return 400
+            before dispatch.
+        end_frame: Optional end frame (local file or in-project captioned image UUID on
+            flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
         reference_images: List of reference image paths (ingredients) for r2v.
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
@@ -1364,15 +1366,13 @@ async def gflow_generate_video(  # NOSONAR
             omitted, ``GFLOW_CLI_PROJECT`` is used if set and ``project_name`` is
             not; otherwise a fresh project is created (titled ``project_name`` when
             given) on labs.google or flow.google.com, whichever serves the
-            account. On an account served flow.google.com (``GFLOW_CLI_FLOW_HOST``,
-            read from the server/daemon environment, not per call) the ported
-            modes are 't2v'; 'i2v' with a local ``initial_frame`` with or without
-            a local ``end_frame``; and 'r2v' with local ``reference_images``, plus
-            ``reference_entities`` paired with ``reference_entity_names`` (#723). A
-            UUID frame, an end frame by UUID/``@Name``, r2v by ``ref_names``, and
-            ``reference_entities`` on 't2v' or without a paired name return the
-            exit-36-equivalent envelope. On an agent-only composer
-            (#799) only 't2v' is ported; 'i2v' and 'r2v' return that envelope too.
+            account. On flow.google.com (``GFLOW_CLI_FLOW_HOST``), ported modes are
+            't2v'; 'i2v' with local frames or captioned image UUIDs catalogued in
+            ``project`` (#1542); and 'r2v' with local ``reference_images`` plus named
+            ``reference_entities`` (#723). Cross-project UUID frames (or un-captioned UUIDs
+            with a verified local fallback), r2v ``ref_names``, and ``reference_entities``
+            on 't2v' or without names return the exit-36-equivalent envelope (agent-only
+            composers, #799, take 't2v' only).
         ui_mode: Required Flow UI arm (mirrors the CLI ``--ui-mode`` on
             ``video t2v``/``i2v``; applies to every mode of this tool,
             including 'r2v'; the direct path has no editor to verify). Labs video only
