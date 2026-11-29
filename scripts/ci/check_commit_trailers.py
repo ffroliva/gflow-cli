@@ -3,12 +3,13 @@
 The project rule (AGENTS.md, "PR instructions") forbids AI attribution in commit
 messages. A local commit-msg hook strips it, but hooks are not versioned and an agent
 harness may ask for the trailer, so the rule is enforced here, on every pull request.
-A commit authored by an AI identity is refused too: a squash merge turns its author into
-a ``Co-authored-by:`` trailer.
+A commit authored or committed by an AI identity is refused too: a squash merge turns its
+author into a ``Co-authored-by:`` trailer.
 
-The arguments are passed to ``git log``. With none, it reads the commits on no remote
-``develop`` branch, so a stale fork or a fresh ``gh pr checkout`` is not blamed for
-develop's history. Run manually:
+The arguments are passed to ``git log``. With none, it reads the commits reachable from
+``HEAD`` that are not on ``origin/develop`` or ``upstream/develop``, so a stale fork or a
+fresh ``gh pr checkout`` is not blamed for develop's history and another contributor fork's
+``develop`` ref never masks unmerged commits. Run manually:
 
     python scripts/ci/check_commit_trailers.py
 """
@@ -36,12 +37,12 @@ _BOT_LOGIN = re.compile(
     r"|github-advanced-security|github-code-quality)[\w.-]*\[bot\])$",
     re.IGNORECASE,
 )
-_TRAILER = re.compile(r"^co-authored-by:", re.IGNORECASE)
+_CREDIT_TRAILER = re.compile(r"^(co-authored-by|assisted-by)\s*:(.*)$", re.IGNORECASE)
 # A robot-emoji "Generated with/by" footer from any tool, or the bare Claude Code footer;
-# anchored to its own shape, so a bullet that mentions it in prose passes.
+# prose such as "Generated with Claude Code (see PR)" passes by requiring a URL in parens.
 _FOOTER = re.compile(
     r"^(\U0001f916\uFE0F?\s*generated (with|by) "
-    r"|generated with \[?claude code\]?\s*(\(|\.?$))",
+    r"|generated with \[?claude code\]?\s*(?:\(https?://|\.?$))",
     re.IGNORECASE,
 )
 
@@ -61,31 +62,56 @@ def is_ai_email(text: str) -> bool:
 def offending_lines(message: str) -> list[str]:
     """Return the lines of ``message`` that credit an AI assistant.
 
-    Only the e-mail of a ``Co-authored-by:`` trailer is read, never its display name, so
-    a human co-author named Claude passes.
+    Credit is due to the human contributor, so ``Assisted-by:`` (which only ever names a
+    tool) is refused, and so is a ``Co-authored-by:`` that carries an AI address or no
+    address at all (GitHub credits nobody without one). A human co-author with an address
+    passes whatever the name, such as Claude Dupont. An indented trailer is quoted
+    text, which git never reads as a trailer, so an example quoted in the body passes.
     """
     found = []
     for raw in message.splitlines():
-        line = raw.strip()
-        if (_TRAILER.match(line) and is_ai_email(line)) or _FOOTER.match(line):
+        line = raw.strip().lstrip("﻿")
+        credit = None if raw[:1].isspace() else _CREDIT_TRAILER.match(line)
+        if _FOOTER.match(line) or (
+            credit
+            and (
+                credit.group(1).lower() == "assisted-by"
+                or not _EMAIL.search(credit.group(2))
+                or is_ai_email(credit.group(2))
+            )
+        ):
             found.append(line)
     return found
 
 
-def _has_remote_develop() -> bool:
-    return bool(
+def _in_git_repo() -> bool:
+    return (
         subprocess.run(  # noqa: S603 - fixed argv, no shell
-            ["git", "for-each-ref", "--count=1", "refs/remotes/*/develop"],  # noqa: S607
+            ["git", "rev-parse", "--is-inside-work-tree"],  # noqa: S607
             capture_output=True,
             encoding="utf-8",
-        ).stdout.strip()
+        ).returncode
+        == 0
     )
+
+
+def _remote_develop_refs() -> list[str]:
+    refs = []
+    for ref in ("refs/remotes/origin/develop", "refs/remotes/upstream/develop"):
+        proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
+            ["git", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],  # noqa: S607
+            capture_output=True,
+            encoding="utf-8",
+        )
+        if proc.returncode == 0:
+            refs.append(ref)
+    return refs
 
 
 def _git_log(revisions: list[str]) -> str:
     # -z separates commits with NUL, which git never stores in a message.
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        ["git", "log", "-z", "--format=%H%n%an <%ae>%n%B", *revisions],  # noqa: S607
+        ["git", "log", "-z", "--format=%H%n%an <%ae>\t%cn <%ce>%n%B", *revisions],  # noqa: S607
         check=True,
         capture_output=True,
         encoding="utf-8",
@@ -97,11 +123,20 @@ def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]  # cp1252 consoles
     try:
         if not argv:
-            # With no remote develop, --not would exclude nothing and read all history.
-            if not _has_remote_develop():
-                print("no remote develop branch: git fetch it, or pass a range", file=sys.stderr)
+            if not _in_git_repo():
+                print(
+                    "not inside a git repository: pass a revision range or cd into it",
+                    file=sys.stderr,
+                )
                 return 2
-            argv = ["HEAD", "--not", "--remotes=*/develop"]
+            refs = _remote_develop_refs()
+            if not refs:
+                print(
+                    "no origin/develop or upstream/develop branch: git fetch it, or pass a range",
+                    file=sys.stderr,
+                )
+                return 2
+            argv = ["HEAD", "--not", *refs]
         log = _git_log(argv)
     except subprocess.CalledProcessError as exc:
         print(f"git log {' '.join(argv)} failed: {exc.stderr.strip()}", file=sys.stderr)
@@ -112,8 +147,11 @@ def main(argv: list[str]) -> int:
     failed = False
     for record in log.split("\x00"):
         sha, _, rest = record.strip().partition("\n")
-        author, _, message = rest.partition("\n")
+        identities, _, message = rest.partition("\n")
+        author, _, committer = identities.partition("\t")
         problems = offending_lines(message)
+        if is_ai_email(committer):
+            problems.insert(0, f"committer {committer}")
         if is_ai_email(author):
             problems.insert(0, f"author {author}")
         for line in problems:
