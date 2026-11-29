@@ -343,6 +343,7 @@ def test_a_gif_export_gets_a_longer_budget_than_an_mp4() -> None:
     from gflow_cli.api.transports.migrated_video_upscale import export_timeout_s
 
     assert export_timeout_s("270p") >= 300.0
+    assert export_timeout_s("720p") == 240.0
     assert export_timeout_s("1080p") == export_timeout_s("720p") < export_timeout_s("270p")
 
 
@@ -365,6 +366,140 @@ async def test_migrated_video_upscale_undecodable_base64() -> None:
 
     with pytest.raises(WireFormatError, match="undecodable stream data"):
         await _run(page)
+
+
+async def test_open_download_menu_retries_click_when_menu_delayed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, _timeout_ms: int) -> object | None:
+        if "download" in sel:
+            return _Btn()
+        return object() if clicks >= 2 else None
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = MagicMock()
+    page.goto = AsyncMock()
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 2
+
+
+async def test_open_download_menu_waits_for_a_slow_menu_instead_of_clicking_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A menu that opens 2.5 s after the click is waited for: a second click would close it."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, timeout_ms: int) -> object | None:
+        if "download" in sel:
+            return _Btn()
+        return object() if timeout_ms >= 2_500 else None  # the menu renders at 2.5 s
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 1
+
+
+async def test_open_download_menu_returns_after_two_clicks_when_no_menu_opens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No menu after the repeated click: two clicks, no settle wait, and the listener is gone;
+    the scale lookup that follows reports the missing menu (exit 23)."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, sel: str, _timeout_ms: int) -> object | None:
+        return _Btn() if "download" in sel else None
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert clicks == 2
+    assert 500 not in [c.args[0] for c in page.wait_for_timeout.await_args_list]
+    assert page.response_handlers == []
+
+
+async def test_open_download_menu_goes_on_when_hydration_is_not_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No ``as29s`` reply: the hydration wait gives up after 3 s and the click still runs."""
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    clicks = 0
+
+    class _Btn:
+        async def click(self) -> None:
+            nonlocal clicks
+            clicks += 1
+
+    async def _fake_wait_for_or_none(_page: object, _sel: str, _timeout_ms: int) -> object:
+        return _Btn()
+
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+    page = fake_page([])
+    page.wait_for_timeout = AsyncMock()
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    waits = [c.args[0] for c in page.wait_for_timeout.await_args_list]
+    assert waits == [200] * 15 + [500]
+    assert clicks == 1
+
+
+async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gflow_cli.api.transports.migrated_video_upscale as mvu
+
+    timeouts: list[int] = []
+
+    class _Btn:
+        async def click(self) -> None:
+            return None
+
+    async def _fake_wait_for_or_none(_page: object, _sel: str, _timeout_ms: int) -> object:
+        return _Btn()
+
+    page = fake_page([])
+
+    async def _fake_wait_for_timeout(ms: int) -> None:
+        timeouts.append(ms)
+        if ms == 200 and len(timeouts) == 1:
+            await emit_response(page, ")]}'\n\n2\n[]", rpcid="as29s")
+
+    page.wait_for_timeout = AsyncMock(side_effect=_fake_wait_for_timeout)
+    monkeypatch.setattr(mvu, "wait_for_or_none", _fake_wait_for_or_none)
+
+    await mvu._open_download_menu(page, project_id=_PROJECT_ID, media_id=_MEDIA_ID)  # noqa: SLF001
+    assert timeouts == [200, 500]
+    assert page.response_handlers == []
 
 
 @pytest.mark.parametrize(
