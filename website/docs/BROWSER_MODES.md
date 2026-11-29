@@ -54,7 +54,7 @@ browser has been measured, so `auto` runs them headless.
 | `video r2v` | headed | Reference-to-video is not measured over direct HTTP |
 | `video edit` | headed | Not measured over direct HTTP |
 | `video i2v --end-frame` | headed | An end frame, or a start frame that is already in the project, is not a measured shape |
-| `video upscale --scale 1080p` (menu) | headed | 1080p of a clip the local catalog does not hold as a measured direct source drives the download menu; not measured headless (the menu offered no 1080p on the clip tried) |
+| `video upscale --scale 1080p` (menu) | headed | 1080p of a clip the local catalog does not hold as a measured direct source is planned through the download menu and launches headed; not measured headless (the menu offered no 1080p on the clip tried). A planned direct 1080p that falls back to the menu at run time stays in the headless browser it launched |
 | `scene create` | headed | Reads the retired labs.google session token; refused identically headless and headed on an account served flow.google.com (HTTP 410), so headless is unmeasured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554), [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `scene show` | headed | As `scene create` |
 | `character create` | headed | On an account served flow.google.com, gflow cannot drive it yet in either mode ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so headless is unmeasured |

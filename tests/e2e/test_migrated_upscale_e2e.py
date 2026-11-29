@@ -309,26 +309,30 @@ async def test_mcp_video_upscale_720p_runs_headless_e2e(
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
         pytest.skip("GFLOW_CLI_E2E_PROFILE required")
-    row = next(
-        (
-            r
-            for r in list_videos(
-                db_path=get_settings().resolved_db_path(), profile=profile, limit=20, offset=0
-            )
-            if r.project_id
-        ),
-        None,
-    )
-    if row is None:
+    rows = [
+        r
+        for r in list_videos(
+            db_path=get_settings().resolved_db_path(), profile=profile, limit=20, offset=0
+        )
+        if r.project_id
+    ]
+    if not rows:
         pytest.skip(f"no catalogued videos for profile {profile!r} to export")
     monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
     reset_settings()
+    result: dict[str, Any] = {}
     try:
-        result: dict[str, Any] = await tools.gflow_upscale_video(
-            media_id=row.media_id, scale="720p", out_dir=str(tmp_path), profile=profile
-        )
+        # Flow decides per clip which scales its menu offers: a clip without 720p is exit 22.
+        for row in rows:
+            result = await tools.gflow_upscale_video(
+                media_id=row.media_id, scale="720p", out_dir=str(tmp_path), profile=profile
+            )
+            if (result.get("error") or {}).get("exit_code") != 22:
+                break
     finally:
         reset_settings()
+    if (result.get("error") or {}).get("exit_code") == 22:
+        pytest.skip("no catalogued clip offers a 720p export")
 
     assert result.get("status") == "ok", f"MCP 720p export failed: {result}"
     assert (result.get("route"), result.get("visibility")) == ("ui", expected_visibility())

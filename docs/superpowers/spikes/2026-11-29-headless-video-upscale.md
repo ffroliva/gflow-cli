@@ -1,6 +1,6 @@
 # Spike: the video download-menu upscales in a headless browser (#1554)
 
-**Date:** 2026-11-30 · **Script:**
+**Date:** 2026-11-29 · **Script:**
 [`scripts/dev/spike_headless_video_upscale.py`](../../../scripts/dev/spike_headless_video_upscale.py)
 
 ## Method
@@ -21,6 +21,10 @@ were pre-registered in the script. The credit balance was read before and after.
 
 The balance stayed at 50 credits across all runs: the 720p and 270p exports spent nothing.
 
+Later the same evening, the same account refused headless 2K image upscales while accepting a
+headed one ([image spike addendum](2026-11-29-headless-image-ui.md)); in that window the 270p
+and 720p exports (CLI and MCP e2e) still passed headless.
+
 ## Verdict
 
 - `video upscale --scale 720p` and `--scale 270p` behave the same headless: they join the
@@ -35,5 +39,6 @@ The balance stayed at 50 credits across all runs: the 720p and 270p exports spen
 
 ## Not measured
 
-4K on an Ultra account, 1080p through the menu, macOS, Linux, a second account, accounts Flow
+4K on an Ultra account, 1080p through the menu (planned, or a planned direct 1080p that falls
+back to the menu in the browser it launched headless), macOS, Linux, a second account, accounts Flow
 serves on labs.google.

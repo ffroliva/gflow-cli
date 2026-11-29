@@ -25,8 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headless browser, on the CLI and on `gflow_upscale_video`: each ran twice headless matching a
   headed control and spent no credits, including on an account that was refusing headless image
   upscales at the time. `video upscale --scale 4k` (Ultra only) follows the same path headless by
-  decision; it was not measured, as no Ultra account was available. 1080p through the menu (a
-  clip outside the measured direct shape) and every image upscale stay headed.
+  decision; it was not measured, as no Ultra account was available. 1080p planned through the
+  menu (a clip outside the measured direct shape) and every image upscale stay headed.
   `GFLOW_CLI_TRANSPORT=ui_automation`, an explicit `GFLOW_CLI_FLOW_HOST=labs.google` and
   `--browser-visibility headed` keep the window. The MCP upscale tools now plan from the route
   they already computed, so the catalog row is read once.
