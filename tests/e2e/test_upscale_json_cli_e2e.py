@@ -41,10 +41,20 @@ _CASES = {
 }
 
 
-def _catalogued(kind: str, profile: str, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Recent catalogued items of ``kind`` from the user's real catalog, newest first."""
+def _catalogued(
+    kind: str, env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
+) -> list[tuple[str, str]]:
+    """Recent catalogued items of ``kind`` from the user's real catalog, newest first.
+
+    The catalog is read from the real home ``e2e_env`` restored for the subprocess (a custom
+    ``GFLOW_CLI_HOME`` included); the subprocess keeps its own empty database.
+    """
+    profile = env["GFLOW_CLI_PROFILE"]
     monkeypatch.delenv("GFLOW_CLI_DB_PATH", raising=False)
-    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    if home := env.get("GFLOW_CLI_HOME"):
+        monkeypatch.setenv("GFLOW_CLI_HOME", home)
+    else:
+        monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
     reset_settings()
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
         rows = conn.execute(
@@ -65,7 +75,7 @@ def test_upscale_json_prints_the_saved_result(
 ) -> None:
     scale = _CASES[kind][0]
     out_dir = tmp_path / "upscaled"
-    for media_id, project_id in _catalogued(kind, e2e_env["GFLOW_CLI_PROFILE"], monkeypatch):
+    for media_id, project_id in _catalogued(kind, e2e_env, monkeypatch):
         proc = subprocess.run(
             [sys.executable, "-m", "gflow_cli", kind, "upscale", media_id, "--scale", scale]
             + ["--project", project_id, "--out", str(out_dir), "--json"],
