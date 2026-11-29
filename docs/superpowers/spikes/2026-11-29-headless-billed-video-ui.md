@@ -34,7 +34,7 @@ charged): [#1605](https://github.com/ffroliva/gflow-cli/issues/1605).
 | Surface | Account | Headless | Headed control |
 |---|---|---|---|
 | capped `video t2v` (Omni 1.2 Flash, 4 s, 360p) | A (free plan, after a day of runs) | refused, `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, unbilled | **refused the same way** (later the same evening) |
-| capped `video t2v` (same shape) | B | completed, quoted 4 credits; the CLI and MCP e2e completed headless too (3/3) | — |
+| capped `video t2v` (same shape) | B | completed, quoted 4 credits (3/3 headless with the CLI and MCP e2e below) | — |
 | `video i2v --end-frame` | B | refused, unbilled | completed, quoted 10 credits |
 | `video r2v` (Omni 1.2 Flash, 4 s, 360p) | B | completed, quoted 4 credits | — |
 

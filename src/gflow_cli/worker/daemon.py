@@ -17,7 +17,6 @@ from gflow_cli._cli_helpers import (
     slugify_project_name,
     ui_surface_visibility,
     video_client_visibility,
-    video_route,
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import resolve_max_credits
@@ -528,7 +527,6 @@ class FlowWorker:
                 visibility = await video_client_visibility(
                     settings,
                     profile_dir,
-                    (video_route(req, transport=transport),),
                     request=req,
                     transport=transport,
                 )

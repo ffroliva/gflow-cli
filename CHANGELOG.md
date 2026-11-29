@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **A credit-capped text-to-video of a measured shape runs headless by default**
+- **A credit-capped text-to-video of an explicit measured key runs headless by default**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When `--max-credits` (or `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) is the
   only reason a text-to-video takes Flow's UI, because the uncapped request is an explicit measured
   direct key (a bare text-to-video, whose key is the account's selection, stays headed), Flow's quote is read and enforced in a headless browser under `auto`, on the CLI and on

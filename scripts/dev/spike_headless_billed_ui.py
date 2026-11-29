@@ -163,12 +163,15 @@ async def main() -> int:
         for _ in range(args.runs):
             rec = await one_run(args.path, mode, profile_dir, ids)
             print(json.dumps(rec), flush=True)
-            if rec["leaks"]:
-                print(json.dumps({"STOP": "leak"}))
+            if rec["leaks"] or rec["unresolved"]:
+                print(json.dumps({"STOP": "leak" if rec["leaks"] else "unclassified request"}))
                 return 3
     after = balance(args.profile)
     print(json.dumps({"credits_after": after}), flush=True)
-    return 3 if before is not None and after is not None and after != before else 0
+    if before is None or after is None:
+        print(json.dumps({"STOP": "balance unreadable: credit drop unmeasured"}))
+        return 4
+    return 3 if after != before else 0
 
 
 if __name__ == "__main__":

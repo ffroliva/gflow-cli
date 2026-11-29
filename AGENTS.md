@@ -72,7 +72,7 @@ In v0.108.0:
   two accounts while headed passed (#1554).
 - **`video upscale` 720p / 270p GIF** drive the download menu headless (measured, 0 credits); 4K
   video follows that path headless by decision (Ultra only, unmeasured; #1554).
-- **A credit-capped `video t2v` of a measured direct shape** reads Flow's quote in a headless
+- **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
   1080p menu upscale, scene/character create, instructions, the agent composer,
