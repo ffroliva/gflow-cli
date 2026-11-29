@@ -49,6 +49,7 @@ from gflow_cli.errors import (
     MediaDownloadError,
     NetworkError,
     TransportTimeoutError,
+    WafRejectionError,
     WireFormatError,
 )
 from tests.api.test_flow_retry import FakeHost
@@ -923,3 +924,36 @@ async def test_armed_page_is_read_under_the_page_lock(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert armed == [replacement]
+
+
+@pytest.mark.asyncio
+async def test_unusual_activity_on_the_poll_ends_it_as_a_reconcile_refusal(
+    tmp_path: Path,
+) -> None:
+    """#1569: the shared ``jwpduf`` poll reads a refusal frame; the t2v is not resent."""
+    flow = _happy(jwpduf=[_error_frame("jwpduf", UNUSUAL_ACTIVITY_REASON), _done()])
+    transport = _transport(tmp_path, flow)
+    host = FakeHost()
+    with pytest.raises(WafRejectionError) as caught:
+        await run_with_retry(
+            host,
+            direct=lambda before: transport.generate_video(
+                request=_OMNI_T2V, project_id=_PROJECT, out_dir=tmp_path, on_before_submit=before
+            ),
+            ui=AsyncMock(side_effect=AssertionError("the UI path must not run")),
+            setting=VisibilitySetting.AUTO,
+        )
+    assert (caught.value.charged, caught.value.resolved_next_action()) == ("maybe", "reconcile")
+    assert (flow.count("YhhmEf"), flow.count("jwpduf")) == (1, 1)
+    assert host.relaunches == []
+
+
+@pytest.mark.asyncio
+async def test_poll_error_frame_without_the_refusal_reason_keeps_polling(tmp_path: Path) -> None:
+    """A ``jwpduf`` error frame naming another reason is not a refusal; the poll goes on."""
+    flow = _happy(jwpduf=[_error_frame("jwpduf", "PUBLIC_ERROR_SOMETHING_ELSE"), _done()])
+    result = await _transport(tmp_path, flow).generate_video(
+        request=_OMNI_T2V, project_id=_PROJECT, out_dir=tmp_path
+    )
+    assert flow.count("jwpduf") == 2
+    assert result.status.succeeded

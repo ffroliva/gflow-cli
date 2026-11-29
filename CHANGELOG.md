@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A refusal on the direct path's status poll ends the run at once
+  ([#1569](https://github.com/ffroliva/gflow-cli/issues/1569)).** When Flow answers the `jwpduf`
+  poll with a `PUBLIC_ERROR_UNUSUAL_ACTIVITY` error frame after accepting a direct 1080p upscale,
+  text-to-video or image-to-video, gflow now raises `WafRejectionError` (exit 10,
+  `charged: maybe`, `next_action: reconcile`) instead of polling until its timeout (600 s for the
+  upscale). Nothing is resent.
+
 - **`image upscale` and `video upscale` close Flow's bonus-credit promo.** The promo that
   [#1557](https://github.com/ffroliva/gflow-cli/issues/1557) closes before Create also covers the
   download button, so on an account showing it the menu-path upscale timed out before clicking

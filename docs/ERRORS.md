@@ -167,6 +167,9 @@ place today:
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
   cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  The direct path reads the same `jwpduf` refusal while it polls a 1080p upscale, a
+  text-to-video or an image-to-video, and stops at once with `maybe` / `reconcile` instead of
+  waiting out its poll budget.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path.

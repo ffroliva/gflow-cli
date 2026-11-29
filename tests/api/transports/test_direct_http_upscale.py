@@ -39,7 +39,9 @@ from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     NetworkError,
     UpscaleUnavailableError,
+    WafRejectionError,
     WireFormatError,
+    exit_code_for,
     legacy_exit_code_for,
 )
 from tests.api.test_migrated_video_upscale import _mp4
@@ -481,3 +483,23 @@ async def test_direct_upscale_records_the_direct_route(tmp_path: Path) -> None:
     client, menu = _client(tmp_path, _happy())
     await _upscale(client, menu, tmp_path)
     assert client.upscale_route is Route.DIRECT
+
+
+@pytest.mark.asyncio
+async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(tmp_path: Path) -> None:
+    """#1569: a ``jwpduf`` refusal ends the poll at once as exit 10, ``maybe`` / ``reconcile``,
+    instead of a 600 s timeout; nothing is resent and the menu does not run."""
+    _catalog()
+    flow = _happy(jwpduf=[_errors("jwpduf", UNUSUAL_ACTIVITY_REASON, code=7)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WafRejectionError) as caught:
+        await _upscale(client, menu, tmp_path)
+
+    err = caught.value
+    assert exit_code_for(err) == 10
+    assert (err.charged, err.resolved_next_action(), err.retryable) == ("maybe", "reconcile", False)
+    assert err.route == "batchexecute:jwpduf"
+    assert (flow.count("p0UkFb"), flow.count("jwpduf"), flow.count("as29s")) == (1, 1, 0)
+    assert not any(e.startswith("relaunch") for e in flow.events)
+    menu.assert_not_awaited()
