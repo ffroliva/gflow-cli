@@ -46,7 +46,7 @@ import traceback
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Final, Literal, NoReturn, TypeVar
 
 import click
 import structlog
@@ -216,6 +216,10 @@ def _sync_format_args(
         current_ctx.params["as_json"] = chosen_fmt == "json"
 
 
+#: ``click`` context key set when the command was asked for JSON output (#1589).
+_JSON_OUTPUT_META: Final = "gflow.json_output"
+
+
 def output_format_option(
     dest: str = "output_format",
     *,
@@ -247,7 +251,23 @@ def output_format_option(
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             chosen_fmt = _resolve_chosen_format(kwargs, dest, default)
             _sync_format_args(kwargs, chosen_fmt, dest, takes_dest, takes_as_json)
-            return f(*args, **kwargs)
+            if chosen_fmt != OutputFormat.JSON.value:
+                return f(*args, **kwargs)
+            ctx = click.get_current_context(silent=True)
+            if ctx is not None:
+                ctx.meta[_JSON_OUTPUT_META] = True  # read by the preflight helpers (#1589)
+            try:
+                return f(*args, **kwargs)
+            except click.ClickException as exc:
+                json_output.emit(
+                    json_output.preflight_payload(
+                        exc.format_message(),
+                        kind="bad-parameter",
+                        cls=type(exc).__name__,
+                        exit_code=exc.exit_code,
+                    )
+                )
+                sys.exit(exc.exit_code)
 
         with_json = click.option(
             "--json",
@@ -1133,11 +1153,9 @@ def _resolve_profile(profile: str | None) -> str:
     try:
         return profile_store.resolve_profile(None)
     except profile_store.NoProfilesError as exc:
-        _console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        sys.exit(2)
+        _preflight_exit(f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-profile", exc)
     except profile_store.NoDefaultProfileError as exc:
-        _console.print(f"[yellow]{escape(str(exc))}[/yellow]")
-        sys.exit(2)
+        _preflight_exit(f"[yellow]{escape(str(exc))}[/yellow]", str(exc), "no-default-profile", exc)
 
 
 def _make_provider_dir(profile_name: str) -> Path:
@@ -1149,12 +1167,26 @@ def _make_provider_dir(profile_name: str) -> Path:
     """
     pdir = auth_mod.profile_dir(profile_name)
     if not pdir.exists():
-        _console.print(
+        _preflight_exit(
             f"[red]No session for profile '{profile_name}'.[/red] "
             "Run [bold]gflow auth login[/bold] first.",
+            f"No session for profile '{profile_name}'. Run gflow auth login first.",
+            "no-profile",
         )
-        sys.exit(2)
     return pdir
+
+
+def _preflight_exit(
+    rich_message: str, detail: str, kind: str, exc: Exception | None = None
+) -> NoReturn:
+    """Exit 2 before any Flow request: Rich text, or one JSON error under ``--json``."""
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None and ctx.meta.get(_JSON_OUTPUT_META):
+        cls = type(exc).__name__ if exc is not None else "AuthMissingError"
+        json_output.emit(json_output.preflight_payload(detail, kind=kind, cls=cls))
+    else:
+        _console.print(rich_message)
+    sys.exit(2)
 
 
 # ---------------------------------------------------------------------------

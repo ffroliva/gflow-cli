@@ -86,6 +86,38 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
     return {"status": "fail", "error": error}
 
 
+#: Failures raised before a command's handler ran, with the type URI and outcome the MCP
+#: server already uses for the same failure (``mcp/tools.py``), so both surfaces agree.
+_PREFLIGHT_KINDS: dict[str, tuple[str, str]] = {
+    "no-profile": ("No Profile Found", "reauth"),
+    "no-default-profile": ("No Default Profile", "fix_input"),
+    "bad-parameter": ("Invalid Parameter", "fix_input"),
+}
+
+
+def preflight_payload(detail: str, *, kind: str, cls: str, exit_code: int = 2) -> dict[str, Any]:
+    """A failure raised before the command's handler ran (#1589): nothing reached Flow.
+
+    ``kind`` is ``no-profile`` (no profile, or no saved session for it),
+    ``no-default-profile`` or ``bad-parameter`` (a usage error raised by the command).
+    """
+    title, next_action = _PREFLIGHT_KINDS[kind]
+    return {
+        "status": "fail",
+        "error": {
+            "type": f"https://gflow-cli.dev/errors/{kind}",
+            "title": title,
+            "detail": detail,
+            "charged": "no",
+            "next_action": next_action,
+            "class": cls,
+            "exit_code": exit_code,
+            "exit_code_legacy": exit_code,
+            "retryable": False,
+        },
+    }
+
+
 def unexpected_payload(
     debug: BaseException | None = None, *, incident_ref: Any = None
 ) -> dict[str, Any]:

@@ -94,6 +94,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`--json` prints a JSON error for failures before the command runs
+  ([#1589](https://github.com/ffroliva/gflow-cli/issues/1589)).** No profile selected, no saved
+  session for the profile, and a usage error raised by the command (an unresolvable `--project`,
+  a malformed media id) printed Rich or Click text under `--json`. They now print one
+  `{"status": "fail", "error": {...}}` object with `exit_code` 2, `charged: "no"` and the type
+  the MCP server uses for the same failure (`no-profile` with `reauth`, `no-default-profile` or
+  `bad-parameter` with `fix_input`); text output is unchanged. Errors Click raises while parsing
+  options still print text.
 - **A refusal on the direct path's download read is reported as a refusal
   ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).** After the `jwpduf` poll reports a
   direct 1080p upscale, text-to-video or image-to-video done, gflow reads the clip's URL with

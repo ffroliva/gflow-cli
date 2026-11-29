@@ -284,6 +284,11 @@ def _hand_built_envelopes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> li
     )
     resolved = tools._resolve_and_validate_profile("ghost")  # pyright: ignore[reportPrivateUsage]
     out.append(resolved["error"])
+    # The CLI's --json twins of the same failures (#1589).
+    from gflow_cli.json_output import preflight_payload
+
+    for kind in ("no-profile", "no-default-profile", "bad-parameter"):
+        out.append(preflight_payload("x", kind=kind, cls="X")["error"])
     return out
 
 
