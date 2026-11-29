@@ -308,6 +308,7 @@ def test_main_push_against_real_git(
         "commit",
         "-q",
         "--allow-empty",
+        "--no-verify",
         "-m",
         "fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
     )
