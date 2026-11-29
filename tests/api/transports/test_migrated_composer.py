@@ -3020,10 +3020,13 @@ def test_interpolation_body_problem_names_what_is_wrong() -> None:
         _interp_body(key="omni_flash_i2v_4s_first_last"), "nprQif", MEDIA_UP, END_UP
     )
     assert omni is None
-    for veo_key in ("veo_3_1_i2v_s_quality_6s_fl", "veo_3_1_i2v_s_fast_6s_fl"):
-        assert _interpolation_body_problem(
-            _interp_body(key=veo_key), "nprQif", MEDIA_UP, END_UP
-        ) is None, veo_key
+    for veo_key in (
+        "veo_3_1_i2v_s_quality_6s_fl",
+        "veo_3_1_i2v_s_fast_6s_fl",
+        "veo_3_1_i2v_s_lite_6s_fl_low_priority",
+    ):
+        problem = _interpolation_body_problem(_interp_body(key=veo_key), "nprQif", MEDIA_UP, END_UP)
+        assert problem is None, veo_key
     for plain in ("veo_3_1_i2v_s_quality_6s", "veo_3_1_i2v_lite"):
         plain_problem = _interpolation_body_problem(
             _interp_body(key=plain), "nprQif", MEDIA_UP, END_UP

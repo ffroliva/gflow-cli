@@ -265,10 +265,12 @@ UPLOAD_RPC = "maseQ"
 #: key on an r2v submit*, and that key carries no infix to match on. A mode-only
 #: alternation reported "no model key" for exactly that body.
 MODEL_KEY = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*_(?:t2v|i2v|r2v)_[a-z0-9_]+|veo_[a-z0-9_]+")
-#: Omni 1.2's start+end family, ``*_i2v_fl_<n>s[_<res>]`` (#1178), as whole segments,
-#: and Veo 3.1's start+end family, ``veo_3_1_i2v_s_<tier>_<n>s_fl``, where ``fl`` is the
-#: last segment rather than following ``i2v``.
-_I2V_FIRST_LAST_TOKEN = re.compile(r"(?:^|_)i2v_fl(?:_|$)|_i2v_[a-z0-9_]*_fl$")
+#: A start+end key: a whole ``fl`` segment anywhere after ``i2v``. Omni 1.2 puts it next
+#: to ``i2v`` (``macaron_cookie_i2v_fl_8s[_360p]``, #1178); Veo 3.1 puts it after the tier
+#: and duration (``veo_3_1_i2v_s_quality_6s_fl``, ``veo_3_1_i2v_s_lite_6s_fl_low_priority``,
+#: #1583). Every recorded key in ``tests/api/fixtures/project_initial_data_extend_models.json``
+#: carrying that segment is a start+end key, and no other i2v key matches.
+_I2V_FIRST_LAST_TOKEN = re.compile(r"(?:^|_)i2v_(?:[a-z0-9]+_)*fl(?:_|$)")
 #: A duration segment inside a model key, e.g. the ``_4s_`` of
 #: ``veo_3_1_t2v_lite_4s_low_priority``. The base tier carries none.
 _DURATION_IN_KEY = re.compile(r"_\d+s_")

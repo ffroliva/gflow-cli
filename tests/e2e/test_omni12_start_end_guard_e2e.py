@@ -1,4 +1,4 @@
-"""Omni 1.2 start+end on flow.google.com, on both doors, at $0 (#1178).
+"""Omni 1.2 and Veo 3.1 start+end on flow.google.com, on both doors, at $0 (#1178, #1583).
 
 Each run goes through the real CLI command or MCP tool. A SAFETY route is installed on the
 page before ``submit_and_observe`` arms the production guard; Playwright runs the later
@@ -10,7 +10,8 @@ missed it and billed two clips in the spike
 (docs/superpowers/spikes/2026-11-08-omni12-interpolation-key.md).
 
 - **right**: real frames. The production guard passes the submit; the safety route must
-  see ``nprQif`` with an Omni 1.2 ``*_i2v_fl_*`` key carrying both uploaded ids.
+  see ``nprQif`` with a start+end key (Omni 1.2 ``*_i2v_fl_*``, Veo 3.1 ``*_i2v_*_fl*``)
+  carrying both uploaded ids.
 - **wrong**: the end frame id gflow expects is swapped for one never uploaded. The
   production guard must abort the submit unsent (the error says nothing was billed) and
   the safety route must see no submit at all.
@@ -96,15 +97,29 @@ def safety(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     yield seen
 
 
-async def _run(door: str, tmp_path: Path) -> str:
+#: (CLI ``--model``, MCP ``model``, options both doors pass). Omni 1.2 sends
+#: ``*_i2v_fl_<n>s`` (#1178); Veo 3.1 sends ``veo_3_1_i2v_s_<tier>_<n>s_fl`` (#1583). The
+#: Veo rows keep Flow's default length: the maintainer account shows no duration row for
+#: Veo, and offers no Lite lower-priority model, so ``_fl_low_priority`` is unit-tested only.
+MODELS: dict[str, tuple[str, str, dict[str, Any]]] = {
+    "omni12": ("omni-1.2-flash", "omni_1_2_flash", {"duration": 8, "resolution": "360p"}),
+    "veo_fast": ("veo-fast", "veo_3_1_fast", {}),
+    "veo_lite": ("veo-lite", "veo_3_1_lite", {}),
+}
+
+
+async def _run(door: str, model: str, tmp_path: Path) -> str:
     """Run the door; return what it reported (CLI stderr+stdout, or the MCP envelope)."""
     start, end = _frames(tmp_path)
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+    cli_model, mcp_model, options = MODELS[model]
     if door == "cli":
         from gflow_cli.cli import main
 
         args = ["video", "i2v", str(start), "a slow dolly", "--end-frame", str(end)]
-        args += ["--model", "omni-1.2-flash", "--duration", "8", "--resolution", "360p"]
+        args += ["--model", cli_model]
+        for name, value in options.items():
+            args += [f"--{name}", str(value)]
         args += ["--project", _project(), "--profile", profile, "--json"]
         args += ["--out-dir", str(tmp_path / "out")]
         result = await asyncio.to_thread(CliRunner().invoke, main, args)
@@ -116,26 +131,31 @@ async def _run(door: str, tmp_path: Path) -> str:
         mode="i2v",
         initial_frame=str(start),
         end_frame=str(end),
-        model="omni_1_2_flash",
-        duration=8,
-        resolution="360p",
+        model=mcp_model,
         profile=profile,
         project=_project(),
         wait=True,
+        **options,
     )
     return json.dumps(envelope)
 
 
+@pytest.mark.parametrize("model", list(MODELS))
 @pytest.mark.parametrize("door", ["cli", "mcp"])
-async def test_a_right_omni12_start_end_submit_passes_the_guard(
-    door: str, e2e_profile_dir: Path, tmp_path: Path, safety: dict[str, Any]
+async def test_a_right_start_end_submit_passes_the_guard(
+    door: str, model: str, e2e_profile_dir: Path, tmp_path: Path, safety: dict[str, Any]
 ) -> None:
     del e2e_profile_dir
-    report = await _run(door, tmp_path)
+    report = await _run(door, model, tmp_path)
     assert len(safety["submits"]) == 1, f"no submit reached the safety route: {report[-800:]}"
     hit = safety["submits"][0]
     assert hit["rpcid"] == mc.INTERPOLATION_SUBMIT_RPC, hit["rpcid"]
-    assert mc._I2V_FIRST_LAST_TOKEN.search(hit["key"]), hit["key"]  # pyright: ignore[reportPrivateUsage]
+    # Live on 2026-11-29 Veo Fast sent ``veo_3_1_i2v_s_fast_*_fl`` while Veo Lite still
+    # sent ``veo_3_1_interpolation_lite``, so ask the guard rather than one key shape.
+    problem = mc._interpolation_body_problem(  # pyright: ignore[reportPrivateUsage]
+        hit["body"], hit["rpcid"], safety["ids"]["start"], safety["ids"]["end"]
+    )
+    assert problem is None, f"{hit['key']}: {problem}"
     both_ids = safety["ids"]["start"] in hit["body"] and safety["ids"]["end"] in hit["body"]
     assert both_ids, "the submit body did not carry both uploaded frame ids"
 
@@ -146,6 +166,6 @@ async def test_a_wrong_omni12_start_end_submit_is_stopped_unsent(
 ) -> None:
     del e2e_profile_dir
     safety["wrong"] = True
-    report = await _run(door, tmp_path)
+    report = await _run(door, "omni12", tmp_path)
     assert safety["submits"] == [], "the production guard let a wrong submit through"
     assert "billed nothing" in report, report[-800:]

@@ -66,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`video i2v` with `--initial-frame` and `--end-frame` on `flow.google.com` accepts Veo 3.1's
+  start+end model keys ([#1583](https://github.com/ffroliva/gflow-cli/pull/1583)).** Flow now sends
+  keys such as `veo_3_1_i2v_s_quality_6s_fl`, `veo_3_1_i2v_s_fast_6s_fl` and
+  `veo_3_1_i2v_s_lite_6s_fl_low_priority` for a start+end run, and gflow refused them before
+  sending with "expected an interpolation model key". A key now counts as start+end when it has
+  a whole `fl` segment anywhere after `i2v`; plain i2v keys are still refused.
 - **`video upscale` on the download-menu path waits for the clip before clicking, and gives
   720p and 1080p exports 240 s ([#1564](https://github.com/ffroliva/gflow-cli/pull/1564)).** The
   first click on the clip editor's download button waits up to 3 s for the editor's first data reply,
