@@ -38,7 +38,11 @@ from typing import Any
 
 from gflow_cli.config import get_settings
 
-_ARMS = (("A", "720p", "omni_1_2_flash"), ("B", "720p", "veo%"), ("C", "270p", "veo%"))
+_ARMS = (
+    ("A", "720p", "omni_1_2_flash"),
+    ("B", "720p", "veo_3_1_lite"),
+    ("C", "270p", "veo_3_1_lite"),
+)
 _TRIES = 8
 _SETTLE_S = 30
 
@@ -56,20 +60,20 @@ def _balance() -> int:
     return int(json.loads(proc.stdout)["credits"])
 
 
-def _clips(profile: str, model: str) -> list[tuple[str, str]]:
+def _clips(profile: str, model: str, skip: int) -> list[tuple[str, str]]:
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
         rows = conn.execute(
             "SELECT flow_media_id, flow_project_id FROM assets WHERE kind = 'video' "
-            "AND profile_name = ? AND model LIKE ? AND flow_project_id IS NOT NULL "
-            "ORDER BY created_at DESC LIMIT ?",
-            (profile, model, _TRIES),
+            "AND profile_name = ? AND model = ? AND flow_project_id IS NOT NULL "
+            "ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            (profile, model, _TRIES, skip),
         ).fetchall()
     return [(str(r[0]), str(r[1])) for r in rows]
 
 
 def _arm(name: str, scale: str, model: str, profile: str, out: str, skip: int) -> dict[str, Any]:
     before = _balance()
-    for media_id, project_id in _clips(profile, model)[skip:]:
+    for media_id, project_id in _clips(profile, model, skip):
         proc = _gflow(
             *("video", "upscale", media_id, "--scale", scale, "--project", project_id),
             *("--out", out, "--json"),
