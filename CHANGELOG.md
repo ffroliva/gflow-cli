@@ -26,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example quoted in a commit body passes, as does prose such as "Generated with Claude Code (see
   PR)" (the bare footer now needs a URL in its parentheses), and run with no arguments it excludes only
   `refs/remotes/origin/develop` and `refs/remotes/upstream/develop`.
+- **The video download-menu upscales run headless by default** ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Under `auto` on
+  flow.google.com, `video upscale --scale 720p` and `--scale 270p` drive the download menu in a
+  headless browser, on the CLI and on `gflow_upscale_video`: each ran twice headless matching a
+  headed control and spent no credits, including on an account that was refusing headless image
+  upscales at the time. `video upscale --scale 4k` (Ultra only) follows the same path headless by
+  decision; it was not measured, as no Ultra account was available, and it spends credits on the
+  click, which is never retried. 1080p planned through the
+  menu (a clip outside the measured direct shape) and every image upscale stay headed.
+  `GFLOW_CLI_TRANSPORT=ui_automation`, an explicit `GFLOW_CLI_FLOW_HOST=labs.google` and
+  `--browser-visibility headed` keep the window. The MCP upscale tools now plan from the route
+  they already computed, so the catalog row is read once.
 - **`image upscale`, `image upload` and `image batch` stay headed, with the evidence recorded**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A 2K upscale passed headless 5/5 on two accounts until, after a day of runs on
   one of them, Flow refused three headless 2K upscales as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`
