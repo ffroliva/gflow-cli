@@ -6,6 +6,7 @@ checks call these, so the planned visibility always matches what the transport d
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from gflow_cli.api import flow_wire
@@ -44,6 +45,21 @@ def image_route(request: GenerateImageRequest) -> Route:
         return Route.UI
     return choose_image_route(
         request, flow_host=get_settings().flow_host, proxy_configured=flow_wire.proxy_configured()
+    )
+
+
+def local_file_refs_only(request: GenerateImageRequest) -> bool:
+    """True when local reference files are the request's only reason for the UI path.
+
+    Every reference comes from a local file (a new file in ``ref_paths``, or a catalogued one
+    resolved to a ref that keeps its ``local_path``), no character is referenced, and the same
+    request without its references routes direct. Measured headless (#1554).
+    """
+    return (
+        bool(request.ref_paths or request.refs)
+        and all(ref.local_path for ref in request.refs)
+        and not request.reference_entities
+        and image_route(replace(request, ref_paths=(), refs=())) is Route.DIRECT
     )
 
 

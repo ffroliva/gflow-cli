@@ -5,6 +5,9 @@ SCENARIO.md row 22 (the user sets the visibility explicitly).
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import click
 import pytest
 from click.testing import CliRunner
@@ -12,6 +15,7 @@ from click.testing import CliRunner
 from gflow_cli import config
 from gflow_cli._cli_helpers import browser_visibility_option, client_visibility
 from gflow_cli.api.generation_route import Route
+from gflow_cli.api.image import GenerateImageRequest, ImageRef, Model
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.cli import main
 
@@ -108,7 +112,7 @@ def _settings_for(monkeypatch: pytest.MonkeyPatch, setting: str, transport: str)
     return config.get_settings()
 
 
-@pytest.mark.parametrize("surface", ["video extend", "media trash"])
+@pytest.mark.parametrize("surface", ["video extend", "media trash", "image i2i --ref"])
 @pytest.mark.parametrize(("setting", "transport", "launch"), _LAUNCH_ROWS)
 def test_measured_ui_surface_visibility(
     monkeypatch: pytest.MonkeyPatch,
@@ -147,3 +151,90 @@ def test_explicit_transport_argument_wins_over_the_setting(monkeypatch: pytest.M
     settings = _settings_for(monkeypatch, "", "")
     launch = ui_surface_visibility(settings, "video extend", transport="ui_automation")
     assert launch is BrowserVisibility.HEADED
+
+
+# --- #1554: image i2i with local --ref files (measured headless) -----------------------------
+
+_REF = Path("ref.jpg")
+
+
+def _image_settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> config.Settings:
+    monkeypatch.delenv("GFLOW_CLI_TRANSPORT", raising=False)
+    monkeypatch.delenv("GFLOW_CLI_FLOW_HOST", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    config.reset_settings()
+    return config.get_settings()
+
+
+@pytest.mark.parametrize(
+    ("request_kwargs", "project_id", "env", "launch"),
+    [
+        # Only local reference files make it UI, in an existing project: measured headless.
+        ({"ref_paths": (_REF,)}, "proj", {}, BrowserVisibility.HEADLESS),
+        # A local file the catalog already holds in the project resolves to a ref with its path.
+        (
+            {
+                "refs": (
+                    ImageRef(
+                        name="m-1", local_path="ref.jpg", local_sha256="0" * 64, in_project=True
+                    ),
+                )
+            },
+            "proj",
+            {},
+            BrowserVisibility.HEADLESS,
+        ),
+        # A new project is not the measured case.
+        ({"ref_paths": (_REF,)}, None, {}, BrowserVisibility.HEADED),
+        # A UUID reference or a character alongside: not measured.
+        (
+            {"ref_paths": (_REF,), "refs": (ImageRef(name="m-1"),)},
+            "proj",
+            {},
+            BrowserVisibility.HEADED,
+        ),
+        (
+            {"ref_paths": (_REF,), "reference_entities": ("c-1",)},
+            "proj",
+            {},
+            BrowserVisibility.HEADED,
+        ),
+        # A model the direct path has not measured: the UI for another reason.
+        ({"ref_paths": (_REF,), "model": Model.IMAGEN_3_5}, "proj", {}, BrowserVisibility.HEADED),
+        # The kill switch, labs.google, and an explicit setting.
+        (
+            {"ref_paths": (_REF,)},
+            "proj",
+            {"GFLOW_CLI_TRANSPORT": "ui_automation"},
+            BrowserVisibility.HEADED,
+        ),
+        (
+            {"ref_paths": (_REF,)},
+            "proj",
+            {"GFLOW_CLI_FLOW_HOST": "labs.google"},
+            BrowserVisibility.HEADED,
+        ),
+        (
+            {"ref_paths": (_REF,)},
+            "proj",
+            {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"},
+            BrowserVisibility.HEADED,
+        ),
+        # No local file: the direct shape, unchanged.
+        ({}, "proj", {}, BrowserVisibility.HEADLESS),
+    ],
+)
+def test_image_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    request_kwargs: dict[str, Any],
+    project_id: str | None,
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import image_visibility
+
+    settings = _image_settings(monkeypatch, **env)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    request = GenerateImageRequest(prompt="a cube", **request_kwargs)
+    assert image_visibility(settings, request, project_id=project_id) is launch

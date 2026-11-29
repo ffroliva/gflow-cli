@@ -42,8 +42,8 @@ system Chrome (`channel=chrome`) on the saved profile; a silent downgrade to bun
 Chromium is treated as a **fatal error**, not a fallback (#222). For the measured
 request shapes, Chrome runs headless only to mint the reCAPTCHA token, and the request
 goes to Flow over direct HTTP. The commands that still drive Flow's interface run it
-headed, except `video extend` on flow.google.com and the page fallback of `media trash` /
-`media restore`, which run headless under `auto` (`GFLOW_CLI_TRANSPORT=ui_automation` keeps them headed); `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window for every command. The
+headed, except `video extend` on flow.google.com, the page fallback of `media trash` /
+`media restore`, and image-to-image from local `--ref` files in an existing project, which run headless under `auto` (`GFLOW_CLI_TRANSPORT=ui_automation` keeps them headed); `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window for every command. The
 per-command list is in [BROWSER_MODES](BROWSER_MODES.md). The headless mint was
 measured as accepted on two accounts on Windows
 ([spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)); macOS,

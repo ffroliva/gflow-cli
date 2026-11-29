@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.video import VideoResult, VideoStatus
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
@@ -1391,3 +1392,38 @@ async def test_an_error_proven_unsent_after_the_click_stays_failed(temp_db: Data
     row = await _run_t2i_failing(temp_db, "abort1347", unsent, after_submit=True)
     assert row.status == "failed"
     assert row.error["charged"] == "no"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("project_id", "launch"),
+    [("project-abc", BrowserVisibility.HEADLESS), (None, BrowserVisibility.HEADED)],
+)
+async def test_worker_i2i_with_only_a_local_ref_plans_the_measured_launch(
+    temp_db: DataStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    project_id: str | None,
+    launch: BrowserVisibility,
+) -> None:
+    """#1554: the MCP queued i2i with one local file in an existing project runs headless."""
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(b"png")
+    payload: dict[str, object] = {"prompt": "a cube", "count": 1, "ref_paths": [str(ref)]}
+    if project_id:
+        payload["project_id"] = project_id
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id=f"task-i2i-{launch}", profile_name="default", task_type="i2i", payload=payload
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    fake_client = FakeFlowApiClient()
+    fake_client.create_project.return_value = MagicMock(project_id="p-1", title="T")
+    fake_client.generate_image.return_value = FakeGeneratedImage(media_name="media-i2i")
+
+    with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client) as client_cls:
+        await worker.process_task(task)
+
+    assert client_cls.call_args.kwargs["visibility"] is launch
+    worker.close()

@@ -471,11 +471,13 @@ used only where it is strictly necessary.
   direct read is on and available; the fallback sends it from a flow.google.com page without a click, and
   that page is measured headless. The set of measured headless UI surfaces is
   `HEADLESS_UI_SURFACES` in `_cli_helpers.py`, read by `ui_surface_visibility`.
+- **Image-to-image from local reference files runs headless** when the files are the only
+  reason for the UI (an existing project, no other reference, and the request would otherwise
+  go direct): `image_visibility` in `_cli_helpers.py`.
 - **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
   reference-to-video,
   edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,
-  instructions, the agent-only composer, media trash/restore, local `--ref` image-to-image and
-  other credit-capped video still drive Flow's page in a headed browser. Headless operation of these
+  instructions, the agent-only composer and other credit-capped video still drive Flow's page in a headed browser. Headless operation of these
   surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 - **`auth login`** is interactive and needs a display once.
 - **Selecting the mode.** `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`);

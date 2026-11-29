@@ -38,6 +38,7 @@ browser has been measured, so `auto` runs them headless.
 |---|---|---|
 | `video extend` | headless on `flow.google.com`; headed on labs.google | Drives Flow's Extend control. A billed extend in a headless browser completed, with Flow's own quote read and enforced by `--max-credits` ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The labs.google path is unmeasured. `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
 | `media trash` | none or headless | Sends Flow's trash mutation (`pGCYOe`) with no browser when the direct read is on and available (`GFLOW_CLI_WIRE_READS`; skipped while a proxy is configured); otherwise sends it from a flow.google.com page, which clicks nothing and was measured headless, trash and restore 2/2 in each mode ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Also `media restore`. `GFLOW_CLI_TRANSPORT=ui_automation` keeps the page fallback headed |
+| `image i2i --ref` | headless with local files; headed otherwise | When every reference is a local file, `--project` names an existing project, and the same request without the files would go direct (for example `nano2`), the browser starts headless: a new file is uploaded and generated directly, and a file the catalog already holds in the project is attached through Flow's UI in that headless browser. Two quota runs of the UI attach matched a headed control ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A UUID reference or a character beside the file, a new project, or another reason for the UI keeps it headed. `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
 
 ## Headed (Flow's UI)
 
@@ -45,7 +46,6 @@ browser has been measured, so `auto` runs them headless.
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `image batch` | headed | The stay-mounted UI batch drives the composer |
-| `image i2i --ref` | headed | A local `--ref` file is uploaded through the UI |
 | `image upload` | headed | Uploads through the project's UI |
 | `image upscale` | headed | Drives the image's download menu |
 | `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
@@ -53,11 +53,11 @@ browser has been measured, so `auto` runs them headless.
 | `video edit` | headed | Not measured over direct HTTP |
 | `video i2v --end-frame` | headed | An end frame, or a start frame that is already in the project, is not a measured shape |
 | `video upscale --scale 4k` | headed | 4K, 720p and the 270p GIF, and 1080p of a clip the local catalog does not hold, drive the download menu |
-| `scene create` | headed | Scenes are built in the UI |
-| `scene show` | headed | Reads the scene in the UI |
-| `character create` | headed | Character creation is a UI surface |
-| `character list` | headed | Reads the project's characters in the UI (also `character show` and `character rm`) |
-| `instructions add` | headed | Agent-mode instruction cards are a UI surface (every `instructions` subcommand) |
+| `scene create` | headed | Reads the retired labs.google session token; refused identically headless and headed on an account served flow.google.com (HTTP 410), so headless is unmeasured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554), [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
+| `scene show` | headed | As `scene create` |
+| `character create` | headed | Fails the same way headless and headed on flow.google.com today ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so headless is unmeasured |
+| `character list` | headed | Reads the project's characters (also `character show` and `character rm`); headless is unmeasured until a character can be created ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)) |
+| `instructions add` | headed | Every `instructions` subcommand reads a labs.google route that an account served flow.google.com refuses, identically headless and headed, so headless is unmeasured ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
 | `data sync` | headed | Reads the project in the profile's browser |
 | `video t2v --max-credits` | headed | Any credit-capped video (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) reads Flow's quote in the UI; direct video has no wire quote |

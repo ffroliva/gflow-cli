@@ -704,6 +704,33 @@ def image_route(request: GenerateImageRequest, *, transport: str | None = None) 
     return direct_route.image_route(request) if _direct_transport(transport) else Route.UI
 
 
+def image_visibility(
+    settings: Settings,
+    request: GenerateImageRequest,
+    *,
+    project_id: str | None,
+    transport: str | None = None,
+) -> BrowserVisibility:
+    """The launch visibility of an image request.
+
+    A request whose only reason for the UI is its local reference files is the measured
+    ``image i2i --ref`` surface: every reference comes from a local file (a new file in
+    ``ref_paths``, or a catalogued one resolved to a ref that keeps its ``local_path``), the
+    project already exists, and the same request without the references routes direct.
+    Anything else follows :func:`client_visibility`.
+    """
+    route = image_route(request, transport=transport)
+    local_refs_only = (
+        route is Route.UI
+        and project_id is not None
+        and _direct_transport(transport)
+        and direct_route.local_file_refs_only(request)
+    )
+    if local_refs_only:
+        return ui_surface_visibility(settings, "image i2i --ref", transport=transport)
+    return client_visibility(settings, (route,))
+
+
 def video_route(request: GenerateVideoRequest, *, transport: str | None = None) -> Route:
     """The route the direct transport takes for ``request``.
 
@@ -748,7 +775,7 @@ def client_visibility(
 
 # Flow UI surfaces measured in a headless browser (#1554). ``auto`` launches these headless;
 # every other UI surface stays headed until it is measured.
-HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash"})
+HEADLESS_UI_SURFACES: Final = frozenset({"video extend", "media trash", "image i2i --ref"})
 
 
 def ui_surface_visibility(

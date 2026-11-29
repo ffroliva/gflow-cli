@@ -51,6 +51,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 |---|---|---|
 | `video extend` | headless on `flow.google.com`; headed on labs.google | Drives Flow's Extend control; a billed headless extend was measured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
 | `media trash` | none or headless | Sent with no browser when the direct read is available; otherwise from a flow.google.com page, measured headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Also `media restore`. `GFLOW_CLI_TRANSPORT=ui_automation` keeps the page fallback headed |
+| `image i2i --ref` | headless with local files; headed otherwise | Local reference files in an existing project, on a request that would otherwise go direct: a new file is uploaded and generated directly, a file already in the project is attached through Flow's UI, both from a headless browser ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Anything else beside the files keeps it headed |
 
 **Headed** (Flow's UI)
 
@@ -58,7 +59,6 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `image batch` | headed | The stay-mounted UI batch drives the composer |
-| `image i2i --ref` | headed | A local `--ref` file is uploaded through the UI |
 | `image upload` | headed | Uploads through the project's UI |
 | `image upscale` | headed | Drives the image's download menu |
 | `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
@@ -399,7 +399,7 @@ These keep the labs driver until they are ported: other UUID media references, a
 **Remaining limits.**
 
 - The one-time `auth login` is interactive and needs a display.
-- Reference-to-video, `video edit`, image-to-video with an end frame, the 4K, 720p and GIF upscales, `scene create`, `character create`, `instructions`, the agent-only composer, image-to-image from local `--ref` files, and any other video run with a credit cap (`--max-credits`, MCP `max_credits`) still drive Flow's interface in a headed browser; `video extend` on flow.google.com drives it headless, and `media trash`/`restore` run with no browser or in a headless one. Headless operation of these surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
+- Reference-to-video, `video edit`, image-to-video with an end frame, the 4K, 720p and GIF upscales, `scene create`, `character create`, `instructions`, the agent-only composer, and any other video run with a credit cap (`--max-credits`, MCP `max_credits`) still drive Flow's interface in a headed browser; `video extend` on flow.google.com drives it headless, `media trash`/`restore` run with no browser or in a headless one, and image-to-image from local `--ref` files in an existing project runs headless. Headless operation of these surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 - Request shapes that have not been measured fall back to the interface path.
 - The headless mint was measured on Windows only, on accounts served flow.google.com. macOS, Linux and accounts Flow serves on labs.google are unmeasured.
 - The headless browser reports itself as `HeadlessChrome`. It is not a stealth technique, and Google may treat it differently in future.

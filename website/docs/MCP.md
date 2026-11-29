@@ -116,8 +116,9 @@ server's `GFLOW_CLI_BROWSER_VISIBILITY` applies. Under `auto`, a measured shape 
 headless browser that only mints the reCAPTCHA token and is sent over direct HTTP; any other
 shape, and any video with a `max_credits` cap, opens a headed browser. The exception is
 `gflow_extend_video` on `flow.google.com`: it drives Flow's UI, which is measured headless, so
-`auto` runs it headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)), as does the page fallback of
-`gflow_media_trash` / `gflow_media_restore`. A refusal Flow did not
+`auto` runs it headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)), as do the page fallback of
+`gflow_media_trash` / `gflow_media_restore` and a `gflow_generate_image` call whose only references
+are local files in an existing project. A refusal Flow did not
 charge is retried once from a new headless browser; a second one is final (`WafRejectionError`,
 `charged: "no"`, `retryable: false`, `next_action: "wait"`). `headless` for any other Flow UI shape is
 unsupported in v0.108.0 ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The
