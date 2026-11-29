@@ -162,7 +162,9 @@ rounds); e2e `tests/e2e/test_migrated_host_e2e.py`. Read this before re-mining t
   (`BATCHEXECUTE_GLOB`), read bodies with `request_body()` (raw `post_data` raises on
   gzip), resolve the rpc with `url_rpcid(url) or body_rpcid(body)`, and pass other
   requests on with `fallback()` so an outer guard (extend) still runs. Its key is
-  `macaron_cookie_i2v_fl_<n>s[_<res>]`.
+  `macaron_cookie_i2v_fl_<n>s[_<res>]`; Veo 3.1 Fast and Quality send
+  `veo_3_1_i2v_s_<tier>[_<segments>]_fl` on the same rpc (#1594), e.g.
+  `veo_3_1_i2v_s_fast_portrait_fl`.
 - **A `page.on("request")` check cannot stop a bill** — the request is already on its
   way. Video submits are refused by the route guard in `submit_and_observe` (#1178); the
   observer stays as the backstop for a request the route never saw.

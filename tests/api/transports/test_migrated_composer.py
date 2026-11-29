@@ -3020,22 +3020,37 @@ def test_interpolation_body_problem_names_what_is_wrong() -> None:
         _interp_body(key="omni_flash_i2v_4s_first_last"), "nprQif", MEDIA_UP, END_UP
     )
     assert omni is None
-    for veo_key in (
-        "veo_3_1_i2v_s_quality_6s_fl",
-        "veo_3_1_i2v_s_fast_6s_fl",
-        "veo_3_1_i2v_s_lite_6s_fl_low_priority",
-    ):
-        problem = _interpolation_body_problem(_interp_body(key=veo_key), "nprQif", MEDIA_UP, END_UP)
-        assert problem is None, veo_key
-    for plain in ("veo_3_1_i2v_s_quality_6s", "veo_3_1_i2v_lite"):
-        plain_problem = _interpolation_body_problem(
-            _interp_body(key=plain), "nprQif", MEDIA_UP, END_UP
-        )
-        assert plain_problem is not None and "expected an interpolation" in plain_problem
     no_end_bound = _interpolation_body_problem(ok, "nprQif", MEDIA_UP, None)
     assert no_end_bound is not None and "no bound end frame" in no_end_bound
     unreadable = _interpolation_body_problem("", "nprQif", MEDIA_UP, END_UP)
     assert unreadable is not None and "could not be read" in unreadable
+
+
+def test_the_guard_accepts_exactly_the_recorded_keys_that_require_an_end_image() -> None:
+    """Flow's own catalogue says which keys take an end frame; the guard must agree (#1583)."""
+    from gflow_cli.api.transports.migrated_composer import _interpolation_body_problem
+
+    catalogue = Path(__file__).parents[1] / "fixtures" / "project_initial_data_extend_models.json"
+    needs_end: dict[str, bool] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("key"), str) and "requirements" in node:
+                groups: list[list[str]] = node["requirements"]
+                needs_end[node["key"]] = any("VIDEO_REQUIREMENT_END_IMAGE" in g for g in groups)
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child)
+
+    walk(json.loads(catalogue.read_text(encoding="utf-8")))
+    assert sum(needs_end.values()) >= 16, "the catalogue lost its start+end keys"
+    accepted = {
+        key: _interpolation_body_problem(_interp_body(key=key), "nprQif", MEDIA_UP, END_UP) is None
+        for key in needs_end
+    }
+    assert accepted == needs_end
 
 
 @pytest.mark.parametrize(

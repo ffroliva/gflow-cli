@@ -268,8 +268,8 @@ MODEL_KEY = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*_(?:t2v|i2v|r2v)_[a-z0-9_]+|veo
 #: A start+end key: a whole ``fl`` segment anywhere after ``i2v``. Omni 1.2 puts it next
 #: to ``i2v`` (``macaron_cookie_i2v_fl_8s[_360p]``, #1178); Veo 3.1 puts it after the tier
 #: and duration (``veo_3_1_i2v_s_quality_6s_fl``, ``veo_3_1_i2v_s_lite_6s_fl_low_priority``,
-#: #1583). Every recorded key in ``tests/api/fixtures/project_initial_data_extend_models.json``
-#: carrying that segment is a start+end key, and no other i2v key matches.
+#: #1583). A test holds the guard to the keys Flow's recorded catalogue marks
+#: ``VIDEO_REQUIREMENT_END_IMAGE``.
 _I2V_FIRST_LAST_TOKEN = re.compile(r"(?:^|_)i2v_(?:[a-z0-9]+_)*fl(?:_|$)")
 #: A duration segment inside a model key, e.g. the ``_4s_`` of
 #: ``veo_3_1_t2v_lite_4s_low_priority``. The base tier carries none.
@@ -1226,7 +1226,10 @@ def _interpolation_body_problem(
     # cohorts disagree on the key, so a literal would refuse a valid run on one of
     # them. A plain i2v/t2v key means a frame dropped before the app submitted.
     # Omni 1.2 sends ``macaron_cookie_i2v_fl_8s[_360p]`` (#1178, measured 2026-11-08,
-    # docs/superpowers/spikes/2026-11-08-omni12-interpolation-key.md).
+    # docs/superpowers/spikes/2026-11-08-omni12-interpolation-key.md). Veo 3.1 Fast and
+    # Quality send ``veo_3_1_i2v_s_<tier>[_<segments>]_fl`` (#1583; Fast sent
+    # ``veo_3_1_i2v_s_fast_portrait_fl`` live on 2026-11-29), while Veo Lite still sent
+    # ``veo_3_1_interpolation_lite`` on the same account.
     if (
         "interpolation" not in key_text
         and "first_last" not in key_text

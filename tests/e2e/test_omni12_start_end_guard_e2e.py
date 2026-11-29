@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -97,14 +98,33 @@ def safety(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     yield seen
 
 
-#: (CLI ``--model``, MCP ``model``, options both doors pass). Omni 1.2 sends
-#: ``*_i2v_fl_<n>s`` (#1178); Veo 3.1 sends ``veo_3_1_i2v_s_<tier>_<n>s_fl`` (#1583). The
-#: Veo rows keep Flow's default length: the maintainer account shows no duration row for
-#: Veo, and offers no Lite lower-priority model, so ``_fl_low_priority`` is unit-tested only.
-MODELS: dict[str, tuple[str, str, dict[str, Any]]] = {
-    "omni12": ("omni-1.2-flash", "omni_1_2_flash", {"duration": 8, "resolution": "360p"}),
-    "veo_fast": ("veo-fast", "veo_3_1_fast", {}),
-    "veo_lite": ("veo-lite", "veo_3_1_lite", {}),
+#: (CLI ``--model``, MCP ``model``, options both doors pass, the start+end key Flow sends).
+#: Omni 1.2 sends ``*_i2v_fl_<n>s`` (#1178); Veo 3.1 Fast and Quality send
+#: ``veo_3_1_i2v_s_<tier>[_<segments>]_fl`` (#1583; Fast sent ``..._fast_portrait_fl``);
+#: Veo Lite sent ``veo_3_1_interpolation_lite`` on 2026-11-29 and its catalogue also lists
+#: ``*_lite_<n>s_fl``. The Veo rows keep Flow's default length: the maintainer account shows
+#: no duration row for Veo, and offers no Lite lower-priority model, so ``_fl_low_priority``
+#: is unit-tested only. A model the balance cannot pay for skips (exit 37, nothing submitted).
+MODELS: dict[str, tuple[str, str, dict[str, Any], str]] = {
+    "omni12": (
+        "omni-1.2-flash",
+        "omni_1_2_flash",
+        {"duration": 8, "resolution": "360p"},
+        r"^macaron_cookie_i2v_fl_\d+s",
+    ),
+    "veo_fast": ("veo-fast", "veo_3_1_fast", {}, r"^veo_3_1_i2v_s_fast(?:_[a-z0-9]+)*_fl(?:_|$)"),
+    "veo_quality": (
+        "veo-quality",
+        "veo_3_1_quality",
+        {},
+        r"^veo_3_1_i2v_s_quality(?:_[a-z0-9]+)*_fl(?:_|$)",
+    ),
+    "veo_lite": (
+        "veo-lite",
+        "veo_3_1_lite",
+        {},
+        r"^veo_3_1_(?:interpolation_lite|i2v_s_lite(?:_[a-z0-9]+)*_fl(?:_|$))",
+    ),
 }
 
 
@@ -112,7 +132,7 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
     """Run the door; return what it reported (CLI stderr+stdout, or the MCP envelope)."""
     start, end = _frames(tmp_path)
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
-    cli_model, mcp_model, options = MODELS[model]
+    cli_model, mcp_model, options, _ = MODELS[model]
     if door == "cli":
         from gflow_cli.cli import main
 
@@ -123,7 +143,7 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
         args += ["--project", _project(), "--profile", profile, "--json"]
         args += ["--out-dir", str(tmp_path / "out")]
         result = await asyncio.to_thread(CliRunner().invoke, main, args)
-        return f"{result.stderr}\n{result.output}"
+        return _skip_if_unaffordable(f"{result.stderr}\n{result.output}")
     from gflow_cli.mcp import tools
 
     envelope = await tools.gflow_generate_video(
@@ -137,7 +157,14 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
         wait=True,
         **options,
     )
-    return json.dumps(envelope)
+    return _skip_if_unaffordable(json.dumps(envelope))
+
+
+def _skip_if_unaffordable(report: str) -> str:
+    """Flow replaces Send when the balance is below the model's cost; nothing was submitted."""
+    if "insufficient-credits" in report:
+        pytest.skip("the account's credit balance is below this model's cost (exit 37)")
+    return report
 
 
 @pytest.mark.parametrize("model", list(MODELS))
@@ -150,22 +177,19 @@ async def test_a_right_start_end_submit_passes_the_guard(
     assert len(safety["submits"]) == 1, f"no submit reached the safety route: {report[-800:]}"
     hit = safety["submits"][0]
     assert hit["rpcid"] == mc.INTERPOLATION_SUBMIT_RPC, hit["rpcid"]
-    # Live on 2026-11-29 Veo Fast sent ``veo_3_1_i2v_s_fast_*_fl`` while Veo Lite still
-    # sent ``veo_3_1_interpolation_lite``, so ask the guard rather than one key shape.
-    problem = mc._interpolation_body_problem(  # pyright: ignore[reportPrivateUsage]
-        hit["body"], hit["rpcid"], safety["ids"]["start"], safety["ids"]["end"]
-    )
-    assert problem is None, f"{hit['key']}: {problem}"
+    print(f"start+end key for {model}: {hit['key']}")
+    assert re.search(MODELS[model][3], hit["key"]), hit["key"]
     both_ids = safety["ids"]["start"] in hit["body"] and safety["ids"]["end"] in hit["body"]
     assert both_ids, "the submit body did not carry both uploaded frame ids"
 
 
+@pytest.mark.parametrize("model", list(MODELS))
 @pytest.mark.parametrize("door", ["cli", "mcp"])
-async def test_a_wrong_omni12_start_end_submit_is_stopped_unsent(
-    door: str, e2e_profile_dir: Path, tmp_path: Path, safety: dict[str, Any]
+async def test_a_wrong_start_end_submit_is_stopped_unsent(
+    door: str, model: str, e2e_profile_dir: Path, tmp_path: Path, safety: dict[str, Any]
 ) -> None:
     del e2e_profile_dir
     safety["wrong"] = True
-    report = await _run(door, "omni12", tmp_path)
+    report = await _run(door, model, tmp_path)
     assert safety["submits"] == [], "the production guard let a wrong submit through"
     assert "billed nothing" in report, report[-800:]
