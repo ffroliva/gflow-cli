@@ -46,6 +46,7 @@
 | `image i2i --ref` | 单个本地文件为 headless | 在已有项目中仅使用一个本地参考文件、且文件上传后的请求可直接发送时：新文件直接上传并生成，项目中已有的文件通过 Flow 的 UI 附加，两者均在无头浏览器中运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。多个文件、其他参考、角色或未测量的模型则保持有头 |
 | `video upscale --scale 720p` | 在 `flow.google.com` 上为 headless | 驱动下载菜单；720p 和 270p GIF 已测量可无头运行，0 积分（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 4k` | 在 `flow.google.com` 上为 headless（未测量） | 仅 Ultra；按决定沿用已测量的菜单路径（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `video t2v --max-credits` | 仅因积分上限需要 UI 时为 headless | 显式指定的已测量形态（例如 `--model omni-1.2-flash --duration 4 --resolution 360p`）加上积分上限时，以无头方式读取 Flow 报价（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 **有头**（Flow 的界面）
 
@@ -57,8 +58,8 @@
 | `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
 | `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
 | `video r2v` | headed | 参考图生视频尚未通过直接 HTTP 测量 |
-| `video edit` | headed | 尚未通过直接 HTTP 测量 |
-| `video i2v --end-frame` | headed | 结束帧，或已在项目中的起始帧，不是已测量的形态 |
+| `video edit` | headed | 在 flow.google.com 账户上 gflow 暂时无法在任一模式下驱动（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)） |
+| `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 1080p` (menu) | headed | 本地媒体库中没有的片段的 1080p 驱动下载菜单；未测量无头运行 |
 | `scene create` | headed | 场景在 UI 中构建 |
 | `scene show` | headed | 在 UI 中读取场景 |
@@ -67,7 +68,7 @@
 | `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
 | `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
 | `data sync` | headed | 在该配置文件的浏览器中读取项目 |
-| `video t2v --max-credits` | headed | 任何设置了积分上限的视频（`--max-credits`、`GFLOW_CLI_MAX_CREDITS`、MCP `max_credits`）都在 UI 中读取 Flow 的报价；直接视频路径没有线上报价 |
+| `video t2v --max-credits` (other shapes) | headed | 未测量形态的积分上限视频在 UI 中读取 Flow 的报价；直连视频没有线上报价 |
 
 **不使用浏览器**
 

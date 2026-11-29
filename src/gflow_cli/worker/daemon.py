@@ -509,8 +509,8 @@ class FlowWorker:
                 )
 
             elif task.task_type in ("t2v", "i2v", "r2v"):
-                # The configured cap is resolved once, before the route: a capped job
-                # never launches headless (SCENARIO.md rows 11, 33).
+                # The configured cap is resolved once, before the route: a capped job takes
+                # the UI route, headless only for an explicit measured key (#1554).
                 req = _apply_configured_video_cap(
                     cast("GenerateVideoRequest", task.decoded.request)
                     if task.decoded is not None
@@ -526,7 +526,11 @@ class FlowWorker:
                 # declared Optional at method scope for the #341 failure funnel).
                 video_recorder = recorder
                 visibility = await video_client_visibility(
-                    settings, profile_dir, (video_route(req, transport=transport),)
+                    settings,
+                    profile_dir,
+                    (video_route(req, transport=transport),),
+                    request=req,
+                    transport=transport,
                 )
                 try:
                     async with FlowApiClient(

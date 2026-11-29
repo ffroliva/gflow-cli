@@ -248,7 +248,8 @@ def test_capped_t2v_constructs_headed_client(tmp_path: Path) -> None:
         *("--model", "omni-1.2-flash", "--duration", "4", "--resolution", "360p"),
         *("--aspect", "16:9", "--max-credits", "50"),
     )
-    assert _launched(factory, tmp_path) is BrowserVisibility.HEADED
+    # The UI route reads Flow's quote; a capped measured key launches it headless (#1554).
+    assert _launched(factory, tmp_path) is BrowserVisibility.HEADLESS
 
 
 def test_ui_only_commands_launch_headed_under_auto(tmp_path: Path) -> None:
@@ -431,20 +432,21 @@ async def test_worker_routes_after_effective_cap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """SCENARIO.md row 11: the configured cap is resolved before the route, so a job with no
-    cap of its own never launches headless while ``GFLOW_CLI_MAX_CREDITS`` is set."""
+    cap of its own takes the UI route while ``GFLOW_CLI_MAX_CREDITS`` is set (headless for a
+    measured key, #1554)."""
     visibility = await _worker_video_visibility(tmp_path / "open", _MEASURED_T2V_PAYLOAD)
     assert visibility is BrowserVisibility.HEADLESS
     monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "50")
     config.reset_settings()
     visibility = await _worker_video_visibility(tmp_path / "capped", _MEASURED_T2V_PAYLOAD)
-    assert visibility is BrowserVisibility.HEADED
+    assert visibility is BrowserVisibility.HEADLESS
 
 
-async def test_mcp_capped_video_constructs_headed_client(tmp_path: Path) -> None:
-    """SCENARIO.md row 33: MCP ``max_credits`` travels in the queued payload; the worker
-    builds the client headed for it."""
+async def test_mcp_capped_measured_video_launches_headless(tmp_path: Path) -> None:
+    """SCENARIO.md row 33: MCP ``max_credits`` travels in the queued payload; the worker reads
+    the quote on the UI route, headless for a measured key (#1554)."""
     payload = {**_MEASURED_T2V_PAYLOAD, "max_credits": 50}
-    assert await _worker_video_visibility(tmp_path, payload) is BrowserVisibility.HEADED
+    assert await _worker_video_visibility(tmp_path, payload) is BrowserVisibility.HEADLESS
 
 
 # --- council FIX items ---------------------------------------------------------------------
@@ -573,7 +575,7 @@ def test_no_max_credits_route_ignores_configured_cap(
     config.reset_settings()
     measured = ("--model", "omni-1.2-flash", "--duration", "4", "--resolution", "360p")
     capped = _invoke_t2v(tmp_path, *measured, "--aspect", "16:9")
-    assert _launched(capped, tmp_path) is BrowserVisibility.HEADED
+    assert _launched(capped, tmp_path) is BrowserVisibility.HEADLESS  # UI route, headless (#1554)
     uncapped = _invoke_t2v(tmp_path, *measured, "--aspect", "16:9", "--no-max-credits")
     assert _launched(uncapped, tmp_path) is BrowserVisibility.HEADLESS
     assert video_route(measured_t2v()) is Route.DIRECT

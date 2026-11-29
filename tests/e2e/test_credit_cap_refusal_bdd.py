@@ -21,6 +21,7 @@ from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.cli import main
 from gflow_cli.mcp import tools as mcp_tools
+from tests.e2e._visibility import expected_visibility
 
 scenarios("../features/credit_cap_refusal.feature")
 
@@ -212,3 +213,54 @@ def _paid_success(world: dict[str, Any]) -> None:
     data = json.loads(result.stdout)
     output = Path(data["local_path"])
     assert output.is_file() and output.stat().st_size > 0
+
+
+# --- #1554: a cap is the only reason for the UI -> headless under auto ----------------------
+
+
+_FLASH = ("--model", "omni-1.2-flash", "--duration", "4", "--resolution", "360p")
+
+
+@when("the operator requests an omni-1.2-flash 4-second x1 360p 9:16 video with max_credits 10")
+def _cli_flash_capped(world: dict[str, Any]) -> None:
+    config.reset_settings()
+    args = ["video", "t2v", _PROMPT, "--project", world["project"], *_FLASH]
+    args += ["--aspect", "9:16", "--max-credits", "10", "--json"]
+    world["cli"] = CliRunner().invoke(main, args, env=world["env"])
+
+
+@when("MCP requests an omni-1.2-flash 4-second x1 360p 9:16 video with max_credits 10")
+def _mcp_flash_capped(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> None:
+    for key, value in world["env"].items():
+        monkeypatch.setenv(key, value)
+    config.reset_settings()
+    world["mcp"] = asyncio.run(
+        mcp_tools.gflow_generate_video(
+            prompt=_PROMPT,
+            mode="t2v",
+            aspect="9:16",
+            model="omni-1.2-flash",
+            duration=4,
+            resolution="360p",
+            count=1,
+            max_credits=10,
+            profile=world["profile"],
+            project=world["project"],
+            wait=True,
+        )
+    )
+
+
+@then("the CLI completes on the UI route at the expected visibility")
+def _cli_capped_headless(world: dict[str, Any]) -> None:
+    result = world["cli"]
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert (data.get("route"), data.get("visibility")) == ("ui", expected_visibility()), data
+
+
+@then("the MCP tool completes on the UI route at the expected visibility")
+def _mcp_capped_headless(world: dict[str, Any]) -> None:
+    result = world["mcp"]
+    assert result.get("status") == "completed", result
+    assert (result.get("route"), result.get("visibility")) == ("ui", expected_visibility()), result

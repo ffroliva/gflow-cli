@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A credit-capped text-to-video of a measured shape runs headless by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When `--max-credits` (or `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) is the
+  only reason a text-to-video takes Flow's UI, because the uncapped request is an explicit measured
+  direct key (a bare text-to-video, whose key is the account's selection, stays headed), Flow's quote is read and enforced in a headless browser under `auto`, on the CLI and on
+  `gflow_generate_video` (queued). It reached the submit 2/2 headless matching a headed control
+  with the submit aborted, and a billed headless run completed at the quoted 4 credits on one
+  account (3/3); another account refused the same run as unusual activity both headless and
+  headed, unbilled, so that refusal reflects the account's state. A capped video of any other shape stays
+  headed. `video i2v --end-frame` stays headed (a billed headless run was refused while the
+  headed control completed), and `video edit` stays headed (exit 23 in both modes, #1605).
 - **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
   now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
   (GitHub credits nobody without one), and a commit whose committer is an AI identity. An indented
