@@ -19,6 +19,7 @@ nothing was charged.
 | `UNUSUAL_ACTIVITY` on `p0UkFb`, 720p / 270p | 10 | `maybe` | `wait` | unmeasured: billing of these exports has not been observed |
 | `UNUSUAL_ACTIVITY` on `p0UkFb`, 4K | 10 | `maybe` | `reconcile` | 4K bills on click; refusal billing unmeasured |
 | `UNUSUAL_ACTIVITY` on `jwpduf` (any scale) | 10 | `maybe` | `reconcile` | the status poll runs after the export was accepted |
+| `UNUSUAL_ACTIVITY` on `as29s` during an export (stored render) | 10 | per scale, as `p0UkFb` | per scale | a rendered clip sends no `p0UkFb` (#1570) |
 | `UNUSUAL_ACTIVITY` on `SPrCad`, 2K image | 10 | `no` | `wait` | 2K image upscale measured free (e2e) |
 | `UNUSUAL_ACTIVITY` on `SPrCad`, 4K image | 10 | `maybe` | `reconcile` | unmeasured; 4K is the paid tier |
 | `UNUSUAL_ACTIVITY` on a generation submit (`_submit_refusal`) | 10 | `no` | `wait` | refused submit without a generation record is not billed (spike 2026-09-27, #1548) |
