@@ -14,8 +14,8 @@ billed request before it leaves the browser with the billing guard of
 records which billed RPC the run reached. Headless runs first, then the headed control.
 
 Cost: navigation, uploads and reCAPTCHA mints are free; nothing billed is sent. The caller reads
-``gflow credits user`` before and after (the script does it too) and stops on any drop. Side
-effect: r2v and i2v-end runs leave uploaded images in the project.
+``gflow credits user`` before and after; the script reads it after every trial and stops on any
+drop. Side effect: r2v and i2v-end runs leave uploaded images in the project.
 
 Pre-registered readings (written before the first run)
 ------------------------------------------------------
@@ -166,12 +166,15 @@ async def main() -> int:
             if rec["leaks"] or rec["unresolved"]:
                 print(json.dumps({"STOP": "leak" if rec["leaks"] else "unclassified request"}))
                 return 3
-    after = balance(args.profile)
-    print(json.dumps({"credits_after": after}), flush=True)
-    if before is None or after is None:
-        print(json.dumps({"STOP": "balance unreadable: credit drop unmeasured"}))
-        return 4
-    return 3 if after != before else 0
+            after = balance(args.profile)  # per trial: a drop stops the next one
+            print(json.dumps({"credits_after": after}), flush=True)
+            if before is None or after is None:
+                print(json.dumps({"STOP": "balance unreadable: credit drop unmeasured"}))
+                return 4
+            if after != before:
+                print(json.dumps({"STOP": "credit drop"}))
+                return 3
+    return 0
 
 
 if __name__ == "__main__":
