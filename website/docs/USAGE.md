@@ -1098,18 +1098,12 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
-**Frame rules.** These hold for `--initial-frame` and `--end-frame` alike:
-
-- A local file must be PNG, JPEG, WebP or GIF, recognised by its header rather than its
-  extension, and at most 20 MB. Anything else is refused before any upload.
-- The image does not have to come from Flow: a locally made PNG works as a start or end frame.
-- A UUID is referenced in place, with no upload, only when the local catalog records it in
-  the same `--project` with its Flow caption. A UUID from another project exits 36 before
-  submit; pass the local file instead.
-- Start+end submits were measured with Veo 3.1 Fast and Lite and with Omni 1.2 (at most
-  10 s); Veo 3.1 Quality uses the same key family as Fast but was not run live (#1594). On an
-  account whose settings pane shows no duration row for Veo, omit `--duration`.
-- Whether the two frames must share an aspect ratio has not been measured (#1603).
+Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
+20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
+[exit codes](#exit-codes-1)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
+Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
+as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
+been measured (#1603).
 
 Exit codes specific to this surface: **7** — Chrome lost the upload's reply and the
 readback could not prove the upload saved (`RpcResponseUnavailableError`; check the

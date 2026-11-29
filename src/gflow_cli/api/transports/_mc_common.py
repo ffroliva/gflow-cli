@@ -1225,11 +1225,7 @@ def _interpolation_body_problem(
     # Matching on key SHAPE rather than a pinned literal is deliberate: the two
     # cohorts disagree on the key, so a literal would refuse a valid run on one of
     # them. A plain i2v/t2v key means a frame dropped before the app submitted.
-    # Omni 1.2 sends ``macaron_cookie_i2v_fl_8s[_360p]`` (#1178, measured 2026-11-08,
-    # docs/superpowers/spikes/2026-11-08-omni12-interpolation-key.md). Veo 3.1 Fast and
-    # Quality send ``veo_3_1_i2v_s_<tier>[_<segments>]_fl`` (#1583; Fast sent
-    # ``veo_3_1_i2v_s_fast_portrait_fl`` live on 2026-11-29), while Veo Lite still sent
-    # ``veo_3_1_interpolation_lite`` on the same account.
+    # Start+end key shapes for Omni 1.2 and Veo 3.1: see ``_I2V_FIRST_LAST_TOKEN``.
     if (
         "interpolation" not in key_text
         and "first_last" not in key_text
