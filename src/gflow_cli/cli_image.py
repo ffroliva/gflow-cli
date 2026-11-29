@@ -50,6 +50,7 @@ from gflow_cli._cli_helpers import (
     thinking_level_option,
     tool_option,
     upscale_out_dir_option,
+    upscale_visibility,
     validate_t2i_flags,
 )
 from gflow_cli.api import routes
@@ -670,6 +671,9 @@ async def _run_upscale(
     out_path = output_root / "images" / date.today().isoformat() / f"{media_id}_{scale_label}.png"
     async with FlowApiClient(
         profile_dir=profile_dir,
+        visibility=upscale_visibility(
+            settings, profile_dir, media_id, scale_label, kind="image", transport=transport
+        ),
         transport=transport,
         out_dir=output_root,
     ) as client:
