@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 import time
+import weakref
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -199,6 +200,36 @@ DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
 PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
 
 
+async def _close_promo(close: Any) -> None:
+    try:
+        await close.click(timeout=3000)
+        log.info("migrated.promo_dismissed", issue_ref="#1557")
+    except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
+        log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
+
+
+#: Pages whose promo handler stays installed for the page's life (#1641).
+_PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+async def guard_promo(page: Page) -> None:
+    """Close the promo whenever it covers a click on this page, for the page's life (#1641).
+
+    On a project page the promo opens about a second after every load, after a one-shot
+    dismissal has already looked, so the handler stays installed. Installed once per page:
+    a second registration of the same locator would run the handler twice. Best-effort:
+    a guard that cannot install is logged, and the blocked click reports the promo.
+    """
+    if page in _PROMO_GUARDED:
+        return
+    try:
+        await page.add_locator_handler(page.locator(PROMO_DIALOG_CLOSE).first, _close_promo)
+    except Exception as e:  # noqa: BLE001 - best-effort, never the failure itself
+        log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
+        return
+    _PROMO_GUARDED.add(page)
+
+
 @asynccontextmanager
 async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
     """Close Flow's bonus-credit promo whenever it covers a click inside the block (#1557).
@@ -206,18 +237,14 @@ async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
     The promo renders after the page settles, so a dismissal right after load comes too
     early. Playwright runs this handler whenever the promo is up before (or while
     retrying) an action; a page without it pays nothing. The handler is removed on exit
-    because the page is pooled.
+    because the page is pooled. A page :func:`guard_promo` already covers is left alone:
+    removing the locator's handlers here would remove that guard too.
     """
+    if page in _PROMO_GUARDED:
+        yield
+        return
     promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
-
-    async def close_promo(close: Any) -> None:
-        try:
-            await close.click(timeout=3000)
-            log.info("migrated.promo_dismissed", issue_ref="#1557")
-        except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
-            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
-
-    await page.add_locator_handler(promo, close_promo)
+    await page.add_locator_handler(promo, _close_promo)
     try:
         yield
     finally:

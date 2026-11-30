@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from gflow_cli.api.credit_cap import parse_credit_quote
+from gflow_cli.api.transports import _mc_common as mx_common
 from gflow_cli.api.transports import migrated_extend as mx
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import VideoStarted
@@ -503,6 +504,41 @@ async def test_the_happy_path_drives_the_measured_anchors_and_downloads(
     assert out.record.media_id == NEW_MEDIA
     assert out.video is not None and out.video[4:8] == b"ftyp"
     assert out.scene_id == SCENE
+
+
+@pytest.mark.asyncio
+async def test_the_clip_editor_guards_the_late_promo_before_it_loads(
+    driver: dict[str, Any],
+) -> None:
+    # #1641: extend enters the clip editor directly, never through the editor gate, so
+    # the promo that opens after load would cover the add-clip click.
+    page = _Page(_zzl0ze())
+    guarded_before_goto: list[bool] = []
+    handlers: list[str] = []
+    goto = page.goto
+
+    async def add_locator_handler(locator: Any, _handler: Any, **_: Any) -> None:
+        handlers.append(locator.selector)
+
+    async def recording_goto(url: str, **kw: Any) -> None:
+        guarded_before_goto.append(bool(handlers))
+        await goto(url, **kw)
+
+    page.add_locator_handler = add_locator_handler  # type: ignore[attr-defined]
+    page.goto = recording_goto  # type: ignore[method-assign]
+    locator = page.locator
+
+    def named_locator(sel: str) -> Any:
+        loc = locator(sel)
+        loc.selector = sel  # type: ignore[attr-defined]
+        return loc
+
+    page.locator = named_locator  # type: ignore[method-assign]
+
+    await _run(page)
+
+    assert handlers == [mx_common.PROMO_DIALOG_CLOSE]
+    assert guarded_before_goto == [True]
 
 
 @pytest.mark.asyncio
