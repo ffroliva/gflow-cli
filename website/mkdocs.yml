@@ -74,6 +74,7 @@ nav:
   - Features:
       - Characters: CHARACTER.md
       - Movie Generation: MOVIE.md
+      - Film image recipe: FILM_IMAGE_RECIPE.md
       - Prompt Tools: TOOLS.md
       - Agent Instructions: INSTRUCTIONS.md
       - Prompt Expansion: PROMPT_EXPANSION.md
