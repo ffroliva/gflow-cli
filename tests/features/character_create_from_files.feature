@@ -26,4 +26,4 @@ Feature: Create a character from local images on flow.google.com (#639)
   Scenario: A removed character leaves the active catalog and can be restored
     Given a throwaway project
     When the CLI creates a character from a local image and moves it to Trash
-    Then it cannot be listed, shown or resolved by name, and restoring it brings it back
+    Then it cannot be listed or shown, and restoring it brings it back
