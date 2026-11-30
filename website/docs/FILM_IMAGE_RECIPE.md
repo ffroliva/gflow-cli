@@ -15,7 +15,7 @@ Use the signed-in profile that owns the Flow project. If you have several profil
 
 ## Generate the sheets
 
-Run the example in Bash from a fresh film directory. Set `PROJECT` to the ID from your Flow project URL. The commands use `jq` to read gflow's JSON and Python with Pillow to deliver PNGs. Adapt the character descriptions to your film.
+Run the example in Bash (Git Bash on Windows) from a fresh film directory. Set `PROJECT` to the ID from your Flow project URL. The commands use `jq` to read gflow's JSON and Python with Pillow to deliver PNGs. Adapt the character descriptions to your film.
 
 ```bash
 set -e
@@ -35,7 +35,7 @@ second=$(variant sheet-pr 'Keep the cut-paper treatment, green background, wide 
 third=$(variant sheet-al 'Keep the cut-paper treatment, bright green background and wide spacing. Make a new character in a teal jacket and a straw hat carrying an apple basket. Separate head, torso, arms and legs.')
 ```
 
-Flow can return JPEG for a requested `.png` name. For example, the first call can write `gen/sheet-fr.jpg`. The `local_path` in the response gives the file to pass to `--ref`. If your template accepts that format, use it directly. Comic History expects PNGs, so convert the three files before running its extractor.
+Flow can return JPEG for a requested `.png` name. For example, the first call can write `gen/sheet-fr.jpg`. The `local_path` in the response gives the file to pass to `--ref`. If your template accepts that format, use it directly. Comic History expects PNGs, so convert the three files before running its extractor. Any Python with Pillow works; if `python` has none, run the script with `uv run --with pillow python` instead.
 
 ```bash
 python - "$first" "$second" "$third" <<'PYTHON'

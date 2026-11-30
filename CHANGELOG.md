@@ -229,6 +229,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- **Film image recipe ([#1533](https://github.com/ffroliva/gflow-cli/issues/1533)).** `docs/FILM_IMAGE_RECIPE.md` shows how to generate a character sheet with `image t2i` and matching variants with `image i2i` for a film template, including the saved image format and PNG conversion. Thanks to @rayw-lab ([#1625](https://github.com/ffroliva/gflow-cli/pull/1625)).
+
 - **Follow-ups from the v0.104.0 and v0.105.0 documentation reviews
   ([#1407](https://github.com/ffroliva/gflow-cli/issues/1407)).** The synopsis, option blocks,
   index routes, architecture inventory, configuration, authentication, capabilities, media
