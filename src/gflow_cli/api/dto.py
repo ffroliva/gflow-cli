@@ -67,13 +67,27 @@ class CreditsInfo:
         ``[0]`` is the balance the account menu shows: it matched in 5/5 reads, one of
         them after a 10-credit spend (docs/superpowers/spikes/2026-10-22-credits-balance-
         on-nzlxg.md). ``[5]`` moved with it and is not read.
+
+        At a zero balance JSPB omits both default-zero fields: ``[0]`` and ``[5]`` arrive as
+        null (measured live, #1632). That reads as 0 only when the rest of the frame keeps its
+        measured shape (an integer ``[1]``, a list ``[6]``), so a truncated reply still fails.
         """
         items = cast("list[object]", payload) if isinstance(payload, list) else []
         value = items[0] if items else None
+        if value is None and _is_zero_balance_frame(items):
+            value = 0
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             msg = "unexpected nzlxg reply shape: [0] must be a non-negative integer"
             raise ValueError(msg)
         return cls(credits=value)
+
+
+def _is_zero_balance_frame(items: list[object]) -> bool:
+    """``[None, int, _, _, _, None, [...]]``: the measured ``nzlxg`` reply at 0 credits."""
+    if len(items) < 7 or items[0] is not None or items[5] is not None:
+        return False
+    marker = items[1]
+    return isinstance(marker, int) and not isinstance(marker, bool) and isinstance(items[6], list)
 
 
 @dataclass(frozen=True)

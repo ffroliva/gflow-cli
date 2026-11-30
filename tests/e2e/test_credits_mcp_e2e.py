@@ -136,3 +136,44 @@ async def test_mcp_get_credits_rejects_an_unknown_profile_without_raising(
 
     assert isinstance(result, dict)
     assert result.get("status") != "ok"
+
+
+_ZERO_BALANCE_ENV = "GFLOW_CLI_E2E_ZERO_BALANCE"
+
+
+@pytest.mark.parametrize("wire_reads", ["1", "0"], ids=["direct", "browser"])
+async def test_mcp_get_credits_reads_a_zero_balance_as_zero_credits(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, wire_reads: str
+) -> None:
+    """#1632: Flow omits the balance fields at 0 credits; the read must report 0, not exit 7.
+
+    Opt-in with ``GFLOW_CLI_E2E_ZERO_BALANCE=1`` on a profile whose balance is exactly 0.
+    ``direct`` is the browser-free ``nzlxg`` read; ``browser`` turns that off so the
+    profile's Chrome loads the app and the same reply is read from the page. Spends nothing.
+    """
+    if os.environ.get(_ZERO_BALANCE_ENV) != "1":
+        pytest.skip(f"set {_ZERO_BALANCE_ENV}=1 on a profile with a 0 balance")
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp import tools
+
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", wire_reads)
+    reset_settings()
+    profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+
+    result: dict[str, Any] = await tools.gflow_get_credits(profile=profile)
+    assert result.get("status") == "ok", f"MCP credits call failed: {result}"
+    assert result["credits"] == 0
+
+
+async def test_a_zero_balance_refuses_a_direct_submit_before_sending(
+    e2e_profile_dir: Path,
+) -> None:
+    """#1632: the pre-submit gate reads the live zero balance and raises exit 37."""
+    if os.environ.get(_ZERO_BALANCE_ENV) != "1":
+        pytest.skip(f"set {_ZERO_BALANCE_ENV}=1 on a profile with a 0 balance")
+    from gflow_cli.api.transports.direct_http._transport import refuse_empty_balance
+    from gflow_cli.errors import InsufficientCreditsError, exit_code_for
+
+    with pytest.raises(InsufficientCreditsError) as refused:
+        await refuse_empty_balance(e2e_profile_dir)
+    assert exit_code_for(refused.value) == 37
