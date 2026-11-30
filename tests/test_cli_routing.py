@@ -314,17 +314,40 @@ def test_all_direct_chain_launches_headless_and_reuses_page(tmp_path: Path) -> N
     assert _launched(factory, tmp_path) is BrowserVisibility.HEADLESS
 
 
-async def test_movie_run_with_a_ui_clip_launches_headed(tmp_path: Path) -> None:
-    """SCENARIO.md row 34: a movie with a scene that needs the UI launches headed."""
+@pytest.mark.parametrize(
+    ("characters", "env", "launch"),
+    [
+        # A plain movie (no characters, no instruction cards): measured headless (#1554).
+        (False, {}, BrowserVisibility.HEADLESS),
+        # Characters are created or attached in the UI: unmeasured, headed.
+        (True, {}, BrowserVisibility.HEADED),
+        (False, {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
+        (False, {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        (False, {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+    ],
+)
+async def test_movie_run_visibility(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    characters: bool,
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    """SCENARIO.md row 34: a movie's scenes need the UI; a plain movie launches headless,
+    and the client keeps a UI fallback in that browser (#1554)."""
     from gflow_cli import cli_movie
-    from gflow_cli.composition import Scene, StyleSpec
+    from gflow_cli.composition import Character, Scene, StyleSpec
     from gflow_cli.movie_manifest import MovieManifest, MovieState
 
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    config.reset_settings()
+    cast = {"Ana": Character(name="Ana", appearance="red coat")} if characters else {}
     manifest = MovieManifest(
         title="T",
         project="p",
         style=StyleSpec(),
-        characters={},
+        characters=cast,
         scenes=(Scene(id="a", action="a wide shot", duration=8, model="veo-fast"),),
     )
     factory = _recording_client()
@@ -342,7 +365,9 @@ async def test_movie_run_with_a_ui_clip_launches_headed(tmp_path: Path) -> None:
             out_dir=tmp_path,
             continue_on_error=False,
         )
-    assert factory.call_args.kwargs["visibility"] is BrowserVisibility.HEADED
+    kwargs = factory.call_args.kwargs
+    assert kwargs["visibility"] is launch
+    assert kwargs["measured_ui_surface"] is (launch is BrowserVisibility.HEADLESS)
 
 
 async def _run_rows(tmp_path: Path, rows: tuple[Any, ...], *, manifest: bool = False) -> object:

@@ -480,7 +480,7 @@ used only where it is strictly necessary.
 - **The video download-menu upscales run headless.** 720p and 270p were measured headless (0
   credits) and are in `HEADLESS_UI_SURFACES`; 4K video (Ultra only) follows them by decision,
   unmeasured. 1080p through the menu stays headed.
-- **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
+- **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run` with characters or instruction cards (a plain movie runs headless, #1554),
   reference-to-video beyond one local image (one local image runs headless, #1554),
   edit, end-frame image-to-video, the 1080p menu upscale, scene and character create,
   instructions, the agent-only composer and credit-capped video other than a text-to-video of an explicit measured key still drive Flow's page in a headed browser. Headless operation of these

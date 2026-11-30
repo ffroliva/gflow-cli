@@ -309,3 +309,50 @@ def _mcp_r2v(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], tmp_path: P
             wait=True,
         )
     )
+
+
+# --- #1554: a plain movie (no characters, no instruction cards) -> headless under auto ---
+
+
+@when("the operator runs a one-scene omni-1.2-flash 4-second movie with max_credits 10")
+def _cli_plain_movie(
+    world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.client import FlowApiClient
+
+    manifest = tmp_path / "movie.toml"
+    manifest.write_text(
+        "schema_version = 1\n"
+        'title = "Headless movie e2e"\n'
+        f'project = "{world["project"]}"\n'
+        f"output_dir = {json.dumps(str(tmp_path / 'out'))}\n"
+        "[style]\n"
+        'look = "cinematic, soft light"\n'
+        "[[scenes]]\n"
+        'id = "harbour"\n'
+        f'action = "{_PROMPT}"\n'
+        'aspect = "9:16"\n'
+        "duration = 4\n"
+        'model = "omni-1.2-flash"\n',
+        encoding="utf-8",
+    )
+    real = FlowApiClient.generate_video
+    seen: list[str | None] = []
+
+    async def spy(self: FlowApiClient, *args: Any, **kwargs: Any) -> Any:
+        result = await real(self, *args, **kwargs)
+        seen.append(result.visibility)  # stamped after any UI-fallback relaunch
+        return result
+
+    monkeypatch.setattr(FlowApiClient, "generate_video", spy)
+    config.reset_settings()
+    args = ["movie", "run", str(manifest), "--profile", world["profile"], "--max-credits", "10"]
+    world["cli"] = CliRunner().invoke(main, args, env=world["env"])
+    world["scene_visibility"] = seen
+
+
+@then("the movie completes with every scene at the expected visibility")
+def _plain_movie_headless(world: dict[str, Any]) -> None:
+    result = world["cli"]
+    assert result.exit_code == 0, result.output
+    assert world["scene_visibility"] == [expected_visibility()], world["scene_visibility"]

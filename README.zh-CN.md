@@ -48,6 +48,7 @@
 | `video upscale --scale 4k` | 在 `flow.google.com` 上为 headless（未测量） | 仅 Ultra；按决定沿用已测量的菜单路径（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video t2v --max-credits` | 仅因积分上限需要 UI 时为 headless | 显式指定的已测量形态（例如 `--model omni-1.2-flash --duration 4 --resolution 360p`）加上积分上限时，以无头方式读取 Flow 报价（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video r2v --ref` | 仅一张本地图片时为 headless | 仅用一张本地图片（无已存素材、角色或 `@` 提及，输出 1 个）的参考图生视频在无头浏览器中驱动 Flow 编辑器；已对照有头模式测量，一次计费的无头运行已完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `movie run` | 普通影片时为 headless | 不含角色和指令卡的清单在无头浏览器中通过 Flow 编辑器生成每个场景；一次计费的无头运行和 e2e 均已完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 **有头**（Flow 的界面）
 
@@ -57,7 +58,8 @@
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
 | `image upload` | headed | 在 flow.google.com 账户上需要已停用的 labs.google 会话令牌（[#1023](https://github.com/ffroliva/gflow-cli/issues/1023)），因此未测量无头运行 |
 | `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
-| `movie run` | headed | 场景请求不携带分辨率，因此没有场景能构成已测量的键；角色和指令卡也是 UI 界面 |
+| `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
+| agent-only composer | headed | 没有可用账号被分配到仅 Agent 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
 | `video edit` | headed | 在 flow.google.com 账户上 gflow 暂时无法在任一模式下驱动（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)） |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |

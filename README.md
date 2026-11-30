@@ -56,6 +56,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video upscale --scale 4k` | headless on `flow.google.com` (not measured) | Ultra only; spends credits on the click; follows the measured menu path by decision ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `video t2v --max-credits` | headless when only the cap needs the UI | A capped explicit measured key (for example `--model omni-1.2-flash --duration 4 --resolution 360p`) reads Flow's quote headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `video r2v --ref` | headless with one local image | A reference-to-video from exactly one local image (no saved asset, character or `@` mention, one output) runs Flow's composer headless; measured headless against a headed control, and a billed headless run completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `movie run` | headless for a plain movie | A manifest with no characters and no instruction cards runs each scene through Flow's composer headless; a billed headless run and the e2e completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 
 **Headed** (Flow's UI)
 
@@ -65,7 +66,8 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `image upload` | headed | Needs the retired labs.google session token on an account served flow.google.com ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so headless is unmeasured |
 | `image upscale --scale 2k` | headed | Headless was refused as unusual activity on one of two accounts while headed passed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)); 4K too |
-| `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
+| `movie run` (with characters or instruction cards) | headed | Characters and instruction cards are set up in Flow's UI, which is not measured headless |
+| agent-only composer | headed | No account available was served the agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), so headless is unmeasured |
 | `video r2v` (other shapes) | headed | Two or more references, a saved asset, a character or an `@` mention is not measured headless |
 | `video edit` | headed | gflow cannot drive it yet in either mode on an account served flow.google.com ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)) |
 | `video i2v --end-frame` | headed | Not a measured shape; a billed headless run was refused while headed completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |

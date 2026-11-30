@@ -29,6 +29,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A plain `movie run` runs headless by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A manifest with no characters and
+  no instruction cards drives each scene through Flow's composer in a headless browser under
+  `auto`, and the retry loop's UI fallback keeps that browser (a caller-set
+  `measured_ui_surface` on the client). A billed one-scene headless run (Omni 1.2 Flash, 4 s)
+  completed at 4 credits, and the new e2e completed headless. Characters or instruction cards
+  keep the run headed; an explicit `GFLOW_CLI_FLOW_HOST=labs.google` or
+  `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed.
 - **A reference-to-video from one local image runs headless by default**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `gflow video r2v --ref <file>` and
   `gflow_generate_video` with one `reference_images` entry (no saved asset, character, voice or

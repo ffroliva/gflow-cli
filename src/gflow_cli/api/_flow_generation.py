@@ -272,11 +272,14 @@ def video_fallback_setting(
     setting: VisibilitySetting | str,
     launched: BrowserVisibility,
     request: GenerateVideoRequest,
+    *,
+    measured_run: bool = False,
 ) -> VisibilitySetting:
-    """:func:`_keep_headless_fallback` for the measured headless video surfaces."""
+    """:func:`_keep_headless_fallback` for the measured headless video surfaces: the
+    request's own, or a run its caller launched as one (``measured_run``, a plain movie)."""
     from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
 
-    measured = direct_route.headless_video_surface(request) is not None
+    measured = measured_run or direct_route.headless_video_surface(request) is not None
     return _keep_headless_fallback(setting, launched, measured)
 
 
@@ -1016,7 +1019,10 @@ class GenerationSurface(WorkspaceSurface):
                 **resolver_kw,
             ),
             setting=video_fallback_setting(
-                self.settings.browser_visibility, cast("RetryHost", self).visibility, request
+                self.settings.browser_visibility,
+                cast("RetryHost", self).visibility,
+                request,
+                measured_run=self.measured_ui_surface,
             ),
             on_checkpoint=on_checkpoint,
             observe=self._observed,
