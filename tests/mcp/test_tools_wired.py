@@ -388,7 +388,9 @@ class TestGenerateImageWired:
         assert len(result["files"]) == 2
         assert len(set(result["files"])) == 2
         # #1489: the reply says an image is missing.
-        assert result["warnings"] == [{"type": "images_missing", "requested": 3, "returned": 2}]
+        # (the placeholder files also draw #1534's tiny_file warnings)
+        missing = [w for w in result["warnings"] if w["type"] == "images_missing"]
+        assert missing == [{"type": "images_missing", "requested": 3, "returned": 2}]
 
     def test_task_payload_falls_back_to_single_asset_without_operation_link(
         self, temp_db: DataStore, tmp_path: Path

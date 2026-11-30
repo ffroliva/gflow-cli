@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Every saved image is checked against its request ([#1534](https://github.com/ffroliva/gflow-cli/issues/1534)).** `image t2i` / `image i2i`, multi-prompt `t2i`, `gflow image batch`, `gflow run` and the MCP `gflow_generate_image` task warn when a saved image's decoded size is more than 10 % off the requested aspect (`aspect_mismatch`), is byte-identical to a local reference (`echoed_reference`) or is under 8 KB (`tiny_file`). The entries join the existing `warnings` list in `--json` and the MCP reply, and print under the table or on the batch row. The run still succeeds and the file is kept. The agent-only composer's orientation-only log warning is replaced by this check.
+
 - **AI-attribution check covers direct pushes and local commits (#1526).** CI checks the commits of a push to `develop` or `main` (a new branch or force push falls back to the tip commit), a versioned `commit-msg` pre-commit hook reuses the same rules through `--message-file`, the vendor-domain rule is documented, and the `github-code-quality[bot]` identity is tested.
 
 - **A multi-image run that saved some of its images returns a partial result
