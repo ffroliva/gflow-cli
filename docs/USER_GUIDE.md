@@ -28,7 +28,7 @@
 - [Journey 13 — Diagnosing a persistent `AuthExpiredError` after a successful re-login](#journey-13--diagnosing-a-persistent-authexpirederror-after-a-successful-re-login)
 - [Journey 14 — Embedding `FlowApiClient` in a long-lived worker](#journey-14--embedding-flowapiclient-in-a-long-lived-worker)
 - [Journey 15 — Sending generated assets to S3, MinIO, or GCS](#journey-15--sending-generated-assets-to-s3-minio-or-gcs)
-- [Journey 16 — Consistent characters across a video (`@Name` mentions)](#journey-16--consistent-characters-across-a-video-name-mentions)
+- [Journey 16 — Consistent characters across a video](#journey-16--consistent-characters-across-a-video)
 - [Common errors quick-reference](#common-errors-quick-reference)
 
 ---
@@ -999,44 +999,45 @@ Deep details, object layout, and provider-specific notes live in
 
 ---
 
-## Journey 16 — Consistent characters across a video (`@Name` mentions)
+## Journey 16 — Consistent characters across a video
 
 **Goal:** keep the *same* people on-model across a shot — or a whole sequence — by
-referencing saved Characters **by name, right in the prompt**. No per-shot image
-refs, no id juggling. Character mentions work on both image and video paths (media
-mentions are image-only) — full rules in
+reusing saved Characters as references. You can reuse their IDs and names across
+shots. See the full rules in
 [USAGE.md](USAGE.md#referencing-saved-assets-by-name-name-mentions).
 
 ### 16.1 Create the Characters once
 
-Mint each recurring subject as a project-scoped Character. `character create`
-generates its reference image, which a mention needs to resolve.
+Create each recurring subject as a project-scoped Character. On `flow.google.com`,
+use a local portrait as its reference image.
 
 ```bash
 PROJECT=7fa97443-…   # a real project you own
 
-gflow character create --project "$PROJECT" --name Zoro \
-  --face-prompt "weathered swordsman, green bandana, calm eyes"
-gflow character create --project "$PROJECT" --name Mika \
-  --face-prompt "young duelist, silver hair, sharp jaw"
+gflow character create --project "$PROJECT" --name Zoro --image zoro.png
+gflow character create --project "$PROJECT" --name Mika --image mika.png
 ```
 
-### 16.2 Mention them by name in the prompt
+### 16.2 Attach the saved Characters
 
-Prefix each name with `@`. Both are staged as references (checked against the
-model's reference cap) and stripped from the text the model actually sees.
+Run `gflow character list --project "$PROJECT"` and set `ZORO_ID` and `MIKA_ID`
+to the IDs for Zoro and Mika. Pair each ID with its display name and pass a local
+look reference image with `--ref`.
 
 ```bash
-gflow video r2v "@Zoro hands @Mika the sword at dawn, slow push-in" \
-  --project "$PROJECT"
+gflow video r2v "Zoro hands Mika the sword at dawn, slow push-in" \
+  --project "$PROJECT" --ref look.png \
+  --reference-entity "$ZORO_ID" --reference-entity-name Zoro \
+  --reference-entity "$MIKA_ID" --reference-entity-name Mika
 ```
 
-`@Zoro` and `@Mika` resolve to their Characters, so the two subjects stay
-recognizably themselves. Reuse the same names in every shot for continuity:
+Reuse the same ID and name pairs in later shots. You can also tag a character
+with `@Name` in the prompt. Keep the local `--ref` in the command.
 
 ```bash
-gflow video r2v "@Mika parries, @Zoro steps back — wide shot" --project "$PROJECT"
-gflow video t2v "@Zoro alone on the cliff at night, rain" --project "$PROJECT"
+gflow video r2v "@Mika parries, Zoro steps back — wide shot" \
+  --project "$PROJECT" --ref look.png \
+  --reference-entity "$ZORO_ID" --reference-entity-name Zoro
 ```
 
 ### 16.3 When a mention doesn't resolve
