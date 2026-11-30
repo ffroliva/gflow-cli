@@ -61,13 +61,14 @@ _UPLOAD_OPTION_ACTIVE_JS = """({selector, name}) => {
         row.getClientRects().length && getComputedStyle(row).visibility === 'visible');
     const title = row => row?.querySelector('.asset-title')?.textContent.trim();
     const input = document.activeElement;
-    if (!input?.matches('input') || input.value !== name) return false;
+    const expected = name.trim();
+    if (!expected || !input?.matches('input') || input.value.trim() !== expected) return false;
     const activeId = input.getAttribute('aria-activedescendant');
     const marked = rows.filter(row => row.matches('.asset-item-active, [aria-selected="true"]'));
     const chosen = activeId ? rows.find(row => row.id === activeId) :
         marked.length === 1 ? marked[0] : rows.length === 1 ? rows[0] : null;
     return !!chosen && !chosen.disabled && chosen.getAttribute('aria-disabled') !== 'true' &&
-        title(chosen) === name && rows.filter(row => title(row) === name).length === 1;
+        title(chosen) === expected && rows.filter(row => title(row) === expected).length === 1;
 }"""
 
 
@@ -524,9 +525,10 @@ class MentionMixin(UploadFrameMixin):
             if len(chips) == expect_chips:
                 _require_appended(prior, chips)
                 appended = chips[-1]
-                if appended.get("reference_type") != "media" or appended.get("text") not in (
-                    name,
-                    f"@{name}",
+                expected = name.strip()
+                chip_text = appended.get("text", "").strip()
+                if appended.get("reference_type") != "media" or (
+                    chip_text != expected and chip_text.removeprefix("@").strip() != expected
                 ):
                     raise ReferenceNotFoundError(
                         detail=(

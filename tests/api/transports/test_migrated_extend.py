@@ -1107,6 +1107,9 @@ async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Pa
     await page.locator("#wanted").evaluate("(e) => { e.hidden = false; }")
     await search.evaluate("(e) => e.blur()")
     assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.fill("  sheet.png")
+    await search.focus()
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, {**query, "name": "  sheet.png"})
 
 
 @pytest.mark.asyncio

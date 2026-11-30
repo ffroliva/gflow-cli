@@ -321,6 +321,19 @@ async def test_option_replaced_after_the_wait_is_not_committed() -> None:
     assert "<Enter>" not in page.typed
 
 
+async def test_uploaded_filename_with_leading_spaces_matches_the_rendered_chip() -> None:
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    class TrimmedChipPage(FakeComposerPage):
+        def on_enter(self) -> None:
+            super().on_enter()
+            self.chips[-1]["text"] = self.query.strip()
+
+    page = TrimmedChipPage()
+    await MigratedComposer()._mention_by_name(page, "  sheet.png", expect_chips=1)  # noqa: SLF001
+    assert [chip["text"] for chip in page.chips] == ["sheet.png"]
+
+
 async def test_unexpected_committed_chip_stops_before_a_second_attempt() -> None:
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
