@@ -318,19 +318,19 @@ def test_another_thread_waits_until_the_new_file_is_closed(
 ) -> None:
     """On POSIX, closing any descriptor of a file drops the locks of the whole process."""
     db = tmp_path / "gflow.db"
-    close = os.close
+    create = store_module._create_db_file
     others: list[threading.Thread] = []
     waited: list[bool] = []
 
-    def slow_close(fd: int) -> None:
+    def slow_create(real: str) -> None:
+        create(real)
         if not others:
             others.append(threading.Thread(target=_secure_store_files, args=(db,)))
             others[0].start()
             others[0].join(1)
             waited.append(others[0].is_alive())
-        close(fd)
 
-    monkeypatch.setattr(os, "close", slow_close)
+    monkeypatch.setattr(store_module, "_create_db_file", slow_create)
     _secure_store_files(db)
     others[0].join()
     assert waited == [True]
@@ -483,6 +483,252 @@ def test_open_tightens_existing_loose_windows_wal_and_shm(tmp_path: Path) -> Non
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_open_hardens_windows_sidecars_before_sqlite_connects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Empty -wal/-shm files are created, restricted, and reused by SQLite (#1559)."""
+    _grant_everyone_read(tmp_path)
+    user = _win_current_user()
+    db = tmp_path / "gflow.db"
+    wal = db.with_name("gflow.db-wal")
+    shm = db.with_name("gflow.db-shm")
+    real_connect = sqlite3.connect
+    pre_connect_ids: list[dict[str, tuple[int, int, int]]] = []
+
+    def _id(p: Path) -> tuple[int, int, int]:
+        st = os.lstat(p)
+        return (st.st_dev, st.st_ino, int(getattr(st, "st_birthtime_ns", st.st_ctime_ns)))
+
+    def spy_connect(target: Any, *args: Any, **kwargs: Any) -> sqlite3.Connection:
+        if target == db:
+            for item in (db, wal, shm):
+                assert item.is_file()
+                _assert_single_user_acl(item, user)
+            assert wal.stat().st_size == 0
+            assert shm.stat().st_size == 0
+            pre_connect_ids.append({"wal": _id(wal), "shm": _id(shm)})
+        return real_connect(target, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", spy_connect)
+
+    with DataStore.open(db):
+        assert len(pre_connect_ids) == 1
+        assert _id(wal) == pre_connect_ids[0]["wal"]
+        assert _id(shm) == pre_connect_ids[0]["shm"]
+        assert wal.stat().st_size > 0 and shm.stat().st_size > 0
+        _assert_single_user_acl(wal, user)
+        _assert_single_user_acl(shm, user)
+
+    assert not wal.exists() and not shm.exists()
+
+    with DataStore.open(db) as reopened:
+        assert len(pre_connect_ids) == 2
+        assert _id(wal) == pre_connect_ids[1]["wal"]
+        assert _id(shm) == pre_connect_ids[1]["shm"]
+        _assert_single_user_acl(wal, user)
+        _assert_single_user_acl(shm, user)
+        reopened.conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()
+
+    assert not wal.exists() and not shm.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+@pytest.mark.parametrize("fresh", [True, False], ids=["fresh", "reopen"])
+def test_open_restricts_sidecars_a_concurrent_close_removed_before_first_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool
+) -> None:
+    """Sidecars another connection's last close removed are restricted before migrations (#1559)."""
+    _grant_everyone_read(tmp_path)
+    user = _win_current_user()
+    db = tmp_path / "gflow.db"
+    if not fresh:
+        DataStore.open(db).close()
+    sidecars = (db.with_name("gflow.db-wal"), db.with_name("gflow.db-shm"))
+    real_connect = sqlite3.connect
+    real_apply = DataStore.apply_migrations
+    checked: list[bool] = []
+
+    def connect_then_concurrent_close(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        conn = real_connect(*args, **kwargs)
+        for sidecar in sidecars:  # what SQLite does when another last connection closes
+            sidecar.unlink()
+        return conn
+
+    def apply_after_check(store: DataStore) -> None:
+        for sidecar in sidecars:
+            assert sidecar.is_file()
+            _assert_single_user_acl(sidecar, user)
+        checked.append(True)
+        real_apply(store)
+
+    monkeypatch.setattr(sqlite3, "connect", connect_then_concurrent_close)
+    monkeypatch.setattr(DataStore, "apply_migrations", apply_after_check)
+    with DataStore.open(db):
+        assert checked == [True]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_precreated_sidecars_are_owner_only_before_any_icacls_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The db and sidecars are created owner-only: no inherited-ACL window for a handle (#1559)."""
+    _grant_everyone_read(tmp_path)
+    user = _win_current_user()
+    monkeypatch.setattr(store_module, "harden_files_once", lambda _paths: True)
+    db = tmp_path / "gflow.db"
+    _secure_store_files(db)
+    for name in ("gflow.db", "gflow.db-wal", "gflow.db-shm"):
+        _assert_single_user_acl(db.with_name(name), user)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_create_owner_only_file_refuses_an_existing_name(tmp_path: Path) -> None:
+    existing = tmp_path / "gflow.db-wal"
+    existing.write_bytes(b"frames")
+    with pytest.raises(FileExistsError):
+        winsec.create_owner_only_file(str(existing))
+    assert existing.read_bytes() == b"frames"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_create_owner_only_file_never_follows_a_dangling_symlink(tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere.txt"
+    link = tmp_path / "gflow.db-wal"
+    try:
+        link.symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip(f"this account cannot create symlinks: {exc}")
+    with pytest.raises(FileExistsError):
+        winsec.create_owner_only_file(str(link))
+    assert not target.exists()
+    assert link.is_symlink()
+
+
+def test_failed_sidecar_create_logs_a_create_event(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(_path: str) -> None:
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(store_module, "create_owner_only_file", refuse)
+    monkeypatch.setattr(store_module, "harden_files_once", lambda _paths: True)
+    db = tmp_path / "gflow.db"
+    db.touch()
+    with capture_logs() as logs:
+        store_module._restrict_win32_sidecars(db, str(db))
+    events = [entry["event"] for entry in logs]
+    assert events.count("data_store_sidecar_create_failed") == 2
+    assert "file_acl_failed" not in events
+
+
+def test_a_sidecar_that_appears_during_the_create_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost_race(_path: str) -> None:
+        raise FileExistsError
+
+    monkeypatch.setattr(store_module, "create_owner_only_file", lost_race)
+    hardened: list[tuple[str, ...]] = []
+    monkeypatch.setattr(store_module, "harden_files_once", lambda paths: hardened.append(paths))
+    db = tmp_path / "gflow.db"
+    db.touch()
+    with capture_logs() as logs:
+        store_module._restrict_win32_sidecars(db, str(db))
+    assert logs == []
+    assert len(hardened) == 1
+
+
+def _record_win32_creates(
+    monkeypatch: pytest.MonkeyPatch, calls: list[str], *, refuse_db: bool = False
+) -> None:
+    """Pretend to be Windows with the owner-only create stubbed to a plain create."""
+
+    def create(path: str) -> None:
+        name = os.path.basename(path)
+        calls.append(f"create {name}")
+        if refuse_db and name.endswith(".db"):
+            raise PermissionError("no SID")
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(store_module, "create_owner_only_file", create)
+    monkeypatch.setattr(store_module, "harden_files_once", lambda _paths: calls.append("harden"))
+
+
+def test_win32_open_creates_owner_only_then_restricts_around_connect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pre-create before connect, a second pass after the WAL pragma, a third after (#1559)."""
+    calls: list[str] = []
+    _record_win32_creates(monkeypatch, calls)
+    real_connect = sqlite3.connect
+    real_apply = DataStore.apply_migrations
+
+    def connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        calls.append("connect")
+        return real_connect(*args, **kwargs)
+
+    def apply(store: DataStore) -> None:
+        mode = store.conn.execute("PRAGMA journal_mode").fetchone()[0]
+        calls.append(f"migrate {mode}")
+        real_apply(store)
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    monkeypatch.setattr(DataStore, "apply_migrations", apply)
+    with DataStore.open(tmp_path / "gflow.db"):
+        pass
+    assert calls == [
+        "create gflow.db",
+        "create gflow.db-wal",
+        "create gflow.db-shm",
+        "harden",
+        "connect",
+        "harden",
+        "migrate wal",
+        "harden",
+    ]
+
+
+def test_win32_db_create_falls_back_to_a_plain_create(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    _record_win32_creates(monkeypatch, calls, refuse_db=True)
+    db = tmp_path / "gflow.db"
+    with capture_logs() as logs:
+        store_module._create_db_file(str(db))
+    assert db.is_file()
+    assert [entry["event"] for entry in logs] == ["data_store_db_create_failed"]
+
+
+def test_win32_db_create_never_falls_back_over_an_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    _record_win32_creates(monkeypatch, calls)
+    db = tmp_path / "gflow.db"
+    db.write_bytes(b"kept")
+    with capture_logs() as logs, pytest.raises(FileExistsError):
+        store_module._create_db_file(str(db))
+    assert logs == []
+    assert db.read_bytes() == b"kept"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
+def test_failed_open_never_deletes_a_sidecar(tmp_path: Path) -> None:
+    """A -wal can hold another writer's committed frames, so a failed open leaves it (#1559)."""
+    user = _win_current_user()
+    corrupt = tmp_path / "corrupt.db"
+    corrupt.write_bytes(b"not a sqlite database" * 4)
+    with pytest.raises(DataStoreError):
+        DataStore.open(corrupt)
+    for name in ("corrupt.db-wal", "corrupt.db-shm"):
+        _assert_single_user_acl(corrupt.with_name(name), user)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
 def test_open_skips_same_identity_and_rehardens_externally_replaced_db(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -587,6 +833,22 @@ def test_open_never_hardens_windows_non_db_or_symlink_targets(tmp_path: Path) ->
         _assert_single_user_acl(tmp_path / "linked.db-wal", user)
         _assert_single_user_acl(tmp_path / "linked.db-shm", user)
 
+    never_created = tmp_path / "never_created.txt"
+    dangling_wal = tmp_path / "dangling.db-wal"
+    dangling_wal.symlink_to(never_created)
+    _secure_store_files(tmp_path / "dangling.db")
+    assert not never_created.exists()
+    assert dangling_wal.is_symlink()
+    assert (tmp_path / "dangling.db-shm").is_file()
+
+    target2 = real_dir / "target2.db"
+    link2 = tmp_path / "linked2.db"
+    link2.symlink_to(target2)
+    with DataStore.open(link2):
+        pass
+    assert not (real_dir / "target2.db-wal").exists()
+    assert not (real_dir / "target2.db-shm").exists()
+
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
 def test_open_hardens_sidecars_even_when_db_acl_fails(
@@ -606,6 +868,7 @@ def test_open_hardens_sidecars_even_when_db_acl_fails(
         return real_run(args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", fail_db_only)
+    db.touch()  # an existing db keeps its inherited ACL when icacls fails
 
     with capture_logs() as logs1, DataStore.open(db):
         assert _has_inherited_aces(db)
@@ -628,7 +891,12 @@ def test_open_survives_a_failed_acl(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(winsec, "_current_user_sid", refuse)
     with capture_logs() as logs, DataStore.open(tmp_path / "gflow.db"):
         pass
-    assert logs and all(entry["event"] == "file_acl_failed" for entry in logs)
+    acl_events = {
+        "file_acl_failed",
+        "data_store_db_create_failed",
+        "data_store_sidecar_create_failed",
+    }
+    assert logs and all(entry["event"] in acl_events for entry in logs)
 
 
 def test_harden_files_once_does_not_retry_a_failure(
