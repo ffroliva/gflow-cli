@@ -3026,6 +3026,33 @@ def test_interpolation_body_problem_names_what_is_wrong() -> None:
     assert unreadable is not None and "could not be read" in unreadable
 
 
+def test_the_guard_accepts_exactly_the_recorded_keys_that_require_an_end_image() -> None:
+    """Flow's own catalogue says which keys take an end frame; the guard must agree (#1583)."""
+    from gflow_cli.api.transports.migrated_composer import _interpolation_body_problem
+
+    catalogue = Path(__file__).parents[1] / "fixtures" / "project_initial_data_extend_models.json"
+    needs_end: dict[str, bool] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if isinstance(node.get("key"), str) and "requirements" in node:
+                groups: list[list[str]] = node["requirements"]
+                needs_end[node["key"]] = any("VIDEO_REQUIREMENT_END_IMAGE" in g for g in groups)
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child)
+
+    walk(json.loads(catalogue.read_text(encoding="utf-8")))
+    assert sum(needs_end.values()) >= 16, "the catalogue lost its start+end keys"
+    accepted = {
+        key: _interpolation_body_problem(_interp_body(key=key), "nprQif", MEDIA_UP, END_UP) is None
+        for key in needs_end
+    }
+    assert accepted == needs_end
+
+
 @pytest.mark.parametrize(
     "key",
     [

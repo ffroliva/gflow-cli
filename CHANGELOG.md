@@ -106,6 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`video i2v` with `--initial-frame` and `--end-frame` on `flow.google.com` accepts Veo 3.1's
+  start+end model keys ([#1583](https://github.com/ffroliva/gflow-cli/issues/1583)).** Veo 3.1 Fast
+  and Quality now send keys such as `veo_3_1_i2v_s_fast_portrait_fl` for a start+end run, and gflow
+  refused them before sending with "expected an interpolation model key". A key now counts as
+  start+end when it has a whole `fl` segment anywhere after `i2v`, which also covers the
+  catalogued `*_fl_low_priority` keys; plain i2v keys are still refused.
 - **`--json` prints a JSON error for failures before the command runs
   ([#1589](https://github.com/ffroliva/gflow-cli/issues/1589)).** No profile selected, no saved
   session for the profile, and a usage error raised by the command (an unresolvable `--project`,

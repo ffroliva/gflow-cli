@@ -1099,6 +1099,13 @@ gflow video i2v --initial-frame d6f1927a-3eae-4626-bc90-9a6ea7637bab "pan left" 
 gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 ```
 
+Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
+20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
+[exit codes](#exit-codes-1)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
+Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
+as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
+been measured (#1603).
+
 Exit codes specific to this surface: **7** — Chrome lost the upload's reply and the
 readback could not prove the upload saved (`RpcResponseUnavailableError`; check the
 project before re-running); **27** — Flow's upload endpoint rejected a

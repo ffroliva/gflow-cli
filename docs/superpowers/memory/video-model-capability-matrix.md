@@ -40,6 +40,14 @@ and still applies to Veo. Spike: `docs/superpowers/spikes/2026-11-07-omni12-dura
 reach past 10s, so that cap is theirs, not re-measured). Spike:
 `docs/superpowers/spikes/2026-11-08-omni12-interpolation-key.md`.
 
+**Update 2026-11-29 (#1594):** Veo 3.1 Fast and Quality start+end submits carry
+`veo_3_1_i2v_s_<tier>[_<segments>]_fl` keys, with `fl` after the tier and any duration or
+orientation segment (and before `_low_priority` on the Lite lower-priority keys). Live, Veo
+Fast at its default length sent `veo_3_1_i2v_s_fast_portrait_fl`. Veo Lite still sent
+`veo_3_1_interpolation_lite` on the same account. Flow's catalogue marks every start+end key
+with `VIDEO_REQUIREMENT_END_IMAGE`; `tests/api/fixtures/project_initial_data_extend_models.json`
+records it, and the guard is tested against it.
+
 **🎯 ROOT CAUSE of [[#451]]/#288:** `api/video.py:44` claims "the four `VEO_3_1_*`
 models cap at 8s" — presuming they render a duration control. **They render none.**
 `_select_video_duration` hunts a control the selected model never draws, so the
