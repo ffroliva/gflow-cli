@@ -440,6 +440,35 @@ def test_every_other_billed_submit_is_refused(rpcid: str) -> None:
     assert isinstance(err, WireFormatError), rpcid
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"rpcid": "fZytfe", "body": _freq("fZytfe", [])},
+        {"rpcid": "jIps6", "body": _entry_body([]), "workflow_id": _MID},
+        {
+            "rpcid": "jIps6",
+            "body": _entry_body([], aspect=None),
+            "expected_aspect": Aspect.PORTRAIT,
+        },
+        {"rpcid": "jIps6", "body": _entry_body([]), "expected_aspect": Aspect.PORTRAIT},
+        {
+            "rpcid": "jIps6",
+            "body": _entry_body([]),
+            "expected_aspect": Aspect.PORTRAIT,
+            "clip_editor": True,
+        },
+    ],
+    ids=["wrong-rpc", "workflow", "unreadable-aspect", "aspect", "clip-editor-aspect"],
+)
+def test_no_edit_verdict_claims_the_request_never_reached_flow_1529(kwargs: dict[str, Any]) -> None:
+    """#1529 item 5: an edit verdict raised for a request that left unguarded reads
+    ``charged: maybe``, so its text must not say the request was refused before billing."""
+    err = edit_mod.edit_request_problem(**{"workflow_id": _WF, **kwargs})
+    assert err is not None
+    assert "before Flow" not in err.detail
+    assert "billed" not in err.detail
+
+
 # --- the clip editor's own controls (live e2e on 2026-11-25: no jIps6 left the page) ---------
 
 

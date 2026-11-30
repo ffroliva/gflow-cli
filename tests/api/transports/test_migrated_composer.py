@@ -6539,6 +6539,31 @@ async def test_a_batched_submit_counts_as_the_submit_leaving_1529() -> None:
     assert (ei.value.charged, is_retryable(ei.value)) == ("maybe", False)
 
 
+async def test_a_confirmed_abort_says_the_request_never_reached_flow_1529() -> None:
+    """#1529 item 5: request checks return neutral verdicts; the route guard adds the
+    pre-send claim only once its abort of the request is confirmed."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = RoutingPage()
+    page.dom.prompt = "keep going"
+    page.scripted_request = ("fZytfe", "f.req=bad")
+
+    with pytest.raises(WireFormatError, match="bad fZytfe") as ei:
+        await MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=0.3,
+            on_started=None,
+            project_id=PROJ,
+            submit_rpcs=("fZytfe",),
+            request_check=_bad_check,
+        )
+    assert ei.value.charged == "no"
+    assert (
+        ei.value.detail == "bad fZytfe; aborted before it left the browser, so Flow billed nothing"
+    )
+    assert ei.value.detail in str(ei.value)
+
+
 # --- the image upload: final status, detail and log ------------------------------------
 
 

@@ -142,9 +142,19 @@ def _note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: 
     if media_ids:
         setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
         hint = f" ({recover_hint})" if recover_hint else ""
-        verdict.detail = f"{verdict.detail}; media that may be billed: {', '.join(media_ids)}{hint}"
-        # The message is built once in __init__; callers such as `video chain` copy str(exc).
-        verdict.args = (f"{verdict.title}: {verdict.detail}",)
+        _add_detail(verdict, f"media that may be billed: {', '.join(media_ids)}{hint}")
+
+
+def _add_detail(err: GFlowError, note: str) -> None:
+    """Append ``note`` to the detail and to the message, which is built once in __init__
+    (callers such as `video chain` copy str(exc))."""
+    err.detail = f"{err.detail}; {note}"
+    err.args = (f"{err.title}: {err.detail}",)
+
+
+#: Added to a request-check verdict only once the guard's abort is confirmed (#1529): the
+#: same verdict is raised as possibly billed when its request left unguarded.
+ABORTED_NOTE = "aborted before it left the browser, so Flow billed nothing"
 
 
 async def _raise_if_refused(
@@ -245,6 +255,7 @@ async def _aborted_by_check(
     if not isinstance(verdict, FlowHostMigratedError):
         verdict.next_action, verdict.retryable = "retry", True
     await _abort_refused(route, route_error, verdict)
+    _add_detail(verdict, ABORTED_NOTE)
     log.warning("migrated.request_refused_before_send", rpc=rpcid)
     return True
 
