@@ -725,7 +725,10 @@ async def verify_flow_profile(
             logger.info(
                 "auth_migrated_host_fallback_authenticated",
                 source=source,
-                detail="labs NextAuth absent; flow.google.com OSID session + SSO cookies present",
+                detail=(
+                    "labs NextAuth absent; flow.google.com session "
+                    "confirmed by the myaccount/workspace probe"
+                ),
             )
             return fallback
     return result

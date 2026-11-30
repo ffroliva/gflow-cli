@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A successful sign-in check on a flow.google.com profile no longer logs a warning ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` is the normal path for every account Flow serves on flow.google.com, and is now logged at info instead of warning.
+- **Two success-path events log at info, not warning, on an account Flow serves on flow.google.com ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` and `client.context_cookie_seed_unavailable` (when the flow.google.com app session is present) describe the normal path there. Other warnings are unchanged.
 
 ## [0.109.0] — 2026-11-30
 

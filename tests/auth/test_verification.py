@@ -710,31 +710,20 @@ class TestVerifyFlowSession:
 
         profile = gflow_home / "profile_default"
         profile.mkdir()
-        fake_bc3 = MagicMock()
-        fake_bc3.BrowserCookieError = type("BrowserCookieError", (Exception,), {})
-        fake_bc3.chrome.return_value = [
-            SimpleNamespace(name="SAPISID", value="google", domain=".google.com"),
-        ]
-        fake_client = MagicMock()
-        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
-        fake_client.__aexit__ = AsyncMock(return_value=False)
-        fake_client.get = AsyncMock(return_value=MagicMock(status_code=200, text="{}"))
-        fake_httpx = MagicMock()
-        fake_httpx.AsyncClient.return_value = fake_client
         fallback = FlowSessionStatus(
             outcome=FlowSessionOutcome.AUTHENTICATED, user_email="a@b.co", source="chrome"
         )
         with (
-            patch("gflow_cli.auth.verification.get_settings", **NO_PROXY) as mock_settings,
-            patch("gflow_cli.auth.cookies.get_cookies_path", return_value=Path("/fake/Cookies")),
-            patch.dict(sys.modules, {"browser_cookie3": fake_bc3, "httpx": fake_httpx}),
+            patch(
+                "gflow_cli.auth.verification.fetch_flow_session_httpx",
+                AsyncMock(return_value=(200, "{}", True)),
+            ),
             patch(
                 "gflow_cli.auth.verification._verify_migrated_host_fallback",
                 AsyncMock(return_value=fallback),
             ),
             capture_logs() as logs,
         ):
-            mock_settings.return_value.home = gflow_home
             status = await verify_flow_profile(profile)
         assert status is fallback
         events = [e for e in logs if e["event"] == "auth_migrated_host_fallback_authenticated"]
