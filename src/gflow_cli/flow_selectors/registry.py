@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from gflow_cli.api.model_catalog import RETIRES_ON
+from gflow_cli.api.model_catalog import retirement_due
 from gflow_cli.api.transports import migrated_composer, mode_control, ui_automation
 from gflow_cli.api.transports._mc_common import VIDEO_MODEL_MENU_MATCHERS, ModelMenuMatcher
 from gflow_cli.api.video import VideoModel
@@ -112,15 +112,21 @@ VIDEO_MODEL_MENU: dict[str, ModelMenuMatcher] = {
 }
 #: Shown only for some tiers (Quality) or while Flow throttles (Lower Priority).
 _TIER_OR_LOAD_DEPENDENT = (VideoModel.VEO_3_1_QUALITY, VideoModel.VEO_3_1_LITE_LOWER_PRIORITY)
+#: The one entry matched by a tag, not a full label: every throttled model carries it, so
+#: several hits are Flow's load. Every other entry with two hits is refused, as the driver does.
+VIDEO_MODEL_MENU_REPEATABLE = frozenset(
+    {f"migrated.model_menu.{VideoModel.VEO_3_1_LITE_LOWER_PRIORITY.value}"}
+)
 
 
 def video_model_menu_optional(today: date) -> frozenset[str]:
     """The picker entries whose absence is not drift on ``today``.
 
-    Tier- or load-dependent entries always; a model from :data:`RETIRES_ON` from its
-    announced date on, so a planned retirement does not fail the canary every night.
+    Tier- or load-dependent entries always; a picker model from the day its retirement is
+    due (``model_catalog.retirement_due``, with its one-day grace), so a planned retirement
+    does not fail the canary every night.
     """
-    retired = {model for model, day in RETIRES_ON.items() if day <= today}
+    retired = {m for m in VIDEO_MODEL_MENU_MATCHERS if retirement_due(m, today=today)}
     return frozenset(
         f"migrated.model_menu.{model.value}" for model in {*_TIER_OR_LOAD_DEPENDENT, *retired}
     )

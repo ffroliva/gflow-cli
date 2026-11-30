@@ -8,11 +8,11 @@ import pytest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.model_catalog import RETIRES_ON
-from gflow_cli.api.transports._mc_common import VIDEO_MODEL_MENU_MATCHERS
+from gflow_cli.api.transports._mc_common import VIDEO_MODEL_MENU_MATCHERS, VISIBLE_OVERLAY
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.video import VideoModel
 from gflow_cli.flow_selectors import registry
-from gflow_cli.flow_selectors.grading import Grade, grade_menu
+from gflow_cli.flow_selectors.grading import Grade, Outcome, grade_menu
 from gflow_cli.flow_selectors.model import Selector
 from scripts.probe import run_probe
 
@@ -39,6 +39,7 @@ def _grades(offered: list[str] | None) -> dict[str, Grade]:
         offered,
         registry.VIDEO_MODEL_MENU,
         optional=registry.video_model_menu_optional(BEFORE_RETIREMENTS),
+        repeatable=registry.VIDEO_MODEL_MENU_REPEATABLE,
     )
     return {o.selector_key: o.grade for o in outcomes}
 
@@ -126,34 +127,59 @@ def test_two_throttled_models_do_not_fail_the_optional_lower_priority_entry() ->
     assert grades[_key(VideoModel.VEO_3_1_LITE_LOWER_PRIORITY)] is Grade.HIT
 
 
+def test_a_full_label_entry_matching_two_items_is_ambiguous_even_when_optional() -> None:
+    """Only the tag-only Lower Priority entry may repeat; Quality twice is refused by the driver."""
+    menu = [*LIVE_MENU, "volume_upVeo 3.1 - Quality (Preview)"]
+    assert _grades(menu)[_key(VideoModel.VEO_3_1_QUALITY)] is Grade.AMBIGUOUS
+
+
+def test_a_retiring_model_is_optional_one_day_early() -> None:
+    """Flow's date has no zone: the same one-day grace model_catalog gives a retirement."""
+    day = min(RETIRES_ON.values())
+    eve = date.fromordinal(day.toordinal() - 1)
+    early = registry.video_model_menu_optional(eve)
+    assert {_key(m) for m, d in RETIRES_ON.items() if d == day} <= early
+
+
+def test_only_models_in_the_picker_are_made_optional(monkeypatch: pytest.MonkeyPatch) -> None:
+    menu_models = dict(VIDEO_MODEL_MENU_MATCHERS)
+    del menu_models[VideoModel.VEO_3_1_FAST]
+    monkeypatch.setattr(registry, "VIDEO_MODEL_MENU_MATCHERS", menu_models)
+    optional = registry.video_model_menu_optional(max(RETIRES_ON.values()))
+    assert _key(VideoModel.VEO_3_1_FAST) not in optional
+
+
 # --- read_video_model_menu cleanup, offline (#622 review) -------------------------------
 
 
 class _Loc:
     """One locator stand-in for every query the probe makes."""
 
-    def __init__(self, page: _Page) -> None:
+    def __init__(self, page: _Page, selector: str = "") -> None:
         self.page = page
+        self.selector = selector
         self.first = self
 
     def filter(self, **_: object) -> _Loc:
         return self
 
     async def count(self) -> int:
-        return 1 if self.page.image_mode else 0
+        if self.selector == VISIBLE_OVERLAY:  # the pane, plus the menu while it is up
+            return 1 + self.page.menu_open
+        return 1 if self.page.mode == "image" else 0
 
     async def text_content(self) -> str:
-        return "Veo 3.1 - Fast 16:9 x1"
+        return f"{self.page.mode} model 16:9 x1"
 
     async def click(self, **_: object) -> None:
         self.page.menu_open = True
 
     async def wait_for(self, **_: object) -> None:
-        if self.page.menu_fails:
+        if self.page.menu_fails or self.page.items_drifted:
             raise PlaywrightTimeoutError("menu did not open")
 
     async def is_visible(self) -> bool:
-        return self.page.menu_open
+        return self.page.menu_open and not self.page.items_drifted
 
     async def all_text_contents(self) -> list[str]:
         return list(LIVE_MENU)
@@ -169,16 +195,36 @@ class _Keyboard:
 
 
 class _Page:
-    def __init__(self, *, image_mode: bool, menu_fails: bool = False, menu_renders: bool = True):
-        self.image_mode = image_mode
+    def __init__(
+        self,
+        *,
+        image_mode: bool,
+        menu_fails: bool = False,
+        menu_renders: bool = True,
+        items_drifted: bool = False,
+    ):
+        self.mode = "image" if image_mode else "video"
         self.menu_fails = menu_fails
         self.menu_renders = menu_renders
+        self.items_drifted = items_drifted  # the menu opens; its item role no longer matches
         self.menu_open = False
         self.calls: list[str] = []
         self.keyboard = _Keyboard(self)
 
-    def locator(self, _selector: str) -> _Loc:
-        return _Loc(self)
+    def locator(self, selector: str) -> _Loc:
+        return _Loc(self, selector)
+
+
+async def _select(self: MigratedComposer, page: _Page, pane: _Page, **kw: str) -> None:
+    page.calls.append(f"select:{kw['lig']}")
+    page.mode = "video" if kw["lig"] == "videocam" else "image"
+
+
+async def _failing_restore(self: MigratedComposer, page: _Page, pane: _Page, **kw: str) -> None:
+    await _select(self, page, pane, **kw)
+    if kw["lig"] == "image":
+        page.mode = "video"
+        raise RuntimeError("restore failed")
 
 
 @pytest.fixture
@@ -186,9 +232,6 @@ def fake_composer(monkeypatch: pytest.MonkeyPatch) -> None:
     async def open_pane(self: MigratedComposer, page: _Page) -> _Page:
         page.calls.append("open")
         return page
-
-    async def select(self: MigratedComposer, page: _Page, pane: _Page, **kw: str) -> None:
-        page.calls.append(f"select:{kw['lig']}")
 
     async def close_pane(self: MigratedComposer, page: _Page, *, strict: bool = True) -> None:
         page.calls.append(f"close:strict={strict}")
@@ -203,7 +246,7 @@ def fake_composer(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(MigratedComposer, "_open_pane", open_pane)
-    monkeypatch.setattr(MigratedComposer, "_select", select)
+    monkeypatch.setattr(MigratedComposer, "_select", _select)
     monkeypatch.setattr(MigratedComposer, "_close_pane", close_pane)
     monkeypatch.setattr(run_probe, "_visible_model_picker", picker)
     monkeypatch.setattr(run_probe, "_ligature", lambda page, name: None)
@@ -212,9 +255,7 @@ def fake_composer(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("fake_composer")
 async def test_success_closes_the_menu_restores_image_mode_then_closes_strictly() -> None:
     page = _Page(image_mode=True)
-    offered, before, after = await run_probe.read_video_model_menu(page)  # type: ignore[arg-type]
-    assert offered == LIVE_MENU
-    assert before == after
+    assert await run_probe.read_video_model_menu(page) == LIVE_MENU  # type: ignore[arg-type]
     assert page.calls == [
         "open",
         "select:videocam",
@@ -240,6 +281,16 @@ async def test_a_menu_read_failure_keeps_its_error_and_still_cleans_up() -> None
 
 
 @pytest.mark.usefixtures("fake_composer")
+async def test_a_drifted_item_role_still_closes_the_open_menu() -> None:
+    """Escape is decided by the overlay stack, not by the item selector that just drifted."""
+    page = _Page(image_mode=True, items_drifted=True)
+    with pytest.raises(PlaywrightTimeoutError):
+        await run_probe.read_video_model_menu(page)  # type: ignore[arg-type]
+    assert page.calls[2:] == ["press:Escape", "select:image", "close:strict=False"]
+    assert page.mode == "image"
+
+
+@pytest.mark.usefixtures("fake_composer")
 async def test_no_escape_when_the_menu_never_opened() -> None:
     """An Escape with no menu up would close the pane before the mode is restored."""
     page = _Page(image_mode=True, menu_fails=True, menu_renders=False)
@@ -253,12 +304,7 @@ async def test_no_escape_when_the_menu_never_opened() -> None:
 async def test_a_failed_restore_does_not_replace_the_original_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def select(self: MigratedComposer, page: _Page, pane: _Page, **kw: str) -> None:
-        page.calls.append(f"select:{kw['lig']}")
-        if kw["lig"] == "image":
-            raise RuntimeError("restore failed")
-
-    monkeypatch.setattr(MigratedComposer, "_select", select)
+    monkeypatch.setattr(MigratedComposer, "_select", _failing_restore)
     page = _Page(image_mode=True, menu_fails=True)
     with pytest.raises(PlaywrightTimeoutError):
         await run_probe.read_video_model_menu(page)  # type: ignore[arg-type]
@@ -270,3 +316,35 @@ async def test_a_pane_already_in_video_mode_is_not_switched() -> None:
     page = _Page(image_mode=False)
     await run_probe.read_video_model_menu(page)  # type: ignore[arg-type]
     assert page.calls == ["open", "press:Escape", "close:strict=True"]
+
+
+# --- check_video_model_menu: the label is compared on every path (#622 review) -----------
+
+
+def _failed(outcomes: list[Outcome]) -> set[str]:
+    return {o.selector_key for o in outcomes if o.is_failure}
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_check_passes_when_the_picker_reads_and_the_label_is_unchanged() -> None:
+    page = _Page(image_mode=True)
+    offered, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
+    assert offered == LIVE_MENU
+    assert outcomes == []
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_check_reports_a_read_failure_as_picker_drift_and_still_compares_labels() -> None:
+    page = _Page(image_mode=True, menu_fails=True)
+    offered, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
+    assert offered == []
+    assert _failed(outcomes) == {"migrated.model_menu.picker"}
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_check_reports_a_failed_restore_distinctly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The read error AND the restore that left the pane in Video mode both surface."""
+    monkeypatch.setattr(MigratedComposer, "_select", _failing_restore)
+    page = _Page(image_mode=True, menu_fails=True)
+    _, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
+    assert _failed(outcomes) == {"migrated.model_menu.picker", "migrated.model_menu.restore"}

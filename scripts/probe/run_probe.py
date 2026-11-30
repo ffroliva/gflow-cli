@@ -1,4 +1,7 @@
-"""Probe live Flow for selector drift. $0 — navigate and read only.
+"""Probe live Flow for selector drift. $0 — navigate and read; it submits nothing.
+
+The video model picker check (#622) briefly switches a settings pane in Image mode to
+Video to read the picker, restores it, and compares the settings label before and after.
 
 Auth is ONE cookie: __Secure-next-auth.session-token. Measured sufficient AT
 MINT TIME; an aged token is unverified (spec §2.2), so exit 2 exists to keep an
@@ -19,17 +22,20 @@ from collections.abc import Sequence
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, async_playwright
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.transports import mode_control
 from gflow_cli.api.transports._mc_common import (
     MENU_ITEM,
     RADIO,
     READY_ANCHOR,
+    VISIBLE_OVERLAY,
     _ligature,
     _visible_model_picker,
 )
 from gflow_cli.api.transports.drivers import factory
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.config import UiMode
+from gflow_cli.errors import UiSelectorDriftError
 from gflow_cli.flow_selectors import registry
 from gflow_cli.flow_selectors.grading import Grade, Outcome, grade
 from gflow_cli.flow_selectors.model import Selector
@@ -120,25 +126,25 @@ async def resolve(page: Page, entries: Sequence[Selector], mode: UiMode) -> list
     return results
 
 
-async def read_video_model_menu(page: Page) -> tuple[list[str], str, str]:
-    """The video model picker's entry texts, and the settings label before and after (#622).
+async def read_video_model_menu(page: Page) -> list[str]:
+    """The video model picker's entry texts (#622).
 
     Opens the settings pane once and the picker once, reads, and closes both with Escape.
     It never clicks a picker entry: selecting one changes the project's saved model. A
     pane in Image mode lists image models, so it is switched to Video for the read and
-    switched back before the pane closes. The settings trigger's label (model, aspect,
-    count) is read before and after, so a caller can prove nothing was changed.
+    switched back before the pane closes. :func:`check_video_model_menu` proves the
+    settings label survived.
     """
     composer = MigratedComposer()
-    trigger = page.locator(READY_ANCHOR).first
-    before = (await trigger.text_content() or "").strip()
     pane = await composer._open_pane(page)  # noqa: SLF001 - the driver's own open
     checked = pane.locator(f"{RADIO}[aria-checked='true']").filter(has=_ligature(page, "image"))
     restore_image = bool(await checked.count())
+    overlays = page.locator(VISIBLE_OVERLAY)
     try:
         if restore_image:
             await composer._select(page, pane, axis="mode", lig="videocam")  # noqa: SLF001
         button = await _visible_model_picker(page, pane, what="model picker")
+        depth = await overlays.count()
         await button.click(timeout=4000)
         items = page.locator(MENU_ITEM)
         try:
@@ -146,8 +152,9 @@ async def read_video_model_menu(page: Page) -> tuple[list[str], str, str]:
             offered = [t.strip() for t in await items.all_text_contents()]
         finally:
             # The menu closes first: left open it blocks the Image radio. One Escape closes
-            # the menu, not the pane; with no menu up it would close the pane instead.
-            if await items.first.is_visible():
+            # the menu, not the pane; with no menu up it would close the pane instead. The
+            # menu is counted as an overlay, not by MENU_ITEM, which may be what drifted.
+            if await overlays.count() > depth:
                 await page.keyboard.press("Escape")
                 await asyncio.sleep(0.3)
         if restore_image:
@@ -161,8 +168,36 @@ async def read_video_model_menu(page: Page) -> tuple[list[str], str, str]:
         await composer._close_pane(page, strict=False)  # noqa: SLF001
         raise
     await composer._close_pane(page, strict=True)  # noqa: SLF001
-    after = (await trigger.text_content() or "").strip()
-    return offered, before, after
+    return offered
+
+
+async def check_video_model_menu(page: Page) -> tuple[list[str], list[Outcome]]:
+    """Read the picker, then compare the settings label before and after on every path.
+
+    Returns the offered texts (empty when the read failed) and the failures: an unreadable
+    picker is ``migrated.model_menu.picker``, a label that changed or cannot be read back
+    (a restore that failed) is ``migrated.model_menu.restore``.
+    """
+    trigger = page.locator(READY_ANCHOR).first
+    before = (await trigger.text_content() or "").strip()
+    engine_errors = retryable_engine_errors()  # patchright's classes are separate
+    offered: list[str] = []
+    failures: list[Outcome] = []
+    try:
+        offered = await read_video_model_menu(page)
+    except (UiSelectorDriftError, *engine_errors) as exc:
+        print(f"model picker read failed: {type(exc).__name__}: {exc}")
+        failures.append(Outcome("migrated.model_menu.picker", Grade.MISS, None))
+    finally:
+        try:
+            after: str | None = (await trigger.text_content() or "").strip()
+        except engine_errors:
+            after = None
+        print(f"settings label: before {before!r}, after {after!r}")
+        if after != before:
+            print("settings label changed: the Image-mode restore failed")
+            failures.append(Outcome("migrated.model_menu.restore", Grade.MISS, None))
+    return offered, failures
 
 
 async def run(token: str, project_id: str, surface_key: str) -> int:

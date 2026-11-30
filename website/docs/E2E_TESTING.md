@@ -408,9 +408,12 @@ without one the test skips.
 It also grades the settings pane's video model picker entry by entry (#622), with the
 driver's own matchers. To read the picker it briefly switches the pane to Video mode when
 it was in Image mode and restores it; it clicks no model, closes the menu with Escape, and
-checks that the settings label reads the same before and after, so the selection is
-unchanged. Quality, the `[Lower Priority]` tier, and any model past its date in
-`model_catalog.RETIRES_ON` are optional: their absence is not drift.
+compares the settings label before and after on every path, so the selection is
+unchanged. An unreadable picker fails as `migrated.model_menu.picker` and a label that
+changed (a failed restore) as `migrated.model_menu.restore`. Quality, the `[Lower Priority]`
+tier, and any picker model from one day before its date in `model_catalog.RETIRES_ON` are
+optional: their absence is not drift. Only `[Lower Priority]`, matched by its tag, may
+match several entries; any other entry matching two is ambiguous, as the driver refuses it.
 
 **Why it moved.** It used to run from `.github/workflows/selector-probe.yml` against the
 labs.google editor with one NextAuth cookie. labs answers 308 to flow.google.com for every

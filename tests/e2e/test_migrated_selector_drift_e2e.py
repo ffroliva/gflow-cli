@@ -10,10 +10,12 @@ with the selector's key in the report.
 It also opens the video model picker once and grades its entries by label (#622),
 then closes it with Escape, clicking no model. To read the picker it briefly switches
 a pane in Image mode to Video and restores it; the settings label (model, aspect,
-count) is checked before and after, so the selection is unchanged. A picker that
-cannot be read is graded as drift, after the selector report has been printed.
+count) is compared before and after on every path, so a failed restore fails the test
+as ``migrated.model_menu.restore``, apart from an unreadable picker
+(``migrated.model_menu.picker``). Both are graded after the selector report is printed.
 
-Never submits and selects nothing: ``e2e_auth`` (zero credits). Needs
+Never submits and clicks no model; the only change is that brief mode switch, restored
+before the pane closes: ``e2e_auth`` (zero credits). Needs
 ``GFLOW_CLI_E2E_PROFILE`` and a project id in ``GFLOW_CLI_E2E_PROJECT`` (or
 ``GFLOW_CLI_PROJECT``).
 """
@@ -25,16 +27,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.config import UiMode
-from gflow_cli.errors import UiSelectorDriftError
 from gflow_cli.flow_selectors import registry
-from gflow_cli.flow_selectors.grading import Grade, Outcome, grade_menu
-from scripts.probe.run_probe import read_video_model_menu, render_report, resolve
+from gflow_cli.flow_selectors.grading import grade_menu
+from scripts.probe.run_probe import check_video_model_menu, render_report, resolve
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
@@ -55,29 +55,19 @@ async def test_every_migrated_editor_selector_resolves(e2e_profile_dir: Path) ->
         outcomes = await resolve(page, registry.for_surface("migrated_editor"), mode)
         # Printed before the picker is touched, so the per-key grades survive any failure.
         print(render_report(outcomes))  # the canary's JUnit keeps it; no selectors
-        menu: tuple[list[str], str, str] | None = None
         offered: list[str] | None = None  # None: this arm renders no picker
         # #622: the agent-only composer has no model picker, so it is not opened there.
         if kind != "agent_only":
-            try:
-                menu = await read_video_model_menu(page)
-                offered = menu[0]
-            except (PlaywrightTimeoutError, UiSelectorDriftError) as exc:
-                # A picker that cannot be read is drift: graded, not a bare traceback.
-                print(f"model picker read failed: {type(exc).__name__}: {exc}")
-                outcomes.append(Outcome("migrated.model_menu.picker", Grade.MISS, None))
-                offered = []
+            offered, failures = await check_video_model_menu(page)
+            outcomes += failures
 
     outcomes += grade_menu(
         offered,
         registry.VIDEO_MODEL_MENU,
         optional=registry.video_model_menu_optional(datetime.now(UTC).date()),
+        repeatable=registry.VIDEO_MODEL_MENU_REPEATABLE,
     )
     report = render_report(outcomes)
     print(report)
-    # Product names and the settings label, for a DRIFT row's diagnosis.
-    print(f"model menu offered: {offered}; settings label: {menu[1] if menu else None!r}")
-    if menu is not None:
-        _, before, after = menu
-        assert before == after, f"the saved settings changed from {before!r} to {after!r}"
+    print(f"model menu offered: {offered}")  # product names, for a DRIFT row's diagnosis
     assert not [o for o in outcomes if o.is_failure], report

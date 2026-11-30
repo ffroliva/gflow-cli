@@ -61,19 +61,21 @@ def grade_menu(
     entries: Mapping[str, ModelMenuMatcher],
     *,
     optional: Collection[str],
+    repeatable: Collection[str] = (),
 ) -> list[Outcome]:
     """Grade a menu's entries by label, with the driver's own matchers (#622).
 
     ``offered`` is the menu's item texts, or None where this arm renders no menu. An
     entry must match exactly one item: the driver refuses two hits, so two is drift.
-    An ``optional`` entry (shown only for some tiers or loads) may be absent, and may
-    match several items: the bare ``[Lower Priority]`` tag matches every throttled model,
-    which is Flow's load, not a moved selector. The printed menu names them.
+    An ``optional`` entry (shown only for some tiers or loads) may be absent. Only a
+    ``repeatable`` entry may match several items: the bare ``[Lower Priority]`` tag matches
+    every throttled model, which is Flow's load, not a moved selector. The printed menu
+    names them.
     """
     results: list[Outcome] = []
     for key, matcher in entries.items():
         hits = matcher.hits(offered or ())
-        if len(hits) == 1 or (hits and key in optional):
+        if len(hits) == 1 or (hits and key in repeatable):
             results.append(Outcome(key, Grade.HIT, 0))
         elif hits:
             results.append(Outcome(key, Grade.AMBIGUOUS, 0))
