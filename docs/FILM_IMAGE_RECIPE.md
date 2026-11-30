@@ -15,7 +15,7 @@ Use the signed-in profile that owns the Flow project. If you have several profil
 
 ## Generate the sheets
 
-Run the example in Bash (Git Bash on Windows) from a fresh film directory. Set `PROJECT` to the ID from your Flow project URL. The commands use `jq` to read gflow's JSON and Python with Pillow to deliver PNGs. Adapt the character descriptions to your film.
+Save the example as a script and run it with Bash (Git Bash on Windows) from a fresh film directory; `set -e` stops it at the first failed call, which would also close an interactive shell it was pasted into. Set `PROJECT` to the ID from your Flow project URL. The commands use `jq` to read gflow's JSON and Python with Pillow to deliver PNGs. Adapt the character descriptions to your film.
 
 ```bash
 set -e
