@@ -80,7 +80,7 @@ strategy — and generation then fails fast on that profile. See
 A browser window opens (real Chrome where it's installed). Sign in to the Google account you use for Flow. **Solve any captchas Google shows you** — `gflow-cli` cannot solve them; that's intentional (anti-bot detection). Keep going until the Flow dashboard loads; **gflow detects the completed sign-in and closes the window for you**, then prints the verified account in your terminal. Closing the window yourself works too.
 
 Your session is saved under (one of):
-- Windows: `%LOCALAPPDATA%\gflow-cli\profile_default\`
+- Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli\profile_default\`
 - macOS: `~/Library/Application Support/gflow-cli/profile_default/`
 - Linux: `~/.local/share/gflow-cli/profile_default/` (XDG)
 

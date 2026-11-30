@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Trash before running it again). The MCP `gflow_character_list` and `gflow_character_show`
   descriptions now say that characters in Trash are omitted.
 
+### Documentation
+
+- Documentation drift from the v0.57.0 doc review ([#531](https://github.com/ffroliva/gflow-cli/issues/531)): the Windows profile and home paths include the `ffroliva` author segment that `platformdirs` adds (`%LOCALAPPDATA%\ffroliva\gflow-cli`), the testing-topology table in `docs/ARCHITECTURE.md` names the test directories that exist, a reference to a missing file in `docs/CHARACTER.md` is removed, and the stale root `CONFIGURATION.md` is removed in favour of `docs/CONFIGURATION.md`.
+
 ### Tests
 
 - The live proof that an unlisted upscale scale is exit 22 uses an Omni 1.2 Flash clip, pinned to the download menu: Flow began listing 1080p for Veo 3.1 Lite clips (measured 2026-11-30), so the nightly canary reported it RED ([#559](https://github.com/ffroliva/gflow-cli/issues/559)). `docs/USAGE.md` and the `gflow_upscale_video` description no longer say a Lite clip lists no 1080p.
