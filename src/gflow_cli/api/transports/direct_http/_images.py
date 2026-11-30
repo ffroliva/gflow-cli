@@ -16,7 +16,7 @@ import structlog
 
 from gflow_cli.api.generation_route import IMAGE_WIRE_MODELS
 from gflow_cli.api.image import ImageRef, Model
-from gflow_cli.api.submit_policy import not_sent
+from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
 from gflow_cli.api.transports._mc_common import _first_uuid
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
 from gflow_cli.api.transports.direct_http._gateway import (
@@ -27,7 +27,7 @@ from gflow_cli.api.transports.direct_http._gateway import (
 from gflow_cli.api.transports.direct_http._session import _session_headers, _shell
 from gflow_cli.api.transports.frame_builder import build_maseq_body, build_ogiz0b_body
 from gflow_cli.api.transports.migrated_character import read_project
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import MediaUploadRejectedError, WireFormatError
 from gflow_cli.paths import extension_from_magic
 
 if TYPE_CHECKING:
@@ -199,9 +199,15 @@ async def run_direct_upload(
             request_ids=(str(uuid.uuid4()).upper(), str(uuid.uuid4()).upper()),
         )
         headers = await _session_headers(page, profile_dir)
-        response = await attempt.send(
-            client, _post_request("maseQ", f"/project/{project_id}", shell, headers, body)
-        )
+        try:
+            response = await attempt.send(
+                client, _post_request("maseQ", f"/project/{project_id}", shell, headers, body)
+            )
+        except DirectAttemptEnded as ended:
+            refused = _upload_refused(ended)
+            if refused is None:
+                raise
+            raise refused from ended
         media_id = _first_uuid(response.text)
         if media_id is None:  # past the send: indeterminate, the upload may be stored
             raise WireFormatError(
@@ -209,3 +215,17 @@ async def run_direct_upload(
             )
     log.info("direct.upload", total_ms=int((time.perf_counter() - started) * 1000))
     return ImageRef(name=media_id, display_name=display_name, in_project=True)
+
+
+def _upload_refused(ended: DirectAttemptEnded) -> MediaUploadRejectedError | None:
+    """Flow named an error for the upload in its reply (an error frame): nothing was stored,
+    so it is the input that was refused, exit 27 (#1200). A bare HTTP status, a timeout or
+    an unreadable reply stays indeterminate: the upload may be stored."""
+    outcome = ended.outcome
+    if not isinstance(outcome, Indeterminate) or outcome.code is None:
+        return None
+    return MediaUploadRejectedError(
+        detail=f"Flow refused the upload ({outcome.cause})",
+        status=outcome.status,
+        route="batchexecute:maseQ",
+    )
