@@ -1,7 +1,6 @@
 """Frame upload and picker interactions for i2v/r2v.
 
-A part of `MigratedComposer`, moved byte-identical from
-`migrated_composer.py` (#1249 wave 2).
+A part of `MigratedComposer`, split out of `migrated_composer.py` (#1249 wave 2).
 """
 
 # pyright: reportPrivateUsage=false

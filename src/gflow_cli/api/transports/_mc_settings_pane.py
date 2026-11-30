@@ -1,7 +1,7 @@
 """Settings pane interaction, models, aspects, and durations.
 
-A part of `MigratedComposer`, moved byte-identical from
-`migrated_composer.py` (#1249 wave 2).
+A part of `MigratedComposer`, and the shared home of the duration-slider and
+credit-quote helpers that the Extend popover reuses (#1249, #1577).
 """
 
 # pyright: reportPrivateUsage=false
@@ -53,10 +53,8 @@ if TYPE_CHECKING:
     from gflow_cli.api.video import GenerateVideoRequest
 
 log = structlog.get_logger(__name__)
-CREDIT_COST_LABEL = (
-    ".cdk-overlay-pane flow-prompt-box-settings div.settings-content > "
-    "flow-credit-cost-label.settings-credit-cost"
-)
+#: The generation settings pane, which holds the duration slider and the quote label.
+SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
 
 
 #: The duration control, in the generation settings and in the Extend popover alike.
@@ -110,12 +108,7 @@ async def press_slider(slider: Any, steps: int) -> None:
 async def _read_credit_quote(page: Page, max_credits: int | None) -> int | None:
     if max_credits is None:
         return None
-    try:
-        pane = page.locator(".cdk-overlay-pane flow-prompt-box-settings")
-    except PlaywrightError:
-        quoted = None
-    else:
-        quoted = await read_credit_label(pane, CREDIT_QUOTE_LABEL)
+    quoted = await read_credit_label(page.locator(SETTINGS_PANE), CREDIT_QUOTE_LABEL)
     log.info("migrated.credit_quote_checked", quoted=quoted, max_credits=max_credits)
     return enforce_credit_cap(
         quoted=quoted,
@@ -471,7 +464,7 @@ class SettingsPaneMixin(EditorGateMixin):
         try:
             await page.locator(MENU_ITEM).first.wait_for(state="hidden", timeout=4000)
             await slider.first.wait_for(state="visible", timeout=4000)
-        except Exception as exc:
+        except PlaywrightError as exc:
             raise UiSelectorDriftError(
                 detail="Omni 1.2 duration slider missing (model menu open or slider unmounted)"
             ) from exc

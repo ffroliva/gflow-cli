@@ -50,6 +50,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_settings_pane import (
     CREDIT_QUOTE_LABEL,
     DURATION_SLIDER,
+    SETTINGS_PANE,
     SLIDER_INPUT,
     press_slider,
     read_credit_label,
@@ -114,7 +115,7 @@ EXTEND_MENU_ITEM = (
 EXTEND_PROMPT = "flow-edit-video-prompt-box .ProseMirror"
 EXTEND_SUBMIT = "flow-edit-video-prompt-box flow-generate-icon-button button"
 EXTEND_SETTINGS_TRIGGER = "flow-edit-video-prompt-box button.settings-trigger-button"
-EXTEND_SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
+EXTEND_SETTINGS_PANE = SETTINGS_PANE
 EXTEND_CREDIT_QUOTE = CREDIT_QUOTE_LABEL
 EXTEND_MENTION_CHIP = f"flow-edit-video-prompt-box {MENTION_CHIP}"
 
