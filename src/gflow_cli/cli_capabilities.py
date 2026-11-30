@@ -81,9 +81,9 @@ _LABS_NOTE = (
     "serves is not checked offline, hence unknown."
 )
 _UPLOAD_BASE = (
-    "`gflow image upload` uploads one image and prints its asset id (CLI only); the "
-    "MCP generate tools upload local reference paths themselves. No top-level "
-    "`upload` yet (#1200)."
+    "`gflow image upload` uploads one image into a --project and prints its media id "
+    "(--json: media_id, mime, bytes), on flow.google.com too (#1200); it is CLI only, "
+    "and the MCP generate tools upload local reference paths themselves."
 )
 _UPLOAD_MIGRATED = (
     " flow.google.com: an uploaded id is not taken as a video r2v reference (exit 36), "

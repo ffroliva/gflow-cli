@@ -315,3 +315,195 @@ def test_preread_event_reports_the_session_cookie(
     monkeypatch.setattr("gflow_cli.auth.cookies.get_chrome_cookie_snapshot", _fake_snapshot)
     asyncio.run(_client(tmp_path)._preread_flow_session_cookies())  # noqa: SLF001
     assert _event(log_cap, "client.preread_flow_cookies")["preread_session"] is True
+
+
+# --- diagnostic event contract (#1266) -------------------------------------------------
+#
+# No code parses these events: incident bundles do not embed structlog output and
+# `gflow doctor` does not read it. Their readers are operators: the canary keeps the run's
+# structlog lines in its JUnit (docs/E2E_TESTING.md names `client.context_cookie_state`
+# as the deciding line for an auth 401), and #222 triage reads the launch fields. These
+# tests pin the event names and the field keys and values triage reads, never the wording
+# of a hint.
+
+
+def test_launch_event_reports_every_triage_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log_cap: structlog.testing.LogCapture
+) -> None:
+    import gflow_cli.browser_manager as bm
+
+    monkeypatch.setattr(bm, "resolved_chrome_binary", lambda: "/opt/google/chrome")
+    client = _client(tmp_path)  # the profile has no cookie database
+    kwargs = {
+        "channel": "chrome",
+        "args": ["--disable-dev-shm-usage"],
+        "ignore_default_args": ["--enable-automation"],
+    }
+    client._log_and_guard_launch(kwargs)  # noqa: SLF001
+    ev = _event(log_cap, "client.persistent_context_launch")
+    assert ev["channel"] == "chrome"
+    assert ev["chrome_executable"] == "/opt/google/chrome"
+    assert ev["user_data_dir"] == str(tmp_path / "profile")
+    assert ev["cookies_db_present"] is False
+    assert ev["cookies_db_path"] is None
+    assert ev["launch_args"] == ["--disable-dev-shm-usage"]
+    assert ev["ignore_default_args"] == ["--enable-automation"]
+    assert ev["password_store_basic"] is False
+    assert ev["proxy"] is None
+
+
+def test_launch_event_reports_a_present_cookie_db(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture
+) -> None:
+    cookies = tmp_path / "profile" / "Default" / "Network" / "Cookies"
+    cookies.parent.mkdir(parents=True)
+    cookies.write_bytes(b"")
+    _client(tmp_path)._log_and_guard_launch({"channel": "chrome"})  # noqa: SLF001
+    assert _event(log_cap, "client.persistent_context_launch")["cookies_db_present"] is True
+
+
+def test_chrome_downgrade_warning_carries_its_detail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log_cap: structlog.testing.LogCapture
+) -> None:
+    import gflow_cli.browser_manager as bm
+
+    monkeypatch.setattr(bm, "chrome_strategy_requested", lambda _d: True)
+    monkeypatch.setattr(bm, "ensure_profile_engine_compatible", lambda _d, _c: None)
+    monkeypatch.setattr(client_module.sys, "platform", "linux")
+    _client(tmp_path)._log_and_guard_launch({"channel": None})  # noqa: SLF001
+    ev = _event(log_cap, "client.chrome_strategy_downgraded")
+    assert ev["log_level"] == "warning"
+    assert "gflow auth login" in ev["detail"]
+
+
+def test_har_capture_warns_with_the_har_path(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture
+) -> None:
+    har = tmp_path / "har" / "run.har"
+    client = FlowApiClient(tmp_path / "profile", settings=Settings(home=tmp_path, har_path=har))
+    kwargs = client._persistent_context_kwargs()  # noqa: SLF001
+    assert kwargs["record_har_path"] == str(har)
+    assert har.parent.is_dir()
+    ev = _event(log_cap, "client.har_capture_enabled")
+    assert ev["log_level"] == "warning"
+    assert ev["har_path"] == str(har)
+    assert "cookies" in ev["hint"].lower()
+
+
+def _snapshot_returning(monkeypatch: pytest.MonkeyPatch, cookies: dict[str, str]) -> None:
+    snap = ChromeCookieSnapshot(httpx_cookies=cookies, google_session=True)
+
+    async def _fake_snapshot(_profile_dir: Path) -> ChromeCookieSnapshot:
+        return snap
+
+    monkeypatch.setattr("gflow_cli.auth.cookies.get_chrome_cookie_snapshot", _fake_snapshot)
+
+
+def test_preread_event_counts_cookies_without_a_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log_cap: structlog.testing.LogCapture
+) -> None:
+    import asyncio
+
+    _snapshot_returning(monkeypatch, {"SID": "a", "HSID": "b"})
+    asyncio.run(_client(tmp_path)._preread_flow_session_cookies())  # noqa: SLF001
+    ev = _event(log_cap, "client.preread_flow_cookies")
+    assert ev["preread_count"] == 2
+    assert ev["preread_session"] is False
+
+
+def test_preread_failure_names_the_exception_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, log_cap: structlog.testing.LogCapture
+) -> None:
+    import asyncio
+
+    async def _boom(_profile_dir: Path) -> ChromeCookieSnapshot:
+        raise PermissionError("cannot decrypt")
+
+    monkeypatch.setattr("gflow_cli.auth.cookies.get_chrome_cookie_snapshot", _boom)
+    asyncio.run(_client(tmp_path)._preread_flow_session_cookies())  # noqa: SLF001
+    assert _event(log_cap, "client.preread_flow_cookies_failed")["error"] == "PermissionError"
+
+
+class _Jar:
+    """A launched context's cookie jar: reading raises ``probe_error``, adding ``seed_error``."""
+
+    def __init__(
+        self,
+        cookies: list[dict[str, Any]],
+        *,
+        probe_error: Exception | None = None,
+        seed_error: Exception | None = None,
+    ) -> None:
+        self._cookies = cookies
+        self._probe_error = probe_error
+        self._seed_error = seed_error
+
+    async def cookies(self) -> list[dict[str, Any]]:
+        if self._probe_error is not None:
+            raise self._probe_error
+        return self._cookies
+
+    async def add_cookies(self, _cookies: list[dict[str, str]]) -> None:
+        if self._seed_error is not None:
+            raise self._seed_error
+
+
+def _ensure_cookie(tmp_path: Path, jar: _Jar, preread: dict[str, str] | None = None) -> None:
+    import asyncio
+
+    client = _client(tmp_path)
+    client._context = jar  # type: ignore[assignment]  # noqa: SLF001
+    client._preread_flow_cookies = preread or {}  # noqa: SLF001
+    asyncio.run(client._ensure_context_session_cookie())  # noqa: SLF001
+
+
+@pytest.mark.parametrize("expires", [-1, None])
+def test_cookie_state_counts_a_cookie_without_expiry_as_live(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture, expires: float | None
+) -> None:
+    cookie: dict[str, Any] = {"name": "__Secure-next-auth.session-token"}
+    if expires is not None:
+        cookie["expires"] = expires
+    _ensure_cookie(tmp_path, _Jar([cookie]))
+    ev = _event(log_cap, "client.context_cookie_state")
+    assert ev["flow_session_cookie_present"] is True
+    assert ev["flow_session_cookie_expired"] is False
+    assert ev["google_sapisid_present"] is False
+    assert ev["context_cookie_count"] == 1
+
+
+def test_seeded_event_counts_the_seeded_cookies(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture
+) -> None:
+    _ensure_cookie(tmp_path, _Jar([]), {"__Secure-next-auth.session-token": "t", "x": "y"})
+    ev = _event(log_cap, "client.context_cookies_seeded")
+    assert ev["seeded_count"] == 2
+    assert ev["seeded_session"] is True
+
+
+def test_seeded_event_reports_a_seed_without_the_session(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture
+) -> None:
+    _ensure_cookie(tmp_path, _Jar([]), {"__Host-next-auth.csrf-token": "c"})
+    assert _event(log_cap, "client.context_cookies_seeded")["seeded_session"] is False
+
+
+def test_probe_and_seed_failures_name_the_exception_type(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture
+) -> None:
+    _ensure_cookie(tmp_path, _Jar([], probe_error=PermissionError("locked")))
+    _ensure_cookie(tmp_path, _Jar([], seed_error=RuntimeError("closed")), {"x": "y"})
+    assert _event(log_cap, "client.context_cookie_probe_error")["error"] == "PermissionError"
+    assert _event(log_cap, "client.context_cookie_seed_error")["error"] == "RuntimeError"
+
+
+@pytest.mark.asyncio
+async def test_relaunch_skip_names_the_current_generation(
+    tmp_path: Path, log_cap: structlog.testing.LogCapture
+) -> None:
+    from gflow_cli.api.submit_policy import BrowserVisibility
+
+    client = _client(tmp_path)
+    client.relaunch_generation = 3
+    await client.relaunch(BrowserVisibility.HEADLESS, unless_since=2)
+    assert _event(log_cap, "client.relaunch_skipped")["generation"] == 3

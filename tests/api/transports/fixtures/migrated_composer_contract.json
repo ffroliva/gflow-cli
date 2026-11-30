@@ -13,7 +13,7 @@
     "_commit_requested_upload": "staticmethod (page: 'Page', name: 'str') -> 'tuple[list[str], _Enter]' sha=99495cc2e4555f3f",
     "_confirm_frame_bound": "function (self, page: 'Page', media_id: 'str', *, label: 'str', chip_label: 'str' = 'Start', expect_bound_chips: 'int' = 1, event_name: 'str' = 'migrated.frame_bound') -> 'None' sha=658094be753ad6cb",
     "_dismiss_cookie_bar": "function (self, page: 'Page') -> 'None' sha=a8fde4def0aaa52c",
-    "_dismiss_dialog": "staticmethod (page: 'Page') -> 'None' sha=63c5af67e45b4529",
+    "_dismiss_dialog": "staticmethod (page: 'Page') -> 'None' sha=57d50eb5b4fe7936",
     "_exit_agent_mode": "classmethod (cls, page: 'Page') -> 'tuple[AgentModeExit, Exception | None]' sha=d6284f4902b4f7b0",
     "_find_thinking_level_group": "function (self, pane: 'Any') -> 'Any' sha=54872ec06df55134",
     "_is_agent_only_composer": "staticmethod (page: 'Page') -> 'bool' sha=1c9e8efa14a6e570",

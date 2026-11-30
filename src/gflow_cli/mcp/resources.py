@@ -91,7 +91,7 @@ Generate images using Google Flow's image models.
 Generate videos using Google's Veo model.
 - **Modes:** t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video)
 - **Aspects:** 9:16 (portrait), 16:9 (landscape)
-- **Note:** i2v requires `initial_frame`; r2v requires `reference_images`
+- **Note:** i2v requires `initial_frame`; r2v requires `reference_images` or `reference_entities`
 
 ### gflow_extend_video
 Continue an existing video (local video file or Flow clip UUID) by one segment on `flow.google.com`.

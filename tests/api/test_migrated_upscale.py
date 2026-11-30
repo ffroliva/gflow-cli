@@ -243,7 +243,7 @@ async def test_migrated_upscale_readable_refusal_wins_over_a_captured_blob() -> 
 
 
 async def test_migrated_upscale_closes_the_promo_over_the_menu() -> None:
-    """The image menu gets the same promo handler as the video menu, removed on exit."""
+    """The image menu gets the same promo handler as the video menu, kept for the page (#1641)."""
     from gflow_cli.api.transports._mc_common import PROMO_DIALOG_CLOSE
 
     page = fake_page([FakeItem("2K")])
@@ -253,7 +253,7 @@ async def test_migrated_upscale_closes_the_promo_over_the_menu() -> None:
 
     page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
     page.add_locator_handler.assert_awaited_once()
-    page.remove_locator_handler.assert_awaited_once()
+    page.remove_locator_handler.assert_not_awaited()  # #1641: kept for the page's life
 
 
 # --- a timeout or wrong bytes after the click, per scale (#1571) ----------------------

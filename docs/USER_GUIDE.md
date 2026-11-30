@@ -250,10 +250,10 @@ gflow image i2i "make it stormy" --ref ./hero.png
 ### 5.2 Reuse a previously-uploaded asset
 
 ```bash
-gflow image upload ./hero.png
+gflow image upload ./hero.png --project <project-id>
 # → ddb6ef97-262d-49f4-8269-4a28c0fae6a2
 
-gflow image i2i "now at sunset" --ref ddb6ef97-262d-49f4-8269-4a28c0fae6a2
+gflow image i2i "now at sunset" --ref ddb6ef97-262d-49f4-8269-4a28c0fae6a2 --project <project-id>
 ```
 
 `--ref` accepts EITHER a local path OR a 32-char hex UUID (with hyphens) — `gflow-cli` classifies by regex and skips the upload if it's already a UUID.
