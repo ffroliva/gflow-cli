@@ -222,3 +222,105 @@ def test_main_reports_a_missing_git(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_main_reports_a_bad_range_without_a_traceback() -> None:
     assert trailers.main(["no-such-ref..HEAD"]) == 2
+
+
+_CQ = "github-code-quality[bot] <1+github-code-quality[bot]@users.noreply.github.com>"
+
+
+def test_github_code_quality_bot_is_an_ai_identity() -> None:
+    assert trailers.is_ai_email(_CQ)
+    assert trailers.offending_lines(f"fix: x\n\nCo-authored-by: {_CQ}")
+
+
+def test_message_file_reports_an_ai_trailer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text("fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", encoding="utf-8")
+    assert trailers.main(["--message-file", str(msg)]) == 1
+    assert "Co-Authored-By: Claude" in capsys.readouterr().out
+
+
+def test_message_file_passes_a_clean_message(tmp_path: Path) -> None:
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text("fix: x\n", encoding="utf-8")
+    assert trailers.main(["--message-file", str(msg)]) == 0
+
+
+def test_message_file_missing_is_an_error(tmp_path: Path) -> None:
+    assert trailers.main(["--message-file", str(tmp_path / "nope")]) == 2
+
+
+def test_push_range_uses_before_when_it_is_reachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(trailers, "_is_commit", lambda sha: True)
+    assert trailers.push_range("b" * 40, "a" * 40) == ["b" * 40 + ".." + "a" * 40]
+
+
+@pytest.mark.parametrize(
+    ("before", "reachable"),
+    [("0" * 40, True), ("0" * 40, False), ("b" * 40, False)],
+)
+def test_push_range_falls_back_to_the_pushed_commit(
+    monkeypatch: pytest.MonkeyPatch, before: str, reachable: bool
+) -> None:
+    # new branch (all-zeros before) or a force push that dropped `before`
+    monkeypatch.setattr(trailers, "_is_commit", lambda sha: reachable)
+    assert trailers.push_range(before, "a" * 40) == ["-n", "1", "a" * 40]
+
+
+def test_main_push_checks_the_pushed_range(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[list[str]] = []
+    log = "abc123\nA <a@example.com>\nfix: x\n\nAssisted-by: Claude\n"
+    monkeypatch.setattr(trailers, "_is_commit", lambda sha: True)
+    monkeypatch.setattr(trailers, "_git_log", lambda revs: seen.append(revs) or log)
+    assert trailers.main(["--push", "b" * 40, "a" * 40]) == 1
+    assert seen == [["b" * 40 + ".." + "a" * 40]]
+    assert "abc123" in capsys.readouterr().out
+
+
+def test_push_range_fallback_prints_a_notice(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(trailers, "_is_commit", lambda sha: False)
+    trailers.push_range("0" * 40, "a" * 40)
+    assert "::notice::" in capsys.readouterr().out
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=A", "-c", "user.email=a@example.com", *args],
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+    ).stdout.strip()
+
+
+def test_main_push_against_real_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "chore: base")
+    before = _git(tmp_path, "rev-parse", "HEAD")
+    _git(
+        tmp_path,
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--no-verify",
+        "-m",
+        "fix: x\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
+    )
+    bad = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "fix: clean tip")
+    tip = _git(tmp_path, "rev-parse", "HEAD")
+    monkeypatch.chdir(tmp_path)
+    # a real `before` covers the whole range, including the middle trailer commit
+    assert trailers.main(["--push", before, tip]) == 1
+    assert bad[:12] in capsys.readouterr().out
+    # an all-zeros or unknown `before` checks the (clean) tip only and does not fail
+    assert trailers.main(["--push", "0" * 40, tip]) == 0
+    assert trailers.main(["--push", "1" * 40, tip]) == 0
+    # a tip that carries the trailer is still caught on the fallback
+    assert trailers.main(["--push", "0" * 40, bad]) == 1
