@@ -959,8 +959,9 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
     try:
         payload = await rpc_reply(page, CREDITS_RPC, load, timeout_s=timeout_s)
     except WireFormatError as e:
-        # rpc_reply's refusal error is shared with billed RPCs; a balance read spends nothing.
-        e.charged, e.next_action = "no", "none"
+        # rpc_reply's refusal error is shared with billed RPCs; a balance read spends nothing,
+        # and its hint says "Retry once", so the structured action agrees.
+        e.charged, e.next_action, e.retryable = "no", "retry", True
         raise
     except TransportTimeoutError as e:
         if flow_landing_kind(page.url) == "public":

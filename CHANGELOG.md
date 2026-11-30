@@ -20,22 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **The flow.google.com image e2e tests assert the route each run took.** On an account
-  served flow.google.com, text-to-image at measured settings now goes direct, so three tests
-  in `tests/e2e/test_migrated_host_e2e.py` waited for composer-only signals a direct run never
-  emits: the `migrated.image_settings_applied` log event, the `about:blank` park after a
-  success, and the `nano2.1` model-picker event. Each now reads the route the run reported
-  (`image.route`, or the MCP result's `route`) and requires that route's signal: the
-  `direct.image_post` and `direct.frame_built` events and a page left on the project for a
-  direct run, the composer's events and the park for a UI run. The text-to-image test also
-  requires the other route's event to be absent. Test-only
-  ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
-
-### Fixed
-
-- **Two success-path events log at info, not warning, on an account Flow serves on flow.google.com ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` and `client.context_cookie_seed_unavailable` (when the flow.google.com app session is present) describe the normal path there. Other warnings are unchanged.
-
-- **A zero balance reads as 0 credits ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)).** At a zero balance Flow's `nzlxg` reply omits its two balance fields (`[null, 1, 2, 2, null, null, [...]]`), which `gflow credits` and the MCP tool `gflow_get_credits` rejected as an unexpected reply shape (exit 7, `charged: maybe`). That measured shape now reads as `credits: 0`, so the pre-submit balance check refuses a direct generation with exit 37 and sends nothing. Any other reply missing its balance is still refused, and a malformed or refused balance reply on the browser path now reports `charged: no`.
+- **A zero balance reads as 0 credits ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)).** At a zero balance Flow's `nzlxg` reply omits its two balance fields (`[null, 1, 2, 2, null, null, [...]]`), which `gflow credits` and the MCP tool `gflow_get_credits` rejected as an unexpected reply shape (exit 7, `charged: maybe`). That measured shape now reads as `credits: 0`, so, when the direct balance read is on (`GFLOW_CLI_WIRE_READS`, off by default on macOS), the pre-submit balance check refuses a direct generation with exit 37 and sends nothing, with a hint that names the empty balance rather than a shortfall for the chosen model. Any other reply missing its balance is still refused, and a malformed or refused balance reply on the browser path now reports `charged: no` (a refused read also reports `next_action: retry`, matching its hint). On a zero balance a bare `video t2v` planned for the direct route is now refused with exit 37 before sending; whether a `[Lower Priority]` model generates at 0 credits is tracked in [#1639](https://github.com/ffroliva/gflow-cli/issues/1639).
 
 ## [0.109.0] — 2026-11-30
 

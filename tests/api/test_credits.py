@@ -70,8 +70,16 @@ def test_balance_is_index_zero_of_the_nzlxg_reply() -> None:
 _ZERO_REPLY = [None, 1, 2, 2, None, None, [1797690472, 788000000]]
 
 
-def test_a_zero_balance_reply_reads_as_zero_credits() -> None:
-    assert CreditsInfo.from_nzlxg(_ZERO_REPLY) == CreditsInfo(credits=0)
+@pytest.mark.parametrize(
+    "payload",
+    [
+        _ZERO_REPLY,
+        # JSPB also drops [1] when it is 0, so a zero-balance frame may omit it too.
+        [None, None, 2, 2, None, None, [1797690472, 788000000]],
+    ],
+)
+def test_a_zero_balance_reply_reads_as_zero_credits(payload: object) -> None:
+    assert CreditsInfo.from_nzlxg(payload) == CreditsInfo(credits=0)
 
 
 @pytest.mark.parametrize(
@@ -90,6 +98,11 @@ def test_a_zero_balance_reply_reads_as_zero_credits() -> None:
         [None, 1, 2, 2, None, None, "x"],
         [None, 1, 2, 2, None, None],
         [True, 1, 2, 2, None, None, [1, 0]],
+        [None, 1, "x", 2, None, None, [1, 0]],
+        [None, 1, 2, None, None, None, [1, 0]],
+        [None, 1, True, 2, None, None, [1, 0]],
+        [None, 1, 2, False, None, None, [1, 0]],
+        [None, None, None, None, None, None, [1, 0]],
     ],
 )
 def test_a_reply_without_a_non_negative_balance_is_rejected(payload: object) -> None:
@@ -185,7 +198,9 @@ async def test_an_nzlxg_refusal_raises_at_once_and_is_not_called_a_missing_fetch
 
     assert "prompt" not in caught.value.remediation_hint  # not the generation-payload default
     assert caught.value.charged == "no"  # a balance read spends nothing
-    assert caught.value.resolved_next_action() != "reconcile"
+    # The hint says "Retry once", so the structured field must say retry too.
+    assert caught.value.resolved_next_action() == "retry"
+    assert caught.value.to_problem_details()["next_action"] == "retry"
 
 
 async def test_an_about_landing_from_credits_names_googles_reverification() -> None:

@@ -166,14 +166,20 @@ async def test_mcp_get_credits_reads_a_zero_balance_as_zero_credits(
 
 
 async def test_a_zero_balance_refuses_a_direct_submit_before_sending(
-    e2e_profile_dir: Path,
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#1632: the pre-submit gate reads the live zero balance and raises exit 37."""
     if os.environ.get(_ZERO_BALANCE_ENV) != "1":
         pytest.skip(f"set {_ZERO_BALANCE_ENV}=1 on a profile with a 0 balance")
     from gflow_cli.api.transports.direct_http._transport import refuse_empty_balance
+    from gflow_cli.config import reset_settings
     from gflow_cli.errors import InsufficientCreditsError, exit_code_for
+
+    # The gate is skipped when the direct read is off; set here so the test owns its premise.
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
 
     with pytest.raises(InsufficientCreditsError) as refused:
         await refuse_empty_balance(e2e_profile_dir)
     assert exit_code_for(refused.value) == 37
+    assert "cheaper" not in refused.value.remediation_hint
