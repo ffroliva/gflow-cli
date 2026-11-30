@@ -55,8 +55,8 @@ console = Console()
         "Target quality: 4k (Ultra 2160p upscale; spends credits), 1080p (enhanced Full HD), "
         "720p (the original download, or Flow's upscale of a smaller original), or 270p "
         "(animated GIF export). Flow lists only some scales for some clips; "
-        "an unlisted one exits 22. Default: 1080p when Flow lists it for the clip, "
-        "otherwise the highest listed scale below 1080p (never 4k)."
+        "an unlisted one exits 22. Default: 1080p, else 720p, else the 270p GIF, "
+        "whichever Flow lists for the clip (never 4k, which spends credits)."
     ),
 )
 @upscale_out_dir_option()
@@ -120,7 +120,11 @@ async def _run_video_upscale(
 
     settings = get_settings()
     output_root = out_dir if out_dir is not None else settings.output_dir
-    planned = scale or "1080p"  # the default plans 1080p; the client names the file it got
+    from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
+
+    # shortcut: the default's launch is planned as 1080p (headed menu, or the direct route),
+    # since the scale is known only once the menu opens; headed is the safe side for 720p/270p.
+    planned = scale or DEFAULT_VIDEO_SCALE
     ext = "gif" if planned == "270p" else "mp4"
     out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{planned}.{ext}"
 
@@ -130,7 +134,7 @@ async def _run_video_upscale(
         out_dir=output_root,
     ) as client:
         if not as_json:
-            target_text = scale or "1080p, or the highest scale Flow lists below it"
+            target_text = scale or "1080p, else 720p, else the 270p GIF"
             console.print(f"Upscaling video [bold]{media_id}[/bold] to {target_text}...")
         target = await client.upsample_video(
             media_id=media_id,

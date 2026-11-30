@@ -1915,9 +1915,9 @@ async def gflow_upscale_image(
         "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "With scale omitted: 1080p when the clip's menu lists it, otherwise the highest "
-        "listed scale below 1080p (never 4k), planned like 1080p; the result's scale names "
-        "the scale exported. "
+        "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
+        "lists (never 4k, which spends credits), planned like 1080p; the result's scale "
+        "names the scale exported. "
         "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
         "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
@@ -1946,8 +1946,8 @@ async def gflow_upscale_video(
         media_id: The Flow media ID (UUID) of the generated video.
         scale: Target quality: '4k' (Ultra 2160p, spends credits), '1080p' (enhanced),
             '720p' (original or upscaled), or '270p' (GIF); one Flow does not list for
-            the clip is refused. Omitted: 1080p when Flow lists it, otherwise the
-            highest listed scale below 1080p (never 4k); the reply's 'scale' names it.
+            the clip is refused. Omitted: 1080p, else 720p, else the 270p GIF,
+            whichever Flow lists (never 4k); the reply's 'scale' names it.
         project: Project UUID that owns the media. Resolved from local catalog when omitted.
         out_dir: Output directory, inside the configured output dir (the default).
         profile: Profile name (overrides default).
@@ -1967,12 +1967,17 @@ async def gflow_upscale_video(
         return resolved
 
     requested = None if scale is None else scale.strip().lower()
-    from gflow_cli.api.transports.migrated_video_upscale import VALID_VIDEO_SCALES
+    from gflow_cli.api.transports.migrated_video_upscale import (
+        DEFAULT_VIDEO_SCALE,
+        VALID_VIDEO_SCALES,
+    )
 
     if requested is not None and requested not in VALID_VIDEO_SCALES:
         msg = f"Scale must be one of {VALID_VIDEO_SCALES}, got {scale!r}"
         return _bad_param("Invalid Scale", msg)
-    scale_label = requested or "1080p"  # the default plans 1080p; the client names the file
+    # shortcut: the default's launch is planned as 1080p (the scale is known only once the
+    # menu opens); headed is the safe side for 720p/270p. The client names the file it got.
+    scale_label = requested or DEFAULT_VIDEO_SCALE
 
     return await _run_upscale_tool(
         kind="video",

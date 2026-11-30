@@ -507,6 +507,39 @@ async def test_default_scale_falls_back_to_the_menu_when_flow_refuses_1080p(
     assert client.upscale_route is Route.UI
     assert target.name == f"{_SOURCE}_720p.mp4"
     assert target.read_bytes() == b"menu-bytes"
+    # The menu export runs at the UI's visibility (headed under auto), not in the mint browser.
+    assert "relaunch:headed" in flow.events
+
+
+@pytest.mark.asyncio
+async def test_default_scale_render_failure_after_acceptance_is_not_resent(
+    tmp_path: Path,
+) -> None:
+    """A failed ``_upsampled`` record means Flow accepted the 1080p: it propagates, no menu."""
+    _catalog()
+    failed = _frame("jwpduf", [[[_UP, None, None, None, None, [None] * 8 + [[7]]]]])
+    flow = _happy(jwpduf=[failed])
+    client, _ = _client(tmp_path, flow)
+    menu = _menu_exporting("720p")
+
+    with pytest.raises(UpscaleUnavailableError):
+        await _upscale(client, menu, tmp_path, scale=None)
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_default_scale_menu_step_refusal_does_not_run_the_menu_twice(
+    tmp_path: Path,
+) -> None:
+    """The retry loop's own menu step raising exit 22 is final: the menu runs once."""
+    _catalog()
+    client, _ = _client(tmp_path, _happy())
+    client.transport._why_not_direct_upload = lambda: "proxy_configured"  # type: ignore[attr-defined]
+    menu = AsyncMock(side_effect=UpscaleUnavailableError(detail="no free scale listed"))
+
+    with pytest.raises(UpscaleUnavailableError):
+        await _upscale(client, menu, tmp_path, scale=None)
+    menu.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -17,7 +17,7 @@ import structlog
 from gflow_cli.api import routes, video_extend
 from gflow_cli.api._flow_retry import run_with_retry
 from gflow_cli.api.credit_cap import enforce_credit_cap
-from gflow_cli.api.generation_route import Route
+from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.image_upscale import (
     TargetResolution,
     UpsampleImageRequest,
@@ -29,6 +29,7 @@ from gflow_cli.api.transports._common import (
     migrated_route,
     raise_if_migrated,
 )
+from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
     media_name_from_generate_response,
 )
@@ -414,7 +415,7 @@ class MediaEditSurface(GenerationSurface):
         *,
         media_id: str,
         project_id: str,
-        scale: str | None = "1080p",
+        scale: str | None = DEFAULT_VIDEO_SCALE,
         out_path: Path,
     ) -> AnyPath:
         """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p GIF.
@@ -424,7 +425,7 @@ class MediaEditSurface(GenerationSurface):
         ``GFLOW_CLI_FLOW_HOST=labs.google`` (the kill switch) refuses it with exit 36.
 
         ``scale=None`` is the default rule (#1344): 1080p (direct for a measured source),
-        and when Flow does not offer it, the highest scale its menu lists below 1080p; the
+        else 720p, else the 270p GIF, the first the menu lists enabled; the
         file is then named ``<media_id>_<scale>`` in ``out_path``'s directory and
         :attr:`upscale_scale` names the scale exported.
         """
@@ -444,10 +445,10 @@ class MediaEditSurface(GenerationSurface):
         logger.info(
             "video.upscale_started",
             media_id=media_id,
-            scale=scale,
+            scale=scale or "default",
         )
         try:
-            self.upscale_scale = (scale or "1080p").strip().lower()
+            self.upscale_scale = (scale or DEFAULT_VIDEO_SCALE).strip().lower()
             source = self._direct_upscale_source(media_id, self.upscale_scale)
             if source is None:
                 self.upscale_route = Route.UI
@@ -465,7 +466,7 @@ class MediaEditSurface(GenerationSurface):
             logger.info(
                 "video.upscale_completed",
                 media_id=media_id,
-                scale=scale,
+                scale=self.upscale_scale,
                 bytes=len(video_bytes),
             )
             return target
@@ -481,12 +482,8 @@ class MediaEditSurface(GenerationSurface):
 
         page = await self._checkout_page()
         try:
-            if scale is None:
-                return await upscale_video_migrated(
-                    page, project_id=project_id, media_id=media_id, scale=None, on_scale=exported
-                )
             return await upscale_video_migrated(
-                page, project_id=project_id, media_id=media_id, scale=scale
+                page, project_id=project_id, media_id=media_id, scale=scale, on_scale=exported
             )
         finally:
             self._checkin_page(page)
@@ -494,17 +491,29 @@ class MediaEditSurface(GenerationSurface):
     async def _default_upscale_through_retry(
         self, project_id: str, source: UpscaleSource, scale: str | None
     ) -> bytes:
-        """The direct 1080p upscale; with no scale asked for, a refusal goes to the menu.
+        """The direct 1080p upscale; with no scale asked for, a refused submit goes to the menu.
 
-        Flow refusing the 1080p of this clip (exit 22) spends no credits, so the default
-        rule continues in the menu, which offers the clip's other scales (#1344).
+        Only Flow refusing the ``p0UkFb`` submit itself continues (#1344): nothing was
+        accepted or rendered, and the menu offers the clip's other scales. A render that
+        failed after Flow accepted it, an explicit scale, and an error from the retry loop's
+        own menu step propagate unchanged.
         """
+        from gflow_cli.api.transports.direct_http._upscale import REFUSED_BEFORE_RENDER
+
         try:
             return await self._upscale_through_retry(project_id, source, scale)
-        except UpscaleUnavailableError:
-            if scale is not None:
+        except UpscaleUnavailableError as exc:
+            if scale is not None or self.upscale_route is Route.UI:
+                raise
+            if exc.route != REFUSED_BEFORE_RENDER:
                 raise
             logger.info("video.upscale_default_falls_back_to_menu", media_id=source.media_id)
+            # The menu runs at the UI's own visibility (headed under auto), as the retry
+            # loop's UI step does: the scale is not known before the menu opens.
+            ui_visibility = plan_visibility(self.settings.browser_visibility, (Route.UI,))
+            host = cast("RetryHost", self)
+            if host.visibility != ui_visibility:
+                await host.relaunch(ui_visibility)
             self.upscale_route = Route.UI
             return await self._upscale_via_menu(project_id, source.media_id, None)
 
@@ -514,7 +523,9 @@ class MediaEditSurface(GenerationSurface):
         Decided from the local catalog before any page work; a transport without the direct
         path, another scale, or an unreadable catalog goes to the menu.
         """
-        if scale != "1080p" or not hasattr(type(self.transport), "upscale_video_direct"):
+        if scale != DEFAULT_VIDEO_SCALE or not hasattr(
+            type(self.transport), "upscale_video_direct"
+        ):
             return None
         from gflow_cli.api.transports.direct_http._upscale import upscale_source
 

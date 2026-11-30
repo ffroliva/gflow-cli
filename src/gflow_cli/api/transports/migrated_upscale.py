@@ -103,19 +103,38 @@ async def listed_scales(items: Locator) -> list[str]:
     return [w for t in texts for w in _WORD_SPLIT.split(t) if _SCALE.fullmatch(w)]
 
 
-async def offered_default_scale(
-    page: Page, preferred: str, lower: tuple[str, ...], *, route: str
-) -> str:
-    """``preferred`` when the open menu lists it, else the first of ``lower`` it lists.
+async def offered_default_scale(page: Page, candidates: tuple[str, ...], *, route: str) -> str:
+    """The first of ``candidates`` the open menu lists as an enabled item.
 
-    Falls back to ``preferred`` when the menu lists none of them, so the caller's item
-    lookup reports exit 22 (other scales listed) or exit 23 (no token readable).
+    Only the first candidate gets the settle grace; the rest are read from the menu as it
+    stands. A menu that lists other scales but none of ``candidates`` enabled is exit 22,
+    naming them; one with no readable token returns the first, so the caller's item lookup
+    reports the drift (exit 23).
     """
-    items, match = await _settled_menu_item(page, preferred, route=route)
+    items, match = await _settled_menu_item(page, candidates[0], route=route)
+    offered = await listed_scales(items)
+    listed = {s.lower() for s in offered}
     if match is not None:
-        return preferred
-    listed = {s.lower() for s in await listed_scales(items)}
-    return next((s for s in lower if s in listed), preferred)
+        listed.add(candidates[0])
+    for token in candidates:
+        if token in listed and not await is_menu_item_disabled(
+            items.filter(has_text=menu_token_pattern(token)).first
+        ):
+            return token
+    if not offered:
+        return candidates[0]
+    raise UpscaleUnavailableError(
+        detail=(
+            f"Flow offers none of {', '.join(candidates)} for this media: its download menu "
+            f"on {page.url} lists {', '.join(offered)} (a disabled item counts as not offered)."
+        ),
+        route=route,
+        remediation_hint=(
+            "With no scale given, gflow exports only these free scales. A scale that spends "
+            "credits, such as 4K, is exported only when asked for explicitly "
+            "(--scale 4k, or MCP scale='4k')."
+        ),
+    )
 
 
 async def find_download_menu_item(

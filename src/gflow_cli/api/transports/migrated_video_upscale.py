@@ -72,10 +72,10 @@ def export_timeout_s(scale_norm: str) -> float:
 
 
 VALID_VIDEO_SCALES = ("4k", "1080p", "720p", "270p")
-#: With no scale asked for (#1344): 1080p, else the highest of these Flow lists. Never 4k,
-#: which bills credits (50 measured on Omni 1.2 Flash, 2026-11-23).
+#: With no scale asked for (#1344): 1080p, else 720p, else the 270p GIF, whichever Flow
+#: lists enabled first. Never 4k, which bills credits (50 measured on Omni 1.2 Flash).
 DEFAULT_VIDEO_SCALE = "1080p"
-_DEFAULT_LOWER_SCALES = ("720p", "270p")
+_DEFAULT_SCALES = (DEFAULT_VIDEO_SCALE, "720p", "270p")
 _EXPORT_RPCIDS = ("p0UkFb", "jwpduf")
 #: Serves an export Flow already rendered (no ``p0UkFb`` is sent, measured 2026-11-28). It
 #: also answers the page's own polls, so only its refusal ends the export (#1570).
@@ -350,8 +350,8 @@ async def upscale_video_migrated(
     or 270p), and captures the rendered blob. An MP4 is checked to really be at least
     the requested resolution (``tkhd``), so a preview or the 720p original is refused.
 
-    ``scale=None`` exports 1080p when the menu lists it, else the highest listed scale
-    below it (#1344), never 4k; ``on_scale`` receives the scale exported, before the click.
+    ``scale=None`` exports 1080p, else 720p, else the 270p GIF, the first the menu lists
+    enabled (#1344), never 4k; ``on_scale`` receives the scale exported, before the click.
 
     Returns:
         Raw video (MP4 or GIF) bytes.
@@ -368,7 +368,7 @@ async def upscale_video_migrated(
             await _open_download_menu(page, project_id=project_id, media_id=media_id)
             if scale_norm is None:
                 scale_norm = await offered_default_scale(
-                    page, DEFAULT_VIDEO_SCALE, _DEFAULT_LOWER_SCALES, route="video_upscale"
+                    page, _DEFAULT_SCALES, route="video_upscale"
                 )
             if on_scale is not None:
                 on_scale(scale_norm)
