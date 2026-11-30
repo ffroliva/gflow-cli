@@ -27,7 +27,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `next_action` | yes | What a caller should do (values below) |
 | `operation_id` | no | The local job or media id, when one exists, so a follow-up can find it |
 | `retry_after` | no | Seconds to wait, when Flow said so and `next_action` is `retry_after` |
-| `completed_media_ids` | no | Media ids completed before a partial chain or a later per-command cap refusal |
+| `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video submit Flow accepted before the run failed |
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
 
