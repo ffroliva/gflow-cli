@@ -664,13 +664,16 @@ async def _open_editor(page: Page, project_id: str, entity_id: str) -> None:
 async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
     """Use Flow's character editor to move one character to the project Trash."""
 
+    check_trash = "Check the project's Trash on flow.google.com before running character rm again."
+
     def accept(payload: object) -> bool:
-        # Skip rzMKMb echoes for another character; an unparseable frame goes to the drift check.
+        # Skip rzMKMb echoes that name another character; any other shape goes to the drift check.
         rows = _list(payload) or []
         row = _list(rows[0]) if rows else None
         if row is None or len(row) < 2:
             return True
-        return _str(row[0]) == project_id and _str(row[1]) == entity_id
+        ids = ((_str(row[0]), project_id), (_str(row[1]), entity_id))
+        return all(got is None or got == want for got, want in ids)
 
     try:
         await _open_editor(page, project_id, entity_id)
@@ -685,9 +688,7 @@ async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
             detail="Flow did not confirm whether the character moved to Trash.",
             route=f"batchexecute:{PATCH_RPC}",
             charged="no",
-            remediation_hint=(
-                "Check the project's Trash on flow.google.com before running character rm again."
-            ),
+            remediation_hint=check_trash,
         ) from exc
     rows = _list(reply) or []
     row = _list(rows[0]) if rows else None
@@ -695,8 +696,12 @@ async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
         raise _drift(reply, "trash reply carries no character", PATCH_RPC)
     project, entity, info = _character_row_header(row, reply, PATCH_RPC)
     if project != project_id or entity != entity_id or info[0] != 1 or not _is_archived(info):
-        raise _drift(
-            reply, "trash reply did not confirm the requested character was archived", PATCH_RPC
+        # Flow may have trashed it anyway (#1663): never retry blindly.
+        raise _unsafe_to_retry(
+            _drift(
+                reply, "trash reply did not confirm the requested character was archived", PATCH_RPC
+            ),
+            check_trash,
         )
 
 

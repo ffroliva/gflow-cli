@@ -76,7 +76,7 @@ def _trash_with_reply(monkeypatch: pytest.MonkeyPatch, reply: object) -> Mock:
     return page
 
 
-async def test_trash_character_waits_past_echoes_for_another_character(
+async def test_trash_character_accepts_its_archive_echo_and_filters_other_characters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     page = _trash_with_reply(monkeypatch, [[_PROJECT, _ENTITY, None, [1, "Zoro", [], None, True]]])
@@ -87,11 +87,7 @@ async def test_trash_character_waits_past_echoes_for_another_character(
     assert not accept([[_PROJECT, _PORTRAIT_WF, None, archived]])
     assert not accept([[_BODY_WF, _ENTITY, None, archived]])
     assert accept(["unparseable"])  # left to the drift check
-
-
-async def test_trash_character_accepts_the_archived_echo(monkeypatch: pytest.MonkeyPatch) -> None:
-    page = _trash_with_reply(monkeypatch, [[_PROJECT, _ENTITY, None, [1, "Zoro", [], None, True]]])
-    await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    assert accept([[_PROJECT, 7, None, archived]])  # a changed id shape is drift, not a wait
 
 
 @pytest.mark.parametrize(
@@ -109,8 +105,11 @@ async def test_trash_character_refuses_an_echo_that_does_not_confirm_the_archive
     monkeypatch: pytest.MonkeyPatch, row: list[Any]
 ) -> None:
     page = _trash_with_reply(monkeypatch, [row])
-    with pytest.raises(WireFormatError, match="archived"):
+    with pytest.raises(WireFormatError, match="archived") as exc:
         await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    assert not is_retryable(exc.value)
+    assert exc.value.to_problem_details()["next_action"] == "reconcile"
+    assert "Trash" in str(exc.value.remediation_hint)
 
 
 async def test_trash_character_types_a_browser_failure(monkeypatch: pytest.MonkeyPatch) -> None:
