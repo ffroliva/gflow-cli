@@ -126,6 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `veo_` token in the prompt no longer fails a start+end run (#1596).** The submit guards read the model key from the request body with the prompt removed, so a prompt such as `dolly in, veo_3 style` is no longer taken for the key (exit 7); the image-to-video and references guards read the key the same way.
+
 - **`video i2v` with `--initial-frame` and `--end-frame` on `flow.google.com` accepts Veo 3.1's
   start+end model keys ([#1583](https://github.com/ffroliva/gflow-cli/issues/1583)).** Veo 3.1 Fast
   and Quality now send keys such as `veo_3_1_i2v_s_fast_portrait_fl` for a start+end run, and gflow

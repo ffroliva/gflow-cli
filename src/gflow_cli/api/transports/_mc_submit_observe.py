@@ -47,6 +47,7 @@ from gflow_cli.api.transports._mc_common import (
     _submit_body_problem,
     _submit_refusal,
     body_rpcid,
+    body_without_prompt,
     request_body,
     url_rpcid,
 )
@@ -334,6 +335,7 @@ class SubmitObserveMixin(MentionMixin):
         request_check: Callable[[str, str], GFlowError | None] | None = None,
         adopt_ids: tuple[str, ...] = (),
         adopt_prompt: str | None = None,
+        expect_prompt: str | None = None,
     ) -> GenerationRecord:
         """Click submit, then read the page's own submit / ``jwpduf`` / ``as29s``
         replies until the record is terminal. Fires ``on_started`` as soon as the
@@ -400,7 +402,7 @@ class SubmitObserveMixin(MentionMixin):
             if rpcid in submit_rpcs:
                 submit_requests.append((request, rpcid))
                 # The prompt comes first in the body, and a prompt can read like a key.
-                if key := MODEL_KEY.search(body.replace(adopt_prompt or "", "")):
+                if key := MODEL_KEY.search(body_without_prompt(body, adopt_prompt)):
                     submit_key["key"] = key.group(0)
                 try:
                     problem = _submit_body_problem(
@@ -409,6 +411,7 @@ class SubmitObserveMixin(MentionMixin):
                         expect_media_id=expect_media_id,
                         expect_end_media_id=expect_end_media_id,
                         expect_reference_ids=expect_reference_ids,
+                        prompt=expect_prompt,
                     )
                 except Exception:  # noqa: BLE001 - a listener must not raise; the route
                     return  # guard runs the same check and aborts the submit on failure
@@ -608,6 +611,7 @@ class SubmitObserveMixin(MentionMixin):
                         expect_media_id=expect_media_id,
                         expect_end_media_id=expect_end_media_id,
                         expect_reference_ids=expect_reference_ids,
+                        prompt=expect_prompt,
                     )
                     if rpcid is not None and rpcid in submit_rpcs
                     else None

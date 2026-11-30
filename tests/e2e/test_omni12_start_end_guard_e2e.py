@@ -136,7 +136,7 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
     if door == "cli":
         from gflow_cli.cli import main
 
-        args = ["video", "i2v", str(start), "a slow dolly", "--end-frame", str(end)]
+        args = ["video", "i2v", str(start), "a slow dolly, veo_3 style", "--end-frame", str(end)]
         args += ["--model", cli_model]
         for name, value in options.items():
             args += [f"--{name}", str(value)]
@@ -147,7 +147,7 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
     from gflow_cli.mcp import tools
 
     envelope = await tools.gflow_generate_video(
-        prompt="a slow dolly",
+        prompt="a slow dolly, veo_3 style",
         mode="i2v",
         initial_frame=str(start),
         end_frame=str(end),

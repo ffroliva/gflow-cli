@@ -3025,6 +3025,71 @@ def test_interpolation_body_problem_names_what_is_wrong() -> None:
     assert unreadable is not None and "could not be read" in unreadable
 
 
+_PROMPTS_WITH_A_KEY_LOOKALIKE = [
+    "dolly in, veo_3 style",
+    "veo_3_1_i2v_s_fast_6s",
+    'dolly "in"\nveo_3 style, C:\\clips',
+    "caf\u00e9 \u65e5\u672c veo_3 style",
+]
+
+
+def _body_carrying(prompt: str, key: str, *, escape: bool = True) -> str:
+    """The nprQif body with ``prompt`` in it as Flow sends it: JSON inside JSON."""
+    carried = json.dumps(json.dumps(prompt)[1:-1])[1:-1] if escape else prompt
+    return _interp_body(key=key).replace("a prompt", carried)
+
+
+@pytest.mark.parametrize("prompt", _PROMPTS_WITH_A_KEY_LOOKALIKE)
+async def test_a_prompt_that_reads_like_a_model_key_does_not_decide_the_start_end_guard(
+    prompt: str,
+) -> None:
+    """#1596: the prompt precedes the key in the body; its tokens are not the key."""
+    page = FakePage()
+    page.dom.prompt = prompt
+    page.scripted_responses = [
+        (_batch_url("nprQif"), _frame("nprQif", [None, 9312, [[MEDIA]], [[_record(6)]]])),
+        (_batch_url("as29s"), _frame("as29s", _record(3, VIDEO_URL))),
+    ]
+
+    async def submit(key: str) -> Any:
+        page.scripted_request = (None, _body_carrying(prompt, key))
+        return await migrated_composer._submit_video_with_evidence(
+            migrated_composer.MigratedComposer(),
+            page,
+            _t2v(prompt=prompt),
+            poll_timeout_s=2.0,
+            project_id=PROJ,
+            on_started=None,
+            quoted_credits=None,
+            expect_media_id=MEDIA_UP,
+            expect_end_media_id=END_UP,
+            reference_ids=(),
+            entity_ids=(),
+        )
+
+    rec = await submit("veo_3_1_interpolation_lite")
+    assert rec.is_done
+    with pytest.raises(WireFormatError, match="expected an interpolation") as ei:
+        await submit("veo_3_1_t2v_lite")
+    assert "veo_3_1_t2v_lite" in ei.value.detail
+
+
+@pytest.mark.parametrize("prompt", _PROMPTS_WITH_A_KEY_LOOKALIKE)
+def test_i2v_and_r2v_guards_read_the_key_without_the_prompt(prompt: str) -> None:
+    from gflow_cli.api.transports._mc_common import _i2v_body_problem, _r2v_body_problem
+
+    def body(key: str, marker: str) -> str:
+        return _body_carrying(f"{prompt} {marker}", f"{key}", escape=True).replace(END_UP, MEDIA_UP)
+
+    typed = lambda marker: f"{prompt} {marker}"  # noqa: E731
+    i2v_bad = body("veo_3_1_t2v_lite", "_i2v_")
+    assert _i2v_body_problem(i2v_bad, "eb1hJf", MEDIA_UP, prompt=typed("_i2v_")) is not None
+    i2v_ok = body("veo_3_1_i2v_s_fast", "_t2v_")
+    assert _i2v_body_problem(i2v_ok, "eb1hJf", MEDIA_UP, prompt=typed("_t2v_")) is None
+    r2v_bad = body("veo_3_1_t2v_lite", "_r2v_")
+    assert _r2v_body_problem(r2v_bad, "eb1hJf", (MEDIA_UP,), prompt=typed("_r2v_")) is not None
+
+
 def test_the_guard_accepts_exactly_the_recorded_keys_that_require_an_end_image() -> None:
     """Flow's own catalogue says which keys take an end frame; the guard must agree (#1583)."""
     from gflow_cli.api.transports.migrated_composer import _interpolation_body_problem
