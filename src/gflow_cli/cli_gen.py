@@ -87,8 +87,11 @@ def _wants_json(values: dict[str, Any]) -> bool:
     return bool(values.get("json_alias")) or (isinstance(fmt, str) and fmt.lower() == "json")
 
 
-def resolve_video_mode(*, initial: bool, end: bool, refs: bool) -> tuple[click.Command, str]:
-    """Routing table for `video generate` (#1193): frames -> i2v, --ref -> r2v, neither -> t2v.
+def resolve_video_mode(
+    *, initial: bool, end: bool, refs: bool, entities: bool
+) -> tuple[click.Command, str]:
+    """Routing table for `video generate` (#1193): frames -> i2v, --ref or a character
+    (--reference-entity, #1213) -> r2v, neither -> t2v.
 
     A frame and refs together, or an end frame without a start, is a usage error, never a
     guess.
@@ -105,7 +108,11 @@ def resolve_video_mode(*, initial: bool, end: bool, refs: bool) -> tuple[click.C
         raise click.UsageError(msg)
     if initial:
         return i2v, "--initial-frame was given"
-    return (r2v, "--ref was given") if refs else (t2v, "no frame and no --ref")
+    if refs:
+        return r2v, "--ref was given"
+    if entities:
+        return r2v, "--reference-entity was given"
+    return t2v, "no frame, no --ref and no --reference-entity"
 
 
 def _refuse_an_image_as_the_prompt(positionals: tuple[str, ...]) -> None:
@@ -139,13 +146,12 @@ def _refuse_an_image_as_the_prompt(positionals: tuple[str, ...]) -> None:
         "Resolves to:\n"
         "  PROMPT                                -> gflow video t2v\n"
         "  PROMPT --initial-frame F [--end-frame E] -> gflow video i2v\n"
-        "  PROMPT --ref IMAGE                    -> gflow video r2v\n\n"
+        "  PROMPT --ref IMAGE                    -> gflow video r2v\n"
+        "  PROMPT --reference-entity ID          -> gflow video r2v\n\n"
         "The options below are the union of the three verbs; their defaults and limits "
         "are the resolved verb's (see its --help). A frame AND --ref, --end-frame without "
         "--initial-frame, or an option the resolved verb does not take is a usage error "
-        "(exit 2). A character by id (--reference-entity) without --ref is passed to "
-        "`video t2v` unchanged. The mode verbs stay; use them when you want the mode "
-        "fixed.\n\n"
+        "(exit 2). The mode verbs stay; use them when you want the mode fixed.\n\n"
         "\b\n"
         "Examples:\n"
         '  gflow video generate "a golden sunset over mountains"\n'
@@ -163,6 +169,7 @@ def video_gen(ctx: click.Context, positionals: tuple[str, ...], **values: Any) -
             initial=values["initial_frame"] is not None,
             end=values["end_frame"] is not None,
             refs=bool(values["refs"]),
+            entities=bool(values["reference_entities"]),
         )
     run_bridged(ctx, mode, why)
 
