@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`character rm` on flow.google.com waits for its own Trash confirmation ([#1663](https://github.com/ffroliva/gflow-cli/issues/1663)).**
+  A `rzMKMb` reply for another character no longer reads as a failed removal. The MCP
+  `gflow_character_list` and `gflow_character_show` descriptions now say that characters in
+  Trash are omitted.
 - **`character rm` moves a character to Trash on flow.google.com (#1445).** Flow keeps it in the
   project's Trash, where it can be restored; trashed characters are excluded from `character list`
   and `character show`. Contract changes on an account served flow.google.com: `--json` reports the

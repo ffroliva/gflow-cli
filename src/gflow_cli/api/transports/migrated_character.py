@@ -663,11 +663,20 @@ async def _open_editor(page: Page, project_id: str, entity_id: str) -> None:
 
 async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
     """Use Flow's character editor to move one character to the project Trash."""
+
+    def accept(payload: object) -> bool:
+        # Skip rzMKMb echoes for another character; an unparseable frame goes to the drift check.
+        rows = _list(payload) or []
+        row = _list(rows[0]) if rows else None
+        if row is None or len(row) < 2:
+            return True
+        return _str(row[0]) == project_id and _str(row[1]) == entity_id
+
     try:
         await _open_editor(page, project_id, entity_id)
         button = page.locator("flow-character-edit-header button:has(mat-icon:text-is('delete'))")
         reply = await migrated_composer.rpc_reply(
-            page, PATCH_RPC, button.click, timeout_s=45.0, write=True
+            page, PATCH_RPC, button.click, timeout_s=45.0, write=True, accept=accept
         )
     except PlaywrightError as exc:
         raise _browser_error(exc, "while moving the character to Trash") from exc

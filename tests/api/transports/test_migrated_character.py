@@ -51,7 +51,7 @@ async def test_trash_character_with_no_reply_requires_reconciliation(
     page.locator.return_value.click = click
     monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
 
-    async def no_reply(_page, rpcid, action, *, timeout_s, write):
+    async def no_reply(_page, rpcid, action, *, timeout_s, write, accept):
         assert rpcid == migrated_character.PATCH_RPC
         assert write is True
         await action()
@@ -74,6 +74,19 @@ def _trash_with_reply(monkeypatch: pytest.MonkeyPatch, reply: object) -> Mock:
     monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
     monkeypatch.setattr(migrated_composer, "rpc_reply", AsyncMock(return_value=reply))
     return page
+
+
+async def test_trash_character_waits_past_echoes_for_another_character(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _trash_with_reply(monkeypatch, [[_PROJECT, _ENTITY, None, [1, "Zoro", [], None, True]]])
+    await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    accept = migrated_composer.rpc_reply.await_args.kwargs["accept"]  # type: ignore[attr-defined]
+    archived = [1, "Zoro", [], None, True]
+    assert accept([[_PROJECT, _ENTITY, None, archived]])
+    assert not accept([[_PROJECT, _PORTRAIT_WF, None, archived]])
+    assert not accept([[_BODY_WF, _ENTITY, None, archived]])
+    assert accept(["unparseable"])  # left to the drift check
 
 
 async def test_trash_character_accepts_the_archived_echo(monkeypatch: pytest.MonkeyPatch) -> None:
