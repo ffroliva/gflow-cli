@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from playwright.async_api import Page
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports.migrated_composer import FRAME_SEARCH_ATTEMPTS
@@ -283,32 +282,6 @@ async def test_a_picker_that_misses_the_first_query_is_retried() -> None:
     # a literal "@me.jpg" alongside the chip that eventually lands.
     assert page.typed.count("<Escape>") == 1
     assert "<Backspace>" not in page.typed
-
-
-async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Page) -> None:
-    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_ACTIVE_JS
-
-    await page.set_content(
-        '<input value="sheet.png">'
-        '<button role="option" class="asset-item" hidden>'
-        '<span class="asset-title">sheet.png</span></button>'
-        '<button role="option" class="asset-item asset-item-active" id="wanted">'
-        '<span class="asset-title">sheet.png</span>Image</button>'
-        '<button role="option" class="asset-item" id="other">'
-        '<span class="asset-title">sheet.png copy</span></button>'
-    )
-    search = page.locator("input")
-    await search.focus()
-    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
-    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
-    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'other')")
-    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
-    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'wanted')")
-    await page.locator("#wanted").evaluate("(e) => { e.hidden = true; }")
-    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
-    await page.locator("#wanted").evaluate("(e) => { e.hidden = false; }")
-    await search.evaluate("(e) => e.blur()")
-    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
 
 
 async def test_a_late_upload_option_can_land_on_the_first_query() -> None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -26,6 +26,9 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.json_output import exit_code_for
+
+if TYPE_CHECKING:
+    from playwright.async_api import Page
 
 PID = "95763401-d3f0-4a15-8226-e5322d7cd6d0"
 MEDIA = "648d2a96-1f02-4b6b-ad47-5a5dcaa7a932"
@@ -1077,6 +1080,33 @@ async def test_settings_slider_and_credit_cap_pass_and_refuse_pre_submit(
     assert caught.value.max_credits == 0
     assert caught.value.charged == "no"
     assert driver["observe"] is None
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Page) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_ACTIVE_JS
+
+    await page.set_content(
+        '<input value="sheet.png">'
+        '<button role="option" class="asset-item" hidden>'
+        '<span class="asset-title">sheet.png</span></button>'
+        '<button role="option" class="asset-item asset-item-active" id="wanted">'
+        '<span class="asset-title">sheet.png</span>Image</button>'
+        '<button role="option" class="asset-item" id="other">'
+        '<span class="asset-title">sheet.png copy</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'other')")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'wanted')")
+    await page.locator("#wanted").evaluate("(e) => { e.hidden = true; }")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await page.locator("#wanted").evaluate("(e) => { e.hidden = false; }")
+    await search.evaluate("(e) => e.blur()")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
 
 
 @pytest.mark.asyncio
