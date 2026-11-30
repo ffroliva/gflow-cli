@@ -1665,7 +1665,8 @@ def _character_to_dict(char: Any) -> dict[str, Any]:
     description=(
         "List the saved Flow CHARACTER entities in a project. Read-only, spends no credits. "
         "On flow.google.com, returns each character's entity_id, display_name, voice, "
-        "personality, workflow_ids and thumbnail_media_id. Pass entity_id in "
+        "personality, workflow_ids and thumbnail_media_id; characters moved to the "
+        "project's Trash are omitted. Pass entity_id in "
         "reference_entities paired with display_name in reference_entity_names (image and "
         "video r2v). On flow.google.com, an image @Name still attaches the first word "
         "after @ by name via the @ picker without reading the character catalog, while "
@@ -1736,7 +1737,8 @@ async def gflow_character_voices() -> dict[str, Any]:
     description=(
         "Show one saved Flow CHARACTER entity by id or by exact display name. "
         "Read-only, spends no credits. On flow.google.com, returns the character's "
-        "entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id. "
+        "entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id; a "
+        "character in the project's Trash is not found (character-not-found, exit 11). "
         "Exactly one of entity_id or name is required; ambiguous names fail. Drives a browser."
     ),
 )
