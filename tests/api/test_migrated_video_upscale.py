@@ -631,7 +631,7 @@ async def test_migrated_video_upscale_closes_the_promo_over_the_menu() -> None:
 
     page.locator.assert_any_call(PROMO_DIALOG_CLOSE)
     page.add_locator_handler.assert_awaited_once()
-    page.remove_locator_handler.assert_awaited_once()
+    page.remove_locator_handler.assert_not_awaited()  # #1641: kept for the page's life
 
 
 # --- a timeout or wrong bytes after the click, per scale (#1571) ----------------------
