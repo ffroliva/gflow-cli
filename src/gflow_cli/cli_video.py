@@ -1625,8 +1625,8 @@ def i2v(  # NOSONAR
         "Examples:\n"
         '  gflow video r2v "knight walks forward" --ref armor.png --model omni-1.2\n'
         '  gflow video r2v "they meet" --ref a.png --ref b.png --model veo-lite\n\n'
-        "Tag a saved character by name inline with @Name (--ref stays for one-off "
-        "ingredient images). See docs/REFERENCE_STRATEGIES.md."
+        "Needs --ref or --reference-entity (a saved character is a reference on its own); "
+        "tag one by name inline with @Name. See docs/REFERENCE_STRATEGIES.md."
     ),
 )
 @browser_visibility_option()
@@ -1635,10 +1635,9 @@ def i2v(  # NOSONAR
     "--ref",
     "refs",
     multiple=True,
-    required=True,
     type=click.Path(exists=True, dir_okay=False, path_type=str),
     help=(
-        "Reference image (repeat per ref). Per-model cap enforced by --model: "
+        "Reference image (repeat per ref). Per-model cap on images + characters: "
         "omni-flash/omni-1.2-flash=7, veo-lite/veo-fast/veo-lite-lp=3, veo-quality rejects R2V."
     ),
 )
@@ -1721,7 +1720,10 @@ def r2v(
     as_json: bool,
     output_format: str = "table",
 ) -> None:
-    """Generate a video from reference images (--ref) + PROMPT."""
+    """Generate a video from reference images (--ref) and/or characters + PROMPT."""
+    if not refs and not reference_entities:  # the MCP twin's rule (#1213)
+        msg = "r2v needs at least one --ref IMAGE or --reference-entity ID."
+        raise click.UsageError(msg)
     # Reject over-cap ref counts (and the unsupported model+R2V combo) at the
     # CLI boundary with a clear message (exit 2) rather than letting the domain
     # ValueError surface as a generic error. GenerateVideoRequest.__post_init__
@@ -1738,11 +1740,9 @@ def r2v(
         if cap == 0:
             msg = f"{model} does not support R2V (reference-to-video)."
             raise click.UsageError(msg)
-        if len(refs) > cap:
-            msg = f"{model} allows at most {cap} reference image(s); got {len(refs)}."
-            raise click.UsageError(
-                msg,
-            )
+        if (total := len(refs) + len(reference_entities)) > cap:  # the DTO counts both
+            msg = f"{model} allows at most {cap} references (images + characters); got {total}."
+            raise click.UsageError(msg)
 
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
