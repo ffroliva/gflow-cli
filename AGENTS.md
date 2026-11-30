@@ -74,7 +74,9 @@ In v0.108.0:
   video follows that path headless by decision (Ultra only, unmeasured; #1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.
-- **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, r2v, edit, end-frame i2v,
+- **`video r2v` from one local image** drives Flow's composer in a headless browser under `auto`
+  (measured, #1554); more references, a saved asset or a character stay headed.
+- **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run`, other r2v, edit, end-frame i2v,
   1080p menu upscale, scene/character create, instructions, the agent composer,
   credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
   instructions, scenes or characters yet in either mode, #639/#1587). Headless UI is tracked in #1554.

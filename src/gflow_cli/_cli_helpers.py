@@ -810,6 +810,7 @@ def client_visibility(
 HEADLESS_UI_SURFACES: Final = frozenset(
     {
         "video t2v capped",
+        "video r2v",
         "video extend",
         "media trash",
         "image i2i --ref",
@@ -849,8 +850,9 @@ async def video_client_visibility(
     A planned direct clip meeting a balance of 0 ends with exit 37 before any browser
     launches; an unreadable balance skips the check. This is the only balance check: once
     the profile's Chrome runs, it holds the on-disk cookie jar the read needs. With
-    ``request``, a capped text-to-video whose cap is its only reason for the UI launches
-    headless (#1554); without ``routes``, the request's own route is planned.
+    ``request``, a measured headless video surface (a capped text-to-video whose cap is its
+    only reason for the UI, an r2v from one local image) launches headless (#1554); without
+    ``routes``, the request's own route is planned.
     """
     if routes is None:  # one clip, planned on its own request
         assert request is not None
@@ -861,12 +863,9 @@ async def video_client_visibility(
         )
 
         await refuse_empty_balance(profile_dir)
-    if (
-        request is not None
-        and _direct_transport(transport)
-        and direct_route.cap_is_the_only_ui_reason(request)
-    ):
-        return ui_surface_visibility(settings, "video t2v capped", transport=transport)
+    surface = direct_route.headless_video_surface(request) if request is not None else None
+    if surface is not None:
+        return ui_surface_visibility(settings, surface, transport=transport)
     return client_visibility(settings, routes)
 
 

@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A reference-to-video from one local image runs headless by default**
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `gflow video r2v --ref <file>` and
+  `gflow_generate_video` with one `reference_images` entry (no saved asset, character, voice or
+  `@` mention, one output) drive Flow's composer in a headless browser under `auto`, and the
+  retry loop's UI fallback keeps that browser. It reached the submit 2/2 headless matching a
+  headed control with the submit aborted, and a billed headless run (Omni 1.2 Flash, 4 s, 360p)
+  completed at the quoted 4 credits; other models and durations follow it by decision, and the
+  CLI and MCP e2e completed headless. An MCP reference given as a catalogued asset id resolves to
+  its local file and counts as that file. Two or more references, a saved asset or a character stay headed; an explicit
+  `GFLOW_CLI_FLOW_HOST=labs.google` or `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed.
 - **A credit-capped text-to-video of an explicit measured key runs headless by default**
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). When `--max-credits` (or `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) is the
   only reason a text-to-video takes Flow's UI, because the uncapped request is an explicit measured

@@ -264,3 +264,48 @@ def _mcp_capped_headless(world: dict[str, Any]) -> None:
     result = world["mcp"]
     assert result.get("status") == "completed", result
     assert (result.get("route"), result.get("visibility")) == ("ui", expected_visibility()), result
+
+
+# --- #1554: a reference-to-video from one local image -> headless under auto ------------
+
+
+def _reference(tmp_path: Path) -> Path:
+    from PIL import Image
+
+    ref = tmp_path / "reference.png"
+    Image.new("RGB", (512, 512), (40, 110, 180)).save(ref)
+    return ref
+
+
+@when(
+    "the operator requests an omni-1.2-flash 4-second 360p r2v from one local image "
+    "with max_credits 10"
+)
+def _cli_r2v(world: dict[str, Any], tmp_path: Path) -> None:
+    config.reset_settings()
+    args = ["video", "r2v", _PROMPT, "--project", world["project"], *_FLASH]
+    args += ["--ref", str(_reference(tmp_path)), "--aspect", "9:16", "--max-credits", "10"]
+    world["cli"] = CliRunner().invoke(main, [*args, "--json"], env=world["env"])
+
+
+@when("MCP requests an omni-1.2-flash 4-second 360p r2v from one local image with max_credits 10")
+def _mcp_r2v(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], tmp_path: Path) -> None:
+    for key, value in world["env"].items():
+        monkeypatch.setenv(key, value)
+    config.reset_settings()
+    world["mcp"] = asyncio.run(
+        mcp_tools.gflow_generate_video(
+            prompt=_PROMPT,
+            mode="r2v",
+            aspect="9:16",
+            model="omni-1.2-flash",
+            duration=4,
+            resolution="360p",
+            count=1,
+            reference_images=[str(_reference(tmp_path))],
+            max_credits=10,
+            profile=world["profile"],
+            project=world["project"],
+            wait=True,
+        )
+    )

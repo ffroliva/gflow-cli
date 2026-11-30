@@ -106,6 +106,29 @@ def cap_is_the_only_ui_reason(request: GenerateVideoRequest) -> bool:
     return video_target(uncapped) is not None and video_route(uncapped) is Route.DIRECT
 
 
+def one_local_reference_r2v(request: GenerateVideoRequest) -> bool:
+    """True for a reference-to-video from exactly one local image and nothing else: no
+    saved asset, character, voice or ``@`` mention, one output, the classic arm, a host
+    other than an explicit labs.google. The measured headless r2v surface (#1554)."""
+    return (
+        request.mode is Mode.R2V
+        and len(request.reference_images) == 1
+        and not (request.ref_names or request.reference_entities)
+        and not (request.reference_entity_names or request.reference_audio)
+        and request.count == 1
+        and "@" not in request.prompt  # any "@" may be a mention; an e-mail address errs headed
+        and resolve_ui_mode(request.ui_mode) is not UiMode.AGENTIC
+        and get_settings().flow_host != "labs.google"
+    )
+
+
+def headless_video_surface(request: GenerateVideoRequest) -> str | None:
+    """The measured headless video UI surface ``request`` runs on, if any (#1554)."""
+    if cap_is_the_only_ui_reason(request):
+        return "video t2v capped"
+    return "video r2v" if one_local_reference_r2v(request) else None
+
+
 def upscale_route(scale: str, catalog_row: object | None) -> Route:
     """The route a video upscale takes, from the local catalog row alone."""
     return choose_upscale_route(

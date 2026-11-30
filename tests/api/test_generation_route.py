@@ -1280,3 +1280,29 @@ def test_video_fallback_setting(
         max_credits=cap,
     )
     assert video_fallback_setting(setting, launched, request) is expected
+
+
+@pytest.mark.parametrize(
+    ("launched", "refs", "expected"),
+    [
+        (BrowserVisibility.HEADLESS, 1, VisibilitySetting.HEADLESS),
+        (BrowserVisibility.HEADLESS, 2, VisibilitySetting.AUTO),
+        (BrowserVisibility.HEADED, 1, VisibilitySetting.AUTO),
+    ],
+)
+def test_video_fallback_setting_keeps_headless_r2v(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    launched: BrowserVisibility,
+    refs: int,
+    expected: VisibilitySetting,
+) -> None:
+    """A one-local-image r2v launched headless keeps it on the UI fallback (#1554)."""
+    from gflow_cli.api._flow_generation import video_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    reset_settings()
+    images = tuple(tmp_path / f"{i}.png" for i in range(refs))
+    request = GenerateVideoRequest(prompt="a harbour", mode=Mode.R2V, reference_images=images)
+    assert video_fallback_setting("auto", launched, request) is expected

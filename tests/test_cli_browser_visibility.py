@@ -393,3 +393,47 @@ async def test_capped_t2v_visibility(
     routes = (video_route(request),)  # type: ignore[arg-type]
     got = await video_client_visibility(settings, tmp_path, routes, request=request)  # type: ignore[arg-type]
     assert got is launch
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kw", "env", "launch"),
+    [
+        # Reference-to-video from one local image: measured headless (#1554).
+        ({}, {}, BrowserVisibility.HEADLESS),
+        ({"max_credits": 10}, {}, BrowserVisibility.HEADLESS),
+        # Anything beyond one local image was not measured.
+        ({"reference_images": (Path("a.png"), Path("b.png"))}, {}, BrowserVisibility.HEADED),
+        ({"reference_entity_names": ("Mira",)}, {}, BrowserVisibility.HEADED),
+        ({"ref_names": ("saved",)}, {}, BrowserVisibility.HEADED),
+        ({"reference_entities": ("entity-1",)}, {}, BrowserVisibility.HEADED),
+        ({"reference_audio": "alnilam"}, {}, BrowserVisibility.HEADED),
+        ({"count": 2}, {}, BrowserVisibility.HEADED),
+        ({"prompt": "@Mira on a harbour"}, {}, BrowserVisibility.HEADED),
+        ({}, {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
+        ({}, {"GFLOW_CLI_UI_MODE": "agentic"}, BrowserVisibility.HEADED),
+        ({}, {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        ({}, {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+    ],
+)
+async def test_local_reference_r2v_visibility(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kw: dict[str, object],
+    env: dict[str, str],
+    launch: BrowserVisibility,
+) -> None:
+    from gflow_cli._cli_helpers import video_client_visibility
+
+    settings = _image_settings(monkeypatch, **env)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    fields: dict[str, object] = {
+        "mode": "r2v",
+        "reference_images": (Path("a.png"),),
+        "model": None,
+        "duration": None,
+        "resolution": None,
+    }
+    request = _video(**(fields | kw))
+    got = await video_client_visibility(settings, tmp_path, request=request)  # type: ignore[arg-type]
+    assert got is launch

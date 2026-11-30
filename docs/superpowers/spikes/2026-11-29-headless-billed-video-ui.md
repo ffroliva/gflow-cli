@@ -50,8 +50,8 @@ completed headless (2/2).
   used the account's selected model), a billed headless run of Omni 1.2 Flash, 4 s, 360p
   completed, and the e2e passes headless. A bare text-to-video (no model: its key is the
   account's selection, unread before the quote) and capped videos of other shapes stay headed.
-- **`video r2v`: headless candidate** (same up to the submit, a billed headless run completed);
-  decided in its own change.
+- **`video r2v` from one local image: headless** (same up to the submit, a billed headless run
+  completed), shipped in its own change with CLI and MCP e2e.
 - **`video i2v --end-frame`: stays headed.** The billed headless run was refused while the headed
   control completed.
 - **`video edit`: stays headed**, unmeasured until #1605 is resolved.
