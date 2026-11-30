@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`gflow image upload` works where Flow serves flow.google.com, into a chosen project ([#1200](https://github.com/ffroliva/gflow-cli/issues/1200)).** It uploads with the same `maseQ` write a local `image i2i --ref` file takes, instead of the retired labs.google token that ended in exit 3 there; labs.google keeps the REST upload. New `--project` (and the `GFLOW_CLI_PROJECT` pin) uploads into an existing project, which is where flow.google.com later accepts the id as `--ref` or `--initial-frame`; without it a new project is created as before. `--json` prints `status`, `media_id`, `mime`, `bytes`, `project_id`, `display_name`, `width` and `height`. A file that is not an image or exceeds 20 MB exits 2 before any browser starts, and an upload Flow refuses (an `INVALID_ARGUMENT` error frame on the direct write; other codes stay indeterminate) exits 27 (`MediaUploadRejectedError`) instead of an indeterminate network error, for `image i2i --ref` uploads too. With `--project` the browser runs headless under `auto`, following the measured `image i2i --ref` upload.
+
 ### Changed
 
 - **`video r2v` runs with only a saved character, and `video generate --reference-entity` resolves to it ([#1213](https://github.com/ffroliva/gflow-cli/issues/1213)).** `--ref` is no longer required on `gflow video r2v`: a `--reference-entity` (with `--reference-entity-name`) is a reference on its own, and a call with neither is a usage error (exit 2), the rule the MCP tool's `mode="r2v"` already applied. `gflow video generate` (`gen`) now routes `--reference-entity`, with or without `--ref`, to `video r2v` instead of passing it to `video t2v`; call `video t2v` directly to send a character with a text-to-video.
