@@ -23,6 +23,7 @@ from gflow_cli.api._flow_workspace import (
 from gflow_cli.api.character import (
     Character,
     CharacterImageRequest,
+    CharacterNotFoundError,
     parse_characters,
 )
 from gflow_cli.api.dto import (
@@ -93,12 +94,20 @@ class CharacterSurface(MediaEditSurface):
         Pass ``migrated_read=False`` to keep the ``projectInitialData`` read only.
         Session-cookie auth.  FREE — no reCAPTCHA, no credit.
         """
+        chars, _ = await self._list_characters(project_id, migrated_read=migrated_read)
+        return chars
+
+    async def _list_characters(
+        self, project_id: str, *, migrated_read: bool = True
+    ) -> tuple[list[Character], str]:
+        route = "batchexecute:Zzl0ze"
         if not migrated_read or self.settings.flow_host != _MIGRATED_FLOW_HOST:
             trpc_input = json.dumps({"json": {"projectId": project_id}}, separators=(",", ":"))
             url = f"{routes.PROJECT_INITIAL_DATA_URL}?input={quote(trpc_input, safe='')}"
             try:
                 data = await self._get_json(url, route_name="projectInitialData")
                 chars = parse_characters(_unwrap_trpc(data))
+                route = "projectInitialData"
             except (AuthExpiredError, WireFormatError) as exc:
                 if not migrated_read or not self._labs_project_route_refused(
                     exc, event="character.labs_route_refused"
@@ -108,7 +117,7 @@ class CharacterSurface(MediaEditSurface):
         else:
             chars = list((await self._read_migrated_project(project_id)).characters)
         logger.debug("character.list_fetched", project_id=project_id, count=len(chars))
-        return chars
+        return chars, route
 
     async def get_character(
         self,
@@ -119,9 +128,9 @@ class CharacterSurface(MediaEditSurface):
     ) -> Character:
         """Fetch a single :class:`Character` by ``entity_id`` or ``name``.
 
-        Raises :class:`~gflow_cli.errors.ConfigurationError` when:
-        * no character matches (``entity_id`` / ``name`` not found), or
-        * multiple characters share the same ``name`` (ambiguous).
+        On flow.google.com, a missing active character raises
+        :class:`~gflow_cli.api.character.CharacterNotFoundError`. A labs.google miss or an
+        ambiguous name raises :class:`~gflow_cli.errors.ConfigurationError`.
 
         Exactly one of ``entity_id`` or ``name`` must be supplied.
 
@@ -131,23 +140,32 @@ class CharacterSurface(MediaEditSurface):
         if entity_id is None and name is None:
             msg = "Provide either entity_id or name"
             raise ValueError(msg)
-        chars = await self.list_characters(project_id)
+        chars, route = await self._list_characters(project_id)
         if entity_id is not None:
             match = [c for c in chars if c.entity_id == entity_id]
         else:
             match = [c for c in chars if c.display_name == name]
         if not match:
             lookup = entity_id if entity_id is not None else repr(name)
-            raise ConfigurationError(
-                detail=f"character not found: {lookup}",
-                route="projectInitialData",
-                remediation_hint="Run `gflow character list` to see available characters.",
+            if route == "projectInitialData":
+                raise ConfigurationError(
+                    detail=f"character not found: {lookup}",
+                    route=route,
+                    remediation_hint="Run `gflow character list` to see available characters.",
+                )
+            raise CharacterNotFoundError(
+                detail=f"No active character matches {lookup}.",
+                route=route,
+                remediation_hint=(
+                    "Run `gflow character list` to see available characters; a removed "
+                    "character may be in the project's Trash on flow.google.com."
+                ),
             )
         if len(match) > 1:
             ids = ", ".join(c.entity_id for c in match)
             raise ConfigurationError(
                 detail=f"ambiguous character name {name!r} matches multiple entities: {ids}",
-                route="projectInitialData",
+                route=route,
                 remediation_hint="Use --entity-id to select one character unambiguously.",
             )
         return match[0]
@@ -253,6 +271,19 @@ class CharacterSurface(MediaEditSurface):
                 personality=personality,
                 voice=voice,
             )
+        finally:
+            self._checkin_page(page)
+
+    async def trash_character(self, project_id: str, entity_id: str) -> None:
+        """Move one character to Flow's Trash on the migrated host.
+
+        The character stays restorable from the project's Trash in Flow.  FREE.
+        """
+        from gflow_cli.api.transports import migrated_character  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            await migrated_character.trash_character(page, project_id, entity_id)
         finally:
             self._checkin_page(page)
 

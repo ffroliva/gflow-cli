@@ -136,11 +136,8 @@ _MCP_EXEMPT: dict[str, str] = {
     ),
     "run": "image-batch config runner (rows, batch:N and local-file refs) — not yet ported",
     "character rm": (
-        "irreversible deletion of a user-owned Flow entity — deliberately CLI-only, "
-        "same rule as `data prune`/`data errors prune`. The CLI gates it behind a "
-        "confirmation prompt that has no MCP equivalent, so an agent cannot take "
-        "informed consent on the user's behalf (the #481 shape). Note it is FREE, "
-        "so cost is NOT the reason — irreversibility is"
+        "project character removal is CLI-only. The labs route is irreversible, "
+        "and the interactive CLI confirmation has no MCP equivalent"
     ),
     # Deferred with a named shape, not a policy exclusion (#861). The consumer that
     # filed #861 IS an agent, so "agents do not need it" would be false. What is true is
