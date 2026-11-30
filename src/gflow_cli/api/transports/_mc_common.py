@@ -217,9 +217,10 @@ async def guard_promo(page: Page) -> None:
 
     The promo renders after the page settles and returns on every load (#1557), about a
     second after a one-shot dismissal has already looked, so the handler stays installed
-    and Playwright runs it whenever the promo is up before (or while retrying) an action. Installed once per page:
-    a second registration of the same locator would run the handler twice. Best-effort:
-    a guard that cannot install is logged, and the blocked click reports the promo.
+    and Playwright runs it whenever the promo is up before (or while retrying) an action.
+    Installed once per page: a second registration of the same locator would run the
+    handler twice. Best-effort: a guard that cannot install is logged, and the blocked
+    click reports the promo.
     """
     if page in _PROMO_GUARDED:
         return
