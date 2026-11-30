@@ -79,9 +79,10 @@ async def refuse_empty_balance(profile_dir: Path) -> None:
             # Not the class default: that names a replaced submit control and a cheaper model.
             remediation_hint=(
                 "Flow reports a balance of 0 credits, so nothing was sent. Check it with "
-                "`gflow credits user`, then top up or wait for your monthly credit grant. "
+                "`gflow credits user`, then add credits in Flow. "
                 "Image generation (`gflow image`) draws on a separate daily quota and may "
-                "still work."
+                "still work. A request with an explicit `--model` outside the direct route "
+                "is sent through Flow's UI, where Flow decides."
             ),
         )
 
