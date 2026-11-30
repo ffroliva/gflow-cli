@@ -488,6 +488,7 @@ codes are the ones documented in the mode verb's section below.
 | `video generate PROMPT` | `video t2v` |
 | `video generate PROMPT --initial-frame F [--end-frame E]` | `video i2v` |
 | `video generate PROMPT --ref IMAGE` | `video r2v` |
+| `video generate PROMPT --reference-entity ID` (with or without `--ref`) | `video r2v` |
 | `video generate` with a frame **and** `--ref` | usage error (exit 2) naming `video i2v` and `video r2v` |
 
 ```bash
@@ -499,7 +500,7 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
 
 - The resolved verb parses the arguments itself, so its defaults, limits, environment
   variables and checks apply exactly as on a direct call. The bridge routes on `--ref`,
-  `--initial-frame` and `--end-frame` alone. Any usage error the resolved verb raises (an
+  `--reference-entity`, `--initial-frame` and `--end-frame` alone. Any usage error the resolved verb raises (an
   option it does not take, or one of its own rules) is exit 2,
   followed by a line naming the verb the bridge picked:
 
@@ -515,9 +516,9 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
   $ gflow video generate "a knight" --end-frame a.png
   Error: --end-frame needs --initial-frame (that is `gflow video i2v`).
   ```
-- A character by id (`--reference-entity`) without `--ref` is passed to `video t2v`
-  unchanged, with whatever `video t2v` does with it on the host Flow serves (see that
-  section); with a frame it is a usage error, because `video i2v` takes none.
+- A character by id (`--reference-entity`) resolves to `video r2v`, with or without
+  `--ref` (#1213); with a frame it is a usage error, because `video i2v` takes none.
+  To send a character with a text-to-video, call `video t2v` directly.
 - The file destination is `--out-file PATH` (`gflow image generate "a cat" --out-file cat.png`).
   `-o/--output` selects the output format (`json|table|id`). Passing a file path to `-o` is a usage error (exit 2).
 - `--json` emits the resolved verb's payload (its `command` is the mode verb, e.g.
@@ -1148,14 +1149,16 @@ upload fallback).
 ## `gflow video r2v`
 
 Reference-to-video (Flow "ingredients"): condition a generation on reference
-images. Per-model cap: `omni-flash` and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. Fires
+images, saved characters, or both. At least one `--ref` or `--reference-entity` is
+required; with neither the command is a usage error (exit 2), the same rule as the MCP
+tool's `mode="r2v"`. Per-model cap: `omni-flash` and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. Fires
 `batchAsyncGenerateVideoReferenceImages`.
 
 ```text
-gflow video r2v PROMPT --ref IMG [--ref IMG ...] [--model] [--duration] [--resolution] [--count] [--aspect] [...]
+gflow video r2v PROMPT [--ref IMG ...] [--reference-entity ID [--reference-entity-name NAME] ...] [--model] [--duration] [--resolution] [--count] [--aspect] [...]
 
 Options:
-  --ref PATH                Reference image; repeat for up to 7 (omni-flash, omni-1.2-flash) / 3 (veo). [required]
+  --ref PATH                Reference image; repeat for up to 7 (omni-flash, omni-1.2-flash) / 3 (veo).
   --resolution [360p|720p]  Video resolution ('360p' or '720p', supported on omni-flash and omni-1.2-flash; on any other
                         model, or on the labs editor, the run stops before submit with exit 11
                         and no credits spent).
@@ -1170,6 +1173,7 @@ Options:
 ```bash
 gflow video r2v "a knight in this armor walks forward" --ref armor.png
 gflow video r2v "blend these worlds" --ref a.png --ref b.png --ref c.png --model omni-1.2
+gflow video r2v "she waves at the camera" --reference-entity <entityId> --reference-entity-name Ana
 ```
 
 > **On Flow's migrated `flow.google.com` host (#639)** — a moved account, or

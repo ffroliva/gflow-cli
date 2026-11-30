@@ -495,6 +495,48 @@ def test_r2v_rejects_quality_model(tmp_path: Path) -> None:
     assert "does not support R2V" in result.output
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [[], ["--reference-entity-name", "Bob"]],
+    ids=["nothing", "name-without-id"],
+)
+def test_r2v_without_ref_or_entity_is_a_usage_error(extra: list[str], tmp_path: Path) -> None:
+    """#1213: r2v needs --ref or --reference-entity (the MCP twin's rule); exit 2, no run."""
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._run_r2v", new_callable=AsyncMock) as mock_run,
+    ):
+        result = CliRunner().invoke(video, ["r2v", "a prompt", *extra])
+    assert result.exit_code == 2, result.output
+    assert "--ref" in result.output
+    assert "--reference-entity" in result.output
+    mock_run.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "entities",
+    [["--reference-entity", "e1"], ["--reference-entity", "e1", "--reference-entity", "e2"]],
+    ids=["one", "several"],
+)
+def test_r2v_runs_with_only_a_character(entities: list[str], tmp_path: Path) -> None:
+    """#1213: a saved character alone is a reference; r2v runs with no --ref."""
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._run_r2v", new_callable=AsyncMock) as mock_run,
+    ):
+        result = CliRunner().invoke(
+            video,
+            ["r2v", "a knight", *entities, "--reference-entity-name", "Bob", "--model", "veo-fast"],
+        )
+    assert result.exit_code == 0, result.output
+    kwargs = mock_run.await_args.kwargs
+    assert kwargs["refs"] == ()
+    assert kwargs["reference_entities"] == tuple(entities[1::2])
+    assert kwargs["reference_entity_names"] == ("Bob",)
+
+
 def test_r2v_accepts_seven_refs_for_omni_flash(tmp_path: Path) -> None:
     """omni-flash accepts up to 7 refs; the cap guard must pass them through."""
     runner = CliRunner()
