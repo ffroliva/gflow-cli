@@ -1915,7 +1915,7 @@ async def gflow_upscale_image(
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
         "flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). "
-        "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
+        "Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
         "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
