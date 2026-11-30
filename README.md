@@ -31,7 +31,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.108.0 | Why |
+| Command | Browser mode in v0.109.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` at 9:16, count 1, no reference: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -60,11 +60,11 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.108.0 | Why |
+| Command | Browser mode in v0.109.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
-| `image upload` | headed | Needs the retired labs.google session token on an account served flow.google.com ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so headless is unmeasured |
+| `image upload` | headed | Needs the retired labs.google session token on an account served flow.google.com ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so a successful headless upload has never been observed |
 | `image upscale --scale 2k` | headed | Headless was refused as unusual activity on one of two accounts while headed passed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)); 4K too |
 | `movie run` (with characters or instruction cards) | headed | Characters and instruction cards are set up in Flow's UI, which is not measured headless |
 | agent-only composer | the command's own launch (unmeasured) | Recognised only after the page loads, so it runs in the browser the command launched; no account available was served it ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), so headless on it is unmeasured |
@@ -84,7 +84,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.108.0 | Why |
+| Command | Browser mode in v0.109.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -254,7 +254,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (29 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (30 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
@@ -311,7 +311,7 @@ Not when you register `gflow mcp run --no-spend`: the credit-spending tools are 
 
 ### Does it run headless or on a server?
 
-Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend` on flow.google.com also drives the interface, but headless); on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
+Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend`, `media trash`/`restore`, `image i2i` with one local reference, the 720p and 270p video exports, capped text-to-video, reference-to-video from one local image and a plain `movie run` also drive the interface, but headless); on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
 
 ### Does it work with flow.google.com as well as labs.google?
 
