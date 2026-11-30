@@ -91,6 +91,54 @@ check red rather than reporting silently on the dashboard. Browser-automation
 and live-auth transports are coverage-excluded (e2e-tested, not unit-tested).
 See [docs/GITHUB.md § SonarCloud Quality Gate](GITHUB.md#sonarcloud-quality-gate).
 
+### Mutation testing (mutmut)
+
+Mutation testing is a measurement, not a merge gate. mutmut 3.8.1 does not run on
+Windows; run it in WSL on an ext4 clone (never on `/mnt/c`), with a `.pth` file that
+points `site-packages` at `mutants/src` in place of the editable install, and this
+configuration appended to the clone's `pyproject.toml`:
+
+```toml
+[tool.mutmut]
+paths_to_mutate = ["src/gflow_cli/api/client.py"]
+also_copy = ["src/gflow_cli", "tests", "samples", "skills", "docs", "website", "scripts"]
+pytest_add_cli_args = ["--deselect", "tests/api/test_client_facade_contract.py::test_method_set_and_signatures_are_unchanged"]
+pytest_add_cli_args_test_selection = ["tests/api"]
+```
+
+The deselected test pins method signatures, which mutmut's trampoline changes.
+
+**`src/gflow_cli/api/client.py`, browser lifecycle (#1249, #1265, #1266).** The first
+run left 222 of 602 mutants alive, all in the lifecycle code (launch, cookies, close,
+`__aenter__`/`__aexit__`, `health_check`). The tests in
+`tests/api/test_client_lifecycle.py` kill the 22 that change behaviour and pin the
+diagnostic events operators read: the canary keeps the run's structlog lines in its JUnit
+([E2E_TESTING.md](E2E_TESTING.md) names `client.context_cookie_state` as the deciding line
+for an auth 401), and #222 triage reads `client.persistent_context_launch`. No code
+parses these events: incident bundles do not embed structlog output and `gflow doctor`
+does not read it. The pinned contract is the event name plus these fields:
+
+| Event | Fields pinned |
+|---|---|
+| `client.persistent_context_launch` | `channel`, `chrome_strategy_requested`, `chrome_executable`, `user_data_dir`, `cookies_db_present`, `cookies_db_path`, `platform`, `launch_args`, `ignore_default_args`, `password_store_basic`, `proxy` |
+| `client.context_cookie_state` | `context_cookie_count`, `flow_session_cookie_present`, `flow_session_cookie_expired`, `google_sapisid_present` |
+| `client.preread_flow_cookies` / `client.context_cookies_seeded` | `preread_count`, `preread_session` / `seeded_count`, `seeded_session` |
+| `client.har_capture_enabled`, `client.chrome_strategy_downgraded` | warning level, `har_path`, a `hint` that names cookies, a `detail` that names the remedy |
+| `*_failed` / `*_error` cookie events | `error` (the exception type name) |
+| `client.relaunch_skipped` | `generation` |
+
+The remaining survivors are recorded as equivalent and are not tested:
+
+- **Case-only string mutants** (upper or lower case of a hint, a detail or an error
+  message): a test would only pin the wording.
+- **Literal and argument mutants with no observable effect**: the `exc_info=True` flag
+  and event names of best-effort `warning` lines in teardown paths
+  (`transport_teardown_error`, `client.har_chmod_failed`, `client.relaunch_cleanup_error`,
+  `incident.retention_error`, `health_check_failed`), the explanatory text inside the
+  remediation hints, and the `run_teardown_step` `owner`/`step` labels, which only name
+  a step in a teardown warning. None of them changes control flow, a raised error's type
+  or exit code, or a field listed above.
+
 ### Merging feature PRs into develop
 
 - Squash merge preferred — keeps `develop` history linear.
