@@ -189,6 +189,8 @@ do not use this option.
 
 ## Recipes
 
+For character or prop sheets with filenames a film template expects, follow the [film image recipe](https://github.com/ffroliva/gflow-cli/blob/main/docs/FILM_IMAGE_RECIPE.md). It covers reference images and the actual saved image format.
+
 ### Single image (most common)
 
 ```bash

@@ -397,3 +397,61 @@ async def test_a_page_read_never_lifts_a_throttle_window(
     await credits._fetch_once(meta)  # pyright: ignore[reportPrivateUsage]
 
     assert meta.profile_dir in flow_wire._throttled  # pyright: ignore[reportPrivateUsage]
+
+
+# --- #1632: a zero balance over the real wire parser reaches both surfaces as 0 ----------
+
+_ZERO_BODY = (
+    ")]}'\n\n10\n"
+    '[["wrb.fr","nzlxg","[null,1,2,2,null,null,[1797690472,788000000]]",'
+    'null,null,null,"generic"]]\n'
+)
+
+
+@pytest.fixture
+def zero_wire(monkeypatch: pytest.MonkeyPatch, page: type[_Page]) -> type[_Page]:
+    """The real ``read_credits`` and ``from_nzlxg``, fed Flow's measured zero-balance reply."""
+    import httpx
+
+    async def rpc(*_a: Any, **_kw: Any) -> tuple[httpx.Response, float]:
+        return httpx.Response(200, text=_ZERO_BODY), 0.01
+
+    monkeypatch.setattr(flow_wire, "_execute_direct_rpc", rpc)
+    monkeypatch.setattr(credits.profile_store, "resolve_profile", lambda _v: "one")
+    monkeypatch.setattr(credits.profile_store, "list_profiles", lambda: [_meta()])
+    page.result = AssertionError("the browser must not answer a readable zero balance")
+    return page
+
+
+def test_credits_user_json_reports_a_zero_balance(
+    monkeypatch: pytest.MonkeyPatch, zero_wire: type[_Page]
+) -> None:
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli import cli_credits
+    from gflow_cli.cli import main
+
+    monkeypatch.setattr(cli_credits, "_resolve_profile", lambda profile: profile or "one")
+    monkeypatch.setattr(cli_credits, "_make_provider_dir", lambda profile: None)
+    result = CliRunner().invoke(
+        main, ["credits", "user", "--profile", "one", "--json"], catch_exceptions=False
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["credits"] == 0
+    assert zero_wire.built == 0
+
+
+async def test_mcp_get_credits_reports_a_zero_balance(
+    monkeypatch: pytest.MonkeyPatch, zero_wire: type[_Page]
+) -> None:
+    from gflow_cli.mcp import tools
+
+    monkeypatch.setattr(tools, "_resolve_and_validate_profile", lambda _p: "one")
+
+    result = await tools.gflow_get_credits(profile="one")
+
+    assert result["status"] == "ok" and result["credits"] == 0
+    assert zero_wire.built == 0

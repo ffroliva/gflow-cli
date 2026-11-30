@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 import structlog
@@ -27,6 +28,7 @@ from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._common import flow_host_kind
+from gflow_cli.api.transports._mc_common import SUBMIT_RPCS, batch_rpcids, url_rpcids
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, VideoResult
@@ -220,6 +222,73 @@ async def test_e2e_end_frame_binds_the_second_chip_and_submits_interpolation(
     # `*_first_last*`, Omni 1.2 `*_i2v_fl_*` (#1178).
     fl = migrated_composer._I2V_FIRST_LAST_TOKEN  # pyright: ignore[reportPrivateUsage]
     assert "interpolation" in key or "first_last" in key or fl.search(key), hit
+
+
+def _submit_rpcid(url: str, body: str) -> str | None:
+    """The first submit rpc anywhere in a request's batch, as production detects it: a
+    submit can ride second (``rpcids=uwAyfb,MZZa6b``, #1529), so the first id is not enough."""
+    return next((r for r in batch_rpcids(url_rpcids(url), body) if r in SUBMIT_RPCS), None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_auth
+async def test_e2e_r2v_two_local_refs_bind_as_media_chips_at_zero_cost(
+    e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """$0 (#1581): two local references commit through the shared ``@`` picker as two media
+    chips named after their uploads, and the aborted ``MZZa6b`` body carries both ids.
+
+    ``_mention_by_name`` serves r2v and extend (and i2i local refs as a fallback); this
+    covers the r2v composer. The submit guard is installed before the first mention.
+    """
+    project = _project_id()
+    _set_flow_host(monkeypatch, None)
+    refs = tuple(_write_reference(tmp_path / n) for n in ("r2v_one.png", "r2v_two.png"))
+    request = GenerateVideoRequest(prompt=_PROMPT, mode=Mode.R2V, reference_images=refs)
+    transport = UiAutomationTransport()
+    captured: list[dict[str, object]] = []
+    ids: list[str] = []
+
+    async def block_submit(route: Any, request: Any) -> None:
+        # Installed before the first mention: a stray Enter in the composer is a submit.
+        body = migrated_composer.request_body(request)
+        rpcid = _submit_rpcid(str(request.url), body)
+        if rpcid:
+            captured.append({"rpcid": rpcid, "ids": [i in body for i in ids]})
+            await route.abort()  # never reaches Flow
+            return
+        await route.fallback()
+
+    try:
+        await transport.setup(e2e_profile_dir)
+        page = transport._page  # noqa: SLF001 - the e2e reads the live page
+        assert page is not None
+        composer = MigratedComposer()
+        await composer.ensure_editor(page, project, timeout_s=45.0)
+        await page.route(migrated_composer.BATCHEXECUTE_GLOB, block_submit)
+        await composer.apply_video_settings(page, request)
+        ids.extend(await composer.attach_references(page, project, refs))
+        await composer.send_prompt(page, _PROMPT, append=True)
+        chips = await composer.read_chips(page)
+        assert not captured, f"a submit left before the click: {captured}"
+        assert len(ids) == 2 and len(set(ids)) == 2, ids
+        assert [c["reference_type"] for c in chips] == ["media", "media"], chips
+
+        submit = (
+            page.locator("button")
+            .filter(has=migrated_composer._ligature(page, "arrow_forward"))  # noqa: SLF001
+            .first
+        )
+        await submit.click(timeout=15_000)
+        for _ in range(40):
+            if captured:
+                break
+            await page.wait_for_timeout(250)
+    finally:
+        await transport.teardown()
+
+    assert captured, "the submit click produced no batchexecute request"
+    assert captured[0] == {"rpcid": "MZZa6b", "ids": [True, True]}
 
 
 @pytest.mark.asyncio

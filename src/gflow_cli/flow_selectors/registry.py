@@ -9,7 +9,12 @@ State-gated entries (sidebar close) wait for `Reach` — see spec R4.
 
 from __future__ import annotations
 
+from datetime import date
+
+from gflow_cli.api.model_catalog import retirement_due
 from gflow_cli.api.transports import migrated_composer, mode_control, ui_automation
+from gflow_cli.api.transports._mc_common import VIDEO_MODEL_MENU_MATCHERS, ModelMenuMatcher
+from gflow_cli.api.video import VideoModel
 from gflow_cli.config import UiMode
 from gflow_cli.flow_selectors.model import Selector, Surface
 
@@ -96,6 +101,35 @@ SELECTORS: tuple[Selector, ...] = (
         note="#799's agent-only composer: its Agent-settings button.",
     ),
 )
+
+#: The migrated settings pane's video model picker (#622), graded by entry label with
+#: the driver's own matchers (`grading.grade_menu`): the entries carry no structural
+#: anchor, only the product name, which is not localized. The picker has broken twice
+#: (`_video_common.py`'s VIDEO_MODEL_OPTION_SELECTORS history).
+VIDEO_MODEL_MENU: dict[str, ModelMenuMatcher] = {
+    f"migrated.model_menu.{model.value}": matcher
+    for model, matcher in VIDEO_MODEL_MENU_MATCHERS.items()
+}
+#: Shown only for some tiers (Quality) or while Flow throttles (Lower Priority).
+_TIER_OR_LOAD_DEPENDENT = (VideoModel.VEO_3_1_QUALITY, VideoModel.VEO_3_1_LITE_LOWER_PRIORITY)
+#: The one entry matched by a tag, not a full label: every throttled model carries it, so
+#: several hits are Flow's load. Every other entry with two hits is refused, as the driver does.
+VIDEO_MODEL_MENU_REPEATABLE = frozenset(
+    {f"migrated.model_menu.{VideoModel.VEO_3_1_LITE_LOWER_PRIORITY.value}"}
+)
+
+
+def video_model_menu_optional(today: date) -> frozenset[str]:
+    """The picker entries whose absence is not drift on ``today``.
+
+    Tier- or load-dependent entries always; a picker model from the day its retirement is
+    due (``model_catalog.retirement_due``, with its one-day grace), so a planned retirement
+    does not fail the canary every night.
+    """
+    retired = {m for m in VIDEO_MODEL_MENU_MATCHERS if retirement_due(m, today=today)}
+    return frozenset(
+        f"migrated.model_menu.{model.value}" for model in {*_TIER_OR_LOAD_DEPENDENT, *retired}
+    )
 
 
 def for_surface(surface_key: str) -> tuple[Selector, ...]:
