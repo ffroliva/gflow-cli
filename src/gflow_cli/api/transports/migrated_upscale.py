@@ -151,8 +151,9 @@ async def find_download_menu_item(
     it is a format name, not a translated label. A present-but-disabled item is the
     caller's tier gate (exit 22).
 
-    Flow decides the offered scales per media (#1338, measured 2026-11-18): a Veo 3.1
-    Lite clip lists only 270p and 720p, an Omni 1.2 Flash clip 270p, 360p and 720p. So
+    Flow decides the offered scales per media, and the offer changes (#1338, measured
+    2026-11-18; #559, 2026-11-30): an Omni 1.2 Flash clip lists 270p, 360p and 720p, and a
+    Veo 3.1 Lite clip went from 270p and 720p to also listing 1080p. So
     a token missing from a menu whose other items carry scale tokens is Flow not
     offering it (exit 22, naming what it does offer and which of those ``accepted``
     holds); a menu with no scale token at all, or one whose text does carry ``token``,

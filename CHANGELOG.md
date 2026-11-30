@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Tests
 
+- The live proof that an unlisted upscale scale is exit 22 uses an Omni 1.2 Flash clip, pinned to the download menu: Flow began listing 1080p for Veo 3.1 Lite clips (measured 2026-11-30), so the nightly canary reported it RED ([#559](https://github.com/ffroliva/gflow-cli/issues/559)). `docs/USAGE.md` and the `gflow_upscale_video` description no longer say a Lite clip lists no 1080p.
 - `tests/test_problem_details_extensions.py` imports every module that subclasses an `errors.py` class before it checks each error class's declared defaults, so `CharacterNotFoundError` and `RelaunchFailed` are checked even when the file runs alone ([#1663](https://github.com/ffroliva/gflow-cli/issues/1663)).
 - The browser-launch and cookie diagnostic events of `FlowApiClient` (`client.persistent_context_launch`, `client.context_cookie_state`, `client.preread_flow_cookies`, `client.context_cookies_seeded`, `client.har_capture_enabled` and their failure events) have their event names and the field keys and values that triage reads pinned by tests, and the remaining mutmut survivors in the client lifecycle are recorded as equivalent in `docs/DEVELOPMENT.md` (#1266).
 
