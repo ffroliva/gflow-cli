@@ -230,7 +230,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
-
 - **Follow-ups from the v0.104.0 and v0.105.0 documentation reviews
   ([#1407](https://github.com/ffroliva/gflow-cli/issues/1407)).** The synopsis, option blocks,
   index routes, architecture inventory, configuration, authentication, capabilities, media
