@@ -39,3 +39,15 @@ Feature: Pre-submit credit cap enforcement against Flow's live quote
     Given a live classic Flow project served by flow.google.com with paid video E2E enabled
     When MCP requests an omni-1.2-flash 4-second x1 360p 9:16 video with max_credits 10
     Then the MCP tool completes on the UI route at the expected visibility
+
+  @e2e_video
+  Scenario: A reference-to-video from one local image runs headless on the CLI (#1554)
+    Given a live classic Flow project served by flow.google.com with paid video E2E enabled
+    When the operator requests an omni-1.2-flash 4-second 360p r2v from one local image with max_credits 10
+    Then the CLI completes on the UI route at the expected visibility
+
+  @e2e_video
+  Scenario: A reference-to-video from one local image runs headless over MCP (#1554)
+    Given a live classic Flow project served by flow.google.com with paid video E2E enabled
+    When MCP requests an omni-1.2-flash 4-second 360p r2v from one local image with max_credits 10
+    Then the MCP tool completes on the UI route at the expected visibility

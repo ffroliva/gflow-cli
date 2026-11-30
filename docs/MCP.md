@@ -114,7 +114,7 @@ An omitted parameter cannot clear that environment default for one MCP call.
 400 problem-details envelope), the twin of the CLI's `--browser-visibility`; omitted, the
 server's `GFLOW_CLI_BROWSER_VISIBILITY` applies. Under `auto`, a measured shape runs with a
 headless browser that only mints the reCAPTCHA token and is sent over direct HTTP; any other
-shape, and every video with a `max_credits` cap, opens a headed browser, except a capped text-to-video of an explicit measured model, duration and resolution, which runs headless (#1554). The exception is
+shape, and every video with a `max_credits` cap, opens a headed browser, except a capped text-to-video of an explicit measured model, duration and resolution, which runs headless (#1554). A `gflow_generate_video` reference-to-video from exactly one local image (no saved asset, character or `@` mention, count 1) runs headless too. The exception is
 `gflow_extend_video` on `flow.google.com`: it drives Flow's UI, which is measured headless, so
 `auto` runs it headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)), as do the page fallback of
 `gflow_media_trash` / `gflow_media_restore`, a `gflow_generate_image` call whose only reference

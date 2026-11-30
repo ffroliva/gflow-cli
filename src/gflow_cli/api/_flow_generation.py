@@ -273,12 +273,11 @@ def video_fallback_setting(
     launched: BrowserVisibility,
     request: GenerateVideoRequest,
 ) -> VisibilitySetting:
-    """:func:`_keep_headless_fallback` for the capped measured-shape text-to-video surface."""
+    """:func:`_keep_headless_fallback` for the measured headless video surfaces."""
     from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
 
-    return _keep_headless_fallback(
-        setting, launched, direct_route.cap_is_the_only_ui_reason(request)
-    )
+    measured = direct_route.headless_video_surface(request) is not None
+    return _keep_headless_fallback(setting, launched, measured)
 
 
 class GenerationSurface(WorkspaceSurface):
