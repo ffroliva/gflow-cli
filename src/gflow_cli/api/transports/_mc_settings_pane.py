@@ -601,7 +601,7 @@ class SettingsPaneMixin(EditorGateMixin):
         # (#539 — the labs A/B that proved a `.first` on an ambiguous selector picks a
         # tier the user never asked for, and Flow bills for it).
         offered = [t.strip() for t in await items.all_text_contents()]
-        hits = [i for i, text in enumerate(offered) if matcher.matches(text)]
+        hits = matcher.hits(offered)
         if not hits:
             await page.keyboard.press("Escape")
             # #1375: stated whatever today's date is, since Flow may move the day.
@@ -651,7 +651,7 @@ class SettingsPaneMixin(EditorGateMixin):
         items = page.locator(MENU_ITEM)
         await items.first.wait_for(state="visible", timeout=5000)
         offered = [text.strip() for text in await items.all_text_contents()]
-        hits = [index for index, text in enumerate(offered) if matcher.matches(text)]
+        hits = matcher.hits(offered)
         if len(hits) != 1:
             await page.keyboard.press("Escape")
             raise ConfigurationError(

@@ -204,6 +204,15 @@ def _mapped_keys() -> dict[str, str]:
 _GRACE = timedelta(days=1)
 
 
+def retirement_due(model: VideoModel, *, today: date) -> bool:
+    """Whether ``model``'s retirement is due: from one day before its date in :data:`RETIRES_ON`.
+
+    The day of grace is because Flow's date has no zone and ``today`` is local or UTC.
+    """
+    due = retires_on(model)
+    return due is not None and today >= due - _GRACE
+
+
 class Drift(StrEnum):
     """What one catalog difference means for ``gflow doctor``. Only ``BREAK`` warns (exit 33)."""
 
@@ -261,8 +270,8 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     ]
     for key, model in mapped.items():
         if key not in by_key:
-            due = retires_on(video[key]) if key in video else None
-            kind = Drift.RETIRED if due is not None and today >= due - _GRACE else Drift.BREAK
+            due = key in video and retirement_due(video[key], today=today)
+            kind = Drift.RETIRED if due else Drift.BREAK
             diffs.append(Difference(kind, f"removed family {key}: gflow maps {model}"))
     diffs += [
         Difference(Drift.IGNORED, f"removed family {key}: listed as ignored in gflow")

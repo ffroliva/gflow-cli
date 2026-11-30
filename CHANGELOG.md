@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The nightly selector-drift check watches the video model picker ([#622](https://github.com/ffroliva/gflow-cli/issues/622)).** The canary's zero-credit `migrated_editor` e2e opens the settings pane's model picker once, grades each entry by its full label with the driver's own matchers (an entry matching no item is drift, two items is ambiguous), closes it with Escape, clicking no model. To read the picker it briefly switches a settings pane in Image mode to Video and restores it, comparing the settings label before and after on every path, so a failed restore fails as `migrated.model_menu.restore`, apart from an unreadable picker (`migrated.model_menu.picker`). Quality, the `[Lower Priority]` tier and any model from one day before its date in `RETIRES_ON` are graded optional, and only the tag-matched `[Lower Priority]` entry may match several items; the agent-only composer has no picker and is skipped.
+
 ### Changed
 
 - **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**
