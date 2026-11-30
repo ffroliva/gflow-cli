@@ -21,7 +21,7 @@ from gflow_cli._cli_helpers import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import resolve_max_credits
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint, ProjectInfo
-from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.image import GenerateImageRequest, partial_missing_ids
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
@@ -445,15 +445,8 @@ class FlowWorker:
                                 saved = await client.download_image(img, target)
                                 saved_paths.append(saved)
                         except BaseException as exc:
-                            # #1477: some files saved is a partial result; the task
-                            # completes and its checkpoint names the missing ids.
-                            if saved_paths and isinstance(exc, Exception):
-                                logger.warning(
-                                    "image.partial_download",
-                                    saved=len(saved_paths),
-                                    error_class=type(exc).__name__,
-                                )
-                            else:
+                            # #1477: some files saved -> a partial result; the task completes.
+                            if partial_missing_ids(images, saved_paths, exc) is None:
                                 # #1035: Flow generated these; only the local copy
                                 # failed. The failure funnel below turns this STARTED
                                 # row FAILED and puts the first id on the task row.

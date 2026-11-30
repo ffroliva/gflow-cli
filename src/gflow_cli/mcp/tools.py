@@ -1142,7 +1142,8 @@ async def gflow_generate_image(
         null when none was recorded. It cannot be requested.
         When a download fails after some images were saved, the task is still
         'completed': 'files' lists the saved ones, and 'partial' (true), 'requested',
-        'returned', 'missing_media_ids', 'charged' and 'next_action' are added (#1477).
+        'returned', 'missing_media_ids', 'charged' ('no'), 'next_action' ('reconcile')
+        and 'retryable' are added (#1477).
         On failure, 'status' is 'failed' or 'error' with an RFC 9457 'error' dict; when
         Flow made media before the failure, 'flow_media_id' and 'flow_project_id' name it.
     """

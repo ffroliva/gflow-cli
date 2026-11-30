@@ -326,8 +326,9 @@ were not saved are printed on stderr, and the `--json` result adds:
 | `requested` | Images asked for (`--count`) |
 | `returned` | Images saved |
 | `missing_media_ids` | Media ids Flow made that were not saved; they stay in the Flow project |
-| `charged` | `yes`: the images were made, so re-running them spends the daily image quota again |
-| `next_action` | `reconcile`: fetch the missing ids from the project rather than regenerating |
+| `charged` | `no`: image generation spends no credits (see [`charged`](#charged)) |
+| `next_action` | `reconcile`: fetch the missing ids from the Flow project instead of regenerating them, which would spend the daily image quota again |
+| `retryable` | `false` |
 
 The catalog records the run as succeeded: the missing images keep their asset rows with
 no local file. When no image was saved the run stays a failure, and its stderr hint names

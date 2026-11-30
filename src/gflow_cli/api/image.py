@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.config import UiMode
     from gflow_cli.tools.invocation import AppliedTool
 
@@ -45,6 +46,8 @@ __all__ = [
     "IMAGES_MISSING_HINT",
     "images_missing_warning",
     "PARTIAL_RESULT_EXIT_CODE",
+    "exit_if_partial",
+    "partial_missing_ids",
     "partial_result_fields",
     "_build_batch_generate_images_body",
 ]
@@ -83,8 +86,11 @@ def partial_result_fields(
 ) -> dict[str, Any]:
     """#1477: the members of a result whose downloads stopped part-way, else ``{}``.
 
-    ``returned`` counts the saved files. The images were made, so a re-run spends again.
+    ``returned`` counts the saved files. ``charged`` is ``no`` (images spend daily
+    quota, not credits); ``reconcile`` means fetch the missing ids, not regenerate.
     """
+    from gflow_cli.errors import outcome_members  # lazy: keep the api layer import-light
+
     if not missing_media_ids:
         return {}
     return {
@@ -92,9 +98,39 @@ def partial_result_fields(
         "requested": requested,
         "returned": returned,
         "missing_media_ids": list(missing_media_ids),
-        "charged": "yes",
-        "next_action": "reconcile",
+        **outcome_members("no", "reconcile"),
     }
+
+
+def partial_missing_ids(
+    images: Sequence[GeneratedImage], saved_paths: Sequence[Path], exc: BaseException
+) -> list[str] | None:
+    """#1477: the unsaved media ids when a download raised after a file was saved.
+
+    ``None`` keeps the failure path: no file saved, or an interrupt / cancel
+    (not an ``Exception``), which must never read as a finished partial result.
+    """
+    if not saved_paths or not isinstance(exc, Exception):
+        return None
+    import structlog
+
+    from gflow_cli.redaction import redact_sensitive_text
+
+    missing = [image.media_name for image in images[len(saved_paths) :]]
+    structlog.get_logger(__name__).warning(
+        "image.partial_download",
+        flow_media_ids=missing,
+        saved=len(saved_paths),
+        error_class=type(exc).__name__,
+        error=redact_sensitive_text(str(exc)),
+    )
+    return missing
+
+
+def exit_if_partial(images: Sequence[GeneratedImage], saved_paths: Sequence[Path]) -> None:
+    """#1477: exit 80 once a partial result has been printed and recorded."""
+    if len(saved_paths) < len(images):
+        raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
 
 class Aspect(StrEnum):

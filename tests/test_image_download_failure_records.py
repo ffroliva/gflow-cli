@@ -240,7 +240,9 @@ def temp_db(tmp_path: Path) -> Iterator[DataStore]:
         store.close()
 
 
-def _worker_client(images: list[GeneratedImage], fail_from: int) -> MagicMock:
+def _worker_client(
+    images: list[GeneratedImage], fail_from: int, error: BaseException | None = None
+) -> MagicMock:
     """Downloads succeed for the first ``fail_from`` images, then raise."""
     client = MagicMock()
     client.__aenter__ = AsyncMock(return_value=client)
@@ -252,7 +254,7 @@ def _worker_client(images: list[GeneratedImage], fail_from: int) -> MagicMock:
     async def _download(image: GeneratedImage, target: Path) -> Path:
         calls.append(1)
         if len(calls) > fail_from:
-            raise PermissionError(13, "Permission denied")
+            raise error or PermissionError(13, "Permission denied")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"\x89PNG")
         return target
@@ -336,7 +338,7 @@ def test_mcp_failed_reply_carries_the_media_and_project_id(
 # ---------------------------------------------------------------------------
 
 
-def _second_download_fails(client: MagicMock) -> MagicMock:
+def _second_download_fails(client: MagicMock, error: BaseException | None = None) -> MagicMock:
     client.create_project = AsyncMock(return_value=ProjectInfo(project_id=PROJECT, title="t"))
     client.transport.last_image_route = "migrated"
     calls: list[int] = []
@@ -344,7 +346,7 @@ def _second_download_fails(client: MagicMock) -> MagicMock:
     async def _download(_img: GeneratedImage, target: Path) -> Path:
         calls.append(1)
         if len(calls) > 1:
-            raise PermissionError(13, "Permission denied")
+            raise error or PermissionError(13, "Permission denied")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"\x89PNG")
         return target
@@ -384,8 +386,9 @@ def test_t2i_partial_download_reports_the_saved_file_and_the_missing_id(tmp_path
     assert payload["requested"] == 2
     assert payload["returned"] == 1
     assert payload["missing_media_ids"] == ["p2"]
-    assert payload["charged"] == "yes"
+    assert payload["charged"] == "no"  # images spend daily quota, not credits
     assert payload["next_action"] == "reconcile"
+    assert payload["retryable"] is False
     assert [i["media_name"] for i in payload["images"]] == ["p1"]
     assert Path(payload["images"][0]["local_path"]).is_file()
     assert "p2" in result.stderr
@@ -443,6 +446,8 @@ def _mcp_generate(temp_db: DataStore, tmp_path: Path, client: MagicMock, **kwarg
 
 
 def _assert_partial_reply(reply: dict[str, Any]) -> None:
+    assert reply.get("charged") == "no", reply
+    assert reply.get("next_action") == "reconcile", reply
     assert reply["status"] == "completed", reply
     assert reply["partial"] is True
     assert reply["requested"] == 2
@@ -531,3 +536,54 @@ def test_manifest_batch_download_failure_keeps_the_generation(tmp_path: Path) ->
                 )
             )
         _assert_one_failed_op_holding(store, ["media-a"])
+
+
+def test_ctrl_c_after_a_saved_image_stays_on_the_failure_path(tmp_path: Path) -> None:
+    """#1477: an interrupt is never a partial result: no exit 80, the op stays STARTED."""
+    client = _second_download_fails(
+        _make_t2i_client(
+            images=[_make_generated_image(media_name="k1"), _make_generated_image(media_name="k2")]
+        ),
+        KeyboardInterrupt(),
+    )
+    args = ["image", "t2i", "a cat", "--count", "2", "--out", str(tmp_path / "out")]
+    result = _invoke(args, client, tmp_path)
+
+    assert result.exit_code == 130, result.output
+    with _store() as store:
+        assert [o["status"] for o in _ops(store)] == [OperationStatus.STARTED.value]
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), asyncio.CancelledError()])
+def test_worker_interrupt_after_a_saved_image_is_not_completed(
+    temp_db: DataStore, tmp_path: Path, error: BaseException
+) -> None:
+    from gflow_cli.worker.daemon import FlowWorker
+    from gflow_cli.worker.queue import QueueRepository
+
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-1477-int",
+        profile_name="default",
+        task_type="t2i",
+        payload={
+            "prompt": "a cat",
+            "count": 2,
+            "project_id": PROJECT,
+            "output_file": str(tmp_path / "out" / "cat.png"),
+        },
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    client = _worker_client([_image("i1"), _image("i2")], fail_from=1, error=error)
+    with (
+        patch("gflow_cli.worker.daemon.FlowApiClient", return_value=client),
+        pytest.raises(type(error)),
+    ):
+        asyncio.run(worker.process_task(task))
+    worker.close()
+
+    row = repo.get_task("task-1477-int")
+    assert row is not None
+    assert row.status != "completed"
+    assert "missing_media_ids" not in (row.checkpoint or {})
+    assert [o["status"] for o in _ops(temp_db)] == [OperationStatus.STARTED.value]

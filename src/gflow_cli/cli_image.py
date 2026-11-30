@@ -59,13 +59,14 @@ from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import (
     IMAGES_MISSING_HINT,
-    PARTIAL_RESULT_EXIT_CODE,
     AgentInstruction,
     Aspect,
     GenerateImageRequest,
     ImageRef,
     Model,
     ThinkingLevel,
+    exit_if_partial,
+    partial_missing_ids,
     recorded_in_project,
     reference_cap_for,
 )
@@ -1197,11 +1198,7 @@ async def _generate_verify_download(
             requested=count,
         )
     except BaseException as exc:  # Ctrl-C mid-download must keep the ids too
-        if saved_paths and isinstance(exc, Exception):
-            missing = [img.media_name for img in images[len(saved_paths) :]]
-            logger.warning(
-                "image.partial_download", flow_media_ids=missing, exc_type=type(exc).__name__
-            )
+        if (missing := partial_missing_ids(images, saved_paths, exc)) is not None:
             _print_undownloaded_hint(client, profile_name, project_id, missing)
             return images, saved_paths
         undownloaded.extend(
@@ -1400,7 +1397,7 @@ async def _run_t2i(
                 input_media_ids=[],
                 operation_kind="t2i",
             )
-            _exit_if_partial(images, saved_paths)
+            exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. A failed download already
         # left a STARTED row for `undownloaded` (#1035); this turns it FAILED.
@@ -1419,12 +1416,6 @@ async def _run_t2i(
         raise
     finally:
         recorder.close()
-
-
-def _exit_if_partial(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
-    """#1477: exit 80 when some images were not saved; the result is already out."""
-    if len(saved_paths) < len(images):
-        raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
 
 def _print_missing_images_note(requested: int, returned: int) -> None:
@@ -1965,7 +1956,7 @@ async def _run_i2i(
                 input_media_ids=[ref.name for ref in req.refs],
                 operation_kind="i2i",
             )
-            _exit_if_partial(images, saved_paths)
+            exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. ``req`` is None when the
         # failure predates request construction (e.g. project resolution).

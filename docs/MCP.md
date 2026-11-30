@@ -345,7 +345,7 @@ with no local copy, under one FAILED operation.
 asks for `count` > 1 and a download fails after at least one image was saved, the task is
 `completed`, not `failed`: `files` lists the saved images, and the reply (on `wait=true` and
 `tasks/get` alike) adds `partial: true`, `requested`, `returned` (images saved),
-`missing_media_ids`, `charged: "yes"` and `next_action: "reconcile"`. The missing images
+`missing_media_ids`, `charged: "no"`, `next_action: "reconcile"` and `retryable: false`. The missing images
 stay in the Flow project; fetch them from there rather than generating again, which spends
 the daily image quota again. A complete task carries none of these keys. When no image was
 saved the task still fails as described above. The CLI reports the same run with exit 80

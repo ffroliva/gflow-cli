@@ -2003,8 +2003,8 @@ with Ctrl-C leaves that operation STARTED, which `gflow doctor` reports as stuck
 the download of one image fails after at least one was saved, `image t2i` and `image i2i`
 keep and print the saved files, name the missing media id(s) and the project URL on stderr,
 and exit **80**. `--json` lists the saved images and adds `partial: true`, `requested`,
-`returned` (images saved), `missing_media_ids`, `charged: "yes"` and
-`next_action: "reconcile"`. The catalog records the run as succeeded, with the missing
+`returned` (images saved), `missing_media_ids`, `charged: "no"`,
+`next_action: "reconcile"` (fetch the missing ids rather than regenerate) and `retryable: false`. The catalog records the run as succeeded, with the missing
 images' rows kept and no local copy. Exit 0 means every image was saved; a script that
 accepts partial results can test `|| [ $? -eq 80 ]`
 ([ERRORS](ERRORS.md#partial-image-results)). `image batch` and `gflow run` still report
