@@ -1306,3 +1306,29 @@ def test_video_fallback_setting_keeps_headless_r2v(
     images = tuple(tmp_path / f"{i}.png" for i in range(refs))
     request = GenerateVideoRequest(prompt="a harbour", mode=Mode.R2V, reference_images=images)
     assert video_fallback_setting("auto", launched, request) is expected
+
+
+@pytest.mark.parametrize(
+    ("launched", "measured_run", "expected"),
+    [
+        (BrowserVisibility.HEADLESS, True, VisibilitySetting.HEADLESS),
+        (BrowserVisibility.HEADLESS, False, VisibilitySetting.AUTO),
+        (BrowserVisibility.HEADED, True, VisibilitySetting.AUTO),
+    ],
+)
+def test_video_fallback_setting_keeps_a_measured_run_headless(
+    monkeypatch: pytest.MonkeyPatch,
+    launched: BrowserVisibility,
+    measured_run: bool,
+    expected: VisibilitySetting,
+) -> None:
+    """A caller that launched a measured headless UI surface (a plain movie) keeps that
+    browser on the UI fallback, whatever its request (#1554)."""
+    from gflow_cli.api._flow_generation import video_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    reset_settings()
+    request = GenerateVideoRequest(prompt="a harbour", mode=Mode.T2V, duration=8)
+    got = video_fallback_setting("auto", launched, request, measured_run=measured_run)
+    assert got is expected

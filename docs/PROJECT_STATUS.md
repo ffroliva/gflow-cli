@@ -18,7 +18,7 @@
 **Fixed.**
 - The bonus-credit promotion dialog no longer blocks project creation (#1557).
 
-Not measured: macOS, Linux and accounts served labs.google. Headless for the remaining UI surfaces is tracked in #1554.
+Not measured: macOS, Linux and accounts served labs.google. Each UI surface was measured headless in #1554; the evidence for those that stay headed is in BROWSER_MODES, and the agent-only composer is unmeasured (#799).
 
 Full ledger: [LIVE_VERIFICATION_v0.108.0](LIVE_VERIFICATION_v0.108.0.md).
 

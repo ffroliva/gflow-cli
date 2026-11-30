@@ -811,6 +811,7 @@ HEADLESS_UI_SURFACES: Final = frozenset(
     {
         "video t2v capped",
         "video r2v",
+        "movie run",
         "video extend",
         "media trash",
         "image i2i --ref",
