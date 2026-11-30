@@ -1,7 +1,6 @@
 """Frame upload and picker interactions for i2v/r2v.
 
-A part of `MigratedComposer`, moved byte-identical from
-`migrated_composer.py` (#1249 wave 2).
+A part of `MigratedComposer`, split out of `migrated_composer.py` (#1249 wave 2).
 """
 
 # pyright: reportPrivateUsage=false
@@ -135,7 +134,7 @@ class UploadFrameMixin(SettingsPaneMixin):
         # A FilePayload, not a path: the display name Flow lists the asset under is ours
         # to choose, so uniqueness needs no copy on disk. `read_bytes` is off-thread: the
         # file is up to MAX_IMAGE_BYTES.
-        status, text = await toolbar_upload(
+        text = await toolbar_upload(
             page,
             {
                 "name": display_name,
@@ -147,6 +146,7 @@ class UploadFrameMixin(SettingsPaneMixin):
             timeout_s=FRAME_UPLOAD_S,
             noun="image",
             request_name=UPLOAD_RPC,
+            reply_from=f"the upload rpc {UPLOAD_RPC}",
             route=route,
             timeout_hint=(
                 "If the request left the page, Flow accepted the upload and did not "
@@ -157,12 +157,6 @@ class UploadFrameMixin(SettingsPaneMixin):
                 "image does NOT help; three different files were ruled out in #719."
             ),
         )
-        if status != 200:
-            raise MediaUploadRejectedError(
-                detail=f"migrated host: the upload rpc {UPLOAD_RPC} answered HTTP {status}",
-                status=status,
-                route=route,
-            )
         if text is None:
             service_error = _unreadable_rpc_error(
                 UPLOAD_RPC, location=f"{safe_page_url(page.url)} (upload={display_name})"
@@ -191,7 +185,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                     f"migrated host: Flow declined the image {display_name} "
                     f"({UPLOAD_RPC} answered INVALID_ARGUMENT)"
                 ),
-                status=status,
+                status=200,
                 route=route,
                 remediation_hint=(
                     "Flow refuses very small or degenerate images. Re-try with a "
@@ -201,7 +195,7 @@ class UploadFrameMixin(SettingsPaneMixin):
         if media_id is None:
             raise MediaUploadRejectedError(
                 detail=f"migrated host: {UPLOAD_RPC} answered 200 without a media id",
-                status=status,
+                status=200,
                 route=route,
             )
         if media_id.lower() == project_id.lower():
@@ -214,10 +208,10 @@ class UploadFrameMixin(SettingsPaneMixin):
                     f"project id ({project_id}), not a new media id — the reply "
                     "shape changed and the upload cannot be bound safely"
                 ),
-                status=status,
+                status=200,
                 route=route,
             )
-        log.info("migrated.frame_uploaded", media_id=media_id, status=status)
+        log.info("migrated.frame_uploaded", media_id=media_id, status=200)
         return media_id, display_name
 
     @staticmethod
@@ -302,6 +296,26 @@ class UploadFrameMixin(SettingsPaneMixin):
                 # "the picker never listed it", and must not be reported as one.
                 await options.first.click(timeout=4000)
                 break
+        await self._confirm_frame_bound(
+            page,
+            media_id,
+            label=repr(name),
+            chip_label=chip_label,
+            expect_bound_chips=expect_bound_chips,
+        )
+
+    async def _confirm_frame_bound(
+        self,
+        page: Page,
+        media_id: str,
+        *,
+        label: str,
+        chip_label: str = "Start",
+        expect_bound_chips: int = 1,
+        event_name: str = "migrated.frame_bound",
+    ) -> None:
+        """Wait for the frame picker to close (handling #792's confirm cohort) and
+        assert ``expect_bound_chips`` bound thumbnails are visible."""
         try:
             await _picker_pane(page).wait_for(
                 state="hidden", timeout=int(FRAME_COMMIT_GRACE_S * 1000)
@@ -344,7 +358,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                     detail=(
                         "migrated host: the frame picker stayed open "
                         f"{FRAME_COMMIT_GRACE_S + FRAME_COMMIT_HIDDEN_S:.1f}s after picking "
-                        f"{name!r} {why} (host=migrated)"
+                        f"{label} {why} (host=migrated)"
                     ),
                 ) from e
         try:
@@ -356,10 +370,10 @@ class UploadFrameMixin(SettingsPaneMixin):
         except Exception as e:
             raise UiSelectorDriftError(
                 detail=(
-                    f"migrated host: the {chip_label} chip did not bind {name!r} — "
+                    f"migrated host: the {chip_label} chip did not bind {label} — "
                     f"fewer than {expect_bound_chips} bound chip(s) within "
                     f"{FRAME_THUMB_VISIBLE_S:.0f}s of the pick; refusing to submit what "
                     "would go out as text-to-video (host=migrated)"
                 ),
             ) from e
-        log.info("migrated.frame_bound", media_id=media_id)
+        log.info(event_name, media_id=media_id, chip_label=chip_label)

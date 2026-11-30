@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.107.0"
+version = "0.110.0"
 description = "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -80,12 +80,13 @@ dependencies = [
     # Raised 1.59.0 -> 1.61.0 on 2026-08-05. The floor is the version actually
     # exercised by CI and the lockfile: >=1.45.0 was aspirational, nothing has
     # ever been tested there.
-    # The range keeps 1.61.x patch headroom (so a CVE fix does not require a
+    # Raised 1.61.0 -> 1.65.2 (#1337); the offline suite and pyright pass on it.
+    # The range keeps 1.65.x patch headroom (so a CVE fix does not require a
     # gflow release) while excluding untested minors; the patchright extra
     # below pins exactly for the same reason. Raise this deliberately, after
     # live-verifying a generation on the new minor — offline tests cannot see
     # a driver-behaviour regression (`resolve-drift` in CI only smoke-imports).
-    "playwright>=1.61.0,<1.62.0",
+    "playwright>=1.65.2,<1.66.0",
     "rich>=13.7.0",
     "pydantic-settings>=2.5.0",
     # config.py and telemetry.py import dotenv directly (was only transitive).
@@ -155,11 +156,11 @@ chain = [
 ]
 tts = ["edge-tts>=7.3.1"]
 # Patchright engine extra — opt-in, drop-in patched Playwright (Chromium) that
-# avoids the Runtime.enable CDP leak on the headed path. Selected via
+# avoids the Runtime.enable CDP leak. Selected via
 # GFLOW_CLI_BROWSER_ENGINE=patchright. Ships a PATCHED Chromium driver that
 # handles live Google session cookies/Bearer/SAPISID, so it is EXACT-pinned and
 # treated as a security-review-required bump (NOT a dependabot auto-merge) —
-# see SECURITY.md. Not a headless unlock.
+# see SECURITY.md. It does not hide the headless browser (`HeadlessChrome`).
 patchright = [
     "patchright==1.64.4",
 ]
@@ -181,6 +182,7 @@ Homepage = "https://github.com/ffroliva/gflow-cli"
 Documentation = "https://ffroliva.github.io/gflow-cli/"
 Repository = "https://github.com/ffroliva/gflow-cli"
 Changelog = "https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md"
+"Documentation (简体中文)" = "https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md"
 Issues = "https://github.com/ffroliva/gflow-cli/issues"
 Funding = "https://github.com/sponsors/ffroliva"
 "LobeHub Market" = "https://lobechat.com/discover/plugin/gflow-cli"
@@ -275,7 +277,7 @@ markers = [
     "e2e_batch: batch image generation — ZERO credits; consumes more of the daily image cap",
     "e2e_data: verifies data-layer (SQLite) persistence — combines with e2e_image or e2e_video",
     "e2e_scene: scene/timeline compose (Add Clip) — zero credits, no reCAPTCHA",
-    "e2e_character: Character entity create (face/body image-gen + entity patch) — ZERO credits; opt-in via GFLOW_CLI_E2E_RUN_CHARACTER",
+    "e2e_character: Character entity create (face/body image-gen + entity patch, and the file-built --image scenarios) — ZERO credits; opt-in via GFLOW_CLI_E2E_RUN_CHARACTER",
     "e2e_telemetry: usage telemetry against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_update: gflow update through real installers in tmp venvs — zero credits, no browser, no Flow account",
     "e2e_media: local media commands (video assemble, captions) against an installed wheel — zero credits, no browser, no Flow account",

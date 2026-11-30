@@ -172,6 +172,7 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | `GFLOW_CLI_E2E_VIDEO_DURATION` | `"4"` | Seconds of video to generate in i2v tests (minimum credit unit). |
 | `GFLOW_CLI_E2E_RUN_REFUSAL` | `"0"` | Set to `"1"` to run the migrated refusal e2e (`e2e_image`): one image submit goes out with its reCAPTCHA token corrupted so Flow refuses it, proving the refusal is reported as `WafRejectionError`. Zero credits, but a refused token can raise the profile's WAF score for hours, so run it **alone** and on a probe profile, never before other image tests in the same session. |
 | `GFLOW_CLI_E2E_RUN_SLOW_LINK` | `"0"` | Set to `"1"` to run the slow-link project-create e2e (#1037, `e2e_auth`, `tests/e2e/test_project_create_slow_link_e2e.py`): it holds back Flow's create reply and checks that gflow returns the project it made, or exits 7 (not retryable) when it cannot tell. Zero credits; opt-in because each test leaves one empty project (`e2e-1037-*`, one untitled) and there is no delete route. |
+| `GFLOW_CLI_E2E_ZERO_BALANCE` | `"0"` | Set to `"1"` only on a profile whose Veo balance is exactly 0 to run the zero-balance credits e2e (#1632, `e2e_auth`, `tests/e2e/test_credits_mcp_e2e.py`): `gflow_get_credits` must report `credits: 0` on the direct and browser reads, and the pre-submit balance check must refuse with exit 37 before sending. Reads only, zero credits; opt-in because it fails on any funded profile. |
 | `GFLOW_CLI_E2E_RUN_ENTITY_PROV` | `"0"` | Set to `"1"` to run the entity-provenance e2e (#402) — asserts a generation Flow actually accepted records its `entity_ids` / `entity_names` in `operations.metadata_json`. Opt-in because it drives a real browser generation (no credit cost — images are free). |
 | `GFLOW_CLI_E2E_BATCH_MANIFEST` | `test_assets/sample_batch.tsv` | TSV manifest for the batch image e2e. |
 | `GFLOW_CLI_E2E_BATCH_JITTER` | `"1"` | Set to `"0"` to disable inter-request jitter in batch tests. |
@@ -396,14 +397,24 @@ comment publishes only the build label, ids and counts, and an error by its clas
 
 The canary answers *"does gflow still work on the maintainer's cohort?"*; the drift check
 answers *"which Flow DOM selector moved?"*. It grades the structured selector inventory in
-`gflow_cli.flow_selectors` against a live editor: navigate and read only, **$0**, never
-submits.
+`gflow_cli.flow_selectors` against a live editor: **$0**, never submits, never selects a
+model.
 
 **Where it runs.** `tests/e2e/test_migrated_selector_drift_e2e.py` (`e2e_auth`) grades the
 registry's `migrated_editor` surface (flow.google.com) with the probe's own `resolve` and
 report, so the nightly canary runs it with every other `$0` tier. Give the canary a project
 the profile owns: `run_canary.py --project <id>` (or `register_task.ps1 -Project <id>`);
 without one the test skips.
+
+It also grades the settings pane's video model picker entry by entry (#622), with the
+driver's own matchers. To read the picker it briefly switches the pane to Video mode when
+it was in Image mode and restores it; it clicks no model, closes the menu with Escape, and
+compares the settings label before and after on every path, so the selection is
+unchanged. An unreadable picker fails as `migrated.model_menu.picker` and a label that
+changed (a failed restore) as `migrated.model_menu.restore`. Quality, the `[Lower Priority]`
+tier, and any picker model from one day before its date in `model_catalog.RETIRES_ON` are
+optional: their absence is not drift. Only `[Lower Priority]`, matched by its tag, may
+match several entries; any other entry matching two is ambiguous, as the driver refuses it.
 
 **Why it moved.** It used to run from `.github/workflows/selector-probe.yml` against the
 labs.google editor with one NextAuth cookie. labs answers 308 to flow.google.com for every

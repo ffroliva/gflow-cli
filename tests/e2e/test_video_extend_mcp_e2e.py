@@ -48,12 +48,19 @@ def _isolate(e2e_env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
+@pytest.mark.parametrize("with_ref", [False, True], ids=["clip", "landscape-ref"])
 async def test_mcp_extend_with_a_zero_cap_is_refused_before_any_submit(
-    e2e_env: dict[str, str], e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+    e2e_env: dict[str, str],
+    e2e_profile_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    with_ref: bool,
 ) -> None:
     """$0: Flow quotes every extend above 0 credits, so the cap refuses before the click."""
     del e2e_profile_dir  # selects the real authenticated gflow home
     from gflow_cli.mcp import video_extend_tools
+
+    from .test_video_extend_migrated_e2e import LANDSCAPE, _ref_png
 
     project, media = _env("GFLOW_CLI_E2E_PROJECT"), _env("GFLOW_CLI_E2E_EXTEND_MEDIA")
     _isolate(e2e_env, monkeypatch)
@@ -68,6 +75,10 @@ async def test_mcp_extend_with_a_zero_cap_is_refused_before_any_submit(
         source=media,
         prompt=_PROMPT,
         project=project,
+        reference_images=(
+            [str(_ref_png(tmp_path / "landscape.png", LANDSCAPE))] if with_ref else None
+        ),
+        duration=5 if with_ref else None,
         max_credits=0,
         profile=e2e_env["GFLOW_CLI_PROFILE"],
         wait=True,
@@ -77,6 +88,8 @@ async def test_mcp_extend_with_a_zero_cap_is_refused_before_any_submit(
     assert result["error"]["exit_code"] == 45, result
     assert result["error"]["charged"] == "no", result
     assert submits == []
+    if with_ref:
+        assert isinstance(result["error"].get("quoted"), int) and result["error"]["quoted"] > 0
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 from structlog.testing import capture_logs
@@ -268,6 +268,7 @@ async def test_upsample_video_happy_path(tmp_path: Path, monkeypatch) -> None:
         project_id=_PROJECT_ID,
         media_id=_MEDIA_ID,
         scale="1080p",
+        on_scale=ANY,
     )
     c._checkin_page.assert_called_once_with(mock_page)  # type: ignore[attr-defined]
 

@@ -18,6 +18,7 @@ import pytest
 from gflow_cli.api import flow_wire
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports._media_trash_wire import (
     RESTORE_FIELD_MASKS,
     TRASH_FIELD_MASK,
@@ -322,7 +323,7 @@ async def test_direct_trash_media_fallback_on_stale_cookie(
 async def test_client_trash_media_page_evaluation(
     profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = FlowApiClient(profile_dir=profile_dir, headless=True)
+    client = FlowApiClient(profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS)
     fake_page = MagicMock()
     fake_page.url = "https://flow.google.com"
     fake_page.goto = AsyncMock()
@@ -347,7 +348,7 @@ async def test_client_trash_media_page_evaluation(
 async def test_client_restore_media_page_evaluation(
     profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = FlowApiClient(profile_dir=profile_dir, headless=True)
+    client = FlowApiClient(profile_dir=profile_dir, visibility=BrowserVisibility.HEADLESS)
     fake_page = MagicMock()
     fake_page.url = "https://flow.google.com"
     fake_page.goto = AsyncMock()
@@ -1269,3 +1270,98 @@ async def test_project_refuses_an_id_that_stays_ambiguous(
     with pytest.raises(DataStoreError, match="Multiple media records match"):
         await trash_media_service("x", profile="test_prof", project_id=project)
     mock_trash.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# #1554: the browser fallback launches headless under ``auto``; results report the route
+# ---------------------------------------------------------------------------
+
+
+def _seed(profile_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_path = profile_dir.parent.parent / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    reset_settings()
+    _seed_test_asset(
+        db_path,
+        asset_id="local-uuid-1",
+        flow_media_id="m-flow-1",
+        flow_project_id="p-flow-1",
+        profile_name="test_prof",
+    )
+
+
+def _fallback_client(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    monkeypatch.setattr(
+        flow_wire,
+        "direct_trash_media",
+        AsyncMock(side_effect=WireReadUnavailable(WireFallbackReason.HTTP_401)),
+    )
+    mock_client = AsyncMock()
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.trash_media.return_value = {
+        "media_id": "m-flow-1",
+        "project_id": "p-flow-1",
+        "archived": True,
+    }
+    factory = MagicMock(return_value=mock_client)
+    monkeypatch.setattr("gflow_cli.services.media_trash.FlowApiClient", factory)
+    return factory
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("setting", "launch"),
+    [
+        ("", BrowserVisibility.HEADLESS),
+        ("headed", BrowserVisibility.HEADED),
+        ("headless", BrowserVisibility.HEADLESS),
+    ],
+)
+async def test_trash_fallback_launch_visibility_and_reported_route(
+    profile_dir: Path, monkeypatch: pytest.MonkeyPatch, setting: str, launch: BrowserVisibility
+) -> None:
+    if setting:
+        monkeypatch.setenv("GFLOW_CLI_BROWSER_VISIBILITY", setting)
+    _seed(profile_dir, monkeypatch)
+    factory = _fallback_client(monkeypatch)
+
+    result = await trash_media_service("local-uuid-1")
+
+    assert factory.call_args.kwargs["visibility"] is launch
+    payload = result.as_json()
+    assert payload["route"] == "ui"
+    assert payload["visibility"] == launch.value
+
+
+@pytest.mark.asyncio
+async def test_trash_fallback_under_the_kill_switch_stays_headed(
+    profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    _seed(profile_dir, monkeypatch)
+    factory = _fallback_client(monkeypatch)
+
+    await trash_media_service("local-uuid-1")
+
+    assert factory.call_args.kwargs["visibility"] is BrowserVisibility.HEADED
+
+
+@pytest.mark.asyncio
+async def test_direct_trash_reports_the_direct_route_and_no_browser(
+    profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(profile_dir, monkeypatch)
+    monkeypatch.setattr(
+        flow_wire,
+        "direct_trash_media",
+        AsyncMock(return_value={"media_id": "wf-1", "archived": True}),
+    )
+    factory = MagicMock()
+    monkeypatch.setattr("gflow_cli.services.media_trash.FlowApiClient", factory)
+
+    result = await trash_media_service("local-uuid-1")
+
+    factory.assert_not_called()
+    payload = result.as_json()
+    assert payload["route"] == "direct"
+    assert payload["visibility"] is None

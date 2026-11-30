@@ -68,11 +68,13 @@ nav:
       - Installation: installation.md
       - Authentication: AUTHENTICATION.md
       - Account safety: ACCOUNT_SAFETY.md
+      - Browser modes: BROWSER_MODES.md
   - User Guide: USER_GUIDE.md
   - Command Reference: USAGE.md
   - Features:
       - Characters: CHARACTER.md
       - Movie Generation: MOVIE.md
+      - Film image recipe: FILM_IMAGE_RECIPE.md
       - Prompt Tools: TOOLS.md
       - Agent Instructions: INSTRUCTIONS.md
       - Prompt Expansion: PROMPT_EXPANSION.md

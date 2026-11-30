@@ -131,6 +131,12 @@ When the project converges on the hexagonal target above, modules graduate to la
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and
 > `winsec.py` (inventory refreshed for v0.73.2 — it had drifted again since the v0.56.0
 > refresh in #507; `AGENTS.md` carries the same list and is the one to diff against).
+> The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_video.py` (`video assemble`), `cli_media.py`
+> (`gflow media trash` / `restore`) and `cli_video_captions.py` (`video transcribe` / `video captions`);
+> their MCP twins are `mcp/audio_tools.py`, `mcp/media_trash_tools.py`, `mcp/video_assembly.py` and
+> `mcp/video_captions_tools.py`. The exit-45 credit quote gate on the flow.google.com composer
+> lives in `api/transports/_mc_settings_pane.py` (`_read_credit_quote`, using
+> `api/credit_cap.py`).
 > The DDD layout below was deferred indefinitely; converge toward it incrementally
 > if/when a second `Provider` justifies the split (`gflow serve` shipped as a
 > thin adapter over the same core rather than forcing it).
@@ -442,36 +448,62 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), one read, the 
 
 **Not a fallback.** A profile outside `GFLOW_CLI_HOME` raises `SecurityError` before anything is read. HTTP 429 and 503 are back-pressure: they raise the browser path's own `RateLimitError` / `NetworkError` and open a throttle window for that profile (`Retry-After`, capped at 60 s; 60 s when Flow names none), because a browser read would send the same requests to a throttled account. The other knobs: [CONFIGURATION § `GFLOW_CLI_WIRE_READS`](CONFIGURATION.md#gflow_cli_wire_reads).
 
-**Per-profile state, per process.** The shell's tokens are cached, so a second read in the same process sends only the POST; any non-200 or unparseable reply drops them. A profile Flow answered signed out (no `at` in the shell, or a 401) is not tried again in that process until a `--refresh` renewal that Flow authenticated (`flow_wire.session_recovered`) or a `gflow_auth_status` probe in that process that Flow accepts lifts the mark (`gflow doctor` is its own process, so it cannot); a browser read that succeeds does not, because the cookies the direct read sends are unchanged. One lock per profile keeps concurrent reads to one shell GET. One profile's state never affects another's.
+**Per-profile state, per process.** The shell's tokens are cached, so a second read in the same process sends only the POST; any non-200 or unparseable reply drops them. A profile Flow answered signed out (no `at` in the shell, or a 401) is suppressed for 5 minutes (300 s) in that process rather than failing permanently until server restart, or lifted earlier by a Flow-authenticated `--refresh` renewal (`flow_wire.session_recovered`, including `labs_unverified` and `labs_stale` when the account is not at `/about`) or a `gflow_auth_status` / `flow_wire.health` probe that Flow accepts (`gflow doctor` runs in its own process, so it cannot affect another process); if `health()` cannot reach Flow's verdict (`store_unreadable`, `network`, proxy, throttle, unexpected), the prior signed-out mark is preserved. A browser read that succeeds does not lift it immediately, because the cookies the direct read sends are unchanged. One lock per profile keeps concurrent reads to one shell GET. One profile's state never affects another's.
 
 **Where it is off.** On macOS by default, where reading Chrome's cookies can raise a Keychain prompt; while any proxy is configured (`GFLOW_CLI_BROWSER_PROXY`, or an environment/system proxy found by `urllib.request.getproxies()`), so the cookies never leave from a different address than the browser's; and wherever `GFLOW_CLI_WIRE_READS=0`. The account risk of using the saved session outside Chrome is written up in [KNOWN_ISSUES](KNOWN_ISSUES.md#the-direct-credits-read-uses-the-profiles-saved-google-session-outside-chrome).
 
 **No port yet.** `flow_wire` is plain functions with one caller. A `FlowReader` port (a `Protocol`, per [Ports & adapters](#ports-adapters)) is introduced together with its second consumer, the job-status reads of [#1194](https://github.com/ffroliva/gflow-cli/issues/1194), not before.
 
-## Headed-browser dependency — current limitation
+## Browser use — current architecture
 
-This is the project's defining trade-off and the most valuable place an external contributor could move the needle.
+gflow-cli exists for automation: agents and harnesses generate on a user's own Flow account,
+predictably, and spend the user's credits along an accountable path. The browser is therefore
+used only where it is strictly necessary.
 
-### Why headed
-
-Google's auth + reCAPTCHA stack on `aisandbox-pa.googleapis.com` rejects:
-
-1. **Browsers that advertise automation** — `navigator.webdriver = true` is what Google's bot detection flags, not the bundled binary itself; every launch path passes `--disable-blink-features=AutomationControlled` to keep it `false`. A sign-in that still lands on Google's rejection page raises `AuthBrowserRejectedError` (exit code 14) from the `internal` strategy; the `chrome` strategy retries on its no-automation subprocess path instead.
-2. **Headless browsers** — same fingerprinting trips during the OAuth-consent flow.
-3. **Bare HTTP clients** without the cookies + tokens minted by a real Chrome session — most endpoints return HTTP 401 or a reCAPTCHA challenge that can only be solved interactively.
-
-We attempted three pure-HTTP transport strategies before settling on `ui_automation`:
-
-- **`evaluate_fetch`** — call `fetch()` from inside the Page context to inherit cookies. Worked for some endpoints, failed on video upload (HTTP 401 with no actionable message).
-- **`bearer`** — extract bearer tokens from the live page and replay them via `httpx`. Tokens rotate too aggressively; rate-limited within minutes.
-- **`sapisidhash`** — compute Google's SAPISIDHASH header from session cookies and replay. Works for read endpoints; rejected for any mutation endpoint (including all generation calls).
-
-All three now live as standalone modules under `src/gflow_cli/api/transports/experimental/` (`evaluate_fetch.py` / `bearer.py` / `sapisidhash.py`), preserved for reference and future iteration. None survives Google's anti-bot stack for mutation/generation endpoints, so the production path is `ui_automation`.
+- **Direct HTTP with a headless mint (v0.108.0, #1371).** For the measured request shapes
+  (text-to-image, image-to-image with one in-project reference or one saved character, the image
+  rows of `gflow run` that carry no reference, text-to-video at measured settings, image-to-video
+  from a local start frame, the 1080p upscale), Chrome starts headless on the profile only to mint the
+  reCAPTCHA Enterprise token, and the request goes to Flow over direct HTTP. A refusal Flow
+  reports as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, which is not billed, is retried once from a new
+  headless browser process ([KNOWN_ISSUES](KNOWN_ISSUES.md)). The evidence is
+  [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
+  15/15 headless cold mints accepted on two accounts (30/30 counting both visibilities), and headless and headed video submits
+  accepted 6/6 each on fresh browsers.
+- **Video extend on flow.google.com drives Flow's page headless.** It is a UI surface, but a
+  billed headless run was measured, so `auto` launches it headless
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **Media trash and restore never need a headed browser.** `pGCYOe` goes direct when the
+  direct read is on and available; the fallback sends it from a flow.google.com page without a click, and
+  that page is measured headless. The set of measured headless UI surfaces is
+  `HEADLESS_UI_SURFACES` in `_cli_helpers.py`, read by `ui_surface_visibility`.
+- **Image-to-image from local reference files runs headless** when the files are the only
+  reason for the UI (an existing project, no other reference, and the request would otherwise
+  go direct): `image_visibility` in `_cli_helpers.py`.
+- **Image upscale stays headed.** A headless 2K upscale was refused as unusual activity on one of
+  two accounts while headed passed, so no image upscale scale is in `HEADLESS_UI_SURFACES`;
+  `upscale_visibility` still decides the launch for the CLI and the MCP tool.
+- **The video download-menu upscales run headless.** 720p and 270p were measured headless (0
+  credits) and are in `HEADLESS_UI_SURFACES`; 4K video (Ultra only) follows them by decision,
+  unmeasured. 1080p through the menu stays headed.
+- **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run` with characters or instruction cards (a plain movie runs headless, #1554),
+  reference-to-video beyond one local image (one local image runs headless, #1554),
+  edit, end-frame image-to-video, the 1080p menu upscale, scene and character create,
+  instructions and credit-capped video other than a text-to-video of an explicit measured key still drive Flow's page in a headed browser. Headless operation of these
+  surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
+- **`auth login`** is interactive and needs a display once.
+- **Selecting the mode.** `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`);
+  `GFLOW_CLI_HEADLESS` is a deprecated alias that `gflow doctor` flags. The per-command list is
+  [BROWSER_MODES](BROWSER_MODES.md).
+- **Limits.** The headless browser announces itself as `HeadlessChrome`; it is not a stealth
+  technique. macOS, Linux and accounts Flow serves on labs.google are unmeasured. At most 4
+  direct submits are in flight per command or job (each MCP tool call and worker job opens its
+  own browser session).
 
 **The migrated `flow.google.com` host (#639, v0.67.0).** Google is moving accounts off `labs.google` onto `flow.google.com`, a rewritten frontend with a different widget toolkit and a `batchexecute` wire instead of `aisandbox-pa` REST. `src/gflow_cli/api/transports/migrated_composer.py` drives that editor for text-to-video, local-file image-to-video/reference-to-video, text-to-image, and local-file image-to-image — still through the same real-Chrome Playwright session — by operating the composer UI and then *observing* the app's own replies. Video uses `YhhmEf`/`eb1hJf`/`MZZa6b` submit plus `jwpduf`/`as29s` status/result; image uses synchronous `ogiZ0b` replies carrying signed JPEG URLs. **Both mechanisms are measured, and neither is a push channel**: `ogiZ0b` is one response held open ~19.7 s, while `jwpduf` is a fixed 5.00 s timer owned by *Flow's page* — gflow observes it and adds no traffic, so the interval is a floor we read rather than a latency knob we hold, and "subscribe instead of polling" is refuted on both paths (`docs/superpowers/spikes/2026-09-14-generation-wire-no-push-channel.md`, `docs/superpowers/spikes/2026-09-14-video-poll-is-a-fixed-client-timer.md`). Local files go through the editor's own `maseQ` upload and the resulting media ids are asserted in the outgoing submit body before the run is trusted (`WireFormatError` otherwise). The migrated page owns image reCAPTCHA minting; the client skips the labs token path so moved accounts no longer fail with `RecaptchaError` on the root grid. `GFLOW_CLI_FLOW_HOST` routes between the two (`auto` keeps migrated images on moved accounts and uses labs for them on unmoved accounts; `--project` is required on the migrated path); unsupported UUID/entity/instruction/Imagen-4 image forms still fail before submit. Recon: `docs/superpowers/spikes/2026-09-08-migrated-image-submit-wire.md`.
 
-**Observing without a page (measured 2026-11-09, #1192).** Submitting stays on the page
-(reCAPTCHA Enterprise). Reading need not, but not over the old `aisandbox-pa` Bearer route:
+**Observing without a page (measured 2026-11-09, #1192).** Submitting needs a reCAPTCHA
+Enterprise token, which is minted on a page. Reading need not, but not over the old `aisandbox-pa` Bearer route:
 on the host Flow served, `labs.google/fx/api/auth/session` answers 410 and the
 `flow.google.com` app sends no Bearer anywhere, so there is no token to replay. The read side
 of `flow.google.com` itself works from plain `httpx` with the profile's Google cookies plus
@@ -485,20 +517,37 @@ shell carries no `at`. Caveats and controls:
 
 **Standalone-only transports.** `bearer` and `sapisidhash` discard any caller-supplied Playwright page and launch their own browser under a fresh `ProfileLease`, so they are **standalone-only** — they cannot run inside a `FlowApiClient` that already holds the profile lease (the second acquire would self-lock with `ProfileLockedError`). Selecting either via `GFLOW_CLI_TRANSPORT` (or the Python API) while the client owns the profile now fails fast with a clear `ConfigurationError` naming the transport, rather than the opaque lock error. `evaluate_fetch` is exempt: it reuses the client's shared page and takes no second lease. The standalone-only set lives in `STANDALONE_ONLY_TRANSPORTS` (`api/transports/__init__.py`); to drive `bearer`/`sapisidhash`, run them outside an owning client.
 
-### What this costs users
+<!-- history -->
+## Before v0.108.0: a headed browser for generation
+
+Until v0.108.0 every generation drove Flow's page in a headed Chrome window: reCAPTCHA
+Enterprise rejected the earlier headless approaches, and the UI transport was the only path that
+produced a video. v0.108.0 measured a headless mint as accepted and moved the measured request
+shapes to direct HTTP ([spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md),
+[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)). This section records the earlier
+design and why it was chosen; it does not describe the current product.
+
+### Why generation was headed
+
+Google's auth + reCAPTCHA stack on `aisandbox-pa.googleapis.com` rejects:
+
+1. **Browsers that advertise automation** — `navigator.webdriver = true` is what Google's bot detection flags, not the bundled binary itself; every launch path passes `--disable-blink-features=AutomationControlled` to keep it `false`. A sign-in that still lands on Google's rejection page raises `AuthBrowserRejectedError` (exit code 14) from the `internal` strategy; the `chrome` strategy retries on its no-automation subprocess path instead.
+2. **Headless browsers** — same fingerprinting trips during the OAuth-consent flow.
+3. **Bare HTTP clients** without the cookies + tokens minted by a real Chrome session — most endpoints return HTTP 401 or a reCAPTCHA challenge that can only be solved interactively.
+
+We attempted three pure-HTTP transport strategies before settling on `ui_automation`:
+
+- **`evaluate_fetch`** — call `fetch()` from inside the Page context to inherit cookies. Worked for some endpoints, failed on video upload (HTTP 401 with no actionable message).
+- **`bearer`** — extract bearer tokens from the live page and replay them via `httpx`. Tokens rotate too aggressively; rate-limited within minutes.
+- **`sapisidhash`** — compute Google's SAPISIDHASH header from session cookies and replay. Works for read endpoints; rejected for any mutation endpoint (including all generation calls).
+
+All three now live as standalone modules under `src/gflow_cli/api/transports/experimental/` (`evaluate_fetch.py` / `bearer.py` / `sapisidhash.py`), preserved for reference and future iteration. None survived Google's anti-bot stack for mutation/generation endpoints, so the production path became `ui_automation`.
+
+### What it cost users
 
 - A **persistent Chrome profile** on disk (~150 MB after `playwright install chromium`).
 - A **display server** for the one-time `gflow auth login --browser chrome` (Linux/WSL need X or Wayland; profile transplants freely between machines after).
 - **Per-account horizontal concurrency** is capped by what one warm Page pool can drive — `GFLOW_CLI_CONCURRENCY=N` fans out N Playwright Pages on the same profile, but cannot scale infinitely.
 - **No native serverless deployment.** Running on Lambda / Cloud Run / Fly requires a transplanted profile + a desktop-like environment.
 
-### How contributors can help
-
-The biggest single improvement to gflow-cli's scalability would be a **working pure-HTTP transport for video generation** that survives Google's anti-bot stack. Specific contributions we welcome:
-
-- Network traffic captures from a successful headed video generation (with personally-identifying data scrubbed) — the [Keysight HAR analysis](https://www.keysight.com/blogs/en/tech/nwvs/2025/08/04/google-flow-ai-har-analysis) is the public reference; we want our own.
-- A working pure-HTTP transport (extend the existing `api/transports/experimental/` subpackage) that produces a video against the live API without a browser.
-- Insight into Google's reCAPTCHA-mint flow for `aisandbox-pa.googleapis.com` (especially how `Authorization: SAPISIDHASH ...` interacts with `X-Goog-Visitor-Id`).
-- An adapter to the **official** Veo API (`googleapis/python-genai`) as a parallel provider — that bypasses the headed-browser dependency entirely for users who have direct API access.
-
-If you ship any of the above, open an issue or a PR — this is the most strategic contribution any new collaborator can make to the project.
+<!-- /history -->

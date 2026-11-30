@@ -32,20 +32,34 @@ import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api._flow_workspace import validate_image_file, validate_video_file
-from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
+from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.transports._common import raise_if_known_landing
 from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,  # pyright: ignore[reportPrivateUsage]
     MENTION_CHIP,
     SubmitWatch,
+    _at,  # pyright: ignore[reportPrivateUsage]
+    _frames,  # pyright: ignore[reportPrivateUsage]
+    batch_rpcids,
+    guard_promo,
+    url_rpcids,
+)
+from gflow_cli.api.transports._mc_settings_pane import (
+    CREDIT_QUOTE_LABEL,
+    DURATION_SLIDER,
+    SETTINGS_PANE,
+    SLIDER_INPUT,
+    press_slider,
+    read_credit_label,
+    slider_scale,
 )
 from gflow_cli.api.transports._mc_upload_video import upload_video
 from gflow_cli.api.transports.batchexecute import find_record, parse_frames
@@ -106,8 +120,8 @@ EXTEND_MENU_ITEM = (
 EXTEND_PROMPT = "flow-edit-video-prompt-box .ProseMirror"
 EXTEND_SUBMIT = "flow-edit-video-prompt-box flow-generate-icon-button button"
 EXTEND_SETTINGS_TRIGGER = "flow-edit-video-prompt-box button.settings-trigger-button"
-EXTEND_SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
-EXTEND_CREDIT_QUOTE = "flow-credit-cost-label.settings-credit-cost"
+EXTEND_SETTINGS_PANE = SETTINGS_PANE
+EXTEND_CREDIT_QUOTE = CREDIT_QUOTE_LABEL
 EXTEND_MENTION_CHIP = f"flow-edit-video-prompt-box {MENTION_CHIP}"
 
 #: The editor load's own ``Zzl0ze`` answered within the first seconds on every spike run.
@@ -129,6 +143,23 @@ class SourceClip:
     workflow_id: str
     kind: str  # "video" | "image" | "unknown"
     ready: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class ExtendExpectation:
+    """What every request of one extend run must agree with, checked before Flow bills.
+
+    ``media_id`` is the source clip, ``workflow_id`` the workflow the extend must continue,
+    ``aspect`` the aspect the caller asked for (``None``: the source's own), ``duration``
+    the seconds the slider was set to (``None``: not set) and ``reference_ids`` the
+    uploaded references the submit must carry, in order.
+    """
+
+    media_id: str
+    workflow_id: str
+    aspect: str | None
+    duration: int | None = None
+    reference_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,16 +220,6 @@ def require_migrated_host(route: str, *, feature: str = "video extend") -> None:
 
 
 # --- media -> workflow + kind --------------------------------------------------
-
-
-def _at(node: Any, *path: int) -> Any:
-    current: Any = node
-    for i in path:
-        items = cast("list[Any]", current) if isinstance(current, list) else None
-        if items is None or i >= len(items):
-            return None
-        current = items[i]
-    return current
 
 
 def _current_workflow(payload: Any, media_id: str) -> str | None:
@@ -315,19 +336,6 @@ def require_video_source(
 # --- the route guard's verdict ----------------------------------------------
 
 
-def _frames(body: str) -> list[Any]:
-    """Every ``[rpcid, inner, ...]`` frame of a form-decoded ``f.req`` body."""
-    start = body.find("f.req=")
-    if start < 0:
-        return []
-    try:
-        outer, _ = json.JSONDecoder().raw_decode(body, start + len("f.req="))
-    except ValueError:
-        return []
-    frames = _at(outer, 0)
-    return cast("list[Any]", frames) if isinstance(frames, list) else []
-
-
 def _decode_rpc_frames(rpcid: str, body: str) -> list[Any]:
     """The decoded inner payload of every ``rpcid`` frame (``None`` for an unreadable one)."""
     decoded: list[Any] = []
@@ -344,16 +352,6 @@ def _decode_rpc_frames(rpcid: str, body: str) -> list[Any]:
 def _inner(rpcid: str, body: str) -> Any:
     """The decoded inner payload of the first ``rpcid`` frame in an ``f.req`` body, or None."""
     return next(iter(_decode_rpc_frames(rpcid, body)), None)
-
-
-def url_rpcids(url: str) -> list[str]:
-    """Every id in a ``batchexecute`` URL's ``rpcids=`` list (it may batch several)."""
-    return [r for v in parse_qs(urlsplit(url).query).get("rpcids", []) for r in v.split(",") if r]
-
-
-def batch_rpcids(rpcids: list[str], body: str) -> list[str]:
-    """``rpcids`` plus the id of every ``f.req`` frame, deduplicated in order."""
-    return list(dict.fromkeys([*rpcids, *(str(_at(f, 0)) for f in _frames(body))]))
 
 
 def extend_key_seconds(model_key: str | None) -> int | None:
@@ -382,19 +380,13 @@ def _single_extend_entry(
     frames = _decode_rpc_frames(rpc, body)
     if len(frames) != 1:
         return None, WireFormatError(
-            detail=(
-                f"migrated host: expected one {rpc} frame, found {len(frames)} "
-                "— refused before Flow acted on it"
-            ),
+            detail=(f"migrated host: expected one {rpc} frame, found {len(frames)} — refused"),
             route=route,
         )
     entries = _at(frames[0], 0)
     if not isinstance(entries, list) or len(cast("list[Any]", entries)) != 1:
         return None, WireFormatError(
-            detail=(
-                f"migrated host: expected one {rpc} single-clip entry — "
-                "refused before Flow acted on it"
-            ),
+            detail=(f"migrated host: expected one {rpc} single-clip entry — refused"),
             route=route,
         )
     return cast("list[Any]", entries)[0], None
@@ -430,7 +422,7 @@ def _check_extend_duration(
         return WireFormatError(
             detail=(
                 f"migrated host: requested {duration}s extend but {EXTEND_SUBMIT_RPC} "
-                f"carried model key {model_key!r} — refused before Flow billed it"
+                f"carried model key {model_key!r} — refused"
             ),
             route=route,
         )
@@ -448,10 +440,7 @@ def _check_extend_reference_ids(
     sent = _extract_reference_ids(entry)
     if sent is None:
         return WireFormatError(
-            detail=(
-                f"migrated host: could not read {rpc} reference slots — "
-                "refused before Flow billed it"
-            ),
+            detail=(f"migrated host: could not read {rpc} reference slots — refused"),
             route=route,
         )
     expected = list(expected_reference_ids)
@@ -467,8 +456,7 @@ def _check_extend_reference_ids(
             mismatch = f"expected order {expected[:4]}, got {sent[:4]}"
         return WireFormatError(
             detail=(
-                f"migrated host: {rpc} references did not match the request "
-                f"({mismatch}) — refused before Flow billed it"
+                f"migrated host: {rpc} references did not match the request ({mismatch}) — refused"
             ),
             route=route,
         )
@@ -481,23 +469,15 @@ def _check_scene_create(body: str, *, media_id: str, route: str) -> GFlowError |
         return WireFormatError(
             detail=(
                 f"migrated host: the page's {SCENE_CREATE_RPC} scene request does not name "
-                f"the source clip {media_id} — refused before Flow created a scene for another clip"
+                f"the source clip {media_id} — refused"
             ),
             route=route,
         )
     return None
 
 
-def _check_extend_submit(
-    body: str,
-    *,
-    media_id: str,
-    workflow_id: str,
-    aspect: str | None,
-    duration: int | None,
-    expected_reference_ids: tuple[str, ...],
-    route: str,
-) -> GFlowError | None:
+def _check_extend_submit(body: str, expect: ExtendExpectation, *, route: str) -> GFlowError | None:
+    media_id, workflow_id, aspect = expect.media_id, expect.workflow_id, expect.aspect
     entry, entry_err = _single_extend_entry(body, route=route)
     if entry_err is not None:
         return entry_err
@@ -506,7 +486,7 @@ def _check_extend_submit(
         return WireFormatError(
             detail=(
                 f"migrated host: the {EXTEND_SUBMIT_RPC} extend request could not be read, so it "
-                "could not be confirmed to continue the requested clip — refused before Flow acted"
+                "could not be confirmed to continue the requested clip — refused"
             ),
             route=route,
         )
@@ -514,7 +494,7 @@ def _check_extend_submit(
         return WireFormatError(
             detail=(
                 f"migrated host: the {EXTEND_SUBMIT_RPC} extend request continues workflow "
-                f"{found}, not {workflow_id} (the clip {media_id}) — refused before Flow billed it"
+                f"{found}, not {workflow_id} (the clip {media_id}) — refused"
             ),
             route=route,
         )
@@ -523,57 +503,32 @@ def _check_extend_submit(
         return FlowHostMigratedError(
             detail=(
                 f"the source clip is {page_aspect} and flow.google.com extends in the source's "
-                f"aspect; --aspect {aspect} is not ported to flow.google.com yet — refused "
-                "before Flow billed it"
+                f"aspect; --aspect {aspect} is not ported to flow.google.com yet — refused"
             ),
             remediation_hint="Drop --aspect; the extension keeps the source clip's aspect.",
         )
     return _check_extend_duration(
-        model_key, duration=duration, route=route
+        model_key, duration=expect.duration, route=route
     ) or _check_extend_reference_ids(
-        entry, expected_reference_ids=expected_reference_ids, route=route
+        entry, expected_reference_ids=expect.reference_ids, route=route
     )
 
 
-def extend_request_problem(  # noqa: PLR0913
-    rpcid: str,
-    body: str,
-    *,
-    media_id: str,
-    workflow_id: str,
-    aspect: str | None,
-    duration: int | None = None,
-    expected_reference_ids: tuple[str, ...] = (),
-) -> GFlowError | None:
+def extend_request_problem(rpcid: str, body: str, expect: ExtendExpectation) -> GFlowError | None:
     """Why this outgoing request is not the extend the user asked for, or ``None``.
 
     The verdicts name ids only — never the body, which carries a page-minted token.
     """
     route = f"batchexecute:{rpcid}"
     if rpcid == SCENE_CREATE_RPC:
-        return _check_scene_create(body, media_id=media_id, route=route)
+        return _check_scene_create(body, media_id=expect.media_id, route=route)
     if rpcid != EXTEND_SUBMIT_RPC:
         return None
-    return _check_extend_submit(
-        body,
-        media_id=media_id,
-        workflow_id=workflow_id,
-        aspect=aspect,
-        duration=duration,
-        expected_reference_ids=expected_reference_ids,
-        route=route,
-    )
+    return _check_extend_submit(body, expect, route=route)
 
 
-def batch_request_problem(  # noqa: PLR0913
-    rpcids: list[str],
-    body: str,
-    *,
-    media_id: str,
-    workflow_id: str,
-    aspect: str | None,
-    duration: int | None = None,
-    expected_reference_ids: tuple[str, ...] = (),
+def batch_request_problem(
+    rpcids: list[str], body: str, expect: ExtendExpectation
 ) -> GFlowError | None:
     """The first problem of any rpc this (possibly batched) request carries, or ``None``.
 
@@ -581,15 +536,7 @@ def batch_request_problem(  # noqa: PLR0913
     (``rpcids=uwAyfb,fZytfe``) must not ride through on the first id's verdict.
     """
     for rpcid in batch_rpcids(rpcids, body):
-        problem = extend_request_problem(
-            rpcid,
-            body,
-            media_id=media_id,
-            workflow_id=workflow_id,
-            aspect=aspect,
-            duration=duration,
-            expected_reference_ids=expected_reference_ids,
-        )
+        problem = extend_request_problem(rpcid, body, expect)
         if problem is not None:
             return problem
     return None
@@ -687,6 +634,9 @@ async def _source_clip(page: Page, *, project_id: str, media_id: str) -> SourceC
         if clip is not None and not found.done():
             found.set_result(clip)
 
+    # The clip editor is entered directly, not through the editor gate, so the
+    # bonus-credit promo that opens after load needs its own guard here (#1641).
+    await guard_promo(page)
     page.on("response", on_response)
     try:
         await page.goto(
@@ -797,8 +747,8 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
 
     Returns whether the value moved (the quote label then has to catch up).
     """
-    component = pane.locator("flow-duration-slider")
-    slider = component.locator('input[type="range"]')
+    component = pane.locator(DURATION_SLIDER)
+    slider = component.locator(SLIDER_INPUT)
     try:
         await slider.first.wait_for(state="visible", timeout=4000)
     except PlaywrightError as exc:
@@ -808,11 +758,9 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
                 "(host=migrated)"
             ),
         ) from exc
-    if await slider.count() != 1:
-        raise UiSelectorDriftError(detail="migrated host: extend duration slider ambiguous")
-    min_raw = await slider.get_attribute("min")
-    max_raw = await slider.get_attribute("max")
-    step_raw = await slider.get_attribute("step")
+    min_raw, max_raw, step_raw = await slider_scale(
+        slider, ambiguous="migrated host: extend duration slider ambiguous"
+    )
     if (
         step_raw != "1"
         or not (min_raw and min_raw.isdigit())
@@ -834,10 +782,7 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
         )
     if await slider.input_value() == str(duration):
         return False
-    await slider.press("Home")
-    for _ in range(duration - min_val):
-        await slider.press("ArrowRight")
-    await asyncio.sleep(0.2)
+    await press_slider(slider, duration - min_val)
     actual_val = await slider.input_value()
     label = await component.inner_text()
     if actual_val != str(duration) or not re.search(rf"(?<!\d){duration}(?!\d)", label):
@@ -851,15 +796,7 @@ async def _set_extend_duration_slider(pane: Any, duration: int) -> bool:
 
 
 async def _read_extend_credit_quote(pane: Any) -> int | None:
-    for selector in (EXTEND_CREDIT_QUOTE, "flow-credit-cost-label"):
-        try:
-            label = await pane.locator(selector).last.inner_text(timeout=2000)
-        except PlaywrightError:
-            continue
-        parsed = parse_credit_quote(label)
-        if parsed is not None:
-            return parsed
-    return None
+    return await read_credit_label(pane, EXTEND_CREDIT_QUOTE, "flow-credit-cost-label", last=True)
 
 
 async def _settled_quote(
@@ -890,7 +827,7 @@ async def _settled_quote(
 
 
 async def _slider_shows(pane: Any, duration: int | None) -> bool:
-    slider = pane.locator("flow-duration-slider").locator('input[type="range"]')
+    slider = pane.locator(DURATION_SLIDER).locator(SLIDER_INPUT)
     try:
         return await slider.input_value() == str(duration)
     except PlaywrightError:
@@ -1084,27 +1021,11 @@ async def _upload_extend_inputs(
 # --- route guard plumbing ----------------------------------------------------
 
 
-def _request_verdict(  # noqa: PLR0913
-    rpcids: list[str],
-    body: str,
-    *,
-    media_id: str,
-    workflow_id: str,
-    aspect: str | None,
-    duration: int | None,
-    expected_reference_ids: tuple[str, ...],
-    released_submits: int,
+def _request_verdict(
+    rpcids: list[str], body: str, expect: ExtendExpectation, *, released_submits: int
 ) -> GFlowError | None:
     """Why one intercepted ``batchexecute`` request must be aborted, or ``None``."""
-    verdict = batch_request_problem(
-        rpcids,
-        body,
-        media_id=media_id,
-        workflow_id=workflow_id,
-        aspect=aspect,
-        duration=duration,
-        expected_reference_ids=expected_reference_ids,
-    )
+    verdict = batch_request_problem(rpcids, body, expect)
     if verdict is None and EXTEND_SUBMIT_RPC in rpcids and released_submits:
         # One billed extend per run: a second fZytfe would bill a second clip.
         verdict = WireFormatError(
@@ -1121,14 +1042,8 @@ def _released_rpc(rpcids: list[str], *, is_submit: bool) -> str | None:
     return rpcids[0] if rpcids else None
 
 
-def _route_guard(  # noqa: PLR0913
-    *,
-    media_id: str,
-    workflow_id: str,
-    aspect: str | None,
-    duration: int | None,
-    expected_reference_ids: tuple[str, ...],
-    facts: dict[str, str | None],
+def _route_guard(
+    expect: ExtendExpectation, *, facts: dict[str, str | None]
 ) -> Callable[[Any, Any], Awaitable[None]]:
     """The ``page.route`` handler: abort a wrong request, release a right one."""
     released_submits = 0
@@ -1137,16 +1052,7 @@ def _route_guard(  # noqa: PLR0913
         nonlocal released_submits
         body = request_body(request)
         rpcids = batch_rpcids(url_rpcids(str(getattr(request, "url", ""))), body)
-        verdict = _request_verdict(
-            rpcids,
-            body,
-            media_id=media_id,
-            workflow_id=workflow_id,
-            aspect=aspect,
-            duration=duration,
-            expected_reference_ids=expected_reference_ids,
-            released_submits=released_submits,
-        )
+        verdict = _request_verdict(rpcids, body, expect, released_submits=released_submits)
         is_submit = EXTEND_SUBMIT_RPC in rpcids
         if verdict is not None:
             await route.abort()
@@ -1364,25 +1270,18 @@ async def run_extend(  # noqa: PLR0913
 
     facts: dict[str, str | None] = {}
 
-    def check(rpcid: str, body: str) -> GFlowError | None:
-        return batch_request_problem(
-            [rpcid],
-            body,
-            media_id=resolved_media_id,
-            workflow_id=workflow_id,
-            aspect=aspect,
-            duration=duration,
-            expected_reference_ids=expected_ref_ids,
-        )
-
-    guard = _route_guard(
+    expect = ExtendExpectation(
         media_id=resolved_media_id,
         workflow_id=workflow_id,
         aspect=aspect,
         duration=duration,
-        expected_reference_ids=expected_ref_ids,
-        facts=facts,
+        reference_ids=expected_ref_ids,
     )
+
+    def check(rpcid: str, body: str) -> GFlowError | None:
+        return batch_request_problem([rpcid], body, expect)
+
+    guard = _route_guard(expect, facts=facts)
     started = _started_handler(
         workflow_id=workflow_id,
         facts=facts,
@@ -1432,6 +1331,7 @@ __all__ = [
     "EXTEND_SETTINGS_TRIGGER",
     "EXTEND_SUBMIT_RPC",
     "MAX_EXTEND_REFERENCE_IMAGES",
+    "ExtendExpectation",
     "ExtendOutcome",
     "SourceClip",
     "batch_request_problem",

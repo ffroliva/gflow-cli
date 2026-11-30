@@ -6,6 +6,7 @@ differ only by text, in an order that is not stable across locales.
 
 from __future__ import annotations
 
+import inspect
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -13,6 +14,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+from gflow_cli.api.transports._mc_common import PROMO_DIALOG_CLOSE
 
 MENU_SELECTOR = '[role="menuitem"]'
 BATCHEXECUTE_URL = "https://flow.google.com/_/AiSandboxAngularFrontend/data/batchexecute"
@@ -108,6 +111,8 @@ def fake_page(
     page.goto = AsyncMock()
     page.reload = AsyncMock()
     page.wait_for_timeout = AsyncMock()
+    page.add_locator_handler = AsyncMock()
+    page.remove_locator_handler = AsyncMock()
     handlers: list[Callable[[Any], Awaitable[None]]] = []
     page.response_handlers = handlers
 
@@ -139,6 +144,8 @@ def fake_page(
     page.wait_for_selector = AsyncMock(side_effect=_wait_for_selector)
 
     def _locator(sel: str) -> Any:
+        if sel == PROMO_DIALOG_CLOSE:  # the promo handler's target; never clicked here
+            return MagicMock()
         if "data-media-id" in sel:
             return FakeTarget(present=tile, what="no tile")
         if "download" in sel:
@@ -155,4 +162,6 @@ async def emit_response(page: MagicMock, body: str, *, rpcid: str) -> None:
     res.url = f"{BATCHEXECUTE_URL}?rpcids={rpcid}"
     res.text = AsyncMock(return_value=body)
     for handler in list(page.response_handlers):
-        await handler(res)
+        pending = handler(res)  # Playwright accepts sync and async handlers
+        if inspect.isawaitable(pending):
+            await pending

@@ -36,6 +36,11 @@ the second continues the workflow the first created), and spend Veo credits — 
 Env: ``GFLOW_CLI_E2E_PROFILE`` (profile served flow.google.com), ``GFLOW_CLI_E2E_PROJECT``,
 ``GFLOW_CLI_E2E_EXTEND_MEDIA`` (a finished video in that project) and
 ``GFLOW_CLI_E2E_EXTEND_ASPECT`` (that clip's aspect, default ``16:9``).
+The zero-cap cases that extend a LOCAL copy of the clip with a ``--ref`` are opt-in with
+``GFLOW_CLI_E2E_EXTEND_UPLOAD=1``: they need a profile with Extend enabled whose one-time
+video-upload rights acceptance has been done in Flow (without it the run ends at an upload
+timeout, exit 27, before any reference is selected). ``GFLOW_CLI_E2E_EXTEND_SOURCE_FILE``
+may point to a downloaded copy of the same clip; otherwise the test reads it from Flow.
 """
 
 from __future__ import annotations
@@ -46,13 +51,14 @@ import os
 import struct
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports import migrated_extend as mx
-from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     ConfigurationError,
@@ -61,6 +67,7 @@ from gflow_cli.errors import (
     InsufficientCreditsError,
     TransportTimeoutError,
 )
+from tests.e2e._visibility import expected_visibility
 
 pytestmark = pytest.mark.e2e
 
@@ -100,13 +107,25 @@ async def _block_fzytfe(route: Any, request: Any) -> None:
     await route.fallback()
 
 
-async def _live_page(profile: Path) -> tuple[UiAutomationTransport, Any]:
-    transport = UiAutomationTransport()
-    await transport.setup(profile)
-    page = transport._page  # noqa: SLF001 - the e2e reads the live page
-    assert page is not None
-    await page.context.route("**/batchexecute*", _block_fzytfe)
-    return transport, page
+#: The launch ``gflow video extend`` makes under the matrix's visibility (#1554: ``auto`` is
+#: headless; ``GFLOW_CLI_BROWSER_VISIBILITY=headed`` runs the headed row).
+_LAUNCH = BrowserVisibility(expected_visibility())
+
+
+async def _live_page(profile: Path) -> tuple[Any, Any]:
+    from gflow_cli.api.client import FlowApiClient
+
+    client = FlowApiClient(profile_dir=profile, transport="ui_automation", visibility=_LAUNCH)
+    await client.__aenter__()
+    try:
+        page = client._page  # noqa: SLF001 - the e2e reads the live page
+        assert page is not None
+        await page.context.route("**/batchexecute*", _block_fzytfe)
+    except BaseException:
+        await client.__aexit__(None, None, None)  # else Chrome and the lease outlive the test
+        raise
+    # The tests call ``.teardown()``; the client was opened outside ``async with``.
+    return SimpleNamespace(teardown=lambda: client.__aexit__(None, None, None)), page
 
 
 @pytest.mark.asyncio
@@ -294,7 +313,7 @@ async def test_e2e_one_paid_extend_downloads_an_mp4(
         await transport.teardown()
     source_seconds = _mp4_seconds(source)
     started: list[str] = []
-    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+    async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=_LAUNCH) as client:
         outcome, target = await client.extend_video_migrated(
             media_id=media,
             project_id=project,
@@ -348,7 +367,7 @@ async def test_e2e_a_clip_extended_once_extends_again(
 
     monkeypatch.setattr(mx, "require_video_source", spy_require)
     for run in (1, 2):
-        async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+        async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=_LAUNCH) as client:
             outcome, target = await client.extend_video_migrated(
                 media_id=media,
                 project_id=project,
@@ -370,11 +389,15 @@ async def test_e2e_a_clip_extended_once_extends_again(
 # --- local upload, --duration, --ref and the quote cap (#1468) -----------------
 
 
-def _ref_png(path: Path) -> Path:
+#: The landscape shape #1581 reported (1200 x 630), generated so its size never drifts.
+LANDSCAPE = (1200, 630)
+
+
+def _ref_png(path: Path, size: tuple[int, int] = (512, 512)) -> Path:
     """A normal-sized image: Flow declines degenerate ones (#755)."""
     from PIL import Image
 
-    Image.new("RGB", (512, 512), (40, 120, 200)).save(path)
+    Image.new("RGB", size, (40, 120, 200)).save(path)
     return path
 
 
@@ -408,6 +431,63 @@ def test_e2e_cli_a_zero_cap_is_exit_45_and_nothing_is_submitted(e2e_env: dict[st
     error = json.loads(proc.stdout)["error"]
     assert error["charged"] == "no", error
     assert "migrated.submit_clicked" not in _events(proc.stderr)
+
+
+@pytest.mark.e2e_auth
+@pytest.mark.parametrize(
+    ("source_kind", "ref_shape"),
+    [
+        ("project", "square"),
+        ("project", "landscape"),
+        ("upload", "square"),
+        ("upload", "landscape"),
+    ],
+)
+def test_e2e_cli_a_zero_cap_extend_with_a_ref_uploads_it_and_submits_nothing(
+    e2e_env: dict[str, str], e2e_profile_dir: Path, tmp_path: Path, source_kind: str, ref_shape: str
+) -> None:
+    """$0 (#1581): the reference uploads and is picked, then the cap refuses before the click.
+
+    The ``upload`` (local clip) cases and the project/landscape case are opt-in with
+    ``GFLOW_CLI_E2E_EXTEND_UPLOAD=1``: they need Extend enabled and the profile's one-time
+    video-upload rights acceptance done in Flow, or they end at exit 27 (upload timeout,
+    recorded for project/landscape too) and prove nothing about the picker.
+    """
+    from .test_image_uuid_ref_e2e import _events, _run_gflow
+
+    _need_enabled_extend()
+    opt_in = source_kind == "upload" or ref_shape == "landscape"
+    if opt_in and os.environ.get("GFLOW_CLI_E2E_EXTEND_UPLOAD") != "1":
+        pytest.skip("this case needs video-upload rights accepted (GFLOW_CLI_E2E_EXTEND_UPLOAD=1)")
+    project, media = _ids()
+    source = media
+    if source_kind == "upload":
+        source = os.environ.get("GFLOW_CLI_E2E_EXTEND_SOURCE_FILE") or str(
+            asyncio.run(_source_clip_file(e2e_profile_dir, tmp_path / "source.mp4"))
+        )
+    args = [
+        "video",
+        "extend",
+        source,
+        _PROMPT,
+        "--project",
+        project,
+        "--duration",
+        "5",
+        "--max-credits",
+        "0",
+    ]
+    size = LANDSCAPE if ref_shape == "landscape" else (512, 512)
+    args.extend(["--ref", str(_ref_png(tmp_path / "ref.png", size))])
+    proc = _run_gflow([*args, "--yes", "--json"], e2e_env)
+    assert proc.returncode == 45, proc.stderr[-800:]
+    error = json.loads(proc.stdout)["error"]
+    assert error["charged"] == "no", error
+    events = _events(proc.stderr)
+    assert "migrated.submit_clicked" not in events
+    assert "migrated.early_submit_aborted" not in events
+    assert "migrated.frame_uploaded" in events
+    assert isinstance(error.get("quoted"), int) and error["quoted"] > 0, error
 
 
 @pytest.mark.asyncio
@@ -504,6 +584,7 @@ def test_e2e_one_paid_local_upload_extend_with_a_ref(
     payload = json.loads(proc.stdout)
     assert Path(payload["local_path"]).read_bytes()[4:8] == b"ftyp", payload
     assert payload["request"]["duration"] in (5, None), payload  # None: a separate Veo clip
+    assert (payload["route"], payload["visibility"]) == ("ui", expected_visibility()), payload
     with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
         row = DataRepository(store).get_asset_by_flow_media_id(
             e2e_env["GFLOW_CLI_PROFILE"], payload["media_id"]

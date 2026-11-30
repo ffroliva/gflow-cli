@@ -92,6 +92,7 @@ Pull in parallel via `ctx_batch_execute`:
 - `PR_META` → `gh pr view <N> --json title,body,author,baseRefName,headRefName,headRefOid,state,isDraft,additions,deletions,changedFiles,labels,files,statusCheckRollup`
 - `PR_DIFF` → `gh pr diff <N>`
 - `PR_CHECKS` → `gh pr checks <N>`
+- `CODERABBIT_CHECK` → `gh api "repos/{owner}/{repo}/commits/$REVIEWED_SHA/check-runs?check_name=CodeRabbit" --jq '.check_runs[] | {status, conclusion}'`
 - `TOUCHED_PATHS` → `gh pr view <N> --json files --jq '.files[].path' | sort -u`
 - `RECENT_COMMITS` → `gh pr view <N> --json commits --jq '.commits[-5:] | .[] | "\(.oid[:7]) \(.messageHeadline)"'`
 - `PR_COMMENTS` → `gh pr view <N> --json comments --jq '.comments[] | "\(.createdAt) \(.author.login): \(.body)"'`
@@ -108,12 +109,19 @@ Pull in parallel via `ctx_batch_execute`:
   issue-level comments only, and CodeRabbit's findings are inline review comments and
   review summaries. CodeRabbit does not review a **draft** ("Draft PR not reviewed"), and it
   can skip a commit at its rate limit. `BOT_REVIEWS` also returns human inline comments, kept
-  for the replies. A clean review can leave neither, so read the `CodeRabbit` row of
-  `PR_CHECKS` first: `pass` is a completed review, while `skipping` or `pending` means none
-  ran on this head. Report "no bot review" only when that row is not `pass`, no
+  for the replies. A clean review can leave neither, so read the CodeRabbit check run on
+  `REVIEWED_SHA` first (`CODERABBIT_CHECK` above; `PR_CHECKS` describes the current head,
+  which may be newer). Read `.status` and `.conclusion` separately:
+  - `completed` with `success`: a finished review.
+  - `completed` with `neutral`: rate-limited, so no review ran on that commit.
+  - `completed` with `skipped`: not reviewed (file limit or a base branch CodeRabbit is
+    not set to review).
+  - `queued` or `in_progress`: a review is underway. Wait and re-collect before the verdict;
+    never report "no bot review" for it.
+  - no `CodeRabbit` run at all: no review was requested for that commit.
+  Report "no bot review" only when the check is `neutral`, `skipped` or absent, no
   bot-authored comment exists and the reviews query is empty, because a draft may still
-  carry an earlier review. `@coderabbitai review` requests
-  a review.
+  carry an earlier review. `@coderabbitai review` requests a review.
 
 > **Read the thread before you flag "no evidence".** `PR_COMMENTS` is not optional colour:
 > a prior council verdict, a maintainer's counter-capture, and the contributor's reply all
@@ -410,8 +418,9 @@ If you are NOT sure a finding is real because it depends on file content, VERIFY
    An accepted bot must-fix counts in step 3's consensus like a RED dimension. Re-run the
    tally after this step, so a must-fix found only by the bot still blocks GREEN. The council
    run itself is read-only: it reports the decisions. The agent or maintainer driving the PR
-   posts them on each bot thread, with the fixing SHA when accepted, under
-   [`issue-resolve`](../issue-resolve/SKILL.md).
+   posts them on each bot thread, with the fixing SHA when accepted, and findings that
+   exist only in a review body in one comment per bot review, under
+   [`issue-resolve`](../issue-resolve/SKILL.md) (which owns the summary-only rule).
 8. **YELLOW escape valve:** the Phase 6 `AskUserQuestion` MUST include a *"Dismiss YELLOW with justification (logged)"* option. Dismissal requires a one-line reason appended to the PR body or comment, so the override is auditable.
 
 ### Spike gate

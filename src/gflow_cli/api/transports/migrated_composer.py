@@ -34,7 +34,7 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from playwright.async_api import (
@@ -53,12 +53,19 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.transports import _mc_media
+from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
     flow_landing_kind,
     raise_if_known_landing,
     safe_page_url,
+)
+from gflow_cli.api.transports._mc_common import (
+    _CLICK_POSTMORTEM_JS,
+    NAVIGATION_GRACE_S,
+    SubmitWatch,
+    _as_list_any,
+    _write_outcome_unknown,
 )
 from gflow_cli.api.transports._mc_common import (
     _GRID_TOKEN_JS as _GRID_TOKEN_JS,
@@ -178,12 +185,6 @@ from gflow_cli.api.transports._mc_common import (
     MODEL_KEY as MODEL_KEY,
 )
 from gflow_cli.api.transports._mc_common import (
-    NAVIGATION_GRACE_S,
-    SubmitWatch,
-    _as_list_any,
-    _write_outcome_unknown,
-)
-from gflow_cli.api.transports._mc_common import (
     NEW_PROJECT_BUTTON as NEW_PROJECT_BUTTON,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -199,6 +200,9 @@ from gflow_cli.api.transports._mc_common import (
     PICKER as PICKER,
 )
 from gflow_cli.api.transports._mc_common import (
+    PICKER_CONFIRM as PICKER_CONFIRM,
+)
+from gflow_cli.api.transports._mc_common import (
     PICKER_OPTION as PICKER_OPTION,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -206,6 +210,9 @@ from gflow_cli.api.transports._mc_common import (
 )
 from gflow_cli.api.transports._mc_common import (
     PROJECT_TITLE_INPUT as PROJECT_TITLE_INPUT,
+)
+from gflow_cli.api.transports._mc_common import (
+    PROMO_DIALOG_CLOSE as PROMO_DIALOG_CLOSE,
 )
 from gflow_cli.api.transports._mc_common import (
     RADIO as RADIO,
@@ -309,6 +316,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     migrated_images_prefer as migrated_images_prefer,
 )
+from gflow_cli.api.transports._mc_common import promo_dismissed as _promo_dismissed
 from gflow_cli.api.transports._mc_common import (
     request_body as request_body,
 )
@@ -340,6 +348,7 @@ from gflow_cli.errors import (
     WireFormatError,
     nothing_submitted,
 )
+from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -370,9 +379,10 @@ def _refuse_unported_video(unported: str) -> FlowHostMigratedError:
     return FlowHostMigratedError(
         detail=(
             "Flow served flow.google.com, where gflow drives text-to-video, "
-            "image-to-video from local start (and end) frames, and reference-to-video "
-            f"from local files; {unported} is not ported yet (#639) — pass "
-            "--initial-frame / --ref as local files"
+            "image-to-video from local start/end frames or catalogued image UUIDs in "
+            "this --project, and reference-to-video from local files; "
+            f"{unported} is not ported yet (#639) — pass --initial-frame / --ref as "
+            "local files, or use an image UUID catalogued in this --project"
         ),
     )
 
@@ -410,13 +420,13 @@ async def _refresh_credit_quote(page: Page, cap: int | None, initial: int | None
         return initial
     import inspect
 
-    from gflow_cli.api.transports._mc_settings_pane import _read_credit_quote
+    from gflow_cli.api.transports._mc_settings_pane import SETTINGS_PANE, _read_credit_quote
 
     composer = MigratedComposer()
     opened = False
     locator = getattr(page, "locator", None)
     if callable(locator):
-        pane = locator(".cdk-overlay-pane flow-prompt-box-settings")
+        pane = locator(SETTINGS_PANE)
         count = getattr(pane, "count", None)
         if inspect.iscoroutinefunction(count) and await count() == 0:
             await composer._open_pane(page)
@@ -460,6 +470,16 @@ async def _submit_video_with_evidence(
         started_ids.append(started.media_id)
         return on_started(started) if on_started is not None else None
 
+    # Only run-unique maseQ uploads are safe for lost-reply adoption (#1112): an existing
+    # in-project image UUID may already appear on older clips in this project (#1542).
+    uploaded_frame_ids = tuple(
+        mid
+        for is_uploaded, mid in (
+            (request.start_image is not None, expect_media_id),
+            (request.end_image is not None, expect_end_media_id),
+        )
+        if is_uploaded and mid
+    )
     try:
         return await composer.submit_and_observe(
             page,
@@ -469,7 +489,8 @@ async def _submit_video_with_evidence(
             expect_media_id=expect_media_id,
             expect_end_media_id=expect_end_media_id,
             expect_reference_ids=reference_ids + entity_ids,
-            adopt_ids=tuple(i for i in (expect_media_id, expect_end_media_id) if i) + reference_ids,
+            adopt_ids=uploaded_frame_ids + reference_ids,
+            expect_prompt=request.prompt,
             adopt_prompt=(
                 request.prompt if request.mode is Mode.T2V and request.count == 1 else None
             ),
@@ -504,11 +525,14 @@ async def run_video(
     """The migrated-host twin of the labs ``_generate_video_locked`` tail: same
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
 
-    t2v, i2v from local start (and end) frames (uploaded through the editor and
-    bound on the Start/End chips by file name), and r2v from local ``--ref``
-    files. A frame or reference given by UUID / ``@Name`` is not ported yet. The
-    project is created by ``FlowApiClient`` before this runs (#864), so reaching
-    here without one means a caller bypassed the client.
+    t2v, i2v from local start/end frames (uploaded through the editor and bound
+    on the Start/End chips by run-unique file name) or captioned image UUIDs
+    catalogued in the same ``--project`` (#1542, bound in place by grid
+    ``/asb/<token>`` with zero upload), and r2v from local ``--ref`` files and/or
+    named characters. Cross-project or un-captioned frame UUIDs and unported
+    reference forms exit 36 before submit. The project is created by
+    ``FlowApiClient`` before this runs (#864), so reaching here without one means
+    a caller bypassed the client.
     """
     unported = _unported_form(request)
     pid, composer, surface = await _prepare_video_composer(
@@ -530,16 +554,22 @@ async def run_video(
     # Everything up to the submit click spends nothing (#1320); a stray Enter while a
     # mention picker closes could submit, so the watch withholds the claim if one left.
     with SubmitWatch(page) as watch, nothing_submitted(sent=watch.seen):
+        existing_ids = migrated_existing_frames.existing_frame_ref_ids(request)
+        # Resolve in-project UUID grid tokens BEFORE apply_video_settings() so any reload
+        # waiting for a newly generated tile cannot wipe chosen video settings (#1542).
+        frame_tokens = (
+            await migrated_existing_frames.await_existing_frame_tokens(
+                composer, page, pid, existing_ids
+            )
+            if existing_ids
+            else {}
+        )
         quoted_credits = await composer.apply_video_settings(page, request)
-        media_id: str | None = None
-        end_media_id: str | None = None
+        media_id, end_media_id = await migrated_existing_frames.attach_video_frames(
+            composer, page, pid, request, frame_tokens
+        )
         reference_ids: tuple[str, ...] = ()
         entity_ids: tuple[str, ...] = ()
-        frame = request.start_image
-        if request.mode is Mode.I2V and frame is not None:
-            media_id = await composer.attach_start_frame(page, pid, frame)
-        if request.mode is Mode.I2V and request.end_image is not None:
-            end_media_id = await composer.attach_end_frame(page, pid, request.end_image)
         if request.mode is Mode.R2V and request.reference_images:
             reference_ids = await composer.attach_references(page, pid, request.reference_images)
         if request.reference_entities:
@@ -728,6 +758,11 @@ CREATE_LATE_REQUEST_GRACE_S = 1.0
 
 async def _click_create(page: Page, button: Locator) -> None:
     """Click Create. A click can time out after it dispatched, so the request decides."""
+    async with _promo_dismissed(page):  # #1557: the promo can cover Create
+        await _click_create_once(page, button)
+
+
+async def _click_create_once(page: Page, button: Locator) -> None:
     with SubmitWatch(page, frozenset({CREATE_PROJECT_RPC})) as sent:
         try:
             await button.click(timeout=15_000)
@@ -737,11 +772,16 @@ async def _click_create(page: Page, button: Locator) -> None:
                 await asyncio.sleep(CREATE_LATE_REQUEST_GRACE_S)
             if sent.seen():
                 return  # Create reached Flow: wait for its reply, or recover it
+            try:
+                state: dict[str, Any] = await button.evaluate(_CLICK_POSTMORTEM_JS, timeout=2_000)
+                covered = f"; it is covered by {state['occluder']}" if state.get("occluder") else ""
+            except Exception:  # noqa: BLE001 - a diagnostic never replaces the failure
+                covered = ""
             raise UiSelectorDriftError(
-                detail=(
+                detail=redact_sensitive_text(
                     f"migrated host: the new-project button ({NEW_PROJECT_BUTTON}) was "
                     f"visible but did not take the click on {safe_page_url(page.url)}, "
-                    "and no create request was sent (host=migrated)"
+                    f"and no create request was sent{covered} (host=migrated)"
                 ),
                 charged="no",
                 remediation_hint=(
@@ -918,6 +958,11 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
 
     try:
         payload = await rpc_reply(page, CREDITS_RPC, load, timeout_s=timeout_s)
+    except WireFormatError as e:
+        # rpc_reply's refusal error is shared with billed RPCs; a balance read spends nothing,
+        # and its hint says "Retry once", so the structured action agrees.
+        e.charged, e.next_action, e.retryable = "no", "retry", True
+        raise
     except TransportTimeoutError as e:
         if flow_landing_kind(page.url) == "public":
             # The generic /about hint says "open the project"; credits has no project.
@@ -972,6 +1017,8 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                 "Flow changed the shape of its balance reply. Report it on issue #795; "
                 "generation is unaffected."
             ),
+            charged="no",  # a balance read spends nothing
+            next_action="none",
         ) from e
     log.info("migrated.credits_read")
     return info

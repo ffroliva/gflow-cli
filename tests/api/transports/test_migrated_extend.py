@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from gflow_cli.api.credit_cap import parse_credit_quote
+from gflow_cli.api.transports import _mc_common as mx_common
 from gflow_cli.api.transports import migrated_extend as mx
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import VideoStarted
@@ -25,6 +27,9 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.json_output import exit_code_for
+
+if TYPE_CHECKING:
+    from playwright.async_api import Page
 
 PID = "95763401-d3f0-4a15-8226-e5322d7cd6d0"
 MEDIA = "648d2a96-1f02-4b6b-ad47-5a5dcaa7a932"
@@ -177,11 +182,13 @@ def test_a_video_source_returns_its_workflow() -> None:
 # --- the route guard's verdicts (mitigation 3) ------------------------------
 
 
-_IDS: dict[str, Any] = {"media_id": MEDIA, "workflow_id": WF, "aspect": None}
+_EXPECT = mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None)
 
 
 def _check(rpcid: str, body: str, aspect: str | None = None) -> Any:
-    return mx.extend_request_problem(rpcid, body, media_id=MEDIA, workflow_id=WF, aspect=aspect)
+    return mx.extend_request_problem(
+        rpcid, body, mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=aspect)
+    )
 
 
 def test_the_page_built_requests_pass() -> None:
@@ -225,11 +232,35 @@ def test_a_matching_or_absent_aspect_passes() -> None:
     "body", [_fzytfe(wf=OTHER_WF), _fzytfe(aspect_idx=1), 'f.req=[[["fZytfe", 1]]]']
 )
 def test_no_verdict_ever_carries_the_token(body: str) -> None:
-    err = mx.extend_request_problem("fZytfe", body, media_id=MEDIA, workflow_id=WF, aspect="16:9")
+    err = mx.extend_request_problem(
+        "fZytfe", body, mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect="16:9")
+    )
     assert err is not None
     assert TOKEN not in str(err)
     assert TOKEN[:40] not in err.detail
     assert "AJpMEa0" not in err.detail
+
+
+@pytest.mark.parametrize(
+    ("rpcid", "body", "aspect"),
+    [
+        ("fZytfe", _fzytfe(wf=OTHER_WF), None),
+        ("rqZuUc", _rqzuuc(media=IMAGE), None),
+        ("fZytfe", "f.req=[[[not json", None),
+        ("fZytfe", _fzytfe(aspect_idx=2), "9:16"),
+    ],
+    ids=["other-workflow", "scene-for-another-clip", "unreadable", "aspect"],
+)
+def test_no_verdict_claims_the_request_never_reached_flow_1529(
+    rpcid: str, body: str, aspect: str | None
+) -> None:
+    """#1529 item 5: the same verdict is raised as ``charged: maybe`` when a request left
+    unguarded, so its text names the mismatch only; the guard adds the pre-send claim
+    once its abort is confirmed."""
+    err = _check(rpcid, body, aspect=aspect)
+    assert err is not None
+    assert "before Flow" not in err.detail
+    assert "billed" not in err.detail
 
 
 def test_submit_facts_reads_model_key_and_aspect() -> None:
@@ -476,6 +507,41 @@ async def test_the_happy_path_drives_the_measured_anchors_and_downloads(
 
 
 @pytest.mark.asyncio
+async def test_the_clip_editor_guards_the_late_promo_before_it_loads(
+    driver: dict[str, Any],
+) -> None:
+    # #1641: extend enters the clip editor directly, never through the editor gate, so
+    # the promo that opens after load would cover the add-clip click.
+    page = _Page(_zzl0ze())
+    guarded_before_goto: list[bool] = []
+    handlers: list[str] = []
+    goto = page.goto
+
+    async def add_locator_handler(locator: Any, _handler: Any, **_: Any) -> None:
+        handlers.append(locator.selector)
+
+    async def recording_goto(url: str, **kw: Any) -> None:
+        guarded_before_goto.append(bool(handlers))
+        await goto(url, **kw)
+
+    page.add_locator_handler = add_locator_handler  # type: ignore[attr-defined]
+    page.goto = recording_goto  # type: ignore[method-assign]
+    locator = page.locator
+
+    def named_locator(sel: str) -> Any:
+        loc = locator(sel)
+        loc.selector = sel  # type: ignore[attr-defined]
+        return loc
+
+    page.locator = named_locator  # type: ignore[method-assign]
+
+    await _run(page)
+
+    assert handlers == [mx_common.PROMO_DIALOG_CLOSE]
+    assert guarded_before_goto == [True]
+
+
+@pytest.mark.asyncio
 async def test_an_echo_of_the_source_workflow_is_a_failure(driver: dict[str, Any]) -> None:
     driver["workflow"] = WF  # the reply names the SOURCE clip's workflow
     page = _Page(_zzl0ze())
@@ -596,7 +662,7 @@ async def test_a_second_extend_after_a_released_one_is_aborted(
 
 def test_the_observer_check_judges_every_frame_of_a_batch() -> None:
     body = _BatchedRequest(("uwAyfb", [SCENE]), ("fZytfe", _fzytfe_inner(wf=OTHER_WF))).post_data
-    assert mx.batch_request_problem(["uwAyfb"], body, **_IDS) is not None
+    assert mx.batch_request_problem(["uwAyfb"], body, _EXPECT) is not None
 
 
 @pytest.mark.asyncio
@@ -791,64 +857,56 @@ def test_extend_guard_verifies_duration_and_reference_ids() -> None:
         mx.extend_request_problem(
             "fZytfe",
             good,
-            media_id=MEDIA,
-            workflow_id=WF,
-            aspect="16:9",
-            duration=6,
-            expected_reference_ids=(REF1, REF2),
+            mx.ExtendExpectation(
+                media_id=MEDIA,
+                workflow_id=WF,
+                aspect="16:9",
+                duration=6,
+                reference_ids=(REF1, REF2),
+            ),
         )
         is None
     )
     wrong_dur = mx.extend_request_problem(
         "fZytfe",
         good,
-        media_id=MEDIA,
-        workflow_id=WF,
-        aspect="16:9",
-        duration=5,
-        expected_reference_ids=(REF1, REF2),
+        mx.ExtendExpectation(
+            media_id=MEDIA, workflow_id=WF, aspect="16:9", duration=5, reference_ids=(REF1, REF2)
+        ),
     )
     assert isinstance(wrong_dur, WireFormatError)
     missing_ref = mx.extend_request_problem(
         "fZytfe",
         _fzytfe_with_refs(key="macaron_cookie_extend_6s", ref_ids=(REF1,)),
-        media_id=MEDIA,
-        workflow_id=WF,
-        aspect="16:9",
-        duration=6,
-        expected_reference_ids=(REF1, REF2),
+        mx.ExtendExpectation(
+            media_id=MEDIA, workflow_id=WF, aspect="16:9", duration=6, reference_ids=(REF1, REF2)
+        ),
     )
     assert isinstance(missing_ref, WireFormatError)
     assert REF2 in missing_ref.detail
     extra_ref = mx.extend_request_problem(
         "fZytfe",
         _fzytfe_with_refs(key="macaron_cookie_extend_6s", ref_ids=(REF1,)),
-        media_id=MEDIA,
-        workflow_id=WF,
-        aspect="16:9",
-        duration=6,
-        expected_reference_ids=(),
+        mx.ExtendExpectation(
+            media_id=MEDIA, workflow_id=WF, aspect="16:9", duration=6, reference_ids=()
+        ),
     )
     assert isinstance(extra_ref, WireFormatError)
     reordered = mx.extend_request_problem(
         "fZytfe",
         _fzytfe_with_refs(key="macaron_cookie_extend_6s", ref_ids=(REF2, REF1)),
-        media_id=MEDIA,
-        workflow_id=WF,
-        aspect="16:9",
-        duration=6,
-        expected_reference_ids=(REF1, REF2),
+        mx.ExtendExpectation(
+            media_id=MEDIA, workflow_id=WF, aspect="16:9", duration=6, reference_ids=(REF1, REF2)
+        ),
     )
     assert isinstance(reordered, WireFormatError)
     assert "order" in reordered.detail
     duplicated = mx.extend_request_problem(
         "fZytfe",
         _fzytfe_with_refs(key="macaron_cookie_extend_6s", ref_ids=(REF1, REF1)),
-        media_id=MEDIA,
-        workflow_id=WF,
-        aspect="16:9",
-        duration=6,
-        expected_reference_ids=(REF1,),
+        mx.ExtendExpectation(
+            media_id=MEDIA, workflow_id=WF, aspect="16:9", duration=6, reference_ids=(REF1,)
+        ),
     )
     assert isinstance(duplicated, WireFormatError)
 
@@ -858,7 +916,7 @@ def test_extend_guard_rejects_multiple_entries_or_frames() -> None:
     two_entries = _body("fZytfe", [[inner[0][0], inner[0][0]], inner[1], inner[2]])
     assert isinstance(
         mx.extend_request_problem(
-            "fZytfe", two_entries, media_id=MEDIA, workflow_id=WF, aspect=None
+            "fZytfe", two_entries, mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None)
         ),
         WireFormatError,
     )
@@ -871,7 +929,7 @@ def test_extend_guard_rejects_multiple_entries_or_frames() -> None:
     two_frames = f"f.req={json.dumps(outer)}&at=x&"
     assert isinstance(
         mx.extend_request_problem(
-            "fZytfe", two_frames, media_id=MEDIA, workflow_id=WF, aspect=None
+            "fZytfe", two_frames, mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None)
         ),
         WireFormatError,
     )
@@ -1060,6 +1118,90 @@ async def test_settings_slider_and_credit_cap_pass_and_refuse_pre_submit(
     assert driver["observe"] is None
 
 
+@pytest.mark.asyncio(loop_scope="module")
+async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Page) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_ACTIVE_JS
+
+    await page.set_content(
+        '<input value="sheet.png">'
+        '<button role="option" class="asset-item" hidden>'
+        '<span class="asset-title">sheet.png</span></button>'
+        '<button role="option" class="asset-item asset-item-active" id="wanted">'
+        '<span class="asset-title">sheet.png</span>Image</button>'
+        '<button role="option" class="asset-item" id="other">'
+        '<span class="asset-title">sheet.png copy</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'other')")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'wanted')")
+    await page.locator("#wanted").evaluate("(e) => { e.hidden = true; }")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await page.locator("#wanted").evaluate("(e) => { e.hidden = false; }")
+    await search.evaluate("(e) => e.blur()")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.fill("  sheet.png")
+    await search.focus()
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, {**query, "name": "  sheet.png"})
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_the_highlight_resolves_to_its_row_and_falls_back_to_the_active_class(
+    page: Page,
+) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_ACTIVE_JS
+
+    await page.set_content(
+        '<input value="sheet.png">'
+        '<button role="option" class="asset-item" id="other">'
+        '<span class="asset-title">sheet.png copy</span></button>'
+        '<button role="option" class="asset-item asset-item-active" id="wanted">'
+        '<span class="asset-title" id="inner">sheet.png</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    # An id on an element inside the row names that row.
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'inner')")
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    # An id that resolves to nothing falls back to the row carrying the active class.
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'gone')")
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    # aria-selected is a selection, not the keyboard highlight Enter commits.
+    await search.evaluate("(e) => e.removeAttribute('aria-activedescendant')")
+    await page.locator("#wanted").evaluate(
+        "(e) => { e.classList.remove('asset-item-active');"
+        " e.setAttribute('aria-selected', 'true'); }"
+    )
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_steps_lead_from_the_highlighted_row_down_to_the_exact_upload(page: Page) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_STEPS_JS
+
+    await page.set_content(
+        '<input value="sheet.png" aria-activedescendant="a">'
+        '<button role="option" class="asset-item" id="a">'
+        '<span class="asset-title">sheet copy.png</span></button>'
+        '<button role="option" class="asset-item" id="b">'
+        '<span class="asset-title">sheet-2.png</span></button>'
+        '<button role="option" class="asset-item" id="c">'
+        '<span class="asset-title">sheet.png</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    assert await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query) == 2
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'c')")
+    assert await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query) == 0
+    await search.evaluate("(e) => e.blur()")
+    assert await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query) == 0
+
+
 @pytest.mark.asyncio
 async def test_local_video_and_refs_upload_and_attach_flow(
     driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
@@ -1205,7 +1347,7 @@ async def test_a_quote_for_a_length_the_slider_no_longer_shows_is_exit_45(
         monkeypatch.setattr(
             mx,
             "_read_extend_credit_quote",
-            lambda _p: _coro(mx.parse_credit_quote(next(reads, "18 credits") or "")),
+            lambda _p: _coro(parse_credit_quote(next(reads, "18 credits") or "")),
         )
     with pytest.raises(CreditCapExceededError) as caught:
         await _extend_with_pane(pane, duration=6, max_credits=100)
@@ -1339,7 +1481,9 @@ def test_an_unreadable_reference_entry_fails_closed(unreadable: list[Any]) -> No
     entry = mx._at(mx._inner("fZytfe", body), 0, 0)  # noqa: SLF001
     assert mx._at(entry, 8) == unreadable  # noqa: SLF001 - the fixture really carries it
     err = mx.extend_request_problem(
-        "fZytfe", body, media_id=MEDIA, workflow_id=WF, aspect=None, expected_reference_ids=()
+        "fZytfe",
+        body,
+        mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None, reference_ids=()),
     )
     assert isinstance(err, WireFormatError)
     assert "reference slots" in err.detail
@@ -1584,6 +1728,25 @@ async def test_video_upload_waits_past_the_empty_first_reply(tmp_path: Any) -> N
 
 
 @pytest.mark.asyncio
+async def test_a_non_200_video_upload_is_exit_27_naming_the_status(tmp_path: Any) -> None:
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def refused(page: _UploadPage) -> None:
+        await page.fire(sent=True, status=413)
+
+    with pytest.raises(MediaUploadRejectedError) as caught:
+        await uv.upload_video(_UploadPage(refused), PID, clip)  # type: ignore[arg-type]
+    assert caught.value.detail == "migrated host: Flow video upload answered HTTP 413"
+    assert caught.value.status == 413
+    assert caught.value.route == "flow:upload/video"
+    assert exit_code_for(caught.value) == 27
+
+
+@pytest.mark.asyncio
 async def test_a_submit_the_page_sends_during_preparation_is_aborted(
     driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1683,3 +1846,83 @@ async def test_a_folder_or_unreadable_path_is_exit_11(tmp_path: Any) -> None:
         await mx.validate_extend_inputs(
             media_id=None, source_video=folder, duration=None, reference_images=(), max_credits=None
         )
+
+
+@pytest.mark.asyncio
+async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: Any) -> None:
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def incomplete(page: _UploadPage) -> None:
+        await page.fire(sent=True, status=200, body="{}")
+
+    with pytest.raises(MediaUploadRejectedError) as caught:
+        await uv.upload_video(_UploadPage(incomplete), PID, clip)  # type: ignore[arg-type]
+    assert caught.value.detail == (
+        "migrated host: Flow video upload answered 200 without mediaId/workflowId"
+    )
+    assert caught.value.status == 200
+    assert caught.value.route == "flow:upload/video"
+
+
+@pytest.mark.asyncio
+async def test_every_expectation_field_reaches_both_submit_checks(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """The observer's check and the route guard see the same, complete expectation."""
+
+    async def prepare(*_args: Any, **_kwargs: Any) -> tuple[str, str, tuple[str, ...], int]:
+        return UPLOADED_MEDIA, UPLOADED_WF, (REF1, REF2), 12
+
+    def submit_body(**changes: Any) -> str:
+        fields = {
+            "wf": UPLOADED_WF,
+            "aspect_idx": 2,
+            "key": "macaron_cookie_extend_6s",
+            "ref_ids": (REF1, REF2),
+        }
+        fields.update(changes)
+        return _fzytfe_with_refs(**fields)
+
+    async def observe(
+        _composer: Any, page: Any, *, request_check: Any, **_kw: Any
+    ) -> GenerationRecord:
+        cases = [
+            ("wrong clip", "rqZuUc", _rqzuuc(media=MEDIA), False),
+            ("uploaded clip", "rqZuUc", _rqzuuc(media=UPLOADED_MEDIA), True),
+            ("wrong workflow", "fZytfe", submit_body(wf=OTHER_WF), False),
+            ("wrong aspect", "fZytfe", submit_body(aspect_idx=1), False),
+            ("wrong seconds", "fZytfe", submit_body(key="macaron_cookie_extend_5s"), False),
+            ("missing references", "fZytfe", submit_body(ref_ids=()), False),
+            ("all fields match", "fZytfe", submit_body(), True),
+        ]
+        for name, rpcid, body, allowed in cases:
+            assert (request_check(rpcid, body) is None) == allowed, name
+            route = _Route()
+            await page.routes[0](route, _Request(rpcid, body))
+            assert route.calls == (["fallback"] if allowed else ["abort"]), name
+        return _done_record()
+
+    monkeypatch.setattr(mx, "_prepare_clip_extend", prepare)
+    monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
+    await mx.run_extend(
+        _Page(_zzl0ze()),  # type: ignore[arg-type]
+        project_id=PID,
+        source_video=tmp_path / "source.mp4",
+        reference_images=(tmp_path / "one.png", tmp_path / "two.png"),
+        prompt="keep going",
+        aspect="16:9",
+        duration=6,
+        poll_timeout_s=30.0,
+    )
+
+
+def test_extend_expectation_is_frozen() -> None:
+    from dataclasses import FrozenInstanceError
+
+    expect = mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None)
+    with pytest.raises(FrozenInstanceError):
+        expect.duration = 6  # type: ignore[misc]

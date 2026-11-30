@@ -297,7 +297,8 @@ def test_capabilities_doc_json_block_matches_the_code() -> None:
 
 
 def test_lifecycle_verbs_the_notes_call_unbuilt_still_do_not_exist() -> None:
-    """When #1194/#1199/#1200 land, this fails: update the capability values."""
+    """When #1194/#1199 land, or a top-level ``upload`` appears, this fails: update the
+    capability values. #1200 shipped as ``image upload`` and keeps no top-level verb."""
     built = {"status", "wait", "reconcile", "upload"} & set(main.commands)
     no_wait = [
         path

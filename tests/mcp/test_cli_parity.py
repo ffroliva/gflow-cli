@@ -166,9 +166,17 @@ _MCP_EXEMPT: dict[str, str] = {
     "telemetry show": "same state and report returned by gflow_usage_stats",
     "telemetry on": "a person's choice about their own machine; an agent should not change it",
     "telemetry off": "a person's choice about their own machine; an agent should not change it",
-    "doctor": "interactive diagnostic; MCP tool deferred (#542)",
+    "doctor": (
+        "interactive diagnostic; MCP tool deferred (#542). Its --composer probe has its own "
+        "twin, gflow_doctor_composer (#1386), pinned by test_the_composer_probe_has_its_twin"
+    ),
     "image batch": "batch pipelines — not yet ported",
-    "image upload": "asset upload — covered indirectly by reference_images paths",
+    "image upload": (
+        "the MCP generate tools take a local reference path and upload it in place into the "
+        "generation's own project (#772 reuses a catalogued upload), which is the only "
+        "project where flow.google.com accepts the id; a standalone upload tool would add "
+        "a second door to the same maseQ write (#1200)"
+    ),
     "video chain": "chain pipeline — not yet ported",
     "movie run": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
     "movie template": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
@@ -228,6 +236,13 @@ def test_a_free_twin_of_a_spending_leaf_is_a_spending_leaf_and_a_free_tool() -> 
     for leaf in _FREE_TWIN_OF_A_SPENDING_LEAF:
         assert spends_credits_decision(_command(leaf)) is True, leaf
         assert CLI_TO_MCP[leaf] not in mcp_server._SPEND_TOOLS, leaf
+
+
+def test_the_composer_probe_has_its_twin(mcp_server: Any) -> None:
+    # `doctor` stays exempt as a whole; its opt-in browser probe is not (#1386).
+    assert {"composer_project", "profile"} <= _leaf_params("doctor")
+    tool = mcp_server._tool_manager._tools["gflow_doctor_composer"]
+    assert {"project", "profile"} <= _tool_params(tool.fn)
 
 
 def test_no_leaf_is_both_mapped_and_exempt() -> None:
@@ -314,7 +329,6 @@ _PARAM_ALIASES: dict[str, str] = {
     "enable_mode": "enabled",  # CLI --enable-mode / tool `enabled`: same switch
     "disabled": "enabled",
     "output_file": "out_file",  # --out-file PATH (#1158)
-    "out_dir_deprecated": "out_dir",  # video upscale: deprecated -o DIR for --out DIR
     "yes": "confirm",  # CLI --yes confirmation flag -> MCP confirm boolean (#1363)
 }
 

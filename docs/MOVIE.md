@@ -152,16 +152,18 @@ no stored prompt are never re-run automatically.
 
 ## Run lifecycle — keep the browser open
 
-`gflow movie run` drives the **real Flow web UI** in a headed Chrome window
-(your `--browser chrome` profile). For **each scene** the same browser window
-is used end-to-end:
+`gflow movie run` drives the **real Flow web UI** in your `--browser chrome`
+profile. Under the default `auto` visibility, a plain movie (no characters and
+no instruction cards) runs in a headless browser; a movie with characters or
+instruction cards runs in a headed window ([BROWSER_MODES](BROWSER_MODES.md)).
+For **each scene** the same browser is used end-to-end:
 
 1. **Attach** the character entity to the generation (see below).
 2. **Submit** the prompt — this passes reCAPTCHA and **spends 1 video credit**.
 3. **Poll** Flow for completion (the clip renders server-side, ~30–90s).
 4. **Download** the finished mp4 into `output_dir`.
 
-> **Do not close the browser window while a run is in progress.** Steps 3 and 4
+> **Do not close the browser window while a run is in progress** (headed runs). Steps 3 and 4
 > still use the browser page (polling even brings it to the foreground). If the
 > window is closed before a scene finishes downloading, the in-flight scene
 > **aborts** — you will see a "Target/page/context closed" or `scene_failed`
@@ -316,6 +318,7 @@ For each scene, `gflow movie` merges global manifest cards with scene overrides 
 | `--dry-run` | off | Print the pending video operation plan; make **no** API calls. |
 | `--fail-fast` / `--continue-on-error` | continue | Stop on the first scene failure, or attempt the rest (default). |
 | `--stitch` | off | After generating, hard-concat all clips into one preview mp4 (ffmpeg, no transitions). |
+| `--browser-visibility [auto\|headless\|headed]` | `GFLOW_CLI_BROWSER_VISIBILITY` (`auto`) | Browser window policy for this run, as on the other billed video commands ([BROWSER_MODES](BROWSER_MODES.md)). |
 
 ## Credits
 

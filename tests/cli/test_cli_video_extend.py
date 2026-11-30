@@ -858,6 +858,8 @@ async def test_the_migrated_session_reports_one_video_result(
 
     class _Recorder:
         record_migrated_extend = OperationRecorder.record_migrated_extend
+        _note_ui_run = OperationRecorder._note_ui_run  # pyright: ignore[reportPrivateUsage]
+        repository = SimpleNamespace(note_asset_ui_run=lambda *a, **k: None)
 
         def record_started_extend(self, *, started: Any, aspect: str, **_kw: Any) -> None:
             rows.append((started.media_id, aspect))
@@ -912,8 +914,10 @@ async def test_an_in_place_session_notes_the_clip_only_after_success(
 
     class _Recorder:
         record_migrated_extend = OperationRecorder.record_migrated_extend
+        _note_ui_run = OperationRecorder._note_ui_run  # pyright: ignore[reportPrivateUsage]
         repository = SimpleNamespace(
-            settle_pending_asset=lambda *a: settled.append(a[1])  # a failed run settles it
+            settle_pending_asset=lambda *a: settled.append(a[1]),  # a failed run settles it
+            note_asset_ui_run=lambda *a, **k: None,
         )
 
         def record_started_extend(self, *, source_media_id: str | None, **_kw: Any) -> None:
@@ -954,7 +958,8 @@ async def test_a_same_day_rerun_does_not_overwrite_the_default_file(
     from gflow_cli.cli_video import _extend_migrated_session
 
     monkeypatch.setattr(
-        "gflow_cli.cli_video.get_settings", lambda: SimpleNamespace(output_dir=tmp_path)
+        "gflow_cli.cli_video.get_settings",
+        lambda: SimpleNamespace(output_dir=tmp_path, browser_visibility="auto"),
     )
     day = tmp_path / "videos" / date.today().isoformat()
     plain = day / f"{MEDIA}_extend.mp4"
@@ -1779,3 +1784,88 @@ def test_cli_an_unsupported_local_file_is_exit_11_before_any_project(
     assert error["charged"] == "no", error
     assert "transport" not in error.get("remediation_hint", ""), error
     assert created == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("migrated", [True, False])
+async def test_only_the_migrated_extend_launches_headless_by_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, migrated: bool
+) -> None:
+    """#1554: the flow.google.com extend is measured headless; labs.google is not."""
+    from gflow_cli import config
+    from gflow_cli.api.submit_policy import BrowserVisibility
+    from gflow_cli.cli_video import _extend_migrated_session, _extend_session
+
+    for name in ("GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_HEADLESS", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(name, raising=False)
+    config.reset_settings()
+    seen: list[dict[str, Any]] = []
+    fake: Any = _MigratedClient(done=True) if migrated else _FakeClient(_listing_fixture())
+
+    def _client(**kw: Any) -> Any:
+        seen.append(kw)
+        return fake
+
+    monkeypatch.setattr("gflow_cli.cli_video.FlowApiClient", _client)
+    common: dict[str, Any] = {"profile_name": "p", "profile_dir": tmp_path, "media_id": MEDIA}
+    with contextlib.suppress(Exception):  # only the launch is under test
+        if migrated:
+            await _extend_migrated_session(
+                **common,
+                prompt="continue",
+                aspect=None,
+                output_file=tmp_path / "o.mp4",
+                project_id=PROJECT,
+                as_json=True,
+                recorder=None,
+            )
+        else:
+            await _extend_session(
+                **common,
+                prompts=("continue",),
+                segments=1,
+                aspect="16:9",
+                jitter_range=(0.0, 0.0),
+                output_file=None,
+                project_id=PROJECT,
+                scene_id=None,
+                seed=None,
+                as_json=True,
+                recorder=None,
+            )
+
+    assert seen, "no client was built"
+    expected = BrowserVisibility.HEADLESS if migrated else None
+    assert seen[0].get("visibility") is expected
+
+
+def test_the_migrated_extend_json_names_its_route_and_launch() -> None:
+    """#1554: like the direct shapes, the extend result says which path and browser ran."""
+    from gflow_cli.api.transports.batchexecute import GenerationRecord
+    from gflow_cli.api.transports.migrated_extend import ExtendOutcome
+    from gflow_cli.cli_video_reporting import _migrated_extend_payload
+
+    record = GenerationRecord(
+        workflow_id="wf",
+        project_id=PROJECT,
+        media_id=MEDIA,
+        status=3,
+        video_url=None,
+        poster_url=None,
+        size_bytes=None,
+    )
+    outcome = ExtendOutcome(record=record, video=None, model_key="k", aspect="16:9", scene_id=None)
+    payload = _migrated_extend_payload(
+        outcome,
+        "out.mp4",
+        profile_name="p",
+        media_id=MEDIA,
+        project_id=PROJECT,
+        aspect=None,
+        visibility="headless",
+    )
+    assert (payload["route"], payload["visibility"], payload["retried"]) == (
+        "ui",
+        "headless",
+        False,
+    )

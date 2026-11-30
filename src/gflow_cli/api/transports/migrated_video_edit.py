@@ -44,6 +44,7 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _select_resolution,
 )
+from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
 from gflow_cli.api.transports._mc_upload_video import upload_video_for_mention
 from gflow_cli.api.transports.migrated_composer import (
     MigratedComposer,
@@ -117,9 +118,7 @@ MAIN_COMPOSER_SELECTOR = f"flow-prompt-box {COMPOSER}"
 CHIP_CONTAINER_SELECTOR = "flow-prompt-box button.chip-container"
 VIDEO_CHIP_SELECTOR = "flow-prompt-box button.chip-container:has(mat-icon:text-is('videocam'))"
 MAIN_MENTION_CHIP_SELECTOR = f"flow-prompt-box {MENTION_CHIP}"
-MAIN_CREDIT_LABEL = (
-    ".cdk-overlay-pane flow-prompt-box-settings flow-credit-cost-label.settings-credit-cost"
-)
+MAIN_CREDIT_LABEL = f"{SETTINGS_PANE} {CREDIT_QUOTE_LABEL}"
 
 CLIP_EDITOR_BOX = "flow-edit-video-prompt-box"
 CLIP_EDITOR_MODEL_TRIGGER = f"{CLIP_EDITOR_BOX} button:has(mat-icon:text-is('arrow_drop_down'))"
@@ -194,7 +193,7 @@ def _check_model_key(
         return WireFormatError(
             detail=(
                 f"migrated host: {EDIT_SUBMIT_RPC} carried model key {model_key!r} instead of "
-                "an edit model key — refusing before Flow billed it"
+                "an edit model key — refused"
             ),
             route=route,
         )
@@ -204,7 +203,7 @@ def _check_model_key(
             return WireFormatError(
                 detail=(
                     f"migrated host: requested {expected_model.value} ({prefix}*) but "
-                    f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refusing before Flow billed it"
+                    f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refused"
                 ),
                 route=route,
             )
@@ -213,7 +212,7 @@ def _check_model_key(
         return WireFormatError(
             detail=(
                 f"migrated host: requested {expected_resolution} video edit but "
-                f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refusing before Flow billed it"
+                f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refused"
             ),
             route=route,
         )
@@ -230,7 +229,7 @@ def _check_aspect(
         return WireFormatError(
             detail=(
                 f"migrated host: requested {expected_aspect.value} video edit but could not "
-                f"read the aspect in {EDIT_SUBMIT_RPC} ({idx!r}) — refusing before Flow billed it"
+                f"read the aspect in {EDIT_SUBMIT_RPC} ({idx!r}) — refused"
             ),
             route=route,
         )
@@ -241,7 +240,7 @@ def _check_aspect(
             detail=(
                 f"the source clip is {actual.value} and flow.google.com edits existing clips "
                 f"in the source's aspect; --aspect {expected_aspect.value} does not match — "
-                "refused before Flow billed it"
+                "refused"
             ),
             remediation_hint=(
                 "Drop --aspect when editing an existing Flow media UUID, or pass a local video "
@@ -253,7 +252,7 @@ def _check_aspect(
     return WireFormatError(
         detail=(
             f"migrated host: requested {expected_aspect.value} video edit but {EDIT_SUBMIT_RPC} "
-            f"carried {actual.value} — refusing before Flow billed it"
+            f"carried {actual.value} — refused"
         ),
         route=route,
     )
@@ -276,7 +275,7 @@ def edit_request_problem(  # noqa: PLR0913
         return WireFormatError(
             detail=(
                 f"migrated host: video edit submitted on {rpcid} instead of {EDIT_SUBMIT_RPC} — "
-                "the source video was not bound; refused before Flow billed it"
+                "the source video was not bound; refused"
             ),
             route=route,
         )
@@ -290,7 +289,7 @@ def edit_request_problem(  # noqa: PLR0913
         return WireFormatError(
             detail=(
                 f"migrated host: {EDIT_SUBMIT_RPC} targeted workflow {found_wf!r}, not "
-                f"{workflow_id} — refusing before Flow billed it"
+                f"{workflow_id} — refused"
             ),
             route=route,
         )

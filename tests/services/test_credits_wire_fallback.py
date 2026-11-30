@@ -83,7 +83,7 @@ def _wire(
 ) -> list[Path]:
     seen: list[Path] = []
 
-    async def read(profile_dir: Path) -> CreditsInfo:
+    async def read(profile_dir: Path, **_kw: Any) -> CreditsInfo:
         seen.append(profile_dir)
         return await fn(profile_dir)
 
@@ -306,7 +306,7 @@ async def test_a_throttled_profile_never_builds_the_browser_on_later_reads(
 
 
 def _mark_signed_out(meta: ProfileMeta) -> None:
-    flow_wire._signed_out[meta.profile_dir] = WireFallbackReason.SIGNED_OUT_SHELL  # pyright: ignore[reportPrivateUsage]
+    flow_wire._mark_signed_out(meta.profile_dir, WireFallbackReason.SIGNED_OUT_SHELL)  # pyright: ignore[reportPrivateUsage]
     flow_wire._tokens[meta.profile_dir] = flow_wire._Tokens("stale-at", None, None)  # pyright: ignore[reportPrivateUsage]
 
 
@@ -354,7 +354,10 @@ async def test_a_failed_page_read_keeps_the_signed_out_mark(
     assert meta.profile_dir in flow_wire._signed_out  # pyright: ignore[reportPrivateUsage]
 
 
-@pytest.mark.parametrize(("renewed", "outcome"), [(True, "renewed"), (False, "labs_unverified")])
+@pytest.mark.parametrize(
+    ("renewed", "outcome"),
+    [(True, "renewed"), (False, "labs_unverified"), (False, "labs_stale")],
+)
 async def test_a_renewed_profile_has_its_signed_out_mark_lifted_before_the_retry(
     monkeypatch: pytest.MonkeyPatch, page: type[_Page], renewed: bool, outcome: str
 ) -> None:
@@ -365,7 +368,7 @@ async def test_a_renewed_profile_has_its_signed_out_mark_lifted_before_the_retry
     page.result = AuthExpiredError("signed out")
     tried: list[Path] = []
 
-    async def wire(profile_dir: Path) -> CreditsInfo:
+    async def wire(profile_dir: Path, **_kw: Any) -> CreditsInfo:
         tried.append(profile_dir)
         if profile_dir in flow_wire._signed_out:  # pyright: ignore[reportPrivateUsage]
             raise WireReadUnavailable(WireFallbackReason.DISABLED)
@@ -394,3 +397,61 @@ async def test_a_page_read_never_lifts_a_throttle_window(
     await credits._fetch_once(meta)  # pyright: ignore[reportPrivateUsage]
 
     assert meta.profile_dir in flow_wire._throttled  # pyright: ignore[reportPrivateUsage]
+
+
+# --- #1632: a zero balance over the real wire parser reaches both surfaces as 0 ----------
+
+_ZERO_BODY = (
+    ")]}'\n\n10\n"
+    '[["wrb.fr","nzlxg","[null,1,2,2,null,null,[1797690472,788000000]]",'
+    'null,null,null,"generic"]]\n'
+)
+
+
+@pytest.fixture
+def zero_wire(monkeypatch: pytest.MonkeyPatch, page: type[_Page]) -> type[_Page]:
+    """The real ``read_credits`` and ``from_nzlxg``, fed Flow's measured zero-balance reply."""
+    import httpx
+
+    async def rpc(*_a: Any, **_kw: Any) -> tuple[httpx.Response, float]:
+        return httpx.Response(200, text=_ZERO_BODY), 0.01
+
+    monkeypatch.setattr(flow_wire, "_execute_direct_rpc", rpc)
+    monkeypatch.setattr(credits.profile_store, "resolve_profile", lambda _v: "one")
+    monkeypatch.setattr(credits.profile_store, "list_profiles", lambda: [_meta()])
+    page.result = AssertionError("the browser must not answer a readable zero balance")
+    return page
+
+
+def test_credits_user_json_reports_a_zero_balance(
+    monkeypatch: pytest.MonkeyPatch, zero_wire: type[_Page]
+) -> None:
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli import cli_credits
+    from gflow_cli.cli import main
+
+    monkeypatch.setattr(cli_credits, "_resolve_profile", lambda profile: profile or "one")
+    monkeypatch.setattr(cli_credits, "_make_provider_dir", lambda profile: None)
+    result = CliRunner().invoke(
+        main, ["credits", "user", "--profile", "one", "--json"], catch_exceptions=False
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["credits"] == 0
+    assert zero_wire.built == 0
+
+
+async def test_mcp_get_credits_reports_a_zero_balance(
+    monkeypatch: pytest.MonkeyPatch, zero_wire: type[_Page]
+) -> None:
+    from gflow_cli.mcp import tools
+
+    monkeypatch.setattr(tools, "_resolve_and_validate_profile", lambda _p: "one")
+
+    result = await tools.gflow_get_credits(profile="one")
+
+    assert result["status"] == "ok" and result["credits"] == 0
+    assert zero_wire.built == 0

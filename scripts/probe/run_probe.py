@@ -1,4 +1,7 @@
-"""Probe live Flow for selector drift. $0 — navigate and read only.
+"""Probe live Flow for selector drift. $0 — navigate and read; it submits nothing.
+
+The video model picker check (#622) briefly switches a settings pane in Image mode to
+Video to read the picker, restores it, and compares the settings label before and after.
 
 Auth is ONE cookie: __Secure-next-auth.session-token. Measured sufficient AT
 MINT TIME; an aged token is unverified (spec §2.2), so exit 2 exists to keep an
@@ -11,21 +14,46 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import os
 import sys
 from collections.abc import Sequence
+from typing import Any
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, async_playwright
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.transports import mode_control
+from gflow_cli.api.transports._mc_common import (
+    MENU_ITEM,
+    RADIO,
+    READY_ANCHOR,
+    VISIBLE_OVERLAY,
+    _ligature,
+    _visible_model_picker,
+)
 from gflow_cli.api.transports.drivers import factory
+from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.config import UiMode
+from gflow_cli.errors import UiSelectorDriftError
 from gflow_cli.flow_selectors import registry
 from gflow_cli.flow_selectors.grading import Grade, Outcome, grade
 from gflow_cli.flow_selectors.model import Selector
 
 SESSION_COOKIE = "__Secure-next-auth.session-token"
+_MENU_SURFACE = f"{VISIBLE_OVERLAY} [role='menu'], {VISIBLE_OVERLAY} {MENU_ITEM}"
+
+
+class _PaneCloseError(Exception):
+    """Raised when the picker menu was read, then closing the settings pane failed."""
+
+    def __init__(self, offered: list[str], cause: Exception) -> None:
+        super().__init__(str(cause))
+        self.offered = offered
+        self.cause = cause
+
+
 _LABEL = {
     Grade.HIT: "ok",
     Grade.FALLBACK: "FALLBACK",
@@ -109,6 +137,98 @@ async def resolve(page: Page, entries: Sequence[Selector], mode: UiMode) -> list
                 break
         results.append(grade(entry, index, count, mode))
     return results
+
+
+async def _is_model_menu_open(page: Page, button: Any) -> bool:
+    """Detect whether the model menu actually mounted, without counting generic overlays."""
+    engine_errors = retryable_engine_errors()
+    with contextlib.suppress(*engine_errors):
+        if await button.get_attribute("aria-expanded", timeout=1000) == "true":
+            return True
+    with contextlib.suppress(*engine_errors):
+        return bool(await page.locator(_MENU_SURFACE).count())
+    return False
+
+
+async def read_video_model_menu(page: Page) -> list[str]:
+    """The video model picker's entry texts (#622).
+
+    Opens the settings pane once and the picker once, reads, and closes both with Escape.
+    It never clicks a picker entry: selecting one changes the project's saved model. A
+    pane in Image mode lists image models, so it is switched to Video for the read and
+    switched back before the pane closes. :func:`check_video_model_menu` proves the
+    settings label survived.
+    """
+    composer = MigratedComposer()
+    pane = await composer._open_pane(page)  # noqa: SLF001 - the driver's own open
+    checked = pane.locator(f"{RADIO}[aria-checked='true']").filter(has=_ligature(page, "image"))
+    restore_image = bool(await checked.count())
+    try:
+        if restore_image:
+            await composer._select(page, pane, axis="mode", lig="videocam")  # noqa: SLF001
+        button = await _visible_model_picker(page, pane, what="model picker")
+        await button.click(timeout=4000)
+        items = page.locator(MENU_ITEM)
+        try:
+            await items.first.wait_for(state="visible", timeout=5000)
+            offered = [t.strip() for t in await items.all_text_contents()]
+        finally:
+            # The menu closes first: left open it blocks the Image radio. Decide from the
+            # picker trigger (`aria-expanded`) or mounted menu element rather than generic
+            # `.cdk-overlay-pane` count, which fluctuates on unrelated toasts/tooltips (#1643).
+            if await _is_model_menu_open(page, button):
+                await page.keyboard.press("Escape")
+                await asyncio.sleep(0.3)
+        if restore_image:
+            await composer._select(page, pane, axis="mode", lig="image")  # noqa: SLF001
+    except BaseException:
+        # As the driver's apply_video_settings: cleanup is best-effort here and never
+        # replaces the error already travelling.
+        if restore_image:
+            with contextlib.suppress(Exception):
+                await composer._select(page, pane, axis="mode", lig="image")  # noqa: SLF001
+        await composer._close_pane(page, strict=False)  # noqa: SLF001
+        raise
+    try:
+        await composer._close_pane(page, strict=True)  # noqa: SLF001
+    except (UiSelectorDriftError, *retryable_engine_errors()) as exc:
+        raise _PaneCloseError(offered, exc) from exc
+    return offered
+
+
+async def check_video_model_menu(page: Page) -> tuple[list[str] | None, list[Outcome]]:
+    """Read the picker, then compare the settings label before and after on every path.
+
+    Returns the offered texts (``None`` when the read failed so ``grade_menu`` marks
+    entries as not evaluated rather than missing) and any failures: an unreadable picker
+    is ``migrated.model_menu.picker``, a final pane-close failure (keeping the read) is
+    ``migrated.model_menu.close``, and a label that changed or cannot be read back (a
+    restore that failed) is ``migrated.model_menu.restore``.
+    """
+    trigger = page.locator(READY_ANCHOR).first
+    before = (await trigger.text_content() or "").strip()
+    engine_errors = retryable_engine_errors()  # patchright's classes are separate
+    offered: list[str] | None = None
+    failures: list[Outcome] = []
+    try:
+        offered = await read_video_model_menu(page)
+    except _PaneCloseError as exc:
+        offered = exc.offered
+        print(f"model picker pane close failed: {type(exc.cause).__name__}: {exc.cause}")
+        failures.append(Outcome("migrated.model_menu.close", Grade.MISS, None))
+    except (UiSelectorDriftError, *engine_errors) as exc:
+        print(f"model picker read failed: {type(exc).__name__}: {exc}")
+        failures.append(Outcome("migrated.model_menu.picker", Grade.MISS, None))
+    finally:
+        try:
+            after: str | None = (await trigger.text_content() or "").strip()
+        except engine_errors:
+            after = None
+        print(f"settings label: before {before!r}, after {after!r}")
+        if after != before:
+            print("settings label changed: the Image-mode restore failed")
+            failures.append(Outcome("migrated.model_menu.restore", Grade.MISS, None))
+    return offered, failures
 
 
 async def run(token: str, project_id: str, surface_key: str) -> int:

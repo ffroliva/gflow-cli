@@ -30,7 +30,6 @@ from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports import agent_only_composer as aoc
 from gflow_cli.api.transports.migrated_composer import (
     IMAGE_MODEL_MENU_MATCHERS,
-    READY_ANCHOR,
     VIDEO_MODEL_MENU_MATCHERS,
     MigratedComposer,
 )
@@ -588,8 +587,7 @@ NEW_BUILD_NO_SWITCH = """
 
 async def _verdict(page: Page, markup: str) -> bool:
     await page.set_content(markup)
-    trigger = page.locator(READY_ANCHOR).first
-    return await MigratedComposer._is_agent_only_composer(page, trigger)  # pyright: ignore[reportPrivateUsage]
+    return await MigratedComposer._is_agent_only_composer(page)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio

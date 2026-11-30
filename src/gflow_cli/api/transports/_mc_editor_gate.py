@@ -36,6 +36,7 @@ from gflow_cli.api.transports._mc_common import (
     READY_ANCHOR,
     ComposerKind,
     _recovery_detail,
+    guard_promo,
     is_at,
 )
 from gflow_cli.errors import UiSelectorDriftError
@@ -214,7 +215,7 @@ class EditorGateMixin(AgentModeMixin):
         # panel, so model/aspect/count live in Agent settings as defaults and
         # nothing gflow drives is on the page. A trigger that has LEFT the DOM is
         # the opposite finding, a renamed selector, and stays drift.
-        if await self._is_agent_only_composer(page, trigger):
+        if await self._is_agent_only_composer(page):
             log.info("migrated.agent_only_composer", issue_ref="#799", url=page.url)
             return "agent_only"
         if timeout_s > early_s:
@@ -234,7 +235,11 @@ class EditorGateMixin(AgentModeMixin):
         """One attempt at the modal the host shows over a fresh editor (the "Get
         started" changelog on a first visit, #593's twin): its ``close`` icon button,
         else Escape. Best-effort — a dialog that stays is reported by whichever
-        click it blocks next, with the overlay named there."""
+        click it blocks next, with the overlay named there.
+
+        The bonus-credit promo opens about a second after load, after this check has
+        looked, so it gets a handler for the page's life instead (#1641)."""
+        await guard_promo(page)
         dialog = page.locator(DIALOG).first
         try:
             if not await dialog.is_visible():

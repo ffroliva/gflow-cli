@@ -9,10 +9,12 @@ import asyncio
 import json
 import re
 import time
+import weakref
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 from uuid import uuid4
 
 import structlog
@@ -21,10 +23,15 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
+from gflow_cli.api.refusal import unusual_activity_refusal
+from gflow_cli.api.submit_policy import RefusedNotBilled, classify_reply
 from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
     safe_page_url,
+)
+from gflow_cli.api.transports.batchexecute import (
+    UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
 )
 from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
@@ -47,7 +54,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 
     from playwright.async_api import Page
 
@@ -186,6 +193,59 @@ DIALOG = "[role='dialog']"
 # docs/superpowers/spikes/2026-09-07-credit-shortfall-looks-like-selector-drift.md
 CREDITS_WARNING = "button.prompt-warning-button"
 DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
+#: The close control of Flow's bonus-credit promo, which renders over the projects page
+#: after it settles and returns on every load (#1557). Never its claim or no-thanks
+#: buttons: either answers for the account.
+#: docs/superpowers/spikes/2026-11-27-out-of-credits-state.md
+PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
+
+
+async def _close_promo(close: Any) -> None:
+    try:
+        await close.click(timeout=3000)
+        log.info("migrated.promo_dismissed", issue_ref="#1557")
+    except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
+        log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
+
+
+#: Pages whose promo handler stays installed for the page's life (#1641).
+_PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+async def guard_promo(page: Page) -> None:
+    """Close the promo whenever it covers a click on this page, for the page's life (#1641).
+
+    The promo renders after the page settles and returns on every load (#1557), about a
+    second after a one-shot dismissal has already looked, so the handler stays installed
+    and Playwright runs it whenever the promo is up before (or while retrying) an action.
+    Installed once per page: a second registration of the same locator would run the
+    handler twice. Best-effort: a guard that cannot install is logged, and the blocked
+    click reports the promo.
+    """
+    if page in _PROMO_GUARDED:
+        return
+    try:
+        # no_wait_after: a close that fails must not hold every later action waiting for
+        # the promo to hide; the blocked action then reports the occluder itself.
+        await page.add_locator_handler(
+            page.locator(PROMO_DIALOG_CLOSE).first, _close_promo, no_wait_after=True
+        )
+    except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
+        log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
+        return
+    _PROMO_GUARDED.add(page)
+
+
+@asynccontextmanager
+async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
+    """The promo guard around a block that clicks (#1557); it stays for the page's life.
+
+    Removing it on exit would remove a guard the editor gate installed, and the promo
+    returns on every load anyway (#1641).
+    """
+    await guard_promo(page)
+    yield
+
 
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
 #: `position: fixed`, `z-index: 1000`, and Flow's composer is bottom-anchored in the
@@ -228,8 +288,12 @@ UPLOAD_RPC = "maseQ"
 #: key on an r2v submit*, and that key carries no infix to match on. A mode-only
 #: alternation reported "no model key" for exactly that body.
 MODEL_KEY = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*_(?:t2v|i2v|r2v)_[a-z0-9_]+|veo_[a-z0-9_]+")
-#: Omni 1.2's start+end family, ``*_i2v_fl_<n>s[_<res>]`` (#1178), as whole segments.
-_I2V_FIRST_LAST_TOKEN = re.compile(r"(?:^|_)i2v_fl(?:_|$)")
+#: A start+end key: a whole ``fl`` segment anywhere after ``i2v``. Omni 1.2 puts it next
+#: to ``i2v`` (``macaron_cookie_i2v_fl_8s[_360p]``, #1178); Veo 3.1 puts it after the tier
+#: and duration (``veo_3_1_i2v_s_quality_6s_fl``, ``veo_3_1_i2v_s_lite_6s_fl_low_priority``,
+#: #1583). A test holds the guard to the keys Flow's recorded catalogue marks
+#: ``VIDEO_REQUIREMENT_END_IMAGE``.
+_I2V_FIRST_LAST_TOKEN = re.compile(r"(?:^|_)i2v_(?:[a-z0-9]+_)*fl(?:_|$)")
 #: A duration segment inside a model key, e.g. the ``_4s_`` of
 #: ``veo_3_1_t2v_lite_4s_low_priority``. The base tier carries none.
 _DURATION_IN_KEY = re.compile(r"_\d+s_")
@@ -492,6 +556,10 @@ class ModelMenuMatcher:
         exclusions = (self.excludes,) if isinstance(self.excludes, str) else self.excludes
         return all(exclusion.casefold() not in folded for exclusion in exclusions)
 
+    def hits(self, offered: Sequence[str]) -> list[int]:
+        """The indexes of the menu items this entry matches; one is the only usable count."""
+        return [index for index, text in enumerate(offered) if self.matches(text)]
+
 
 #: Every model the migrated menu can be *driven* to, including the lower-priority Lite
 #: tier the routing gate above deliberately does not list.
@@ -537,14 +605,44 @@ IMAGE_MODEL_WIRE_TOKENS: dict[ImageModel, tuple[str, ...]] = {
 }
 
 
+def _unported_i2v_form(request: GenerateVideoRequest) -> str | None:
+    """The unported i2v frame form on flow.google.com, or ``None`` when supported (#1542)."""
+    slots = (
+        (
+            "an end frame",
+            request.end_image_ref_id,
+            request.end_image_ref_in_project,
+            request.end_image_ref_display_name,
+            request.end_image_ref_name,
+        ),
+        (
+            "a frame",
+            request.start_image_ref_id,
+            request.start_image_ref_in_project,
+            request.start_image_ref_display_name,
+            request.start_image_ref_name,
+        ),
+    )
+    for noun, ref_id, in_project, display_name, ref_name in slots:
+        if ref_id:
+            if not in_project:
+                return (
+                    f"{noun} given by Flow media UUID the catalog does not record in this --project"
+                )
+            if not display_name.strip():
+                return f"{noun} given by Flow media UUID without a catalog caption"
+        if ref_name:
+            return f"{noun} given by @Name"
+    if not isinstance(request.start_image, Path) and not request.start_image_ref_id:
+        return "image-to-video without a local start frame or in-project media UUID"
+    return None
+
+
 def _unported_form(request: GenerateVideoRequest) -> str | None:
-    """The noun for what this request asks of the new host that slice 1 does not
-    drive, or ``None`` when the composer takes it. i2v is ported for **local**
-    start AND end frames: the Frames picker on this host lists assets by display
-    name with no UUID in its DOM (2026-09-05 spike), so a frame given by media UUID
-    or ``@Name`` has nothing to anchor on yet. The End chip itself was measured on
-    2026-09-15 (scripts/dev/spike_migrated_end_frame.py): two empty chips, Start
-    and End by text, and clicking the End chip opens the library picker."""
+    """The noun for what this request asks of the new host that is not driven yet,
+    or ``None`` when the composer takes it. i2v is ported for local start/end frames
+    AND for image UUIDs the catalog records in the target ``--project`` with a Flow
+    caption (#1542), matching the ``image i2i`` contract (#913/#995)."""
     # Character entities are a different attach surface (a chip with an entity_id, in a
     # different wire slot), ported for r2v only. This check is MODE-INDEPENDENT and must stay
     # ahead of every early return (#716): it used to live inside the R2V branch, so a
@@ -573,7 +671,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
     if request.mode is Mode.T2V:
         return None
     if request.mode is Mode.R2V:
-        # Local files only, for the same reason i2v is: the picker lists assets by
+        # Local files only, for the same reason i2v used to be: the picker lists assets by
         # display name and exposes no media id, so a reference gflow did not upload
         # itself has nothing to anchor on. Character entities are the exception above:
         # they are addressed by name on purpose, and verified by entity id after the fact.
@@ -582,17 +680,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
         return None
     if request.mode is not Mode.I2V:  # pragma: no cover - a fourth Mode would land here
         return f"the {request.mode.value} mode"
-    if request.end_image_ref_id:
-        return "an end frame given by Flow media UUID"
-    if request.end_image_ref_name:
-        return "an end frame given by @Name"
-    if request.start_image_ref_id:
-        return "a frame given by Flow media UUID"
-    if request.start_image_ref_name:
-        return "a frame given by @Name"
-    if not isinstance(request.start_image, Path):
-        return "image-to-video without a local start frame"
-    return None
+    return _unported_i2v_form(request)
 
 
 def migrated_can_serve(request: GenerateVideoRequest, project_id: str | None) -> bool:
@@ -758,11 +846,6 @@ def _ligature(page: Any, name: str) -> Any:
     return page.locator("mat-icon").filter(has_text=_exact(name))
 
 
-#: Google's ErrorInfo reason on a submit reCAPTCHA Enterprise scored as a bot. The labs
-#: REST path has always raised WafRejectionError for it (KNOWN_ISSUES, HTTP 403).
-UNUSUAL_ACTIVITY_REASON = "PUBLIC_ERROR_UNUSUAL_ACTIVITY"
-
-
 def _outcome_unknown(detail: str) -> TransportTimeoutError:
     """A failure AFTER the submit click: Flow may have made and billed the generation.
 
@@ -850,6 +933,24 @@ async def _recover_images(
     return images
 
 
+def _unusual_activity_submit(
+    text: str, rpcid: str, code: int | None, route: str
+) -> WafRejectionError | ContentPolicyError:
+    """The direct path's rule: one refusal frame and no generation record is not billed
+    (spike 2026-09-27, #1548); anything else may have been."""
+    try:
+        outcome = classify_reply(rpcid, 200, text)
+    except ContentPolicyError as exc:  # a safety frame beside the refusal names it
+        return exc
+    billed = not isinstance(outcome, RefusedNotBilled)
+    return unusual_activity_refusal(
+        f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {code})",
+        route=route,
+        charged="maybe" if billed else "no",
+        next_action="reconcile" if billed else "wait",
+    )
+
+
 def _submit_refusal(
     text: str, rpcids: tuple[str, ...]
 ) -> WafRejectionError | ContentPolicyError | None:
@@ -869,19 +970,7 @@ def _submit_refusal(
         if err.reasons:
             log.info("migrated.submit_refused", rpc=err.rpcid, code=err.code, reasons=err.reasons)
         if UNUSUAL_ACTIVITY_REASON in err.reasons:
-            # Same class as the labs raise sites for the same reason, with no per-site
-            # override, so retryability is the class default there and here: a
-            # per-profile WAF score that decays (KNOWN_ISSUES).
-            return WafRejectionError(
-                detail=f"Flow refused the submit: {UNUSUAL_ACTIVITY_REASON} (gRPC {err.code})",
-                route=route,
-                remediation_hint=(
-                    "Flow's bot check scored this browser profile as unusual activity; "
-                    "the prompt is not the cause and nothing was charged. Wait a few "
-                    "hours before retrying on this profile, or use another profile. "
-                    "See KNOWN_ISSUES: PUBLIC_ERROR_UNUSUAL_ACTIVITY."
-                ),
-            )
+            return _unusual_activity_submit(text, err.rpcid, err.code, route)
         # Same reason set the REST path maps to ContentPolicyError. Not yet observed on
         # this host; the class default (exit 5, not retryable) is the REST path's answer.
         safety = next((r for r in err.reasons if r in CONTENT_SAFETY_REASONS), None)
@@ -916,6 +1005,39 @@ async def _raise_if_out_of_credits(page: Any) -> None:
 def url_rpcid(url: str) -> str | None:
     m = re.search(r"[?&]rpcids=([A-Za-z0-9]+)", url)
     return m.group(1) if m else None
+
+
+def _at(node: Any, *path: int) -> Any:
+    current: Any = node
+    for i in path:
+        items = cast("list[Any]", current) if isinstance(current, list) else None
+        if items is None or i >= len(items):
+            return None
+        current = items[i]
+    return current
+
+
+def _frames(body: str) -> list[Any]:
+    """Every ``[rpcid, inner, ...]`` frame of a form-decoded ``f.req`` body."""
+    start = body.find("f.req=")
+    if start < 0:
+        return []
+    try:
+        outer, _ = json.JSONDecoder().raw_decode(body, start + len("f.req="))
+    except ValueError:
+        return []
+    frames = _at(outer, 0)
+    return cast("list[Any]", frames) if isinstance(frames, list) else []
+
+
+def url_rpcids(url: str) -> list[str]:
+    """Every id in a ``batchexecute`` URL's ``rpcids=`` list (it may batch several)."""
+    return [r for v in parse_qs(urlsplit(url).query).get("rpcids", []) for r in v.split(",") if r]
+
+
+def batch_rpcids(rpcids: list[str], body: str) -> list[str]:
+    """``rpcids`` plus the id of every ``f.req`` frame, deduplicated in order."""
+    return list(dict.fromkeys([*rpcids, *(str(_at(f, 0)) for f in _frames(body))]))
 
 
 def body_rpcid(body: str) -> str | None:
@@ -1094,8 +1216,42 @@ def request_body(request: Any) -> str:
     return unquote_plus(body) if body else ""
 
 
+def body_without_prompt(body: str, prompt: str | None) -> str:
+    """The body with the typed prompt blanked, so a model key is read from the rest and
+    never from the prompt, which precedes it and can read like one (``veo_3 style``, #1596).
+
+    Only a whole JSON string value is blanked: the prompt is matched WITH its delimiters, so
+    a short prompt (``veo``, ``fl``) cannot cut text out of the real key. ``f.req`` is JSON
+    inside JSON, so the value is matched at each escape level, ASCII-escaped and raw, and
+    replaced by an empty literal of the same level so the shape holds. Only the first copy
+    goes: a prompt equal to the key still leaves the key.
+
+    shortcut: strips by value, not by slot; read the key from its fixed slot of the parsed
+    ``f.req`` once the nprQif / MZZa6b layouts are captured (eb1hJf: FLOW_WIRE_RPCS.md).
+    """
+    if not prompt:
+        return body
+    literals: dict[str, str] = {}
+    for ascii_only in (True, False):
+        value, delim = prompt, '"'
+        for _ in range(3):
+            escaped = json.dumps(value, ensure_ascii=ascii_only)[1:-1]
+            # A JSON string value carries the prompt already escaped for its own level.
+            for carried in (value, escaped):
+                literals[delim + carried + delim] = delim + delim
+            value, delim = escaped, json.dumps(delim)[1:-1]
+    for literal in sorted(literals, key=len, reverse=True):
+        if literal in body:
+            return body.replace(literal, literals[literal], 1)
+    return body
+
+
 def _i2v_body_problem(
-    body: str, rpcid: str, media_id: str, end_media_id: str | None = None
+    body: str,
+    rpcid: str,
+    media_id: str,
+    end_media_id: str | None = None,
+    prompt: str | None = None,
 ) -> str | None:
     """Why this submit body is NOT the image-to-video generation the user asked for,
     or ``None``. A t2v key means the chip was empty at submit time; a body without
@@ -1106,9 +1262,10 @@ def _i2v_body_problem(
             f"migrated host: the {rpcid} submit body could not be read, so the "
             "image-to-video request could not be confirmed before Flow acted on it"
         )
-    key = MODEL_KEY.search(body)
+    keyed = body_without_prompt(body, prompt)
+    key = MODEL_KEY.search(keyed)
     key_text = key.group(0) if key else "no model key"
-    if "_t2v_" in body or "_i2v_" not in body:
+    if "_t2v_" in keyed or "_i2v_" not in keyed:
         return (
             f"migrated host: the submit went out on {rpcid} with a text-to-video model key "
             f"({key_text}) for an image-to-video (i2v) request — the start frame was not "
@@ -1132,7 +1289,11 @@ def _i2v_body_problem(
 
 
 def _interpolation_body_problem(
-    body: str, rpcid: str, start_media_id: str | None, end_media_id: str | None
+    body: str,
+    rpcid: str,
+    start_media_id: str | None,
+    end_media_id: str | None,
+    prompt: str | None = None,
 ) -> str | None:
     """Why this submit body is NOT the start+end interpolation run, or ``None``.
 
@@ -1153,7 +1314,7 @@ def _interpolation_body_problem(
             "start+end interpolation request could not be confirmed before Flow "
             "acted on it"
         )
-    key = MODEL_KEY.search(body)
+    key = MODEL_KEY.search(body_without_prompt(body, prompt))
     key_text = key.group(0) if key else "no model key"
     # Interpolation keys differ per model: veo uses ``*_interpolation_*`` and omni
     # uses ``*_i2v_*s_first_last``. Both are MEASURED, not inferred —
@@ -1163,8 +1324,7 @@ def _interpolation_body_problem(
     # Matching on key SHAPE rather than a pinned literal is deliberate: the two
     # cohorts disagree on the key, so a literal would refuse a valid run on one of
     # them. A plain i2v/t2v key means a frame dropped before the app submitted.
-    # Omni 1.2 sends ``macaron_cookie_i2v_fl_8s[_360p]`` (#1178, measured 2026-11-08,
-    # docs/superpowers/spikes/2026-11-08-omni12-interpolation-key.md).
+    # Start+end key shapes for Omni 1.2 and Veo 3.1: see ``_I2V_FIRST_LAST_TOKEN``.
     if (
         "interpolation" not in key_text
         and "first_last" not in key_text
@@ -1186,7 +1346,9 @@ def _interpolation_body_problem(
     return None
 
 
-def _r2v_body_problem(body: str, rpcid: str, media_ids: tuple[str, ...]) -> str | None:
+def _r2v_body_problem(
+    body: str, rpcid: str, media_ids: tuple[str, ...], prompt: str | None = None
+) -> str | None:
     """Why this submit body is NOT the references run the user asked for, or ``None``.
 
     The i2v twin of this check exists because a chip that was empty at submit time
@@ -1199,9 +1361,10 @@ def _r2v_body_problem(body: str, rpcid: str, media_ids: tuple[str, ...]) -> str 
             f"migrated host: the {rpcid} submit body could not be read, so the "
             "references could not be confirmed before Flow acted on it"
         )
-    key = MODEL_KEY.search(body)
+    keyed = body_without_prompt(body, prompt)
+    key = MODEL_KEY.search(keyed)
     key_text = key.group(0) if key else "no model key"
-    if "_r2v_" not in body:
+    if "_r2v_" not in keyed:
         # A duration segment in a t2v key is the measured cause, not a guess: below
         # R2V_DURATION_S this host flattens the mention chips to plain prompt text and
         # submits t2v. Say so — "no reference was bound" alone sent the first reporter
@@ -1331,15 +1494,20 @@ def _submit_body_problem(
     expect_media_id: str | None,
     expect_end_media_id: str | None,
     expect_reference_ids: tuple[str, ...],
+    prompt: str | None = None,
 ) -> str | None:
     """Why this video submit body is not the run asked for, or ``None``. No side effects:
     the route guard and the request observer both call it on the same request."""
     if rpcid == INTERPOLATION_SUBMIT_RPC:
-        return _interpolation_body_problem(body, rpcid, expect_media_id, expect_end_media_id)
+        return _interpolation_body_problem(
+            body, rpcid, expect_media_id, expect_end_media_id, prompt=prompt
+        )
     if expect_reference_ids:
-        return _r2v_body_problem(body, rpcid, expect_reference_ids)
+        return _r2v_body_problem(body, rpcid, expect_reference_ids, prompt=prompt)
     if expect_media_id is not None:
-        return _i2v_body_problem(body, rpcid, expect_media_id, end_media_id=expect_end_media_id)
+        return _i2v_body_problem(
+            body, rpcid, expect_media_id, end_media_id=expect_end_media_id, prompt=prompt
+        )
     return None
 
 
@@ -1350,18 +1518,18 @@ async def _guard_image_submit(
     model: ImageModel | None,
     entity_ids: tuple[str, ...] = (),
     *,
-    on_judged: Callable[[bool], None] | None = None,
+    on_judged: Callable[[str | None], None] | None = None,
 ) -> str | None:
     """Abort an ``ogiZ0b`` submit that does not carry its references, before Flow acts.
 
     The observer path (``_image_body_problem`` in ``on_request``) only refuses to *report*
     such a run: by then Flow has generated it, spent quota and added an image (#913,
     SCENARIO #15). Returns the problem when aborted, ``None`` when let through.
-    ``on_judged(aborted)`` runs before the route is settled (#1518).
+    ``on_judged(problem)`` runs before the route is settled (#1518).
     """
     problem = _image_body_problem(request_body(request), reference_ids, model, entity_ids)
     if on_judged is not None:
-        on_judged(problem is not None)
+        on_judged(problem)
     if problem is not None:
         await route.abort()
         return problem
@@ -1706,13 +1874,16 @@ async def toolbar_upload(  # noqa: PLR0913
     timeout_s: float,
     noun: str,
     request_name: str,
+    reply_from: str,
     route: str,
     timeout_hint: str,
-) -> tuple[int, str | None]:
-    """Hand ``files`` to the toolbar uploader and return the app's own upload reply.
+) -> str | None:
+    """Hand ``files`` to the toolbar uploader and return the text of the app's own reply.
 
     ``read_reply`` turns a matching response into ``(status, text)``, or ``None`` to keep
-    waiting (a resumable upload answers more than once). Nothing is replayed.
+    waiting (a resumable upload answers more than once). A final status other than 200 is
+    exit 27, named after ``reply_from`` ("<reply_from> answered HTTP <status>"); the text
+    of a 200 may be ``None`` when it could not be read. Nothing is replayed.
     """
     reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
     # The response listener alone cannot tell "the page never asked" from "Flow was
@@ -1745,7 +1916,7 @@ async def toolbar_upload(  # noqa: PLR0913
         dialogs_before = await page.locator(DIALOG).count()
         await chooser.set_files(files)
         try:
-            return await asyncio.wait_for(reply, timeout=timeout_s)
+            answer = await asyncio.wait_for(reply, timeout=timeout_s)
         except TimeoutError:
             try:
                 opened = await page.locator(DIALOG).count() > dialogs_before
@@ -1779,3 +1950,11 @@ async def toolbar_upload(  # noqa: PLR0913
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
+    status, text = answer
+    if status != 200:
+        raise MediaUploadRejectedError(
+            detail=f"migrated host: {reply_from} answered HTTP {status}",
+            status=status,
+            route=route,
+        )
+    return text

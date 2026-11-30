@@ -60,6 +60,7 @@ from gflow_cli.data._recorder_core import (
     _file_sha256,
     _new_id,
     _now_utc_iso,
+    _with_run_path,
 )
 
 
@@ -278,8 +279,11 @@ class VideoRecordingMixin(RecorderCore):
         media_id: str,
         project_id: str | None,
         outcome: ExtendOutcome,
+        visibility: str | None = None,
     ) -> None:
         """Catalog one finished flow.google.com extend of ``media_id`` (CLI and worker).
+
+        ``visibility`` is the browser the run launched (#1554), reported back by MCP.
 
         An extend that grew the source in place (#1184) updates its row and file; a source
         the catalog does not hold yet (made in Flow's UI, or another machine) gets a row
@@ -310,6 +314,7 @@ class VideoRecordingMixin(RecorderCore):
             local_path=local_path,
             cloud_storage_info=cloud_info,
         ):
+            self._note_ui_run(profile_name, media_id, visibility)
             return
         succeeded = target is not None or record.is_done
         self.record_completed_video(
@@ -334,6 +339,12 @@ class VideoRecordingMixin(RecorderCore):
             self.repository.note_asset_extended(
                 profile_name, media_id, model_key=outcome.model_key, workflow_id=record.workflow_id
             )
+        self._note_ui_run(profile_name, record.media_id, visibility)
+
+    def _note_ui_run(self, profile_name: str, media_id: str, visibility: str | None) -> None:
+        """The extend's launch on the row it settled; MCP reads it back (#1554)."""
+        if visibility is not None:
+            self.repository.note_asset_ui_run(profile_name, media_id, visibility=visibility)
 
     def record_started_video(
         self,
@@ -548,6 +559,7 @@ class VideoRecordingMixin(RecorderCore):
             project_id = result.project_id or None
             workflow_id = result.workflow_id or None
             metadata = {}
+        metadata = _with_run_path(metadata, result)
 
         if request is not None:
             _, aspect, duration, seed = _video_req_fields(request)

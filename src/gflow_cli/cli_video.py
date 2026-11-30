@@ -21,6 +21,7 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    browser_visibility_option,
     default_project,
     no_max_credits_option,
     out_file_option,
@@ -31,7 +32,9 @@ from gflow_cli._cli_helpers import (
     slugify_project_name,
     spends_credits,
     tool_option,
-    upscale_out_dir_option,
+    ui_surface_visibility,
+    video_client_visibility,
+    video_route,
 )
 from gflow_cli.api import video_extend
 from gflow_cli.api.client import FlowApiClient
@@ -39,6 +42,7 @@ from gflow_cli.api.credit_cap import (
     enforce_credit_cap,
 )
 from gflow_cli.api.extend_chain import run_extend_chain
+from gflow_cli.api.image import recorded_in_project
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
 from gflow_cli.api.video import (
@@ -70,8 +74,9 @@ from gflow_cli.cli_video_reporting import (
     _relocate_and_record_completed_video,
     _report_migrated_extend,
 )
+from gflow_cli.cli_video_upscale import upscale
 from gflow_cli.config import UiMode, get_settings
-from gflow_cli.data.models import AssetKind, OperationKind
+from gflow_cli.data.models import AssetKind, AssetLookup, OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
@@ -318,7 +323,10 @@ async def _generate_and_report(
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
     try:
-        async with FlowApiClient(profile_dir=profile_dir, out_dir=out_dir) as client:
+        visibility = await video_client_visibility(settings, profile_dir, request=request)
+        async with FlowApiClient(
+            profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
+        ) as client:
             if project_id is None and project_name is not None:
                 p_info = await client.create_project(title=project_name)
                 project_id = p_info.project_id
@@ -474,15 +482,9 @@ async def _run_t2v(
 
 @dataclass(frozen=True)
 class _I2VParams:
-    """Bundles image-to-video generation options for :func:`_run_i2v`.
+    """Bundles image-to-video generation options for :func:`_run_i2v` (mirrors `I2IParams`)."""
 
-    Separating these from the profile/output/count fields keeps the function
-    signature below Sonar's 13-parameter limit (S107) while preserving every
-    CLI option. Mirrors `cli_image.py`'s `_I2IParams`.
-    """
-
-    # Exactly one of image/image_ref_id (and end_frame/end_frame_ref_id) per
-    # slot — split by _classify_frame, enforced by the GenerateVideoRequest DTO.
+    # Exactly one of image/image_ref_id (and end_frame/end_frame_ref_id) per slot.
     image: str | None
     prompt: str
     aspect: str
@@ -494,40 +496,48 @@ class _I2VParams:
     resolution: str | None = None
     original_prompt: str | None = None
     tool: AppliedTool | None = None
-    # Picker project-menu display-name override (#287): the media picker's
-    # library is per-project and its project menu lists NAMES, not ids.
-    project_name: str | None = None
-    # Browser-picker search keys resolved from the catalog. UUID remains the
-    # exact tile identity after its Flow display name surfaces candidates.
+    project_name: str | None = None  # picker project-menu display-name override (#287)
+    # Catalog-resolved picker search keys; UUID remains exact tile identity.
     image_ref_display_name: str = ""
     end_frame_ref_display_name: str = ""
     image_ref_local_path: Path | None = None
     end_frame_ref_local_path: Path | None = None
     image_ref_local_sha256: str = ""
     end_frame_ref_local_sha256: str = ""
+    image_ref_in_project: bool = False
+    end_frame_ref_in_project: bool = False
     reference_entities: tuple[str, ...] = ()
     reference_entity_names: tuple[str, ...] = ()
-    # Requested Flow UI arm (#299); agentic is rejected at the CLI edge.
-    ui_mode: UiMode | None = None
+    ui_mode: UiMode | None = None  # requested Flow UI arm (#299); agentic rejected at CLI edge
     max_credits: int | None = None
+
+
+def _record_frame_asset_meta(
+    media_id: str,
+    asset: AssetLookup,
+    out: tuple[dict[str, str], dict[str, tuple[Path, str]], dict[str, str]],
+) -> None:
+    display_names, local_files, project_ids = out
+    display_name = asset.metadata_json.get("display_name")
+    if isinstance(display_name, str) and display_name:
+        display_names[media_id] = display_name
+    if asset.flow_project_id:
+        project_ids[media_id] = asset.flow_project_id
+    for local_file in asset.local_files:
+        if (path := verified_local_path(local_file)) is not None:
+            assert local_file.sha256 is not None
+            local_files[media_id] = (path, local_file.sha256)
+            break
 
 
 def _media_picker_metadata(
     media_ids: Sequence[str | None], profile_name: str
-) -> tuple[dict[str, str], dict[str, tuple[Path, str]]]:
-    """Resolve UUID frames to picker names and extant local fallbacks.
-
-    The CLI owns catalog access; the transport receives only the name used to
-    filter the browser picker and still verifies the exact UUID in the result
-    tile's thumbnail URL. Agentic, redacted-history, and legacy rows may lack a
-    name; their exact recorded image bytes are the bounded fallback. Best-effort:
-    unknown/non-image assets and an unavailable catalog produce no entry.
-    """
+) -> tuple[dict[str, str], dict[str, tuple[Path, str]], dict[str, str]]:
+    """Best-effort catalog lookup of picker names, local fallbacks, and project ids."""
     ids = tuple(media_id for media_id in media_ids if media_id)
     if not ids:
-        return {}, {}
-    display_names: dict[str, str] = {}
-    local_files: dict[str, tuple[Path, str]] = {}
+        return {}, {}, {}
+    out: tuple[dict[str, str], dict[str, tuple[Path, str]], dict[str, str]] = ({}, {}, {})
     try:
         with DataStore.open(get_settings().resolved_db_path()) as store:
             repo = DataRepository(store)
@@ -535,17 +545,10 @@ def _media_picker_metadata(
                 asset = repo.get_asset_by_flow_media_id(profile_name, media_id)
                 if asset is None or asset.kind is not AssetKind.IMAGE:
                     continue
-                display_name = asset.metadata_json.get("display_name")
-                if isinstance(display_name, str) and display_name:
-                    display_names[media_id] = display_name
-                for local_file in asset.local_files:
-                    if (path := verified_local_path(local_file)) is not None:
-                        assert local_file.sha256 is not None
-                        local_files[media_id] = (path, local_file.sha256)
-                        break
+                _record_frame_asset_meta(media_id, asset, out)
     except (DataStoreError, OSError) as exc:
         logger.debug("video.frame_ref_enrich_skipped", error=str(exc)[:120])
-    return display_names, local_files
+    return out
 
 
 async def _run_i2v(
@@ -601,6 +604,8 @@ async def _run_i2v(
         end_image_ref_local_path=params.end_frame_ref_local_path,
         start_image_ref_local_sha256=params.image_ref_local_sha256,
         end_image_ref_local_sha256=params.end_frame_ref_local_sha256,
+        start_image_ref_in_project=params.image_ref_in_project,
+        end_image_ref_in_project=params.end_frame_ref_in_project,
         project_name=params.project_name,
         reference_entities=params.reference_entities,
         reference_entity_names=params.reference_entity_names,
@@ -1093,7 +1098,20 @@ async def _run_chain(
     partial = False
     results: list[Any] = []
     try:
-        async with FlowApiClient(profile_dir=profile_dir, out_dir=resolved_out_dir) as client:
+        # A chain with any UI clip launches headed for the whole run (SCENARIO.md row 34).
+        planned = chain_mod.planned_link_requests(
+            links=remaining_links,
+            model=resolved_model,
+            aspect=aspect_enum,
+            start_index=skipped,
+            max_credits=effective_max_credits,
+        )
+        visibility = await video_client_visibility(
+            settings, profile_dir, list(map(video_route, planned))
+        )
+        async with FlowApiClient(
+            profile_dir=profile_dir, out_dir=resolved_out_dir, visibility=visibility
+        ) as client:
             results, partial, _ = await _execute_chain_links(
                 chain_mod=chain_mod,
                 client=client,
@@ -1229,6 +1247,7 @@ def assemble(
         "--reference-entity. See docs/REFERENCE_STRATEGIES.md."
     ),
 )
+@browser_visibility_option()
 @click.argument("prompt")
 @click.option(
     "--aspect",
@@ -1407,6 +1426,7 @@ def _classify_frame(value: str | None, param_hint: str) -> tuple[str | None, str
         "Positional ordering: when --initial-frame is passed, only PROMPT is required."
     ),
 )
+@browser_visibility_option()
 @click.argument("image", required=False, default=None)
 @click.argument("prompt", required=False, default=None)
 @click.option(
@@ -1535,7 +1555,9 @@ def i2v(  # NOSONAR
 
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
-    display_names, local_files = _media_picker_metadata([start_ref_id, end_ref_id], profile_name)
+    display_names, local_files, project_ids = _media_picker_metadata(
+        [start_ref_id, end_ref_id], profile_name
+    )
     start_local = local_files.get(start_ref_id or "")
     end_local = local_files.get(end_ref_id or "")
     provider_dir = _make_provider_dir(profile_name)
@@ -1563,6 +1585,12 @@ def i2v(  # NOSONAR
         end_frame_ref_local_path=end_local[0] if end_local else None,
         image_ref_local_sha256=start_local[1] if start_local else "",
         end_frame_ref_local_sha256=end_local[1] if end_local else "",
+        image_ref_in_project=bool(
+            start_ref_id and recorded_in_project(project_ids.get(start_ref_id), project_id)
+        ),
+        end_frame_ref_in_project=bool(
+            end_ref_id and recorded_in_project(project_ids.get(end_ref_id), project_id)
+        ),
         ui_mode=UiMode(ui_mode) if ui_mode else None,
         max_credits=max_credits,
     )
@@ -1597,19 +1625,19 @@ def i2v(  # NOSONAR
         "Examples:\n"
         '  gflow video r2v "knight walks forward" --ref armor.png --model omni-1.2\n'
         '  gflow video r2v "they meet" --ref a.png --ref b.png --model veo-lite\n\n'
-        "Tag a saved character by name inline with @Name (--ref stays for one-off "
-        "ingredient images). See docs/REFERENCE_STRATEGIES.md."
+        "Needs --ref or --reference-entity (a saved character is a reference on its own); "
+        "tag one by name inline with @Name. See docs/REFERENCE_STRATEGIES.md."
     ),
 )
+@browser_visibility_option()
 @click.argument("prompt")
 @click.option(
     "--ref",
     "refs",
     multiple=True,
-    required=True,
     type=click.Path(exists=True, dir_okay=False, path_type=str),
     help=(
-        "Reference image (repeat per ref). Per-model cap enforced by --model: "
+        "Reference image (repeat per ref). Per-model cap on images + characters: "
         "omni-flash/omni-1.2-flash=7, veo-lite/veo-fast/veo-lite-lp=3, veo-quality rejects R2V."
     ),
 )
@@ -1692,7 +1720,10 @@ def r2v(
     as_json: bool,
     output_format: str = "table",
 ) -> None:
-    """Generate a video from reference images (--ref) + PROMPT."""
+    """Generate a video from reference images (--ref) and/or characters + PROMPT."""
+    if not refs and not reference_entities:  # the MCP twin's rule (#1213)
+        msg = "r2v needs at least one --ref IMAGE or --reference-entity ID."
+        raise click.UsageError(msg)
     # Reject over-cap ref counts (and the unsupported model+R2V combo) at the
     # CLI boundary with a clear message (exit 2) rather than letting the domain
     # ValueError surface as a generic error. GenerateVideoRequest.__post_init__
@@ -1709,11 +1740,9 @@ def r2v(
         if cap == 0:
             msg = f"{model} does not support R2V (reference-to-video)."
             raise click.UsageError(msg)
-        if len(refs) > cap:
-            msg = f"{model} allows at most {cap} reference image(s); got {len(refs)}."
-            raise click.UsageError(
-                msg,
-            )
+        if (total := len(refs) + len(reference_entities)) > cap:  # the DTO counts both
+            msg = f"{model} allows at most {cap} references (images + characters); got {total}."
+            raise click.UsageError(msg)
 
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
@@ -1778,6 +1807,7 @@ def r2v(
         "  gflow video chain story.jsonl --resume-from <chain-id>\n"
     ),
 )
+@browser_visibility_option()
 @click.argument("manifest")
 @click.option(
     "--model",
@@ -2070,7 +2100,8 @@ async def _extend_migrated_session(  # noqa: PLR0913
         OutputFormat.JSON.value,
         OutputFormat.ID.value,
     )
-    async with FlowApiClient(profile_dir=profile_dir) as client:
+    visibility = ui_surface_visibility(get_settings(), "video extend")
+    async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         resolved_project = project_id
         if resolved_project is None:
             created = await client.create_project(
@@ -2107,6 +2138,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         media_id=effective_media,
         project_id=resolved_project,
         outcome=outcome,
+        visibility=visibility.value,
     )
     _report_migrated_extend(
         outcome,
@@ -2117,6 +2149,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         aspect=aspect,
         as_json=as_json,
         output_format=output_format,
+        visibility=visibility.value,
     )
 
 
@@ -2356,6 +2389,7 @@ async def _extend_session(  # noqa: PLR0913
         "Flow grows the source clip in place under its own media id."
     ),
 )
+@browser_visibility_option()
 @click.argument("source")
 @click.argument("prompts", nargs=-1, required=True)
 @click.option(
@@ -2534,114 +2568,7 @@ def extend(  # noqa: PLR0913
     )
 
 
-@spends_credits(True)
-@video.command(
-    "upscale",
-    short_help="Upscale a Flow-generated video to 4K/1080p (or export as 270p GIF).",
-    help=(
-        "Upscale a Flow-generated video to 4K (Ultra, spends credits) or 1080p Full HD, "
-        "download it at 720p, or export as a 270p animated GIF and save it locally.\n\n"
-        "MEDIA_ID is the UUID of a platform video — find one with `gflow data list videos`.\n\n"
-        "\b\n"
-        "Examples:\n"
-        "  gflow video upscale <mediaId> --scale 4k\n"
-        "  gflow video upscale <mediaId> --scale 1080p\n"
-        "  gflow video upscale <mediaId> --scale 720p\n"
-        "  gflow video upscale <mediaId> --scale 270p\n"
-        "  gflow video upscale <mediaId> --scale 1080p --out ~/Downloads\n"
-    ),
-)
-@click.argument("media_id")
-@click.option(
-    "--scale",
-    type=click.Choice(["4k", "1080p", "720p", "270p"], case_sensitive=False),
-    default="1080p",
-    show_default=True,
-    help=(
-        "Target quality: 4k (Ultra 2160p upscale; spends credits), 1080p (enhanced Full HD), "
-        "720p (the original download, or Flow's upscale of a smaller original), or 270p "
-        "(animated GIF export). Flow lists only some scales for some models; "
-        "an unlisted one exits 22."
-    ),
-)
-@upscale_out_dir_option()
-@click.option(
-    "--project",
-    "project_id",
-    default=None,
-    callback=_validate_project_id,
-    help=(
-        "Project that owns the video. Resolved from the local catalog when "
-        "omitted; pass it explicitly for videos gflow didn't record."
-    ),
-)
-@click.option("--profile", default=None, help="Profile name (overrides default).")
-def upscale(
-    media_id: str,
-    scale: str,
-    out_dir: Path | None,
-    project_id: str | None,
-    profile: str | None,
-) -> None:
-    """Upscale or export MEDIA_ID to the requested --scale and save it locally."""
-    if not is_media_uuid(media_id):
-        raise click.BadParameter(
-            "MEDIA_ID must be a bare UUID (8-4-4-4-12 hex).", param_hint="MEDIA_ID"
-        )
-    profile_name = _resolve_profile(profile)
-    from gflow_cli.cli_image import resolve_upscale_project_id
-
-    resolved_project = resolve_upscale_project_id(
-        media_id=media_id, explicit=project_id, profile_name=profile_name
-    )
-    provider_dir = _make_provider_dir(profile_name)
-    settings = get_settings()
-    run_with_handlers(
-        lambda: _run_video_upscale(
-            profile_dir=provider_dir,
-            headless=settings.headless,
-            media_id=media_id,
-            project_id=resolved_project,
-            scale=scale.lower(),
-            out_dir=out_dir,
-        ),
-        cli_command="video upscale",
-    )
-
-
-async def _run_video_upscale(
-    *,
-    profile_dir: Path,
-    headless: bool,
-    media_id: str,
-    project_id: str,
-    scale: str,
-    out_dir: Path | None,
-) -> None:
-    from datetime import date
-
-    from gflow_cli._cli_helpers import safe_path_text
-
-    settings = get_settings()
-    output_root = out_dir if out_dir is not None else settings.output_dir
-    ext = "gif" if scale == "270p" else "mp4"
-    out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{scale}.{ext}"
-
-    async with FlowApiClient(
-        profile_dir=profile_dir,
-        headless=headless,
-        out_dir=output_root,
-    ) as client:
-        console.print(f"Upscaling video [bold]{media_id}[/bold] to {scale}...")
-        target = await client.upsample_video(
-            media_id=media_id,
-            project_id=project_id,
-            scale=scale,
-            out_path=out_path,
-        )
-        console.print(f"[bold green]Saved:[/bold green] {safe_path_text(target)}")
-
-
+video.add_command(upscale)
 video.add_command(edit)
 video.add_command(transcribe)
 video.add_command(captions)

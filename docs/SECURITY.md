@@ -135,12 +135,12 @@ The `OperationRecorder.redact_metadata` method explicitly strips `signedUrl`, `c
 
 ### Database file permissions
 
-gflow creates `gflow.db` readable and writable only by its owner: mode `0600` on POSIX, an ACL naming only the current user on Windows. An existing database is tightened when gflow opens it for writing. On POSIX this includes its `-wal` and `-shm` files; on Windows it happens once per process. If opening the database creates its directory on POSIX, that directory is `0700`. gflow never changes the permissions of an existing directory here, because `GFLOW_CLI_DB_PATH` can name one that other software uses. This is best-effort: a failure is logged and does not stop the command.
+gflow creates `gflow.db` readable and writable only by its owner: mode `0600` on POSIX, an ACL naming only the current user on Windows. On Windows, a new `gflow.db` and absent `-wal` and `-shm` sidecar files are created with that ACL already in place, so no other account can open them while they carry the directory's inherited permissions. The sidecars are created empty before SQLite connects and again, if absent, before its first write; SQLite reuses them (#1559). Any pre-existing database and `-wal`/`-shm` files are also tightened when gflow opens the database for writing. On Windows, each file instance is hardened once per process and re-hardened if SQLite recreates the sidecars or replaces the file. If opening the database creates its directory on POSIX, that directory is `0700`. gflow never changes the permissions of an existing directory here, because `GFLOW_CLI_DB_PATH` can name one that other software uses. This is best-effort: a failure is logged and does not stop the command.
 
 Limits:
 
-- On Windows, the `-wal` and `-shm` files inherit the directory's ACL, and can remain after a crash. Use a directory that other users cannot read.
-- On Windows, permissions someone explicitly granted on an existing `gflow.db` file are kept.
+- On Windows, a sidecar that SQLite creates itself carries the directory's inherited ACL until gflow restricts it: when gflow could not create it first, or when another connection's last close removes it between gflow's pass and SQLite's first write. The same window applies to a new `gflow.db` when gflow cannot create it owner-only and falls back to a plain create (logged as `data_store_db_create_failed`). A handle another account opens in that window keeps working after the ACL changes, so keep a `GFLOW_CLI_DB_PATH` database in a private directory.
+- On Windows, permissions someone explicitly granted on an existing `gflow.db`, `-wal`, or `-shm` file are kept.
 - Another account that shared the database through group, other, POSIX ACL or inherited Windows permissions loses access to it.
 - On POSIX, a database file that another account owns stays accessible to that account. On macOS, ACLs inherited from the directory are kept.
 - Use a directory that only your user can write to. An account that can write to it can replace the database or its name, and gflow then writes to the replacement.

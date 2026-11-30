@@ -400,8 +400,10 @@ async def character_create_from_files(
 ) -> CharacterCreateResult:
     """Build a character from local images (flow.google.com, #639) and record it.
 
-    No resume saga: nothing is generated and nothing is billed, so a failed run is simply
-    re-run. The entity only exists once its first image does, so the operation is recorded
+    No resume saga: nothing is generated and nothing is billed. A failure after the first
+    upload is not retried: the error is ``retryable: false`` with ``next_action: reconcile``,
+    because a re-run would create a second character; check ``character list`` first. The
+    entity only exists once its first image does, so the operation is recorded
     after the transport returns, with its id and name in one row. A failure after the
     create names the leftover entity in the error's remediation hint."""
     created = await client.create_character_from_files(

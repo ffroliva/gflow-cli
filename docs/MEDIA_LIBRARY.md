@@ -196,3 +196,10 @@ surfaces that support character entities (the tab set varies by mode), and a
   catalog from the listing endpoint; refresh-on-miss
   ([#546](https://github.com/ffroliva/gflow-cli/issues/546)) heals a stale
   name mid-generation.
+- **Trash and restore**: `gflow media trash` / `gflow media restore` (MCP
+  `gflow_media_trash` / `gflow_media_restore`) move a generated item to Flow's
+  restorable Trash and back, credit-free, and keep the catalog row's status in step. See
+  [USAGE § `gflow media trash` and `gflow media restore`](USAGE.md#gflow-media-trash-and-gflow-media-restore).
+- **Local post-processing**: assembling, captioning and transcribing library videos
+  needs an optional extra; see
+  [USAGE § `gflow video transcribe`](USAGE.md#gflow-video-transcribe-and-gflow-video-captions).

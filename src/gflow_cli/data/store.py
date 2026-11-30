@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Self
 import structlog
 
 from gflow_cli.errors import DataMigrationError, DataStoreError
-from gflow_cli.winsec import harden_file_once
+from gflow_cli.winsec import create_owner_only_file, harden_files_once
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -35,32 +35,85 @@ logger = structlog.get_logger(__name__)
 _create_lock = threading.Lock()
 
 
-def _secure_store_files(path: Path) -> None:
+def _win32_opened_sidecar_paths(path: Path) -> tuple[str, str]:
+    """Sidecar paths SQLite opens on Windows (beside *path*, not a symlink target)."""
+    opened = os.path.join(os.path.realpath(path.parent), path.name)
+    return (f"{opened}-wal", f"{opened}-shm")
+
+
+def _win32_sidecar_paths(path: Path, real: str) -> tuple[str, ...]:
+    """Candidate Windows sidecar paths, keeping case-only differences distinct."""
+    opened = _win32_opened_sidecar_paths(path)
+    real_sidecars = (f"{real}-wal", f"{real}-shm")
+    return opened if opened == real_sidecars else (*opened, *real_sidecars)
+
+
+def _restrict_win32_sidecars(path: Path, real: str) -> None:
+    """Pre-create absent empty WAL/SHM files, then restrict them and the database.
+
+    Each sidecar is created owner-only, and SQLite reuses existing sidecars, so no
+    other account can open one before SQLite first writes it (issue #1559). A
+    pre-created sidecar is never removed again: a ``-wal`` can hold another
+    connection's committed frames. ``harden_files_once`` stays as the second line
+    for sidecars SQLite or another process created.
+    """
+    for sidecar in _win32_opened_sidecar_paths(path):
+        try:
+            with _create_lock:
+                if os.path.lexists(sidecar):
+                    continue
+                create_owner_only_file(sidecar)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            logger.warning("data_store_sidecar_create_failed", error=type(exc).__name__)
+    harden_files_once((real, *_win32_sidecar_paths(path, real)))
+
+
+def _create_db_file(real: str) -> None:
+    """Create the database file, owner-only from creation on Windows (issue #1559).
+
+    Raises :class:`FileExistsError` when it already exists.
+    """
+    if sys.platform == "win32":
+        try:
+            create_owner_only_file(real)
+            return
+        except FileExistsError:
+            raise
+        except OSError as exc:  # best-effort: harden_files_once still restricts it
+            logger.warning("data_store_db_create_failed", error=type(exc).__name__)
+    os.close(os.open(real, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+
+def _secure_store_files(path: Path) -> str | None:
     """Create the database owner-only, or drop group/other access from an existing one.
 
     Runs before SQLite opens the file. An existing directory is left alone:
-    ``GFLOW_CLI_DB_PATH`` can name one gflow does not own (issue #1437).
+    ``GFLOW_CLI_DB_PATH`` can name one gflow does not own (issue #1437). On
+    Windows, absent ``-wal``/``-shm`` files are also pre-created empty and
+    hardened before ``sqlite3.connect`` so SQLite reuses them instead of
+    creating sidecars with inherited directory permissions (issue #1559).
     """
     # Not on Windows: there 0o700 sets a DACL that names the directory's owner, not the
     # user, so a directory first created by an elevated run would lock the user out.
     dir_mode = 0o777 if sys.platform == "win32" else 0o700
     path.parent.mkdir(mode=dir_mode, parents=True, exist_ok=True)
-    # SQLite follows a symlinked database and keeps its sidecars beside the target.
+    # SQLite follows a symlinked database and keeps its sidecars beside the target on POSIX.
     real = os.path.realpath(path)
     try:
         # On POSIX, closing any descriptor of a file drops this process's locks on it.
         # O_EXCL never opens an existing database; the lock keeps another thread from
         # connecting between this open and close.
         with _create_lock:
-            os.close(os.open(real, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-        harden_file_once.cache_clear()  # a recreated file needs its own ACL
+            _create_db_file(real)
     except FileExistsError:
         pass
     if not os.path.isfile(real):
-        return  # a directory or device is no database, so "<path>-wal" is no sidecar
+        return None  # no regular db, so "<path>-wal" is no sidecar
     if sys.platform == "win32":
-        harden_file_once(real)
-        return
+        _restrict_win32_sidecars(path, real)
+        return real
     for target in (real, f"{real}-wal", f"{real}-shm"):
         try:
             mode = os.lstat(target).st_mode
@@ -74,6 +127,7 @@ def _secure_store_files(path: Path) -> None:
                 file=os.path.basename(target),
                 error=type(exc).__name__,
             )
+    return real
 
 
 def _utc_now() -> str:
@@ -265,15 +319,20 @@ class DataStore:
     @classmethod
     def open(cls, path: Path) -> DataStore:
         try:
-            _secure_store_files(path)
+            real = _secure_store_files(path)
             conn = sqlite3.connect(path, isolation_level=None)
             try:
                 conn.row_factory = sqlite3.Row
                 conn.execute("PRAGMA foreign_keys = ON")
                 conn.execute("PRAGMA journal_mode = WAL")
                 conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+                if sys.platform == "win32" and real is not None:
+                    # Another connection's last close since the first pass removes the sidecars.
+                    _restrict_win32_sidecars(path, real)
                 store = cls(conn=conn, path=path)
                 store.apply_migrations()
+                if sys.platform == "win32" and real is not None:
+                    harden_files_once(_win32_sidecar_paths(path, real))
                 return store
             except BaseException:
                 conn.close()

@@ -19,11 +19,21 @@ from rich.markup import escape
 from rich.table import Table
 
 from gflow_cli._cli_helpers import (
+    client_visibility,
+    image_route,
     safe_path_text,
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import BatchSubmissionResult, ProjectInfo
-from gflow_cli.api.image import Aspect, GenerateImageRequest, ImageRef, Model
+from gflow_cli.api.generation_route import Route
+from gflow_cli.api.image import (
+    Aspect,
+    GenerateImageRequest,
+    ImageRef,
+    Model,
+    describe_result_warning,
+    saved_images_warnings,
+)
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import get_settings, parse_jitter_range
 from gflow_cli.data.models import OperationKind
@@ -52,6 +62,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
 
     from gflow_cli.api.dto import GeneratedImage
+    from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.tools.invocation import AppliedTool
 
 console = Console()
@@ -251,6 +262,8 @@ class BatchOutcome:
     # failed still has its image in the project, and a `batch:N` child references it
     # (#913, SCENARIO #35).
     images: list[GeneratedImage] = field(default_factory=lambda: [])
+    # #1534: the saved-file checks (aspect, echoed reference, tiny file); shown on the row.
+    warnings: list[dict[str, Any]] = field(default_factory=lambda: [])
 
 
 def resolve_exit_code(exc: GFlowError) -> int:
@@ -527,6 +540,17 @@ def prompt_items_from_texts(
     return tuple(items)
 
 
+def planned_row_route(item: BatchPromptItem, transport: str | None) -> Route:
+    """The route a row takes, decided before launch.
+
+    A row referencing an image or a character routes to the UI: whether its reference can
+    be sent direct is known only once the referenced image exists in the project.
+    """
+    if item.ref is not None or item.reference_entity is not None:
+        return Route.UI
+    return image_route(_to_request(item), transport=transport)
+
+
 async def run_one_image_prompt(
     *,
     client: Any,
@@ -541,8 +565,11 @@ async def run_one_image_prompt(
     project_title: str | None = None,
     reference: ImageRef | None = None,
     project_created: bool = True,
+    reference_file: Path | None = None,
 ) -> BatchOutcome:
     """Generate images for one prompt and download them.
+
+    ``reference_file`` is the local copy of ``reference``, for the echo check (#1534).
 
     When ``project_id`` is ``None``, the client creates a new Flow project for
     this prompt (isolation mode). Pass an explicit ID to reuse a shared project.
@@ -674,7 +701,16 @@ async def run_one_image_prompt(
                 error=f"{type(exc).__name__}: {exc}",
                 exit_code=legacy_exit_code_for(exc),
             )
-    return BatchOutcome(index=idx, prompt=item, status="ok", saved_paths=saved, images=list(images))
+    return BatchOutcome(
+        index=idx,
+        prompt=item,
+        status="ok",
+        saved_paths=saved,
+        images=list(images),
+        warnings=saved_images_warnings(
+            req, images, saved, [reference_file] if reference_file else []
+        ),
+    )
 
 
 def _record_row_success(
@@ -719,7 +755,6 @@ def _record_row_success(
 async def run_image_batch(
     *,
     profile_dir: Path,
-    headless: bool,
     transport: str | None,
     prompts: tuple[BatchPromptItem, ...],
     output_dir: Path,
@@ -765,6 +800,7 @@ async def run_image_batch(
             return done
         parent = batch_parent(item)
         reference: ImageRef | None = None
+        reference_file: Path | None = None
         if parent is not None:
             parent_outcome = results.get(parent)
             if parent_outcome is None or not parent_outcome.images:
@@ -778,6 +814,7 @@ async def run_image_batch(
                 results[item.index] = outcome
                 return outcome
             image = parent_outcome.images[0]
+            reference_file = next(iter(parent_outcome.saved_paths), None)
             reference = ImageRef(
                 name=image.media_name, display_name=image.display_name or "", in_project=True
             )
@@ -811,7 +848,7 @@ async def run_image_batch(
                     results[item.index] = outcome
                     return outcome
                 uploads[item.ref] = cached
-            reference = cached
+            reference, reference_file = cached, Path(item.ref)
         outcome = await run_one_image_prompt(
             client=client,
             project_id=project_id,
@@ -825,13 +862,17 @@ async def run_image_batch(
             project_title=project_title,
             reference=reference,
             project_created=project_created,
+            reference_file=reference_file,
         )
         results[item.index] = outcome
         return outcome
 
     outcomes = await run_sequential_batch(
         profile_dir=profile_dir,
-        headless=headless,
+        # A run with any UI row launches headed for the whole run (SCENARIO.md row 34).
+        visibility=client_visibility(
+            get_settings(), [planned_row_route(item, transport) for item in prompts]
+        ),
         transport=transport,
         items=tuple(order_batch_rows(list(prompts))),
         continue_on_error=continue_on_error,
@@ -848,7 +889,7 @@ async def run_image_batch(
 async def run_sequential_batch(
     *,
     profile_dir: Path,
-    headless: bool,
+    visibility: BrowserVisibility,
     transport: str | None,
     items: tuple[Any, ...],
     continue_on_error: bool,
@@ -875,7 +916,9 @@ async def run_sequential_batch(
 
     outcomes: list[BatchOutcome] = []
     factory = client_factory or FlowApiClient
-    async with factory(profile_dir=profile_dir, headless=headless, transport=transport) as client:
+    async with factory(
+        profile_dir=profile_dir, visibility=visibility, transport=transport
+    ) as client:
         run_project_id = (
             project_id
             if project_id is not None
@@ -1272,7 +1315,12 @@ async def _process_ok_row(
         )
 
     return BatchOutcome(
-        index=item.index, prompt=item, status="ok", saved_paths=saved, images=list(result.images)
+        index=item.index,
+        prompt=item,
+        status="ok",
+        saved_paths=saved,
+        images=list(result.images),
+        warnings=saved_images_warnings(_to_request(item), result.images, saved),
     )
 
 
@@ -1377,7 +1425,6 @@ async def _download_results(
 async def run_manifest_image_batch(
     *,
     profile_dir: Path,
-    headless: bool,
     transport: str | None,
     prompts: tuple[BatchPromptItem, ...],
     output_dir: Path,
@@ -1417,9 +1464,9 @@ async def run_manifest_image_batch(
         jitter_range = resolve_jitter_range(None)
     output_dir.mkdir(parents=True, exist_ok=True)
     factory = client_factory or FlowApiClient
+    # The stay-mounted batch drives the Flow UI for every row: the UI-path visibility.
     async with factory(
         profile_dir=profile_dir,
-        headless=headless,
         transport=transport,
         out_dir=output_dir,
     ) as client:
@@ -1537,6 +1584,8 @@ def _row_status_and_detail(outcome: BatchOutcome) -> tuple[str, str]:
     saved, requested = len(outcome.saved_paths), outcome.prompt.count
     if saved < requested:  # #1489
         detail += f" · {saved} of {requested} images returned"
+    for warning in outcome.warnings:  # #1534
+        detail += f" · {safe_terminal_text(describe_result_warning(warning))}"
     return "[green]OK[/green]", detail
 
 

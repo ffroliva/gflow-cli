@@ -12,11 +12,21 @@ from typing import Any, cast
 import structlog
 
 from gflow_cli import telemetry
-from gflow_cli._cli_helpers import slugify_project_name
+from gflow_cli._cli_helpers import (
+    image_visibility,
+    slugify_project_name,
+    ui_surface_visibility,
+    video_client_visibility,
+)
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import resolve_max_credits
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint, ProjectInfo
-from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.image import (
+    GenerateImageRequest,
+    partial_missing_ids,
+    saved_images_warnings,
+)
+from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
 from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult, VideoStarted
@@ -62,6 +72,22 @@ def _apply_configured_video_cap(
     configured = getattr(settings, "max_credits", None)
     effective = resolve_max_credits(request.max_credits, configured)
     return replace(request, max_credits=effective) if effective != request.max_credits else request
+
+
+def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None) -> Any:
+    """``settings`` with one job's ``browser_visibility`` (an MCP parameter) applied.
+
+    The client, its launch visibility and the retry loop's relaunch all read this one
+    object, as ``--browser-visibility`` makes them read the one setting on the CLI.
+    """
+    if visibility is None:
+        return settings
+    return settings.model_copy(
+        update={
+            "browser_visibility": visibility.value,
+            "headless": visibility is VisibilitySetting.HEADLESS,
+        }
+    )
 
 
 def _error_payload_for(exc: Exception) -> dict[str, Any]:
@@ -202,6 +228,8 @@ class FlowWorker:
         recorded_op_id: str,
         images: list[GeneratedImage],
         save_checkpoint: Callable[..., None],
+        saved_count: int,
+        result_warnings: list[dict[str, Any]],
     ) -> None:
         save_checkpoint(
             "completed",
@@ -209,6 +237,8 @@ class FlowWorker:
             media_ids=tuple(img.media_name for img in images),
             workflow_ids=tuple(img.workflow_id for img in images if img.workflow_id),
             catalog_operation_id=recorded_op_id,
+            missing_media_ids=tuple(img.media_name for img in images[saved_count:]),
+            result_warnings=result_warnings,
         )
         self.repo.update_task_status(
             task_id,
@@ -258,6 +288,8 @@ class FlowWorker:
             media_ids: tuple[str, ...] = (),
             workflow_ids: tuple[str, ...] = (),
             catalog_operation_id: str | None = None,
+            missing_media_ids: tuple[str, ...] = (),
+            result_warnings: list[dict[str, Any]] | None = None,
         ) -> None:
             # Observer-exception policy (C1 deferred decision): a checkpoint-persist
             # failure MUST NOT abort a generation already in flight — that would
@@ -274,6 +306,8 @@ class FlowWorker:
                     media_ids=media_ids,
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
+                    missing_media_ids=missing_media_ids,
+                    result_warnings=result_warnings or (),
                 )
             except Exception as exc:
                 logger.warning(
@@ -291,9 +325,8 @@ class FlowWorker:
         # observer fires classifies as a safe failure (queue.classify_interrupted).
         save_checkpoint("claimed", may_have_spent=False)
 
-        settings = get_settings()
+        settings = with_browser_visibility(get_settings(), codec.browser_visibility(task.payload))
         profile_dir = settings.profile_subdir(task.profile_name)
-        headless = task.payload.get("headless", settings.headless)
         transport = task.payload.get("transport", settings.transport)
         out_dir = (
             Path(task.payload["out_dir"]) if "out_dir" in task.payload else settings.output_dir
@@ -329,7 +362,9 @@ class FlowWorker:
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
-                        headless=headless,
+                        visibility=image_visibility(
+                            settings, req, project_id=project_id, transport=transport
+                        ),
                         transport=transport,
                         out_dir=out_dir,
                         # Reuse the cached settings: a bare Settings() in the client
@@ -380,6 +415,7 @@ class FlowWorker:
                                 on_checkpoint=observe_checkpoint,
                             )
 
+                        local_refs = req.ref_paths  # #1534: an uploaded ref keeps no local path
                         # #772: a local ref goes into the project once; later tasks mention it.
                         images, req = await generate_reusing_uploads(
                             client,
@@ -417,26 +453,28 @@ class FlowWorker:
                                     )
                                 saved = await client.download_image(img, target)
                                 saved_paths.append(saved)
-                        except BaseException:
-                            # #1035: Flow generated these; only the local copy failed.
-                            # The failure funnel below turns this STARTED row FAILED
-                            # and puts the first id on the task row.
-                            started_media_ids.extend(
-                                record_undownloaded_images_safe(
-                                    recorder,
-                                    logger=logger,
-                                    profile_name=self.profile_name,
-                                    profile_dir=profile_dir,
-                                    project=project,
-                                    project_created=project_created,
-                                    request=req,
-                                    images=images,
-                                    saved_paths=saved_paths,
-                                    input_media_ids=input_media_ids,
-                                    operation_kind=task.task_type,
+                        except BaseException as exc:
+                            # #1477: some files saved -> a partial result; the task completes.
+                            if partial_missing_ids(images, saved_paths, exc) is None:
+                                # #1035: Flow generated these; only the local copy
+                                # failed. The failure funnel below turns this STARTED
+                                # row FAILED and puts the first id on the task row.
+                                started_media_ids.extend(
+                                    record_undownloaded_images_safe(
+                                        recorder,
+                                        logger=logger,
+                                        profile_name=self.profile_name,
+                                        profile_dir=profile_dir,
+                                        project=project,
+                                        project_created=project_created,
+                                        request=req,
+                                        images=images,
+                                        saved_paths=saved_paths,
+                                        input_media_ids=input_media_ids,
+                                        operation_kind=task.task_type,
+                                    )
                                 )
-                            )
-                            raise
+                                raise
 
                         try:
                             recorded_op_id = recorder.record_generated_images(
@@ -472,6 +510,9 @@ class FlowWorker:
                                     exc, images=images, saved_paths=saved_paths
                                 )
                             raise
+                        result_warnings = saved_images_warnings(
+                            req, images, saved_paths, local_refs
+                        )
                 except Exception as exc:
                     logger.warning("Failed during image generation or recording", exc_info=exc)
                     raise
@@ -482,13 +523,18 @@ class FlowWorker:
                     recorded_op_id=recorded_op_id,
                     images=images,
                     save_checkpoint=save_checkpoint,
+                    saved_count=len(saved_paths),
+                    result_warnings=result_warnings,
                 )
 
             elif task.task_type in ("t2v", "i2v", "r2v"):
-                req = (
+                # The configured cap is resolved once, before the route: a capped job takes
+                # the UI route, headless only for an explicit measured key (#1554).
+                req = _apply_configured_video_cap(
                     cast("GenerateVideoRequest", task.decoded.request)
                     if task.decoded is not None
-                    else self._build_video_request(task.payload)
+                    else self._build_video_request(task.payload),
+                    settings,
                 )
                 project_id = task.payload.get("project_id")
 
@@ -498,10 +544,16 @@ class FlowWorker:
                 # Non-optional alias for the closure below (`recorder` is
                 # declared Optional at method scope for the #341 failure funnel).
                 video_recorder = recorder
+                visibility = await video_client_visibility(
+                    settings,
+                    profile_dir,
+                    request=req,
+                    transport=transport,
+                )
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
-                        headless=headless,
+                        visibility=visibility,
                         transport=transport,
                         out_dir=out_dir,
                         settings=settings,  # same rationale as the image path above
@@ -515,16 +567,13 @@ class FlowWorker:
                         # Resolve @-mentions and expand --tool specs (shared helper).
                         from gflow_cli.services.mentions import resolve_and_apply
 
-                        req = _apply_configured_video_cap(
-                            await resolve_and_apply(
-                                client,
-                                req,
-                                path="video",
-                                project_id=project_id,
-                                tool_specs=tuple(task.payload.get("tool_specs", ())),
-                                quiet=True,
-                            ),
-                            settings,
+                        req = await resolve_and_apply(
+                            client,
+                            req,
+                            path="video",
+                            project_id=project_id,
+                            tool_specs=tuple(task.payload.get("tool_specs", ())),
+                            quiet=True,
                         )
 
                         def on_started(started: VideoStarted) -> None:
@@ -598,7 +647,6 @@ class FlowWorker:
                     task=task,
                     recorder=recorder,
                     profile_dir=profile_dir,
-                    headless=headless,
                     transport=transport,
                     out_dir=out_dir,
                     settings=settings,
@@ -729,7 +777,11 @@ class FlowWorker:
 
         def observe_checkpoint(cp: GenerationCheckpoint) -> None:
             # Any emitted phase is at/after submit_attempted (C1 emits it right
-            # before the credit gesture), so may_have_spent is always True here.
+            # before the credit gesture), so may_have_spent is always True here,
+            # EXCEPT submit_refused which resets the checkpoint to claimed (not charged).
+            if cp.phase == "submit_refused":
+                save_checkpoint("claimed", may_have_spent=False)
+                return
             if cp.phase == "submit_attempted":
                 # #1198 submit gate: a `gflow cancel` / `tasks/cancel` that landed while
                 # this job was claimed stops it here, before anything is sent to Flow.
@@ -782,7 +834,6 @@ class FlowWorker:
         task: QueueTask,
         recorder: OperationRecorder,
         profile_dir: Path,
-        headless: bool,
         transport: str,
         out_dir: Path,
         settings: Any,
@@ -821,12 +872,13 @@ class FlowWorker:
         if output_file_val:
             out_path.parent.mkdir(parents=True, exist_ok=True)
 
+        visibility = ui_surface_visibility(settings, "video extend", transport=transport)
         async with FlowApiClient(
             profile_dir=profile_dir,
-            headless=headless,
             transport=transport,
             out_dir=out_dir,
             settings=settings,
+            visibility=visibility,
         ) as client:
             if project_id is None:
                 created = await client.create_project(
@@ -872,6 +924,7 @@ class FlowWorker:
                 media_id=outcome.source_media_id or req.source_media_id or outcome.record.media_id,
                 project_id=resolved_project,
                 outcome=outcome,
+                visibility=visibility.value,
             )
         except DataStoreError as exc:  # the catalog never fails a paid run
             logger.warning("Failed to record video extend", exc_info=exc)
@@ -893,7 +946,6 @@ class FlowWorker:
         task: QueueTask,
         recorder: OperationRecorder,
         profile_dir: Path,
-        headless: bool,
         transport: str,
         out_dir: Path,
         settings: Any,
@@ -947,7 +999,6 @@ class FlowWorker:
         project_id = task.payload.get("project_id")
         async with FlowApiClient(
             profile_dir=profile_dir,
-            headless=headless,
             transport=transport,
             out_dir=out_dir,
             settings=settings,

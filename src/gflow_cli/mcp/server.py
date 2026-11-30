@@ -232,6 +232,7 @@ def _register_surfaces() -> None:
     """
     from gflow_cli.mcp import audio_tools as _audio_tools
     from gflow_cli.mcp import character_tools as _character_tools
+    from gflow_cli.mcp import doctor_tools as _doctor_tools
     from gflow_cli.mcp import media_trash_tools as _media_trash_tools
     from gflow_cli.mcp import prompts as _prompts
     from gflow_cli.mcp import resources as _resources
@@ -244,6 +245,7 @@ def _register_surfaces() -> None:
     _ = (
         _audio_tools,
         _character_tools,
+        _doctor_tools,
         _media_trash_tools,
         _prompts,
         _resources,

@@ -115,10 +115,10 @@ def _make_image_file(parent: Path, name: str = "in.png") -> Path:
 def test_image_upload_wires_run_with_handlers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image")
+    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image_upload")
     img = _make_image_file(tmp_path)
     monkeypatch.setattr(
-        "gflow_cli.cli_image._run_upload",
+        "gflow_cli.cli_image_upload._run_upload",
         _make_raiser(AuthExpiredError(detail="401", status=401, route="upload")),
     )
     runner = CliRunner()
