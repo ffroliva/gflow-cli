@@ -232,8 +232,8 @@ def window_position_args(position: str) -> list[str]:
 #: Chrome features gflow turns off on top of the driver's own list (#1140):
 #: CloudSyncedFolderChecker's startup task (a Windows cloud-files COM call) can never
 #: answer, and Chrome's shutdown, headed or headless, waits on it until the 30 s
-#: close timeout.
-_EXTRA_DISABLED_FEATURES = ("CloudSyncedFolderChecker",)
+#: close timeout. Translate: Playwright 1.65 stopped disabling it, patchright 1.64 still does.
+_EXTRA_DISABLED_FEATURES = ("Translate", "CloudSyncedFolderChecker")
 
 # Where Playwright 1.65 builds its switch; the pin tests fail loudly if this moves.
 # patchright 1.64 ends the list with `.filter((feature) => feature && feature !== "X")`
@@ -301,7 +301,8 @@ def disable_features_args(engine: BrowserEngine | None = None) -> tuple[str, ...
         return ()
     excluded = set(re.findall(r'!== "([^"]+)"', match["filter"]))
     features = [f for f in listed if f not in excluded]
-    result = ("--disable-features=" + ",".join([*features, *_EXTRA_DISABLED_FEATURES]),)
+    extra = [f for f in _EXTRA_DISABLED_FEATURES if f not in features]
+    result = ("--disable-features=" + ",".join([*features, *extra]),)
     _DISABLE_FEATURES_CACHE[bundle] = result
     return result
 

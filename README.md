@@ -205,7 +205,7 @@ Scripts that branch on exit codes can opt in to the stable core now (0 ok, 1 err
 > **Installing from a local checkout?** `uv tool install <path>` **ignores `uv.lock`** and resolves dependencies from the `pyproject.toml` ranges, so it can hand you a Playwright build this project has never tested. Playwright ships the browser driver, and an untested minor can wedge a generation silently. Carry the locked version explicitly:
 >
 > ```bash
-> uv tool install --force --with playwright==1.61.0 .
+> uv tool install --force --with playwright==1.65.2 .
 > ```
 >
 > Installing from PyPI (`uv tool install gflow-cli`) is unaffected — the published range is upper-bounded. Check what you actually have with `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"`.
