@@ -16,7 +16,7 @@ for both:
 [☕ $5 one-time](https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amount=5) ·
 [💖 $5 a month](https://github.com/sponsors/ffroliva/sponsorships?frequency=monthly&amount=5)
 
-## Tiers
+## Personal sponsorship
 
 | Tier | Price | You get |
 |---|---|---|
@@ -25,17 +25,20 @@ for both:
 | 🚀 Big boost | $100 one-time | Your avatar in the hall of fame |
 | 💖 Supporter | $5 a month | Your name in the hall of fame |
 | 🙌 Backer | $15 a month | Your avatar in the hall of fame |
-| 🥉 Bronze | $100 a month | A small logo here and in the README |
-| 🥈 Silver | $250 a month | A medium logo, plus priority issues |
-| 🥇 Gold | $1,000 a month | A large logo at the top of this page and of the README, priority issues, and a monthly 30-minute roadmap call |
 
-**Priority issues** means a first reply within 2 business days, and your issues handled first. It
-buys order, not exclusivity: a fix that affects everyone ships for everyone. Need an invoice or
-custom terms? Get in touch through the maintainer's GitHub profile.
-
-A custom amount is placed by the highest tier it reaches. A "logo" is the sponsor's GitHub avatar.
 One-time sponsors stay in the hall of fame for good. A monthly sponsor who stops moves to
 "Past sponsors".
+
+## Company sponsorship
+
+Companies can sponsor gflow-cli in two ways, both shown here and in the README:
+
+- **Featured sponsor:** a banner at the top of this page and of the README, one sponsor at a time.
+- **Sponsor:** a row in the sponsors table, with your logo, two lines of text and a tracked link.
+
+Either can include an offer for gflow-cli users. Placements are labelled as sponsorship and do not
+change what gflow-cli does: it works with Google Flow only. For rates, audience numbers and an
+invoice, get in touch through the maintainer's GitHub profile.
 
 ## Hall of fame
 
