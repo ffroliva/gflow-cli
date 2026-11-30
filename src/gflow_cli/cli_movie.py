@@ -999,7 +999,7 @@ def _planned_scene_route(manifest: MovieManifest, scene: Scene, max_credits: int
     Characters (created or attached in the Flow UI) and instruction cards need the UI; any
     other scene routes on its request.
     """
-    if manifest.characters or manifest.instructions or scene.characters or scene.instructions:
+    if not _plain_movie(manifest):
         return Route.UI
     prompt = compose_prompt(manifest.style, scene, manifest.characters)
     return video_route(_scene_request(scene, prompt, max_credits=max_credits))

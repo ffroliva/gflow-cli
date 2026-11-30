@@ -79,9 +79,11 @@ In v0.108.0:
 - **A plain `movie run`** (no characters, no instruction cards) drives its scenes headless under
   `auto` (measured, #1554).
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run` with characters or instruction cards, other r2v, edit, end-frame i2v,
-  1080p menu upscale, scene/character create, instructions, the agent composer,
+  1080p menu upscale, scene/character create, instructions,
   credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
-  instructions, scenes or characters yet in either mode, #639/#1587). Headless UI is tracked in #1554.
+  instructions, scenes or characters yet in either mode, #639/#1587). Each was measured in #1554;
+  the agent-only composer, recognised only after the page loads, runs in the browser the command
+  launched and is unmeasured headless (no account is served it, #799).
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
   were already browserless or headless.
 - `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`) selects the mode;

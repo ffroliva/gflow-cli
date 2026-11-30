@@ -337,16 +337,17 @@ def _cli_plain_movie(
         encoding="utf-8",
     )
     real = FlowApiClient.generate_video
-    seen: list[str | None] = []
+    seen: list[tuple[str | None, str | None]] = []
 
     async def spy(self: FlowApiClient, *args: Any, **kwargs: Any) -> Any:
         result = await real(self, *args, **kwargs)
-        seen.append(result.visibility)  # stamped after any UI-fallback relaunch
+        seen.append((result.route, result.visibility))  # stamped after any UI-fallback relaunch
         return result
 
     monkeypatch.setattr(FlowApiClient, "generate_video", spy)
     config.reset_settings()
     args = ["movie", "run", str(manifest), "--profile", world["profile"], "--max-credits", "10"]
+    args.append("--fail-fast")  # a failed scene must fail the run, not be skipped
     world["cli"] = CliRunner().invoke(main, args, env=world["env"])
     world["scene_visibility"] = seen
 
@@ -355,4 +356,5 @@ def _cli_plain_movie(
 def _plain_movie_headless(world: dict[str, Any]) -> None:
     result = world["cli"]
     assert result.exit_code == 0, result.output
-    assert world["scene_visibility"] == [expected_visibility()], world["scene_visibility"]
+    seen = world["scene_visibility"]
+    assert seen == [("ui", expected_visibility())], (seen, result.output[-2000:])

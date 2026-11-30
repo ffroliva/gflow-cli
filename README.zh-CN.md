@@ -59,7 +59,7 @@
 | `image upload` | headed | 在 flow.google.com 账户上需要已停用的 labs.google 会话令牌（[#1023](https://github.com/ffroliva/gflow-cli/issues/1023)），因此未测量无头运行 |
 | `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
-| agent-only composer | headed | 没有可用账号被分配到仅 Agent 编辑器（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
+| agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
 | `video edit` | headed | 在 flow.google.com 账户上 gflow 暂时无法在任一模式下驱动（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)） |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
@@ -439,7 +439,7 @@ gflow CLI / MCP server
 **其余限制：**
 
 - 一次性的 `auth login` 是交互式的，需要图形界面。
-- 超出一张本地图片的参考图生视频、`video edit`、带尾帧的图生视频、超出已测量直连形态的 1080p 放大、`scene create`、`character create`、`instructions`、仅 Agent 编辑器，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行，仅一张本地图片的参考图生视频以无头方式运行，720p、GIF 和（未测量的）4K 视频放大以无头方式运行。这些界面的无头运行在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中跟踪。
+- 超出一张本地图片的参考图生视频、`video edit`、带尾帧的图生视频、超出已测量直连形态的 1080p 放大、`scene create`、`character create`、`instructions`、含角色或指令卡的 `movie run`，以及其他任何设置了积分上限的视频运行（`--max-credits`、MCP `max_credits`），仍在有头浏览器中驱动 Flow 界面；`flow.google.com` 上的 `video extend` 以无头方式驱动界面，`media trash`/`restore` 不使用浏览器或在无头浏览器中运行，在已有项目中基于单个本地 `--ref` 文件、且请求本可直接发送的图生图以无头方式运行，仅一张本地图片的参考图生视频和普通 `movie run` 以无头方式运行，720p、GIF 和（未测量的）4K 视频放大以无头方式运行。每个界面的无头运行已在 [#1554](https://github.com/ffroliva/gflow-cli/issues/1554) 中测量；仍为有头的界面，其依据见 [BROWSER_MODES](docs/BROWSER_MODES.md)。
 - 未测量的请求形态会回退到界面路径。
 - 无头令牌生成只在 Windows 上、在 Flow 提供 flow.google.com 服务的账号上测量过。macOS、Linux 以及 Flow 在 labs.google 上提供服务的账号尚未测量。
 - 无头浏览器会以 `HeadlessChrome` 标识自己。这不是隐身技术，Google 将来也可能区别对待它。

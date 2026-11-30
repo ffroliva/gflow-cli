@@ -1,6 +1,6 @@
 # Spike: `movie run` and the agent-only composer in a headless browser (#1554)
 
-**Date:** 2026-11-30 · **Cost:** 8 credits (one probe, one e2e run)
+**Date:** 2026-11-30 · **Cost:** 12 credits (one probe, two e2e runs)
 
 ## Question
 
@@ -21,6 +21,11 @@ resolution, so the scene takes the UI route; the composer path is the one the $0
 |---|---|---|
 | probe | headless (explicit) | completed in 64 s, 4 credits, MP4 saved |
 | e2e (`tests/e2e/test_credit_cap_refusal_bdd.py`, plain movie scenario) | `auto` | completed headless in 79 s, 4 credits; the scene's result reports `headless` |
+| e2e re-run (asserting the route as well) | `auto` | completed in 70 s, 4 credits; the scene's result reports route `ui`, visibility `headless` |
+
+One further attempt, made while another process had just held the profile, ended with the scene
+failed and nothing charged; `movie run` continues past a failed scene and exits 0, so the cause was
+not captured. The e2e now passes `--fail-fast` and prints the CLI output on failure.
 
 Under `auto`, a scene's direct attempt ends not-sent and the retry loop falls back to the UI. The
 caller marks the client as a measured headless UI surface (`measured_ui_surface`), so the fallback
@@ -33,11 +38,13 @@ are unmeasured.
 
 ## The agent-only composer
 
-No account available here is served the agent-only composer; the same was recorded on
+No account available to the project is served the agent-only composer; the same was recorded on
 2026-11-21 ([agent settings on the new build](2026-11-21-agent-settings-on-the-new-build.md)),
 where a classic account held in agent mode stood in for it. A stand-in is not the surface, so
-headless is **unmeasured** and the agent-only composer stays headed. Measuring it needs an
-account the rollout has reached.
+headless is **unmeasured**. gflow recognises the agent-only composer only after the page loads,
+so it runs in the browser the command launched: headed for most UI commands, headless for a
+measured headless surface (a plain `movie run`, a capped text-to-video of an explicit measured
+key). Measuring it needs an account the rollout has reached.
 
 ## Not measured
 

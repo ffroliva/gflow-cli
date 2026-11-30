@@ -315,41 +315,58 @@ def test_all_direct_chain_launches_headless_and_reuses_page(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    ("characters", "env", "launch"),
+    ("extra", "env", "launch"),
     [
         # A plain movie (no characters, no instruction cards): measured headless (#1554).
-        (False, {}, BrowserVisibility.HEADLESS),
-        # Characters are created or attached in the UI: unmeasured, headed.
-        (True, {}, BrowserVisibility.HEADED),
-        (False, {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
-        (False, {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
-        (False, {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
+        ("", {}, BrowserVisibility.HEADLESS),
+        # Characters and instruction cards are set up in the UI: unmeasured, headed.
+        ("cast", {}, BrowserVisibility.HEADED),
+        ("cards", {}, BrowserVisibility.HEADED),
+        ("scene_cast", {}, BrowserVisibility.HEADED),
+        ("scene_cards", {}, BrowserVisibility.HEADED),
+        ("", {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
+        ("", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
+        ("", {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
     ],
 )
 async def test_movie_run_visibility(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    characters: bool,
+    extra: str,
     env: dict[str, str],
     launch: BrowserVisibility,
 ) -> None:
     """SCENARIO.md row 34: a movie's scenes need the UI; a plain movie launches headless,
     and the client keeps a UI fallback in that browser (#1554)."""
+    from dataclasses import replace
+
     from gflow_cli import cli_movie
-    from gflow_cli.composition import Character, Scene, StyleSpec
+    from gflow_cli.composition import (
+        Character,
+        ManifestCard,
+        Scene,
+        SceneInstructions,
+        StyleSpec,
+    )
     from gflow_cli.movie_manifest import MovieManifest, MovieState
 
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     config.reset_settings()
-    cast = {"Ana": Character(name="Ana", appearance="red coat")} if characters else {}
+    scene = Scene(id="a", action="a wide shot", duration=8, model="veo-fast")
     manifest = MovieManifest(
-        title="T",
-        project="p",
-        style=StyleSpec(),
-        characters=cast,
-        scenes=(Scene(id="a", action="a wide shot", duration=8, model="veo-fast"),),
+        title="T", project="p", style=StyleSpec(), characters={}, scenes=(scene,)
     )
+    card = ManifestCard(title="tone", text="calm")
+    if extra == "cast":
+        manifest = replace(manifest, characters={"Ana": Character(name="Ana")})
+    elif extra == "cards":
+        manifest = replace(manifest, instructions=(card,))
+    elif extra == "scene_cast":
+        manifest = replace(manifest, scenes=(replace(scene, characters=("Ana",)),))
+    elif extra == "scene_cards":
+        scene_cards = SceneInstructions(card=(card,))
+        manifest = replace(manifest, scenes=(replace(scene, instructions=scene_cards),))
     factory = _recording_client()
     with (
         patch.object(cli_movie, "FlowApiClient", factory),
