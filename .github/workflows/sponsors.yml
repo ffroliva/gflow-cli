@@ -9,8 +9,8 @@ name: Sponsors hall of fame
 # pull requests, and loosening that setting for a generated list is the wrong trade. The guard
 # below refuses to commit if anything other than the generated pages changed.
 #
-# Needs a SPONSORS_READ_TOKEN secret: a classic PAT with only the `read:user` scope (the default
-# GITHUB_TOKEN cannot read sponsorships). Without it the job skips with a notice.
+# Needs a SPONSORS_READ_TOKEN secret: a classic PAT with only the `read:user` and `read:org` scopes
+# (`read:org` for organization sponsors; the default GITHUB_TOKEN cannot read sponsorships). Without it the job skips with a notice.
 
 on:
   schedule:
