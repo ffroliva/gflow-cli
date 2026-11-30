@@ -39,7 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- On flow.google.com, `character rm` moves a character to Trash. Archived characters are excluded from `character list` and `character show` (#1445).
+- **`character rm` moves a character to Trash on flow.google.com (#1445).** Flow keeps it in the
+  project's Trash, where it can be restored; trashed characters are excluded from `character list`
+  and `character show`. Contract changes on an account served flow.google.com: `--json` reports the
+  removed character under `trashed` instead of `deleted`; a `character show` miss (CLI and
+  `gflow_character_show`) has type `/character-not-found`, still exit 11; and a profile pinned to
+  `GFLOW_CLI_FLOW_HOST=labs.google` whose project Flow serves from flow.google.com exits 36 before
+  anything is removed. On labs.google, `character rm` still deletes through `flow:batchDeleteAssets`.
 
 - **The flow.google.com image e2e tests assert the route each run took.** On an account
   served flow.google.com, text-to-image at measured settings now goes direct, so three tests

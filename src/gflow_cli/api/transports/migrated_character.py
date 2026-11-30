@@ -663,12 +663,14 @@ async def _open_editor(page: Page, project_id: str, entity_id: str) -> None:
 
 async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
     """Use Flow's character editor to move one character to the project Trash."""
-    await _open_editor(page, project_id, entity_id)
-    button = page.locator("flow-character-edit-header button:has(mat-icon:text-is('delete'))")
     try:
+        await _open_editor(page, project_id, entity_id)
+        button = page.locator("flow-character-edit-header button:has(mat-icon:text-is('delete'))")
         reply = await migrated_composer.rpc_reply(
             page, PATCH_RPC, button.click, timeout_s=45.0, write=True
         )
+    except PlaywrightError as exc:
+        raise _browser_error(exc, "while moving the character to Trash") from exc
     except (RpcResponseUnavailableError, TransportTimeoutError) as exc:
         raise RpcResponseUnavailableError(
             detail="Flow did not confirm whether the character moved to Trash.",

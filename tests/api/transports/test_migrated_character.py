@@ -68,6 +68,50 @@ async def test_trash_character_with_no_reply_requires_reconciliation(
     assert "Trash" in str(exc.value.remediation_hint)
 
 
+def _trash_with_reply(monkeypatch: pytest.MonkeyPatch, reply: object) -> Mock:
+    page = Mock()
+    page.locator.return_value.click = AsyncMock()
+    monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
+    monkeypatch.setattr(migrated_composer, "rpc_reply", AsyncMock(return_value=reply))
+    return page
+
+
+async def test_trash_character_accepts_the_archived_echo(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = _trash_with_reply(monkeypatch, [[_PROJECT, _ENTITY, None, [1, "Zoro", [], None, True]]])
+    await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        [_PROJECT, _ENTITY, None, [1, "Zoro", [], None, False]],
+        [_PROJECT, _ENTITY, None, [1, "Zoro"]],
+        [_PROJECT, _PORTRAIT_WF, None, [1, "Zoro", [], None, True]],
+        [_BODY_WF, _ENTITY, None, [1, "Zoro", [], None, True]],
+        [_PROJECT, _ENTITY, None, [2, "Zoro", [], None, True]],
+    ],
+    ids=["not-archived", "no-archive-slot", "other-entity", "other-project", "not-a-character"],
+)
+async def test_trash_character_refuses_an_echo_that_does_not_confirm_the_archive(
+    monkeypatch: pytest.MonkeyPatch, row: list[Any]
+) -> None:
+    page = _trash_with_reply(monkeypatch, [row])
+    with pytest.raises(WireFormatError, match="archived"):
+        await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+
+
+async def test_trash_character_types_a_browser_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import UiSelectorDriftError
+
+    monkeypatch.setattr(
+        migrated_character, "_open_editor", AsyncMock(side_effect=PlaywrightTimeoutError("x"))
+    )
+    with pytest.raises(UiSelectorDriftError, match="Trash"):
+        await migrated_character.trash_character(Mock(), _PROJECT, _ENTITY)
+
+
 class TestCharacters:
     def test_the_character_row_becomes_a_character(self) -> None:
         (char,) = _read().characters

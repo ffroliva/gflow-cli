@@ -156,7 +156,10 @@ class CharacterSurface(MediaEditSurface):
             raise CharacterNotFoundError(
                 detail=f"No active character matches {lookup}.",
                 route=route,
-                remediation_hint="Run `gflow character list` to see available characters.",
+                remediation_hint=(
+                    "Run `gflow character list` to see available characters; a removed "
+                    "character may be in the project's Trash on flow.google.com."
+                ),
             )
         if len(match) > 1:
             ids = ", ".join(c.entity_id for c in match)
