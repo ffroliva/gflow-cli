@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A local `--ref` is committed only when the picker offers that upload ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)).** On flow.google.com the `@` mention picker could still be loading, or could highlight another asset, when Enter was pressed, so `video extend --ref` attached the wrong reference or none. The picker now waits up to 8 s for the requested upload to be the active row, sends Enter only to the picker's own search box, and refuses with `ReferenceNotFoundError` before anything is submitted when the new chip is not that upload. The same path serves `video r2v` and `image i2i` local references. Thanks to @rayw-lab ([#1626](https://github.com/ffroliva/gflow-cli/pull/1626)).
+
 ### Changed
 
 - **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**

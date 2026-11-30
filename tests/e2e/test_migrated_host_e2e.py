@@ -224,6 +224,64 @@ async def test_e2e_end_frame_binds_the_second_chip_and_submits_interpolation(
 
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
+async def test_e2e_r2v_two_local_refs_bind_as_media_chips_at_zero_cost(
+    e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """$0 (#1581): two local references commit through the shared ``@`` picker as two media
+    chips named after their uploads, and the aborted ``MZZa6b`` body carries both ids.
+
+    ``_mention_by_name`` serves r2v, i2i and extend; this covers the r2v composer.
+    """
+    project = _project_id()
+    _set_flow_host(monkeypatch, None)
+    refs = tuple(_write_reference(tmp_path / n) for n in ("r2v_one.png", "r2v_two.png"))
+    request = GenerateVideoRequest(prompt=_PROMPT, mode=Mode.R2V, reference_images=refs)
+    transport = UiAutomationTransport()
+    captured: list[dict[str, object]] = []
+    try:
+        await transport.setup(e2e_profile_dir)
+        page = transport._page  # noqa: SLF001 - the e2e reads the live page
+        assert page is not None
+        composer = MigratedComposer()
+        await composer.ensure_editor(page, project, timeout_s=45.0)
+        await composer.apply_video_settings(page, request)
+        ids = await composer.attach_references(page, project, refs)
+        await composer.send_prompt(page, _PROMPT, append=True)
+        chips = await composer.read_chips(page)
+        assert len(ids) == 2 and len(set(ids)) == 2, ids
+        assert [c["reference_type"] for c in chips] == ["media", "media"], chips
+
+        async def block_submit(route: object, request: object) -> None:
+            body = getattr(request, "post_data", None) or ""
+            rpcid = migrated_composer.body_rpcid(body) or migrated_composer.url_rpcid(
+                str(getattr(request, "url", ""))
+            )
+            if rpcid in migrated_composer.SUBMIT_RPCS:
+                captured.append({"rpcid": rpcid, "ids": [i in body for i in ids]})
+                await route.abort()  # type: ignore[attr-defined]  # never reaches Flow
+                return
+            await route.continue_()  # type: ignore[attr-defined]
+
+        await page.route("**/batchexecute*", block_submit)
+        submit = (
+            page.locator("button")
+            .filter(has=migrated_composer._ligature(page, "arrow_forward"))  # noqa: SLF001
+            .first
+        )
+        await submit.click(timeout=15_000)
+        for _ in range(40):
+            if captured:
+                break
+            await page.wait_for_timeout(250)
+    finally:
+        await transport.teardown()
+
+    assert captured, "the submit click produced no batchexecute request"
+    assert captured[0] == {"rpcid": "MZZa6b", "ids": [True, True]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.e2e_auth
 async def test_e2e_agent_mode_is_left_before_the_readiness_gate(
     e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
