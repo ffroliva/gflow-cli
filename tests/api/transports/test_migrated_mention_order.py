@@ -33,6 +33,9 @@ class _Loc:
             n = len(self.page.chips)
             self.page.caret = 2 if n >= 3 else n
 
+    async def press(self, key: str, **_: Any) -> None:
+        await self.page.keyboard.press(key)
+
     async def all_text_contents(self) -> list[str]:
         return [self.page.query]
 
@@ -67,7 +70,12 @@ class _CaretPage:
     async def wait_for_timeout(self, _ms: float) -> None:
         return None
 
+    async def wait_for_function(self, _script: str, *, arg: dict[str, str], timeout: int) -> None:
+        assert timeout > 0 and self.query == arg["name"]
+
     async def evaluate(self, script: str, _arg: Any = None) -> Any:
+        if isinstance(_arg, dict) and "name" in _arg:
+            return self.query == _arg["name"]
         if "collapse(false)" in script:
             if self.caret_js_works:
                 self.caret = len(self.chips)

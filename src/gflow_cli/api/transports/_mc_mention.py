@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.image import ImageRef
 from gflow_cli.api.transports._mc_common import (
@@ -25,6 +26,7 @@ from gflow_cli.api.transports._mc_common import (
     COMPOSER,
     EXISTING_REF_RELOAD_PAUSE_S,
     EXISTING_REF_WAIT_S,
+    FRAME_PICKER_OPEN_S,
     FRAME_SEARCH_ATTEMPTS,
     FRAME_SEARCH_RETRY_PAUSE_S,
     MENTION_CHIP,
@@ -51,6 +53,22 @@ if TYPE_CHECKING:
     from gflow_cli.api.image import GenerateImageRequest
 
 log = structlog.get_logger(__name__)
+
+# Enter commits the highlighted row of the open picker. A sole visible option also
+# identifies the choice on a picker without an active marker. Captions are user data.
+_UPLOAD_OPTION_ACTIVE_JS = """({selector, name}) => {
+    const rows = [...document.querySelectorAll(selector)].filter(row =>
+        row.getClientRects().length && getComputedStyle(row).visibility === 'visible');
+    const title = row => row?.querySelector('.asset-title')?.textContent.trim();
+    const input = document.activeElement;
+    if (!input?.matches('input') || input.value !== name) return false;
+    const activeId = input.getAttribute('aria-activedescendant');
+    const marked = rows.filter(row => row.matches('.asset-item-active, [aria-selected="true"]'));
+    const chosen = activeId ? rows.find(row => row.id === activeId) :
+        marked.length === 1 ? marked[0] : rows.length === 1 ? rows[0] : null;
+    return !!chosen && !chosen.disabled && chosen.getAttribute('aria-disabled') !== 'true' &&
+        title(chosen) === name && rows.filter(row => title(row) === name).length === 1;
+}"""
 
 
 class MentionMixin(UploadFrameMixin):
@@ -460,8 +478,8 @@ class MentionMixin(UploadFrameMixin):
 
         Retries like :meth:`_pick_frame_by_name` does, and for the same measured reason:
         the mention picker is backed by the same server-side asset search, which does not
-        always index a fresh upload by the first query. Enter is pressed only when the
-        picker offers something: with no picker open it submits the generation (see
+        always index a fresh upload by the first query. The focused picker receives Enter
+        only for the requested upload: with no picker open Enter submits the generation (see
         docs/superpowers/spikes/2026-11-04-external-prs-1142-1145.md). The picker owns the
         query text, so Escape cancels a miss without touching existing chips, and the run
         is refused if an attached chip disappeared. ``composer`` / ``chip`` name another
@@ -480,14 +498,43 @@ class MentionMixin(UploadFrameMixin):
             await page.keyboard.type("@", delay=120)
             await page.wait_for_timeout(2200)
             await page.keyboard.type(name, delay=100)
-            await page.wait_for_timeout(2500)
-            offered = [t.strip() for t in await page.locator(PICKER_OPTION).all_text_contents()]
-            if offered:
-                await page.keyboard.press("Enter")
-                await page.wait_for_timeout(2500)
+            query = {"selector": PICKER_OPTION, "name": name}
+            try:
+                await page.wait_for_function(
+                    _UPLOAD_OPTION_ACTIVE_JS, arg=query, timeout=int(FRAME_PICKER_OPEN_S * 1000)
+                )
+            except PlaywrightTimeoutError:
+                pass
+            offered = [
+                t.strip()
+                for t in await page.locator(
+                    f"{PICKER_OPTION}:visible .asset-title"
+                ).all_text_contents()
+            ]
+            # The list can change after the wait. Check the live choice immediately
+            # before Enter, which would submit the editor if the picker has closed.
+            if await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query):
+                try:
+                    await page.locator("input:focus").press("Enter", timeout=1000)
+                except PlaywrightTimeoutError:
+                    pass  # The picker lost focus. Never send Enter to the composer.
+                else:
+                    await page.wait_for_timeout(2500)
             chips = await self.read_chips(page, chip=chip)
             if len(chips) == expect_chips:
                 _require_appended(prior, chips)
+                appended = chips[-1]
+                if appended.get("reference_type") != "media" or appended.get("text") not in (
+                    name,
+                    f"@{name}",
+                ):
+                    raise ReferenceNotFoundError(
+                        detail=(
+                            f"The picker committed a different reference for {name!r}. "
+                            "Nothing was submitted."
+                        ),
+                        remediation_hint="Check the named reference in Flow before trying again.",
+                    )
                 await page.keyboard.type(" ", delay=80)
                 return
             log.info(

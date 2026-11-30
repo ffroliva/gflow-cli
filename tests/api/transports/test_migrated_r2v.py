@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from playwright.async_api import Page
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports.migrated_composer import FRAME_SEARCH_ATTEMPTS
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode
@@ -153,6 +155,10 @@ class FakeLoc:
     async def all_text_contents(self) -> list[str]:
         return [str(i) for i in self.items]
 
+    async def press(self, key: str, **_: Any) -> None:
+        assert self.kind == "picker-input"
+        await self.page.keyboard.press(key)
+
     async def click(self, **_: Any) -> None:
         if self.kind == "upload":
             self.page.upload_clicked += 1
@@ -166,6 +172,9 @@ class FakeKeyboard:
 
     async def type(self, text: str, **_: Any) -> None:
         self.page.typed.append(text)
+        if text not in ("@", " "):
+            self.page.query = text
+            self.page.query_age_ms = 0
 
     async def press(self, key: str) -> None:
         self.page.typed.append(f"<{key}>")
@@ -186,11 +195,15 @@ class FakeComposerPage:
         chips_per_enter: int = 1,
         upload_button: bool = True,
         miss_first: int = 0,
+        search_delay_ms: int = 0,
     ) -> None:
+        self.search_delay_ms = search_delay_ms
+        self.query_age_ms = 0
         self.keyboard = FakeKeyboard(self)
         self.typed: list[str] = []
         self.chips: list[dict[str, str]] = []
-        self.assets = assets if assets is not None else ["me.jpgImage"]
+        self.assets = assets
+        self.query = ""
         self.chips_per_enter = chips_per_enter
         self.upload_button = upload_button
         #: How many leading ENTERs insert nothing — the search index not yet holding a
@@ -205,25 +218,40 @@ class FakeComposerPage:
         if self.enters <= self.miss_first:
             return
         for _ in range(self.chips_per_enter):
-            self.chips.append(
-                {"text": f"asset{len(self.chips)}", "entity_id": "", "reference_type": "media"}
-            )
+            self.chips.append({"text": self.query, "entity_id": "", "reference_type": "media"})
 
     def locator(self, css: str) -> FakeLoc:
         if css == "[contenteditable='true']":
             return FakeLoc(self, "composer", ["composer"])
-        if css == "button.asset-item[role='option']":
-            return FakeLoc(self, "asset", list(self.assets))
+        if css == "input:focus":
+            return FakeLoc(self, "picker-input", ["search"])
+        if css in (
+            "button.asset-item[role='option']",
+            "button.asset-item[role='option']:visible .asset-title",
+        ):
+            return FakeLoc(self, "asset", self.titles())
         if css == "button":
             return FakeLoc(self, "button", ["button"])
         if css == ".cdk-overlay-backdrop":
             return FakeLoc(self, "backdrop", [])
         raise AssertionError(f"unmodelled selector: {css!r}")
 
-    async def wait_for_timeout(self, _ms: float) -> None:
-        return None
+    async def wait_for_timeout(self, ms: float) -> None:
+        self.query_age_ms += ms
+
+    def titles(self) -> list[str]:
+        if self.query_age_ms < self.search_delay_ms:
+            return []
+        return self.assets if self.assets is not None else [self.query]
+
+    async def wait_for_function(self, _script: str, *, arg: dict[str, str], timeout: int) -> None:
+        self.query_age_ms += min(timeout, max(0, self.search_delay_ms - self.query_age_ms))
+        if self.titles()[:1] != [arg["name"]]:
+            raise PlaywrightTimeoutError("the requested upload is not active")
 
     async def evaluate(self, _script: str, _arg: Any = None) -> Any:
+        if isinstance(_arg, dict) and "name" in _arg:
+            return self.titles()[:1] == [_arg["name"]]
         return self.chips
 
 
@@ -255,6 +283,83 @@ async def test_a_picker_that_misses_the_first_query_is_retried() -> None:
     # a literal "@me.jpg" alongside the chip that eventually lands.
     assert page.typed.count("<Escape>") == 1
     assert "<Backspace>" not in page.typed
+
+
+async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Page) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_ACTIVE_JS
+
+    await page.set_content(
+        '<input value="sheet.png">'
+        '<button role="option" class="asset-item" hidden>'
+        '<span class="asset-title">sheet.png</span></button>'
+        '<button role="option" class="asset-item asset-item-active" id="wanted">'
+        '<span class="asset-title">sheet.png</span>Image</button>'
+        '<button role="option" class="asset-item" id="other">'
+        '<span class="asset-title">sheet.png copy</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'other')")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'wanted')")
+    await page.locator("#wanted").evaluate("(e) => { e.hidden = true; }")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    await page.locator("#wanted").evaluate("(e) => { e.hidden = false; }")
+    await search.evaluate("(e) => e.blur()")
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+
+
+async def test_a_late_upload_option_can_land_on_the_first_query() -> None:
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = FakeComposerPage(assets=["og-image-test.png"], search_delay_ms=3500)
+    await MigratedComposer()._mention_by_name(page, "og-image-test.png", expect_chips=1)  # noqa: SLF001
+
+    assert len(page.chips) == 1
+    assert page.typed.count("@") == 1
+
+
+@pytest.mark.parametrize("delay", [0, 3500])
+async def test_an_unrelated_option_is_not_committed(delay: int) -> None:
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = FakeComposerPage(assets=["another-image.png"], search_delay_ms=delay)
+    with pytest.raises(ReferenceNotFoundError):
+        await MigratedComposer()._mention_by_name(page, "og-image-test.png", expect_chips=1)  # noqa: SLF001
+    assert "<Enter>" not in page.typed
+
+
+async def test_option_replaced_after_the_wait_is_not_committed() -> None:
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    class ChangingPage(FakeComposerPage):
+        async def wait_for_function(
+            self, script: str, *, arg: dict[str, str], timeout: int
+        ) -> None:
+            self.assets = [arg["name"]]
+            await super().wait_for_function(script, arg=arg, timeout=timeout)
+            self.assets = ["replacement.png"]
+
+    page = ChangingPage()
+    with pytest.raises(ReferenceNotFoundError):
+        await MigratedComposer()._mention_by_name(page, "requested.png", expect_chips=1)  # noqa: SLF001
+    assert "<Enter>" not in page.typed
+
+
+async def test_unexpected_committed_chip_stops_before_a_second_attempt() -> None:
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    class WrongChipPage(FakeComposerPage):
+        def on_enter(self) -> None:
+            super().on_enter()
+            self.chips[-1]["text"] = "replacement.png"
+
+    page = WrongChipPage()
+    with pytest.raises(ReferenceNotFoundError, match="different reference"):
+        await MigratedComposer()._mention_by_name(page, "requested.png", expect_chips=1)  # noqa: SLF001
+    assert page.enters == 1
 
 
 async def test_enter_is_never_pressed_when_the_picker_offers_nothing() -> None:
@@ -320,7 +425,8 @@ async def test_a_reference_that_does_not_attach_is_refused_before_submit() -> No
     message = str(exc_info.value)
     assert "me.jpg" in message
     assert "somethingelse" in message  # says what the picker DID offer
-    assert page.enters == FRAME_SEARCH_ATTEMPTS  # every attempt spent before giving up
+    assert page.typed.count("@") == FRAME_SEARCH_ATTEMPTS
+    assert page.enters == 0  # An unrelated row may never be committed.
 
 
 async def test_the_prompt_is_appended_so_the_mentions_survive() -> None:

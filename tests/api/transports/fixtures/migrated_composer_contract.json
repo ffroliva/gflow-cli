@@ -16,7 +16,7 @@
     "_exit_agent_mode": "classmethod (cls, page: 'Page') -> 'tuple[AgentModeExit, Exception | None]' sha=d6284f4902b4f7b0",
     "_find_thinking_level_group": "function (self, pane: 'Any') -> 'Any' sha=54872ec06df55134",
     "_is_agent_only_composer": "staticmethod (page: 'Page') -> 'bool' sha=1c9e8efa14a6e570",
-    "_mention_by_name": "function (self, page: 'Page', name: 'str', *, expect_chips: 'int', composer: 'str' = \"[contenteditable='true']\", chip: 'str' = '.mention-chip') -> 'None' sha=7fadd96588ab042f",
+    "_mention_by_name": "function (self, page: 'Page', name: 'str', *, expect_chips: 'int', composer: 'str' = \"[contenteditable='true']\", chip: 'str' = '.mention-chip') -> 'None' sha=8806934b04bc853c",
     "_mention_by_token": "function (self, page: 'Page', query: 'str', token: 'str', media_id: 'str', *, expect_chips: 'int') -> 'None' sha=c4ab152ce23d6710",
     "_mention_character": "function (self, page: 'Page', name: 'str', *, expect_chips: 'int') -> 'None' sha=a197f4f19a91a2e4",
     "_open_frame_picker": "staticmethod (page: 'Page', chip_label: 'str' = 'Start') -> 'Any' sha=bc8881a29affdfba",
