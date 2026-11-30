@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Changed
 
-- **A local `--ref` is committed only when the picker offers that upload ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)).** On flow.google.com the `@` mention picker could still be loading, or could highlight another asset, when Enter was pressed, so `video extend --ref` attached the wrong reference or none. The picker now waits up to 8 s for the requested upload to be the active row, sends Enter only to the picker's own search box, and refuses with `ReferenceNotFoundError` before anything is submitted when the new chip is not that upload. The same path serves `video r2v` local references, and `image i2i` local references only as a fallback (their normal path selects the option by thumbnail token, `_mention_by_token`). Thanks to @rayw-lab ([#1626](https://github.com/ffroliva/gflow-cli/pull/1626)).
+- **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**
+  The comparison-table cells "MCP server (N tools)" in `README.md` and `README.zh-CN.md` are now
+  held equal to the registered MCP tool count, as the hero rows already were. Test-only.
+
+### Fixed
 
 - **The flow.google.com image e2e tests assert the route each run took.** On an account
   served flow.google.com, text-to-image at measured settings now goes direct, so three tests
@@ -21,14 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   direct run, the composer's events and the park for a UI run. The text-to-image test also
   requires the other route's event to be absent. Test-only
   ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
-
 - **Two success-path events log at info, not warning, on an account Flow serves on flow.google.com ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` and `client.context_cookie_seed_unavailable` (when the flow.google.com app session is present) describe the normal path there. Other warnings are unchanged.
-
-### Changed
-
-- **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**
-  The comparison-table cells "MCP server (N tools)" in `README.md` and `README.zh-CN.md` are now
-  held equal to the registered MCP tool count, as the hero rows already were. Test-only.
+- **A zero balance reads as 0 credits ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)).** At a zero balance Flow's `nzlxg` reply omits its two balance fields (`[null, 1, 2, 2, null, null, [...]]`), which `gflow credits` and the MCP tool `gflow_get_credits` rejected as an unexpected reply shape (exit 7, `charged: maybe`). That measured shape now reads as `credits: 0`, so, when the direct balance read is on (`GFLOW_CLI_WIRE_READS`, off by default on macOS), the pre-submit balance check refuses a direct generation with exit 37 and sends nothing, with a hint that names the empty balance rather than a shortfall for the chosen model. Any other reply missing its balance is still refused, and a malformed or refused balance reply on the browser path now reports `charged: no` (a refused read also reports `next_action: retry`, matching its hint). On a zero balance a bare `video t2v` planned for the direct route is now refused with exit 37 before sending; whether a `[Lower Priority]` model generates at 0 credits is tracked in [#1639](https://github.com/ffroliva/gflow-cli/issues/1639).
+- **A local `--ref` is committed only when the picker offers that upload ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)).** On flow.google.com the `@` mention picker could still be loading, or could highlight another asset, when Enter was pressed, so `video extend --ref` attached the wrong reference or none. The picker now waits up to 8 s for the requested upload to be the active row, sends Enter only to the picker's own search box, and refuses with `ReferenceNotFoundError` before anything is submitted when the new chip is not that upload. The same path serves `video r2v` local references, and `image i2i` local references only as a fallback (their normal path selects the option by thumbnail token, `_mention_by_token`). Thanks to @rayw-lab ([#1626](https://github.com/ffroliva/gflow-cli/pull/1626)).
 
 ### Documentation
 

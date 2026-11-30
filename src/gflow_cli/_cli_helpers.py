@@ -858,6 +858,8 @@ async def video_client_visibility(
     if routes is None:  # one clip, planned on its own request
         assert request is not None
         routes = (video_route(request, transport=transport),)
+    # shortcut: a bare t2v's selection is unread before launch, so a [Lower Priority] selection
+    # is refused too; revisit on #1639
     if Route.DIRECT in routes:
         from gflow_cli.api.transports.direct_http._transport import (  # noqa: PLC0415
             refuse_empty_balance,
