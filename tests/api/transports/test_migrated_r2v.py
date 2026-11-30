@@ -174,11 +174,14 @@ class FakeKeyboard:
         if text not in ("@", " "):
             self.page.query = text
             self.page.query_age_ms = 0
+            self.page.active = 0
 
     async def press(self, key: str) -> None:
         self.page.typed.append(f"<{key}>")
         if key == "Enter":
             self.page.on_enter()
+        if key == "ArrowDown":
+            self.page.active += 1
 
     async def insert_text(self, text: str) -> None:
         self.page.typed.append(text)
@@ -203,6 +206,8 @@ class FakeComposerPage:
         self.chips: list[dict[str, str]] = []
         self.assets = assets
         self.query = ""
+        #: The highlighted picker row; the search box starts it on the first row.
+        self.active = 0
         self.chips_per_enter = chips_per_enter
         self.upload_button = upload_button
         #: How many leading ENTERs insert nothing — the search index not yet holding a
@@ -217,7 +222,8 @@ class FakeComposerPage:
         if self.enters <= self.miss_first:
             return
         for _ in range(self.chips_per_enter):
-            self.chips.append({"text": self.query, "entity_id": "", "reference_type": "media"})
+            text = self.active_title() or self.query
+            self.chips.append({"text": text, "entity_id": "", "reference_type": "media"})
 
     def locator(self, css: str) -> FakeLoc:
         if css == "[contenteditable='true']":
@@ -243,14 +249,23 @@ class FakeComposerPage:
             return []
         return self.assets if self.assets is not None else [self.query]
 
+    def active_title(self) -> str | None:
+        titles = self.titles()
+        return titles[self.active] if self.active < len(titles) else None
+
     async def wait_for_function(self, _script: str, *, arg: dict[str, str], timeout: int) -> None:
         self.query_age_ms += min(timeout, max(0, self.search_delay_ms - self.query_age_ms))
-        if self.titles()[:1] != [arg["name"]]:
+        if self.active_title() != arg["name"]:
             raise PlaywrightTimeoutError("the requested upload is not active")
 
-    async def evaluate(self, _script: str, _arg: Any = None) -> Any:
-        if isinstance(_arg, dict) and "name" in _arg:
-            return self.titles()[:1] == [_arg["name"]]
+    async def evaluate(self, script: str, arg: Any = None) -> Any:
+        from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_STEPS_JS
+
+        if isinstance(arg, dict) and "name" in arg:
+            titles = self.titles()
+            if script == _UPLOAD_OPTION_STEPS_JS:
+                return titles.index(arg["name"]) - self.active if arg["name"] in titles else 0
+            return self.active_title() == arg["name"]
         return self.chips
 
 
@@ -292,6 +307,48 @@ async def test_a_late_upload_option_can_land_on_the_first_query() -> None:
 
     assert len(page.chips) == 1
     assert page.typed.count("@") == 1
+
+
+async def test_the_exact_upload_below_another_row_is_reached_with_arrowdown() -> None:
+    """An earlier upload sharing the stem is listed first and highlighted; the requested
+    row is moved to with the keyboard (a click commits nothing), then committed."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = FakeComposerPage(assets=["sheet copy.png", "sheet.png"])
+    await MigratedComposer()._mention_by_name(page, "sheet.png", expect_chips=1)  # noqa: SLF001
+
+    assert [chip["text"] for chip in page.chips] == ["sheet.png"]
+    assert page.typed.count("<ArrowDown>") == 1
+    assert page.enters == 1
+
+
+async def test_a_patchright_timeout_in_the_picker_wait_is_a_miss_not_a_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Patchright raises its own TimeoutError class; it must take the same retry path."""
+    from gflow_cli.api import _engine
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    class PatchrightTimeoutError(Exception):
+        pass
+
+    monkeypatch.setattr(
+        _engine, "retryable_engine_errors", lambda: (PlaywrightTimeoutError, PatchrightTimeoutError)
+    )
+
+    class PatchrightPage(FakeComposerPage):
+        async def wait_for_function(
+            self, script: str, *, arg: dict[str, str], timeout: int
+        ) -> None:
+            try:
+                await super().wait_for_function(script, arg=arg, timeout=timeout)
+            except PlaywrightTimeoutError as exc:
+                raise PatchrightTimeoutError(str(exc)) from None
+
+    page = PatchrightPage(assets=["another-image.png"])
+    with pytest.raises(ReferenceNotFoundError):
+        await MigratedComposer()._mention_by_name(page, "og-image-test.png", expect_chips=1)  # noqa: SLF001
+    assert page.typed.count("@") == FRAME_SEARCH_ATTEMPTS
 
 
 @pytest.mark.parametrize("delay", [0, 3500])
@@ -343,7 +400,9 @@ async def test_unexpected_committed_chip_stops_before_a_second_attempt() -> None
             self.chips[-1]["text"] = "replacement.png"
 
     page = WrongChipPage()
-    with pytest.raises(ReferenceNotFoundError, match="different reference"):
+    with pytest.raises(
+        ReferenceNotFoundError, match="migrated host: the picker committed a different reference"
+    ):
         await MigratedComposer()._mention_by_name(page, "requested.png", expect_chips=1)  # noqa: SLF001
     assert page.enters == 1
 
@@ -354,9 +413,21 @@ async def test_enter_is_never_pressed_when_the_picker_offers_nothing() -> None:
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
     page = FakeComposerPage(assets=[])
-    with pytest.raises(ReferenceNotFoundError):
+    with pytest.raises(ReferenceNotFoundError) as exc_info:
         await MigratedComposer()._mention_by_name(page, "me.jpg", expect_chips=1)  # noqa: SLF001
     assert "<Enter>" not in page.typed
+    # Enter was never pressed, so the message must not blame the commit gesture.
+    assert "commit gesture" not in str(exc_info.value)
+    assert "never the highlighted row" in str(exc_info.value)
+
+
+async def test_an_enter_that_inserts_nothing_blames_the_commit_gesture() -> None:
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = FakeComposerPage(miss_first=99)
+    with pytest.raises(ReferenceNotFoundError, match="commit gesture"):
+        await MigratedComposer()._mention_by_name(page, "me.jpg", expect_chips=1)  # noqa: SLF001
+    assert page.enters == FRAME_SEARCH_ATTEMPTS
 
 
 async def test_a_retry_that_would_eat_an_attached_chip_refuses_instead() -> None:

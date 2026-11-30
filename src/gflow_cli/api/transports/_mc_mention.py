@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import structlog
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.image import ImageRef
 from gflow_cli.api.transports._mc_common import (
@@ -56,20 +55,38 @@ log = structlog.get_logger(__name__)
 
 # Enter commits the highlighted row of the open picker. A sole visible option also
 # identifies the choice on a picker without an active marker. Captions are user data.
-_UPLOAD_OPTION_ACTIVE_JS = """({selector, name}) => {
+_PICKER_STATE_JS = """
     const rows = [...document.querySelectorAll(selector)].filter(row =>
         row.getClientRects().length && getComputedStyle(row).visibility === 'visible');
     const title = row => row?.querySelector('.asset-title')?.textContent.trim();
     const input = document.activeElement;
     const expected = name.trim();
-    if (!expected || !input?.matches('input') || input.value.trim() !== expected) return false;
-    const activeId = input.getAttribute('aria-activedescendant');
+    const searching = !!expected && !!input?.matches('input') && input.value.trim() === expected;
+    const activeId = input?.getAttribute('aria-activedescendant');
     const marked = rows.filter(row => row.matches('.asset-item-active, [aria-selected="true"]'));
     const chosen = activeId ? rows.find(row => row.id === activeId) :
         marked.length === 1 ? marked[0] : rows.length === 1 ? rows[0] : null;
-    return !!chosen && !chosen.disabled && chosen.getAttribute('aria-disabled') !== 'true' &&
-        title(chosen) === expected && rows.filter(row => title(row) === expected).length === 1;
+    const exact = rows.filter(row => title(row) === expected);
+"""
+_UPLOAD_OPTION_ACTIVE_JS = (
+    "({selector, name}) => {"
+    + _PICKER_STATE_JS
+    + """
+    return searching && !!chosen && !chosen.disabled &&
+        chosen.getAttribute('aria-disabled') !== 'true' &&
+        title(chosen) === expected && exact.length === 1;
 }"""
+)
+# ArrowDowns from the highlighted row to the one row titled exactly *name*; 0 when the
+# picker is not searching for it, has no highlight, or the row is not below it.
+_UPLOAD_OPTION_STEPS_JS = (
+    "({selector, name}) => {"
+    + _PICKER_STATE_JS
+    + """
+    if (!searching || !chosen || exact.length !== 1) return 0;
+    return Math.max(0, rows.indexOf(exact[0]) - rows.indexOf(chosen));
+}"""
+)
 
 
 class MentionMixin(UploadFrameMixin):
@@ -488,6 +505,7 @@ class MentionMixin(UploadFrameMixin):
         """
         offered: list[str] = []
         chips: list[dict[str, str]] = []
+        committed = False
         for attempt in range(1, FRAME_SEARCH_ATTEMPTS + 1):
             prior = await self._caret_to_end(page, composer=composer, chip=chip)
             before = len(prior)
@@ -499,44 +517,12 @@ class MentionMixin(UploadFrameMixin):
             await page.keyboard.type("@", delay=120)
             await page.wait_for_timeout(2200)
             await page.keyboard.type(name, delay=100)
-            query = {"selector": PICKER_OPTION, "name": name}
-            try:
-                await page.wait_for_function(
-                    _UPLOAD_OPTION_ACTIVE_JS, arg=query, timeout=int(FRAME_PICKER_OPEN_S * 1000)
-                )
-            except PlaywrightTimeoutError:
-                pass
-            offered = [
-                t.strip()
-                for t in await page.locator(
-                    f"{PICKER_OPTION}:visible .asset-title"
-                ).all_text_contents()
-            ]
-            # The list can change after the wait. Check the live choice immediately
-            # before Enter, which would submit the editor if the picker has closed.
-            if await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query):
-                try:
-                    await page.locator("input:focus").press("Enter", timeout=1000)
-                except PlaywrightTimeoutError:
-                    pass  # The picker lost focus. Never send Enter to the composer.
-                else:
-                    await page.wait_for_timeout(2500)
+            offered, entered = await self._commit_requested_upload(page, name)
+            committed = committed or entered
             chips = await self.read_chips(page, chip=chip)
             if len(chips) == expect_chips:
                 _require_appended(prior, chips)
-                appended = chips[-1]
-                expected = name.strip()
-                chip_text = appended.get("text", "").strip()
-                if appended.get("reference_type") != "media" or (
-                    chip_text != expected and chip_text.removeprefix("@").strip() != expected
-                ):
-                    raise ReferenceNotFoundError(
-                        detail=(
-                            f"The picker committed a different reference for {name!r}. "
-                            "Nothing was submitted."
-                        ),
-                        remediation_hint="Check the named reference in Flow before trying again.",
-                    )
+                _require_named_media_chip(chips[-1], name)
                 await page.keyboard.type(" ", delay=80)
                 return
             log.info(
@@ -551,13 +537,79 @@ class MentionMixin(UploadFrameMixin):
             if attempt == FRAME_SEARCH_ATTEMPTS:
                 break
             await page.wait_for_timeout(FRAME_SEARCH_RETRY_PAUSE_S * 1000)
+        cause = (
+            " — Enter was pressed on the requested row and no chip landed, so the commit "
+            "gesture is what failed, not the lookup: a cohort whose picker needs its own "
+            "confirm (#792) is a different failure from a missing asset"
+            if committed
+            else " — the requested upload was never the highlighted row, so Enter was not "
+            "pressed: it is missing from the picker, or shares its exact name with another "
+            "asset"
+        )
         raise ReferenceNotFoundError(
             detail=(
                 f"migrated host: {name!r} did not attach as a reference in "
                 f"{FRAME_SEARCH_ATTEMPTS} attempts ({len(chips)} chip(s), expected "
                 f"{expect_chips}); the picker offered: {', '.join(offered[:6]) or '<nothing>'}"
-                " — if the asset IS listed above, the commit gesture is what failed, not "
-                "the lookup: a cohort whose picker needs its own confirm (#792) is a "
-                "different failure from a missing asset"
+                f"{cause}"
             ),
+        )
+
+    @staticmethod
+    async def _commit_requested_upload(page: Page, name: str) -> tuple[list[str], bool]:
+        """Highlight the row titled exactly *name* and press Enter on it; never another.
+
+        Returns the visible titles and whether Enter was pressed. Keys go only to the
+        picker's own search box: with the picker closed, Enter submits the generation.
+        """
+        from gflow_cli.api._engine import retryable_engine_errors  # noqa: PLC0415 - cycle
+
+        engine_errors = retryable_engine_errors()  # patchright's TimeoutError is its own class
+        query = {"selector": PICKER_OPTION, "name": name}
+        try:
+            await page.wait_for_function(
+                _UPLOAD_OPTION_ACTIVE_JS, arg=query, timeout=int(FRAME_PICKER_OPEN_S * 1000)
+            )
+        except engine_errors:
+            # Another row may be highlighted above the exact one (an earlier upload
+            # sharing the stem). A click commits nothing (measured 2026-10-13); the
+            # keyboard does.
+            steps = int(await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query))
+            try:
+                for _ in range(steps):
+                    await page.locator("input:focus").press("ArrowDown", timeout=1000)
+                    await page.wait_for_timeout(ARROW_STEP_MS)
+            except engine_errors:
+                pass  # The picker lost focus; the live check below refuses Enter.
+            if steps:
+                await page.wait_for_timeout(ARROW_SETTLE_MS)
+        offered = [
+            t.strip()
+            for t in await page.locator(f"{PICKER_OPTION}:visible .asset-title").all_text_contents()
+        ]
+        # The list can change after the wait. Check the live choice immediately
+        # before Enter, which would submit the editor if the picker has closed.
+        if not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query):
+            return offered, False
+        try:
+            await page.locator("input:focus").press("Enter", timeout=1000)
+        except engine_errors:
+            return offered, False  # The picker lost focus. Never send Enter to the composer.
+        await page.wait_for_timeout(2500)
+        return offered, True
+
+
+def _require_named_media_chip(appended: dict[str, str], name: str) -> None:
+    """The chip the picker just committed must be the media upload named *name*."""
+    expected = name.strip()
+    chip_text = appended.get("text", "").strip()
+    if appended.get("reference_type") != "media" or (
+        chip_text != expected and chip_text.removeprefix("@").strip() != expected
+    ):
+        raise ReferenceNotFoundError(
+            detail=(
+                f"migrated host: the picker committed a different reference for {name!r}. "
+                "Nothing was submitted."
+            ),
+            remediation_hint="Check the named reference in Flow before trying again.",
         )

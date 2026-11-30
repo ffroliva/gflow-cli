@@ -36,8 +36,11 @@ the second continues the workflow the first created), and spend Veo credits — 
 Env: ``GFLOW_CLI_E2E_PROFILE`` (profile served flow.google.com), ``GFLOW_CLI_E2E_PROJECT``,
 ``GFLOW_CLI_E2E_EXTEND_MEDIA`` (a finished video in that project) and
 ``GFLOW_CLI_E2E_EXTEND_ASPECT`` (that clip's aspect, default ``16:9``).
-For the upload/source comparison, ``GFLOW_CLI_E2E_EXTEND_SOURCE_FILE`` may point
-to a downloaded copy of the same clip. Otherwise the test reads it from Flow.
+The zero-cap cases that extend a LOCAL copy of the clip with a ``--ref`` are opt-in with
+``GFLOW_CLI_E2E_EXTEND_UPLOAD=1``: they need a profile with Extend enabled whose one-time
+video-upload rights acceptance has been done in Flow (without it the run ends at an upload
+timeout, exit 27, before any reference is selected). ``GFLOW_CLI_E2E_EXTEND_SOURCE_FILE``
+may point to a downloaded copy of the same clip; otherwise the test reads it from Flow.
 """
 
 from __future__ import annotations
@@ -386,11 +389,15 @@ async def test_e2e_a_clip_extended_once_extends_again(
 # --- local upload, --duration, --ref and the quote cap (#1468) -----------------
 
 
-def _ref_png(path: Path) -> Path:
+#: The landscape shape #1581 reported (1200 x 630), generated so its size never drifts.
+LANDSCAPE = (1200, 630)
+
+
+def _ref_png(path: Path, size: tuple[int, int] = (512, 512)) -> Path:
     """A normal-sized image: Flow declines degenerate ones (#755)."""
     from PIL import Image
 
-    Image.new("RGB", (512, 512), (40, 120, 200)).save(path)
+    Image.new("RGB", size, (40, 120, 200)).save(path)
     return path
 
 
@@ -409,23 +416,49 @@ async def _source_clip_file(profile: Path, path: Path) -> Path:
 
 
 @pytest.mark.e2e_auth
+def test_e2e_cli_a_zero_cap_is_exit_45_and_nothing_is_submitted(e2e_env: dict[str, str]) -> None:
+    """$0: every extend quotes above 0 credits, so the cap refuses before the click."""
+    from .test_image_uuid_ref_e2e import _events, _run_gflow
+
+    _need_enabled_extend()
+    project, media = _ids()
+    proc = _run_gflow(
+        ["video", "extend", media, _PROMPT, "--project", project, "--max-credits", "0"]
+        + ["--yes", "--json"],
+        e2e_env,
+    )
+    assert proc.returncode == 45, proc.stderr[-800:]
+    error = json.loads(proc.stdout)["error"]
+    assert error["charged"] == "no", error
+    assert "migrated.submit_clicked" not in _events(proc.stderr)
+
+
+@pytest.mark.e2e_auth
 @pytest.mark.parametrize(
     ("source_kind", "ref_shape"),
     [
-        ("project", "none"),
         ("project", "square"),
         ("project", "landscape"),
         ("upload", "square"),
         ("upload", "landscape"),
     ],
 )
-def test_e2e_cli_a_zero_cap_is_exit_45_and_nothing_is_submitted(
+def test_e2e_cli_a_zero_cap_extend_with_a_ref_uploads_it_and_submits_nothing(
     e2e_env: dict[str, str], e2e_profile_dir: Path, tmp_path: Path, source_kind: str, ref_shape: str
 ) -> None:
-    """$0: cross the same clip's two sources with the square and landscape references (#1581)."""
+    """$0 (#1581): the reference uploads and is picked, then the cap refuses before the click.
+
+    The ``upload`` (local clip) cases are opt-in with ``GFLOW_CLI_E2E_EXTEND_UPLOAD=1``:
+    they need Extend enabled and the profile's one-time video-upload rights acceptance done
+    in Flow, or they end at exit 27 (upload timeout) and prove nothing about the picker.
+    """
     from .test_image_uuid_ref_e2e import _events, _run_gflow
 
     _need_enabled_extend()
+    if source_kind == "upload" and os.environ.get("GFLOW_CLI_E2E_EXTEND_UPLOAD") != "1":
+        pytest.skip(
+            "local-clip extend needs video-upload rights accepted (GFLOW_CLI_E2E_EXTEND_UPLOAD=1)"
+        )
     project, media = _ids()
     source = media
     if source_kind == "upload":
@@ -444,13 +477,8 @@ def test_e2e_cli_a_zero_cap_is_exit_45_and_nothing_is_submitted(
         "--max-credits",
         "0",
     ]
-    if ref_shape != "none":
-        reference = (
-            _ref_png(tmp_path / "ref.png")
-            if ref_shape == "square"
-            else Path(__file__).resolve().parents[2] / "docs/assets/social/og-image.png"
-        )
-        args.extend(["--ref", str(reference)])
+    size = LANDSCAPE if ref_shape == "landscape" else (512, 512)
+    args.extend(["--ref", str(_ref_png(tmp_path / "ref.png", size))])
     proc = _run_gflow([*args, "--yes", "--json"], e2e_env)
     assert proc.returncode == 45, proc.stderr[-800:]
     error = json.loads(proc.stdout)["error"]
@@ -458,9 +486,8 @@ def test_e2e_cli_a_zero_cap_is_exit_45_and_nothing_is_submitted(
     events = _events(proc.stderr)
     assert "migrated.submit_clicked" not in events
     assert "migrated.early_submit_aborted" not in events
-    if ref_shape != "none":
-        assert "migrated.frame_uploaded" in events
-        assert isinstance(error.get("quoted"), int) and error["quoted"] > 0, error
+    assert "migrated.frame_uploaded" in events
+    assert isinstance(error.get("quoted"), int) and error["quoted"] > 0, error
 
 
 @pytest.mark.asyncio

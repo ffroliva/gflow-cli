@@ -1112,6 +1112,29 @@ async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Pa
     assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, {**query, "name": "  sheet.png"})
 
 
+@pytest.mark.asyncio(loop_scope="module")
+async def test_steps_lead_from_the_highlighted_row_down_to_the_exact_upload(page: Page) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_STEPS_JS
+
+    await page.set_content(
+        '<input value="sheet.png" aria-activedescendant="a">'
+        '<button role="option" class="asset-item" id="a">'
+        '<span class="asset-title">sheet copy.png</span></button>'
+        '<button role="option" class="asset-item" id="b">'
+        '<span class="asset-title">sheet-2.png</span></button>'
+        '<button role="option" class="asset-item" id="c">'
+        '<span class="asset-title">sheet.png</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    assert await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query) == 2
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'c')")
+    assert await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query) == 0
+    await search.evaluate("(e) => e.blur()")
+    assert await page.evaluate(_UPLOAD_OPTION_STEPS_JS, query) == 0
+
+
 @pytest.mark.asyncio
 async def test_local_video_and_refs_upload_and_attach_flow(
     driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
