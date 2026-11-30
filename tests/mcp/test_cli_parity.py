@@ -171,7 +171,12 @@ _MCP_EXEMPT: dict[str, str] = {
         "twin, gflow_doctor_composer (#1386), pinned by test_the_composer_probe_has_its_twin"
     ),
     "image batch": "batch pipelines — not yet ported",
-    "image upload": "asset upload — covered indirectly by reference_images paths",
+    "image upload": (
+        "the MCP generate tools take a local reference path and upload it in place into the "
+        "generation's own project (#772 reuses a catalogued upload), which is the only "
+        "project where flow.google.com accepts the id; a standalone upload tool would add "
+        "a second door to the same maseQ write (#1200)"
+    ),
     "video chain": "chain pipeline — not yet ported",
     "movie run": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
     "movie template": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",

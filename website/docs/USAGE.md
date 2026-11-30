@@ -231,7 +231,7 @@ or stored.
 
 ## `gflow image upload`
 
-Upload a local PNG/JPEG/WebP/GIF into a fresh Flow project and print the asset UUID + dimensions Flow inferred. The UUID is what later subcommands (`gflow image i2i --ref UUID`, `video i2v`) accept as an initial frame. Note for `video i2v`: the UUID is preferentially selected from the generation project's media picker, and `upload` puts the asset in a *fresh scratch project* — pass `--project <id>` of the project that holds the asset to select it in place. Since v0.58.0 (#529) a picker miss falls back to re-uploading the catalog's recorded local file (integrity-verified); exit 9 now only occurs when neither the tile nor a verified local file is available.
+Upload one local PNG/JPEG/WebP/GIF into a Flow project and print its media id. It works where Flow serves flow.google.com (the same `maseQ` upload a local `image i2i --ref` file takes) and where it serves labs.google (the REST upload) ([#1200](https://github.com/ffroliva/gflow-cli/issues/1200)). Upload into the project you will generate in: on flow.google.com `gflow image i2i --ref <id>` and `video i2v --initial-frame <id>` take an uploaded id in place only in the same `--project`, because the local catalog records the project and the caption Flow listed the image under. Without `--project` (or `GFLOW_CLI_PROJECT`) a new project titled `gflow-cli upload` is created. For `video i2v` a picker miss falls back to re-uploading the catalog's recorded local file (integrity-verified, #529).
 
 ```text
 gflow image upload PATH [OPTIONS]
@@ -240,19 +240,22 @@ Arguments:
   PATH                      Local image file (PNG, JPEG, WebP, or GIF). [required]
 
 Options:
+  --project ID              Upload into this existing project (default: GFLOW_CLI_PROJECT, else a new one).
   --profile NAME            Profile name (overrides default).
+  --transport NAME          Override the transport strategy.
+  -o, --output json|table   Output format; --json is an alias for -o json.
 ```
 
-The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) before calling Flow — anything else is rejected client-side. There is also a hard **20 MB size cap** to match Flow's documented per-file limit; oversize files fail fast without burning a network round-trip.
+The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) and the **20 MB size cap** before any browser starts; anything else exits 2 and nothing is sent. An upload Flow refuses exits 27 (`MediaUploadRejectedError`). With `--project` the browser runs headless under `GFLOW_CLI_BROWSER_VISIBILITY=auto`, as for `image i2i --ref`; creating a new project keeps it headed ([BROWSER_MODES.md](BROWSER_MODES.md)).
 
 **Examples:**
 
 ```bash
-# Upload and read the printed UUID
-gflow image upload hero.png
+# Upload into the project you will generate in
+gflow image upload hero.png --project <project-id>
 
-# Pick a profile explicitly
-gflow image upload ./shots/01.jpg --profile experiments
+# Machine-readable result
+gflow image upload ./shots/01.jpg --project <project-id> --json
 ```
 
 Output (truncated):
@@ -262,11 +265,13 @@ Asset UUID: ddb6ef97-262d-49f4-8269-4a28c0fae6a2
 Dimensions: 1024 x 1024  Project: <project-id>
 ```
 
-Capture the UUID into a shell variable to chain into `i2i` or `video i2v`:
+`--json` prints one object: `{"status": "ok", "media_id": "...", "mime": "image/png", "bytes": 48213, "project_id": "...", "display_name": "...", "width": 1024, "height": 1024}`. On flow.google.com the dimensions are read from the file's header, since Flow's reply does not name them (0 when unreadable).
+
+Capture the id into a shell variable to chain into `i2i` or `video i2v`:
 
 ```bash
-UUID=$(gflow image upload hero.png | awk '/Asset UUID:/ {print $3}')
-gflow image i2i "make it cinematic" --ref "$UUID"
+UUID=$(gflow image upload hero.png --project "$P" --json | jq -r .media_id)
+gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 ```
 
 ## `gflow image upscale`
@@ -1294,7 +1299,8 @@ project whenever no project is named, and print `Using the default project <id>
 and `--project-name`, which asks for a new named project, both win over it. It never
 applies where `--project` names the project that owns existing media (`video extend`,
 `image`/`video upscale`) or is required (`scene`, `character`, `instructions`), and
-`image batch` / `image upload`, which have no `--project`, still create their own. A
+`image batch`, which has no `--project`, still creates its own (`image upload` follows
+the pin). A
 `GFLOW_CLI_PROJECT_NAME` set in the environment names the pinned project rather than
 asking for a new one. Project
 ids belong to one Google account, so a pin the local catalog records only under another

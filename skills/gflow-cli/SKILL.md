@@ -78,7 +78,7 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 gflow capabilities [--json]
 
 # Image generation (Imagen / Nano Banana)
-gflow image upload <path>                                 # → asset UUID + dimensions
+gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|image4}] \
                             [--aspect {9:16|16:9|1:1|4:3|3:4}] \
                             [-n 1..4] [--out DIR]
@@ -212,8 +212,8 @@ gflow image i2i "make it cinematic, golden hour" --ref hero.png
 ### Image-to-image with an already-uploaded asset UUID (no re-upload)
 
 ```bash
-UUID=$(gflow image upload hero.png | awk '/Asset UUID:/ {print $3}')
-gflow image i2i "stylize this asset" --ref "$UUID"
+UUID=$(gflow image upload hero.png --project "$P" --json | jq -r .media_id)
+gflow image i2i "stylize this asset" --ref "$UUID" --project "$P"   # same project on flow.google.com
 ```
 
 ### Single clip from initial frame

@@ -79,7 +79,8 @@ Set, `image t2i`/`i2i`, `video t2v`/`i2v`/`r2v`, `gflow run` and the MCP
   `GFLOW_CLI_PROJECT_NAME` does not: it names the pinned project.
 - It is ignored where `--project` names the project that owns existing media
   (`video extend`, `upscale`) or is required (`scene`, `character`, `instructions`).
-  `image batch` and `image upload` have no `--project` and still create their own project.
+  `image batch` has no `--project` and still creates its own project; `image upload`
+  takes `--project` and the pin like a generation command (#1200).
 - A project belongs to one Google account. When the local catalog records the id only
   under other profiles, the run is refused before a browser starts (exit 2; MCP: a 400
   envelope). An id the catalog has never seen is used as given.
