@@ -1156,8 +1156,42 @@ def request_body(request: Any) -> str:
     return unquote_plus(body) if body else ""
 
 
+def body_without_prompt(body: str, prompt: str | None) -> str:
+    """The body with the typed prompt blanked, so a model key is read from the rest and
+    never from the prompt, which precedes it and can read like one (``veo_3 style``, #1596).
+
+    Only a whole JSON string value is blanked: the prompt is matched WITH its delimiters, so
+    a short prompt (``veo``, ``fl``) cannot cut text out of the real key. ``f.req`` is JSON
+    inside JSON, so the value is matched at each escape level, ASCII-escaped and raw, and
+    replaced by an empty literal of the same level so the shape holds. Only the first copy
+    goes: a prompt equal to the key still leaves the key.
+
+    shortcut: strips by value, not by slot; read the key from its fixed slot of the parsed
+    ``f.req`` once the nprQif / MZZa6b layouts are captured (eb1hJf: FLOW_WIRE_RPCS.md).
+    """
+    if not prompt:
+        return body
+    literals: dict[str, str] = {}
+    for ascii_only in (True, False):
+        value, delim = prompt, '"'
+        for _ in range(3):
+            escaped = json.dumps(value, ensure_ascii=ascii_only)[1:-1]
+            # A JSON string value carries the prompt already escaped for its own level.
+            for carried in (value, escaped):
+                literals[delim + carried + delim] = delim + delim
+            value, delim = escaped, json.dumps(delim)[1:-1]
+    for literal in sorted(literals, key=len, reverse=True):
+        if literal in body:
+            return body.replace(literal, literals[literal], 1)
+    return body
+
+
 def _i2v_body_problem(
-    body: str, rpcid: str, media_id: str, end_media_id: str | None = None
+    body: str,
+    rpcid: str,
+    media_id: str,
+    end_media_id: str | None = None,
+    prompt: str | None = None,
 ) -> str | None:
     """Why this submit body is NOT the image-to-video generation the user asked for,
     or ``None``. A t2v key means the chip was empty at submit time; a body without
@@ -1168,9 +1202,10 @@ def _i2v_body_problem(
             f"migrated host: the {rpcid} submit body could not be read, so the "
             "image-to-video request could not be confirmed before Flow acted on it"
         )
-    key = MODEL_KEY.search(body)
+    keyed = body_without_prompt(body, prompt)
+    key = MODEL_KEY.search(keyed)
     key_text = key.group(0) if key else "no model key"
-    if "_t2v_" in body or "_i2v_" not in body:
+    if "_t2v_" in keyed or "_i2v_" not in keyed:
         return (
             f"migrated host: the submit went out on {rpcid} with a text-to-video model key "
             f"({key_text}) for an image-to-video (i2v) request — the start frame was not "
@@ -1194,7 +1229,11 @@ def _i2v_body_problem(
 
 
 def _interpolation_body_problem(
-    body: str, rpcid: str, start_media_id: str | None, end_media_id: str | None
+    body: str,
+    rpcid: str,
+    start_media_id: str | None,
+    end_media_id: str | None,
+    prompt: str | None = None,
 ) -> str | None:
     """Why this submit body is NOT the start+end interpolation run, or ``None``.
 
@@ -1215,7 +1254,7 @@ def _interpolation_body_problem(
             "start+end interpolation request could not be confirmed before Flow "
             "acted on it"
         )
-    key = MODEL_KEY.search(body)
+    key = MODEL_KEY.search(body_without_prompt(body, prompt))
     key_text = key.group(0) if key else "no model key"
     # Interpolation keys differ per model: veo uses ``*_interpolation_*`` and omni
     # uses ``*_i2v_*s_first_last``. Both are MEASURED, not inferred —
@@ -1247,7 +1286,9 @@ def _interpolation_body_problem(
     return None
 
 
-def _r2v_body_problem(body: str, rpcid: str, media_ids: tuple[str, ...]) -> str | None:
+def _r2v_body_problem(
+    body: str, rpcid: str, media_ids: tuple[str, ...], prompt: str | None = None
+) -> str | None:
     """Why this submit body is NOT the references run the user asked for, or ``None``.
 
     The i2v twin of this check exists because a chip that was empty at submit time
@@ -1260,9 +1301,10 @@ def _r2v_body_problem(body: str, rpcid: str, media_ids: tuple[str, ...]) -> str 
             f"migrated host: the {rpcid} submit body could not be read, so the "
             "references could not be confirmed before Flow acted on it"
         )
-    key = MODEL_KEY.search(body)
+    keyed = body_without_prompt(body, prompt)
+    key = MODEL_KEY.search(keyed)
     key_text = key.group(0) if key else "no model key"
-    if "_r2v_" not in body:
+    if "_r2v_" not in keyed:
         # A duration segment in a t2v key is the measured cause, not a guess: below
         # R2V_DURATION_S this host flattens the mention chips to plain prompt text and
         # submits t2v. Say so — "no reference was bound" alone sent the first reporter
@@ -1392,15 +1434,20 @@ def _submit_body_problem(
     expect_media_id: str | None,
     expect_end_media_id: str | None,
     expect_reference_ids: tuple[str, ...],
+    prompt: str | None = None,
 ) -> str | None:
     """Why this video submit body is not the run asked for, or ``None``. No side effects:
     the route guard and the request observer both call it on the same request."""
     if rpcid == INTERPOLATION_SUBMIT_RPC:
-        return _interpolation_body_problem(body, rpcid, expect_media_id, expect_end_media_id)
+        return _interpolation_body_problem(
+            body, rpcid, expect_media_id, expect_end_media_id, prompt=prompt
+        )
     if expect_reference_ids:
-        return _r2v_body_problem(body, rpcid, expect_reference_ids)
+        return _r2v_body_problem(body, rpcid, expect_reference_ids, prompt=prompt)
     if expect_media_id is not None:
-        return _i2v_body_problem(body, rpcid, expect_media_id, end_media_id=expect_end_media_id)
+        return _i2v_body_problem(
+            body, rpcid, expect_media_id, end_media_id=expect_end_media_id, prompt=prompt
+        )
     return None
 
 

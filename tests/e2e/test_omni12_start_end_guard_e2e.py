@@ -35,6 +35,7 @@ import pytest
 from click.testing import CliRunner
 
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports._mc_common import body_without_prompt
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
@@ -58,6 +59,9 @@ def _frames(tmp_path: Path) -> tuple[Path, Path]:
     return start, end
 
 
+_PROMPT = "a slow dolly, veo_3 style"  # a model-key lookalike in the prompt (#1596)
+
+
 @pytest.fixture
 def safety(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     """Abort every submit the production guard lets through; record what it carried."""
@@ -69,7 +73,8 @@ def safety(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         body = mc.request_body(request)
         rpcid = mc.url_rpcid(str(request.url)) or mc.body_rpcid(body)
         if rpcid in mc.SUBMIT_RPCS:
-            key = mc.MODEL_KEY.search(body)
+            # The prompt carries ``veo_3`` (#1596): read the key from the body without it.
+            key = mc.MODEL_KEY.search(body_without_prompt(body, _PROMPT))
             seen["submits"].append(
                 {"rpcid": rpcid, "key": key.group(0) if key else "", "body": body}
             )
@@ -136,7 +141,7 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
     if door == "cli":
         from gflow_cli.cli import main
 
-        args = ["video", "i2v", str(start), "a slow dolly", "--end-frame", str(end)]
+        args = ["video", "i2v", str(start), _PROMPT, "--end-frame", str(end)]
         args += ["--model", cli_model]
         for name, value in options.items():
             args += [f"--{name}", str(value)]
@@ -147,7 +152,7 @@ async def _run(door: str, model: str, tmp_path: Path) -> str:
     from gflow_cli.mcp import tools
 
     envelope = await tools.gflow_generate_video(
-        prompt="a slow dolly",
+        prompt=_PROMPT,
         mode="i2v",
         initial_frame=str(start),
         end_frame=str(end),

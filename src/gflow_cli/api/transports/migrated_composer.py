@@ -490,6 +490,7 @@ async def _submit_video_with_evidence(
             expect_end_media_id=expect_end_media_id,
             expect_reference_ids=reference_ids + entity_ids,
             adopt_ids=uploaded_frame_ids + reference_ids,
+            expect_prompt=request.prompt,
             adopt_prompt=(
                 request.prompt if request.mode is Mode.T2V and request.count == 1 else None
             ),
