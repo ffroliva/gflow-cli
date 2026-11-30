@@ -198,7 +198,7 @@ gflow character create --project <project-id> --name "Aria" --face-prompt "..." 
 > **从本地源码目录安装？** `uv tool install <路径>` **会忽略 `uv.lock`**，而是根据 `pyproject.toml` 中的版本范围解析依赖，因此可能装上本项目从未测试过的 Playwright 版本。Playwright 自带浏览器驱动，未经测试的小版本可能让生成悄无声息地卡住。请显式指定锁定的版本：
 >
 > ```bash
-> uv tool install --force --with playwright==1.61.0 .
+> uv tool install --force --with playwright==1.65.2 .
 > ```
 >
 > 从 PyPI 安装（`uv tool install gflow-cli`）不受影响，因为发布的版本范围有上限。可以用 `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"` 查看实际安装的版本。

@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headed, unbilled, so that refusal reflects the account's state. A capped video of any other shape stays
   headed. `video i2v --end-frame` stays headed (a billed headless run was refused while the
   headed control completed), and `video edit` stays headed (exit 23 in both modes, #1605).
+- **The `playwright` pin moves to `>=1.65.2,<1.66.0` (#1337).** The default engine's driver
+  was held at 1.61.x; the `patchright` extra keeps its own exact pin. Playwright 1.65 no longer
+  disables Chrome Translate, so gflow now disables it itself on every launch.
 - **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
   now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
   (GitHub credits nobody without one), and a commit whose committer is an AI identity. An indented
