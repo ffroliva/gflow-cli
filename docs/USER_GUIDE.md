@@ -1008,8 +1008,8 @@ shots. See the full rules in
 
 ### 16.1 Create the Characters once
 
-Create each recurring subject as a project-scoped Character. On `flow.google.com`,
-use a local portrait as its reference image.
+Create each recurring subject as a project-scoped Character. The `--image`
+commands below require `flow.google.com` and use local portraits.
 
 ```bash
 PROJECT=7fa97443-…   # a real project you own
@@ -1017,6 +1017,9 @@ PROJECT=7fa97443-…   # a real project you own
 gflow character create --project "$PROJECT" --name Zoro --image zoro.png
 gflow character create --project "$PROJECT" --name Mika --image mika.png
 ```
+
+On `labs.google`, use `--face-prompt "describe the character's portrait"` in place
+of `--image` to generate the reference image.
 
 ### 16.2 Attach the saved Characters
 
