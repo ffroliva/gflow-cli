@@ -9,6 +9,7 @@ answer; raise sites may override it; ``retryable`` must never contradict
 
 from __future__ import annotations
 
+import importlib
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,7 +37,22 @@ from gflow_cli.json_output import error_payload, exit_code_for, unexpected_paylo
 _DOC = Path(__file__).resolve().parents[1] / "docs" / "ERRORS.md"
 
 
+_SRC = Path(__file__).resolve().parents[1] / "src" / "gflow_cli"
+
+
+def _import_error_modules() -> None:
+    """Import every module that subclasses an ``errors.py`` class, so the walk below sees
+    those classes whatever other tests ran first (#1663)."""
+    names = set(re.findall(r"^class (\w+)\(", (_SRC / "errors.py").read_text("utf-8"), re.M))
+    base = re.compile(r"^class \w+\((?:\w+\.)?(\w+)\)", re.M)
+    for path in _SRC.rglob("*.py"):
+        if path.name != "errors.py" and names & set(base.findall(path.read_text("utf-8"))):
+            parts = path.relative_to(_SRC).with_suffix("").parts
+            importlib.import_module(".".join(("gflow_cli", *parts)).removesuffix(".__init__"))
+
+
 def _all_error_classes() -> list[type[GFlowError]]:
+    _import_error_modules()
     seen: list[type[GFlowError]] = []
     stack: list[type[GFlowError]] = [GFlowError]
     while stack:
@@ -57,6 +73,12 @@ def _bare(cls: type[GFlowError], retryable: bool | None) -> GFlowError:
 
 
 _SUBCLASSES = [c for c in _all_error_classes() if c is not GFlowError]
+
+
+def test_the_walk_sees_error_classes_defined_outside_errors_py() -> None:
+    # Run alone, the walk must still see them (#1663): no other test imports their modules.
+    names = {c.__name__ for c in _SUBCLASSES}
+    assert {"CharacterNotFoundError", "RelaunchFailed"} <= names
 
 
 @pytest.mark.parametrize("cls", _SUBCLASSES, ids=lambda c: c.__name__)
