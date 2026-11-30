@@ -409,14 +409,24 @@ class RenderedPickerPage(FakeComposerPage):
         return self.chips
 
 
-@pytest.mark.asyncio(loop_scope="module")
-async def test_uploaded_filename_with_leading_spaces_matches_the_rendered_chip(page: Any) -> None:
+async def test_uploaded_filename_with_leading_spaces_matches_the_rendered_chip() -> None:
     """The typed name keeps its spaces; the rendered row and chip are trimmed. Without the
     picker JS's trim the row never qualifies and Enter is never pressed."""
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
-    fake = RenderedPickerPage(page, assets=["sheet.png"])
-    await MigratedComposer()._mention_by_name(fake, "  sheet.png", expect_chips=1)  # noqa: SLF001
+    playwright_api = pytest.importorskip("playwright.async_api")
+    # Own browser: this module runs under anyio, and the shared `page` fixture is bound to
+    # pytest-asyncio's module loop, which Playwright refuses to cross on Linux.
+    async with playwright_api.async_playwright() as pw:
+        try:
+            browser = await pw.chromium.launch()
+        except Exception as exc:  # pragma: no cover - environment-dependent
+            pytest.skip(f"chromium unavailable: {type(exc).__name__}: {exc}")
+        try:
+            fake = RenderedPickerPage(await browser.new_page(), assets=["sheet.png"])
+            await MigratedComposer()._mention_by_name(fake, "  sheet.png", expect_chips=1)  # noqa: SLF001
+        finally:
+            await browser.close()
     assert [chip["text"] for chip in fake.chips] == ["sheet.png"]
     assert fake.enters == 1
 
