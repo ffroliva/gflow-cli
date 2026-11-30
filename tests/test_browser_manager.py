@@ -683,7 +683,7 @@ class TestDisableFeaturesArgs:
 
         (switch,) = disable_features_args()
         features = switch.removeprefix("--disable-features=").split(",")
-        assert {"HttpsUpgrades", "Translate", "MediaRouter"} <= set(features)
+        assert {"HttpsUpgrades", "PaintHolding", "MediaRouter"} <= set(features)
         assert features[-1] == "CloudSyncedFolderChecker"
 
     @pytest.mark.engine_contract

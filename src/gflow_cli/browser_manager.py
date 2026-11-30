@@ -235,7 +235,7 @@ def window_position_args(position: str) -> list[str]:
 #: close timeout.
 _EXTRA_DISABLED_FEATURES = ("CloudSyncedFolderChecker",)
 
-# Where Playwright 1.61 builds its switch; the pin tests fail loudly if this moves.
+# Where Playwright 1.65 builds its switch; the pin tests fail loudly if this moves.
 # patchright 1.64 ends the list with `.filter((feature) => feature && feature !== "X")`
 # to keep X enabled (#1324); those exclusions are applied, any other filter is unreadable.
 # `[^\]]*` keeps the match inside the first list, so an unknown filter fails there.

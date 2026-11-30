@@ -80,12 +80,13 @@ dependencies = [
     # Raised 1.59.0 -> 1.61.0 on 2026-08-05. The floor is the version actually
     # exercised by CI and the lockfile: >=1.45.0 was aspirational, nothing has
     # ever been tested there.
-    # The range keeps 1.61.x patch headroom (so a CVE fix does not require a
+    # Raised 1.61.0 -> 1.65.2 (#1337); the offline suite and pyright pass on it.
+    # The range keeps 1.65.x patch headroom (so a CVE fix does not require a
     # gflow release) while excluding untested minors; the patchright extra
     # below pins exactly for the same reason. Raise this deliberately, after
     # live-verifying a generation on the new minor — offline tests cannot see
     # a driver-behaviour regression (`resolve-drift` in CI only smoke-imports).
-    "playwright>=1.61.0,<1.62.0",
+    "playwright>=1.65.2,<1.66.0",
     "rich>=13.7.0",
     "pydantic-settings>=2.5.0",
     # config.py and telemetry.py import dotenv directly (was only transitive).
