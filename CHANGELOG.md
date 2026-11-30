@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires the other route's event to be absent. Test-only
   ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
 
+### Fixed
+
+- **A successful sign-in check on a flow.google.com profile no longer logs a warning ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` is the normal path for every account Flow serves on flow.google.com, and is now logged at info instead of warning.
+
 ## [0.109.0] — 2026-11-30
 
 ### Added
