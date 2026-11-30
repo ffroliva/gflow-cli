@@ -33,7 +33,6 @@ from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, 
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import FlowHostMigratedError, UiSelectorDriftError
 from gflow_cli.mcp import tools as mcp_tools
-
 from tests.e2e._visibility import OUTER_KILL_SWITCH
 
 pytestmark = pytest.mark.e2e
