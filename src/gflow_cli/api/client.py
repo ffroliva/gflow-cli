@@ -84,6 +84,7 @@ from gflow_cli.api.transports.base import (
     SupportsTransportSetup,
     TransportSetup,
 )
+from gflow_cli.auth.verification import has_migrated_app_session
 from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
     channel_for_profile,
@@ -428,7 +429,10 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         if flow_cookie is not None:
             return  # context loaded the session cookie — nothing to seed
         if not self._preread_flow_cookies:
-            logger.warning("client.context_cookie_seed_unavailable")
+            # The labs cookie is absent by design on an account Flow serves on
+            # flow.google.com (#1400); only a jar without that session is a warning.
+            log = logger.info if has_migrated_app_session(cookies) else logger.warning
+            log("client.context_cookie_seed_unavailable")
             return
         try:
             await self._context.add_cookies(

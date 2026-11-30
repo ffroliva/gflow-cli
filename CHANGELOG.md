@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - **Chinese README links and package metadata ([#1511](https://github.com/ffroliva/gflow-cli/issues/1511)).** The language switch in `README.md` points at the `main` copy of `README.zh-CN.md`, and `pyproject.toml` lists it under `[project.urls]` as `Documentation (简体中文)`.
+- **Film image recipe ([#1533](https://github.com/ffroliva/gflow-cli/issues/1533)).** `docs/FILM_IMAGE_RECIPE.md` shows how to generate a character sheet with `image t2i` and matching variants with `image i2i` for a film template, including the saved image format and PNG conversion. Thanks to @rayw-lab ([#1625](https://github.com/ffroliva/gflow-cli/pull/1625)).
 
 ### Fixed
 
@@ -33,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   direct run, the composer's events and the park for a UI run. The text-to-image test also
   requires the other route's event to be absent. Test-only
   ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
+
+### Fixed
+
+- **Two success-path events log at info, not warning, on an account Flow serves on flow.google.com ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` and `client.context_cookie_seed_unavailable` (when the flow.google.com app session is present) describe the normal path there. Other warnings are unchanged.
 
 ## [0.109.0] — 2026-11-30
 

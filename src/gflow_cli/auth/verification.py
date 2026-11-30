@@ -722,10 +722,13 @@ async def verify_flow_profile(
         # _verify_migrated_host_fallback docstring. Fail-closed.
         fallback = await _verify_migrated_host_fallback(profile_dir, source)
         if fallback is not None:
-            logger.warning(
+            logger.info(
                 "auth_migrated_host_fallback_authenticated",
                 source=source,
-                detail="labs NextAuth absent; flow.google.com OSID session + SSO cookies present",
+                detail=(
+                    "labs NextAuth absent; flow.google.com session "
+                    "confirmed by the myaccount/workspace probe"
+                ),
             )
             return fallback
     return result
