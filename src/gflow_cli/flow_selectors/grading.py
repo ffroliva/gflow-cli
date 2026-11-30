@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from gflow_cli.config import UiMode
 from gflow_cli.flow_selectors.model import Selector
+
+if TYPE_CHECKING:
+    from gflow_cli.api.transports._mc_common import ModelMenuMatcher
 
 
 class Grade(Enum):
@@ -49,3 +54,29 @@ def grade(
     if selector.mode is not None and selector.mode != observed_mode:
         return Outcome(selector.key, Grade.EXPECTED_ABSENT, None)
     return Outcome(selector.key, Grade.MISS, None)
+
+
+def grade_menu(
+    offered: Sequence[str] | None,
+    entries: Mapping[str, ModelMenuMatcher],
+    *,
+    optional: Collection[str],
+) -> list[Outcome]:
+    """Grade a menu's entries by label, with the driver's own matchers (#622).
+
+    ``offered`` is the menu's item texts, or None where this arm renders no menu. An
+    entry must match exactly one item: the driver refuses two hits, so two is drift.
+    An ``optional`` entry (shown only for some tiers or loads) may be absent.
+    """
+    results: list[Outcome] = []
+    for key, matcher in entries.items():
+        hits = [i for i, text in enumerate(offered or ()) if matcher.matches(text)]
+        if len(hits) == 1:
+            results.append(Outcome(key, Grade.HIT, 0))
+        elif hits:
+            results.append(Outcome(key, Grade.AMBIGUOUS, 0))
+        elif offered is None or key in optional:
+            results.append(Outcome(key, Grade.EXPECTED_ABSENT, None))
+        else:
+            results.append(Outcome(key, Grade.MISS, None))
+    return results

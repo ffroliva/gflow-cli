@@ -19,7 +19,15 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, async_playwright
 
 from gflow_cli.api.transports import mode_control
+from gflow_cli.api.transports._mc_common import (
+    MENU_ITEM,
+    RADIO,
+    READY_ANCHOR,
+    _ligature,
+    _visible_model_picker,
+)
 from gflow_cli.api.transports.drivers import factory
+from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.config import UiMode
 from gflow_cli.flow_selectors import registry
 from gflow_cli.flow_selectors.grading import Grade, Outcome, grade
@@ -109,6 +117,39 @@ async def resolve(page: Page, entries: Sequence[Selector], mode: UiMode) -> list
                 break
         results.append(grade(entry, index, count, mode))
     return results
+
+
+async def read_video_model_menu(page: Page) -> tuple[list[str], str, str]:
+    """The video model picker's entry texts, and the settings label before and after (#622).
+
+    Opens the settings pane once and the picker once, reads, and closes both with Escape.
+    It never clicks a picker entry: selecting one changes the project's saved model. A
+    pane in Image mode lists image models, so it is switched to Video for the read and
+    switched back before the pane closes. The settings trigger's label (model, aspect,
+    count) is read before and after, so a caller can prove nothing was changed.
+    """
+    composer = MigratedComposer()
+    trigger = page.locator(READY_ANCHOR).first
+    before = (await trigger.text_content() or "").strip()
+    pane = await composer._open_pane(page)  # noqa: SLF001 - the driver's own open
+    checked = pane.locator(f"{RADIO}[aria-checked='true']").filter(has=_ligature(page, "image"))
+    restore_image = bool(await checked.count())
+    try:
+        if restore_image:
+            await composer._select(page, pane, axis="mode", lig="videocam")  # noqa: SLF001
+        button = await _visible_model_picker(page, pane, what="model picker")
+        await button.click(timeout=4000)
+        items = page.locator(MENU_ITEM)
+        await items.first.wait_for(state="visible", timeout=5000)
+        offered = [t.strip() for t in await items.all_text_contents()]
+        await page.keyboard.press("Escape")  # one Escape closes the menu, not the pane
+        await asyncio.sleep(0.3)
+    finally:
+        if restore_image:
+            await composer._select(page, pane, axis="mode", lig="image")  # noqa: SLF001
+        await composer._close_pane(page)  # noqa: SLF001
+    after = (await trigger.text_content() or "").strip()
+    return offered, before, after
 
 
 async def run(token: str, project_id: str, surface_key: str) -> int:

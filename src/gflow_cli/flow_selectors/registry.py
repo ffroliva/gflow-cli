@@ -10,6 +10,8 @@ State-gated entries (sidebar close) wait for `Reach` — see spec R4.
 from __future__ import annotations
 
 from gflow_cli.api.transports import migrated_composer, mode_control, ui_automation
+from gflow_cli.api.transports._mc_common import VIDEO_MODEL_MENU_MATCHERS, ModelMenuMatcher
+from gflow_cli.api.video import VideoModel
 from gflow_cli.config import UiMode
 from gflow_cli.flow_selectors.model import Selector, Surface
 
@@ -95,6 +97,22 @@ SELECTORS: tuple[Selector, ...] = (
         mode=UiMode.AGENTIC,
         note="#799's agent-only composer: its Agent-settings button.",
     ),
+)
+
+#: The migrated settings pane's video model picker (#622), graded by entry label with
+#: the driver's own matchers (`grading.grade_menu`): the entries carry no structural
+#: anchor, only the product name, which is not localized. The picker has broken twice
+#: (`_video_common.py`'s VIDEO_MODEL_OPTION_SELECTORS history).
+VIDEO_MODEL_MENU: dict[str, ModelMenuMatcher] = {
+    f"migrated.model_menu.{model.value}": matcher
+    for model, matcher in VIDEO_MODEL_MENU_MATCHERS.items()
+}
+#: Shown only for some tiers (Quality) or while Flow throttles (Lower Priority).
+VIDEO_MODEL_MENU_OPTIONAL: frozenset[str] = frozenset(
+    {
+        f"migrated.model_menu.{VideoModel.VEO_3_1_QUALITY.value}",
+        f"migrated.model_menu.{VideoModel.VEO_3_1_LITE_LOWER_PRIORITY.value}",
+    }
 )
 
 
