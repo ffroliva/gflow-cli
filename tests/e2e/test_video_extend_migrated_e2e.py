@@ -448,17 +448,17 @@ def test_e2e_cli_a_zero_cap_extend_with_a_ref_uploads_it_and_submits_nothing(
 ) -> None:
     """$0 (#1581): the reference uploads and is picked, then the cap refuses before the click.
 
-    The ``upload`` (local clip) cases are opt-in with ``GFLOW_CLI_E2E_EXTEND_UPLOAD=1``:
-    they need Extend enabled and the profile's one-time video-upload rights acceptance done
-    in Flow, or they end at exit 27 (upload timeout) and prove nothing about the picker.
+    The ``upload`` (local clip) cases and the project/landscape case are opt-in with
+    ``GFLOW_CLI_E2E_EXTEND_UPLOAD=1``: they need Extend enabled and the profile's one-time
+    video-upload rights acceptance done in Flow, or they end at exit 27 (upload timeout,
+    recorded for project/landscape too) and prove nothing about the picker.
     """
     from .test_image_uuid_ref_e2e import _events, _run_gflow
 
     _need_enabled_extend()
-    if source_kind == "upload" and os.environ.get("GFLOW_CLI_E2E_EXTEND_UPLOAD") != "1":
-        pytest.skip(
-            "local-clip extend needs video-upload rights accepted (GFLOW_CLI_E2E_EXTEND_UPLOAD=1)"
-        )
+    opt_in = source_kind == "upload" or ref_shape == "landscape"
+    if opt_in and os.environ.get("GFLOW_CLI_E2E_EXTEND_UPLOAD") != "1":
+        pytest.skip("this case needs video-upload rights accepted (GFLOW_CLI_E2E_EXTEND_UPLOAD=1)")
     project, media = _ids()
     source = media
     if source_kind == "upload":

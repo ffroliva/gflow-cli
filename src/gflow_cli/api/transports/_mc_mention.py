@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from enum import IntEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -53,8 +54,10 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger(__name__)
 
-# Enter commits the highlighted row of the open picker. A sole visible option also
-# identifies the choice on a picker without an active marker. Captions are user data.
+# Enter commits the highlighted row of the open picker: the row holding the element
+# `aria-activedescendant` names, else the one `.asset-item-active` row. A sole visible
+# option also identifies the choice on a picker without either. `aria-selected` is a
+# selection, not the keyboard highlight. Captions are user data.
 _PICKER_STATE_JS = """
     const rows = [...document.querySelectorAll(selector)].filter(row =>
         row.getClientRects().length && getComputedStyle(row).visibility === 'visible');
@@ -63,8 +66,10 @@ _PICKER_STATE_JS = """
     const expected = name.trim();
     const searching = !!expected && !!input?.matches('input') && input.value.trim() === expected;
     const activeId = input?.getAttribute('aria-activedescendant');
-    const marked = rows.filter(row => row.matches('.asset-item-active, [aria-selected="true"]'));
-    const chosen = activeId ? rows.find(row => row.id === activeId) :
+    const activeEl = activeId ? document.getElementById(activeId) : null;
+    const activeRow = activeEl?.closest(selector);
+    const marked = rows.filter(row => row.matches('.asset-item-active'));
+    const chosen = activeEl ? (rows.includes(activeRow) ? activeRow : null) :
         marked.length === 1 ? marked[0] : rows.length === 1 ? rows[0] : null;
     const exact = rows.filter(row => title(row) === expected);
 """
@@ -505,7 +510,7 @@ class MentionMixin(UploadFrameMixin):
         """
         offered: list[str] = []
         chips: list[dict[str, str]] = []
-        committed = False
+        enter = _Enter.SKIPPED
         for attempt in range(1, FRAME_SEARCH_ATTEMPTS + 1):
             prior = await self._caret_to_end(page, composer=composer, chip=chip)
             before = len(prior)
@@ -518,7 +523,7 @@ class MentionMixin(UploadFrameMixin):
             await page.wait_for_timeout(2200)
             await page.keyboard.type(name, delay=100)
             offered, entered = await self._commit_requested_upload(page, name)
-            committed = committed or entered
+            enter = max(enter, entered)
             chips = await self.read_chips(page, chip=chip)
             if len(chips) == expect_chips:
                 _require_appended(prior, chips)
@@ -537,15 +542,16 @@ class MentionMixin(UploadFrameMixin):
             if attempt == FRAME_SEARCH_ATTEMPTS:
                 break
             await page.wait_for_timeout(FRAME_SEARCH_RETRY_PAUSE_S * 1000)
-        cause = (
-            " — Enter was pressed on the requested row and no chip landed, so the commit "
-            "gesture is what failed, not the lookup: a cohort whose picker needs its own "
-            "confirm (#792) is a different failure from a missing asset"
-            if committed
-            else " — the requested upload was never the highlighted row, so Enter was not "
-            "pressed: it is missing from the picker, or shares its exact name with another "
-            "asset"
-        )
+        cause = {
+            _Enter.PRESSED: " — Enter was pressed on the requested row and no chip landed, "
+            "so the commit gesture is what failed, not the lookup: a cohort whose picker "
+            "needs its own confirm (#792) is a different failure from a missing asset",
+            _Enter.RAISED: " — the requested row was highlighted but the Enter press raised "
+            "(the picker lost focus), so it is unknown whether Enter landed",
+            _Enter.SKIPPED: " — the requested upload was never the highlighted row, so Enter "
+            "was not pressed: it is missing from the picker, or shares its exact name with "
+            "another asset",
+        }[enter]
         raise ReferenceNotFoundError(
             detail=(
                 f"migrated host: {name!r} did not attach as a reference in "
@@ -556,10 +562,10 @@ class MentionMixin(UploadFrameMixin):
         )
 
     @staticmethod
-    async def _commit_requested_upload(page: Page, name: str) -> tuple[list[str], bool]:
+    async def _commit_requested_upload(page: Page, name: str) -> tuple[list[str], _Enter]:
         """Highlight the row titled exactly *name* and press Enter on it; never another.
 
-        Returns the visible titles and whether Enter was pressed. Keys go only to the
+        Returns the visible titles and what became of Enter. Keys go only to the
         picker's own search box: with the picker closed, Enter submits the generation.
         """
         from gflow_cli.api._engine import retryable_engine_errors  # noqa: PLC0415 - cycle
@@ -581,8 +587,9 @@ class MentionMixin(UploadFrameMixin):
                     await page.wait_for_timeout(ARROW_STEP_MS)
             except engine_errors:
                 pass  # The picker lost focus; the live check below refuses Enter.
-            if steps:
-                await page.wait_for_timeout(ARROW_SETTLE_MS)
+        # The highlighted row's detail loads before Enter can commit it, whether ArrowDown
+        # moved the highlight or the search put it there (an early Enter commits nothing).
+        await page.wait_for_timeout(ARROW_SETTLE_MS)
         offered = [
             t.strip()
             for t in await page.locator(f"{PICKER_OPTION}:visible .asset-title").all_text_contents()
@@ -590,13 +597,22 @@ class MentionMixin(UploadFrameMixin):
         # The list can change after the wait. Check the live choice immediately
         # before Enter, which would submit the editor if the picker has closed.
         if not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query):
-            return offered, False
+            return offered, _Enter.SKIPPED
         try:
             await page.locator("input:focus").press("Enter", timeout=1000)
         except engine_errors:
-            return offered, False  # The picker lost focus. Never send Enter to the composer.
+            # Never retried at the composer, where Enter submits. The key may have landed.
+            return offered, _Enter.RAISED
         await page.wait_for_timeout(2500)
-        return offered, True
+        return offered, _Enter.PRESSED
+
+
+class _Enter(IntEnum):
+    """What became of the commit key, ordered so the most telling attempt wins."""
+
+    SKIPPED = 0
+    RAISED = 1
+    PRESSED = 2
 
 
 def _require_named_media_chip(appended: dict[str, str], name: str) -> None:

@@ -1113,6 +1113,37 @@ async def test_only_the_active_visible_exact_upload_qualifies_for_enter(page: Pa
 
 
 @pytest.mark.asyncio(loop_scope="module")
+async def test_the_highlight_resolves_to_its_row_and_falls_back_to_the_active_class(
+    page: Page,
+) -> None:
+    from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_ACTIVE_JS
+
+    await page.set_content(
+        '<input value="sheet.png">'
+        '<button role="option" class="asset-item" id="other">'
+        '<span class="asset-title">sheet.png copy</span></button>'
+        '<button role="option" class="asset-item asset-item-active" id="wanted">'
+        '<span class="asset-title" id="inner">sheet.png</span></button>'
+    )
+    search = page.locator("input")
+    await search.focus()
+    query = {"selector": "button.asset-item[role=option]", "name": "sheet.png"}
+    # An id on an element inside the row names that row.
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'inner')")
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    # An id that resolves to nothing falls back to the row carrying the active class.
+    await search.evaluate("(e) => e.setAttribute('aria-activedescendant', 'gone')")
+    assert await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+    # aria-selected is a selection, not the keyboard highlight Enter commits.
+    await search.evaluate("(e) => e.removeAttribute('aria-activedescendant')")
+    await page.locator("#wanted").evaluate(
+        "(e) => { e.classList.remove('asset-item-active');"
+        " e.setAttribute('aria-selected', 'true'); }"
+    )
+    assert not await page.evaluate(_UPLOAD_OPTION_ACTIVE_JS, query)
+
+
+@pytest.mark.asyncio(loop_scope="module")
 async def test_steps_lead_from_the_highlighted_row_down_to_the_exact_upload(page: Page) -> None:
     from gflow_cli.api.transports._mc_mention import _UPLOAD_OPTION_STEPS_JS
 

@@ -378,17 +378,101 @@ async def test_option_replaced_after_the_wait_is_not_committed() -> None:
     assert "<Enter>" not in page.typed
 
 
-async def test_uploaded_filename_with_leading_spaces_matches_the_rendered_chip() -> None:
+class RenderedPickerPage(FakeComposerPage):
+    """The fake's picker state rendered into a real page, so the picker JS itself runs.
+
+    Flow renders an upload's title trimmed while the search box keeps the typed name.
+    """
+
+    def __init__(self, real: Any, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.real = real
+
+    async def _render(self) -> None:
+        rows = "".join(
+            f'<button role="option" class="asset-item{" asset-item-active" * (i == self.active)}">'
+            f'<span class="asset-title">{t}</span></button>'
+            for i, t in enumerate(self.titles())
+        )
+        await self.real.set_content(f'<input value="{self.query}">{rows}')
+        await self.real.locator("input").focus()
+
+    async def wait_for_function(self, script: str, *, arg: dict[str, str], timeout: int) -> None:
+        await self._render()
+        if not await self.real.evaluate(script, arg):
+            raise PlaywrightTimeoutError("the requested upload is not active")
+
+    async def evaluate(self, script: str, arg: Any = None) -> Any:
+        if isinstance(arg, dict) and "name" in arg:
+            await self._render()
+            return await self.real.evaluate(script, arg)
+        return self.chips
+
+
+@pytest.mark.asyncio(loop_scope="module")
+async def test_uploaded_filename_with_leading_spaces_matches_the_rendered_chip(page: Any) -> None:
+    """The typed name keeps its spaces; the rendered row and chip are trimmed. Without the
+    picker JS's trim the row never qualifies and Enter is never pressed."""
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
-    class TrimmedChipPage(FakeComposerPage):
-        def on_enter(self) -> None:
-            super().on_enter()
-            self.chips[-1]["text"] = self.query.strip()
+    fake = RenderedPickerPage(page, assets=["sheet.png"])
+    await MigratedComposer()._mention_by_name(fake, "  sheet.png", expect_chips=1)  # noqa: SLF001
+    assert [chip["text"] for chip in fake.chips] == ["sheet.png"]
+    assert fake.enters == 1
 
-    page = TrimmedChipPage()
-    await MigratedComposer()._mention_by_name(page, "  sheet.png", expect_chips=1)  # noqa: SLF001
-    assert [chip["text"] for chip in page.chips] == ["sheet.png"]
+
+async def test_enter_waits_for_the_highlight_to_settle_even_with_no_arrowdown() -> None:
+    """An Enter sent before the highlighted row's detail settles commits nothing, whether
+    ArrowDown moved the highlight or the search put it on the exact row from the start."""
+    from gflow_cli.api.transports._mc_common import ARROW_SETTLE_MS
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    class WaitLog(FakeComposerPage):
+        async def wait_for_timeout(self, ms: float) -> None:
+            self.typed.append(f"wait:{ms}")
+            await super().wait_for_timeout(ms)
+
+    page = WaitLog(assets=["sheet.png"])
+    await MigratedComposer()._mention_by_name(page, "sheet.png", expect_chips=1)  # noqa: SLF001
+    before_enter = page.typed[: page.typed.index("<Enter>")]
+    assert "<ArrowDown>" not in before_enter
+    assert before_enter[-1] == f"wait:{ARROW_SETTLE_MS}"
+
+
+async def test_an_enter_press_that_raises_is_not_reported_as_never_pressed() -> None:
+    """The row WAS highlighted; a press that raises may still have delivered the key."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    class RaisingEnter(FakeComposerPage):
+        def locator(self, css: str) -> FakeLoc:
+            loc = super().locator(css)
+            if css == "input:focus":
+
+                async def press(key: str, **_: Any) -> None:
+                    if key == "Enter":
+                        raise PlaywrightTimeoutError("the picker lost focus mid-press")
+                    await self.keyboard.press(key)
+
+                loc.press = press  # type: ignore[method-assign]
+            return loc
+
+    page = RaisingEnter()
+    with pytest.raises(ReferenceNotFoundError) as exc_info:
+        await MigratedComposer()._mention_by_name(page, "me.jpg", expect_chips=1)  # noqa: SLF001
+    assert "never the highlighted row" not in str(exc_info.value)
+    assert "unknown whether" in str(exc_info.value)
+
+
+def test_the_e2e_submit_guard_sees_a_submit_batched_behind_another_rpc() -> None:
+    """The $0 r2v e2e aborts every submit; one riding second in a batch must not bill."""
+    from tests.e2e.test_migrated_host_e2e import _submit_rpcid
+
+    base = "https://flow.google.com/_/AisandboxUi/data/batchexecute"
+    assert _submit_rpcid(f"{base}?rpcids=uwAyfb%2CMZZa6b&rt=c", "") == "MZZa6b"
+    assert _submit_rpcid(f"{base}?rpcids=uwAyfb,MZZa6b", "") == "MZZa6b"
+    body = 'f.req=[[["uwAyfb","[]",null,"1"],["MZZa6b","[]",null,"2"]]]'
+    assert _submit_rpcid(f"{base}?rpcids=uwAyfb", body) == "MZZa6b"
+    assert _submit_rpcid(f"{base}?rpcids=uwAyfb", 'f.req=[[["uwAyfb","[]"]]]') is None
 
 
 async def test_unexpected_committed_chip_stops_before_a_second_attempt() -> None:

@@ -28,6 +28,7 @@ from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports._common import flow_host_kind
+from gflow_cli.api.transports._mc_common import SUBMIT_RPCS, batch_rpcids, url_rpcids
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, VideoResult
@@ -223,6 +224,12 @@ async def test_e2e_end_frame_binds_the_second_chip_and_submits_interpolation(
     assert "interpolation" in key or "first_last" in key or fl.search(key), hit
 
 
+def _submit_rpcid(url: str, body: str) -> str | None:
+    """The first submit rpc anywhere in a request's batch, as production detects it: a
+    submit can ride second (``rpcids=uwAyfb,MZZa6b``, #1529), so the first id is not enough."""
+    return next((r for r in batch_rpcids(url_rpcids(url), body) if r in SUBMIT_RPCS), None)
+
+
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
 async def test_e2e_r2v_two_local_refs_bind_as_media_chips_at_zero_cost(
@@ -245,8 +252,8 @@ async def test_e2e_r2v_two_local_refs_bind_as_media_chips_at_zero_cost(
     async def block_submit(route: Any, request: Any) -> None:
         # Installed before the first mention: a stray Enter in the composer is a submit.
         body = migrated_composer.request_body(request)
-        rpcid = migrated_composer.url_rpcid(str(request.url)) or migrated_composer.body_rpcid(body)
-        if rpcid in migrated_composer.SUBMIT_RPCS:
+        rpcid = _submit_rpcid(str(request.url), body)
+        if rpcid:
             captured.append({"rpcid": rpcid, "ids": [i in body for i in ids]})
             await route.abort()  # never reaches Flow
             return
