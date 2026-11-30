@@ -1175,6 +1175,55 @@ class TestMigratedHostFallbackChannel:
         pw = mock_ap.return_value.__aenter__.return_value
         pw.chromium.launch_persistent_context.assert_not_awaited()
 
+    @pytest.mark.asyncio
+    async def test_a_playwright_launch_failure_returns_profile_unavailable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1640: Playwright launch/read errors yield PROFILE_UNAVAILABLE, not signed-out."""
+        from playwright._impl._errors import TargetClosedError
+
+        from gflow_cli.auth.verification import _verify_migrated_host_fallback
+
+        mock_ap = _migrated_mock()
+        pw = mock_ap.return_value.__aenter__.return_value
+        pw.chromium.launch_persistent_context = AsyncMock(
+            side_effect=TargetClosedError("Target page, context or browser has been closed")
+        )
+        monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
+
+        status = await _verify_migrated_host_fallback(tmp_path, "t")
+
+        assert status is not None
+        assert status.outcome is FlowSessionOutcome.PROFILE_UNAVAILABLE
+        assert status.cause == "TargetClosedError"
+        assert "(TargetClosedError)" in status.detail
+        assert "closed" not in status.detail
+
+    @pytest.mark.asyncio
+    async def test_a_held_profile_propagates_profile_locked_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1640: lease contention and Chrome-in-use propagate ProfileLockedError."""
+        from gflow_cli.auth.verification import _verify_migrated_host_fallback
+        from gflow_cli.profile_lease import ProfileLease
+
+        mock_ap = _migrated_mock()
+        monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
+
+        with ProfileLease(tmp_path), pytest.raises(ProfileLockedError):
+            await _verify_migrated_host_fallback(tmp_path, "t")
+        mock_ap.return_value.__aenter__.return_value.chromium.launch_persistent_context.assert_not_awaited()
+
+        pw = mock_ap.return_value.__aenter__.return_value
+        pw.chromium.launch_persistent_context = AsyncMock(
+            side_effect=PlaywrightError(
+                "ProcessSingleton: The profile appears to be in use by another Chromium process; "
+                "profile is already in use by another instance"
+            )
+        )
+        with pytest.raises(ProfileLockedError, match="already in use"):
+            await _verify_migrated_host_fallback(tmp_path, "t")
+
 
 class TestFindEmails:
     """#852 — the address scan must stay linear.
@@ -1327,6 +1376,48 @@ class TestLabsSessionGone:
         status = await verify_flow_profile(profile, source="t")
         assert status.outcome is FlowSessionOutcome.VERIFICATION_ERROR
         probe.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_gone_labs_oracle_with_unavailable_probe_is_profile_unavailable(
+        self, gflow_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1640: a Playwright failure in migrated fallback surfaces PROFILE_UNAVAILABLE."""
+        from structlog.testing import capture_logs
+
+        profile = self._labs(monkeypatch, 410, gflow_home)
+        mock_ap = _migrated_mock()
+        mock_ap.return_value.__aenter__.return_value.chromium.launch_persistent_context = AsyncMock(
+            side_effect=PlaywrightError("TargetClosedError /secret/profile/path")
+        )
+        monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
+
+        with (
+            patch("gflow_cli.auth.verification.get_settings", **NO_PROXY) as mock_settings,
+            capture_logs() as logs,
+        ):
+            mock_settings.return_value.home = gflow_home
+            status = await verify_flow_profile(profile, source="status")
+
+        assert status.outcome is FlowSessionOutcome.PROFILE_UNAVAILABLE
+        assert status.cause == "Error"
+        assert "/secret/profile/path" not in status.detail
+        assert not [e for e in logs if e["event"] == "auth_migrated_host_fallback_authenticated"]
+
+    @pytest.mark.asyncio
+    async def test_a_gone_labs_oracle_with_held_profile_raises_profile_locked(
+        self, gflow_home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1640: holding ProfileLease stops verify_flow_profile from reporting signed out."""
+        from gflow_cli.profile_lease import ProfileLease
+
+        profile = self._labs(monkeypatch, 410, gflow_home)
+        mock_ap = _migrated_mock()
+        monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", mock_ap)
+
+        with patch("gflow_cli.auth.verification.get_settings", **NO_PROXY) as mock_settings:
+            mock_settings.return_value.home = gflow_home
+            with ProfileLease(profile), pytest.raises(ProfileLockedError):
+                await verify_flow_profile(profile, source="status")
 
 
 @pytest.mark.parametrize(

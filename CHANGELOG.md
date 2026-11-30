@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Held or unavailable profiles on `flow.google.com` no longer report `GOOGLE_SESSION_ONLY` on `gflow auth status` ([#1640](https://github.com/ffroliva/gflow-cli/issues/1640)).** When `labs.google` returns 410 and verification falls back to `_verify_migrated_host_fallback` in `src/gflow_cli/auth/verification.py`, Chrome launch or read failures (`PlaywrightError`) now yield `FlowSessionOutcome.PROFILE_UNAVAILABLE` (naming the error class without leaking message text) rather than falling back to `"Signed in to Google, but not to the Flow app."`. The fallback also acquires `ProfileLease` and converts Chrome's profile-in-use refusal via `profile_in_use_error`, propagating `ProfileLockedError` cleanly across both `gflow auth status` and `gflow_auth_status`.
+
 ## [0.110.0] — 2026-11-30
 
 ### Added
