@@ -21,7 +21,7 @@ from gflow_cli._cli_helpers import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import resolve_max_credits
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint, ProjectInfo
-from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.image import GenerateImageRequest, partial_missing_ids
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
@@ -224,6 +224,7 @@ class FlowWorker:
         recorded_op_id: str,
         images: list[GeneratedImage],
         save_checkpoint: Callable[..., None],
+        saved_count: int,
     ) -> None:
         save_checkpoint(
             "completed",
@@ -231,6 +232,7 @@ class FlowWorker:
             media_ids=tuple(img.media_name for img in images),
             workflow_ids=tuple(img.workflow_id for img in images if img.workflow_id),
             catalog_operation_id=recorded_op_id,
+            missing_media_ids=tuple(img.media_name for img in images[saved_count:]),
         )
         self.repo.update_task_status(
             task_id,
@@ -280,6 +282,7 @@ class FlowWorker:
             media_ids: tuple[str, ...] = (),
             workflow_ids: tuple[str, ...] = (),
             catalog_operation_id: str | None = None,
+            missing_media_ids: tuple[str, ...] = (),
         ) -> None:
             # Observer-exception policy (C1 deferred decision): a checkpoint-persist
             # failure MUST NOT abort a generation already in flight — that would
@@ -296,6 +299,7 @@ class FlowWorker:
                     media_ids=media_ids,
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
+                    missing_media_ids=missing_media_ids,
                 )
             except Exception as exc:
                 logger.warning(
@@ -440,26 +444,28 @@ class FlowWorker:
                                     )
                                 saved = await client.download_image(img, target)
                                 saved_paths.append(saved)
-                        except BaseException:
-                            # #1035: Flow generated these; only the local copy failed.
-                            # The failure funnel below turns this STARTED row FAILED
-                            # and puts the first id on the task row.
-                            started_media_ids.extend(
-                                record_undownloaded_images_safe(
-                                    recorder,
-                                    logger=logger,
-                                    profile_name=self.profile_name,
-                                    profile_dir=profile_dir,
-                                    project=project,
-                                    project_created=project_created,
-                                    request=req,
-                                    images=images,
-                                    saved_paths=saved_paths,
-                                    input_media_ids=input_media_ids,
-                                    operation_kind=task.task_type,
+                        except BaseException as exc:
+                            # #1477: some files saved -> a partial result; the task completes.
+                            if partial_missing_ids(images, saved_paths, exc) is None:
+                                # #1035: Flow generated these; only the local copy
+                                # failed. The failure funnel below turns this STARTED
+                                # row FAILED and puts the first id on the task row.
+                                started_media_ids.extend(
+                                    record_undownloaded_images_safe(
+                                        recorder,
+                                        logger=logger,
+                                        profile_name=self.profile_name,
+                                        profile_dir=profile_dir,
+                                        project=project,
+                                        project_created=project_created,
+                                        request=req,
+                                        images=images,
+                                        saved_paths=saved_paths,
+                                        input_media_ids=input_media_ids,
+                                        operation_kind=task.task_type,
+                                    )
                                 )
-                            )
-                            raise
+                                raise
 
                         try:
                             recorded_op_id = recorder.record_generated_images(
@@ -505,6 +511,7 @@ class FlowWorker:
                     recorded_op_id=recorded_op_id,
                     images=images,
                     save_checkpoint=save_checkpoint,
+                    saved_count=len(saved_paths),
                 )
 
             elif task.task_type in ("t2v", "i2v", "r2v"):

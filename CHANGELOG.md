@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **AI-attribution check covers direct pushes and local commits (#1526).** CI checks the commits of a push to `develop` or `main` (a new branch or force push falls back to the tip commit), a versioned `commit-msg` pre-commit hook reuses the same rules through `--message-file`, the vendor-domain rule is documented, and the `github-code-quality[bot]` identity is tested.
 
+- **A multi-image run that saved some of its images returns a partial result
+  ([#1477](https://github.com/ffroliva/gflow-cli/issues/1477)).** When a download fails after
+  at least one image was saved, `image t2i` / `image i2i` print the saved files and exit 80
+  (`--json` adds `partial`, `requested`, `returned`, `missing_media_ids`), and the MCP
+  `gflow_generate_image` task is `completed` with the saved `files` and the same members,
+  instead of failing. The catalog records the run as succeeded.
+
 - **`--json` on `gflow image upscale` and `gflow video upscale`
   ([#1572](https://github.com/ffroliva/gflow-cli/issues/1572)).** `--json` (or `-o json`) prints
   the saved result with the same fields the MCP tools `gflow_upscale_image` /
