@@ -3025,25 +3025,33 @@ def test_interpolation_body_problem_names_what_is_wrong() -> None:
     assert unreadable is not None and "could not be read" in unreadable
 
 
-_PROMPTS_WITH_A_KEY_LOOKALIKE = [
-    "dolly in, veo_3 style",
-    "veo_3_1_i2v_s_fast_6s",
-    'dolly "in"\nveo_3 style, C:\\clips',
-    "caf\u00e9 \u65e5\u672c veo_3 style",
+_REAL_KEY = "veo_3_1_interpolation_lite"
+#: (prompt, ensure_ascii of the body). Short prompts and a prompt equal to the real key are
+#: the ones a blind ``replace`` would cut text out of the key with.
+_PROMPTS_IN_A_BODY = [
+    ("dolly in, veo_3 style", True),
+    ("veo_3_1_i2v_s_fast_6s", True),
+    ('dolly "in"\nveo_3 style, C:\\clips', True),
+    ("caf\u00e9 \u65e5\u672c veo_3 style", True),
+    ("caf\u00e9 \u65e5\u672c veo_3 style", False),  # raw UTF-8, as the browser sends it
+    *[(short, True) for short in ("veo", "a", "i2v", "_", "fl", "fast", "3_1", "lite")],
+    (_REAL_KEY, True),
 ]
 
 
-def _body_carrying(prompt: str, key: str, *, escape: bool = True) -> str:
+def _body_carrying(prompt: str, key: str, *, ensure_ascii: bool = True) -> str:
     """The nprQif body with ``prompt`` in it as Flow sends it: JSON inside JSON."""
-    carried = json.dumps(json.dumps(prompt)[1:-1])[1:-1] if escape else prompt
+    once = json.dumps(prompt, ensure_ascii=ensure_ascii)[1:-1]
+    carried = json.dumps(once, ensure_ascii=ensure_ascii)[1:-1]
     return _interp_body(key=key).replace("a prompt", carried)
 
 
-@pytest.mark.parametrize("prompt", _PROMPTS_WITH_A_KEY_LOOKALIKE)
+@pytest.mark.parametrize(("prompt", "ensure_ascii"), _PROMPTS_IN_A_BODY)
 async def test_a_prompt_that_reads_like_a_model_key_does_not_decide_the_start_end_guard(
-    prompt: str,
+    prompt: str, ensure_ascii: bool
 ) -> None:
-    """#1596: the prompt precedes the key in the body; its tokens are not the key."""
+    """#1596: the prompt precedes the key in the body; its tokens are not the key, and a
+    short prompt must not cut text out of the real key either."""
     page = FakePage()
     page.dom.prompt = prompt
     page.scripted_responses = [
@@ -3052,7 +3060,7 @@ async def test_a_prompt_that_reads_like_a_model_key_does_not_decide_the_start_en
     ]
 
     async def submit(key: str) -> Any:
-        page.scripted_request = (None, _body_carrying(prompt, key))
+        page.scripted_request = (None, _body_carrying(prompt, key, ensure_ascii=ensure_ascii))
         return await migrated_composer._submit_video_with_evidence(
             migrated_composer.MigratedComposer(),
             page,
@@ -3067,27 +3075,39 @@ async def test_a_prompt_that_reads_like_a_model_key_does_not_decide_the_start_en
             entity_ids=(),
         )
 
-    rec = await submit("veo_3_1_interpolation_lite")
+    rec = await submit(_REAL_KEY)
     assert rec.is_done
     with pytest.raises(WireFormatError, match="expected an interpolation") as ei:
         await submit("veo_3_1_t2v_lite")
     assert "veo_3_1_t2v_lite" in ei.value.detail
 
 
-@pytest.mark.parametrize("prompt", _PROMPTS_WITH_A_KEY_LOOKALIKE)
-def test_i2v_and_r2v_guards_read_the_key_without_the_prompt(prompt: str) -> None:
+@pytest.mark.parametrize(("prompt", "ensure_ascii"), _PROMPTS_IN_A_BODY)
+def test_i2v_and_r2v_guards_read_the_key_without_the_prompt(
+    prompt: str, ensure_ascii: bool
+) -> None:
     from gflow_cli.api.transports._mc_common import _i2v_body_problem, _r2v_body_problem
 
-    def body(key: str, marker: str) -> str:
-        return _body_carrying(f"{prompt} {marker}", f"{key}", escape=True).replace(END_UP, MEDIA_UP)
+    def body(typed: str, key: str) -> str:
+        carried = _body_carrying(typed, key, ensure_ascii=ensure_ascii)
+        return carried.replace(END_UP, MEDIA_UP)
 
-    typed = lambda marker: f"{prompt} {marker}"  # noqa: E731
-    i2v_bad = body("veo_3_1_t2v_lite", "_i2v_")
-    assert _i2v_body_problem(i2v_bad, "eb1hJf", MEDIA_UP, prompt=typed("_i2v_")) is not None
-    i2v_ok = body("veo_3_1_i2v_s_fast", "_t2v_")
-    assert _i2v_body_problem(i2v_ok, "eb1hJf", MEDIA_UP, prompt=typed("_t2v_")) is None
-    r2v_bad = body("veo_3_1_t2v_lite", "_r2v_")
-    assert _r2v_body_problem(r2v_bad, "eb1hJf", (MEDIA_UP,), prompt=typed("_r2v_")) is not None
+    # Valid runs: the prompt alone, however short, leaves the real key intact.
+    assert (
+        _i2v_body_problem(body(prompt, "veo_3_1_i2v_s_fast"), "eb1hJf", MEDIA_UP, prompt=prompt)
+        is None
+    )
+    assert (
+        _r2v_body_problem(body(prompt, "veo_3_1_r2v_lite"), "eb1hJf", (MEDIA_UP,), prompt=prompt)
+        is None
+    )
+    # Wrong runs: a prompt carrying the right marker cannot pass a wrong key.
+    for guard, marker, key, ids in (
+        (_i2v_body_problem, "_i2v_", "veo_3_1_t2v_lite", MEDIA_UP),
+        (_r2v_body_problem, "_r2v_", "veo_3_1_t2v_lite", (MEDIA_UP,)),
+    ):
+        typed = f"{prompt} {marker}"
+        assert guard(body(typed, key), "eb1hJf", ids, prompt=typed) is not None
 
 
 def test_the_guard_accepts_exactly_the_recorded_keys_that_require_an_end_image() -> None:

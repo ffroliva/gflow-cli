@@ -1157,18 +1157,32 @@ def request_body(request: Any) -> str:
 
 
 def body_without_prompt(body: str, prompt: str | None) -> str:
-    """The body with the typed prompt removed. The prompt precedes the model key in the
-    body and can read like one (``veo_3 style``), so a key is read from this, never the raw
-    body (#1596). ``f.req`` is JSON inside JSON, so the prompt can also appear escaped once
-    or twice (quotes, newlines, ``\\uXXXX``); every such form is removed, longest first."""
+    """The body with the typed prompt blanked, so a model key is read from the rest and
+    never from the prompt, which precedes it and can read like one (``veo_3 style``, #1596).
+
+    Only a whole JSON string value is blanked: the prompt is matched WITH its delimiters, so
+    a short prompt (``veo``, ``fl``) cannot cut text out of the real key. ``f.req`` is JSON
+    inside JSON, so the value is matched at each escape level, ASCII-escaped and raw, and
+    replaced by an empty literal of the same level so the shape holds. Only the first copy
+    goes: a prompt equal to the key still leaves the key.
+
+    shortcut: strips by value, not by slot; read the key from its fixed slot of the parsed
+    ``f.req`` once the nprQif / MZZa6b layouts are captured (eb1hJf: FLOW_WIRE_RPCS.md).
+    """
     if not prompt:
         return body
-    forms = {prompt}
+    literals: dict[str, str] = {}
     for ascii_only in (True, False):
-        once = json.dumps(prompt, ensure_ascii=ascii_only)[1:-1]
-        forms.update((once, json.dumps(once, ensure_ascii=ascii_only)[1:-1]))
-    for form in sorted(forms, key=len, reverse=True):
-        body = body.replace(form, "")
+        value, delim = prompt, '"'
+        for _ in range(3):
+            escaped = json.dumps(value, ensure_ascii=ascii_only)[1:-1]
+            # A JSON string value carries the prompt already escaped for its own level.
+            for carried in (value, escaped):
+                literals[delim + carried + delim] = delim + delim
+            value, delim = escaped, json.dumps(delim)[1:-1]
+    for literal in sorted(literals, key=len, reverse=True):
+        if literal in body:
+            return body.replace(literal, literals[literal], 1)
     return body
 
 
