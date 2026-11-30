@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**
+  The comparison-table cells "MCP server (N tools)" in `README.md` and `README.zh-CN.md` are now
+  held equal to the registered MCP tool count, as the hero rows already were. Test-only.
+
 ### Documentation
 
 - **Chinese README links and package metadata ([#1511](https://github.com/ffroliva/gflow-cli/issues/1511)).** The language switch in `README.md` points at the `main` copy of `README.zh-CN.md`, and `pyproject.toml` lists it under `[project.urls]` as `Documentation (简体中文)`.
