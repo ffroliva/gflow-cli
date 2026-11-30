@@ -65,8 +65,13 @@ async def _request(tmp_path: Path, source: Source, *, video: bool) -> Any:
         return GenerateImageRequest(aspect=Aspect.PORTRAIT, model=Model.NARWHAL, **common)
 
     prompt = f"@{_NAME} walks through rain"
+    look = tmp_path / "look.png"
+    look.write_bytes(b"png")
+    # r2v needs a --ref or --reference-entity before a prompt mention is looked up (#1213).
     req: Any = (
-        GenerateVideoRequest(prompt=prompt, mode=Mode.T2V, aspect=VideoAspect.PORTRAIT)
+        GenerateVideoRequest(
+            prompt=prompt, mode=Mode.R2V, aspect=VideoAspect.PORTRAIT, reference_images=(look,)
+        )
         if video
         else GenerateImageRequest(prompt=prompt, aspect=Aspect.PORTRAIT, model=Model.NARWHAL)
     )

@@ -86,8 +86,9 @@ On an account Flow serves from `flow.google.com`, `image t2i`, `image i2i` and `
 character mention (`@Name`, or `--reference-entity` paired with `--reference-entity-name`) through
 the composer's own `@` picker (#723). `@Name` resolves against the same active character catalog
 `gflow character list` reads (#987), so a trashed character does not resolve, and the mention
-sends the character's id together with its exact display name. Other video modes still refuse
-characters (exit 36).
+sends the character's id together with its exact display name. `video r2v` still needs a `--ref`
+image or a `--reference-entity` in the same command: a prompt `@Name` on its own is a usage error
+(exit 2, #1213). Other video modes still refuse characters (exit 36).
 
 - **If the character catalog cannot be read.** An image mention that matches no media asset
   becomes a character **by name**: the name is the **first word after `@`**. A character

@@ -837,7 +837,7 @@ mentions on image **only**:
 |---|---|---|
 | `image t2i` | ✅ | ✅ (in-project asset → `referenceImages`) |
 | `image i2i` | ✅ | ✅ |
-| `video r2v` | ✅ — on flow.google.com through the composer's `@` picker, against the active character catalog | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
+| `video r2v` | ✅ with at least one `--ref` or `--reference-entity` in the same command (a prompt `@Name` alone is exit 2, #1213); on flow.google.com through the composer's `@` picker, against the active character catalog | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
 | `video t2v` | ✅ where Flow serves labs (not observed this cycle); not ported to the migrated composer yet; on flow.google.com gflow refuses character references before submit (**exit 36**) | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
 
 Rules:
