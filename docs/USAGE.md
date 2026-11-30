@@ -1679,7 +1679,8 @@ To author your own tool, drop a TOML in `<GFLOW_CLI_HOME>/tools/` — see
 Join one or more local video files or catalog media IDs into an MP4. This command
 works entirely on your machine and uses no Flow credits. Catalog IDs need a local
 copy whose recorded size and SHA-256 still match. Assembly decodes with PyAV, so it
-needs the `chain` extra: `pip install 'gflow-cli[chain]'`.
+needs the `chain` extra (install line under
+[`gflow video transcribe`](#gflow-video-transcribe-and-gflow-video-captions)).
 
 ```text
 gflow video assemble CLIPS... --out-file PATH [OPTIONS]

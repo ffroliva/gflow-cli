@@ -200,6 +200,6 @@ surfaces that support character entities (the tab set varies by mode), and a
   `gflow_media_trash` / `gflow_media_restore`) move a generated item to Flow's
   restorable Trash and back, credit-free, and keep the catalog row's status in step. See
   [USAGE § `gflow media trash` and `gflow media restore`](USAGE.md#gflow-media-trash-and-gflow-media-restore).
-- **Local post-processing extras**: assembling, captioning and transcribing library
-  videos locally needs the `chain` extra (`pip install 'gflow-cli[chain]'`); the Edge
-  narration provider needs `tts` (`pip install 'gflow-cli[tts]'`).
+- **Local post-processing**: assembling, captioning and transcribing library videos
+  needs an optional extra; see
+  [USAGE § `gflow video transcribe`](USAGE.md#gflow-video-transcribe-and-gflow-video-captions).

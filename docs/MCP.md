@@ -88,12 +88,13 @@ into a local clip or transcribes first when `srt` is omitted (`position`: `'bott
 (`margin >= 0`, `font_size` `1`–`1000`, `box_opacity` `0.0`–`1.0`), and a value outside them, or a boolean, is refused by
 the protocol's argument validation with `isError: true` and a plain validation message rather
 than a problem-details envelope; nothing is rendered or spent. Both tools are direct,
-credit-free calls and need the `chain` extra (`pip install 'gflow-cli[chain]'`; `gflow_video_assemble` needs it too); output files stay inside `GFLOW_CLI_OUTPUT_DIR`. The Google Gemini default
+credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-transcribe-and-gflow-video-captions)); output files stay inside `GFLOW_CLI_OUTPUT_DIR`. The Google Gemini default
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
+`gflow_video_assemble` needs the `chain` extra too.
 
 `gflow_narrate(text, out_file, provider, voice, rate, pitch)` is the direct,
 credit-free twin of `gflow audio narrate`; the Edge provider needs the `tts` extra
-(`pip install 'gflow-cli[tts]'`). It stays registered under `--no-spend`. Narration text
+([install](USAGE.md#gflow-audio-narrate)). It stays registered under `--no-spend`. Narration text
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
@@ -695,7 +696,7 @@ Because the MCP server runs locally, inheriting the host user's permissions and 
    This prevents crashes caused by non-ASCII prompt strings on Windows.
 4. **Local Rate-Limiting:** Enforces a token-bucket rate limiter with a capacity of 8 tokens and a refill rate of 1 token every 20 seconds (allowing burst filmmaking tasks without timeouts). It limits call rate, not spend. Spend is bounded per call by `max_credits` on `gflow_generate_video` (or the server's `GFLOW_CLI_MAX_CREDITS` default), which refuses before submit when Flow's quote is unreadable or exceeds the cap (exit 45, #1355), and `--no-spend` (item 6) removes the credit-spending tools altogether. There is no per-session or daily cap (#495).
 5. **CLI-MCP Parameter Symmetry:** Two CI layers guard the surfaces against drift: `tests/mcp/test_cli_parity.py` forces an explicit MCP decision (mapped tool or stated exemption) for every CLI leaf command, and `tests/mcp/test_server.py::TestCliMcpParameterSymmetry` compares CLI Click parameters against registered tool signatures for the two generate tools. Parameter-level comparison does not yet cover the other tools.
-6. **No-Spend Mode (#496):** `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`, which also covers `gflow serve`) never registers the credit-spending tools — `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video` and `gflow_edit_video` are absent from `tools/list` entirely, rather than present-but-refusing. Both are gated because image generation is only empirically free and no-spend is a hard guarantee. Listing, instructions, and other read-only tools remain available, as do the credit-free tools `gflow_character_create`, `gflow_media_trash`, `gflow_media_restore`, `gflow_narrate`, `gflow_video_assemble`, `gflow_video_transcribe` and `gflow_video_captions`.
+6. **No-Spend Mode (#496):** `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`, which also covers `gflow serve`) never registers the credit-spending tools — `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video` and `gflow_edit_video` are absent from `tools/list` entirely, rather than present-but-refusing. Both are gated because image generation is only empirically free and no-spend is a hard guarantee. Listing, instructions, and other read-only tools remain available, and every other tool stays registered.
 
 ---
 

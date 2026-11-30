@@ -196,7 +196,7 @@ gflow video t2v "Slow cinematic push-in on a sunlit forest clearing" --aspect 16
 # or mint a reusable Character (face + body reference); it needs a project id:
 # `gflow project create` makes a project; `gflow project list` shows the projects recorded in the local catalog
 gflow character create --project <project-id> --name "Aria" --face-prompt "..." --body-prompt "..."
-# or build one from your own images (free; accounts served flow.google.com, where --face-prompt exits 7):
+# or build one from your own images (free; see docs/USAGE.md, `gflow character create`):
 gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 

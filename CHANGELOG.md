@@ -142,6 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hint said nothing was charged). Every hint for this
   refusal names the same 30-60 minute cooldown in `docs/ACCOUNT_SAFETY.md`.
 
+- **The Docker image installs the `chain` and `tts` extras** ([#1407](https://github.com/ffroliva/gflow-cli/issues/1407)). `video assemble`, `video transcribe`, `video captions` and `audio narrate` (Edge) now work in the image; it grows by about 100 MB for `av`, which bundles FFmpeg.
+
 ### Fixed
 
 - **A `veo_` token in the prompt no longer fails a start+end run (#1596).** The submit guards read the model key from the request body with the prompt removed, so a prompt such as `dolly in, veo_3 style` is no longer taken for the key (exit 7); the image-to-video and references guards read the key the same way.
@@ -204,8 +206,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   index routes, architecture inventory, configuration, authentication, capabilities, media
   library, character and MCP pages now cover `video transcribe` / `captions`, `audio narrate`,
   `media trash` / `restore`, `--max-credits` on `video chain`, `video extend` and `movie run`,
-  the `chain` and `tts` extras, and `character create --image`; the Docker image installs both
-  extras.
+  the `chain` and `tts` extras, and `character create --image`.
 
 ## [0.108.0] — 2026-11-28
 
