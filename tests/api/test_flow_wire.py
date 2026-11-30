@@ -138,6 +138,49 @@ async def test_a_second_read_in_the_process_reuses_at(profile: Path, flow: _Flow
     assert len(flow.posts) == 2
 
 
+_ZERO_REPLY = (
+    ")]}'\n\n10\n"
+    '[["wrb.fr","nzlxg","[null,1,2,2,null,null,[1797690472,788000000]]",'
+    'null,null,null,"generic"]]\n'
+)
+
+
+async def test_a_zero_balance_reads_as_zero_and_keeps_the_token(profile: Path, flow: _Flow) -> None:
+    """#1632: the measured zero-balance frame is a reading, not an unparseable reply."""
+    flow.rpc = lambda _r: httpx.Response(200, text=_ZERO_REPLY)
+
+    assert (await flow_wire.read_credits(profile)).credits == 0
+    assert (await flow_wire.read_credits(profile)).credits == 0
+    assert len(flow.gets) == 1  # `at` was not dropped as after a bad reply
+    assert len(flow.posts) == 2
+
+
+async def test_a_zero_balance_refuses_a_direct_submit_with_exit_37(
+    profile: Path, flow: _Flow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1632: the pre-submit gate sees the measured zero frame as 0 credits and raises exit 37;
+    the balance read is the only request sent."""
+    from gflow_cli.api.transports.direct_http._transport import refuse_empty_balance
+    from gflow_cli.config import reset_settings
+    from gflow_cli.errors import InsufficientCreditsError, exit_code_for
+
+    flow.rpc = lambda _r: httpx.Response(200, text=_ZERO_REPLY)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
+
+    with pytest.raises(InsufficientCreditsError) as refused:
+        await refuse_empty_balance(profile)
+
+    assert exit_code_for(refused.value) == 37
+    assert [p.url.params["rpcids"] for p in flow.posts] == ["nzlxg"]
+    hint = refused.value.remediation_hint
+    # Not the class default: no submit control was replaced and no cheaper model is implied.
+    assert "replaced the submit control" not in hint and "cheaper" not in hint, hint
+    assert "0 credits" in hint and "nothing was sent" in hint, hint
+    # Nothing measured a monthly grant; an explicit --model leaves the direct route.
+    assert "monthly" not in hint and "--model" in hint, hint
+
+
 async def test_five_concurrent_reads_share_one_shell_get(profile: Path, flow: _Flow) -> None:
     """Row 14: the `at` fetch is single-flight under the lock."""
     results = await asyncio.gather(*(flow_wire.read_credits(profile) for _ in range(5)))
