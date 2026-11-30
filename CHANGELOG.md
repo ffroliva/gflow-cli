@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
+
 ### Tests
 
 - The browser-launch and cookie diagnostic events of `FlowApiClient` (`client.persistent_context_launch`, `client.context_cookie_state`, `client.preread_flow_cookies`, `client.context_cookies_seeded`, `client.har_capture_enabled` and their failure events) have their event names and the field keys and values that triage reads pinned by tests, and the remaining mutmut survivors in the client lifecycle are recorded as equivalent in `docs/DEVELOPMENT.md` (#1266).
