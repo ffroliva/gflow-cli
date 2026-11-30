@@ -17,6 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Chinese README links and package metadata ([#1511](https://github.com/ffroliva/gflow-cli/issues/1511)).** The language switch in `README.md` points at the `main` copy of `README.zh-CN.md`, and `pyproject.toml` lists it under `[project.urls]` as `Documentation (简体中文)`.
 
+### Fixed
+
+- **The flow.google.com image e2e tests assert the route each run took.** On an account
+  served flow.google.com, text-to-image at measured settings now goes direct, so three tests
+  in `tests/e2e/test_migrated_host_e2e.py` waited for composer-only signals a direct run never
+  emits: the `migrated.image_settings_applied` log event, the `about:blank` park after a
+  success, and the `nano2.1` model-picker event. Each now reads the route the run reported
+  (`image.route`, or the MCP result's `route`) and requires that route's signal: the
+  `direct.image_post` and `direct.frame_built` events and a page left on the project for a
+  direct run, the composer's events and the park for a UI run. The text-to-image test also
+  requires the other route's event to be absent. Test-only
+  ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
+
 ## [0.109.0] — 2026-11-30
 
 ### Added
