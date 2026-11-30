@@ -1897,10 +1897,15 @@ workflow ids), including on accounts Flow serves from `flow.google.com`. Provide
 gflow character rm --project PROJECT_ID (--id ENTITY_ID | --name NAME) [--yes] [--json] [--profile NAME]
 ```
 
-Deletes a Character by `--id` or `--name`. Provide **exactly one** of `--id` or
-`--name`. Prompts for confirmation unless `--yes` (or `--json`) is supplied; an
-ambiguous `--name` (multiple characters share it) exits with code **11**.
-**FREE** — no reCAPTCHA, no credit (`POST flow:batchDeleteAssets`).
+Removes a Character by `--id` or `--name`. On `flow.google.com` it moves the
+character to the project's Trash, where it can be restored. Trashed characters
+are omitted from `character list` and `character show`. JSON
+output names the removed character under `trashed`. On the labs host, the
+command deletes the character and JSON output uses `deleted`.
+
+Provide exactly one of `--id` or `--name`. The command asks for confirmation
+unless `--yes` or a machine-readable output format is supplied. Unknown IDs
+and ambiguous names exit with code **11**. Neither path spends credits.
 
 ### `gflow character voices`
 

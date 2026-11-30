@@ -473,7 +473,7 @@ gflow-cli 由一个人维护。每个版本都在真实的 Google Flow 上验证
 [![Sponsor $5 one-time](https://img.shields.io/badge/☕_sponsor-$5_one--time-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amount=5)
 [![Sponsor $5 a month](https://img.shields.io/badge/💖_sponsor-$5_a_month-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=monthly&amount=5)
 
-在工作中依赖 gflow-cli？每月的公司赞助档位会在英文版 README 展示贵司 Logo，Silver 及以上档位还享有优先处理 issue 的权益。所有赞助档位及其权益：[docs/SPONSORS.md](docs/SPONSORS.md)。
+在工作中依赖 gflow-cli，或希望触达它的用户？企业可以赞助英文版 README 顶部的推荐横幅或赞助者列表中的一行，均附带可追踪链接。详情：[docs/SPONSORS.md](docs/SPONSORS.md)。
 
 在你的 fork 中修复了 gflow-cli 的问题？欢迎[提交 issue](https://github.com/ffroliva/gflow-cli/issues) 或 pull request，合并到上游的修复对所有人都有帮助。
 
