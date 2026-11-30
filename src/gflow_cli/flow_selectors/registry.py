@@ -9,6 +9,9 @@ State-gated entries (sidebar close) wait for `Reach` — see spec R4.
 
 from __future__ import annotations
 
+from datetime import date
+
+from gflow_cli.api.model_catalog import RETIRES_ON
 from gflow_cli.api.transports import migrated_composer, mode_control, ui_automation
 from gflow_cli.api.transports._mc_common import VIDEO_MODEL_MENU_MATCHERS, ModelMenuMatcher
 from gflow_cli.api.video import VideoModel
@@ -108,12 +111,19 @@ VIDEO_MODEL_MENU: dict[str, ModelMenuMatcher] = {
     for model, matcher in VIDEO_MODEL_MENU_MATCHERS.items()
 }
 #: Shown only for some tiers (Quality) or while Flow throttles (Lower Priority).
-VIDEO_MODEL_MENU_OPTIONAL: frozenset[str] = frozenset(
-    {
-        f"migrated.model_menu.{VideoModel.VEO_3_1_QUALITY.value}",
-        f"migrated.model_menu.{VideoModel.VEO_3_1_LITE_LOWER_PRIORITY.value}",
-    }
-)
+_TIER_OR_LOAD_DEPENDENT = (VideoModel.VEO_3_1_QUALITY, VideoModel.VEO_3_1_LITE_LOWER_PRIORITY)
+
+
+def video_model_menu_optional(today: date) -> frozenset[str]:
+    """The picker entries whose absence is not drift on ``today``.
+
+    Tier- or load-dependent entries always; a model from :data:`RETIRES_ON` from its
+    announced date on, so a planned retirement does not fail the canary every night.
+    """
+    retired = {model for model, day in RETIRES_ON.items() if day <= today}
+    return frozenset(
+        f"migrated.model_menu.{model.value}" for model in {*_TIER_OR_LOAD_DEPENDENT, *retired}
+    )
 
 
 def for_surface(surface_key: str) -> tuple[Selector, ...]:

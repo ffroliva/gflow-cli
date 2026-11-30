@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import os
 import sys
 from collections.abc import Sequence
@@ -140,14 +141,26 @@ async def read_video_model_menu(page: Page) -> tuple[list[str], str, str]:
         button = await _visible_model_picker(page, pane, what="model picker")
         await button.click(timeout=4000)
         items = page.locator(MENU_ITEM)
-        await items.first.wait_for(state="visible", timeout=5000)
-        offered = [t.strip() for t in await items.all_text_contents()]
-        await page.keyboard.press("Escape")  # one Escape closes the menu, not the pane
-        await asyncio.sleep(0.3)
-    finally:
+        try:
+            await items.first.wait_for(state="visible", timeout=5000)
+            offered = [t.strip() for t in await items.all_text_contents()]
+        finally:
+            # The menu closes first: left open it blocks the Image radio. One Escape closes
+            # the menu, not the pane; with no menu up it would close the pane instead.
+            if await items.first.is_visible():
+                await page.keyboard.press("Escape")
+                await asyncio.sleep(0.3)
         if restore_image:
             await composer._select(page, pane, axis="mode", lig="image")  # noqa: SLF001
-        await composer._close_pane(page)  # noqa: SLF001
+    except BaseException:
+        # As the driver's apply_video_settings: cleanup is best-effort here and never
+        # replaces the error already travelling.
+        if restore_image:
+            with contextlib.suppress(Exception):
+                await composer._select(page, pane, axis="mode", lig="image")  # noqa: SLF001
+        await composer._close_pane(page, strict=False)  # noqa: SLF001
+        raise
+    await composer._close_pane(page, strict=True)  # noqa: SLF001
     after = (await trigger.text_content() or "").strip()
     return offered, before, after
 

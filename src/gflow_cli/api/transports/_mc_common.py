@@ -53,7 +53,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 
     from playwright.async_api import Page
 
@@ -532,6 +532,10 @@ class ModelMenuMatcher:
             return True
         exclusions = (self.excludes,) if isinstance(self.excludes, str) else self.excludes
         return all(exclusion.casefold() not in folded for exclusion in exclusions)
+
+    def hits(self, offered: Sequence[str]) -> list[int]:
+        """The indexes of the menu items this entry matches; one is the only usable count."""
+        return [index for index, text in enumerate(offered) if self.matches(text)]
 
 
 #: Every model the migrated menu can be *driven* to, including the lower-priority Lite

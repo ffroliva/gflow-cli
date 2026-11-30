@@ -66,12 +66,14 @@ def grade_menu(
 
     ``offered`` is the menu's item texts, or None where this arm renders no menu. An
     entry must match exactly one item: the driver refuses two hits, so two is drift.
-    An ``optional`` entry (shown only for some tiers or loads) may be absent.
+    An ``optional`` entry (shown only for some tiers or loads) may be absent, and may
+    match several items: the bare ``[Lower Priority]`` tag matches every throttled model,
+    which is Flow's load, not a moved selector. The printed menu names them.
     """
     results: list[Outcome] = []
     for key, matcher in entries.items():
-        hits = [i for i, text in enumerate(offered or ()) if matcher.matches(text)]
-        if len(hits) == 1:
+        hits = matcher.hits(offered or ())
+        if len(hits) == 1 or (hits and key in optional):
             results.append(Outcome(key, Grade.HIT, 0))
         elif hits:
             results.append(Outcome(key, Grade.AMBIGUOUS, 0))
