@@ -195,13 +195,15 @@ def image_result(
     saved_paths: list[Path],
     ref_count: int | None = None,
     requested: int | None = None,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a single-prompt ``image t2i`` / ``image i2i`` run.
 
     Every field captured by :class:`gflow_cli.api.dto.GeneratedImage` is
     surfaced (nothing dropped); ``local_path`` is the on-disk PNG the CLI
     downloaded. ``ref_count`` is set only by i2i (None ⇒ key omitted).
-    ``requested`` adds ``warnings`` when Flow returned fewer images (#1489).
+    ``requested`` adds ``warnings`` when Flow returned fewer images (#1489);
+    ``warnings`` appends the saved-file checks (#1534, ``saved_images_warnings``).
     ``saved_paths`` shorter than ``images`` is a partial result (#1477): the saved
     ones are listed and the rest named in ``missing_media_ids``.
     """
@@ -236,8 +238,9 @@ def image_result(
         payload.update(_path_fields(images[0]))  # one submit: every image shares its path
     if ref_count is not None:
         payload["ref_count"] = ref_count
-    if requested is not None and (warnings := images_missing_warning(requested, len(images))):
-        payload["warnings"] = warnings
+    found = images_missing_warning(requested, len(images)) if requested is not None else []
+    if found := [*found, *(warnings or [])]:
+        payload["warnings"] = found
     missing = [img.media_name for img in images[len(items) :]]
     payload.update(partial_result_fields(requested or len(images), len(items), missing))
     return payload

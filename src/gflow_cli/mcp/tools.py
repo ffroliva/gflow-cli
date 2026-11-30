@@ -1048,7 +1048,8 @@ def _build_video_media_inputs(
         "the reCAPTCHA token; other shapes open a visible browser (browser_visibility "
         "overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
-        "to warnings."
+        "to warnings, and a saved image off the requested aspect, identical to a reference "
+        "or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file."
     ),
 )
 @_guarded

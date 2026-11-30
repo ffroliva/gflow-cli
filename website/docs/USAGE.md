@@ -2633,7 +2633,15 @@ use. When set:
   `3 of 4 images returned`; `gflow run --resume` generates a short row again in
   full. Runs that read the images off the page instead of
   Flow's reply (Agent mode, an agent-only composer, a lost reply) fail when some
-  are missing. Single-prompt only — `--json` rejects
+  are missing. Every saved image is also checked against the request, at no cost
+  (one read of the file just written): a decoded size more than 5 % off the requested
+  aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
+  a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
+  and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each
+  entry carries the image's `media_name` and joins the same `warnings` list; without
+  `--json` it is a yellow line under the table, and `gflow run` / `gflow image batch`
+  add it to the row. A check never fails the run and never moves or deletes the file.
+  Single-prompt only — `--json` rejects
   multi-prompt batches with a Click usage error.
   **`model_name_type` is `null` when Flow served the account from
   `flow.google.com`** — that host's reply carries no model field, and gflow

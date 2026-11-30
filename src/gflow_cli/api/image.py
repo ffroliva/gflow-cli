@@ -23,12 +23,12 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.config import UiMode
@@ -49,6 +49,9 @@ __all__ = [
     "exit_if_partial",
     "partial_missing_ids",
     "partial_result_fields",
+    "TINY_IMAGE_BYTES",
+    "describe_result_warning",
+    "saved_images_warnings",
     "_build_batch_generate_images_body",
 ]
 
@@ -131,6 +134,89 @@ def exit_if_partial(images: Sequence[GeneratedImage], saved_paths: Sequence[Path
     """#1477: exit 80 once a partial result has been printed and recorded."""
     if len(saved_paths) < len(images):
         raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+
+
+#: #1534: a saved image smaller than this is probably a placeholder or an error image.
+TINY_IMAGE_BYTES = 8 * 1024
+#: #1534: Flow's sizes are near, not exact, ratios (1376x768 for 16:9 is 0.8 % off).
+_ASPECT_TOLERANCE = 0.05
+
+
+def saved_images_warnings(
+    req: GenerateImageRequest,
+    images: Sequence[GeneratedImage],
+    saved_paths: Sequence[Path],
+    reference_files: Sequence[Path] = (),
+) -> list[dict[str, Any]]:
+    """#1534: check each saved image against its request; warnings only, the file is kept.
+
+    ``aspect_mismatch`` (decoded size off the requested ratio by more than 5 %),
+    ``echoed_reference`` (byte-identical to a local reference: ``reference_files``, the
+    request's ``ref_paths``, or a ref's ``local_path``/``local_sha256``) and ``tiny_file``
+    (under 8 KB). Zero cost: one read of a file just written, no network.
+    """
+    import hashlib
+
+    import structlog
+
+    from gflow_cli.storage import is_cloud_path
+
+    refs = {r.local_sha256 for r in req.refs if r.local_sha256}
+    files = {
+        *reference_files,
+        *req.ref_paths,
+        *(Path(r.local_path) for r in req.refs if r.local_path),
+    }
+    for file in files:
+        try:
+            refs.add(hashlib.sha256(file.read_bytes()).hexdigest())
+        except OSError:
+            continue  # a reference gone since the upload has nothing to compare with
+    want = _ASPECT_TO_CLI.get(req.aspect)
+    warnings: list[dict[str, Any]] = []
+    for image, path in zip(images, saved_paths, strict=False):  # saved_paths is a prefix
+        if is_cloud_path(path):  # shortcut: no read-back of an upload; check if users ask
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        found = _image_warnings(data, want, refs)
+        for warning in found:
+            warning["media_name"] = image.media_name
+            structlog.get_logger(__name__).warning("image.result_check", **warning)
+        warnings.extend(found)
+    return warnings
+
+
+def _image_warnings(data: bytes, want: str | None, refs: set[str]) -> list[dict[str, Any]]:
+    import hashlib
+
+    from gflow_cli.paths import image_dimensions, jpeg_exif_orientation
+
+    found: list[dict[str, Any]] = []
+    if want is not None and (size := image_dimensions(data)) is not None:
+        w, h = size if jpeg_exif_orientation(data) < 5 else size[::-1]  # displayed size
+        a, b = (int(x) for x in want.split(":"))
+        if abs(w * b / (h * a) - 1) > _ASPECT_TOLERANCE:
+            found.append({"type": "aspect_mismatch", "requested": want, "width": w, "height": h})
+    if refs and hashlib.sha256(data).hexdigest() in refs:
+        found.append({"type": "echoed_reference"})
+    if len(data) < TINY_IMAGE_BYTES:
+        found.append({"type": "tiny_file", "bytes": len(data), "min_bytes": TINY_IMAGE_BYTES})
+    return found
+
+
+def describe_result_warning(warning: Mapping[str, Any]) -> str:
+    """#1534: the console line for one :func:`saved_images_warnings` entry."""
+    media = warning.get("media_name", "")
+    kind = warning.get("type")
+    if kind == "aspect_mismatch":
+        got = f"{warning['width']}x{warning['height']}"
+        return f"Warning: {media} is {got}, not the requested {warning['requested']}."
+    if kind == "echoed_reference":
+        return f"Warning: {media} is byte-identical to a reference image."
+    return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."
 
 
 class Aspect(StrEnum):
@@ -255,6 +341,7 @@ _ASPECT_FROM_CLI: Mapping[str, Aspect] = MappingProxyType(
         "3:4": Aspect.PORTRAIT_THREE_FOUR,
     },
 )
+_ASPECT_TO_CLI: Mapping[Aspect, str] = MappingProxyType({v: k for k, v in _ASPECT_FROM_CLI.items()})
 
 _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
     {

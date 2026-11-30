@@ -21,7 +21,11 @@ from gflow_cli._cli_helpers import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import resolve_max_credits
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint, ProjectInfo
-from gflow_cli.api.image import GenerateImageRequest, partial_missing_ids
+from gflow_cli.api.image import (
+    GenerateImageRequest,
+    partial_missing_ids,
+    saved_images_warnings,
+)
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
@@ -225,6 +229,7 @@ class FlowWorker:
         images: list[GeneratedImage],
         save_checkpoint: Callable[..., None],
         saved_count: int,
+        result_warnings: list[dict[str, Any]],
     ) -> None:
         save_checkpoint(
             "completed",
@@ -233,6 +238,7 @@ class FlowWorker:
             workflow_ids=tuple(img.workflow_id for img in images if img.workflow_id),
             catalog_operation_id=recorded_op_id,
             missing_media_ids=tuple(img.media_name for img in images[saved_count:]),
+            result_warnings=result_warnings,
         )
         self.repo.update_task_status(
             task_id,
@@ -283,6 +289,7 @@ class FlowWorker:
             workflow_ids: tuple[str, ...] = (),
             catalog_operation_id: str | None = None,
             missing_media_ids: tuple[str, ...] = (),
+            result_warnings: list[dict[str, Any]] | None = None,
         ) -> None:
             # Observer-exception policy (C1 deferred decision): a checkpoint-persist
             # failure MUST NOT abort a generation already in flight — that would
@@ -300,6 +307,7 @@ class FlowWorker:
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
                     missing_media_ids=missing_media_ids,
+                    result_warnings=result_warnings or (),
                 )
             except Exception as exc:
                 logger.warning(
@@ -407,6 +415,7 @@ class FlowWorker:
                                 on_checkpoint=observe_checkpoint,
                             )
 
+                        local_refs = req.ref_paths  # #1534: an uploaded ref keeps no local path
                         # #772: a local ref goes into the project once; later tasks mention it.
                         images, req = await generate_reusing_uploads(
                             client,
@@ -501,6 +510,9 @@ class FlowWorker:
                                     exc, images=images, saved_paths=saved_paths
                                 )
                             raise
+                        result_warnings = saved_images_warnings(
+                            req, images, saved_paths, local_refs
+                        )
                 except Exception as exc:
                     logger.warning("Failed during image generation or recording", exc_info=exc)
                     raise
@@ -512,6 +524,7 @@ class FlowWorker:
                     images=images,
                     save_checkpoint=save_checkpoint,
                     saved_count=len(saved_paths),
+                    result_warnings=result_warnings,
                 )
 
             elif task.task_type in ("t2v", "i2v", "r2v"):

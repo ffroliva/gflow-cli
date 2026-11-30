@@ -65,10 +65,12 @@ from gflow_cli.api.image import (
     ImageRef,
     Model,
     ThinkingLevel,
+    describe_result_warning,
     exit_if_partial,
     partial_missing_ids,
     recorded_in_project,
     reference_cap_for,
+    saved_images_warnings,
 )
 from gflow_cli.api.image_upscale import TargetResolution, UpsampleImageRequest
 from gflow_cli.api.submit_policy import BrowserVisibility
@@ -1366,6 +1368,7 @@ async def _run_t2i(
                 operation_kind="t2i",
                 undownloaded=undownloaded,
             )
+            checks = saved_images_warnings(req, images, saved_paths)  # #1534
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
@@ -1379,11 +1382,12 @@ async def _run_t2i(
                         images=images,
                         saved_paths=saved_paths,
                         requested=count,
+                        warnings=checks,
                     ),
                 )
             else:
                 _print_t2i_summary(images, saved_paths)
-                _print_missing_images_note(count, len(images))
+                _print_missing_images_note(count, len(images), checks)
 
             _record_generated_images_safe(
                 recorder,
@@ -1418,10 +1422,12 @@ async def _run_t2i(
         recorder.close()
 
 
-def _print_missing_images_note(requested: int, returned: int) -> None:
-    """#1489: one line under the table when Flow returned fewer images than requested."""
+def _print_missing_images_note(requested: int, returned: int, warnings: list[Any]) -> None:
+    """Lines under the table: fewer images than requested (#1489), result checks (#1534)."""
     if returned < requested:
         console.print(f"{returned} of {requested} images returned. {IMAGES_MISSING_HINT}")
+    for warning in warnings:
+        console.print(escape(describe_result_warning(warning)), style="yellow")
 
 
 def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
@@ -1909,6 +1915,7 @@ async def _run_i2i(
                     ),
                 )
 
+            local_refs = req.ref_paths  # #1534: an uploaded ref keeps no local path
             # #772: a local --ref goes into the project once; later runs mention it.
             (images, saved_paths), req = await generate_reusing_uploads(
                 client,
@@ -1919,6 +1926,7 @@ async def _run_i2i(
                 project=project,
                 generate=_generate,
             )
+            checks = saved_images_warnings(req, images, saved_paths, local_refs)  # #1534
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
@@ -1933,11 +1941,12 @@ async def _run_i2i(
                         saved_paths=saved_paths,
                         ref_count=n_refs,
                         requested=count,
+                        warnings=checks,
                     ),
                 )
             else:
                 _print_i2i_summary(images, saved_paths)
-                _print_missing_images_note(count, len(images))
+                _print_missing_images_note(count, len(images), checks)
 
             _record_generated_images_safe(
                 recorder,

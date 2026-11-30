@@ -290,7 +290,11 @@ def build_image_request(payload: dict[str, Any]) -> GenerateImageRequest:
 
 def task_warnings(task: QueueTask) -> dict[str, Any]:
     """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``."""
-    warnings = [*_retirement_warnings(task), *_missing_image_warnings(task)]
+    warnings = [
+        *_retirement_warnings(task),
+        *_missing_image_warnings(task),
+        *_result_check_warnings(task),
+    ]
     return {"warnings": warnings} if warnings else {}
 
 
@@ -331,6 +335,19 @@ def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:
     if not isinstance(media_ids, list) or not media_ids:
         return []
     return images_missing_warning(requested, len(cast("list[object]", media_ids)))
+
+
+def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
+    """#1534: the saved-file checks the worker wrote into the completion checkpoint."""
+    checkpoint: object = task.checkpoint
+    found = (
+        cast("dict[str, object]", checkpoint).get("result_warnings")
+        if isinstance(checkpoint, dict)
+        else None
+    )
+    if not isinstance(found, list):  # absent, or a hand-edited row; the reply must still go out
+        return []
+    return [cast("dict[str, Any]", w) for w in cast("list[object]", found) if isinstance(w, dict)]
 
 
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:

@@ -1373,26 +1373,22 @@ async def test_an_odd_src_does_not_crash_the_size_warning(src: str) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("aspect", "size", "warned"),
+    ("aspect", "size"),
     [
-        (image_api.Aspect.PORTRAIT, (1200, 896), True),
-        (image_api.Aspect.PORTRAIT, (896, 1200), False),
-        (image_api.Aspect.SQUARE, (1024, 1024), False),
-        (image_api.Aspect.SQUARE, (1200, 896), True),
-        (image_api.Aspect.LANDSCAPE, (0, 0), False),  # unknown size: nothing to compare
+        (image_api.Aspect.PORTRAIT, (1200, 896)),
+        (image_api.Aspect.SQUARE, (1024, 1024)),
+        (image_api.Aspect.LANDSCAPE, (0, 0)),  # unknown size
     ],
 )
-async def test_an_image_in_the_wrong_orientation_is_warned_about_and_kept(
+async def test_an_image_in_the_wrong_orientation_is_kept_with_its_size(
     page: Page,
     monkeypatch: pytest.MonkeyPatch,
     aspect: image_api.Aspect,
     size: tuple[int, int],
-    warned: bool,
 ) -> None:
     """PREDICT mitigation 2: the directive asks for an aspect the agent may ignore. The
-    run is already billed and the file is valid, so a mismatch warns and keeps it."""
-    from structlog.testing import capture_logs
-
+    run is already billed and the file is valid, so the image is kept; the aspect is
+    checked on the saved file, like every other image path (#1534)."""
     from gflow_cli.config import reset_settings
 
     async def sized(*_: Any) -> tuple[int, int]:
@@ -1402,16 +1398,10 @@ async def test_an_image_in_the_wrong_orientation_is_warned_about_and_kept(
     monkeypatch.setenv("GFLOW_CLI_AGENT_CONFIRM", "account")
     reset_settings()
     await _load(page, kind="image")
-    with capture_logs() as logs:
-        (image,) = await aoc.run_agent_images(
-            page, image_api.GenerateImageRequest(prompt="x", aspect=aspect), project_id="p1"
-        )
+    (image,) = await aoc.run_agent_images(
+        page, image_api.GenerateImageRequest(prompt="x", aspect=aspect), project_id="p1"
+    )
     assert image.dimensions == size
-    hits = [e for e in logs if e["event"] == "migrated.agent_only.aspect_mismatch"]
-    assert bool(hits) is warned
-    if warned:
-        assert hits[0]["requested"] == aspect.value
-        assert hits[0]["got"] == f"{size[0]}x{size[1]}"
 
 
 @pytest.mark.parametrize(
