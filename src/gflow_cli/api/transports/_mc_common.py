@@ -215,16 +215,21 @@ _PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
 async def guard_promo(page: Page) -> None:
     """Close the promo whenever it covers a click on this page, for the page's life (#1641).
 
-    On a project page the promo opens about a second after every load, after a one-shot
-    dismissal has already looked, so the handler stays installed. Installed once per page:
+    The promo renders after the page settles and returns on every load (#1557), about a
+    second after a one-shot dismissal has already looked, so the handler stays installed
+    and Playwright runs it whenever the promo is up before (or while retrying) an action. Installed once per page:
     a second registration of the same locator would run the handler twice. Best-effort:
     a guard that cannot install is logged, and the blocked click reports the promo.
     """
     if page in _PROMO_GUARDED:
         return
     try:
-        await page.add_locator_handler(page.locator(PROMO_DIALOG_CLOSE).first, _close_promo)
-    except Exception as e:  # noqa: BLE001 - best-effort, never the failure itself
+        # no_wait_after: a close that fails must not hold every later action waiting for
+        # the promo to hide; the blocked action then reports the occluder itself.
+        await page.add_locator_handler(
+            page.locator(PROMO_DIALOG_CLOSE).first, _close_promo, no_wait_after=True
+        )
+    except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
         log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
         return
     _PROMO_GUARDED.add(page)
@@ -232,23 +237,13 @@ async def guard_promo(page: Page) -> None:
 
 @asynccontextmanager
 async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
-    """Close Flow's bonus-credit promo whenever it covers a click inside the block (#1557).
+    """The promo guard around a block that clicks (#1557); it stays for the page's life.
 
-    The promo renders after the page settles, so a dismissal right after load comes too
-    early. Playwright runs this handler whenever the promo is up before (or while
-    retrying) an action; a page without it pays nothing. The handler is removed on exit
-    because the page is pooled. A page :func:`guard_promo` already covers is left alone:
-    removing the locator's handlers here would remove that guard too.
+    Removing it on exit would remove a guard the editor gate installed, and the promo
+    returns on every load anyway (#1641).
     """
-    if page in _PROMO_GUARDED:
-        yield
-        return
-    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
-    await page.add_locator_handler(promo, _close_promo)
-    try:
-        yield
-    finally:
-        await page.remove_locator_handler(promo)
+    await guard_promo(page)
+    yield
 
 
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is

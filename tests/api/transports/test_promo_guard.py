@@ -33,7 +33,8 @@ class _Page:
     def locator(self, sel: str) -> _Loc:
         return _Loc(self, sel)
 
-    async def add_locator_handler(self, locator: _Loc, handler: Any, **_: Any) -> None:
+    async def add_locator_handler(self, locator: _Loc, handler: Any, **kw: Any) -> None:
+        self.handler_kwargs = kw
         if self.add_raises:
             raise RuntimeError("page closed")
         self.handlers.setdefault(locator.sel, []).append(handler)
@@ -56,6 +57,15 @@ async def test_a_promo_that_opens_after_the_gate_is_closed() -> None:
     assert page.clicked == [mc.PROMO_DIALOG_CLOSE]
 
 
+async def test_a_close_that_fails_does_not_hold_later_actions() -> None:
+    # Playwright otherwise waits, after the handler, for the promo to hide before every
+    # action: a failed close would stall the page instead of naming the occluder.
+    page = _Page()
+    await mc.guard_promo(page)  # type: ignore[arg-type]
+
+    assert page.handler_kwargs == {"no_wait_after": True}
+
+
 async def test_the_guard_is_installed_once_per_page() -> None:
     page = _Page()
     await EditorGateMixin._dismiss_dialog(page)  # type: ignore[arg-type]
@@ -74,13 +84,14 @@ async def test_a_scoped_promo_block_leaves_the_page_guard_in_place() -> None:
     assert len(page.handlers[mc.PROMO_DIALOG_CLOSE]) == 1
 
 
-async def test_a_scoped_promo_block_on_an_unguarded_page_cleans_up() -> None:
+async def test_a_scoped_promo_block_installs_the_page_guard() -> None:
     page = _Page()
 
     async with mc.promo_dismissed(page):  # type: ignore[arg-type]
-        assert len(page.handlers[mc.PROMO_DIALOG_CLOSE]) == 1
+        pass
+    await mc.guard_promo(page)  # type: ignore[arg-type]
 
-    assert mc.PROMO_DIALOG_CLOSE not in page.handlers
+    assert len(page.handlers[mc.PROMO_DIALOG_CLOSE]) == 1
 
 
 async def test_a_guard_that_cannot_install_is_logged_and_retried_next_time(
