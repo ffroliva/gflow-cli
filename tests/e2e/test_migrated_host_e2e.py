@@ -34,6 +34,8 @@ from gflow_cli.config import reset_settings
 from gflow_cli.errors import FlowHostMigratedError, UiSelectorDriftError
 from gflow_cli.mcp import tools as mcp_tools
 
+from tests.e2e._visibility import OUTER_KILL_SWITCH
+
 pytestmark = pytest.mark.e2e
 
 _PROJECT_ENV = "GFLOW_CLI_E2E_PROJECT"
@@ -488,7 +490,12 @@ async def test_e2e_t2i_runs_on_a_moved_account(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
-    """A moved profile uses the page-owned ``ogiZ0b`` submit and returns an image."""
+    """A moved profile returns an image and the log names the route the run took.
+
+    The default transport posts ``ogiZ0b`` directly (``direct.image_post``); under
+    ``GFLOW_CLI_TRANSPORT=ui_automation`` the page-owned composer applies the settings
+    (``migrated.image_settings_applied``).
+    """
     project = _project_id()
     _set_flow_host(monkeypatch, None)
     req = GenerateImageRequest(
@@ -505,7 +512,8 @@ async def test_e2e_t2i_runs_on_a_moved_account(
     assert image.fife_url.startswith("https://flow-content.google/image/")
     assert image.dimensions[0] > 0 and image.dimensions[1] > 0
     events = [str(e.get("event")) for e in install_log_capture.entries]
-    assert "migrated.image_settings_applied" in events
+    route_event = "migrated.image_settings_applied" if OUTER_KILL_SWITCH else "direct.image_post"
+    assert route_event in events
     assert "ui_driver.migrated_host_bail" not in events
 
 
