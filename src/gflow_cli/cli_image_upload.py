@@ -11,6 +11,7 @@ import asyncio
 from pathlib import Path
 
 import click
+import structlog
 from rich.console import Console
 
 from gflow_cli import json_output
@@ -36,6 +37,7 @@ from gflow_cli.errors import DataStoreError
 from gflow_cli.paths import extension_from_magic, image_dimensions
 
 console = Console()
+log = structlog.get_logger(__name__)
 _PROJECT_TITLE = "gflow-cli upload"
 
 
@@ -157,11 +159,16 @@ async def _run_upload(
                 console.print(f"  Project: [dim]{project.project_id}[/dim]")
                 console.print(f"  Uploading {image_path.name}...")
             asset = await _upload(client, project.project_id, image_path, data)
-        _record(recorder, profile_name, profile_dir, project, asset, image_path)
+            # Inside the client: a close that hangs or raises must not hide a stored upload.
+            _record(recorder, profile_name, profile_dir, project, asset, image_path, as_json)
+            _report(asset, project, data, as_json=as_json)
     finally:
         recorder.close()
+
+
+def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: bool) -> None:
     if as_json:
-        ext = extension_from_magic(data[:12]) or ".png"
+        ext = extension_from_magic(data[:12]) or ""  # validated: always a known image
         json_output.emit(
             {
                 "status": "ok",
@@ -170,8 +177,8 @@ async def _run_upload(
                 "bytes": len(data),
                 "project_id": project.project_id,
                 "display_name": asset.display_name,
-                "width": asset.width,
-                "height": asset.height,
+                "width": asset.width or None,  # null when the header is unreadable
+                "height": asset.height or None,
             }
         )
         return
@@ -208,8 +215,12 @@ def _record(
     project: ProjectInfo,
     asset: AssetInfo,
     image_path: Path,
+    as_json: bool,
 ) -> None:
-    """Catalog the upload: its caption is what a later ``--ref <id>`` finds in place."""
+    """Catalog the upload: its caption is what a later ``--ref <id>`` finds in place.
+
+    A catalog failure never fails the upload; the console line is skipped under ``--json``
+    so stdout stays one JSON document."""
     try:
         recorder.record_upload_image(
             profile_name=profile_name,
@@ -219,10 +230,15 @@ def _record(
             image_path=image_path,
         )
     except DataStoreError as exc:
-        from gflow_cli.cli_image import (  # noqa: PLC0415 - cli_image imports this module
-            _warn_persistence_failed_after_success,  # pyright: ignore[reportPrivateUsage]
+        log.warning(
+            "data.persistence_failed_after_success",
+            error_class=type(exc).__name__,
+            detail=exc.detail or str(exc),
+            route=exc.route,
+            flow_media_id=asset.name,
+            local_path=str(image_path),
         )
-
-        _warn_persistence_failed_after_success(
-            exc=exc, flow_media_id=asset.name, local_path=image_path
-        )
+        if not as_json:
+            console.print(
+                "[yellow]The image was uploaded, but local history was not updated.[/yellow]"
+            )

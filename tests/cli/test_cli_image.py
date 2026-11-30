@@ -178,6 +178,38 @@ class TestImageUploadMigrated:
         assert "Not a supported image format" in result.output
         client_cls.assert_not_called()
 
+    def test_a_catalog_failure_keeps_stdout_one_json_document(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        import json
+
+        from gflow_cli.errors import DataStoreError
+
+        class _BrokenRecorder(FakeRecorder):
+            def record_upload_image(self, **kwargs: object) -> None:
+                raise DataStoreError(detail="database is locked")
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        with patch("gflow_cli.cli_image_upload.OperationRecorder.open") as open_:
+            open_.return_value = _BrokenRecorder()
+            result = _invoke_upload(
+                runner, tmp_path, _migrated_client(), str(png), "--project", _PROJECT, "--json"
+            )
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)["media_id"] == _MEDIA  # no console line before it
+
+    def test_the_id_is_printed_even_when_closing_the_client_fails(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        client.__aexit__ = AsyncMock(side_effect=RuntimeError("browser close failed"))
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT)
+        assert result.exit_code != 0  # the close failure is still reported
+        assert _MEDIA in result.output  # but the stored upload's id was printed first
+
     def test_a_flow_rejection_exits_27(self, runner: CliRunner, tmp_path: Path) -> None:
         from gflow_cli.errors import MediaUploadRejectedError
 

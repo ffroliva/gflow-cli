@@ -217,15 +217,24 @@ async def run_direct_upload(
     return ImageRef(name=media_id, display_name=display_name, in_project=True)
 
 
+_INVALID_ARGUMENT = 3  # gRPC: Flow refused the request's content, so nothing was stored
+_UPLOAD_REFUSED_HINT = (
+    "Flow refused this image, so nothing was uploaded and no credits were spent. Check that "
+    "the file opens as a normal PNG, JPEG, WebP or GIF; re-encoding it without metadata "
+    "(for example `ffmpeg -i in.jpg -q:v 2 -map_metadata -1 out.jpg`) often helps."
+)
+
+
 def _upload_refused(ended: DirectAttemptEnded) -> MediaUploadRejectedError | None:
-    """Flow named an error for the upload in its reply (an error frame): nothing was stored,
-    so it is the input that was refused, exit 27 (#1200). A bare HTTP status, a timeout or
+    """Flow answered the upload with an INVALID_ARGUMENT error frame: the input was refused
+    and nothing was stored, exit 27 (#1200). Any other code, a bare HTTP status, a timeout or
     an unreadable reply stays indeterminate: the upload may be stored."""
     outcome = ended.outcome
-    if not isinstance(outcome, Indeterminate) or outcome.code is None:
+    if not isinstance(outcome, Indeterminate) or outcome.code != _INVALID_ARGUMENT:
         return None
     return MediaUploadRejectedError(
         detail=f"Flow refused the upload ({outcome.cause})",
         status=outcome.status,
         route="batchexecute:maseQ",
+        remediation_hint=_UPLOAD_REFUSED_HINT,
     )

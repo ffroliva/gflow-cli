@@ -33,7 +33,8 @@ pytestmark = [pytest.mark.e2e, pytest.mark.e2e_image]
 _UPLOAD_EVENTS = {"direct.upload", "migrated.reference_uploaded"}
 
 
-def _upload(env: RedactedEnv, path: Path, *extra: str) -> dict[str, object]:
+def _upload(env: RedactedEnv, path: Path, *extra: str) -> tuple[dict[str, object], set[str]]:
+    """Run one upload; return its JSON payload and the names of the events it logged."""
     proc = _run_gflow(["image", "upload", str(path), "--json", *extra], env)
     assert proc.returncode == 0, proc.stderr[-2000:]
     payload = _json_payload(proc.stdout)
@@ -41,7 +42,7 @@ def _upload(env: RedactedEnv, path: Path, *extra: str) -> dict[str, object]:
     assert is_media_uuid(str(payload["media_id"]))
     assert payload["mime"] == "image/png"
     assert payload["bytes"] == path.stat().st_size
-    return payload
+    return payload, set(_events(proc.stderr))
 
 
 def test_e2e_upload_returns_an_id_that_ref_binds_in_the_same_project(
@@ -52,10 +53,12 @@ def test_e2e_upload_returns_an_id_that_ref_binds_in_the_same_project(
     Image.new("RGB", (512, 512), (40, 110, 180)).save(first)
     Image.new("RGB", (512, 512), (180, 110, 40)).save(second)
 
-    created = _upload(e2e_env, first)  # no --project: a new project is created
+    created, _ = _upload(e2e_env, first)  # no --project: a new project is created
     project = str(created["project_id"])
 
-    into = _upload(e2e_env, second, "--project", project)
+    into, events = _upload(e2e_env, second, "--project", project)
+    # The upload event is observable, so its absence in the i2i run below means something.
+    assert _UPLOAD_EVENTS & events, f"no upload event in the upload run: {sorted(events)}"
     assert into["project_id"] == project
     assert into["media_id"] != created["media_id"]
 

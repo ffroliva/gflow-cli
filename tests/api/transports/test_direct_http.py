@@ -1503,21 +1503,47 @@ async def test_an_upload_failing_after_the_send_is_not_resent(
     ui.assert_not_awaited()
 
 
+def _maseq_error(code: int) -> httpx.Response:
+    frame = [["wrb.fr", "maseQ", None, None, None, [code, None, [["SOME_REASON"]]], "generic"]]
+    return httpx.Response(200, text=")]}'\n" + json.dumps(frame))
+
+
 @pytest.mark.asyncio
-async def test_an_upload_flow_refuses_is_media_upload_rejected(
+async def test_an_upload_flow_refuses_as_invalid_is_media_upload_rejected(
     transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """#1200: Flow naming an error for the upload stored nothing, so it is exit 27."""
+    """#1200: INVALID_ARGUMENT for the upload stored nothing, so it is exit 27."""
     monkeypatch.setattr(
         "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
     )
-    frame = [["wrb.fr", "maseQ", None, None, None, [3, None, [["SOME_REASON"]]], "generic"]]
-    transport._http_transport = _shell_and(httpx.Response(200, text=")]}'\n" + json.dumps(frame)))
+    transport._http_transport = _shell_and(_maseq_error(3))
     monkeypatch.setattr(UiAutomationTransport, "upload_reference", AsyncMock())
     with pytest.raises(DirectAttemptEnded) as ended:
         await transport.upload_reference(project_id="proj-123", path=_png(tmp_path))
-    assert isinstance(ended.value.error, MediaUploadRejectedError)
-    assert exit_code_for(ended.value.error) == 27
+    error = ended.value.error
+    assert isinstance(error, MediaUploadRejectedError)
+    assert exit_code_for(error) == 27
+    hint = error.remediation_hint or ""
+    assert "nothing was uploaded" in hint
+    assert "generation was aborted" not in hint
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [8, 13, 16])
+async def test_an_upload_error_frame_of_another_code_stays_indeterminate(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: int
+) -> None:
+    """Quota, internal or auth codes say nothing about the file: reconcile, never exit 27."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    transport._http_transport = _shell_and(_maseq_error(code))
+    monkeypatch.setattr(UiAutomationTransport, "upload_reference", AsyncMock())
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.upload_reference(project_id="proj-123", path=_png(tmp_path))
+    assert isinstance(ended.value.outcome, Indeterminate)
+    assert isinstance(ended.value.error, NetworkError)
+    assert ended.value.error.next_action == "reconcile"
 
 
 @pytest.mark.asyncio
