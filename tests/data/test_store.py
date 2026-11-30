@@ -606,7 +606,6 @@ def test_create_owner_only_file_never_follows_a_dangling_symlink(tmp_path: Path)
     assert link.is_symlink()
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
 def test_failed_sidecar_create_logs_a_create_event(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -614,6 +613,7 @@ def test_failed_sidecar_create_logs_a_create_event(
         raise PermissionError("read-only folder")
 
     monkeypatch.setattr(store_module, "create_owner_only_file", refuse)
+    monkeypatch.setattr(store_module, "harden_files_once", lambda _paths: True)
     db = tmp_path / "gflow.db"
     db.touch()
     with capture_logs() as logs:
@@ -621,6 +621,99 @@ def test_failed_sidecar_create_logs_a_create_event(
     events = [entry["event"] for entry in logs]
     assert events.count("data_store_sidecar_create_failed") == 2
     assert "file_acl_failed" not in events
+
+
+def test_a_sidecar_that_appears_during_the_create_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost_race(_path: str) -> None:
+        raise FileExistsError
+
+    monkeypatch.setattr(store_module, "create_owner_only_file", lost_race)
+    hardened: list[tuple[str, ...]] = []
+    monkeypatch.setattr(store_module, "harden_files_once", lambda paths: hardened.append(paths))
+    db = tmp_path / "gflow.db"
+    db.touch()
+    with capture_logs() as logs:
+        store_module._restrict_win32_sidecars(db, str(db))
+    assert logs == []
+    assert len(hardened) == 1
+
+
+def _record_win32_creates(
+    monkeypatch: pytest.MonkeyPatch, calls: list[str], *, refuse_db: bool = False
+) -> None:
+    """Pretend to be Windows with the owner-only create stubbed to a plain create."""
+
+    def create(path: str) -> None:
+        name = os.path.basename(path)
+        calls.append(f"create {name}")
+        if refuse_db and name.endswith(".db"):
+            raise PermissionError("no SID")
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(store_module, "create_owner_only_file", create)
+    monkeypatch.setattr(store_module, "harden_files_once", lambda _paths: calls.append("harden"))
+
+
+def test_win32_open_creates_owner_only_then_restricts_around_connect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pre-create before connect, a second pass after the WAL pragma, a third after (#1559)."""
+    calls: list[str] = []
+    _record_win32_creates(monkeypatch, calls)
+    real_connect = sqlite3.connect
+    real_apply = DataStore.apply_migrations
+
+    def connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        calls.append("connect")
+        return real_connect(*args, **kwargs)
+
+    def apply(store: DataStore) -> None:
+        mode = store.conn.execute("PRAGMA journal_mode").fetchone()[0]
+        calls.append(f"migrate {mode}")
+        real_apply(store)
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    monkeypatch.setattr(DataStore, "apply_migrations", apply)
+    with DataStore.open(tmp_path / "gflow.db"):
+        pass
+    assert calls == [
+        "create gflow.db",
+        "create gflow.db-wal",
+        "create gflow.db-shm",
+        "harden",
+        "connect",
+        "harden",
+        "migrate wal",
+        "harden",
+    ]
+
+
+def test_win32_db_create_falls_back_to_a_plain_create(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    _record_win32_creates(monkeypatch, calls, refuse_db=True)
+    db = tmp_path / "gflow.db"
+    with capture_logs() as logs:
+        store_module._create_db_file(str(db))
+    assert db.is_file()
+    assert [entry["event"] for entry in logs] == ["data_store_db_create_failed"]
+
+
+def test_win32_db_create_never_falls_back_over_an_existing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    _record_win32_creates(monkeypatch, calls)
+    db = tmp_path / "gflow.db"
+    db.write_bytes(b"kept")
+    with capture_logs() as logs, pytest.raises(FileExistsError):
+        store_module._create_db_file(str(db))
+    assert logs == []
+    assert db.read_bytes() == b"kept"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")

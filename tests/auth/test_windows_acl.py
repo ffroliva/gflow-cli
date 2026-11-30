@@ -156,3 +156,30 @@ async def test_login_rejects_traversal_profile_name_before_any_mkdir(
         await auth_mod.login("x/../../evil")
     assert touched == []
     assert not (get_settings().home.parent / "evil").exists()
+
+
+def test_create_owner_only_file_refuses_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(OSError, match="Windows only"):
+        winsec.create_owner_only_file("gflow.db-wal")
+
+
+def test_create_owner_only_file_passes_the_user_sid(monkeypatch: pytest.MonkeyPatch) -> None:
+    created: list[tuple[str, str]] = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(winsec, "_current_user_sid", lambda: "S-1-5-21-1-2-3-1001")
+    monkeypatch.setattr(winsec._win_owner_only, "create", lambda p, s: created.append((p, s)))
+    winsec.create_owner_only_file("gflow.db-wal")
+    assert created == [("gflow.db-wal", "S-1-5-21-1-2-3-1001")]
+
+
+def test_create_owner_only_file_reports_a_missing_sid_as_oserror(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_sid() -> str:
+        raise subprocess.CalledProcessError(1, ["whoami.exe"])
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(winsec, "_current_user_sid", no_sid)
+    with pytest.raises(OSError, match="SID unavailable"):
+        winsec.create_owner_only_file("gflow.db-wal")

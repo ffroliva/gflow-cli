@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from gflow_cli import _win_owner_only
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
@@ -74,65 +76,13 @@ def create_owner_only_file(path: str) -> None:
     Raises :class:`FileExistsError` when the name exists, a symlink included (never
     followed), and :class:`OSError` on any other failure. Windows only.
     """
-    if sys.platform != "win32":  # also narrows the Windows-only ctypes API for type checkers
+    if sys.platform != "win32":
         raise OSError("create_owner_only_file is Windows only")
-    import ctypes  # noqa: PLC0415 - Windows-only API, loaded only where it is called
-    from ctypes import wintypes  # noqa: PLC0415
-
-    class _SecurityAttributes(ctypes.Structure):
-        _fields_ = (  # noqa: RUF012 - ctypes reads this class attribute
-            ("nLength", wintypes.DWORD),
-            ("lpSecurityDescriptor", ctypes.c_void_p),
-            ("bInheritHandle", wintypes.BOOL),
-        )
-
     try:
         sid = _current_user_sid()
     except (subprocess.SubprocessError, ValueError) as exc:
         raise OSError(f"current user SID unavailable: {type(exc).__name__}") from exc
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CreateFileW.restype = wintypes.HANDLE
-    kernel32.CreateFileW.argtypes = (
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        ctypes.c_void_p,
-        wintypes.DWORD,
-        wintypes.DWORD,
-        wintypes.HANDLE,
-    )
-    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
-    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)  # a handle past 2**31 needs the type
-    kernel32.CloseHandle.restype = wintypes.BOOL
-    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = (
-        wintypes.LPCWSTR,
-        wintypes.DWORD,
-        ctypes.POINTER(ctypes.c_void_p),
-        ctypes.c_void_p,
-    )
-    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
-    descriptor = ctypes.c_void_p()
-    if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        f"D:P(A;;FA;;;{sid})", 1, ctypes.byref(descriptor), None
-    ):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), descriptor, False)
-        handle = kernel32.CreateFileW(
-            path,
-            0x40000000,  # GENERIC_WRITE
-            0,  # no sharing while the handle is open
-            ctypes.byref(attributes),
-            1,  # CREATE_NEW: fail on any existing name
-            0x80 | 0x00200000,  # FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT
-            None,
-        )
-        if handle is None or handle == wintypes.HANDLE(-1).value:
-            raise ctypes.WinError(ctypes.get_last_error())
-        kernel32.CloseHandle(handle)
-    finally:
-        kernel32.LocalFree(descriptor)
+    _win_owner_only.create(path, sid)
 
 
 def restrict_dir_to_current_user(path: Path) -> bool:
