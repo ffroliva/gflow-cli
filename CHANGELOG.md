@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Hardened the video model picker drift check in `scripts/probe/run_probe.py` ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** `read_video_model_menu` now decides whether to press `Escape` from the picker's `aria-expanded` attribute or a mounted `[role='menu']`/`[role='menuitem']` overlay instead of counting generic `.cdk-overlay-pane` elements (which toasts/snackbars could skew); `check_video_model_menu` preserves a successful read when only the final strict pane close fails (reporting `migrated.model_menu.close` instead of `migrated.model_menu.picker`), and returns `offered=None` when the read itself fails so `grade_menu` marks entries as not evaluated (`EXPECTED_ABSENT`) rather than missing (`MISS`).
+- **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
 
 ## [0.110.0] — 2026-11-30
 
