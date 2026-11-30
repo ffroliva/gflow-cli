@@ -16,6 +16,9 @@ _ROOT = Path(__file__).resolve().parents[2]
     [
         ("README.md", r"\*\*(\d+) MCP tools\*\*"),
         ("README.zh-CN.md", r"\*\*(\d+) 个 MCP 工具\*\*"),
+        # Comparison-table cells; the anchor skips the competitors' own tool counts.
+        ("README.md", r"CLI and MCP server \((\d+) tools\)"),
+        ("README.zh-CN.md", r"命令行和 MCP 服务器（(\d+) 个工具）"),
         ("index.html", r"serving (\d+) tools"),
         ("llms.txt", r"MCP server with (\d+) tools"),
         ("llms.txt", r"against gflow-cli's (\d+)"),
@@ -24,11 +27,11 @@ _ROOT = Path(__file__).resolve().parents[2]
 def test_published_mcp_tool_count_matches_the_server(
     mcp_server: Any, page: str, pattern: str
 ) -> None:
-    match = re.search(pattern, (_ROOT / page).read_text(encoding="utf-8"))
-    assert match, f"{page} must state the MCP tool count ({pattern})"
+    counts = re.findall(pattern, (_ROOT / page).read_text(encoding="utf-8"))
+    assert counts, f"{page} must state the MCP tool count ({pattern})"
     registered = len(mcp_server._tool_manager._tools)  # pyright: ignore[reportPrivateUsage]
-    assert int(match.group(1)) == registered, (
-        f"{page} says {match.group(1)} MCP tools; the server registers {registered}"
+    assert {int(c) for c in counts} == {registered}, (
+        f"{page} says {counts} MCP tools; the server registers {registered}"
     )
 
 

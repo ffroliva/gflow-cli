@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**
+  The comparison-table cells "MCP server (N tools)" in `README.md` and `README.zh-CN.md` are now
+  held equal to the registered MCP tool count, as the hero rows already were. Test-only.
+
+### Documentation
+
+- **Chinese README links and package metadata ([#1511](https://github.com/ffroliva/gflow-cli/issues/1511)).** The language switch in `README.md` points at the `main` copy of `README.zh-CN.md`, and `pyproject.toml` lists it under `[project.urls]` as `Documentation (简体中文)`.
+
+### Fixed
+
+- **The flow.google.com image e2e tests assert the route each run took.** On an account
+  served flow.google.com, text-to-image at measured settings now goes direct, so three tests
+  in `tests/e2e/test_migrated_host_e2e.py` waited for composer-only signals a direct run never
+  emits: the `migrated.image_settings_applied` log event, the `about:blank` park after a
+  success, and the `nano2.1` model-picker event. Each now reads the route the run reported
+  (`image.route`, or the MCP result's `route`) and requires that route's signal: the
+  `direct.image_post` and `direct.frame_built` events and a page left on the project for a
+  direct run, the composer's events and the park for a UI run. The text-to-image test also
+  requires the other route's event to be absent. Test-only
+  ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
+
+## [0.109.0] — 2026-11-30
+
 ### Added
 
 - **Every saved image is checked against its request ([#1534](https://github.com/ffroliva/gflow-cli/issues/1534)).** `image t2i` / `image i2i`, multi-prompt `t2i`, `gflow image batch`, `gflow run` and the MCP `gflow_generate_image` task warn when a saved image's decoded size is more than 10 % off the requested aspect (`aspect_mismatch`), is byte-identical to a local reference (`echoed_reference`) or is under 8 KB (`tiny_file`). The entries join the existing `warnings` list in `--json` and the MCP reply, and print under the table or on the batch row. The run still succeeds and the file is kept. The agent-only composer's orientation-only log warning is replaced by this check.
@@ -70,7 +95,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The `playwright` pin moves to `>=1.65.2,<1.66.0` (#1337).** The default engine's driver
   was held at 1.61.x; the `patchright` extra keeps its own exact pin. Playwright 1.65 no longer
   disables Chrome Translate, so gflow now disables it itself on every launch.
-- **`gflow video upscale` without `--scale` exports the best free scale Flow offers ([#1344](https://github.com/ffroliva/gflow-cli/issues/1344)).** The default is 1080p when the clip's download menu lists it, otherwise the highest listed scale below 1080p (720p, then the 270p GIF), so a Veo 3.1 Lite or 360p Omni 1.2 Flash clip saves 720p instead of exiting 22. It never picks 4K, which spends credits. A direct 1080p that Flow refuses continues in the menu. The file name and `--json` `scale` name the scale exported; an explicit `--scale` keeps exit 22. MCP `gflow_upscale_video` with `scale` omitted does the same.
 - **`gflow video upscale` without `--scale` exports the best free scale Flow offers ([#1344](https://github.com/ffroliva/gflow-cli/issues/1344)).** The default is 1080p, else 720p, else the 270p GIF, the first the clip's download menu lists enabled, so a Veo 3.1 Lite or 360p Omni 1.2 Flash clip saves 720p instead of exiting 22. It never picks 4K, which spends credits (that needs an explicit `--scale 4k`). A direct 1080p submit that Flow refuses continues in the menu, headed under `auto`. The file name and `--json` `scale` name the scale exported; an explicit `--scale` keeps exit 22. MCP `gflow_upscale_video` with `scale` omitted does the same.
 - **The AI-attribution commit check covers more forms (#1526).** `scripts/ci/check_commit_trailers.py`
   now also refuses an `Assisted-by:` trailer, a `Co-Authored-By:` trailer with no e-mail address
@@ -7717,7 +7741,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...HEAD
+[0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/ffroliva/gflow-cli/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/ffroliva/gflow-cli/compare/v0.106.0...v0.107.0
 [0.106.0]: https://github.com/ffroliva/gflow-cli/compare/v0.105.1...v0.106.0

@@ -95,6 +95,19 @@ def _events(capture: structlog.testing.LogCapture, prefix: str) -> list[str]:
     return [str(e["event"]) for e in capture.entries if str(e["event"]).startswith(prefix)]
 
 
+# The event each image route logs: ``direct.image_post`` for the ``ogiZ0b`` POST, the
+# composer's settings step for the UI path. A run that took one route must not log the other.
+_IMAGE_ROUTE_EVENTS = {"direct": "direct.image_post", "ui": "migrated.image_settings_applied"}
+
+
+def _assert_image_route(capture: structlog.testing.LogCapture, route: object) -> None:
+    """The log names the route the run reported, and only that route (no double post)."""
+    assert route in _IMAGE_ROUTE_EVENTS, route
+    events = [str(e.get("event")) for e in capture.entries]
+    for name, event in _IMAGE_ROUTE_EVENTS.items():
+        assert (event in events) is (name == route), (route, event, events)
+
+
 @pytest.mark.asyncio
 @pytest.mark.e2e_auth
 async def test_e2e_migrated_host_serves_this_account(
@@ -488,7 +501,14 @@ async def test_e2e_t2i_runs_on_a_moved_account(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
-    """A moved profile uses the page-owned ``ogiZ0b`` submit and returns an image."""
+    """An account served flow.google.com returns an image, and the log names the route
+    the run reported (``image.route``) and not the other one.
+
+    Text-to-image at measured settings posts ``ogiZ0b`` directly (``direct.image_post``);
+    under ``GFLOW_CLI_TRANSPORT=ui_automation``, or when the run falls back to the UI (a
+    proxy, the agentic UI mode, a failed session read), the page-owned composer applies
+    the settings (``migrated.image_settings_applied``).
+    """
     project = _project_id()
     _set_flow_host(monkeypatch, None)
     req = GenerateImageRequest(
@@ -504,8 +524,8 @@ async def test_e2e_t2i_runs_on_a_moved_account(
     assert image.media_name and image.workflow_id
     assert image.fife_url.startswith("https://flow-content.google/image/")
     assert image.dimensions[0] > 0 and image.dimensions[1] > 0
+    _assert_image_route(install_log_capture, image.route)
     events = [str(e.get("event")) for e in install_log_capture.entries]
-    assert "migrated.image_settings_applied" in events
     assert "ui_driver.migrated_host_bail" not in events
 
 
@@ -553,10 +573,10 @@ async def test_e2e_warm_client_refuses_an_unported_form_after_a_success(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#891: after a successful image the page is parked on ``about:blank``. The old
-    client pre-mint ran there and raised RecaptchaError ("the Flow editor page may have
-    failed to load") instead of exit 36. One image of the daily cap; the second call is
-    refused before submit."""
+    """#891: after a successful UI-path image the page is parked on ``about:blank`` (a
+    direct call leaves it on the project). The old client pre-mint ran on the parked page
+    and raised RecaptchaError ("the Flow editor page may have failed to load") instead of
+    exit 36. One image of the daily cap; the second call is refused before submit."""
     project = _project_id()
     _set_flow_host(monkeypatch, None)
     mints = _spy_on_client_mint(monkeypatch)
@@ -569,7 +589,11 @@ async def test_e2e_warm_client_refuses_an_unported_form_after_a_success(
             project_id=project, req=GenerateImageRequest(prompt="a plain matte grey cube")
         )
         assert image.media_name
-        assert client._page is not None and client._page.url == "about:blank"  # noqa: SLF001
+        page_url = client._page.url if client._page is not None else None  # noqa: SLF001
+        if image.route == "direct":
+            assert page_url is not None and project in page_url, page_url
+        else:
+            assert page_url == "about:blank", page_url
 
         with pytest.raises(FlowHostMigratedError, match="IMAGEN_3_5 model is not ported"):
             await client.generate_image(
@@ -752,8 +776,13 @@ async def test_e2e_mcp_t2i_accepts_the_nano2_1_alias(
         "migrated.image_model_selected",
         "migrated.image_model_already_selected",
     )
-    assert picks and picks[-1]["requested"] == "NARWHAL", picks
-    assert "2.1" in str(picks[-1]["model"]), picks
+    if result["route"] == "direct":  # NARWHAL at 16:9 is measured: no picker runs
+        frames = _selected(install_log_capture, "direct.frame_built")
+        assert frames and frames[-1]["model"] == "NARWHAL", frames
+        assert not picks, picks
+    else:
+        assert picks and picks[-1]["requested"] == "NARWHAL", picks
+        assert "2.1" in str(picks[-1]["model"]), picks
 
 
 @pytest.mark.asyncio
