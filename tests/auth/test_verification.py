@@ -704,6 +704,32 @@ class TestVerifyFlowSession:
         assert status.outcome is FlowSessionOutcome.GOOGLE_SESSION_ONLY
 
     @pytest.mark.asyncio
+    async def test_migrated_host_fallback_success_logs_at_info(self, gflow_home: Path) -> None:
+        """#1400: the normal path on a flow.google.com profile is not a warning."""
+        from structlog.testing import capture_logs
+
+        profile = gflow_home / "profile_default"
+        profile.mkdir()
+        fallback = FlowSessionStatus(
+            outcome=FlowSessionOutcome.AUTHENTICATED, user_email="a@b.co", source="chrome"
+        )
+        with (
+            patch(
+                "gflow_cli.auth.verification.fetch_flow_session_httpx",
+                AsyncMock(return_value=(200, "{}", True)),
+            ),
+            patch(
+                "gflow_cli.auth.verification._verify_migrated_host_fallback",
+                AsyncMock(return_value=fallback),
+            ),
+            capture_logs() as logs,
+        ):
+            status = await verify_flow_profile(profile)
+        assert status is fallback
+        events = [e for e in logs if e["event"] == "auth_migrated_host_fallback_authenticated"]
+        assert [e["log_level"] for e in events] == ["info"]
+
+    @pytest.mark.asyncio
     async def test_no_session(self, gflow_home: Path) -> None:
         profile = gflow_home / "profile_default"
         profile.mkdir()

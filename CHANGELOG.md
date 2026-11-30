@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.110.0] — 2026-11-30
+
+### Added
+
+- **The nightly selector-drift check watches the video model picker ([#622](https://github.com/ffroliva/gflow-cli/issues/622)).** The canary's zero-credit `migrated_editor` e2e opens the settings pane's model picker once, grades each entry by its full label with the driver's own matchers (an entry matching no item is drift, two items is ambiguous), closes it with Escape, clicking no model. To read the picker it briefly switches a settings pane in Image mode to Video and restores it, comparing the settings label before and after on every path, so a failed restore fails as `migrated.model_menu.restore`, apart from an unreadable picker (`migrated.model_menu.picker`). Quality, the `[Lower Priority]` tier and any model from one day before its date in `RETIRES_ON` are graded optional, and only the tag-matched `[Lower Priority]` entry may match several items; the agent-only composer has no picker and is skipped.
+
+### Changed
+
+- **README tool-count test checks every count ([#1627](https://github.com/ffroliva/gflow-cli/issues/1627)).**
+  The comparison-table cells "MCP server (N tools)" in `README.md` and `README.zh-CN.md` are now
+  held equal to the registered MCP tool count, as the hero rows already were. Test-only.
+
+### Fixed
+
+- **The flow.google.com image e2e tests assert the route each run took.** On an account
+  served flow.google.com, text-to-image at measured settings now goes direct, so three tests
+  in `tests/e2e/test_migrated_host_e2e.py` waited for composer-only signals a direct run never
+  emits: the `migrated.image_settings_applied` log event, the `about:blank` park after a
+  success, and the `nano2.1` model-picker event. Each now reads the route the run reported
+  (`image.route`, or the MCP result's `route`) and requires that route's signal: the
+  `direct.image_post` and `direct.frame_built` events and a page left on the project for a
+  direct run, the composer's events and the park for a UI run. The text-to-image test also
+  requires the other route's event to be absent. Test-only
+  ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
+- **Two success-path events log at info, not warning, on an account Flow serves on flow.google.com ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` and `client.context_cookie_seed_unavailable` (when the flow.google.com app session is present) describe the normal path there. Other warnings are unchanged.
+- **A zero balance reads as 0 credits ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)).** At a zero balance Flow's `nzlxg` reply omits its two balance fields (`[null, 1, 2, 2, null, null, [...]]`), which `gflow credits` and the MCP tool `gflow_get_credits` rejected as an unexpected reply shape (exit 7, `charged: maybe`). That measured shape now reads as `credits: 0`, so, when the direct balance read is on (`GFLOW_CLI_WIRE_READS`, off by default on macOS), the pre-submit balance check refuses a direct video generation with exit 37 and sends nothing, with a hint that names the empty balance rather than a shortfall for the chosen model. Any other reply missing its balance is still refused, and a malformed or refused balance reply on the browser path now reports `charged: no` (a refused read also reports `next_action: retry`, matching its hint). On a zero balance a bare `video t2v` planned for the direct route is now refused with exit 37 before sending; whether a `[Lower Priority]` model generates at 0 credits is tracked in [#1639](https://github.com/ffroliva/gflow-cli/issues/1639).
+- **A local `--ref` is committed only when the picker offers that upload ([#1581](https://github.com/ffroliva/gflow-cli/issues/1581)).** On flow.google.com the `@` mention picker could still be loading, or could highlight another asset, when Enter was pressed, so `video extend --ref` attached the wrong reference or none. The picker now waits up to 8 s for the requested upload to be the active row, sends Enter only to the picker's own search box, and refuses with `ReferenceNotFoundError` before anything is submitted when the new chip is not that upload. The same path serves `video r2v` local references, and `image i2i` local references only as a fallback (their normal path selects the option by thumbnail token, `_mention_by_token`). Thanks to @rayw-lab ([#1626](https://github.com/ffroliva/gflow-cli/pull/1626)).
+
+### Documentation
+
+- **Chinese README links and package metadata ([#1511](https://github.com/ffroliva/gflow-cli/issues/1511)).** The language switch in `README.md` points at the `main` copy of `README.zh-CN.md`, and `pyproject.toml` lists it under `[project.urls]` as `Documentation (简体中文)`.
+- **Film image recipe ([#1533](https://github.com/ffroliva/gflow-cli/issues/1533)).** `docs/FILM_IMAGE_RECIPE.md` shows how to generate a character sheet with `image t2i` and matching variants with `image i2i` for a film template, including the saved image format and PNG conversion. Thanks to @rayw-lab ([#1625](https://github.com/ffroliva/gflow-cli/pull/1625)).
+
 ## [0.109.0] — 2026-11-30
 
 ### Added
@@ -7718,7 +7751,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...HEAD
+[0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/ffroliva/gflow-cli/compare/v0.107.0...v0.108.0
 [0.107.0]: https://github.com/ffroliva/gflow-cli/compare/v0.106.0...v0.107.0

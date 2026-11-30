@@ -958,6 +958,11 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
 
     try:
         payload = await rpc_reply(page, CREDITS_RPC, load, timeout_s=timeout_s)
+    except WireFormatError as e:
+        # rpc_reply's refusal error is shared with billed RPCs; a balance read spends nothing,
+        # and its hint says "Retry once", so the structured action agrees.
+        e.charged, e.next_action, e.retryable = "no", "retry", True
+        raise
     except TransportTimeoutError as e:
         if flow_landing_kind(page.url) == "public":
             # The generic /about hint says "open the project"; credits has no project.
@@ -1012,6 +1017,8 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                 "Flow changed the shape of its balance reply. Report it on issue #795; "
                 "generation is unaffected."
             ),
+            charged="no",  # a balance read spends nothing
+            next_action="none",
         ) from e
     log.info("migrated.credits_read")
     return info

@@ -76,6 +76,14 @@ async def refuse_empty_balance(profile_dir: Path) -> None:
         raise InsufficientCreditsError(
             detail="Flow reports a balance of 0 credits; nothing was sent.",
             route="batchexecute:nzlxg",
+            # Not the class default: that names a replaced submit control and a cheaper model.
+            remediation_hint=(
+                "Flow reports a balance of 0 credits, so nothing was sent. Check it with "
+                "`gflow credits user`, then add credits in Flow. "
+                "Image generation (`gflow image`) draws on a separate daily quota and may "
+                "still work. A request with an explicit `--model` outside the direct route "
+                "is sent through Flow's UI, where Flow decides."
+            ),
         )
 
 
