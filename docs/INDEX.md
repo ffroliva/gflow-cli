@@ -35,6 +35,7 @@ Welcome to the `gflow-cli` documentation. This index is the routing layer: it te
 | **[docs/CONFIGURATION.md](CONFIGURATION.md)** | All env vars, precedence chain, default paths per OS | Tuning behaviour, picking output paths |
 | **[docs/EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md)** | S3, MinIO, and Google Cloud Storage output configuration | Sending generated assets to a bucket instead of local disk |
 | **[docs/USER_GUIDE.md](USER_GUIDE.md)** | Task-oriented walkthroughs (first setup, batch video, multi-image, log forensics, recovery, multi-account, migration) | You want to GET SOMETHING DONE — not look up a flag |
+| **[docs/FILM_IMAGE_RECIPE.md](FILM_IMAGE_RECIPE.md)** | Generate a character sheet and matching variants for a film template | Preparing images for Lemo-Opuscar or another film library |
 | **[docs/USAGE.md](USAGE.md)** | Command-by-command reference, credit-balance inspection, manifest format, recipes, exit-code table | Day-to-day CLI use — look up specific commands / flags |
 | **[docs/ARCHITECTURE.md](ARCHITECTURE.md)** | Modular monolith, per-worker Page pool, RFC 9457 Problem Details, retry layer | Adding a feature or a new provider |
 | [docs/FLOW_WIRE_RPCS.md](FLOW_WIRE_RPCS.md) | One row per flow.google.com `batchexecute` RPC id gflow knows: action, UI trigger, billed, reCAPTCHA, reply shape, code constant, evidence | A wire capture shows an unfamiliar or missing rpc id, or you touch a migrated transport |
