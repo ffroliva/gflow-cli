@@ -542,6 +542,10 @@ Flow's `/fx/api/auth/session` endpoint **directly from the Chrome cookie store**
   transient probe failure.
 - **Transient-error retry** — HTTP 429/503/504 and network errors retry with
   exponential backoff before the verifier gives up.
+- **macOS skips `browser_cookie3`** ([#1396](https://github.com/ffroliva/gflow-cli/issues/1396)) —
+  on macOS, `browser_cookie3` fetches "Chrome Safe Storage" from the Keychain and raises a
+  password prompt on every read, so the cookie-store read goes through the profile's own
+  Playwright context instead. This is why `GFLOW_CLI_WIRE_READS` defaults to `false` on macOS.
 
 The outcome is the same `AUTHENTICATED` / no-session decision documented under
 [`gflow auth status`](#gflow-auth-status); only the transport is faster. Cookie
