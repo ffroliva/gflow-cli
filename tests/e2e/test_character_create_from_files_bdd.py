@@ -168,3 +168,87 @@ def _listed(
         time.sleep(10)
     assert len(matches) == 1, payload["characters"]
     assert got == [want], payload["characters"]
+
+
+@when("the CLI creates a character from a local image and moves it to Trash")
+def _cli_create_and_trash(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
+    portrait, _ = _images(world["tmp"])
+    created = _ok(
+        _gflow(
+            e2e_env,
+            "character",
+            "create",
+            "--project",
+            world["project"],
+            "--name",
+            "ArchiveProbe",
+            "--image",
+            str(portrait),
+        )
+    )
+    world["archived_entity"] = str(created["character"]["entity_id"])
+    world["rm_proc"] = _gflow(
+        {**e2e_env, "GFLOW_CLI_FLOW_HOST": "auto"},
+        "character",
+        "rm",
+        "--project",
+        world["project"],
+        "--id",
+        world["archived_entity"],
+    )
+
+
+@then("it cannot be listed, shown or resolved by name, and restoring it brings it back")
+def _assert_trashed_then_restore(world: dict[str, Any], e2e_profile_dir: Path) -> None:
+    asyncio.run(_verify_archive_and_restore(world, e2e_profile_dir))
+
+
+async def _verify_archive_and_restore(world: dict[str, Any], e2e_profile_dir: Path) -> None:
+    from gflow_cli.api.character import CharacterNotFoundError
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports import migrated_character, migrated_composer
+    from gflow_cli.errors import ConfigurationError
+    from gflow_cli.services.mentions import resolve_and_apply
+
+    project, entity = world["project"], world["archived_entity"]
+    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+
+        async def wait_for_visibility(present: bool) -> None:
+            async with asyncio.timeout(migrated_character.READ_SETTLE_S):
+                while True:
+                    active = await client.list_characters(project)
+                    if any(char.entity_id == entity for char in active) == present:
+                        return
+                    await asyncio.sleep(3)
+
+        restore_needed = False
+        try:
+            assert _ok(world["rm_proc"])["trashed"]["entity_id"] == entity
+            restore_needed = True
+            await wait_for_visibility(False)
+            with pytest.raises(CharacterNotFoundError):
+                await client.get_character(project, entity_id=entity)
+            with pytest.raises(ConfigurationError, match="Unknown mention.*ArchiveProbe"):
+                await resolve_and_apply(
+                    client,
+                    GenerateImageRequest(prompt="@ArchiveProbe stands in a studio"),
+                    path="image",
+                    project_id=project,
+                    tool_specs=(),
+                )
+        finally:
+            if restore_needed:
+                # This disposable project has only our test character in its Trash.
+                page = await client._checkout_page()  # noqa: SLF001
+                try:
+                    url = migrated_composer.MIGRATED_PROJECT_URL.format(project_id=project)
+                    await page.goto(url + "/trash", wait_until="domcontentloaded", timeout=45_000)
+                    await page.get_by_text("ArchiveProbe", exact=True).wait_for(timeout=30_000)
+                    button = page.get_by_role("button", name="Restore all", exact=True)
+                    await migrated_composer.rpc_reply(
+                        page, migrated_character.PATCH_RPC, button.click, timeout_s=45.0, write=True
+                    )
+                finally:
+                    client._checkin_page(page)  # noqa: SLF001
+        await wait_for_visibility(True)

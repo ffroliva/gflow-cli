@@ -827,7 +827,8 @@ mentions on image **only**:
 |---|---|---|
 | `image t2i` | ✅ | ✅ (in-project asset → `referenceImages`) |
 | `image i2i` | ✅ | ✅ |
-| `video t2v` / `i2v` / `r2v` | ✅ where Flow serves labs (not observed this cycle); on flow.google.com not ported yet (**exit 29**, before submit) — pass `--reference-entity` + `--reference-entity-name` to `r2v` instead | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
+| `video r2v` | ✅ on both hosts. Also accepts explicit `--reference-entity` and `--reference-entity-name`. | ❌ — media-on-video is Phase 3 and fails with **exit 11** |
+| `video t2v` | Labs only. On `flow.google.com`, this mode refuses character references before submitting (**exit 36**). | ❌ — media-on-video is Phase 3 and fails with **exit 11** |
 
 Rules:
 - **`--project <id>` is required** — mentions resolve against that project's assets.
@@ -1881,10 +1882,15 @@ workflow ids), including on accounts Flow serves from `flow.google.com`. Provide
 gflow character rm --project PROJECT_ID (--id ENTITY_ID | --name NAME) [--yes] [--json] [--profile NAME]
 ```
 
-Deletes a Character by `--id` or `--name`. Provide **exactly one** of `--id` or
-`--name`. Prompts for confirmation unless `--yes` (or `--json`) is supplied; an
-ambiguous `--name` (multiple characters share it) exits with code **11**.
-**FREE** — no reCAPTCHA, no credit (`POST flow:batchDeleteAssets`).
+Removes a Character by `--id` or `--name`. On `flow.google.com` it moves the
+character to the project's Trash, where it can be restored. Trashed characters
+are omitted from `character list`, `character show`, and `@Name` lookup. JSON
+output names the removed character under `trashed`. On the labs host, the
+command deletes the character and JSON output uses `deleted`.
+
+Provide exactly one of `--id` or `--name`. The command asks for confirmation
+unless `--yes` or a machine-readable output format is supplied. Unknown IDs
+and ambiguous names exit with code **11**. Neither path spends credits.
 
 ### `gflow character voices`
 

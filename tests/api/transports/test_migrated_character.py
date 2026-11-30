@@ -12,12 +12,19 @@ import copy
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from gflow_cli.api.character import VOICE_NAMES, voice_from_wire
+from gflow_cli.api.transports import migrated_character, migrated_composer
 from gflow_cli.api.transports.migrated_character import ProjectRead, parse_project_read
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import (
+    RpcResponseUnavailableError,
+    TransportTimeoutError,
+    WireFormatError,
+    is_retryable,
+)
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "zzl0ze_reply.json"
 _PROJECT = "00000000-0000-4000-8000-000000000003"
@@ -34,6 +41,33 @@ def _read() -> ProjectRead:
     return parse_project_read(_payload())
 
 
+@pytest.mark.parametrize("error", [TransportTimeoutError, RpcResponseUnavailableError])
+async def test_trash_character_with_no_reply_requires_reconciliation(
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[TransportTimeoutError] | type[RpcResponseUnavailableError],
+) -> None:
+    page = Mock()
+    click = AsyncMock()
+    page.locator.return_value.click = click
+    monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
+
+    async def no_reply(_page, rpcid, action, *, timeout_s, write):
+        assert rpcid == migrated_character.PATCH_RPC
+        assert write is True
+        await action()
+        raise error("missing reply")
+
+    monkeypatch.setattr(migrated_composer, "rpc_reply", no_reply)
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+
+    click.assert_awaited_once_with()
+    assert not is_retryable(exc.value)
+    assert exc.value.to_problem_details()["next_action"] == "reconcile"
+    assert exc.value.to_problem_details()["charged"] == "no"
+    assert "Trash" in str(exc.value.remediation_hint)
+
+
 class TestCharacters:
     def test_the_character_row_becomes_a_character(self) -> None:
         (char,) = _read().characters
@@ -42,6 +76,13 @@ class TestCharacters:
         assert char.display_name == "Personnage sans titre"
         assert char.workflow_ids == (_PORTRAIT_WF, _BODY_WF)
         assert char.personality == "soft"
+
+    @pytest.mark.parametrize(("flag", "listed"), [(True, False), (False, True)])
+    def test_project_read_uses_the_archived_flag(self, flag: bool, listed: bool) -> None:
+        payload = _payload()
+        info = payload[5][0][3]
+        info[3:] = [None, flag]
+        assert bool(parse_project_read(payload, project_id=_PROJECT).characters) is listed
 
     def test_the_voice_is_canonical_not_wire_case(self) -> None:
         (char,) = _read().characters

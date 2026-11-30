@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On flow.google.com, `character rm` moves a character to Trash. Archived characters are excluded from list, show and name-mention lookup (#1445).
+
 - **The flow.google.com image e2e tests assert the route each run took.** On an account
   served flow.google.com, text-to-image at measured settings now goes direct, so three tests
   in `tests/e2e/test_migrated_host_e2e.py` waited for composer-only signals a direct run never

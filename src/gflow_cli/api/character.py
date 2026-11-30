@@ -16,11 +16,14 @@ from typing import Any
 
 import structlog
 
+from gflow_cli.errors import ConfigurationError
+
 __all__ = [
     "CHARACTER_MODELS",
     "Character",
     "CharacterCreateResult",
     "CharacterImageRequest",
+    "CharacterNotFoundError",
     "VOICES",
     "VOICE_NAMES",
     "Voice",
@@ -29,6 +32,16 @@ __all__ = [
 ]
 
 log = structlog.get_logger(__name__)
+
+
+class CharacterNotFoundError(ConfigurationError):
+    """The requested active character is absent from the project."""
+
+    problem_type = "https://gflow-cli.dev/errors/character-not-found"
+    title = "Character not found"
+    charged = "no"
+    next_action = "fix_input"
+
 
 # ---------------------------------------------------------------------------
 # Character models — the editor exposes EXACTLY two.

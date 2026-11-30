@@ -107,18 +107,14 @@ class AssetIndex:
         outage indistinguishable from "no matching asset".
 
         ``characters_optional`` (image path, #723) is the one exception: on an account
-        Flow serves from flow.google.com the character catalog is read through a labs
-        route that answers 401, while the composer's ``@`` picker still offers the
-        character. There the index is built without characters and marked
-        ``characters_unavailable``, so an unmatched mention is attached by name and its
-        chip kind verified in the browser instead of being refused here.
+        Flow serves from flow.google.com, share the active character listing with the
+        character commands. If that listing is unavailable, the optional browser fallback
+        still verifies the kind of any chip selected by name.
         """
         entities: list[Any] = []
         characters_unavailable = False
         try:
-            # Slice 2 keeps @Name mention resolution on the pre-branch read;
-            # slice 5 enables flow.google.com character mention resolution with a billed e2e.
-            entities = list(await client.list_characters(project_id, migrated_read=False))
+            entities = list(await client.list_characters(project_id))
         except GFlowError as exc:
             if not characters_optional:
                 raise MentionIndexUnavailableError(
@@ -340,13 +336,13 @@ def resolve_mentions(
 
         settings = get_settings()
         is_redacted = settings.history_prompts == "redacted"
-        resolved_name = matched_entry.name
+        log_name = matched_entry.name
         if is_redacted:
-            resolved_name = hashlib.sha256(resolved_name.encode("utf-8")).hexdigest()
+            log_name = hashlib.sha256(log_name.encode("utf-8")).hexdigest()
 
         log.info(
             "mention_resolved",
-            name=resolved_name,
+            name=log_name,
             kind=matched_entry.kind,
             id=matched_entry.id,
             shadowed=shadowed_id,
@@ -357,7 +353,8 @@ def resolve_mentions(
             if matched_entry.id not in existing_set:
                 resolved_list.append(
                     ResolvedMention(
-                        name=resolved_name,
+                        # Flow's picker needs the character's exact display name.
+                        name=matched_entry.name if matched_entry.kind == "entity" else log_name,
                         kind=matched_entry.kind,
                         id=matched_entry.id,
                         shadowed=shadowed_id,

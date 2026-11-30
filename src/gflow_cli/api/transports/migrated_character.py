@@ -15,7 +15,8 @@ needs, positionally (measured 2026-10-16,
 
 ``images`` is ``[[workflow_id], …]`` (slot 0 portrait, 1 body), ``voices`` is
 ``[[null, "<wire id>"]]`` or null, and the third cell is absent on a character that never
-had a personality. A fresh character is ``[1, name, []]``.
+had a personality. A fresh character is ``[1, name, []]``. The optional flag at
+``row[3][4]`` is true for an archived character and false after restoration.
 
 Parsing is pure. Signed/capability download links are kept apart from
 :class:`~gflow_cli.api.character.Character`, which by design never holds a URL.
@@ -63,6 +64,7 @@ from gflow_cli.errors import (
     MediaUploadRejectedError,
     NetworkError,
     ReferenceNotFoundError,
+    RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
     WireFormatError,
@@ -205,10 +207,21 @@ def _character_parts(info: list[Any], payload: object, rpcid: str = PROJECT_READ
     return parts
 
 
-def _character(row: object, payload: object, rpcid: str = PROJECT_READ_RPC) -> Character | None:
+def _is_archived(info: list[Any]) -> bool:
+    # Zzl0ze and rzMKMb carry entity_info.archived at slot 4. New rows omit it.
+    return len(info) > 4 and info[4] is True
+
+
+def _character(
+    row: object,
+    payload: object,
+    rpcid: str = PROJECT_READ_RPC,
+    *,
+    active_only: bool = False,
+) -> Character | None:
     cells = _list(row) or []
     project, entity, info = _character_row_header(cells, payload, rpcid)
-    if info[0] != 1:
+    if info[0] != 1 or (active_only and _is_archived(info)):
         return None
     parts = _character_parts(info, payload, rpcid)
     workflow_ids = _workflow_ids(parts, payload, rpcid)
@@ -263,7 +276,7 @@ def parse_project_read(payload: object, *, project_id: str | None = None) -> Pro
     characters = tuple(
         char
         for row in _list(rows) or []
-        if (char := _character(row, payload)) is not None
+        if (char := _character(row, payload, active_only=True)) is not None
         and (project_id is None or char.project_id == project_id)
     )
     voices = tuple(v for e in _list(top[_VOICES]) or [] if (v := _voice(e)) is not None)
@@ -646,6 +659,34 @@ async def _open_editor(page: Page, project_id: str, entity_id: str) -> None:
     await _settle(page)
     await clear_overlays(page)
     await _wait_form_loaded(page)
+
+
+async def trash_character(page: Page, project_id: str, entity_id: str) -> None:
+    """Use Flow's character editor to move one character to the project Trash."""
+    await _open_editor(page, project_id, entity_id)
+    button = page.locator("flow-character-edit-header button:has(mat-icon:text-is('delete'))")
+    try:
+        reply = await migrated_composer.rpc_reply(
+            page, PATCH_RPC, button.click, timeout_s=45.0, write=True
+        )
+    except (RpcResponseUnavailableError, TransportTimeoutError) as exc:
+        raise RpcResponseUnavailableError(
+            detail="Flow did not confirm whether the character moved to Trash.",
+            route=f"batchexecute:{PATCH_RPC}",
+            charged="no",
+            remediation_hint=(
+                "Check the project's Trash on flow.google.com before running character rm again."
+            ),
+        ) from exc
+    rows = _list(reply) or []
+    row = _list(rows[0]) if rows else None
+    if row is None:
+        raise _drift(reply, "trash reply carries no character", PATCH_RPC)
+    project, entity, info = _character_row_header(row, reply, PATCH_RPC)
+    if project != project_id or entity != entity_id or info[0] != 1 or not _is_archived(info):
+        raise _drift(
+            reply, "trash reply did not confirm the requested character was archived", PATCH_RPC
+        )
 
 
 async def _commit_text(box: Any, value: str) -> None:
