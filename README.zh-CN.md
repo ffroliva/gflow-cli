@@ -69,7 +69,7 @@
 | `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
 | `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
 | `data sync` | headed | 在该配置文件的浏览器中读取项目 |
-| `doctor --composer` | headed | 打开一个项目并读取渲染的编辑器类型，不点击任何内容；普通 `doctor` 不打开浏览器 |
+| `doctor --composer` | headed | 打开一个项目并读取渲染的编辑器类型，不点击项目页面上的任何内容；普通 `doctor` 不打开浏览器 |
 | `video t2v --max-credits` (other shapes) | headed | 未测量形态的积分上限视频在 UI 中读取 Flow 的报价；直连视频没有线上报价 |
 
 **不使用浏览器**

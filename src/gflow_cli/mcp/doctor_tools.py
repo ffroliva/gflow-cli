@@ -16,8 +16,10 @@ from gflow_cli.services import doctor
         "Report which composer Flow serves a profile on one flow.google.com project: classic, "
         "agent_mode (the Agent switch is on), agent_panel (the agent panel is open), agent_only "
         "(#799: text-to-image and text-to-video only) or unknown. Read-only and credit-free: it "
-        "opens the project in the profile's browser under the profile lease and clicks nothing, "
-        "so it never closes the panel or switches agent mode off. One page load is a snapshot. "
+        "opens the project in the profile's browser under the profile lease and clicks nothing "
+        "on the project page, so it never closes the panel or switches agent mode off; the usual "
+        "browser startup may pick the profile's own account on Google's account chooser. One "
+        "page load is a snapshot. "
         "Same verdict as `gflow doctor --composer PROJECT_ID`."
     ),
 )

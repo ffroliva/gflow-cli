@@ -914,7 +914,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             self._checkin_page(page)
 
     async def read_composer(self, project_id: str) -> str:
-        """Which composer Flow serves on ``project_id``, read without a click (#1386)."""
+        """Which composer Flow serves on ``project_id``, no click on the project page (#1386)."""
         from gflow_cli.api.transports import _mc_agent_mode  # noqa: PLC0415
 
         page = await self._checkout_page()

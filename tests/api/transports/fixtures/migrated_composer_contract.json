@@ -1,6 +1,6 @@
 {
   "methods": {
-    "_absent_chip_verdict": "function (self, page: 'Page', project_id: 'str', trigger: 'Locator', *, timeout_s: 'float', early_s: 'float', error: 'Exception') -> 'ComposerKind' sha=8a1120989556f9be",
+    "_absent_chip_verdict": "function (self, page: 'Page', project_id: 'str', trigger: 'Locator', *, timeout_s: 'float', early_s: 'float', error: 'Exception') -> 'ComposerKind' sha=140eba9396e2d515",
     "_agent_chip_pressed": "staticmethod (page: 'Page') -> 'bool | None' sha=60e3ae808586a483",
     "_apply_duration_setting": "function (self, page: 'Page', pane: 'Locator', request: 'GenerateVideoRequest', model: 'VideoModel | None') -> 'None' sha=33db111dce5922ea",
     "_await_submit_enabled": "function (self, page: 'Page', submit: 'Locator', *, disabled: 'str', missing: 'str | None' = None) -> 'None' sha=c8455c449ec81621",
@@ -15,7 +15,7 @@
     "_dismiss_dialog": "staticmethod (page: 'Page') -> 'None' sha=63c5af67e45b4529",
     "_exit_agent_mode": "classmethod (cls, page: 'Page') -> 'tuple[AgentModeExit, Exception | None]' sha=d6284f4902b4f7b0",
     "_find_thinking_level_group": "function (self, pane: 'Any') -> 'Any' sha=54872ec06df55134",
-    "_is_agent_only_composer": "staticmethod (page: 'Page', trigger: 'Any') -> 'bool' sha=6cb473875cfbd3cb",
+    "_is_agent_only_composer": "staticmethod (page: 'Page') -> 'bool' sha=1c9e8efa14a6e570",
     "_mention_by_name": "function (self, page: 'Page', name: 'str', *, expect_chips: 'int', composer: 'str' = \"[contenteditable='true']\", chip: 'str' = '.mention-chip') -> 'None' sha=7fadd96588ab042f",
     "_mention_by_token": "function (self, page: 'Page', query: 'str', token: 'str', media_id: 'str', *, expect_chips: 'int') -> 'None' sha=c4ab152ce23d6710",
     "_mention_character": "function (self, page: 'Page', name: 'str', *, expect_chips: 'int') -> 'None' sha=a197f4f19a91a2e4",

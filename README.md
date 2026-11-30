@@ -77,7 +77,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `instructions add` | headed | Agent-mode instruction cards are a UI surface (every `instructions` subcommand) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
 | `data sync` | headed | Reads the project in the profile's browser |
-| `doctor --composer` | headed | Opens one project and reads which composer rendered, clicking nothing; plain `doctor` opens no browser |
+| `doctor --composer` | headed | Opens one project and reads which composer rendered, clicking nothing on the project page; plain `doctor` opens no browser |
 | `video t2v --max-credits` (other shapes) | headed | A credit-capped video of an unmeasured shape reads Flow's quote in the UI; direct video has no wire quote |
 
 **No browser**

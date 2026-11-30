@@ -8,7 +8,7 @@ nothing while the direct read is disabled or a proxy is configured:
 default profile (``flow_wire.health``), and ``models.catalog_drift`` one more
 POST (``HTrJv``, Flow's model catalog, #1550). The opt-in ``composer.served``
 (``--composer PROJECT_ID``, #1386) opens the profile's browser on one project page and
-reads which composer rendered, clicking nothing.
+reads which composer rendered, clicking nothing on the project page.
 All DB access goes through :meth:`DataStore.open_readonly`, and every check
 runs inside a guard that
 converts unexpected exceptions into a "fail" finding — doctor must never
@@ -49,7 +49,14 @@ import structlog
 from gflow_cli import _cli_helpers, browser_manager, profile_store
 from gflow_cli.api import flow_wire, model_catalog
 from gflow_cli.data.store import DataStore, inspect_schema
-from gflow_cli.errors import DataStoreError, NetworkError, RateLimitError, SecurityError
+from gflow_cli.errors import (
+    DataStoreError,
+    GFlowError,
+    NetworkError,
+    RateLimitError,
+    SecurityError,
+)
+from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
     import sqlite3
@@ -639,7 +646,7 @@ _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
 
 
 async def read_composer(settings: Settings, profile: str, project_id: str) -> str:
-    """The composer Flow serves ``profile`` on ``project_id``, read without a click (#1386).
+    """The composer Flow serves ``profile`` on ``project_id``, no click on the page (#1386).
 
     Opens the profile's browser under its lease. Shared by the CLI check and its MCP twin.
     """
@@ -659,7 +666,13 @@ def check_composer(
     name, hint = _default_profile(profile)
     if name is None:
         return [_finding(_COMPOSER, "warn", "skipped: no profile to read with", hint)]
-    verdict = asyncio.run(read_composer(settings, name, project_id))
+    try:
+        verdict = asyncio.run(read_composer(settings, name, project_id))
+    except GFlowError as exc:
+        # A typed refusal (a missing project, a signed-out session, a locked profile, no
+        # display) names its own cause and remedy; "could not run, file an issue" would not.
+        summary = f"{exc.title}: {redact_sensitive_text(exc.detail or '')[:300]}"
+        return [_finding(_COMPOSER, "fail", summary, exc.remediation_hint or "")]
     severity, note = _COMPOSER_NOTES[verdict]
     return [_finding(_COMPOSER, severity, f"composer={verdict} (project {project_id})", note)]
 

@@ -68,6 +68,10 @@ class _Locator:
     def first(self) -> _Locator:
         return self
 
+    def filter(self, *, visible: bool) -> _Locator:
+        assert visible
+        return self
+
     async def count(self) -> int:
         return int(self._css in self._page.attached)
 
@@ -131,3 +135,31 @@ async def test_probe_is_bounded_and_reports_unknown_when_nothing_renders() -> No
     verdict = await agent_mode.probe_composer(page, "p1", timeout_s=3)  # type: ignore[arg-type]
     assert verdict == "unknown"
     assert [timeout for _, _, timeout in page.waits] == [3000]
+
+
+async def test_the_gate_and_the_doctor_share_one_agent_only_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`_is_agent_only_composer` asks `classify_composer`, so the two cannot disagree."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    page = _Page(attached=set(), visible=set())  # nothing rendered at all
+    monkeypatch.setattr(agent_mode, "classify_composer", lambda _s: "agent_only")
+    assert await MigratedComposer._is_agent_only_composer(page)  # type: ignore[arg-type]  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(agent_mode, "classify_composer", lambda _s: "unknown")
+    assert not await MigratedComposer._is_agent_only_composer(page)  # type: ignore[arg-type]  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_a_visible_classic_trigger_skips_the_settle(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        sleeps.append(s)
+
+    monkeypatch.setattr(agent_mode.asyncio, "sleep", fake_sleep)
+    classic = _Page(attached={AGENT_MODE_CHIP_ANY}, visible={READY_ANCHOR})
+    assert await agent_mode.probe_composer(classic, "p1") == "classic"  # type: ignore[arg-type]
+    assert sleeps == []
+    panel = _Page(attached={READY_ANCHOR}, visible={AGENT_PANEL})
+    assert await agent_mode.probe_composer(panel, "p1") == "agent_panel"  # type: ignore[arg-type]
+    assert sleeps == [0]

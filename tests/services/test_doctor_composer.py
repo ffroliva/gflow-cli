@@ -117,3 +117,34 @@ def test_doctor_composer_unknown_exits_33_in_text(
     assert result.exit_code == 33, result.output
     assert "== composer ==" in result.output
     assert "[WARN] composer.served: composer=unknown" in result.output
+
+
+@pytest.mark.usefixtures("healthy_doctor_env", "named_profile")
+def test_a_missing_project_reports_flows_own_reason(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gflow_cli.errors import ConfigurationError
+
+    _isolated_db(monkeypatch, tmp_path)
+
+    async def missing(settings: object, profile: str, project_id: str) -> str:
+        raise ConfigurationError(
+            detail="Flow answered the project with its project-not-found page",
+            remediation_hint="Check the --project id",
+        )
+
+    monkeypatch.setattr(doctor, "read_composer", missing)
+    result = CliRunner().invoke(main, ["doctor", "--composer", _PROJECT, "--json"])
+    assert result.exit_code == 33, result.output
+    check = {c["check"]: c for c in json.loads(result.output)["checks"]}["composer.served"]
+    assert check["severity"] == "fail"
+    assert "project-not-found" in check["summary"]
+    assert check["remediation"] == "Check the --project id"
+    assert "file an issue" not in check["remediation"]
+
+
+@pytest.mark.usefixtures("healthy_doctor_env")
+def test_profile_without_composer_is_a_usage_error() -> None:
+    result = CliRunner().invoke(main, ["doctor", "--profile", "alt"])
+    assert result.exit_code == 2, result.output
+    assert "--composer" in result.output

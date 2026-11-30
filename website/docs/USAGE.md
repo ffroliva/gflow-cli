@@ -2301,9 +2301,14 @@ Thirteen checks run on every invocation:
 Adds one check, `composer.served`, that opens the project on flow.google.com in the profile's
 browser (headed, under the profile lease, so it waits for or refuses a profile another gflow
 process holds) and reports which composer rendered. It waits at most 30 s for the composer and
-**clicks nothing**: it does not close the agent panel, switch agent mode off, or dismiss a
-dialog or the cookie bar, so the account is left exactly as it was. One page load is a
-snapshot; Flow has been observed serving a different composer on a later load.
+**clicks nothing on the project page**: it does not close the agent panel, switch agent mode
+off, or dismiss a dialog or the cookie bar, so the agent settings are left as they were. As for
+every browser command, the startup before the page may pick the profile's own account on
+Google's account chooser and refresh the profile's cached account locale. One page load is a
+snapshot; Flow has been observed serving a different composer on a later load. A typed refusal
+(a missing project, a signed-out session, a profile another process holds) is a `fail` finding
+carrying gflow's own message and remediation. `--profile` without `--composer` is a usage
+error (exit 2).
 
 | Verdict | Meaning | Severity |
 |---|---|---|

@@ -81,9 +81,15 @@ def _render_text(report: DoctorReport) -> None:
     metavar="PROJECT_ID",
     default=None,
     help="Also open this project in the profile's browser and report which composer Flow "
-    "serves (classic, agent_mode, agent_panel, agent_only, unknown). Clicks nothing.",
+    "serves (classic, agent_mode, agent_panel, agent_only, unknown). Clicks nothing on the "
+    "project page; the usual browser startup may pick the profile's own account on Google's "
+    "account chooser.",
 )
-@click.option("--profile", default=None, help="Profile for --composer (default: the default).")
+@click.option(
+    "--profile",
+    default=None,
+    help="Profile for --composer only (default: the default profile); needs --composer.",
+)
 @click.pass_context
 @_guard
 def doctor(
@@ -100,9 +106,13 @@ def doctor(
     flow.google.com with the default profile: one checks the direct credits
     read, the other compares Flow's model catalog with gflow's model list.
     With --composer PROJECT_ID it also opens that project in the profile's browser,
-    under the profile lease, and names the composer that rendered, without a click.
+    under the profile lease, and names the composer that rendered. It clicks nothing
+    on the project page; the usual browser startup may pick the profile's own account
+    on Google's account chooser and refresh the profile's cached account locale.
     Exit code 0 when clean, 33 when any warn/fail finding is reported.
     """
+    if profile is not None and composer_project is None:
+        raise click.UsageError("--profile applies only to --composer PROJECT_ID")
     report = run_all(_db_path(), get_settings(), composer_project=composer_project, profile=profile)
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(json_output.doctor_payload(report))
