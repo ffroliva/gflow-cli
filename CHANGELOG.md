@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`video r2v` runs with only a saved character, and `video generate --reference-entity` resolves to it ([#1213](https://github.com/ffroliva/gflow-cli/issues/1213)).** `--ref` is no longer required on `gflow video r2v`: a `--reference-entity` (with `--reference-entity-name`) is a reference on its own, and a call with neither is a usage error (exit 2), the rule the MCP tool's `mode="r2v"` already applied. `gflow video generate` (`gen`) now routes `--reference-entity`, with or without `--ref`, to `video r2v` instead of passing it to `video t2v`; call `video t2v` directly to send a character with a text-to-video.
 
+### Fixed
+
+- **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
+
 ## [0.110.0] — 2026-11-30
 
 ### Added
