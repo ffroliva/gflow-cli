@@ -46,7 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # build, so a pinned version stops resolving within weeks. The trade-off is that this
 # layer caches indefinitely and a rebuild is what picks up a newer Chrome.
 ARG GFLOW_VERSION=0.108.0
-RUN pip install --no-cache-dir "gflow-cli==${GFLOW_VERSION}"
+RUN pip install --no-cache-dir "gflow-cli[chain,tts]==${GFLOW_VERSION}"
 
 VOLUME ["/data"]
 WORKDIR /data

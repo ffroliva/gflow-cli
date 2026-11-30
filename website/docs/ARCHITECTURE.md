@@ -129,7 +129,12 @@ When the project converges on the hexagonal target above, modules graduate to la
 > `media.py`, `movie_manifest.py`, `observability.py`, `paths.py`, `profile_lease.py`,
 > `profile_store.py`, `redaction.py`, `storage.py`, `update_check.py` (the once-a-day
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and
-> `winsec.py` (inventory refreshed for v0.73.2 — it had drifted again since the v0.56.0
+> `winsec.py`. The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_media.py`
+> (`gflow media trash` / `restore`) and `cli_video_captions.py` (`video transcribe` / `video captions`);
+> their MCP twins are `mcp/audio_tools.py`, `mcp/media_trash_tools.py`, `mcp/video_assembly.py` and
+> `mcp/video_captions_tools.py`. The exit-45 credit quote gate on the flow.google.com composer
+> lives in `api/transports/_mc_settings_pane.py` (`_read_credit_quote`, using
+> `api/credit_cap.py`). (Inventory refreshed for v0.73.2 — it had drifted again since the v0.56.0
 > refresh in #507; `AGENTS.md` carries the same list and is the one to diff against).
 > The DDD layout below was deferred indefinitely; converge toward it incrementally
 > if/when a second `Provider` justifies the split (`gflow serve` shipped as a

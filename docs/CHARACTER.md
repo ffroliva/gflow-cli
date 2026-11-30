@@ -31,6 +31,11 @@ consistently from shot to shot. This is the feature requested in #145.
 `gflow` exposes this as a first-class command group, `gflow character`, plus a `--character` reuse flag on
 generation commands.
 
+A character can also be built from **local images** with `gflow character create --image FILE
+[--body-image FILE]` (flow.google.com only; refused with exit 11 when `GFLOW_CLI_FLOW_HOST=labs.google`).
+That path generates nothing and spends no credits; see §8. The rest of this section describes the
+generated path (`--face-prompt`).
+
 ### 1.1 How it works (plain language)
 
 `gflow character create` builds a character in **two credited generation steps**, kept visually consistent by

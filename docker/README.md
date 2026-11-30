@@ -86,7 +86,7 @@ Two things to check before blaming the compose file:
 The image is two layers that matter, in this order:
 
 1. **Chrome + Xvfb** via `apt-get` — most of the ~1.6 GB, and the slow one.
-2. **`pip install gflow-cli==${GFLOW_VERSION}`** — small and fast.
+2. **`pip install gflow-cli[chain,tts]==${GFLOW_VERSION}`** — small and fast. The `chain` and `tts` extras enable `video assemble`, `video transcribe`, `video captions` and `audio narrate` (Edge) in the image.
 
 Because the expensive layer comes first, bumping the gflow version reuses it from cache
 and only the last layer rebuilds. A version bump is seconds, not minutes.

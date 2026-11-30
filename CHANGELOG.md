@@ -197,6 +197,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   download button, so on an account showing it the menu-path upscale timed out before clicking
   anything. Both upscales now close it the same way, and nothing else on the promo is clicked.
 
+### Documentation
+
+- **Follow-ups from the v0.104.0 and v0.105.0 documentation reviews
+  ([#1407](https://github.com/ffroliva/gflow-cli/issues/1407)).** The synopsis, option blocks,
+  index routes, architecture inventory, configuration, authentication, capabilities, media
+  library, character and MCP pages now cover `video transcribe` / `captions`, `audio narrate`,
+  `media trash` / `restore`, `--max-credits` on `video chain`, `video extend` and `movie run`,
+  the `chain` and `tts` extras, and `character create --image`; the Docker image installs both
+  extras.
+
 ## [0.108.0] — 2026-11-28
 
 ### Highlights: headless by default ([#1371](https://github.com/ffroliva/gflow-cli/issues/1371))

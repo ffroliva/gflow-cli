@@ -33,6 +33,15 @@ Commands:
     r2v                         Generate a video from reference images + prompt.
     chain                       Render a JSONL manifest as a last-frame I2V chain.
     assemble                    Join local clips with optional local audio tracks.
+    transcribe                  Transcribe a local video or catalog video to SubRip (.srt).
+    captions                    Burn captions into a local MP4 (credit-free).
+
+  audio     Local narration (no Flow credits).
+    narrate                     Create a narration track from text (Edge or Gemini TTS).
+
+  media     Manage generated media items.
+    trash                       Move a generated item to Flow's Trash (credit-free).
+    restore                     Restore a trashed item to its project (credit-free).
 
   scene     Compose Flow Scenes (Add Clip) — credit-free REST.
     create                      Compose ordered, trimmable clips into a scene (optional extended .mp4).
@@ -1376,7 +1385,8 @@ reach for it before spending anything.
 > (`request.duration`, read from the submitted key). `--max-credits` reads Flow's pre-submit
 > credit quote in the extend settings popover after the references are attached and the
 > slider is set, waits for the label to re-price, and refuses a missing, unconfirmed or
-> over-limit quote (exit 45, nothing billed). The settings popover is opened only when
+> over-limit quote (exit 45, nothing billed); `--no-max-credits` ignores
+> `GFLOW_CLI_MAX_CREDITS` for the command. The settings popover is opened only when
 > `--duration` or `--max-credits` needs it. `--browser-visibility auto|headless|headed`
 > overrides `GFLOW_CLI_BROWSER_VISIBILITY`; extend drives Flow's UI, which is measured headless
 > on flow.google.com, so `auto` runs it headless (`headed` shows the window; the labs.google
@@ -1516,6 +1526,9 @@ Options:
                             Veo 3.1 model for every link.    [default: veo-lite]
   --max-links INTEGER       Cap link count; error (exit 11) if the manifest
                             has more links than this.
+  --max-credits INTEGER     Refuse before submit if Flow's quote exceeds this
+                            cap (default: GFLOW_CLI_MAX_CREDITS).
+  --no-max-credits          Ignore GFLOW_CLI_MAX_CREDITS for this command.
   -y, --yes                 Skip the per-credit cost confirmation prompt.
   --dry-run                 Resolve the manifest, print the plan + credit cost,
                             and spend nothing.
@@ -1665,7 +1678,8 @@ To author your own tool, drop a TOML in `<GFLOW_CLI_HOME>/tools/` — see
 
 Join one or more local video files or catalog media IDs into an MP4. This command
 works entirely on your machine and uses no Flow credits. Catalog IDs need a local
-copy whose recorded size and SHA-256 still match.
+copy whose recorded size and SHA-256 still match. Assembly decodes with PyAV, so it
+needs the `chain` extra: `pip install 'gflow-cli[chain]'`.
 
 ```text
 gflow video assemble CLIPS... --out-file PATH [OPTIONS]
@@ -1795,9 +1809,16 @@ Options:
   --personality TEXT        Personality notes for the character.
   --model [nano2|nanopro]   nano2 = Nano Banana 2 (default);
                             nanopro = Nano Banana Pro.            [default: nano2]
+  --format-prompt           Click Flow's in-editor Format button so Flow rewrites
+                            the prompt before submit (generated images only;
+                            slower, best-effort).
   --profile NAME            Profile name (overrides default).
-  --locale TEXT             BCP-47 locale.                       [default: en-US]
-  --json                    Emit a machine-readable JSON result.
+  --locale TEXT             BCP-47 locale for the character editor URL. Defaults
+                            to the account's own locale, resolved live from Flow
+                            (#580).
+  -o, --output [json|table|id]
+                            Output format.                       [default: table]
+  --json                    Alias for `-o json`.
 ```
 
 **From your own images (`--image`, flow.google.com).** `--image FILE` (and
@@ -1812,7 +1833,9 @@ and `--locale` apply to generated images only and are refused with `--image`
 (exit 2). If a step after the portrait upload fails, the error names the
 character's entity id when it is known and otherwise says a character may exist;
 it is marked not retryable, so check `gflow character list` before re-running.
-gflow deletes nothing. The MCP twin is `gflow_character_create`.
+gflow deletes nothing. The MCP twin is `gflow_character_create`. `--image` is refused
+(exit 11) when `GFLOW_CLI_FLOW_HOST=labs.google`, where building from local files is not
+ported yet ([#639](https://github.com/ffroliva/gflow-cli/issues/639)).
 
 ```bash
 gflow character create --project <id> --name "Nora"   --image ./nora-face.png --body-image ./nora-body.png --voice Aoede
@@ -2841,7 +2864,7 @@ gflow movie template [OUTPUT] [--force]
 Generates individual video clips sequentially from a single TOML manifest file, maintaining crash-recoverable state in a local state JSON file.
 
 ```text
-gflow movie run MANIFEST [--out-dir DIR] [--profile NAME] [--continue-on-error|--fail-fast] [--dry-run] [--stitch]
+gflow movie run MANIFEST [--out-dir DIR] [--profile NAME] [--continue-on-error|--fail-fast] [--dry-run] [--stitch] [--max-credits N | --no-max-credits]
 ```
 
 Refer to the complete [Movie Manifests Guide](MOVIE.md) for detailed syntax, character entity creation, and style consistency features.
@@ -2855,6 +2878,8 @@ Refer to the complete [Movie Manifests Guide](MOVIE.md) for detailed syntax, cha
 * `--fail-fast`: Terminate immediately on the first failed scene generation.
 * `--dry-run`: Parse the manifest, estimate credits, and print the generation plan without calling Google Flow.
 * `--stitch`: Run a post-generation preview stitch using ffmpeg to concatenate clips into a single video file.
+* `--max-credits N`: Refuse before submit if Flow's quote exceeds this per-command cap (default: `GFLOW_CLI_MAX_CREDITS`).
+* `--no-max-credits`: Ignore `GFLOW_CLI_MAX_CREDITS` for this command.
 
 ### Manifest structure (movie.toml)
 
