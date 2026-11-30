@@ -518,6 +518,7 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
   ```
 - A character by id (`--reference-entity`) resolves to `video r2v`, with or without
   `--ref` (#1213); with a frame it is a usage error, because `video i2v` takes none.
+  Routing is on ids: `--reference-entity-name` without an id still resolves to `video t2v`.
   To send a character with a text-to-video, call `video t2v` directly.
 - The file destination is `--out-file PATH` (`gflow image generate "a cat" --out-file cat.png`).
   `-o/--output` selects the output format (`json|table|id`). Passing a file path to `-o` is a usage error (exit 2).
@@ -1151,14 +1152,16 @@ upload fallback).
 Reference-to-video (Flow "ingredients"): condition a generation on reference
 images, saved characters, or both. At least one `--ref` or `--reference-entity` is
 required; with neither the command is a usage error (exit 2), the same rule as the MCP
-tool's `mode="r2v"`. Per-model cap: `omni-flash` and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. Fires
+tool's `mode="r2v"`. Per-model cap, counting images and characters together: `omni-flash`
+and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. On flow.google.com a `--reference-entity`
+without its `--reference-entity-name` is refused before submit (exit 36). Fires
 `batchAsyncGenerateVideoReferenceImages`.
 
 ```text
 gflow video r2v PROMPT [--ref IMG ...] [--reference-entity ID [--reference-entity-name NAME] ...] [--model] [--duration] [--resolution] [--count] [--aspect] [...]
 
 Options:
-  --ref PATH                Reference image; repeat for up to 7 (omni-flash, omni-1.2-flash) / 3 (veo).
+  --ref PATH                Reference image; up to 7 (omni-flash, omni-1.2-flash) / 3 (veo), images + characters.
   --resolution [360p|720p]  Video resolution ('360p' or '720p', supported on omni-flash and omni-1.2-flash; on any other
                         model, or on the labs editor, the run stops before submit with exit 11
                         and no credits spent).

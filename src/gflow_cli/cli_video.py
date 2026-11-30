@@ -1637,7 +1637,7 @@ def i2v(  # NOSONAR
     multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=str),
     help=(
-        "Reference image (repeat per ref). Per-model cap enforced by --model: "
+        "Reference image (repeat per ref). Per-model cap on images + characters: "
         "omni-flash/omni-1.2-flash=7, veo-lite/veo-fast/veo-lite-lp=3, veo-quality rejects R2V."
     ),
 )
@@ -1740,8 +1740,8 @@ def r2v(
         if cap == 0:
             msg = f"{model} does not support R2V (reference-to-video)."
             raise click.UsageError(msg)
-        if len(refs) > cap:
-            msg = f"{model} allows at most {cap} reference image(s); got {len(refs)}."
+        if (total := len(refs) + len(reference_entities)) > cap:  # the DTO counts both
+            msg = f"{model} allows at most {cap} references (images + characters); got {total}."
             raise click.UsageError(msg)
 
     profile_name = _resolve_profile(profile)

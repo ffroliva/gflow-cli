@@ -475,7 +475,7 @@ def test_r2v_rejects_over_cap_for_veo_fast(tmp_path: Path) -> None:
     ):
         result = runner.invoke(video, args)
     assert result.exit_code == 2, result.output
-    assert "at most 3 reference image" in result.output
+    assert "at most 3 reference" in result.output
     assert "got 4" in result.output
 
 
@@ -493,6 +493,29 @@ def test_r2v_rejects_quality_model(tmp_path: Path) -> None:
         )
     assert result.exit_code == 2, result.output
     assert "does not support R2V" in result.output
+
+
+@pytest.mark.parametrize(
+    ("images", "characters"), [(0, 4), (2, 2)], ids=["characters-only", "mixed"]
+)
+def test_r2v_cap_counts_images_and_characters(images: int, characters: int, tmp_path: Path) -> None:
+    """veo-lite takes 3 references, images and characters together: exit 2, not exit 1."""
+    args = ["r2v", "a prompt", "--model", "veo-lite"]
+    for i in range(images):
+        p = tmp_path / f"r{i}.png"
+        p.write_bytes(b"\x89PNG\r\n\x1a\n")
+        args += ["--ref", str(p)]
+    for i in range(characters):
+        args += ["--reference-entity", f"e{i}", "--reference-entity-name", f"N{i}"]
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video._run_r2v", new_callable=AsyncMock) as mock_run,
+    ):
+        result = CliRunner().invoke(video, args)
+    assert result.exit_code == 2, result.output
+    assert "at most 3 references (images + characters); got 4" in result.output
+    mock_run.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -515,26 +538,24 @@ def test_r2v_without_ref_or_entity_is_a_usage_error(extra: list[str], tmp_path: 
 
 
 @pytest.mark.parametrize(
-    "entities",
-    [["--reference-entity", "e1"], ["--reference-entity", "e1", "--reference-entity", "e2"]],
-    ids=["one", "several"],
+    ("ids", "names"), [(["e1"], ["Bob"]), (["e1", "e2"], ["Bob", "Ana"])], ids=["one", "several"]
 )
-def test_r2v_runs_with_only_a_character(entities: list[str], tmp_path: Path) -> None:
+def test_r2v_runs_with_only_a_character(ids: list[str], names: list[str], tmp_path: Path) -> None:
     """#1213: a saved character alone is a reference; r2v runs with no --ref."""
+    args = ["r2v", "a knight", "--model", "veo-fast"]
+    for eid, name in zip(ids, names, strict=True):
+        args += ["--reference-entity", eid, "--reference-entity-name", name]
     with (
         patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
         patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
         patch("gflow_cli.cli_video._run_r2v", new_callable=AsyncMock) as mock_run,
     ):
-        result = CliRunner().invoke(
-            video,
-            ["r2v", "a knight", *entities, "--reference-entity-name", "Bob", "--model", "veo-fast"],
-        )
+        result = CliRunner().invoke(video, args)
     assert result.exit_code == 0, result.output
     kwargs = mock_run.await_args.kwargs
     assert kwargs["refs"] == ()
-    assert kwargs["reference_entities"] == tuple(entities[1::2])
-    assert kwargs["reference_entity_names"] == ("Bob",)
+    assert kwargs["reference_entities"] == tuple(ids)
+    assert kwargs["reference_entity_names"] == tuple(names)
 
 
 def test_r2v_accepts_seven_refs_for_omni_flash(tmp_path: Path) -> None:
