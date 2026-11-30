@@ -26,6 +26,7 @@ step 0, pre-tag gates) at release time.
 | Entity-only reference-to-video (#1213, PR #1656) | CLI usage and routing (offline); billed `tests/e2e/test_migrated_r2v_character_bdd.py -k only_the_character` | Offline only: the billed scenario exists and is blocked (see below) | — |
 | Client lifecycle log contract (#1266, PR #1654) | tests and docs | Not a Flow surface | — |
 | `[Lower Priority]` at a zero balance (#1639, spike) | the drift e2e's picker read on the zero-balance account | ✅ answered as far as this account allows: no `[Lower Priority]` entry is offered; issue kept open | $0 |
+| `character rm` moves a character to Trash (#1445, character half; PR #1646) | `tests/e2e/test_character_create_from_files_bdd.py -k removed` on the zero-balance account | ✅ 1 passed on the reviewed head and again on develop after the merge (59.5 s): after `rm` the character is absent from `character list` and `character show` (exit 11), and restoring it from the Trash tile brings it back | $0 |
 
 ## Not verified live, with the reason
 
@@ -37,4 +38,6 @@ step 0, pre-tag gates) at release time.
   the pull request's unit tests.
 - Billed Veo runs (#1213 entity-only reference-to-video e2e, #1412, #1459, #1352): blocked. No
   funded profile that Flow accepts for video generation is available.
+- Media Trash for #1445 (`media trash` on a character-bearing item): not verified in this release;
+  #1445 stays open for that half. The `@Name` change split from #1646 continues in #1661.
 - macOS, Linux and accounts served labs.google: blocked. No such machine or account is available.
