@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`gflow image upload` works where Flow serves flow.google.com, into a chosen project ([#1200](https://github.com/ffroliva/gflow-cli/issues/1200)).** It uploads with the same `maseQ` write a local `image i2i --ref` file takes, instead of the retired labs.google token that ended in exit 3 there; labs.google keeps the REST upload. New `--project` (and the `GFLOW_CLI_PROJECT` pin) uploads into an existing project, which is where flow.google.com later accepts the id as `--ref` or `--initial-frame`; without it a new project is created as before. `--json` prints `status`, `media_id`, `mime`, `bytes`, `project_id`, `display_name`, `width` and `height`. A file that is not an image or exceeds 20 MB exits 2 before any browser starts, and an upload Flow refuses (an `INVALID_ARGUMENT` error frame on the direct write; other codes stay indeterminate) exits 27 (`MediaUploadRejectedError`) instead of an indeterminate network error, for `image i2i --ref` uploads too. With `--project` the browser runs headless under `auto`, following the measured `image i2i --ref` upload.
 
+### Fixed
+
+- **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
+- **`gflow auth status` no longer reports a held profile as signed out on an account served flow.google.com ([#1640](https://github.com/ffroliva/gflow-cli/issues/1640)).** When the flow.google.com session probe meets a profile held by another gflow process, or one Chrome refuses as already in use, `gflow auth status` and `gflow_auth_status` now report it as profile-locked (exit 11), and a browser that cannot start or read as `profile_unavailable`, instead of "Signed in to Google, but not to the Flow app." Contributed by @deepslit.
+
+### Tests
+
+- The browser-launch and cookie diagnostic events of `FlowApiClient` (`client.persistent_context_launch`, `client.context_cookie_state`, `client.preread_flow_cookies`, `client.context_cookies_seeded`, `client.har_capture_enabled` and their failure events) have their event names and the field keys and values that triage reads pinned by tests, and the remaining mutmut survivors in the client lifecycle are recorded as equivalent in `docs/DEVELOPMENT.md` (#1266).
+
 ## [0.110.0] — 2026-11-30
 
 ### Added
