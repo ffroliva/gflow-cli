@@ -193,7 +193,7 @@ def _check_model_key(
         return WireFormatError(
             detail=(
                 f"migrated host: {EDIT_SUBMIT_RPC} carried model key {model_key!r} instead of "
-                "an edit model key — refusing before Flow billed it"
+                "an edit model key — refused"
             ),
             route=route,
         )
@@ -203,7 +203,7 @@ def _check_model_key(
             return WireFormatError(
                 detail=(
                     f"migrated host: requested {expected_model.value} ({prefix}*) but "
-                    f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refusing before Flow billed it"
+                    f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refused"
                 ),
                 route=route,
             )
@@ -212,7 +212,7 @@ def _check_model_key(
         return WireFormatError(
             detail=(
                 f"migrated host: requested {expected_resolution} video edit but "
-                f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refusing before Flow billed it"
+                f"{EDIT_SUBMIT_RPC} carried {model_key!r} — refused"
             ),
             route=route,
         )
@@ -229,7 +229,7 @@ def _check_aspect(
         return WireFormatError(
             detail=(
                 f"migrated host: requested {expected_aspect.value} video edit but could not "
-                f"read the aspect in {EDIT_SUBMIT_RPC} ({idx!r}) — refusing before Flow billed it"
+                f"read the aspect in {EDIT_SUBMIT_RPC} ({idx!r}) — refused"
             ),
             route=route,
         )
@@ -240,7 +240,7 @@ def _check_aspect(
             detail=(
                 f"the source clip is {actual.value} and flow.google.com edits existing clips "
                 f"in the source's aspect; --aspect {expected_aspect.value} does not match — "
-                "refused before Flow billed it"
+                "refused"
             ),
             remediation_hint=(
                 "Drop --aspect when editing an existing Flow media UUID, or pass a local video "
@@ -252,7 +252,7 @@ def _check_aspect(
     return WireFormatError(
         detail=(
             f"migrated host: requested {expected_aspect.value} video edit but {EDIT_SUBMIT_RPC} "
-            f"carried {actual.value} — refusing before Flow billed it"
+            f"carried {actual.value} — refused"
         ),
         route=route,
     )
@@ -275,7 +275,7 @@ def edit_request_problem(  # noqa: PLR0913
         return WireFormatError(
             detail=(
                 f"migrated host: video edit submitted on {rpcid} instead of {EDIT_SUBMIT_RPC} — "
-                "the source video was not bound; refused before Flow billed it"
+                "the source video was not bound; refused"
             ),
             route=route,
         )
@@ -289,7 +289,7 @@ def edit_request_problem(  # noqa: PLR0913
         return WireFormatError(
             detail=(
                 f"migrated host: {EDIT_SUBMIT_RPC} targeted workflow {found_wf!r}, not "
-                f"{workflow_id} — refusing before Flow billed it"
+                f"{workflow_id} — refused"
             ),
             route=route,
         )

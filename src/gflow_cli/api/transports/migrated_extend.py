@@ -32,7 +32,7 @@ import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
@@ -46,6 +46,10 @@ from gflow_cli.api.transports._mc_common import (
     _CARET_TO_END_JS,  # pyright: ignore[reportPrivateUsage]
     MENTION_CHIP,
     SubmitWatch,
+    _at,  # pyright: ignore[reportPrivateUsage]
+    _frames,  # pyright: ignore[reportPrivateUsage]
+    batch_rpcids,
+    url_rpcids,
 )
 from gflow_cli.api.transports._mc_settings_pane import (
     CREDIT_QUOTE_LABEL,
@@ -217,16 +221,6 @@ def require_migrated_host(route: str, *, feature: str = "video extend") -> None:
 # --- media -> workflow + kind --------------------------------------------------
 
 
-def _at(node: Any, *path: int) -> Any:
-    current: Any = node
-    for i in path:
-        items = cast("list[Any]", current) if isinstance(current, list) else None
-        if items is None or i >= len(items):
-            return None
-        current = items[i]
-    return current
-
-
 def _current_workflow(payload: Any, media_id: str) -> str | None:
     """The workflow the media's own entry (payload slot 1) names as current (slot 3, item 4)."""
     entries = _at(payload, 1)
@@ -341,19 +335,6 @@ def require_video_source(
 # --- the route guard's verdict ----------------------------------------------
 
 
-def _frames(body: str) -> list[Any]:
-    """Every ``[rpcid, inner, ...]`` frame of a form-decoded ``f.req`` body."""
-    start = body.find("f.req=")
-    if start < 0:
-        return []
-    try:
-        outer, _ = json.JSONDecoder().raw_decode(body, start + len("f.req="))
-    except ValueError:
-        return []
-    frames = _at(outer, 0)
-    return cast("list[Any]", frames) if isinstance(frames, list) else []
-
-
 def _decode_rpc_frames(rpcid: str, body: str) -> list[Any]:
     """The decoded inner payload of every ``rpcid`` frame (``None`` for an unreadable one)."""
     decoded: list[Any] = []
@@ -370,16 +351,6 @@ def _decode_rpc_frames(rpcid: str, body: str) -> list[Any]:
 def _inner(rpcid: str, body: str) -> Any:
     """The decoded inner payload of the first ``rpcid`` frame in an ``f.req`` body, or None."""
     return next(iter(_decode_rpc_frames(rpcid, body)), None)
-
-
-def url_rpcids(url: str) -> list[str]:
-    """Every id in a ``batchexecute`` URL's ``rpcids=`` list (it may batch several)."""
-    return [r for v in parse_qs(urlsplit(url).query).get("rpcids", []) for r in v.split(",") if r]
-
-
-def batch_rpcids(rpcids: list[str], body: str) -> list[str]:
-    """``rpcids`` plus the id of every ``f.req`` frame, deduplicated in order."""
-    return list(dict.fromkeys([*rpcids, *(str(_at(f, 0)) for f in _frames(body))]))
 
 
 def extend_key_seconds(model_key: str | None) -> int | None:
@@ -408,19 +379,13 @@ def _single_extend_entry(
     frames = _decode_rpc_frames(rpc, body)
     if len(frames) != 1:
         return None, WireFormatError(
-            detail=(
-                f"migrated host: expected one {rpc} frame, found {len(frames)} "
-                "— refused before Flow acted on it"
-            ),
+            detail=(f"migrated host: expected one {rpc} frame, found {len(frames)} — refused"),
             route=route,
         )
     entries = _at(frames[0], 0)
     if not isinstance(entries, list) or len(cast("list[Any]", entries)) != 1:
         return None, WireFormatError(
-            detail=(
-                f"migrated host: expected one {rpc} single-clip entry — "
-                "refused before Flow acted on it"
-            ),
+            detail=(f"migrated host: expected one {rpc} single-clip entry — refused"),
             route=route,
         )
     return cast("list[Any]", entries)[0], None
@@ -456,7 +421,7 @@ def _check_extend_duration(
         return WireFormatError(
             detail=(
                 f"migrated host: requested {duration}s extend but {EXTEND_SUBMIT_RPC} "
-                f"carried model key {model_key!r} — refused before Flow billed it"
+                f"carried model key {model_key!r} — refused"
             ),
             route=route,
         )
@@ -474,10 +439,7 @@ def _check_extend_reference_ids(
     sent = _extract_reference_ids(entry)
     if sent is None:
         return WireFormatError(
-            detail=(
-                f"migrated host: could not read {rpc} reference slots — "
-                "refused before Flow billed it"
-            ),
+            detail=(f"migrated host: could not read {rpc} reference slots — refused"),
             route=route,
         )
     expected = list(expected_reference_ids)
@@ -493,8 +455,7 @@ def _check_extend_reference_ids(
             mismatch = f"expected order {expected[:4]}, got {sent[:4]}"
         return WireFormatError(
             detail=(
-                f"migrated host: {rpc} references did not match the request "
-                f"({mismatch}) — refused before Flow billed it"
+                f"migrated host: {rpc} references did not match the request ({mismatch}) — refused"
             ),
             route=route,
         )
@@ -507,7 +468,7 @@ def _check_scene_create(body: str, *, media_id: str, route: str) -> GFlowError |
         return WireFormatError(
             detail=(
                 f"migrated host: the page's {SCENE_CREATE_RPC} scene request does not name "
-                f"the source clip {media_id} — refused before Flow created a scene for another clip"
+                f"the source clip {media_id} — refused"
             ),
             route=route,
         )
@@ -524,7 +485,7 @@ def _check_extend_submit(body: str, expect: ExtendExpectation, *, route: str) ->
         return WireFormatError(
             detail=(
                 f"migrated host: the {EXTEND_SUBMIT_RPC} extend request could not be read, so it "
-                "could not be confirmed to continue the requested clip — refused before Flow acted"
+                "could not be confirmed to continue the requested clip — refused"
             ),
             route=route,
         )
@@ -532,7 +493,7 @@ def _check_extend_submit(body: str, expect: ExtendExpectation, *, route: str) ->
         return WireFormatError(
             detail=(
                 f"migrated host: the {EXTEND_SUBMIT_RPC} extend request continues workflow "
-                f"{found}, not {workflow_id} (the clip {media_id}) — refused before Flow billed it"
+                f"{found}, not {workflow_id} (the clip {media_id}) — refused"
             ),
             route=route,
         )
@@ -541,8 +502,7 @@ def _check_extend_submit(body: str, expect: ExtendExpectation, *, route: str) ->
         return FlowHostMigratedError(
             detail=(
                 f"the source clip is {page_aspect} and flow.google.com extends in the source's "
-                f"aspect; --aspect {aspect} is not ported to flow.google.com yet — refused "
-                "before Flow billed it"
+                f"aspect; --aspect {aspect} is not ported to flow.google.com yet — refused"
             ),
             remediation_hint="Drop --aspect; the extension keeps the source clip's aspect.",
         )

@@ -237,6 +237,28 @@ def test_no_verdict_ever_carries_the_token(body: str) -> None:
     assert "AJpMEa0" not in err.detail
 
 
+@pytest.mark.parametrize(
+    ("rpcid", "body", "aspect"),
+    [
+        ("fZytfe", _fzytfe(wf=OTHER_WF), None),
+        ("rqZuUc", _rqzuuc(media=IMAGE), None),
+        ("fZytfe", "f.req=[[[not json", None),
+        ("fZytfe", _fzytfe(aspect_idx=2), "9:16"),
+    ],
+    ids=["other-workflow", "scene-for-another-clip", "unreadable", "aspect"],
+)
+def test_no_verdict_claims_the_request_never_reached_flow_1529(
+    rpcid: str, body: str, aspect: str | None
+) -> None:
+    """#1529 item 5: the same verdict is raised as ``charged: maybe`` when a request left
+    unguarded, so its text names the mismatch only; the guard adds the pre-send claim
+    once its abort is confirmed."""
+    err = _check(rpcid, body, aspect=aspect)
+    assert err is not None
+    assert "before Flow" not in err.detail
+    assert "billed" not in err.detail
+
+
 def test_submit_facts_reads_model_key_and_aspect() -> None:
     assert mx.submit_facts(_fzytfe(aspect_idx=1)) == ("veo_3_1_extension_lite", "9:16")
     assert mx.submit_facts("") == (None, None)

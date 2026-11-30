@@ -200,8 +200,15 @@ place today:
   generation); `next_action` keeps the class default. A raw
   browser-driver timeout is not a gflow error and still reads `maybe`. A submit the route
   guard aborts in the browser reads `no` / `retry`, unless a submit of the same run
-  had already left the browser: that refusal reads `maybe` / `reconcile`, since Flow may be
-  billing the one that left (#1518). A failure at or after the click keeps
+  had already left the browser: that aborted stray never reached Flow, so it does not end
+  the run, which returns its own clip or images or fails on its own outcome (#1529). A
+  refusal whose abort fails reads `maybe` / `reconcile` and, after the submit left, fails
+  the run naming the run's clip or images. A request that left without the guard's
+  judgment outranks any refusal and reads `maybe` / `reconcile`. Every submit frame of a
+  batched request is checked. A refusal of a request that is not a submit waits up to
+  1 s for the run's own submit before it reads `no`. A video failure after Flow accepted
+  the submit reads `maybe` / `reconcile` and names the accepted clip in
+  `completed_media_ids`; a `reauth` or `fix_input` action is kept. Any other failure at or after the click keeps
   the class default. On the labs (`labs.google`) composer, a selector drift found while
   configuring settings, the prompt, navigation, video settings, the video editor mode or
   a character reads `no` as well
