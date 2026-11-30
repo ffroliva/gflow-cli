@@ -6245,10 +6245,12 @@ async def test_image_result_arriving_during_refusal_wait_is_returned_1518(
     page = FakePage()
     page.dom.prompt = "a blue cup"
 
-    async def late_reply_during_check(route_error: Any, verdicts: Any, submit_left: Any) -> None:
+    async def late_reply_during_check(
+        route_error: Any, verdicts: Any, submit_left: Any, **kwargs: Any
+    ) -> None:
         page._fire_response(FakeResponse(_batch_url("ogiZ0b"), _image_frame()))
         await asyncio.sleep(0)
-        await orig_check(route_error, verdicts, submit_left)
+        await orig_check(route_error, verdicts, submit_left, **kwargs)
 
     monkeypatch.setattr(_mc_submit_observe, "_raise_if_refused", late_reply_during_check)
     images = await MigratedComposer().submit_images_and_observe(
@@ -6562,6 +6564,146 @@ async def test_a_confirmed_abort_says_the_request_never_reached_flow_1529() -> N
         ei.value.detail == "bad fZytfe; aborted before it left the browser, so Flow billed nothing"
     )
     assert ei.value.detail in str(ei.value)
+
+
+async def test_a_stray_whose_abort_fails_after_the_submit_left_ends_the_run_maybe_1529() -> None:
+    """A stray refused after the run's submit left is dropped only because it never
+    reached Flow. If its abort fails it may have, so it ends the run as possibly billed,
+    naming the run's own clip."""
+    import contextlib
+
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import is_retryable
+
+    class _FailingAbortRoute(FakeRoute):
+        async def abort(self) -> None:
+            raise RuntimeError("abort failed")
+
+    class _Page(RoutingPage):
+        def _fire_submit(self) -> None:
+            clean = FakeRequest(_batch_url("fZytfe"), "f.req=clean-submit")
+            stray = FakeRequest(_batch_url("fZytfe"), "f.req=stray")
+
+            async def go() -> None:
+                for request, route in ((clean, FakeRoute()), (stray, _FailingAbortRoute())):
+                    for handler in list(self._handlers["request"]):
+                        await _maybe_await(handler(request))
+                    with contextlib.suppress(RuntimeError):
+                        await self.routes[-1][1](route, request)
+                for u, text in self.scripted_responses:
+                    self._fire_response(FakeResponse(u, text))
+
+            _keep(asyncio.get_event_loop().create_task(go()))
+
+    page = _Page()
+    page.dom.prompt = "keep going"
+    page.scripted_request = ("fZytfe", "f.req=clean-submit")
+    page.scripted_responses = list(_ACCEPTED_THEN_DONE)
+
+    with pytest.raises(WireFormatError, match="stray second submit") as ei:
+        await MigratedComposer().submit_and_observe(
+            page,
+            poll_timeout_s=2.0,
+            on_started=None,
+            project_id=PROJ,
+            submit_rpcs=("fZytfe",),
+            request_check=_stray_check,
+        )
+    assert (ei.value.charged, ei.value.resolved_next_action(), is_retryable(ei.value)) == (
+        "maybe",
+        "reconcile",
+        False,
+    )
+    assert getattr(ei.value, "completed_media_ids", None) == [MEDIA]
+
+
+async def test_a_batch_with_a_wrong_submit_behind_another_rpc_is_refused_1529() -> None:
+    """A batch carries its submit second (``rpcids=uwAyfb,eb1hJf``): that submit frame is
+    validated like a lone one, and a wrong one is aborted before it leaves."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import is_retryable
+
+    wrong = f'[\\"veo_3_1_i2v_lite\\",\\"wrong-media-id\\",\\"{PROJ}\\"]'
+    batch = FakeRequest(
+        _batch_url("uwAyfb").replace("rpcids=uwAyfb", "rpcids=uwAyfb,eb1hJf"),
+        f'f.req=[[["uwAyfb","[]",null,"generic"],["eb1hJf","{wrong}",null,"generic"]]]',
+    )
+
+    class _Page(RoutingPage):
+        def _fire_submit(self) -> None:
+            async def go() -> None:
+                for handler in list(self._handlers["request"]):
+                    await _maybe_await(handler(batch))
+                route = FakeRoute()
+                await self.routes[-1][1](route, batch)
+                self.route_outcomes.append(route.outcome)
+
+            _keep(asyncio.get_event_loop().create_task(go()))
+
+    page = _Page()
+    page.dom.prompt = "a crane"
+    with pytest.raises(WireFormatError) as ei:
+        await MigratedComposer().submit_and_observe(
+            page, poll_timeout_s=0.3, on_started=None, project_id=PROJ, expect_media_id=MEDIA_UP
+        )
+    assert page.route_outcomes == ["abort"]
+    assert (ei.value.charged, is_retryable(ei.value)) == ("no", True)
+
+
+async def test_a_non_submit_refused_before_the_submit_leaves_does_not_end_the_run_1529() -> None:
+    """A request that is not a submit is refused before the run's submit has passed the
+    guard. The submit may still be on its way, so the run waits a short grace for it
+    rather than reporting "billed nothing, retry" while Flow bills the submit."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    def check(rpcid: str, body: str) -> WireFormatError | None:
+        return WireFormatError(detail="scene for another clip") if rpcid == "rqZuUc" else None
+
+    class _Page(RoutingPage):
+        def _fire_submit(self) -> None:
+            scene = FakeRequest(_batch_url("rqZuUc"), "f.req=scene")
+            clean = FakeRequest(_batch_url("fZytfe"), "f.req=clean-submit")
+
+            async def go() -> None:
+                for request in (scene, clean):
+                    for handler in list(self._handlers["request"]):
+                        await _maybe_await(handler(request))
+                    route = FakeRoute()
+                    await self.routes[-1][1](route, request)
+                    self.route_outcomes.append(route.outcome)
+                    await asyncio.sleep(0.1)  # the submit leaves after the refusal
+                for u, text in self.scripted_responses:
+                    self._fire_response(FakeResponse(u, text))
+
+            _keep(asyncio.get_event_loop().create_task(go()))
+
+    page = _Page()
+    page.dom.prompt = "keep going"
+    page.scripted_request = ("fZytfe", "f.req=clean-submit")
+    page.scripted_responses = list(_ACCEPTED_THEN_DONE)
+
+    rec = await MigratedComposer().submit_and_observe(
+        page,
+        poll_timeout_s=2.0,
+        on_started=None,
+        project_id=PROJ,
+        submit_rpcs=("fZytfe",),
+        request_check=check,
+    )
+    assert rec.is_done and rec.media_id == MEDIA
+    assert page.route_outcomes == ["abort", "fallback"]
+
+
+@pytest.mark.parametrize("action", ["reauth", "fix_input"])
+def test_a_raised_verdict_keeps_an_action_the_user_must_take_1529(action: str) -> None:
+    """``maybe`` is added, but an action only the user can take (sign in again, fix the
+    input) is not replaced by ``reconcile`` (#1416)."""
+    from gflow_cli.errors import is_retryable
+
+    verdict = WireFormatError(detail="x")
+    verdict.next_action = action  # type: ignore[assignment]
+    _mc_submit_observe._note_finished(verdict, [MEDIA], "")
+    assert (verdict.charged, verdict.next_action, is_retryable(verdict)) == ("maybe", action, False)
 
 
 # --- the image upload: final status, detail and log ------------------------------------

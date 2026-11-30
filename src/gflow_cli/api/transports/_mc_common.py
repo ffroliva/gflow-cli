@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 from uuid import uuid4
 
 import structlog
@@ -980,6 +980,39 @@ def url_rpcid(url: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _at(node: Any, *path: int) -> Any:
+    current: Any = node
+    for i in path:
+        items = cast("list[Any]", current) if isinstance(current, list) else None
+        if items is None or i >= len(items):
+            return None
+        current = items[i]
+    return current
+
+
+def _frames(body: str) -> list[Any]:
+    """Every ``[rpcid, inner, ...]`` frame of a form-decoded ``f.req`` body."""
+    start = body.find("f.req=")
+    if start < 0:
+        return []
+    try:
+        outer, _ = json.JSONDecoder().raw_decode(body, start + len("f.req="))
+    except ValueError:
+        return []
+    frames = _at(outer, 0)
+    return cast("list[Any]", frames) if isinstance(frames, list) else []
+
+
+def url_rpcids(url: str) -> list[str]:
+    """Every id in a ``batchexecute`` URL's ``rpcids=`` list (it may batch several)."""
+    return [r for v in parse_qs(urlsplit(url).query).get("rpcids", []) for r in v.split(",") if r]
+
+
+def batch_rpcids(rpcids: list[str], body: str) -> list[str]:
+    """``rpcids`` plus the id of every ``f.req`` frame, deduplicated in order."""
+    return list(dict.fromkeys([*rpcids, *(str(_at(f, 0)) for f in _frames(body))]))
+
+
 def body_rpcid(body: str) -> str | None:
     """The rpc name inside a ``batchexecute`` POST body, or ``None``.
 
@@ -1458,18 +1491,18 @@ async def _guard_image_submit(
     model: ImageModel | None,
     entity_ids: tuple[str, ...] = (),
     *,
-    on_judged: Callable[[bool], None] | None = None,
+    on_judged: Callable[[str | None], None] | None = None,
 ) -> str | None:
     """Abort an ``ogiZ0b`` submit that does not carry its references, before Flow acts.
 
     The observer path (``_image_body_problem`` in ``on_request``) only refuses to *report*
     such a run: by then Flow has generated it, spent quota and added an image (#913,
     SCENARIO #15). Returns the problem when aborted, ``None`` when let through.
-    ``on_judged(aborted)`` runs before the route is settled (#1518).
+    ``on_judged(problem)`` runs before the route is settled (#1518).
     """
     problem = _image_body_problem(request_body(request), reference_ids, model, entity_ids)
     if on_judged is not None:
-        on_judged(problem is not None)
+        on_judged(problem)
     if problem is not None:
         await route.abort()
         return problem

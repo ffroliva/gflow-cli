@@ -46,10 +46,12 @@ from gflow_cli.api.transports._mc_common import (
     _recover_images,
     _submit_body_problem,
     _submit_refusal,
+    batch_rpcids,
     body_rpcid,
     body_without_prompt,
     request_body,
     url_rpcid,
+    url_rpcids,
 )
 from gflow_cli.api.transports._mc_mention import MentionMixin
 from gflow_cli.api.transports.batchexecute import (
@@ -136,9 +138,16 @@ class _VerdictTracker:
 CLIP_RECOVER_HINT = "recover with `gflow data download <media-id>`"
 
 
+#: Next actions a raised verdict keeps: a re-check in Flow does not replace them.
+USER_ACTIONS = ("reauth", "fix_input")
+
+
 def _note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:
-    """Keep media that may be billed recoverable from the raised verdict."""
-    verdict.charged, verdict.next_action, verdict.retryable = "maybe", "reconcile", False
+    """Keep media that may be billed recoverable from the raised verdict. An action only
+    the user can take (``reauth``, ``fix_input``) is kept (#1416)."""
+    verdict.charged, verdict.retryable = "maybe", False
+    if verdict.next_action not in USER_ACTIONS:
+        verdict.next_action = "reconcile"
     if media_ids:
         setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
         hint = f" ({recover_hint})" if recover_hint else ""
@@ -161,6 +170,9 @@ async def _raise_if_refused(
     route_error: asyncio.Future[Any],
     verdicts: _VerdictTracker,
     submit_left: asyncio.Event,
+    *,
+    accepted: Sequence[str] | None = None,
+    recover_hint: str = "",
 ) -> None:
     """Raise any unguarded observer verdict first, else a route-guard refusal (#1529).
 
@@ -170,12 +182,21 @@ async def _raise_if_refused(
     (``submit_left``, set by the route guard when it lets one through). Once one has, the
     refused request was a stray that never reached Flow: it is logged and dropped, and the
     run's own outcome decides.
+
+    ``accepted`` names the media of the run's accepted submit, once its outcome is in. A
+    stray whose abort failed (``charged: maybe``) may have reached Flow: it is raised then,
+    naming that media, like an unguarded verdict.
     """
-    await verdicts.raise_unguarded()
-    if _refused(route_error, submit_left):
-        raise route_error.result()
-    if route_error.done():
-        log.warning("migrated.stray_refused_after_submit", detail=route_error.result().detail)
+    await verdicts.raise_unguarded(completed_media_ids=accepted or (), recover_hint=recover_hint)
+    if not route_error.done():
+        return
+    refusal: GFlowError = route_error.result()
+    if accepted is not None and refusal.charged == "maybe":
+        _note_finished(refusal, accepted, recover_hint)
+        raise refusal
+    if accepted is None and not submit_left.is_set():
+        raise refusal
+    log.warning("migrated.stray_refused_after_submit", detail=refusal.detail)
 
 
 def _refused(route_error: asyncio.Future[Any], submit_left: asyncio.Event) -> bool:
@@ -183,22 +204,53 @@ def _refused(route_error: asyncio.Future[Any], submit_left: asyncio.Event) -> bo
     return route_error.done() and not submit_left.is_set()
 
 
+def _image_ids(images: list[GeneratedImage]) -> list[str]:
+    return [i.media_name for i in images if i.media_name]
+
+
+def _accepted(
+    outcome: asyncio.Future[Any], media_ids: Callable[[Any], list[str]]
+) -> list[str] | None:
+    """The media of a run outcome that succeeded, else ``None``."""
+    if not outcome.done() or outcome.cancelled() or outcome.exception() is not None:
+        return None
+    return media_ids(outcome.result())
+
+
+#: How long a refusal of a request that is not a submit waits for the run's own submit to
+#: pass the guard before it ends the run as unbilled (#1529).
+STRAY_GRACE_S = 1.0
+
+
 async def _wait_for_outcome(
     outcomes: set[asyncio.Future[Any]],
     route_error: asyncio.Future[Any],
     submit_left: asyncio.Event,
     timeout: float,
+    submit_refused: asyncio.Event | None = None,
 ) -> None:
     """Wait for one of ``outcomes`` or a refusal, up to ``timeout``. A refusal once a
-    submit of the run has left does not end the wait (#1529): see `_raise_if_refused`."""
+    submit of the run has left does not end the wait (#1529): see `_raise_if_refused`.
+
+    ``submit_refused`` is set when a refused request carried a submit (``None``: every
+    refusal does). A refusal of anything else waits up to :data:`STRAY_GRACE_S` for the
+    run's own submit, which may still be leaving."""
     end = time.monotonic() + timeout
+
+    def left() -> float:
+        return max(0.0, end - time.monotonic())
+
     await asyncio.wait(
-        {*outcomes, route_error}, timeout=max(0.0, timeout), return_when=asyncio.FIRST_COMPLETED
+        {*outcomes, route_error}, timeout=left(), return_when=asyncio.FIRST_COMPLETED
     )
-    if route_error.done() and submit_left.is_set() and not any(f.done() for f in outcomes):
-        await asyncio.wait(
-            outcomes, timeout=max(0.0, end - time.monotonic()), return_when=asyncio.FIRST_COMPLETED
-        )
+    if _refused(route_error, submit_left) and submit_refused and not submit_refused.is_set():
+        # shortcut: a submit leaving later than the grace is still reported unbilled; a
+        # longer grace delays every such refusal, so widen it only on a measured case.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(submit_left.wait(), min(STRAY_GRACE_S, left()))
+    if route_error.done() and not _refused(route_error, submit_left):
+        if not any(f.done() for f in outcomes):
+            await asyncio.wait(outcomes, timeout=left(), return_when=asyncio.FIRST_COMPLETED)
 
 
 #: The hint for a refusal whose abort failed: the request may have reached Flow.
@@ -260,15 +312,22 @@ async def _aborted_by_check(
     return True
 
 
-def _carries_rpc(url: str, body: str, rpcs: Sequence[str]) -> bool:
-    """Whether any rpc of a request (every ``rpcids=`` entry and ``f.req`` frame) is one
-    of ``rpcs``: a batch such as ``rpcids=uwAyfb,fZytfe`` carries its submit second (#1529)."""
-    from gflow_cli.api.transports.migrated_extend import (  # noqa: PLC0415 - import cycle
-        batch_rpcids,
-        url_rpcids,
-    )
+def _submits_in(url: str, body: str, rpcs: Sequence[str]) -> list[str]:
+    """Every rpc of ``rpcs`` a request carries, in every ``rpcids=`` entry and ``f.req``
+    frame: a batch such as ``rpcids=uwAyfb,fZytfe`` carries its submit second (#1529)."""
+    sent = dict.fromkeys([*batch_rpcids(url_rpcids(url), body), body_rpcid(body) or ""])
+    return [r for r in sent if r in rpcs]
 
-    return not {body_rpcid(body), *batch_rpcids(url_rpcids(url), body)}.isdisjoint(rpcs)
+
+def _first_problem(
+    submits: Sequence[str], problem_of: Callable[[str], str | None], *, default: str | None
+) -> tuple[str | None, str | None]:
+    """(problem, rpcid) of the first submit frame ``problem_of`` refuses, else
+    ``(None, default)``: every submit frame of a batch is checked, not only the first (#1529)."""
+    for rpcid in submits:
+        if problem := problem_of(rpcid):
+            return problem, rpcid
+    return None, default
 
 
 def _aborted_before_send(problem: str, rpcid: str) -> WireFormatError:
@@ -428,6 +487,7 @@ class SubmitObserveMixin(MentionMixin):
         route_error: asyncio.Future[GFlowError] = loop.create_future()
         verdicts = _VerdictTracker(guarded=True)  # the batchexecute guard below sees every submit
         submit_left = asyncio.Event()  # a submit of this run passed the guard: Flow may bill it
+        submit_refused = asyncio.Event()  # a refused request carried a submit (#1529)
         # (request, rpcid) of each submit sent, to place a reply that names no rpcid.
         submit_requests: list[tuple[Any, str]] = []
         submit_key: dict[str, str] = {}
@@ -654,46 +714,55 @@ class SubmitObserveMixin(MentionMixin):
         async def guard(route: Any, request: Any) -> None:
             """Abort a wrong submit BEFORE it leaves the browser (#1178): the observer
             above only sees a request already on its way to Flow, which bills it."""
-            rpcid: str | None = None
-            url, body = str(getattr(request, "url", "")), ""
+            url = str(getattr(request, "url", ""))
+            # The URL alone first: a body that cannot be read still names its submit.
+            submits = _submits_in(url, "", submit_rpcs)
+            rpcid: str | None = submits[0] if submits else None
+
+            def refused_here() -> None:
+                verdicts.judged(request, aborted=True)
+                if submits:
+                    submit_refused.set()
+
             try:
                 body = request_body(request)
-                rpcid = url_rpcid(url) or body_rpcid(body)
+                submits = _submits_in(url, body, submit_rpcs)
                 if await _aborted_by_check(
                     route,
                     request_check,
-                    rpcid,
+                    url_rpcid(url) or body_rpcid(body),
                     body,
                     route_error,
-                    on_aborted=lambda: verdicts.judged(request, aborted=True),
+                    on_aborted=refused_here,
                 ):
                     return
-                problem = (
-                    _submit_body_problem(
-                        rpcid,
+                problem, rpcid = _first_problem(
+                    submits,
+                    lambda sub: _submit_body_problem(
+                        sub,
                         body,
                         expect_media_id=expect_media_id,
                         expect_end_media_id=expect_end_media_id,
                         expect_reference_ids=expect_reference_ids,
                         prompt=expect_prompt,
-                    )
-                    if rpcid is not None and rpcid in submit_rpcs
-                    else None
+                    ),
+                    default=rpcid,
                 )
             except Exception as exc:  # noqa: BLE001 - an unsettled route hangs the page
                 problem = (
                     f"migrated host: the {rpcid} submit could not be checked ({type(exc).__name__})"
-                    if rpcid is not None and rpcid in submit_rpcs
+                    if submits
                     else None
                 )
             # Judged before the await, so a run settling meanwhile reads the right verdict.
-            verdicts.judged(request, aborted=problem is not None)
             if problem is None:
-                if _carries_rpc(url, body, submit_rpcs):
+                verdicts.judged(request, aborted=False)
+                if submits:
                     submit_left.set()
                 # fallback, not continue_: an outer guard (extend) must still see it.
                 await route.fallback()
                 return
+            refused_here()
             await _abort_refused(route, route_error, _aborted_before_send(problem, str(rpcid)))
             log.warning("migrated.submit_refused_before_send", rpc=rpcid)
 
@@ -730,13 +799,16 @@ class SubmitObserveMixin(MentionMixin):
             await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
             log.info("migrated.submit_clicked")
             budget = min(SUBMIT_REPLY_BUDGET_S, poll_timeout_s)
-            await _wait_for_outcome({submitted, candidate_seen}, route_error, submit_left, budget)
+            await _wait_for_outcome(
+                {submitted, candidate_seen}, route_error, submit_left, budget, submit_refused
+            )
             if by_prompt is not None and by_prompt.candidates and not submitted.done():
                 await _wait_for_outcome(
                     {submitted, candidate_seen},
                     route_error,
                     submit_left,
                     deadline - time.monotonic(),
+                    submit_refused,
                 )
             refused = _refused(route_error, submit_left)
             if lost and not submitted.done() and not refused and project_id:
@@ -754,7 +826,11 @@ class SubmitObserveMixin(MentionMixin):
             if lost and not submitted.done() and not refused:
                 # The clip is being made; a status poll may still name it before the deadline.
                 await _wait_for_outcome(
-                    {submitted}, route_error, submit_left, deadline - time.monotonic()
+                    {submitted},
+                    route_error,
+                    submit_left,
+                    deadline - time.monotonic(),
+                    submit_refused,
                 )
             # The request is inspected before its reply lands, so a wrong body is
             # named as such and not as whatever the reply then says (#1320).
@@ -787,8 +863,12 @@ class SubmitObserveMixin(MentionMixin):
                 # either error names the run's own clip, which Flow may still finish and
                 # bill (#1529).
                 accepted = [submitted.result().media_id]
-                await verdicts.raise_unguarded(
-                    completed_media_ids=accepted, recover_hint=CLIP_RECOVER_HINT
+                await _raise_if_refused(
+                    route_error,
+                    verdicts,
+                    submit_left,
+                    accepted=accepted,
+                    recover_hint=CLIP_RECOVER_HINT,
                 )
                 if isinstance(exc, GFlowError):
                     _note_finished(exc, accepted, CLIP_RECOVER_HINT)
@@ -796,8 +876,11 @@ class SubmitObserveMixin(MentionMixin):
             # Listeners stay armed through the terminal wait; raise any unguarded verdict
             # recorded there so a late bad submit is not silently dropped (#1518), naming
             # the clip that finished so it can still be downloaded.
-            await verdicts.raise_unguarded(
-                completed_media_ids=[final.media_id] if final.is_done else [],
+            await _raise_if_refused(
+                route_error,
+                verdicts,
+                submit_left,
+                accepted=[final.media_id] if final.is_done else [],
                 recover_hint=CLIP_RECOVER_HINT,
             )
             log.info(
@@ -1025,13 +1108,12 @@ class SubmitObserveMixin(MentionMixin):
         def is_image_submit(url: str) -> bool:
             return url_rpcid(url) == IMAGE_SUBMIT_RPC
 
-        def _judge_image(raw_request: Any, *, aborted: bool) -> None:
-            verdicts.judged(raw_request, aborted=aborted)
-            if not aborted:
+        def _judge_image(raw_request: Any, problem: str | None) -> None:
+            verdicts.judged(raw_request, aborted=problem is not None)
+            if problem is None:
                 submit_left.set()
             elif not route_error.done():  # before the abort is awaited (#1529)
-                refusal = _aborted_before_send(str(problem_of(raw_request)), IMAGE_SUBMIT_RPC)
-                route_error.set_result(refusal)
+                route_error.set_result(_aborted_before_send(problem, IMAGE_SUBMIT_RPC))
 
         async def guard(route: Any, raw_request: Any) -> None:
             try:
@@ -1041,7 +1123,7 @@ class SubmitObserveMixin(MentionMixin):
                     reference_ids,
                     request.model,
                     entity_ids,
-                    on_judged=lambda aborted: _judge_image(raw_request, aborted=aborted),
+                    on_judged=lambda problem: _judge_image(raw_request, problem),
                 )
             except Exception:
                 _unconfirmed(route_error)
@@ -1069,15 +1151,17 @@ class SubmitObserveMixin(MentionMixin):
             await _wait_for_outcome(
                 {result, body_lost}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
             )
-            await _raise_if_refused(route_error, verdicts, submit_left)
+            await _raise_if_refused(
+                route_error, verdicts, submit_left, accepted=_accepted(result, _image_ids)
+            )
             if body_lost.done():
                 try:
                     images = await _recover_images(page, request, baseline)
                 except Exception:
                     await verdicts.raise_unguarded()
                     raise
-                await verdicts.raise_unguarded(
-                    completed_media_ids=[i.media_name for i in images if i.media_name]
+                await _raise_if_refused(
+                    route_error, verdicts, submit_left, accepted=_image_ids(images)
                 )
                 return images
             if not result.done():
