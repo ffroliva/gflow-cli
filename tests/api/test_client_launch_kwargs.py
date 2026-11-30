@@ -510,3 +510,35 @@ async def test_ui_automation_setup_refuses_profile_engine_downgrade(
 
     fake_chromium.launch_persistent_context.assert_not_awaited()
     mock_cm.__aexit__.assert_awaited_once()  # driver torn back down on refusal
+
+
+def _seed_unavailable_levels(client: FlowApiClient) -> list[str]:
+    import asyncio
+
+    import structlog
+
+    cap = structlog.testing.LogCapture()
+    with patch("gflow_cli.api.client.logger", structlog.wrap_logger(None, processors=[cap])):
+        asyncio.run(client._ensure_context_session_cookie())  # noqa: SLF001
+    return [
+        e["log_level"]
+        for e in cap.entries
+        if e["event"] == "client.context_cookie_seed_unavailable"
+    ]
+
+
+def test_seed_unavailable_is_info_when_migrated_app_session_present(tmp_path: Path) -> None:
+    """#1400: the labs cookie is absent by design on flow.google.com; not a warning."""
+    client = _client_with_cookies(
+        tmp_path,
+        [
+            {"name": "SAPISID", "domain": ".google.com", "expires": -1},
+            {"name": "OSID", "domain": "flow.google.com", "expires": -1},
+        ],
+    )
+    assert _seed_unavailable_levels(client) == ["info"]
+
+
+def test_seed_unavailable_stays_warning_without_migrated_app_session(tmp_path: Path) -> None:
+    client = _client_with_cookies(tmp_path, [{"name": "SAPISID", "domain": ".google.com"}])
+    assert _seed_unavailable_levels(client) == ["warning"]

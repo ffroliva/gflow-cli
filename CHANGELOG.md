@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires the other route's event to be absent. Test-only
   ([#1624](https://github.com/ffroliva/gflow-cli/issues/1624)).
 
+### Fixed
+
+- **Two success-path events log at info, not warning, on an account Flow serves on flow.google.com ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)).** `auth_migrated_host_fallback_authenticated` and `client.context_cookie_seed_unavailable` (when the flow.google.com app session is present) describe the normal path there. Other warnings are unchanged.
+
 ## [0.109.0] — 2026-11-30
 
 ### Added
