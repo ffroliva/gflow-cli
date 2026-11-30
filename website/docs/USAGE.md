@@ -2634,7 +2634,7 @@ use. When set:
   full. Runs that read the images off the page instead of
   Flow's reply (Agent mode, an agent-only composer, a lost reply) fail when some
   are missing. Every saved image is also checked against the request, at no cost
-  (one read of the file just written): a decoded size more than 5 % off the requested
+  (one read of the file just written): a decoded size more than 10 % off the requested
   aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
   a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
   and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each

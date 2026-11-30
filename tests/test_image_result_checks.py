@@ -296,3 +296,101 @@ def test_mcp_generate_image_reports_the_checks(
         assert reply["status"] == "completed", reply
         for door in (reply, task_payload("default", reply["task_id"], store.path)):
             assert [w["type"] for w in door.get("warnings", [])] == types
+
+
+# --- review follow-ups: tolerance, never fail the run, batch reference wiring ----------
+
+
+@pytest.mark.parametrize(
+    ("aspect", "size", "warned"),
+    [
+        (Aspect.PORTRAIT_THREE_FOUR, (896, 1280), False),  # 6.7 % off 3:4: an unmeasured size
+        (Aspect.LANDSCAPE, (1024, 768), True),  # a 4:3 file for 16:9 is 25 % off
+    ],
+)
+def test_the_tolerance_is_ten_percent(
+    tmp_path: Path, aspect: Aspect, size: tuple[int, int], warned: bool
+) -> None:
+    req = GenerateImageRequest(prompt="x", aspect=aspect)
+    assert _check(tmp_path, _png(*size), req) == (["aspect_mismatch"] if warned else [])
+
+
+def test_a_check_that_raises_never_fails_the_run(tmp_path: Path) -> None:
+    from structlog.testing import capture_logs
+
+    class Boom(type(tmp_path)):  # type: ignore[misc]
+        def read_bytes(self) -> bytes:
+            raise RuntimeError("unexpected")
+
+    with capture_logs() as logs:
+        found = _check(tmp_path, _png(1376, 768), LANDSCAPE, reference_files=[Boom(tmp_path)])
+    assert found == []
+    (event,) = [e for e in logs if e["event"] == "image.result_check_failed"]
+    assert event["error_class"] == "RuntimeError"
+    assert event["log_level"] == "warning"
+
+
+def test_gflow_run_rows_report_an_echoed_reference(tmp_path: Path) -> None:
+    """A local-file ref and a ``batch:N`` parent both reach the echo check."""
+    import asyncio
+
+    from gflow_cli.image_batch import run_image_batch
+    from tests.test_batch_outcomes import FakeClient
+
+    data = _png(1024, 1024)
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(data)
+
+    class Echo(FakeClient):
+        async def upload_reference(self, project_id: str, path: Path) -> ImageRef:
+            return ImageRef(name="up-1", display_name="ref", in_project=True)
+
+        async def download_image(self, img: GeneratedImage, target: Path) -> Path:
+            target.write_bytes(data)  # every result echoes the same bytes
+            return target
+
+    rows = (
+        BatchPromptItem(text="a", index=0, aspect_ratio="1:1"),
+        BatchPromptItem(text="b", index=1, aspect_ratio="1:1", ref="batch:0"),
+        BatchPromptItem(text="c", index=2, aspect_ratio="1:1", ref=str(ref)),
+    )
+    outcomes = asyncio.run(
+        run_image_batch(
+            profile_dir=tmp_path,
+            transport=None,
+            prompts=rows,
+            output_dir=tmp_path / "out",
+            continue_on_error=True,
+            project_title="t",
+            client_factory=lambda **_: Echo(fail_generate=set(), fail_download=set()),
+            jitter_range=(0, 0),
+            _command="run",
+        )
+    )
+    types = {o.index: [w["type"] for w in o.warnings] for o in outcomes}
+    assert types == {0: [], 1: ["echoed_reference"], 2: ["echoed_reference"]}
+
+
+def test_a_manifest_batch_row_carries_its_check_warnings(tmp_path: Path) -> None:
+    import asyncio
+
+    from gflow_cli.api.dto import BatchSubmissionResult
+    from gflow_cli.image_batch import _process_ok_row  # pyright: ignore[reportPrivateUsage]
+    from tests.test_batch_outcomes import FakeClient
+
+    client = FakeClient(fail_generate=set(), fail_download=set())  # writes 4 bytes
+    result = BatchSubmissionResult(
+        status="ok", project_id="p", prompt_idx=0, prompt_hash="h", images=(_image(),)
+    )
+    outcome = asyncio.run(
+        _process_ok_row(
+            client=client,
+            item=BatchPromptItem(text="x", index=0, aspect_ratio="16:9"),
+            result=result,
+            output_dir=tmp_path,
+            profile_name=None,
+            profile_dir=None,
+            recorder=None,
+        )
+    )
+    assert [w["type"] for w in outcome.warnings] == ["tiny_file"]

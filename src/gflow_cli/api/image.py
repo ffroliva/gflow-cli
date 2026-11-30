@@ -138,8 +138,9 @@ def exit_if_partial(images: Sequence[GeneratedImage], saved_paths: Sequence[Path
 
 #: #1534: a saved image smaller than this is probably a placeholder or an error image.
 TINY_IMAGE_BYTES = 8 * 1024
-#: #1534: Flow's sizes are near, not exact, ratios (1376x768 for 16:9 is 0.8 % off).
-_ASPECT_TOLERANCE = 0.05
+#: #1534: Flow's sizes are near, not exact, ratios (1376x768 for 16:9 is 0.8 % off) and
+#: some are unmeasured; the closest supported ratios are 25 % apart, so 10 % still catches one.
+_ASPECT_TOLERANCE = 0.10
 
 
 def saved_images_warnings(
@@ -150,11 +151,29 @@ def saved_images_warnings(
 ) -> list[dict[str, Any]]:
     """#1534: check each saved image against its request; warnings only, the file is kept.
 
-    ``aspect_mismatch`` (decoded size off the requested ratio by more than 5 %),
+    ``aspect_mismatch`` (decoded size off the requested ratio by more than 10 %),
     ``echoed_reference`` (byte-identical to a local reference: ``reference_files``, the
     request's ``ref_paths``, or a ref's ``local_path``/``local_sha256``) and ``tiny_file``
-    (under 8 KB). Zero cost: one read of a file just written, no network.
+    (under 8 KB). Zero cost: one read of a file just written, no network. Advisory: an
+    unexpected error is logged and yields ``[]``, never failing a run Flow may have billed.
     """
+    try:
+        return _saved_images_warnings(req, images, saved_paths, reference_files)
+    except Exception as exc:  # noqa: BLE001 - a report must never fail a finished run
+        import structlog
+
+        structlog.get_logger(__name__).warning(
+            "image.result_check_failed", error_class=type(exc).__name__
+        )
+        return []
+
+
+def _saved_images_warnings(
+    req: GenerateImageRequest,
+    images: Sequence[GeneratedImage],
+    saved_paths: Sequence[Path],
+    reference_files: Sequence[Path],
+) -> list[dict[str, Any]]:
     import hashlib
 
     import structlog
