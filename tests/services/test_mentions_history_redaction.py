@@ -1,0 +1,178 @@
+"""A character name must not reach operation history when prompts are redacted (#1661).
+
+Flow's ``@`` picker needs the exact display name, so ``@Name`` resolution keeps the real
+name on the request. The recorder is where redaction applies: with
+``history_prompts=redacted`` no stored row may carry the name, whatever put it on the
+request — a resolved ``@Name``, the by-name image fallback, or an explicit
+``--reference-entity-name``. The entity id stays, so provenance survives.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Literal
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.dto import GeneratedImage, ProjectInfo
+from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
+from gflow_cli.api.transports.migrated_character import parse_project_read
+from gflow_cli.api.video import Aspect as VideoAspect
+from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoStarted
+from gflow_cli.config import Settings, get_settings
+from gflow_cli.data.models import OperationKind
+from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.data.repository import DataRepository
+from gflow_cli.data.store import DataStore
+from gflow_cli.errors import WireFormatError
+from gflow_cli.services.mentions import resolve_and_apply
+
+_NAME = "Zephyrine"
+_ENTITY = "00000000-0000-4000-8000-0000000000aa"
+_PROJECT = "proj-redact"
+
+Source = Literal["catalog", "fallback", "explicit"]
+
+
+def _client(tmp_path: Path) -> FlowApiClient:
+    client = FlowApiClient(
+        profile_dir=tmp_path / "prof", settings=Settings(flow_host="flow.google.com")
+    )
+    client._page = MagicMock()  # noqa: SLF001
+    client._get_json = AsyncMock(  # type: ignore[method-assign]
+        side_effect=WireFormatError(detail="labs route refused", status=401)
+    )
+    return client
+
+
+def _project_read() -> Any:
+    row = [_PROJECT, _ENTITY, None, [1, _NAME, [[["wf-1"]]], None, False]]
+    return parse_project_read([None, None, None, None, None, [row]], project_id=_PROJECT)
+
+
+async def _request(tmp_path: Path, source: Source, *, video: bool) -> Any:
+    if source == "explicit":
+        common: dict[str, Any] = {
+            "prompt": "walks through rain",
+            "reference_entities": (_ENTITY,),
+            "reference_entity_names": (_NAME,),
+        }
+        if video:
+            return GenerateVideoRequest(mode=Mode.R2V, aspect=VideoAspect.PORTRAIT, **common)
+        return GenerateImageRequest(aspect=Aspect.PORTRAIT, model=Model.NARWHAL, **common)
+
+    prompt = f"@{_NAME} walks through rain"
+    req: Any = (
+        GenerateVideoRequest(prompt=prompt, mode=Mode.T2V, aspect=VideoAspect.PORTRAIT)
+        if video
+        else GenerateImageRequest(prompt=prompt, aspect=Aspect.PORTRAIT, model=Model.NARWHAL)
+    )
+    read = (
+        AsyncMock(return_value=_project_read())
+        if source == "catalog"
+        else AsyncMock(side_effect=WireFormatError(detail="catalog read failed", status=500))
+    )
+    with patch("gflow_cli.api.transports.migrated_character.read_project", new=read):
+        out = await resolve_and_apply(
+            _client(tmp_path),
+            req,
+            path="video" if video else "image",
+            project_id=_PROJECT,
+            tool_specs=(),
+        )
+    # Flow's picker is typed the real name, never a hash of it.
+    assert out.reference_entity_names == (_NAME,)
+    return out
+
+
+def _image() -> GeneratedImage:
+    return GeneratedImage(
+        media_name="media-1",
+        workflow_id="workflow-1",
+        seed=1,
+        prompt="expanded",
+        model_name_type="NARWHAL",
+        aspect_ratio="IMAGE_ASPECT_RATIO_PORTRAIT",
+        fife_url="https://flow-content.google/path?Signature=abc",
+        dimensions=(1024, 1792),
+        media_generation_id="generation-1",
+        display_name="caption",
+    )
+
+
+def _record_all(tmp_path: Path, mode: Literal["store", "redacted"], image: Any, video: Any) -> str:
+    """Write the generation rows the CLI writes and return the whole database as SQL."""
+    saved = tmp_path / "image.png"
+    saved.write_bytes(b"image-bytes")
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode=mode)
+        common = {"profile_name": "default", "profile_dir": tmp_path / "profile_default"}
+        recorder.record_generated_images(
+            **common,
+            project=ProjectInfo(project_id=_PROJECT, title="t"),
+            request=image,
+            images=[_image()],
+            saved_paths=[saved],
+            input_media_ids=[],
+            operation_kind="t2i",
+        )
+        recorder.record_started_video(
+            **common,
+            request=video,
+            started=VideoStarted(
+                media_id="media-video-1", project_id=_PROJECT, flow_operation_id="op-1"
+            ),
+        )
+        recorder.record_failed_operation(
+            **common,
+            command="image t2i",
+            mode=OperationKind.T2I,
+            exc=WireFormatError(detail="late failure"),
+            request=image,
+            flow_project_id=_PROJECT,
+        )
+        conn = store.conn
+        return "\n".join(conn.iterdump())
+
+
+def _entity_metadata(dump: str) -> list[dict[str, Any]]:
+    out = []
+    for line in dump.splitlines():
+        for chunk in line.split("'"):
+            if chunk.startswith("{") and '"entity_ids"' in chunk:
+                out.append(json.loads(chunk.replace("''", "'")))
+    return out
+
+
+@pytest.mark.parametrize("source", ["catalog", "fallback", "explicit"])
+async def test_redacted_history_never_stores_the_character_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: Source
+) -> None:
+    monkeypatch.setattr(get_settings(), "history_prompts", "redacted")
+    image = await _request(tmp_path, source, video=False)
+    video = await _request(tmp_path, "explicit" if source == "fallback" else source, video=True)
+
+    dump = _record_all(tmp_path, "redacted", image, video)
+
+    assert _NAME not in dump
+    metas = _entity_metadata(dump)
+    assert metas, "the generation rows lost their entity provenance"
+    for meta in metas:
+        assert "entity_names" not in meta
+        assert set(meta["entity_ids"]) <= {_ENTITY}
+
+
+async def test_stored_history_keeps_the_character_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "history_prompts", "store")
+    image = await _request(tmp_path, "catalog", video=False)
+    video = await _request(tmp_path, "catalog", video=True)
+
+    metas = _entity_metadata(_record_all(tmp_path, "store", image, video))
+
+    assert metas
+    assert all(meta["entity_names"] == [_NAME] for meta in metas)

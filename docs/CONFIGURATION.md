@@ -414,6 +414,10 @@ path and fall back to the integrity-verified local-file upload — or a typed
 failure when no verified file exists. This is deliberate: the privacy boundary
 outranks picker convenience.
 
+**Character names (#1661):** `redacted` keeps the `entity_ids` of the characters a
+generation attached and drops their `entity_names`, since a name can come straight from
+the prompt (`@Name`). Flow still receives the real name, because its `@` picker matches on it.
+
 ```bash
 GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ```
