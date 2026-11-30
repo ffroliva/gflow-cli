@@ -23,7 +23,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.109.0 中的浏览器模式 | 原因 |
+| 命令 | v0.110.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 的文生图（任意宽高比，数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro`：已测量的图片请求形态 |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -52,7 +52,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.109.0 中的浏览器模式 | 原因 |
+| 命令 | v0.110.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
@@ -76,7 +76,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.109.0 中的浏览器模式 | 原因 |
+| 命令 | v0.110.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
