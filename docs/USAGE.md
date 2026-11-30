@@ -837,7 +837,8 @@ mentions on image **only**:
 |---|---|---|
 | `image t2i` | ✅ | ✅ (in-project asset → `referenceImages`) |
 | `image i2i` | ✅ | ✅ |
-| `video t2v` / `i2v` / `r2v` | ✅ where Flow serves labs (not observed this cycle); on flow.google.com not ported yet (**exit 29**, before submit) — pass `--reference-entity` + `--reference-entity-name` to `r2v` instead | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
+| `video r2v` | ✅ — on flow.google.com through the composer's `@` picker, against the active character catalog | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
+| `video t2v` | ✅ where Flow serves labs (not observed this cycle); not ported to the migrated composer yet; on flow.google.com gflow refuses character references before submit (**exit 36**) | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
 
 Rules:
 - **`--project <id>` is required** — mentions resolve against that project's assets.
@@ -1196,8 +1197,9 @@ gflow video r2v "she waves at the camera" --reference-entity <entityId> --refere
 > key (exit 7 otherwise, aborted before it is sent, so nothing is billed, #1178; see exit 7) — sent, that
 > would have been a full-price clip with none of your references on it. A character entity is attached there through the composer's `@` picker when
 > `--reference-entity` is paired with `--reference-entity-name` (#723), and its chip is
-> verified before submit; an id without a name exits 36, and a video `@Name` exits 29
-> because the character catalog cannot be read on that host.
+> verified before submit; an id without a name exits 36. A video `@Name` resolves against
+> the active character catalog and attaches the same way; if that catalog cannot be read,
+> it exits 29.
 >
 > **Explicit `--model omni-flash` accepts `--duration 4/6/8/10`.** Route-blocked
 > requests measured on 2026-11-07 retained the character entity with an
