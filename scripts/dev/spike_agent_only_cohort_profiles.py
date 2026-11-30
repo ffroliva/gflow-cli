@@ -108,7 +108,7 @@ async def _classify(profile: str) -> dict[str, Any]:
             row["chip_any"] = await page.locator(AGENT_MODE_CHIP_ANY).count()
             row["chip_pressed"] = await page.locator(AGENT_MODE_CHIP).count()
             row["develop_probe_agent_only"] = await MigratedComposer._is_agent_only_composer(  # noqa: SLF001
-                page, trig
+                page
             )
             if "/about" in u.path:
                 c = "about"

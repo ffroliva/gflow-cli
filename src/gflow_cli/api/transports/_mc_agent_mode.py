@@ -9,10 +9,12 @@ mode and naming #799's agent-only composer live in one place. Moved byte-identic
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 import structlog
 
+from gflow_cli.api.transports._common import raise_if_known_landing
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_CHIP,
     AGENT_MODE_CHIP_ANY,
@@ -22,7 +24,10 @@ from gflow_cli.api.transports._mc_common import (
     AGENT_PANEL_CLOSE,
     AGENT_PANEL_SETTLE_S,
     AGENT_SETTINGS_TUNE,
+    MIGRATED_PROJECT_URL,
+    READY_ANCHOR,
     AgentModeExit,
+    is_at,
 )
 from gflow_cli.api.transports._mc_media import MediaMixin
 from gflow_cli.errors import UiSelectorDriftError
@@ -32,6 +37,87 @@ if TYPE_CHECKING:
 
 
 log = structlog.get_logger(__name__)
+
+#: Which composer Flow served a project page, as ``gflow doctor --composer`` reports it (#1386).
+ComposerVerdict = Literal["classic", "agent_mode", "agent_panel", "agent_only", "unknown"]
+#: How long the read-only probe waits for any composer anchor to render.
+COMPOSER_PROBE_TIMEOUT_S = 30.0
+
+
+@dataclass(frozen=True)
+class ComposerSignals:
+    """What the page shows, read with the editor gate's own selectors and no click."""
+
+    trigger_attached: bool
+    trigger_visible: bool
+    toggle_present: bool
+    toggle_pressed: bool
+    panel_visible: bool
+    agent_only_anchor: bool
+
+
+def classify_composer(s: ComposerSignals) -> ComposerVerdict:
+    """The composer the editor gate would find, by the rules of `ensure_editor` (#749, #799, #1374).
+
+    ``agent_only`` is the trigger in the DOM but hidden, no toggle in any state, and the agent
+    composer's settings anchor; :meth:`AgentModeMixin._is_agent_only_composer` asks this function.
+    Anything else that is not a known state is ``unknown``, which the gate would report as drift.
+    """
+    if s.panel_visible:
+        return "agent_panel"
+    if s.toggle_pressed:
+        return "agent_mode"
+    if s.trigger_visible:
+        return "classic"
+    if s.trigger_attached and not s.toggle_present and s.agent_only_anchor:
+        return "agent_only"
+    return "unknown"
+
+
+async def read_composer_signals(page: Page) -> ComposerSignals:
+    """Counts and visibility reads only."""
+    trigger = page.locator(READY_ANCHOR).first
+    return ComposerSignals(
+        trigger_attached=bool(await trigger.count()),
+        trigger_visible=await trigger.is_visible(),
+        toggle_present=bool(await page.locator(AGENT_MODE_CHIP_ANY).first.count()),
+        toggle_pressed=bool(await page.locator(AGENT_MODE_CHIP).first.count()),
+        panel_visible=await page.locator(AGENT_PANEL).first.is_visible(),
+        agent_only_anchor=bool(await page.locator(AGENT_ONLY_ANCHOR).first.count()),
+    )
+
+
+async def probe_composer(
+    page: Page, project_id: str, *, timeout_s: float = COMPOSER_PROBE_TIMEOUT_S
+) -> ComposerVerdict:
+    """Open the project page and name its composer without changing it (#1386).
+
+    Unlike `ensure_editor` it clicks nothing on the project page: no panel close, no switch
+    press, no dialog or cookie-bar dismissal. Reads work under an overlay, and the agent mode
+    and panel are settings Flow keeps per account. A page that renders no anchor within
+    ``timeout_s`` is ``unknown``; a known landing (``/about``, the account chooser) raises its
+    own typed error first.
+    """
+    target = MIGRATED_PROJECT_URL.format(project_id=project_id)
+    if not is_at(getattr(page, "url", ""), target):
+        await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
+    anchors = ", ".join((READY_ANCHOR, AGENT_MODE_CHIP_ANY, AGENT_PANEL, AGENT_ONLY_ANCHOR))
+    try:
+        await (
+            page.locator(anchors)
+            .filter(visible=True)
+            .first.wait_for(state="attached", timeout=int(timeout_s * 1000))
+        )
+    except Exception as exc:  # noqa: BLE001 - the read below decides; a timeout is "unknown"
+        await raise_if_known_landing(page, requested=target, at="migrated.probe_composer")
+        log.info("migrated.composer_probe_no_anchor", error=str(exc)[:200])
+    verdict = classify_composer(await read_composer_signals(page))
+    if verdict != "classic":
+        # The trigger can mount seconds before the toggle; the gate re-asks for the same reason.
+        await asyncio.sleep(AGENT_ONLY_SETTLE_S)
+        verdict = classify_composer(await read_composer_signals(page))
+    log.info("migrated.composer_probe", verdict=verdict, issue_ref="#1386")
+    return verdict
 
 
 class AgentModeMixin(MediaMixin):
@@ -56,7 +142,7 @@ class AgentModeMixin(MediaMixin):
             return None
 
     @staticmethod
-    async def _is_agent_only_composer(page: Page, trigger: Any) -> bool:
+    async def _is_agent_only_composer(page: Page) -> bool:
         """True when the page is #799's agent-only cohort rather than selector drift.
 
         Two facts, and it takes both. The readiness anchor is **in the DOM but not
@@ -78,21 +164,18 @@ class AgentModeMixin(MediaMixin):
         mount can put the trigger in the DOM seconds before the chip, and a classic account
         called agent-only would get account defaults written to it.
 
+        The facts are read by :func:`read_composer_signals` and judged by
+        :func:`classify_composer`, the same rule ``gflow doctor --composer`` reports.
+
         Fail-closed: an unreadable page is not evidence of a cohort.
         """
         try:
             for attempt in range(2):
                 if attempt:
                     await asyncio.sleep(AGENT_ONLY_SETTLE_S)
-                if not await trigger.count() or await trigger.is_visible():
-                    return False
-                # An open agent panel hides the toggle (#1374): a panel that mounted after
-                # the close looked is not this cohort. The gate re-enters and closes it.
-                if await page.locator(AGENT_PANEL).first.is_visible():
-                    return False
-                if await page.locator(AGENT_MODE_CHIP_ANY).first.count():
-                    return False
-                if not await page.locator(AGENT_ONLY_ANCHOR).first.count():
+                # One rule with `gflow doctor --composer` (#1386): an open agent panel (#1374),
+                # a pressed toggle or a visible trigger is never this cohort.
+                if classify_composer(await read_composer_signals(page)) != "agent_only":
                     return False
             return True
         except Exception as exc:  # noqa: BLE001 - an unreadable page is not an answer

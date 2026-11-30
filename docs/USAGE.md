@@ -2282,11 +2282,14 @@ flow.google.com, and `models.catalog_drift` at most one more GET and one more
 POST. Neither sends anything when `GFLOW_CLI_WIRE_READS=0` or a proxy is configured.
 
 ```text
-gflow doctor [--json]
+gflow doctor [--json] [--composer PROJECT_ID [--profile NAME]]
 
 Options:
-  --json                Emit a machine-readable JSON report
-                        (experimental; shape may change).
+  --json                  Emit a machine-readable JSON report
+                          (experimental; shape may change).
+  --composer PROJECT_ID   Also report which composer Flow serves on this
+                          flow.google.com project (opens a browser).
+  --profile NAME          Profile for --composer (default: the default profile).
 ```
 
 Thirteen checks run on every invocation:
@@ -2306,6 +2309,30 @@ Thirteen checks run on every invocation:
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |
 | `auth.wire_read` | Whether the default profile's direct (browser-free) credits read works: `status=accepted build=<Flow build>` passes; any other status (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, `no_profile`, …) is info only and never changes the exit code, because credits then read through the browser. One of the two network checks: one GET and one POST to flow.google.com, nothing with `GFLOW_CLI_WIRE_READS=0` | The finding's own hint (e.g. close Chrome on the profile, or `gflow auth login`) ([CONFIGURATION](CONFIGURATION.md#gflow_cli_wire_reads)) |
 | `models.catalog_drift` | Whether Flow's model catalog (`HTrJv`, read directly with no browser, zero credits) still matches gflow's model list ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)): a mapped family Flow no longer lists before the retirement date gflow carries for it, an image model key Flow dropped, or a changed retirement date on a mapped video family is a `warn` naming each difference (exit `33`), as is a reply with no model families; a family, image key or retirement date Flow added that gflow does not carry, a retiring family gone on or after its date, or a change to a family gflow ignores (upscalers, text-to-speech) is `info` only (the finding still names it) unless a warning is also present; `N families, all mapped` passes. When the catalog cannot be read (direct reads off, a proxy, no profile, a signed-out or throttled session, a reply that cannot be decoded, or an unexpected read error) the check is `info` and starts with `skipped` | `gflow update --check`: a newer gflow may know the new models |
+
+**`--composer PROJECT_ID` (opt-in, [#1386](https://github.com/ffroliva/gflow-cli/issues/1386)).**
+Adds one check, `composer.served`, that opens the project on flow.google.com in the profile's
+browser (headed, under the profile lease, so it waits for or refuses a profile another gflow
+process holds) and reports which composer rendered. It waits at most 30 s for the composer and
+**clicks nothing on the project page**: it does not close the agent panel, switch agent mode
+off, or dismiss a dialog or the cookie bar, so the agent settings are left as they were. As for
+every browser command, the startup before the page may pick the profile's own account on
+Google's account chooser and refresh the profile's cached account locale. One page load is a
+snapshot; Flow has been observed serving a different composer on a later load. A typed refusal
+(a missing project, a signed-out session, a profile another process holds) is a `fail` finding
+carrying gflow's own message and remediation. `--profile` without `--composer` is a usage
+error (exit 2).
+
+| Verdict | Meaning | Severity |
+|---|---|---|
+| `classic` | The classic composer, ready to drive | `pass` |
+| `agent_mode` | Flow's Agent switch is on; a run that needs the classic composer switches it off first | `info` |
+| `agent_panel` | The agent panel is open; a run that needs the classic composer closes it and switches agent mode off first | `info` |
+| `agent_only` | The agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)): text-to-image and text-to-video only | `info` |
+| `unknown` | None of the above rendered (a slow load, a landing page, or changed selectors) | `warn` (exit `33`) |
+
+The MCP twin is the read-only tool `gflow_doctor_composer(project, profile)`
+([MCP](MCP.md)), which returns the same verdict.
 
 **Severity model.** Every check reports `pass`, `info`, `warn`, or `fail`.
 `info` is worth knowing but not a defect — it never flips the overall status

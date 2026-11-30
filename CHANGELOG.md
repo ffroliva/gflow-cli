@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow_generate_image` task is `completed` with the saved `files` and the same members,
   instead of failing. The catalog records the run as succeeded.
 
+- **`gflow doctor --composer PROJECT_ID` and MCP `gflow_doctor_composer`
+  ([#1386](https://github.com/ffroliva/gflow-cli/issues/1386)).** An opt-in check,
+  `composer.served`, opens the project on flow.google.com in the profile's browser and reports
+  which composer Flow served: `classic`, `agent_mode`, `agent_panel`, `agent_only` or `unknown`
+  (`warn`, exit 33). It clicks nothing on the project page, so the agent panel and the Agent switch
+  are left as they were; the usual browser startup may still pick the profile's own account on
+  Google's account chooser. `--profile NAME` picks the profile (only with `--composer`); plain
+  `gflow doctor` still opens no browser.
 - **`--json` on `gflow image upscale` and `gflow video upscale`
   ([#1572](https://github.com/ffroliva/gflow-cli/issues/1572)).** `--json` (or `-o json`) prints
   the saved result with the same fields the MCP tools `gflow_upscale_image` /

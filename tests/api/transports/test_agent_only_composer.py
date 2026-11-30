@@ -80,11 +80,8 @@ HEALTHY = """
 
 
 async def _verdict(page: Page, markup: str) -> bool:
-    from gflow_cli.api.transports.migrated_composer import READY_ANCHOR
-
     await page.set_content(markup)
-    trigger = page.locator(READY_ANCHOR).first
-    return await MigratedComposer._is_agent_only_composer(page, trigger)  # pyright: ignore[reportPrivateUsage]
+    return await MigratedComposer._is_agent_only_composer(page)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio

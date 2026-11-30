@@ -1335,6 +1335,28 @@
       }
     },
     {
+      "name": "gflow_doctor_composer",
+      "description": "Report which composer Flow serves a profile on one flow.google.com project: classic, agent_mode (the Agent switch is on), agent_panel (the agent panel is open), agent_only (#799: text-to-image and text-to-video only) or unknown. Read-only and credit-free: it opens the project in the profile's browser under the profile lease and clicks nothing on the project page, so it never closes the panel or switches agent mode off; the usual browser startup may pick the profile's own account on Google's account chooser. One page load is a snapshot. Same verdict as `gflow doctor --composer PROJECT_ID`.",
+      "inputSchema": {
+        "properties": {
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "profile": {
+            "default": "default",
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "title": "gflow_doctor_composerArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "gflow_narrate",
       "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
       "inputSchema": {
