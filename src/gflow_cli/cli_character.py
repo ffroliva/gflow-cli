@@ -569,7 +569,7 @@ async def _run_rm(
                 f"{prompt} character {char.display_name!r} ({char.entity_id})?", abort=True
             )
         if trash:
-            await client._trash_character(project_id, char.entity_id)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            await client.trash_character(project_id, char.entity_id)
         else:
             await client.delete_characters(project_id, [char.entity_id])
     if output_format == "json":

@@ -274,7 +274,7 @@ def test_rm_on_flow_trashes_character(monkeypatch):
         def served_route(self, *, prefer_migrated: bool) -> str:
             return "migrated"
 
-        async def _trash_character(self, project_id: str, entity_id: str) -> None:
+        async def trash_character(self, project_id: str, entity_id: str) -> None:
             trashed.append((project_id, entity_id))
 
         async def delete_characters(self, project_id: str, entity_ids: list[str]) -> None:

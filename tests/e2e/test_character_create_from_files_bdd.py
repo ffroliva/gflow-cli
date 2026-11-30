@@ -228,13 +228,17 @@ async def _verify_archive_and_restore(world: dict[str, Any], e2e_profile_dir: Pa
                 await client.get_character(project, entity_id=entity)
         finally:
             if restore_needed:
-                # This disposable project has only our test character in its Trash.
+                # Restore only this character's Trash tile. Its hover bar is found by
+                # the `undo` icon, so the step does not depend on the UI language.
                 page = await client._checkout_page()  # noqa: SLF001
                 try:
                     url = migrated_composer.MIGRATED_PROJECT_URL.format(project_id=project)
                     await page.goto(url + "/trash", wait_until="domcontentloaded", timeout=45_000)
-                    await page.get_by_text("ArchiveProbe", exact=True).wait_for(timeout=30_000)
-                    button = page.get_by_role("button", name="Restore all", exact=True)
+                    name = page.get_by_text("ArchiveProbe", exact=True)
+                    await name.wait_for(timeout=30_000)
+                    tile = page.locator("flow-character-tile").filter(has=name)
+                    await tile.hover()
+                    button = tile.locator("flow-trash-hotbar button:has(mat-icon:text-is('undo'))")
                     await migrated_composer.rpc_reply(
                         page, migrated_character.PATCH_RPC, button.click, timeout_s=45.0, write=True
                     )

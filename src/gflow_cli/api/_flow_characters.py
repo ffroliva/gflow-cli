@@ -274,8 +274,11 @@ class CharacterSurface(MediaEditSurface):
         finally:
             self._checkin_page(page)
 
-    async def _trash_character(self, project_id: str, entity_id: str) -> None:
-        """Move one character to Flow's Trash on the migrated host."""
+    async def trash_character(self, project_id: str, entity_id: str) -> None:
+        """Move one character to Flow's Trash on the migrated host.
+
+        The character stays restorable from the project's Trash in Flow.  FREE.
+        """
         from gflow_cli.api.transports import migrated_character  # noqa: PLC0415
 
         page = await self._checkout_page()
