@@ -6,6 +6,27 @@
 
 ## Current release
 
+**v0.110.0 — beta.** A zero Veo balance reads as zero, a local reference is committed only when the picker offers that upload, and the nightly drift check watches the video model picker.
+
+**Added.**
+- **The nightly selector-drift check watches the video model picker (#622).** It opens the picker once, grades each model entry against the driver's own matchers, and clicks no model; models past their retirement date are optional.
+
+**Changed.**
+- **The README tool-count test checks every count (#1627).**
+
+**Fixed.**
+- **A zero balance reads as 0 credits (#1632).** `gflow credits` and `gflow_get_credits` report `credits: 0` instead of exit 7; with the direct balance read on, a planned direct video submit at a zero balance is refused with exit 37 before sending (#1639 tracks `[Lower Priority]` models).
+- **A local `--ref` is committed only when the picker offers that upload (#1626, Refs #1581)**, for extend, reference-to-video and the image-to-image fallback.
+- **Two success-path events log at info, not warning,** on an account Flow serves on flow.google.com (#1400).
+- **The flow.google.com image e2e tests assert the route each run took (#1624).**
+
+**Documentation.**
+- **Film image recipe (#1533)** and the Chinese README links (#1511).
+
+Full ledger: [LIVE_VERIFICATION_v0.110.0](LIVE_VERIFICATION_v0.110.0.md).
+
+<details><summary>v0.109.0 — more surfaces headless, truthful partial and refused outcomes</summary>
+
 **v0.109.0 — beta.** More surfaces headless by default, and truthful outcomes on partial and refused work.
 
 **Added.**
@@ -27,6 +48,8 @@
 - `--json` prints a JSON error for failures before the command runs (#1589).
 
 Full ledger: [LIVE_VERIFICATION_v0.109.0](LIVE_VERIFICATION_v0.109.0.md).
+
+</details>
 
 <details><summary>v0.108.0 — headless reCAPTCHA mint and direct HTTP by default</summary>
 
@@ -1168,6 +1191,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Zero Veo balance read as 0 with an exit-37 refusal before a direct video send; extend, reference-to-video and image-to-image commit only the requested local reference; the nightly drift check grades the video model picker; quieter flow.google.com auth success; film image recipe (#1632 #1626 #622 #1400 #1624 #1627 #1533 #1511) | ✅ done (v0.110.0) |
 | Partial image results and saved-image checks on CLI and MCP; default video upscale to the best free scale; read-only composer report in `gflow doctor`; truthful stray-verdict ordering and prompt-safe start+end guard on flow.google.com; owner-only Windows SQLite sidecars; Playwright 1.65; more UI surfaces headless under `auto` | ✅ done (v0.109.0) |
 | Headless reCAPTCHA mint and direct HTTP by default for the measured shapes (images, text-to-video incl. bare t2v, image-to-video, 1080p upscale), one headless retry and no resend after a send, route decided before launch, `--browser-visibility` with MCP twin, `docs/BROWSER_MODES.md`; promo-dialog fix (#1371 #1545 #1546 #1547 #1557) | ✅ done (v0.108.0) |
 | OpenAI-compatible `POST /v1/images/generations` on `gflow serve`; `video edit` and local-source `video extend` (duration, references, quote-checked cap) on flow.google.com with MCP twins; caption styling; `direct_http` counts 2-4 with a reference; short image replies reported; owner-only `gflow.db` (#1365 #1467 #1468 #1432 #1455 #1489 #1437) | ✅ done (v0.107.0) |
