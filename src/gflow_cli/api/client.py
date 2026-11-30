@@ -913,6 +913,16 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         finally:
             self._checkin_page(page)
 
+    async def read_composer(self, project_id: str) -> str:
+        """Which composer Flow serves on ``project_id``, read without a click (#1386)."""
+        from gflow_cli.api.transports import _mc_agent_mode  # noqa: PLC0415
+
+        page = await self._checkout_page()
+        try:
+            return await _mc_agent_mode.probe_composer(page, project_id)
+        finally:
+            self._checkin_page(page)
+
     async def trash_media(self, media_id: str, project_id: str) -> dict[str, Any]:
         """Move a media item to Flow's restorable Trash via pGCYOe."""
         return await self.set_archived_media(media_id, project_id, archived=True)

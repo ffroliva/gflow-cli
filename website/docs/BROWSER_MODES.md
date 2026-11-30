@@ -64,6 +64,7 @@ browser has been measured, so `auto` runs them headless.
 | `instructions add` | headed | Every `instructions` subcommand reads a labs.google route that an account served flow.google.com refuses, identically headless and headed, so headless is unmeasured ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
 | `data sync` | headed | Reads the project in the profile's browser |
+| `doctor --composer` | headed | Opens one project in the profile's browser and reads which composer rendered, clicking nothing ([#1386](https://github.com/ffroliva/gflow-cli/issues/1386)); not measured headless. Plain `doctor` opens no browser |
 | `video t2v --max-credits` (other shapes) | headed | A credit-capped video (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) whose shape is not a measured direct key reads Flow's quote in the UI; direct video has no wire quote |
 
 These conditions also send a request that would otherwise go direct to the headed UI path:

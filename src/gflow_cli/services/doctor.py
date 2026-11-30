@@ -6,7 +6,9 @@ nothing is migrated, repaired, or written. Two checks are not local, and send
 nothing while the direct read is disabled or a proxy is configured:
 ``auth.wire_read`` sends one GET and one POST to flow.google.com for the
 default profile (``flow_wire.health``), and ``models.catalog_drift`` one more
-POST (``HTrJv``, Flow's model catalog, #1550).
+POST (``HTrJv``, Flow's model catalog, #1550). The opt-in ``composer.served``
+(``--composer PROJECT_ID``, #1386) opens the profile's browser on one project page and
+reads which composer rendered, clicking nothing.
 All DB access goes through :meth:`DataStore.open_readonly`, and every check
 runs inside a guard that
 converts unexpected exceptions into a "fail" finding — doctor must never
@@ -611,6 +613,57 @@ def check_model_catalog(
     return [_finding(_MODEL_CATALOG, severity, summary, update)]
 
 
+_COMPOSER = "composer.served"
+_COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
+    "classic": ("pass", ""),
+    "agent_mode": (
+        "info",
+        "Flow's agent mode is on; a run that needs the classic composer switches it off first",
+    ),
+    "agent_panel": (
+        "info",
+        "Flow's agent panel is open; a run that needs the classic composer closes it and"
+        " switches agent mode off first",
+    ),
+    "agent_only": (
+        "info",
+        "this load served the agent-only composer: text-to-image and text-to-video only;"
+        " see gflow capabilities",
+    ),
+    "unknown": (
+        "warn",
+        "no known composer rendered; open the project in Chrome with this profile, then"
+        " re-run: gflow doctor --composer PROJECT_ID",
+    ),
+}
+
+
+async def read_composer(settings: Settings, profile: str, project_id: str) -> str:
+    """The composer Flow serves ``profile`` on ``project_id``, read without a click (#1386).
+
+    Opens the profile's browser under its lease. Shared by the CLI check and its MCP twin.
+    """
+    from gflow_cli.api.client import FlowApiClient  # noqa: PLC0415 - browser stack on demand
+
+    visibility = _cli_helpers.ui_surface_visibility(settings, "doctor composer")
+    async with FlowApiClient(
+        profile_dir=settings.profile_subdir(profile), visibility=visibility
+    ) as client:
+        return await client.read_composer(project_id)
+
+
+def check_composer(
+    settings: Settings, project_id: str, profile: str | None = None
+) -> list[Finding]:
+    """Opt-in (``--composer``): one finding naming the composer of one project page load."""
+    name, hint = _default_profile(profile)
+    if name is None:
+        return [_finding(_COMPOSER, "warn", "skipped: no profile to read with", hint)]
+    verdict = asyncio.run(read_composer(settings, name, project_id))
+    severity, note = _COMPOSER_NOTES[verdict]
+    return [_finding(_COMPOSER, severity, f"composer={verdict} (project {project_id})", note)]
+
+
 # ---------------------------------------------------------------------------
 # Orchestration
 # ---------------------------------------------------------------------------
@@ -650,8 +703,18 @@ def _db_not_created(db_path: Path) -> bool:
     return False
 
 
-def run_all(db_path: Path, settings: Settings) -> DoctorReport:
-    """Run every check read-only against ``db_path`` and the environment."""
+def run_all(
+    db_path: Path,
+    settings: Settings,
+    *,
+    composer_project: str | None = None,
+    profile: str | None = None,
+) -> DoctorReport:
+    """Run every check read-only against ``db_path`` and the environment.
+
+    ``composer_project`` adds the opt-in browser check ``composer.served`` (#1386), read with
+    ``profile`` (default: the default profile).
+    """
     stale_sidecars = tuple(
         suffix for suffix in ("-wal", "-shm") if db_path.with_name(db_path.name + suffix).exists()
     )
@@ -693,6 +756,10 @@ def run_all(db_path: Path, settings: Settings) -> DoctorReport:
                 findings.append(_finding(check_id, "info", _NO_CATALOG_DB_SUMMARY))
             else:
                 findings.extend(_guarded(check_id, fn))
+        if composer_project is not None:
+            findings.extend(
+                _guarded(_COMPOSER, lambda: check_composer(settings, composer_project, profile))
+            )
     finally:
         if store is not None:
             store.close()
