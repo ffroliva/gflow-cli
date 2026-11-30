@@ -1260,8 +1260,9 @@ async def gflow_generate_image(
         "duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), "
         "and count select the Veo model, clip length, and batch size (CLI parity). "
         "The prompt supports @CharacterName mentions to tag saved project characters by name "
-        "(resolves active project characters to referenceEntities). For r2v you can also "
-        "pass reference_entities plus reference_entity_names. "
+        "(resolves to referenceEntities; on flow.google.com a video @Name is not supported "
+        "yet, exit 29 before submit, so pass reference_entities plus reference_entity_names "
+        "to r2v). "
         "Reference a SAVED character via @Name; pass one-off "
         "ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
@@ -1666,9 +1667,10 @@ def _character_to_dict(char: Any) -> dict[str, Any]:
         "On flow.google.com, returns each character's entity_id, display_name, voice, "
         "personality, workflow_ids and thumbnail_media_id. Pass entity_id in "
         "reference_entities paired with display_name in reference_entity_names (image and "
-        "video r2v). Trashed characters are omitted from this catalog and from @Name lookup. "
-        "If the catalog is unavailable, image mentions can still use the @ picker and "
-        "video mentions fail with exit 29 (mention index unavailable). Drives a browser."
+        "video r2v). On flow.google.com, an image @Name still attaches the first word "
+        "after @ by name via the @ picker without reading the character catalog, while "
+        "video @Name is not supported yet (exit 29, mention index unavailable); video r2v "
+        "takes reference_entities plus reference_entity_names. Drives a browser."
     ),
 )
 @_guarded

@@ -826,10 +826,8 @@ the model sees. Shipped in v0.40.0 (#344).
 # One saved Character by name (t2i needs no image ref)
 gflow image t2i "@CaptainZoro on a rain-soaked neon rooftop, cinematic" --project <id>
 
-# Two saved Characters (get ZORO_ID and MIKA_ID from character list)
-gflow video r2v "Zoro hands Mika the sword" --project "$PROJECT" --ref look.png \
-  --reference-entity "$ZORO_ID" --reference-entity-name Zoro \
-  --reference-entity "$MIKA_ID" --reference-entity-name Mika
+# Two saved Characters in one video prompt (each staged as a reference, cap-checked)
+gflow video r2v "@Zoro hands @Mika the sword" --project <id>
 ```
 
 **Where `@Name` works** — character mentions on image **and** video; media/asset
@@ -839,8 +837,7 @@ mentions on image **only**:
 |---|---|---|
 | `image t2i` | ✅ | ✅ (in-project asset → `referenceImages`) |
 | `image i2i` | ✅ | ✅ |
-| `video r2v` | Supply a local image with `--ref`. You can add characters with `@Name` or `--reference-entity`. Pair each ID with `--reference-entity-name` on `flow.google.com`. | ❌ — media-on-video is Phase 3 and fails with **exit 11** |
-| `video t2v` | Labs only. On `flow.google.com`, this mode refuses character references before submitting (**exit 36**). | ❌ — media-on-video is Phase 3 and fails with **exit 11** |
+| `video t2v` / `i2v` / `r2v` | ✅ where Flow serves labs (not observed this cycle); on flow.google.com not ported yet (**exit 29**, before submit) — pass `--reference-entity` + `--reference-entity-name` to `r2v` instead | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
 
 Rules:
 - **`--project <id>` is required** — mentions resolve against that project's assets.
@@ -857,11 +854,14 @@ Rules:
   loaded you get **exit 29** (`MentionIndexUnavailableError`) — so scripts can tell
   "catalog unreachable" apart from "no such name".
 
-`@Name` and `--reference-entity <id>` both stage a character as a
-`referenceEntities` entry and deduplicate against each other. The `video r2v`
-command requires `--ref` before it can look up any mentions. `--ref` stages an
-image (`referenceImages`) and can be combined with an `@Name` for "this identity,
-in this look". `video i2v` takes start and end frames.
+`@Name` and `--reference-entity <id>` resolve to the **same** wire
+(`referenceEntities`) and dedupe against each other: reach for `@Name` for the
+inline, by-name path — and `--reference-entity` when you'd rather pin
+an explicit entity id in a script. Both are available on `t2i`/`i2i` and on
+`video t2v`/`r2v`; `video i2v` takes neither, because its DTO rejects reference
+entities (it carries start/end frames instead). `--ref` is different: it
+attaches an arbitrary **image** (`referenceImages`), not a saved identity, and can
+be combined with a `@Name` for "this identity, in this look".
 
 See [REFERENCE_STRATEGIES.md](REFERENCE_STRATEGIES.md) for the full decision guide.
 
@@ -1196,9 +1196,8 @@ gflow video r2v "she waves at the camera" --reference-entity <entityId> --refere
 > key (exit 7 otherwise, aborted before it is sent, so nothing is billed, #1178; see exit 7) — sent, that
 > would have been a full-price clip with none of your references on it. A character entity is attached there through the composer's `@` picker when
 > `--reference-entity` is paired with `--reference-entity-name` (#723), and its chip is
-> verified before submit. An ID without a name exits 36. With a local `--ref` in the
-> command, an `@Name` mention can look up a character in the project catalog. A catalog
-> outage while resolving a video mention returns exit 29.
+> verified before submit; an id without a name exits 36, and a video `@Name` exits 29
+> because the character catalog cannot be read on that host.
 >
 > **Explicit `--model omni-flash` accepts `--duration 4/6/8/10`.** Route-blocked
 > requests measured on 2026-11-07 retained the character entity with an
@@ -1900,7 +1899,7 @@ gflow character rm --project PROJECT_ID (--id ENTITY_ID | --name NAME) [--yes] [
 
 Removes a Character by `--id` or `--name`. On `flow.google.com` it moves the
 character to the project's Trash, where it can be restored. Trashed characters
-are omitted from `character list`, `character show`, and `@Name` lookup. JSON
+are omitted from `character list` and `character show`. JSON
 output names the removed character under `trashed`. On the labs host, the
 command deletes the character and JSON output uses `deleted`.
 
@@ -3052,7 +3051,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `33` | — (`gflow doctor` verdict) | Doctor found warn/fail findings — a successful diagnosis, not an error class | Review the report; see [`gflow doctor`](#gflow-doctor) |
 | `34` | `SyncPartialError`    | `gflow data sync` failed on some projects but succeeded on others — completed writes stay committed | Retryable: re-run the same command; it resumes with what is still nameless (see [`gflow data sync`](#gflow-data-sync)) |
 | `35` | `ExtendUnavailableError` | No Veo extend model is orderable for this account and aspect — the extend family is tier-gated and there is no square variant — or, on flow.google.com, Flow shows the Extend menu item disabled for the account (beside a plan-upgrade link; a plan upgrade or a top-up may clear it, #1334). **Never auto-retry**: neither clears on its own. |
-| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` can use `@Name` or pair `--reference-entity` with `--reference-entity-name` (#723). The `video r2v` command requires a local `--ref`. A character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
+| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
 | `37` | `InsufficientCreditsError` | The account's balance is short **for the model it asked for**, so Flow **replaced** the submit control with its `Insufficient credits warning` instead of disabling it. Short, not necessarily empty: measured 2026-09-07, an account holding **50** credits requesting `--model veo-quality` (**100**) rendered the warning. Recognised by the warning's class, so it does not depend on the UI language ([#745](https://github.com/ffroliva/gflow-cli/issues/745)). Explicitly **not** selector drift (23): reporting it as drift told users to file a frontend bug over a credit shortfall. For a video planned for the direct route, when the direct balance read is on (`GFLOW_CLI_WIRE_READS`), a zero balance is refused with this code **before anything is sent**, with a hint that names the empty balance ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)) | Check the balance with `gflow credits user`, then pick a cheaper `--model` (`veo-lite` costs 10), top up, or wait for the allowance to reset. Nothing was submitted, so no credit was spent. `gflow image` draws on a separate daily quota and may still work |
 | `38` | `FlowAccountChooserError` | The post-migration hop landed on Google's account chooser and the profile's recorded account (`.gflow_account`) could not be selected automatically (row absent, click-through did not return to the editor, or `--account` mismatch) | **Not retryable**: run `gflow auth login --profile <name>` and complete the chooser manually, while signed in as the recorded account (re-run `gflow auth login` if the chooser offers a different session) |
 | `39` | `FlowAccessUnavailableError` | Flow loaded and routed to its own "you don't have access" screen (`<flow-pinhole-unavailable-screen>`): this Google account has no Flow entitlement. Detected by component, not by URL — the hop is client-side (`flow.google.com/` answers 200) and the path varies (`/unavailable`, `/u/8/unavailable`). Explicitly **not** auth expiry (3/8) and **not** selector drift (23): nothing expired and nothing drifted | **Not retryable, and signing in again cannot change it.** Flow needs an age-verified account in a supported region on a Google AI Plus/Pro/Ultra or qualifying Workspace plan — check which applies at [Google's eligibility page](https://support.google.com/flow/answer/16353333) and open https://flow.google.com in a browser on this account to confirm |
