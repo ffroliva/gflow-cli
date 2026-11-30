@@ -45,6 +45,9 @@ _RECONCILE_HINT = (
 )
 _P0UKFB = ("p0UkFb", "VIDEO_GENERATION", "upscale submit", _RECONCILE_HINT)
 _INVALID_ARGUMENT = 3
+#: The ``route`` of Flow refusing the ``p0UkFb`` submit itself: nothing was accepted or
+#: rendered. A failed ``_upsampled`` record (Flow accepted, then failed) names ``jwpduf``.
+REFUSED_BEFORE_RENDER = "batchexecute:p0UkFb"
 _UPSAMPLER_1080P = "veo_3_1_upsampler_1080p"
 #: The ``_upsampled`` poll's budget, in seconds.
 _POLL_TIMEOUT_S = 600.0
@@ -97,7 +100,7 @@ async def run_direct_upscale(
         except DirectAttemptEnded as ended:
             if _flow_refused(ended.outcome):
                 why = f"{', '.join(ended.outcome.reasons)}, gRPC {ended.outcome.code}"
-                raise _unavailable(source.media_id, why) from ended
+                raise _unavailable(source.media_id, why, route=REFUSED_BEFORE_RENDER) from ended
             raise
         log.info("direct.upscale_post", media_id=source.media_id)
         read = _reader(client, page, profile_dir, shell, f"/project/{project_id}")
@@ -105,7 +108,7 @@ async def run_direct_upscale(
             read, f"{source.workflow_id}_upsampled", _POLL_TIMEOUT_S, poll_interval_s
         )
         if not record.is_done:
-            raise _unavailable(source.media_id, record.failure_message)
+            raise _unavailable(source.media_id, record.failure_message, route="batchexecute:jwpduf")
         data = await _fetch_clip(client, read, record)
         _check_mp4_resolution(data, "1080p")
     log.info(
@@ -142,10 +145,10 @@ def _flow_refused(outcome: SubmitOutcome) -> TypeGuard[Indeterminate]:
     )
 
 
-def _unavailable(media_id: str, why: str | None) -> UpscaleUnavailableError:
+def _unavailable(media_id: str, why: str | None, *, route: str) -> UpscaleUnavailableError:
     return UpscaleUnavailableError(
         detail=f"Flow refused the 1080p upscale of {media_id} ({why or 'no reason given'})",
-        route="batchexecute:p0UkFb",
+        route=route,
         remediation_hint=(
             "Flow does not offer a 1080p upscale for this clip. Check the clip's download "
             "options in Google Flow."

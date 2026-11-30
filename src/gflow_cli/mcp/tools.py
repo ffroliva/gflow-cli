@@ -1915,6 +1915,9 @@ async def gflow_upscale_image(
         "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
+        "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
+        "lists (never 4k, which spends credits), planned like 1080p; the result's scale "
+        "names the scale exported. "
         "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
         "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
@@ -1928,7 +1931,7 @@ async def gflow_upscale_image(
 @_guarded
 async def gflow_upscale_video(
     media_id: str,
-    scale: str = "1080p",
+    scale: str | None = None,
     project: str | None = None,
     out_dir: str | None = None,
     profile: str = _DEFAULT_PROFILE,
@@ -1942,7 +1945,9 @@ async def gflow_upscale_video(
     Args:
         media_id: The Flow media ID (UUID) of the generated video.
         scale: Target quality: '4k' (Ultra 2160p, spends credits), '1080p' (enhanced),
-            '720p' (original or upscaled), or '270p' (GIF).
+            '720p' (original or upscaled), or '270p' (GIF); one Flow does not list for
+            the clip is refused. Omitted: 1080p, else 720p, else the 270p GIF,
+            whichever Flow lists (never 4k); the reply's 'scale' names it.
         project: Project UUID that owns the media. Resolved from local catalog when omitted.
         out_dir: Output directory, inside the configured output dir (the default).
         profile: Profile name (overrides default).
@@ -1961,12 +1966,18 @@ async def gflow_upscale_video(
     if isinstance(resolved, dict):
         return resolved
 
-    scale_label = scale.strip().lower()
-    from gflow_cli.api.transports.migrated_video_upscale import VALID_VIDEO_SCALES
+    requested = None if scale is None else scale.strip().lower()
+    from gflow_cli.api.transports.migrated_video_upscale import (
+        DEFAULT_VIDEO_SCALE,
+        VALID_VIDEO_SCALES,
+    )
 
-    if scale_label not in VALID_VIDEO_SCALES:
+    if requested is not None and requested not in VALID_VIDEO_SCALES:
         msg = f"Scale must be one of {VALID_VIDEO_SCALES}, got {scale!r}"
         return _bad_param("Invalid Scale", msg)
+    # shortcut: the default's launch is planned as 1080p (the scale is known only once the
+    # menu opens); headed is the safe side for 720p/270p. The client names the file it got.
+    scale_label = requested or DEFAULT_VIDEO_SCALE
 
     return await _run_upscale_tool(
         kind="video",
@@ -1980,9 +1991,10 @@ async def gflow_upscale_video(
         upscale=lambda client, project_id, out_path: client.upsample_video(
             media_id=media_id,
             project_id=project_id,
-            scale=scale_label,
+            scale=requested,
             out_path=out_path,
         ),
+        scale_from_client=requested is None,
     )
 
 
@@ -1997,8 +2009,13 @@ async def _run_upscale_tool(
     ext: str,
     upscale: Callable[[FlowApiClient, str, Path], Awaitable[Any]],
     browser_visibility: str | None = None,
+    scale_from_client: bool = False,
 ) -> dict[str, Any]:
-    """Shared tail of the upscale tools: validate ids, resolve the project, run, report."""
+    """Shared tail of the upscale tools: validate ids, resolve the project, run, report.
+
+    ``scale_from_client`` reports the scale the client exported (a default video upscale,
+    #1344) instead of ``scale_label``, the one planned.
+    """
     if not is_media_uuid(media_id):
         return _bad_param("Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID")
 
@@ -2046,7 +2063,7 @@ async def _run_upscale_tool(
     return upscale_result(
         media_id=media_id,
         project_id=resolved_project,
-        scale=scale_label,
+        scale=client.upscale_scale if scale_from_client else scale_label,
         target=target,
         # The route taken, not the planned one; only upsample_video sets it (an image
         # upscale has no direct route, so its planned route is the one taken).

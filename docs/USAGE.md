@@ -397,8 +397,10 @@ Options:
                             Target quality: 4k (Ultra 2160p upscale; spends credits),
                             1080p (enhanced Full HD), 720p (the original download, or
                             Flow's upscale of a smaller original), or 270p (animated GIF
-                            export). Flow lists only some scales for some models; an
-                            unlisted one exits 22. [default: 1080p]
+                            export). Flow lists only some scales for some clips; an
+                            unlisted one exits 22. Default: 1080p, else 720p, else
+                            the 270p GIF, whichever Flow lists for the clip (never
+                            4k, which spends credits).
   --project ID              Project that owns the video. Resolved from the local
                             catalog when omitted; pass it explicitly for videos
                             gflow didn't record (e.g. generated in the web UI).
@@ -418,6 +420,7 @@ Options:
 Examples:
 
 ```bash
+gflow video upscale 00000000-0000-4000-8000-000000000002
 gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p
 gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 270p
 gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p --json
@@ -443,6 +446,16 @@ Notes:
   (`UpscaleUnavailableError`) and names the scales Flow does list; exit 23 is kept for a menu
   in which no scale can be read at all, or whose text carries the requested scale although
   gflow could not pick its item.
+- **Without `--scale`** (#1344): gflow exports 1080p, else 720p, else the 270p GIF, the first
+  the clip's menu lists as an enabled item, so a Veo 3.1 Lite clip or a 360p Omni 1.2 Flash
+  clip saves 720p instead of exiting 22. The default never picks 4K, which spends credits; a
+  menu offering none of the three exits 22, and 4K needs an explicit `--scale 4k`. It is
+  planned like 1080p: a measured direct source tries the direct 1080p first, and if Flow
+  refuses that submit (nothing accepted, 0 credits), the download menu continues in the
+  UI's visibility (headed under `auto`). A 1080p render that fails after Flow accepted it is
+  not continued.
+  The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
+  substituted.
 - **flow.google.com only.** There is no labs.google route; `GFLOW_CLI_FLOW_HOST=labs.google`
   refuses the command with exit 36.
 - **Cost:** the 1080p export was measured free (1 observation, 2026-10-07), as were the 720p

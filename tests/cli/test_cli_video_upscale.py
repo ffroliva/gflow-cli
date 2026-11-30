@@ -187,6 +187,29 @@ def test_video_upscale_json_prints_the_mcp_result_shape(runner: CliRunner, tmp_p
     }
 
 
+def test_video_upscale_without_scale_reports_the_scale_flow_offered(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    """#1344: no --scale leaves the choice to the menu; --json names the scale exported."""
+    import json
+
+    from gflow_cli.api.generation_route import Route
+    from gflow_cli.api.submit_policy import BrowserVisibility
+
+    saved = tmp_path / f"{_MEDIA_ID}_720p.mp4"
+    saved.write_bytes(b"x" * 3)
+    client = _mock_client(saved)
+    client.upscale_route = Route.UI
+    client.upscale_scale = "720p"
+    client.visibility = BrowserVisibility.HEADED
+    result = _invoke(
+        runner, ["video", "upscale", _MEDIA_ID, "--project", _PROJECT_ID, "--json"], client=client
+    )
+    assert result.exit_code == 0, result.output
+    assert client.upsample_video.await_args.kwargs["scale"] is None
+    assert json.loads(result.stdout)["scale"] == "720p"
+
+
 def test_video_upscale_json_refusal_reads_charged_and_next_action(runner: CliRunner) -> None:
     import json
 

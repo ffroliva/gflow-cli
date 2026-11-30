@@ -143,6 +143,84 @@ async def test_migrated_video_upscale_picks_token_from_pt_menu_in_any_order() ->
     assert [i.clicked for i in menu] == [False, True, False, False]
 
 
+_FAST_MENU = ["270p Animated GIF", "720p Original size", "1080p Upscaled", "4K Upscaled"]
+_LITE_MENU = ["270p Animated GIF", "720p Original size"]
+_OMNI_360P_MENU = ["270p Animated GIF", "360p Original size", "720p Upscaled"]
+_NO_1080P_PAID_4K = ["270p Animated GIF", "720p Original size", "4K Upscaled · 50 credits"]
+
+
+@pytest.mark.parametrize(
+    ("labels", "picked"),
+    [
+        (_FAST_MENU, "1080p"),
+        (_LITE_MENU, "720p"),
+        (_OMNI_360P_MENU, "720p"),
+        (_NO_1080P_PAID_4K, "720p"),  # never the paid 4K item by default
+        (["270p Animated GIF"], "270p"),
+    ],
+    ids=["1080p_listed", "lite", "omni_360p", "4k_not_chosen", "gif_only"],
+)
+async def test_default_scale_is_1080p_or_the_highest_listed_below_it(
+    labels: list[str], picked: str
+) -> None:
+    """#1344: with no scale asked for, 1080p when Flow lists it, else the highest lower one."""
+    clip = {"1080p": _MP4_1080, "720p": _mp4((1280, 720)), "270p": _GIF}[picked]
+    menu = [FakeItem(label) for label in labels]
+    page = fake_page(menu, captured_b64=_b64(clip))
+    seen: list[str] = []
+
+    data = await upscale_video_migrated(
+        page,
+        project_id=_PROJECT_ID,
+        media_id=_MEDIA_ID,
+        scale=None,
+        timeout_s=5.0,
+        on_scale=seen.append,
+    )
+
+    assert data == clip
+    assert seen == [picked]
+    assert [i.clicked for i in menu] == [i.text.startswith(picked) for i in menu]
+
+
+async def test_default_scale_skips_a_disabled_1080p_item() -> None:
+    """#1344: a listed but disabled 1080p is not offered; the default takes 720p."""
+    clip = _mp4((1280, 720))
+    menu = [FakeItem("270p"), FakeItem("720p"), FakeItem("1080p", disabled=True)]
+    page = fake_page(menu, captured_b64=_b64(clip))
+    seen: list[str] = []
+
+    data = await upscale_video_migrated(
+        page, project_id=_PROJECT_ID, media_id=_MEDIA_ID, scale=None, on_scale=seen.append
+    )
+
+    assert data == clip
+    assert seen == ["720p"]
+    assert [i.clicked for i in menu] == [False, True, False]
+
+
+async def test_default_scale_with_no_free_scale_listed_never_suggests_4k() -> None:
+    """No free scale enabled: exit 22 naming the free scales; 4K needs an explicit request."""
+    menu = [FakeItem("360p Original size"), FakeItem("4K Upscaled · 50 credits")]
+    page = fake_page(menu)
+
+    with pytest.raises(UpscaleUnavailableError) as info:
+        await upscale_video_migrated(
+            page, project_id=_PROJECT_ID, media_id=_MEDIA_ID, scale=None, timeout_s=5.0
+        )
+
+    assert "1080p, 720p, 270p" in info.value.detail
+    assert "explicit" in info.value.remediation_hint
+    assert not any(i.clicked for i in menu)
+
+
+async def test_explicit_1080p_on_a_menu_without_it_still_exits_22() -> None:
+    page = fake_page([FakeItem(label) for label in _LITE_MENU])
+
+    with pytest.raises(UpscaleUnavailableError, match="does not offer 1080p"):
+        await _run(page, "1080p")
+
+
 async def test_migrated_video_upscale_270p_gif() -> None:
     page = fake_page(_video_menu(), captured_b64=_b64(_GIF))
 

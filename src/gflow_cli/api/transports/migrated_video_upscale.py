@@ -27,6 +27,7 @@ from gflow_cli.api.transports.migrated_upscale import (
     find_download_menu_item,
     install_capture_hooks,
     is_menu_item_disabled,
+    offered_default_scale,
     open_tile_download_menu,
     restore_capture_hooks,
     settle_exception,
@@ -71,6 +72,10 @@ def export_timeout_s(scale_norm: str) -> float:
 
 
 VALID_VIDEO_SCALES = ("4k", "1080p", "720p", "270p")
+#: With no scale asked for (#1344): 1080p, else 720p, else the 270p GIF, whichever Flow
+#: lists enabled first. Never 4k, which bills credits (50 measured on Omni 1.2 Flash).
+DEFAULT_VIDEO_SCALE = "1080p"
+_DEFAULT_SCALES = (DEFAULT_VIDEO_SCALE, "720p", "270p")
 _EXPORT_RPCIDS = ("p0UkFb", "jwpduf")
 #: Serves an export Flow already rendered (no ``p0UkFb`` is sent, measured 2026-11-28). It
 #: also answers the page's own polls, so only its refusal ends the export (#1570).
@@ -334,9 +339,10 @@ async def upscale_video_migrated(
     *,
     project_id: str,
     media_id: str,
-    scale: str = "1080p",
+    scale: str | None = DEFAULT_VIDEO_SCALE,
     timeout_s: float | None = None,
     max_credits: int | None = None,
+    on_scale: Callable[[str], None] | None = None,
 ) -> bytes:
     """Upscale/export a video on the migrated ``flow.google.com`` frontend.
 
@@ -344,19 +350,28 @@ async def upscale_video_migrated(
     or 270p), and captures the rendered blob. An MP4 is checked to really be at least
     the requested resolution (``tkhd``), so a preview or the 720p original is refused.
 
+    ``scale=None`` exports 1080p, else 720p, else the 270p GIF, the first the menu lists
+    enabled (#1344), never 4k; ``on_scale`` receives the scale exported, before the click.
+
     Returns:
         Raw video (MP4 or GIF) bytes.
     """
-    scale_norm = _normalize_scale(scale)
+    scale_norm = None if scale is None else _normalize_scale(scale)
     async with promo_dismissed(page):  # #1557: the promo can cover the menu
         with nothing_submitted():  # #1320: the menu click below is the first send
             log.info(
                 "migrated_video_upscale.navigate",
                 project_id=project_id,
                 media_id=media_id,
-                scale=scale_norm,
+                scale=scale_norm or "default",
             )
             await _open_download_menu(page, project_id=project_id, media_id=media_id)
+            if scale_norm is None:
+                scale_norm = await offered_default_scale(
+                    page, _DEFAULT_SCALES, route="video_upscale"
+                )
+            if on_scale is not None:
+                on_scale(scale_norm)
 
             btn_target = await find_download_menu_item(
                 page, scale_norm, route="video_upscale", accepted=VALID_VIDEO_SCALES

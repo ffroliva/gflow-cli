@@ -76,6 +76,67 @@ _SCALE = re.compile(r"\d+[pk]", re.IGNORECASE | re.ASCII)
 _WORD_SPLIT = re.compile(r"[^\da-z]+", re.IGNORECASE | re.ASCII)
 
 
+async def _settled_menu_item(
+    page: Page, token: str, *, route: str
+) -> tuple[Locator, Locator | None]:
+    """The open menu's items, and its ``token`` item once settled (``None`` if absent)."""
+    items = page.locator('[role="menuitem"]')
+    try:
+        await items.first.wait_for(state="visible", timeout=_MENU_TIMEOUT_MS)
+    except PlaywrightTimeoutError as exc:
+        raise UiSelectorDriftError(
+            detail=f"migrated upscale: the download menu did not open on {page.url}",
+            route=route,
+        ) from exc
+    match = items.filter(has_text=menu_token_pattern(token))
+    try:
+        # A grace period before "not offered" (exit 22, do not retry) is concluded.
+        await match.first.wait_for(state="visible", timeout=_ITEM_SETTLE_MS)
+        return items, match.first
+    except PlaywrightTimeoutError:
+        return items, None
+
+
+async def listed_scales(items: Locator) -> list[str]:
+    """Every scale token (``270p``, ``4K``) the menu ``items`` carry, in menu order."""
+    texts = await items.all_inner_texts()
+    return [w for t in texts for w in _WORD_SPLIT.split(t) if _SCALE.fullmatch(w)]
+
+
+async def offered_default_scale(page: Page, candidates: tuple[str, ...], *, route: str) -> str:
+    """The first of ``candidates`` the open menu lists as an enabled item.
+
+    Only the first candidate gets the settle grace; the rest are read from the menu as it
+    stands. A menu that lists other scales but none of ``candidates`` enabled is exit 22,
+    naming them; one with no readable token returns the first, so the caller's item lookup
+    reports the drift (exit 23).
+    """
+    items, match = await _settled_menu_item(page, candidates[0], route=route)
+    offered = await listed_scales(items)
+    listed = {s.lower() for s in offered}
+    if match is not None:
+        listed.add(candidates[0])
+    for token in candidates:
+        if token in listed and not await is_menu_item_disabled(
+            items.filter(has_text=menu_token_pattern(token)).first
+        ):
+            return token
+    if not offered:
+        return candidates[0]
+    raise UpscaleUnavailableError(
+        detail=(
+            f"Flow offers none of {', '.join(candidates)} for this media: its download menu "
+            f"on {page.url} lists {', '.join(offered)} (a disabled item counts as not offered)."
+        ),
+        route=route,
+        remediation_hint=(
+            "With no scale given, gflow exports only these free scales. A scale that spends "
+            "credits, such as 4K, is exported only when asked for explicitly "
+            "(--scale 4k, or MCP scale='4k')."
+        ),
+    )
+
+
 async def find_download_menu_item(
     page: Page, token: str, *, route: str, accepted: tuple[str, ...]
 ) -> Locator:
@@ -97,23 +158,10 @@ async def find_download_menu_item(
     holds); a menu with no scale token at all, or one whose text does carry ``token``,
     means the anchor itself missed (exit 23).
     """
-    items = page.locator('[role="menuitem"]')
-    try:
-        await items.first.wait_for(state="visible", timeout=_MENU_TIMEOUT_MS)
-    except PlaywrightTimeoutError as exc:
-        raise UiSelectorDriftError(
-            detail=f"migrated upscale: the download menu did not open on {page.url}",
-            route=route,
-        ) from exc
-    match = items.filter(has_text=menu_token_pattern(token))
-    try:
-        # A grace period before "not offered" (exit 22, do not retry) is concluded.
-        await match.first.wait_for(state="visible", timeout=_ITEM_SETTLE_MS)
-        return match.first
-    except PlaywrightTimeoutError:
-        pass
-    texts = await items.all_inner_texts()
-    offered = [w for t in texts for w in _WORD_SPLIT.split(t) if _SCALE.fullmatch(w)]
+    items, match = await _settled_menu_item(page, token, route=route)
+    if match is not None:
+        return match
+    offered = await listed_scales(items)
     if offered and token.lower() not in {o.lower() for o in offered}:
         usable = [o for o in offered if o.lower() in {a.lower() for a in accepted}]
         raise UpscaleUnavailableError(

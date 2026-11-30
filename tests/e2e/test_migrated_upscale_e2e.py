@@ -371,3 +371,42 @@ async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
                 out_path=tmp_path / "unlisted_1080p.mp4",
             )
     assert "720p" in exc.value.detail, exc.value.detail
+
+
+@pytest.mark.e2e_auth  # zero credits: the default never picks 4K; 1080p and 720p measured free
+@pytest.mark.asyncio
+async def test_mcp_video_upscale_default_scale_on_a_lite_clip_e2e(
+    e2e_profile_dir: Path,
+    real_catalog: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1344, the MCP twin: ``scale`` omitted on a Veo 3.1 Lite clip exports what Flow lists.
+
+    Explicit 1080p on that clip is exit 22 (the test above); the default exports 1080p when
+    the menu lists it, otherwise 720p, and the reply's ``scale`` names the one exported.
+    """
+    from gflow_cli.mcp import tools
+
+    profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
+    if not profile:
+        pytest.skip("GFLOW_CLI_E2E_PROFILE required")
+    rows = list_videos(
+        db_path=get_settings().resolved_db_path(), profile=profile, limit=100, offset=0
+    )
+    lite = [r for r in rows if r.project_id and r.model == "veo_3_1_lite"]
+    if not lite:
+        pytest.skip(f"no catalogued Veo 3.1 Lite clip for profile {profile!r}")
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    try:
+        result = await tools.gflow_upscale_video(
+            media_id=lite[0].media_id, out_dir=str(tmp_path), profile=profile
+        )
+    finally:
+        reset_settings()
+
+    assert result.get("status") == "ok", f"MCP default upscale failed: {result}"
+    assert result["scale"] in {"1080p", "720p"}, result
+    assert Path(result["path"]).name == f"{lite[0].media_id}_{result['scale']}.mp4"
+    assert Path(result["path"]).stat().st_size > 10_000
