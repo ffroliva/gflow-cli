@@ -116,7 +116,7 @@ def one_local_reference_r2v(request: GenerateVideoRequest) -> bool:
         and not (request.ref_names or request.reference_entities)
         and not (request.reference_entity_names or request.reference_audio)
         and request.count == 1
-        and "@" not in request.prompt
+        and "@" not in request.prompt  # any "@" may be a mention; an e-mail address errs headed
         and resolve_ui_mode(request.ui_mode) is not UiMode.AGENTIC
         and get_settings().flow_host != "labs.google"
     )

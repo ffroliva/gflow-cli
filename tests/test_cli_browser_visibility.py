@@ -406,6 +406,8 @@ async def test_capped_t2v_visibility(
         ({"reference_images": (Path("a.png"), Path("b.png"))}, {}, BrowserVisibility.HEADED),
         ({"reference_entity_names": ("Mira",)}, {}, BrowserVisibility.HEADED),
         ({"ref_names": ("saved",)}, {}, BrowserVisibility.HEADED),
+        ({"reference_entities": ("entity-1",)}, {}, BrowserVisibility.HEADED),
+        ({"reference_audio": "alnilam"}, {}, BrowserVisibility.HEADED),
         ({"count": 2}, {}, BrowserVisibility.HEADED),
         ({"prompt": "@Mira on a harbour"}, {}, BrowserVisibility.HEADED),
         ({}, {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),
