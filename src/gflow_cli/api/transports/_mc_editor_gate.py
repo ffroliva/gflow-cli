@@ -214,7 +214,7 @@ class EditorGateMixin(AgentModeMixin):
         # panel, so model/aspect/count live in Agent settings as defaults and
         # nothing gflow drives is on the page. A trigger that has LEFT the DOM is
         # the opposite finding, a renamed selector, and stays drift.
-        if await self._is_agent_only_composer(page, trigger):
+        if await self._is_agent_only_composer(page):
             log.info("migrated.agent_only_composer", issue_ref="#799", url=page.url)
             return "agent_only"
         if timeout_s > early_s:

@@ -16,6 +16,8 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/ffroliva/gflow-cli)
 
+<p align="center"><a href="https://trendshift.io/repositories/51593?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-51593" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/51593/daily?language=Python" alt="ffroliva%2Fgflow-cli | Trendshift" width="250" height="55"/></a></p>
+
 <!-- Gold sponsors appear here: filled by scripts/ci/update_sponsors.py, empty until there is one. -->
 <!-- sponsors-gold:start -->
 
@@ -29,7 +31,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.108.0 | Why |
+| Command | Browser mode in v0.109.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` at 9:16, count 1, no reference: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -43,34 +45,46 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `serve` | same rules | The MCP tools and the HTTP endpoint route each request exactly as the CLI does; `browser_visibility` is the per-call twin of `--browser-visibility` |
 | `mcp run` | same rules | As `serve` |
 
+**Headless** (Flow's UI, measured headless)
+
+| Command | Browser mode | Why |
+|---|---|---|
+| `video extend` | headless on `flow.google.com`; headed on labs.google | Drives Flow's Extend control; a billed headless extend was measured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `GFLOW_CLI_TRANSPORT=ui_automation` keeps it headed |
+| `media trash` | none or headless | Sent with no browser when the direct read is available; otherwise from a flow.google.com page, measured headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). Also `media restore`. `GFLOW_CLI_TRANSPORT=ui_automation` keeps the page fallback headed |
+| `image i2i --ref` | headless with one local file | One local reference file in an existing project, on a request that would go direct once the file is uploaded: a new file is uploaded and generated directly, a file already in the project is attached through Flow's UI, both from a headless browser ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). More files, another reference, a character or an unmeasured model keep it headed |
+| `video upscale --scale 720p` | headless on `flow.google.com` | Drives the download menu; 720p and the 270p GIF measured headless, 0 credits ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `video upscale --scale 4k` | headless on `flow.google.com` (not measured) | Ultra only; spends credits on the click; follows the measured menu path by decision ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `video t2v --max-credits` | headless when only the cap needs the UI | A capped explicit measured key (for example `--model omni-1.2-flash --duration 4 --resolution 360p`) reads Flow's quote headless ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `video r2v --ref` | headless with one local image | A reference-to-video from exactly one local image (no saved asset, character or `@` mention, one output) runs Flow's composer headless; measured headless against a headed control, and a billed headless run completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `movie run` | headless for a plain movie | A manifest with no characters and no instruction cards runs each scene through Flow's composer headless; a billed headless run and the e2e completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.108.0 | Why |
+| Command | Browser mode in v0.109.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
-| `image batch` | headed | The stay-mounted UI batch drives the composer |
-| `image i2i --ref` | headed | A local `--ref` file is uploaded through the UI |
-| `image upload` | headed | Uploads through the project's UI |
-| `image upscale` | headed | Drives the image's download menu |
-| `movie run` | headed | Scene requests carry no resolution, so no scene forms a measured key; characters and instruction cards are UI surfaces too |
-| `video r2v` | headed | Reference-to-video is not measured over direct HTTP |
-| `video extend` | headed | Not measured over direct HTTP |
-| `video edit` | headed | Not measured over direct HTTP |
-| `video i2v --end-frame` | headed | An end frame, or a start frame that is already in the project, is not a measured shape |
-| `video upscale --scale 4k` | headed | 4K, 720p and the 270p GIF, and 1080p of a clip the local catalog does not hold, drive the download menu |
+| `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
+| `image upload` | headed | Needs the retired labs.google session token on an account served flow.google.com ([#1023](https://github.com/ffroliva/gflow-cli/issues/1023)), so a successful headless upload has never been observed |
+| `image upscale --scale 2k` | headed | Headless was refused as unusual activity on one of two accounts while headed passed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)); 4K too |
+| `movie run` (with characters or instruction cards) | headed | Characters and instruction cards are set up in Flow's UI, which is not measured headless |
+| agent-only composer | the command's own launch (unmeasured) | Recognised only after the page loads, so it runs in the browser the command launched; no account available was served it ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), so headless on it is unmeasured |
+| `video r2v` (other shapes) | headed | Two or more references, a saved asset, a character or an `@` mention is not measured headless |
+| `video edit` | headed | gflow cannot drive it yet in either mode on an account served flow.google.com ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)) |
+| `video i2v --end-frame` | headed | Not a measured shape; a billed headless run was refused while headed completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `video upscale --scale 1080p` (menu) | headed | 1080p of a clip the local catalog does not hold as a measured direct source drives the download menu; not measured headless |
 | `scene create` | headed | Scenes are built in the UI |
 | `scene show` | headed | Reads the scene in the UI |
 | `character create` | headed | Character creation is a UI surface |
 | `character list` | headed | Reads the project's characters in the UI (also `character show` and `character rm`) |
 | `instructions add` | headed | Agent-mode instruction cards are a UI surface (every `instructions` subcommand) |
-| `media trash` | headed | Trash and restore are UI actions (also `media restore`) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
 | `data sync` | headed | Reads the project in the profile's browser |
-| `video t2v --max-credits` | headed | Any credit-capped video (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) reads Flow's quote in the UI; direct video has no wire quote |
+| `doctor --composer` | headed | Opens one project and reads which composer rendered, clicking nothing on the project page; plain `doctor` opens no browser |
+| `video t2v --max-credits` (other shapes) | headed | A credit-capped video of an unmeasured shape reads Flow's quote in the UI; direct video has no wire quote |
 
 **No browser**
 
-| Command | Browser mode in v0.108.0 | Why |
+| Command | Browser mode in v0.109.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -97,7 +111,7 @@ An independent project, not affiliated with Google. It works on your own signed-
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **29 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Agent surface** | **30 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
 | **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
 | **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Imagen 4 |
@@ -182,6 +196,8 @@ gflow video t2v "Slow cinematic push-in on a sunlit forest clearing" --aspect 16
 # or mint a reusable Character (face + body reference); it needs a project id:
 # `gflow project create` makes a project; `gflow project list` shows the projects recorded in the local catalog
 gflow character create --project <project-id> --name "Aria" --face-prompt "..." --body-prompt "..."
+# or build one from your own images (free; see docs/USAGE.md, `gflow character create`):
+gflow character create --project <project-id> --name "Aria" --image face.png --body-image body.png
 ```
 
 Outputs land under `$GFLOW_CLI_OUTPUT_DIR` (default: `gflow-cli` in your platform's Downloads folder, typically `~/Downloads/gflow-cli`), or you can route them to S3, MinIO, or Google Cloud Storage with [`GFLOW_CLI_STORAGE_URI`](docs/EXTERNAL_STORAGE.md). The first call takes 30 to 90 seconds while Chromium warms up; later calls reuse the warm session.
@@ -195,7 +211,7 @@ Scripts that branch on exit codes can opt in to the stable core now (0 ok, 1 err
 > **Installing from a local checkout?** `uv tool install <path>` **ignores `uv.lock`** and resolves dependencies from the `pyproject.toml` ranges, so it can hand you a Playwright build this project has never tested. Playwright ships the browser driver, and an untested minor can wedge a generation silently. Carry the locked version explicitly:
 >
 > ```bash
-> uv tool install --force --with playwright==1.61.0 .
+> uv tool install --force --with playwright==1.65.2 .
 > ```
 >
 > Installing from PyPI (`uv tool install gflow-cli`) is unaffected — the published range is upper-bounded. Check what you actually have with `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"`.
@@ -238,7 +254,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (29 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (30 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
@@ -295,7 +311,7 @@ Not when you register `gflow mcp run --no-spend`: the credit-spending tools are 
 
 ### Does it run headless or on a server?
 
-Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video r2v`, `video extend`, `video edit`, `character create`) open a headed window and need a display; on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
+Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend`, `media trash`/`restore`, `image i2i` with one local reference, the 720p and 270p video exports, capped text-to-video, reference-to-video from one local image and a plain `movie run` also drive the interface, but headless); on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
 
 ### Does it work with flow.google.com as well as labs.google?
 
@@ -381,18 +397,18 @@ gflow CLI / MCP server
 
 **Two Flow frontends:** Google is moving accounts from `labs.google` to `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)). It is the same product with a different widget toolkit and wire protocol (`batchexecute` instead of `aisandbox-pa`). The migrated driver covers:
 
-- text-to-video, image-to-video from a local start frame, and reference-to-video from local files;
+- text-to-video, image-to-video from local start/end frames or captioned image UUIDs catalogued in the same `--project`, and reference-to-video from local files;
 - text-to-image and image-to-image from local files;
 - a single-segment `video extend`.
 
-Image generation supports Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite and Pro. It supports the five aspect ratios measured on that host (16:9, 4:3, 1:1, 3:4, 9:16) and counts 1–4. An existing project is required at the transport boundary. Images can tag a character by `@Name`. Reference-to-video takes a named character with `--reference-entity` and `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An account that is served the **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gets text-to-image and text-to-video only. An image `--ref <uuid>` is referenced in place when the catalog records it in the same `--project` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)).
+Image generation supports Nano Banana 2.1 (`nano2`, [#958](https://github.com/ffroliva/gflow-cli/issues/958)), 2 Lite and Pro. It supports the five aspect ratios measured on that host (16:9, 4:3, 1:1, 3:4, 9:16) and counts 1–4. An existing project is required at the transport boundary. Images can tag a character by `@Name`. Reference-to-video takes a named character with `--reference-entity` and `--reference-entity-name` ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An account that is served the **agent-only** composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) gets text-to-image and text-to-video only. An image `--ref <uuid>` ([#995](https://github.com/ffroliva/gflow-cli/issues/995)) or a video `i2v` `--initial-frame` / `--end-frame <uuid>` ([#1542](https://github.com/ffroliva/gflow-cli/issues/1542)) is bound in place, with no upload, when the catalog records it in the same `--project` with a stored Flow caption.
 
 These keep the labs driver until they are ported: other UUID media references, an entity id without a name, instructions, Imagen 4, and the rest of the matrix (`GFLOW_CLI_FLOW_HOST`, see [CONFIGURATION](docs/CONFIGURATION.md#gflow_cli_flow_host)).
 
 **Remaining limits.**
 
 - The one-time `auth login` is interactive and needs a display.
-- Reference-to-video, `video extend`, `video edit`, image-to-video with an end frame, the 4K, 720p and GIF upscales, `scene create`, `character create`, `instructions`, the agent-only composer, `media trash`/`restore`, image-to-image from local `--ref` files, and any video run with a credit cap (`--max-credits`, MCP `max_credits`) still drive Flow's interface in a headed browser. Headless operation of these surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
+- Reference-to-video beyond one local image, `video edit`, image-to-video with an end frame, 1080p upscales of clips outside the measured direct shape, `scene create`, `character create`, `instructions`, `movie run` with characters or instruction cards, and any other video run with a credit cap (`--max-credits`, MCP `max_credits`) other than a text-to-video of an explicit measured key still drive Flow's interface in a headed browser; `video extend` on flow.google.com drives it headless, `media trash`/`restore` run with no browser or in a headless one, image-to-image from one local `--ref` file in an existing project runs headless when the request would otherwise go direct, reference-to-video from one local image and a plain `movie run` run headless, and the 720p, GIF and (unmeasured) 4K video upscales run headless. Each UI surface was measured headless in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554); the evidence for those that stay headed is in [BROWSER_MODES](docs/BROWSER_MODES.md).
 - Request shapes that have not been measured fall back to the interface path.
 - The headless mint was measured on Windows only, on accounts served flow.google.com. macOS, Linux and accounts Flow serves on labs.google are unmeasured.
 - The headless browser reports itself as `HeadlessChrome`. It is not a stealth technique, and Google may treat it differently in future.

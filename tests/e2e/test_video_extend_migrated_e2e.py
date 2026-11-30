@@ -46,13 +46,14 @@ import os
 import struct
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.transports import migrated_extend as mx
-from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     ConfigurationError,
@@ -61,6 +62,7 @@ from gflow_cli.errors import (
     InsufficientCreditsError,
     TransportTimeoutError,
 )
+from tests.e2e._visibility import expected_visibility
 
 pytestmark = pytest.mark.e2e
 
@@ -100,13 +102,25 @@ async def _block_fzytfe(route: Any, request: Any) -> None:
     await route.fallback()
 
 
-async def _live_page(profile: Path) -> tuple[UiAutomationTransport, Any]:
-    transport = UiAutomationTransport()
-    await transport.setup(profile)
-    page = transport._page  # noqa: SLF001 - the e2e reads the live page
-    assert page is not None
-    await page.context.route("**/batchexecute*", _block_fzytfe)
-    return transport, page
+#: The launch ``gflow video extend`` makes under the matrix's visibility (#1554: ``auto`` is
+#: headless; ``GFLOW_CLI_BROWSER_VISIBILITY=headed`` runs the headed row).
+_LAUNCH = BrowserVisibility(expected_visibility())
+
+
+async def _live_page(profile: Path) -> tuple[Any, Any]:
+    from gflow_cli.api.client import FlowApiClient
+
+    client = FlowApiClient(profile_dir=profile, transport="ui_automation", visibility=_LAUNCH)
+    await client.__aenter__()
+    try:
+        page = client._page  # noqa: SLF001 - the e2e reads the live page
+        assert page is not None
+        await page.context.route("**/batchexecute*", _block_fzytfe)
+    except BaseException:
+        await client.__aexit__(None, None, None)  # else Chrome and the lease outlive the test
+        raise
+    # The tests call ``.teardown()``; the client was opened outside ``async with``.
+    return SimpleNamespace(teardown=lambda: client.__aexit__(None, None, None)), page
 
 
 @pytest.mark.asyncio
@@ -294,7 +308,7 @@ async def test_e2e_one_paid_extend_downloads_an_mp4(
         await transport.teardown()
     source_seconds = _mp4_seconds(source)
     started: list[str] = []
-    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+    async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=_LAUNCH) as client:
         outcome, target = await client.extend_video_migrated(
             media_id=media,
             project_id=project,
@@ -348,7 +362,7 @@ async def test_e2e_a_clip_extended_once_extends_again(
 
     monkeypatch.setattr(mx, "require_video_source", spy_require)
     for run in (1, 2):
-        async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+        async with FlowApiClient(profile_dir=e2e_profile_dir, visibility=_LAUNCH) as client:
             outcome, target = await client.extend_video_migrated(
                 media_id=media,
                 project_id=project,
@@ -504,6 +518,7 @@ def test_e2e_one_paid_local_upload_extend_with_a_ref(
     payload = json.loads(proc.stdout)
     assert Path(payload["local_path"]).read_bytes()[4:8] == b"ftyp", payload
     assert payload["request"]["duration"] in (5, None), payload  # None: a separate Veo clip
+    assert (payload["route"], payload["visibility"]) == ("ui", expected_visibility()), payload
     with DataStore.open(Path(e2e_env["GFLOW_CLI_DB_PATH"])) as store:
         row = DataRepository(store).get_asset_by_flow_media_id(
             e2e_env["GFLOW_CLI_PROFILE"], payload["media_id"]

@@ -34,6 +34,7 @@ from gflow_cli.api.image import (
     ImageRef,
     ThinkingLevel,
     images_missing_warning,
+    partial_result_fields,
     recorded_in_project,
 )
 from gflow_cli.api.image import Aspect as ImageAspect
@@ -67,6 +68,7 @@ __all__ = [
     "build_video_request",
     "decode_payload",
     "encode_payload",
+    "task_partial",
     "task_warnings",
 ]
 
@@ -288,8 +290,32 @@ def build_image_request(payload: dict[str, Any]) -> GenerateImageRequest:
 
 def task_warnings(task: QueueTask) -> dict[str, Any]:
     """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``."""
-    warnings = [*_retirement_warnings(task), *_missing_image_warnings(task)]
+    warnings = [
+        *_retirement_warnings(task),
+        *_missing_image_warnings(task),
+        *_result_check_warnings(task),
+    ]
     return {"warnings": warnings} if warnings else {}
+
+
+def task_partial(task: QueueTask) -> dict[str, Any]:
+    """#1477: the partial-result members of a completed image task, else ``{}``.
+
+    Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
+    ``tasks/get`` say the same thing.
+    """
+    checkpoint: object = task.checkpoint
+    requested: object = task.payload.get("count", 1)
+    # isinstance: a hand-edited row; the reply must still go out
+    if not isinstance(checkpoint, dict) or type(requested) is not int:
+        return {}
+    cp = cast("dict[str, object]", checkpoint)
+    missing, media_ids = cp.get("missing_media_ids"), cp.get("media_ids")
+    if not isinstance(missing, list) or not isinstance(media_ids, list):
+        return {}
+    missing_ids = [str(m) for m in cast("list[object]", missing)]
+    returned = len(cast("list[object]", media_ids)) - len(missing_ids)
+    return partial_result_fields(requested, returned, missing_ids)
 
 
 def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:
@@ -309,6 +335,19 @@ def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:
     if not isinstance(media_ids, list) or not media_ids:
         return []
     return images_missing_warning(requested, len(cast("list[object]", media_ids)))
+
+
+def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
+    """#1534: the saved-file checks the worker wrote into the completion checkpoint."""
+    checkpoint: object = task.checkpoint
+    found = (
+        cast("dict[str, object]", checkpoint).get("result_warnings")
+        if isinstance(checkpoint, dict)
+        else None
+    )
+    if not isinstance(found, list):  # absent, or a hand-edited row; the reply must still go out
+        return []
+    return [cast("dict[str, Any]", w) for w in cast("list[object]", found) if isinstance(w, dict)]
 
 
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
@@ -332,6 +371,16 @@ def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
     if model is None or when is None:
         return []
     return [{"type": "model_retiring", "model": model.value, "retires_on": when.isoformat()}]
+
+
+def _frame_in_project(payload: dict[str, Any], ref_id: str | None, key: str) -> bool:
+    """True when ``ref_id`` is catalogued in this video task's ``project_id`` (#1542)."""
+    if not ref_id:
+        return False
+    project_id = payload.get("project_id")
+    return recorded_in_project(
+        payload.get(key), project_id if isinstance(project_id, str) else None
+    )
 
 
 def build_video_request(payload: dict[str, Any]) -> GenerateVideoRequest:
@@ -413,12 +462,18 @@ def build_video_request(payload: dict[str, Any]) -> GenerateVideoRequest:
         start_image_ref_display_name=start_image_ref_display_name,
         start_image_ref_local_path=start_image_ref_local_path,
         start_image_ref_local_sha256=start_image_ref_local_sha256,
+        start_image_ref_in_project=_frame_in_project(
+            payload, start_image_ref_id, "start_image_ref_flow_project_id"
+        ),
         end_image=end_image,
         end_image_ref_id=end_image_ref_id,
         end_image_ref_name=end_image_ref_name,
         end_image_ref_display_name=end_image_ref_display_name,
         end_image_ref_local_path=end_image_ref_local_path,
         end_image_ref_local_sha256=end_image_ref_local_sha256,
+        end_image_ref_in_project=_frame_in_project(
+            payload, end_image_ref_id, "end_image_ref_flow_project_id"
+        ),
         reference_images=reference_images,
         ref_names=ref_names,
         reference_entities=reference_entities,

@@ -549,8 +549,11 @@ class TestDisableFeaturesArgs:
         ("filter_expr", "expected"),
         [
             ("(feature) => feature", "HttpsUpgrades,Translate"),
-            ('(f) => f && f !== "Translate"', "HttpsUpgrades"),
-            ('(feature) => feature && feature !== "Translate" && feature !== "HttpsUpgrades"', ""),
+            ('(f) => f && f !== "Translate"', "HttpsUpgrades,Translate"),
+            (
+                '(feature) => feature && feature !== "Translate" && feature !== "HttpsUpgrades"',
+                "Translate",
+            ),
         ],
     )
     def test_every_readable_filter_shape_is_applied(
@@ -595,10 +598,10 @@ class TestDisableFeaturesArgs:
             bm, "_engine_bundle", lambda e=None: bundles[e or BrowserEngine.PATCHRIGHT]
         )
         assert bm.disable_features_args(BrowserEngine.PLAYWRIGHT) == (
-            "--disable-features=PlaywrightOnly,CloudSyncedFolderChecker",
+            "--disable-features=PlaywrightOnly,Translate,CloudSyncedFolderChecker",
         )
         assert bm.disable_features_args() == (
-            "--disable-features=PatchrightOnly,CloudSyncedFolderChecker",
+            "--disable-features=PatchrightOnly,Translate,CloudSyncedFolderChecker",
         )
 
     def test_plain_playwright_launch_sites_name_their_engine(self) -> None:
@@ -683,7 +686,8 @@ class TestDisableFeaturesArgs:
 
         (switch,) = disable_features_args()
         features = switch.removeprefix("--disable-features=").split(",")
-        assert {"HttpsUpgrades", "Translate", "MediaRouter"} <= set(features)
+        assert {"HttpsUpgrades", "PaintHolding", "MediaRouter"} <= set(features)
+        assert "Translate" in features  # 1.65 dropped it from the driver list
         assert features[-1] == "CloudSyncedFolderChecker"
 
     @pytest.mark.engine_contract

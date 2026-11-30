@@ -43,8 +43,10 @@ headless mints were accepted at a rate comparable to headed ones, and page fresh
 visibility, decided acceptance. A not-charged refusal is retried once from a fresh headless process.
 
 **What did not change.** The real browser is still required: the token is minted only inside a real
-Flow page in the profile's Chrome, never synthesised, stored or replayed. Every unmeasured surface
-(r2v, extend, edit, end-frame i2v, 4K/720p/GIF upscale, scenes, characters, instructions, the agent
-composer, credit-capped video) still drives the Flow UI, headed. The Chrome-channel rule above binds
+Flow page in the profile's Chrome, never synthesised, stored or replayed. A UI surface runs headless
+only once it is measured headless (`HEADLESS_UI_SURFACES`, docs/BROWSER_MODES.md); every other
+surface (r2v beyond one local image, a movie with characters or instruction cards, edit, end-frame i2v, image upscale, scenes, characters, instructions, the agent
+composer, credit-capped video other than a text-to-video of an explicit measured key) still
+drives the Flow UI, headed. The Chrome-channel rule above binds
 headless launches exactly as headed ones: a marker-less profile still downgrades to bundled Chromium,
 so generation paths still require a Chrome-strategy profile.

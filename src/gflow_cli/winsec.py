@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from gflow_cli import _win_owner_only
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
@@ -63,6 +65,24 @@ def _current_user_sid() -> str:
         msg = "whoami /user produced no SID"
         raise ValueError(msg)
     return match.group(0).decode("ascii")
+
+
+def create_owner_only_file(path: str) -> None:
+    """Create an empty *path* whose DACL grants only the current user, from the first instant.
+
+    Unlike create-then-``icacls``, no other account can open a handle while the file
+    still carries its directory's inherited ACL (issue #1559). The ACL matches what
+    :func:`harden_files_once` applies: protected, the user's SID with full control.
+    Raises :class:`FileExistsError` when the name exists, a symlink included (never
+    followed), and :class:`OSError` on any other failure. Windows only.
+    """
+    if sys.platform != "win32":
+        raise OSError("create_owner_only_file is Windows only")
+    try:
+        sid = _current_user_sid()
+    except (subprocess.SubprocessError, ValueError) as exc:
+        raise OSError(f"current user SID unavailable: {type(exc).__name__}") from exc
+    _win_owner_only.create(path, sid)
 
 
 def restrict_dir_to_current_user(path: Path) -> bool:

@@ -50,14 +50,32 @@ jobs:
       # (release, hotfix) that is only its own commits, since develop's older trailers
       # predate this check and cannot be reworded. The head SHA is used, not the checkout's
       # merge commit, whose author is whoever opened the PR. A push has no base, so it is
-      # skipped. It lives in this job for the full-history checkout, and runs even if
-      # gitleaks fails.
+      # checked by the next step. It lives in this job for the full-history checkout, and
+      # runs even if gitleaks fails.
       - name: No AI attribution in commit messages
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci/check_commit_trailers.py "$HEAD_SHA" "^origin/${BASE_REF}" ^origin/develop
+
+      # A direct push to develop or main has no pull request. develop runs use
+      # cancel-in-progress, so a cancelled run's push would never be checked from
+      # before..after; develop therefore checks everything not yet released (not on main).
+      # main checks the push range; the script falls back to the tip commit for a new
+      # branch or a force push that dropped `before`, and never fails on an unreachable one.
+      - name: No AI attribution in pushed commits
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_NAME" = "develop" ]; then
+            python3 scripts/ci/check_commit_trailers.py "$AFTER_SHA" ^origin/main
+          else
+            python3 scripts/ci/check_commit_trailers.py --push "$BEFORE_SHA" "$AFTER_SHA"
+          fi
 
   # ── Security gate: dependency CVE audit against locked deps ──────────────
   deps-audit:

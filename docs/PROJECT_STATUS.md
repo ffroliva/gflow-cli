@@ -6,6 +6,30 @@
 
 ## Current release
 
+**v0.109.0 — beta.** More surfaces headless by default, and truthful outcomes on partial and refused work.
+
+**Added.**
+- **Partial image results (#1477).** A multi-image run that saved some images exits 80 (CLI) or completes (MCP) with the saved files, `partial`, `requested`, `returned` and `missing_media_ids`; `next_action: reconcile`.
+- **Saved-image checks (#1534).** Every saved image is checked against its request (`aspect_mismatch`, `echoed_reference`, `tiny_file`) and reported as a warning; nothing is deleted.
+- **`gflow doctor --composer` and MCP `gflow_doctor_composer` (#1386)**, a read-only report of the composer Flow serves a profile.
+- **The AI-attribution check covers direct pushes and commit messages (#1526).**
+- **`video i2v` binds in-project image UUIDs as Start and End frames on flow.google.com (#1542).**
+
+**Changed.**
+- **`video upscale` without `--scale` exports the best free scale Flow lists (#1344)**: 1080p, else 720p, else the 270p GIF; never 4K by default.
+- **More UI surfaces headless under `auto` (#1554)**: plain `movie run`, reference-to-video from one local image, capped text-to-video at a measured key, `video extend`, `image i2i` with one local `--ref`, the 720p and 270p video exports, and `media trash` / `restore`.
+- **Playwright 1.65 (#1337)**; gflow now disables Chrome Translate itself.
+
+**Fixed.**
+- The start+end guard no longer reads a model key out of the prompt (#1596), and accepts Veo 3.1's `fl` start+end keys (#1583).
+- Stray-request verdicts and the run's own outcome are combined truthfully on the migrated submit (#1529).
+- Windows SQLite `-wal` / `-shm` sidecars are owner-only from creation (#1559).
+- `--json` prints a JSON error for failures before the command runs (#1589).
+
+Full ledger: [LIVE_VERIFICATION_v0.109.0](LIVE_VERIFICATION_v0.109.0.md).
+
+<details><summary>v0.108.0 — headless reCAPTCHA mint and direct HTTP by default</summary>
+
 **v0.108.0 — beta.** Headless by default: for the request shapes measured against Flow, Chrome runs headless and only mints the reCAPTCHA token, and the request goes over direct HTTP. Every other surface keeps Flow's UI, headed.
 
 **Added.**
@@ -18,9 +42,11 @@
 **Fixed.**
 - The bonus-credit promotion dialog no longer blocks project creation (#1557).
 
-Not measured: macOS, Linux and accounts served labs.google. Headless for the remaining UI surfaces is tracked in #1554.
+Not measured: macOS, Linux and accounts served labs.google. Each UI surface was measured headless in #1554; the evidence for those that stay headed is in BROWSER_MODES, and the agent-only composer is unmeasured (#799).
 
 Full ledger: [LIVE_VERIFICATION_v0.108.0](LIVE_VERIFICATION_v0.108.0.md).
+
+</details>
 
 <details><summary>v0.107.0 — OpenAI-compatible image route, video edit, local-source extend</summary>
 
@@ -1142,6 +1168,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Partial image results and saved-image checks on CLI and MCP; default video upscale to the best free scale; read-only composer report in `gflow doctor`; truthful stray-verdict ordering and prompt-safe start+end guard on flow.google.com; owner-only Windows SQLite sidecars; Playwright 1.65; more UI surfaces headless under `auto` | ✅ done (v0.109.0) |
 | Headless reCAPTCHA mint and direct HTTP by default for the measured shapes (images, text-to-video incl. bare t2v, image-to-video, 1080p upscale), one headless retry and no resend after a send, route decided before launch, `--browser-visibility` with MCP twin, `docs/BROWSER_MODES.md`; promo-dialog fix (#1371 #1545 #1546 #1547 #1557) | ✅ done (v0.108.0) |
 | OpenAI-compatible `POST /v1/images/generations` on `gflow serve`; `video edit` and local-source `video extend` (duration, references, quote-checked cap) on flow.google.com with MCP twins; caption styling; `direct_http` counts 2-4 with a reference; short image replies reported; owner-only `gflow.db` (#1365 #1467 #1468 #1432 #1455 #1489 #1437) | ✅ done (v0.107.0) |
 | Experimental `direct_http` image transport on flow.google.com (one `ogiZ0b` request per run) and image transports in the usage report; caption layout fixes; typed errors for `image batch` and a new-project click timeout (#1442 #1431 #1446 #1452 #1434) | ✅ done (v0.106.0) |

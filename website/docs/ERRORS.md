@@ -154,10 +154,38 @@ place today:
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
   no generation record) is not billed, and is retried once from a new headless browser process.
   A second refusal is final: `WafRejectionError`
-  with `charged: no`, `retryable: false` and `next_action: none`; its hint names the cooldown in
+  with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
   [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and `--browser-visibility headed`
   ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). Any failure after a direct submit was sent,
-  a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent.
+  a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
+  refused the same way on the UI path reads `no` / `wait` too.
+- `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
+  `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
+  `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,
+  720p and the 270p GIF for video, 2K for image;
+  [spike](superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
+  4K (a 4K video bills on click; 4K image billing is unmeasured and treated
+  the same), and a refusal on the `jwpduf` status poll, which
+  runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no
+  cooldown has been measured. Any other refusal of those RPCs stays `WireFormatError` (exit 7).
+  A clip Flow has already rendered at the requested scale is served through `as29s` with no
+  export RPC; a refusal there follows the same scale rule, and any other `as29s` error is
+  ignored, because the page also uses `as29s` for its own reads. An `as29s` refusal during a
+  fresh export ends it the same way, since it means the page itself is refused; there it reads
+  the scale's refusal outcome even after Flow accepted the export
+  ([#1570](https://github.com/ffroliva/gflow-cli/issues/1570)).
+  The direct path reads the same refusal on the `jwpduf` poll and on the `as29s` read of the
+  finished clip's URL, for a 1080p upscale, a text-to-video or an image-to-video, and stops at
+  once with `maybe` / `reconcile` instead of waiting out its poll budget or reporting exit 7
+  ([#1597](https://github.com/ffroliva/gflow-cli/issues/1597)).
+  On the download-menu path, an upscale that times out after its click (`TransportTimeoutError`,
+  exit 9), returns bytes that are not the file asked for, or has its export RPC refused for any
+  other reason (`WireFormatError`, exit 7) follows the same scale rule: the free scales
+  (1080p, 720p and 270p video, 2K image) read `no` / `retry` (re-running spends nothing), and
+  4K reads `maybe` / `reconcile` and is never retryable
+  ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct 1080p route a
+  failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path.
@@ -172,8 +200,15 @@ place today:
   generation); `next_action` keeps the class default. A raw
   browser-driver timeout is not a gflow error and still reads `maybe`. A submit the route
   guard aborts in the browser reads `no` / `retry`, unless a submit of the same run
-  had already left the browser: that refusal reads `maybe` / `reconcile`, since Flow may be
-  billing the one that left (#1518). A failure at or after the click keeps
+  had already left the browser: that aborted stray never reached Flow, so it does not end
+  the run, which returns its own clip or images or fails on its own outcome (#1529). A
+  refusal whose abort fails reads `maybe` / `reconcile` and, after the submit left, fails
+  the run naming the run's clip or images. A request that left without the guard's
+  judgment outranks any refusal and reads `maybe` / `reconcile`. Every submit frame of a
+  batched request is checked. A refusal of a request that is not a submit waits up to
+  1 s for the run's own submit before it reads `no`. A video failure after Flow accepted
+  the submit reads `maybe` / `reconcile` and names the accepted clip in
+  `completed_media_ids`; a `reauth` or `fix_input` action is kept. Any other failure at or after the click keeps
   the class default. On the labs (`labs.google`) composer, a selector drift found while
   configuring settings, the prompt, navigation, video settings, the video editor mode or
   a character reads `no` as well
@@ -186,7 +221,8 @@ place today:
 
 Exit codes come from `errors.EXIT_CODE_MAP`; a class without its own entry inherits
 its parent's, and an unmapped class exits 1. Exit 33 is not an error: `gflow doctor`
-uses it for "findings present".
+uses it for "findings present". Exit 80 is not an error either: see
+[Partial image results](#partial-image-results).
 
 | `type` | Class | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
@@ -255,10 +291,10 @@ members. They have no exit code of their own.
 | `type` | Built by | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
 | `https://gflow-cli.dev/errors/unknown` | MCP and worker, an unclassified failure (the message is never shared; the worker's `detail` is its SHA-256 and `class` names the exception class; after the submit the worker stores the job `indeterminate` and sets `next_action: reconcile`) | — | `maybe` | `none` |
-| `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses | — | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/bad-parameter` | MCP, a tool argument it refuses; CLI `--json`, a usage error raised by the command (exits 2) | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/confirmation-required` | MCP `gflow_media_trash` without `confirm=true`; CLI `gflow media trash` without `--yes` in non-interactive `--json` mode (exits 2, and its envelope omits `next_action`) | — | `no` | `fix_input` |
-| `https://gflow-cli.dev/errors/no-profile` | MCP, no profile, or its directory is missing | — | `no` | `reauth` |
-| `https://gflow-cli.dev/errors/no-default-profile` | MCP, several profiles and no default | — | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/no-profile` | MCP and CLI `--json` (exits 2), no profile, or its directory is missing | — | `no` | `reauth` |
+| `https://gflow-cli.dev/errors/no-default-profile` | MCP and CLI `--json` (exits 2), several profiles and no default | — | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/profile-marker-missing` | MCP `gflow_auth_status` | — | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/cookie-store-unreadable` | MCP `gflow_auth_status` | — | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/profile-unavailable` | MCP `gflow_auth_status`, the headless Chrome cookie read could not run (`detail` names the error class) | — | `no` | `retry` |
@@ -279,6 +315,33 @@ HTTP `status`: no HTTP call failed.
 
 `tests/test_problem_details_extensions.py` fails when a `type` is missing here or a row
 disagrees with what the code emits.
+
+## Partial image results
+
+`image t2i` and `image i2i` with `--count` above 1 exit **80** when some of the images
+were saved and the download of the next one failed
+([#1477](https://github.com/ffroliva/gflow-cli/issues/1477)). It is a usable result, not
+an error, so it has no `type` and is outside `EXIT_CODE_MAP`; exit 0 stays reserved for a
+run that saved every image it asked for. Exit 80 is the same in both exit-code modes.
+
+The saved files are printed (and listed under `images` with `--json`), the media ids that
+were not saved are printed on stderr, and the `--json` result adds:
+
+| Member | Meaning |
+|---|---|
+| `partial` | `true` |
+| `requested` | Images asked for (`--count`) |
+| `returned` | Images saved |
+| `missing_media_ids` | Media ids Flow made that were not saved; they stay in the Flow project |
+| `charged` | `no`: image generation spends no credits (see [`charged`](#charged)) |
+| `next_action` | `reconcile`: fetch the missing ids from the Flow project instead of regenerating them, which would spend the daily image quota again |
+| `retryable` | `false` |
+
+The catalog records the run as succeeded: the missing images keep their asset rows with
+no local file. When no image was saved the run stays a failure, and its stderr hint names
+every media id. Over MCP the same run is a `completed` task carrying the same members
+(see [MCP.md](MCP.md)). A script that accepts partial results can test for it:
+`gflow image t2i ... --count 2 || [ $? -eq 80 ]`.
 
 ## Exit codes: the stable core (opt-in in this release)
 

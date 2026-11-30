@@ -24,10 +24,16 @@ from gflow_cli.api.generation_route import (
     selected_video_request,
     video_target,
 )
+from gflow_cli.api.refusal import unusual_activity_refusal
 from gflow_cli.api.submit_policy import not_sent
 from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports._ui_common import _is_allowed_download_host
-from gflow_cli.api.transports.batchexecute import generation_record, parse_frames
+from gflow_cli.api.transports.batchexecute import (
+    UNUSUAL_ACTIVITY_REASON,
+    generation_record,
+    parse_frames,
+    rpc_errors,
+)
 from gflow_cli.api.transports.direct_http._gateway import (
     SubmitAttempt,
     _client,
@@ -263,18 +269,38 @@ async def _notify(
         await pending
 
 
+def _raise_on_refusal_frame(text: str, rpcid: str, what: str) -> None:
+    """Raise when ``rpcid``'s reply is Flow's refusal frame (#1569, #1597).
+
+    Every read after the send runs after Flow accepted the submit, so the refusal may follow
+    a billed request: ``maybe`` / ``reconcile``.
+    """
+    if any(e.rpcid == rpcid and UNUSUAL_ACTIVITY_REASON in e.reasons for e in rpc_errors(text)):
+        raise unusual_activity_refusal(
+            f"Flow refused {what}: {UNUSUAL_ACTIVITY_REASON}",
+            route=f"batchexecute:{rpcid}",
+            charged="maybe",
+            next_action="reconcile",
+        )
+
+
 async def _poll(
     read: Callable[[str, object], Awaitable[str]],
     workflow_id: str,
     timeout_s: float,
     interval_s: float,
 ) -> GenerationRecord:
-    """``jwpduf`` until the record is done or failed; a stub (no media id) is neither."""
+    """``jwpduf`` until the record is done or failed; a stub (no media id) is neither.
+
+    A refusal frame for ``jwpduf`` ends the poll (#1569). It comes after Flow accepted the
+    submit, so it may follow a billed request: ``maybe`` / ``reconcile``.
+    """
     deadline = time.monotonic() + timeout_s
     polls = 0
     while True:
         text = await read("jwpduf", [None, None, [[workflow_id]]])
         polls += 1
+        _raise_on_refusal_frame(text, "jwpduf", f"the status poll for {workflow_id}")
         record = existing_record(text, "jwpduf", workflow_id) or failed_record(
             text, "jwpduf", workflow_id
         )
@@ -310,6 +336,7 @@ async def _fetch_clip(
     no redirects, size checked against the record."""
     media_id, workflow_id = record.media_id, record.workflow_id
     text = await read("as29s", [workflow_id])
+    _raise_on_refusal_frame(text, "as29s", f"the download read for {workflow_id}")
     url = original_video_url(text, workflow_id)
     if url is None:
         raise WireFormatError(

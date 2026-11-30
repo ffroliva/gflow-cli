@@ -1660,3 +1660,55 @@ def test_in_place_extend_keeps_doctor_clean_and_supersedes_stale_copy(tmp_path: 
         assert asset is not None
         assert [f.path for f in asset.local_files] == [new_file.resolve()]
         assert verified_local_path(asset.local_files[0]) == new_file.resolve()
+
+
+def test_a_separate_clip_extend_records_its_run_path(tmp_path: Path) -> None:
+    """#1554: the new clip's row exists from submit (pending), so completion takes the
+    status-only branch; it must still record the browser the run used, which MCP reports."""
+    from gflow_cli.api.transports.batchexecute import GenerationRecord
+    from gflow_cli.api.transports.migrated_extend import ExtendOutcome
+    from gflow_cli.api.video_extend import ExtendStarted
+
+    new = "37930141-ee54-4fe2-9f60-9eb959ca11ff"
+    out = tmp_path / "x.mp4"
+    out.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(_catalog_with_source(store, tmp_path), prompt_mode="store")
+        recorder.record_started_extend(
+            profile_name="p",
+            profile_dir=tmp_path,
+            project_id=_EXT_PROJECT,
+            aspect="16:9",
+            started=ExtendStarted(
+                media_id=new, workflow_id="new-wf", model_key="veo_3_1_extension_lite", unit_cost=10
+            ),
+        )
+        record = GenerationRecord(
+            workflow_id="new-wf",
+            project_id=_EXT_PROJECT,
+            media_id=new,
+            status=3,
+            video_url=None,
+            poster_url=None,
+            size_bytes=None,
+        )
+        recorder.record_migrated_extend(
+            out,
+            profile_name="p",
+            profile_dir=tmp_path,
+            media_id=_EXT_MEDIA,
+            project_id=_EXT_PROJECT,
+            outcome=ExtendOutcome(
+                record=record,
+                video=None,
+                model_key="veo_3_1_extension_lite",
+                aspect="16:9",
+                scene_id=None,
+            ),
+            visibility="headless",
+        )
+        raw = store.conn.execute(
+            "SELECT metadata_json FROM assets WHERE flow_media_id = ?", (new,)
+        ).fetchone()[0]
+    meta = json.loads(str(raw))
+    assert (meta["route"], meta["visibility"], meta["retried"]) == ("ui", "headless", False)

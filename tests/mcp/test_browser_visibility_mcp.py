@@ -169,7 +169,8 @@ def _video_result() -> VideoResult:
 
 async def test_mcp_max_credits_video_routes_ui(wired: MagicMock) -> None:
     """A measured shape goes direct and headless; the same shape with a cap goes to the UI,
-    headed, because only the UI reads Flow's quote (SCENARIO row 11)."""
+    because only the UI reads Flow's quote (SCENARIO row 11), still headless: the cap is its
+    only reason for the UI (#1554)."""
     from gflow_cli.mcp.tools import gflow_generate_video
 
     wired.return_value.generate_video = AsyncMock(return_value=_video_result())
@@ -180,7 +181,7 @@ async def test_mcp_max_credits_video_routes_ui(wired: MagicMock) -> None:
 
     capped = await gflow_generate_video(prompt="a river", max_credits=5, **_MEASURED_T2V)
     assert capped["status"] == "completed"
-    assert _client_kwargs(wired)["visibility"] is BrowserVisibility.HEADED
+    assert _client_kwargs(wired)["visibility"] is BrowserVisibility.HEADLESS
     sent = wired.return_value.generate_video.await_args.kwargs["req"]
     assert sent.max_credits == 5
 
@@ -203,7 +204,7 @@ async def test_mcp_final_refusal_envelope_not_retryable(wired: MagicMock) -> Non
     error = result["error"]
     assert error["retryable"] is False
     assert error["charged"] == "no"
-    assert error["next_action"] == "none"
+    assert error["next_action"] == "wait"
 
 
 async def test_mcp_relaunch_failed_envelope_not_charged(wired: MagicMock) -> None:
@@ -282,6 +283,52 @@ async def test_upscale_video_takes_browser_visibility_and_reports_the_path(
     assert seen["settings"].browser_visibility == "headless"
     assert res["route"] == "ui"  # only a catalogued 1080p source goes direct
     assert res["visibility"] == "headless"
+
+
+async def test_upscale_video_without_scale_reports_the_scale_exported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1344: the MCP twin of a bare ``video upscale``: no scale is sent to the client and
+    the reply names the scale the menu exported."""
+    from gflow_cli.api.generation_route import Route
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.tools import gflow_upscale_video
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    reset_settings()
+    out_file = tmp_path / "up_720p.mp4"
+    out_file.write_bytes(b"\x00" * 16)
+    asked: dict[str, Any] = {}
+
+    class _Client:
+        upscale_route = Route.UI
+
+        def __init__(self, **kwargs: Any) -> None:
+            self.visibility = kwargs["visibility"]
+
+        async def upsample_video(self, **kwargs: Any) -> Path:
+            asked.update(kwargs)
+            self.upscale_scale = "720p"
+            return out_file
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+    monkeypatch.setattr("gflow_cli.mcp.tools._resolve_and_validate_profile", lambda _p: "default")
+    monkeypatch.setattr("gflow_cli.mcp.tools.FlowApiClient", _Client)
+    try:
+        res = await gflow_upscale_video(
+            media_id="7c9e6679-7425-40de-944b-e07fc1f90ae7", project="proj-1"
+        )
+    finally:
+        reset_settings()
+
+    assert res["status"] == "ok", res
+    assert asked["scale"] is None
+    assert res["scale"] == "720p"
 
 
 async def test_upscale_video_reports_the_route_taken_not_the_planned_one(

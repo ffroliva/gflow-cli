@@ -44,9 +44,12 @@ BrowserVisibilityParam = Annotated[
             "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. "
             "'auto' (the default): shapes the direct path can send run with a headless "
             "browser that only mints the reCAPTCHA token, and a refusal Flow did not charge "
-            "is retried once from a new headless browser; shapes it cannot send, a capped "
-            "video (max_credits) among them, open a visible browser. 'headed' always shows "
-            "the window. 'headless' also runs Flow UI shapes headless, which is unsupported. "
+            "is retried once from a new headless browser; shapes it cannot send open a "
+            "visible browser, except the Flow UI shapes measured headless (a video extend on "
+            "flow.google.com, a capped text-to-video of an explicit measured key, an r2v "
+            "from one local reference image). 'headed' "
+            "always shows the window. 'headless' also runs other Flow UI shapes headless, "
+            "which is unsupported. "
             "Case-insensitive; any other value is a 400."
         )
     ),
@@ -172,8 +175,8 @@ def build_video_payload(inputs: VideoPayloadInputs) -> dict[str, Any]:
 def upscale_route_for(
     settings: Any, profile_dir: Path, media_id: str, scale: str, kind: str
 ) -> Route:
-    """A video upscale routes on its local catalog row (no network read); an image upscale
-    drives the Flow UI. The same decision as the CLI's ``upscale_visibility``."""
+    """The route an upscale takes: a video upscale routes on its local catalog row (no network
+    read); an image upscale drives the Flow UI. ``upscale_visibility`` decides the launch."""
     if kind != "video":
         return Route.UI
     from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415

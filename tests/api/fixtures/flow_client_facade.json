@@ -980,6 +980,7 @@
   "_transport_input",
   "_unusable",
   "headless",
+  "measured_ui_surface",
   "profile_dir",
   "relaunch_generation",
   "settings",
@@ -989,7 +990,7 @@
  "methods": {
   "__aenter__": "async (self) -> 'Self'",
   "__aexit__": "async (self, *exc: 'object') -> 'None'",
-  "__init__": "sync (self, profile_dir: 'Path', *, visibility: 'BrowserVisibility | None' = None, settings: 'Settings | None' = None, transport: 'FlowTransportStrategy | str | None' = None, out_dir: 'Path | None' = None) -> 'None'",
+  "__init__": "sync (self, profile_dir: 'Path', *, visibility: 'BrowserVisibility | None' = None, settings: 'Settings | None' = None, transport: 'FlowTransportStrategy | str | None' = None, out_dir: 'Path | None' = None, measured_ui_surface: 'bool' = False) -> 'None'",
   "_checkin_page": "sync (self, page: 'Page') -> 'None'",
   "_checkout_page": "async (self) -> 'Page'",
   "_fetch_access_token": "async (self) -> 'tuple[str, float]'",
@@ -1034,6 +1035,7 @@
   "patch_agent_info": "async (self, project_id: 'str', *, enabled: 'bool | None' = None, cards: 'tuple[AgentInstruction, ...] | None' = None) -> 'JsonObject'",
   "patch_entity": "async (self, *, project_id: 'str', entity_id: 'str', display_name: 'str', workflow_ids: 'list[str]', voice: 'str | None' = None, personality: 'str | None' = None) -> 'None'",
   "poll_video_status": "async (self, media_id: 'str', *, project_id: 'str', initial_delay_s: 'float' = 90.0, poll_interval: 'float' = 10.0, timeout_s: 'float' = 900.0) -> 'VideoStatus'",
+  "read_composer": "async (self, project_id: 'str') -> 'str'",
   "relaunch": "async (self, visibility: 'BrowserVisibility', *, unless_since: 'int | None' = None) -> 'None'",
   "rename_project": "async (self, project_id: 'str', new_title: 'str') -> 'JsonObject'",
   "restore_media": "async (self, media_id: 'str', project_id: 'str') -> 'dict[str, Any]'",
@@ -1045,7 +1047,7 @@
   "upload_reference": "async (self, project_id: 'str', path: 'Path') -> 'ImageRef'",
   "upload_reference_in_place": "async (self, project_id: 'str', path: 'Path') -> 'ImageRef | None'",
   "upsample_image": "async (self, *, media_id: 'str', project_id: 'str', target_resolution: 'TargetResolution', out_path: 'Path', recaptcha_action: 'str' = 'IMAGE_GENERATION') -> 'AnyPath'",
-  "upsample_video": "async (self, *, media_id: 'str', project_id: 'str', scale: 'str' = '1080p', out_path: 'Path') -> 'AnyPath'"
+  "upsample_video": "async (self, *, media_id: 'str', project_id: 'str', scale: 'str | None' = '1080p', out_path: 'Path') -> 'AnyPath'"
  },
  "module_names": {
   "FlowApiClient": "type gflow_cli.api.client.FlowApiClient",

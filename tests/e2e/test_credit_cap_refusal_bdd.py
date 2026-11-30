@@ -21,6 +21,7 @@ from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
 from gflow_cli.cli import main
 from gflow_cli.mcp import tools as mcp_tools
+from tests.e2e._visibility import expected_visibility
 
 scenarios("../features/credit_cap_refusal.feature")
 
@@ -212,3 +213,148 @@ def _paid_success(world: dict[str, Any]) -> None:
     data = json.loads(result.stdout)
     output = Path(data["local_path"])
     assert output.is_file() and output.stat().st_size > 0
+
+
+# --- #1554: a cap is the only reason for the UI -> headless under auto ----------------------
+
+
+_FLASH = ("--model", "omni-1.2-flash", "--duration", "4", "--resolution", "360p")
+
+
+@when("the operator requests an omni-1.2-flash 4-second x1 360p 9:16 video with max_credits 10")
+def _cli_flash_capped(world: dict[str, Any]) -> None:
+    config.reset_settings()
+    args = ["video", "t2v", _PROMPT, "--project", world["project"], *_FLASH]
+    args += ["--aspect", "9:16", "--max-credits", "10", "--json"]
+    world["cli"] = CliRunner().invoke(main, args, env=world["env"])
+
+
+@when("MCP requests an omni-1.2-flash 4-second x1 360p 9:16 video with max_credits 10")
+def _mcp_flash_capped(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any]) -> None:
+    for key, value in world["env"].items():
+        monkeypatch.setenv(key, value)
+    config.reset_settings()
+    world["mcp"] = asyncio.run(
+        mcp_tools.gflow_generate_video(
+            prompt=_PROMPT,
+            mode="t2v",
+            aspect="9:16",
+            model="omni-1.2-flash",
+            duration=4,
+            resolution="360p",
+            count=1,
+            max_credits=10,
+            profile=world["profile"],
+            project=world["project"],
+            wait=True,
+        )
+    )
+
+
+@then("the CLI completes on the UI route at the expected visibility")
+def _cli_capped_headless(world: dict[str, Any]) -> None:
+    result = world["cli"]
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert (data.get("route"), data.get("visibility")) == ("ui", expected_visibility()), data
+
+
+@then("the MCP tool completes on the UI route at the expected visibility")
+def _mcp_capped_headless(world: dict[str, Any]) -> None:
+    result = world["mcp"]
+    assert result.get("status") == "completed", result
+    assert (result.get("route"), result.get("visibility")) == ("ui", expected_visibility()), result
+
+
+# --- #1554: a reference-to-video from one local image -> headless under auto ------------
+
+
+def _reference(tmp_path: Path) -> Path:
+    from PIL import Image
+
+    ref = tmp_path / "reference.png"
+    Image.new("RGB", (512, 512), (40, 110, 180)).save(ref)
+    return ref
+
+
+@when(
+    "the operator requests an omni-1.2-flash 4-second 360p r2v from one local image "
+    "with max_credits 10"
+)
+def _cli_r2v(world: dict[str, Any], tmp_path: Path) -> None:
+    config.reset_settings()
+    args = ["video", "r2v", _PROMPT, "--project", world["project"], *_FLASH]
+    args += ["--ref", str(_reference(tmp_path)), "--aspect", "9:16", "--max-credits", "10"]
+    world["cli"] = CliRunner().invoke(main, [*args, "--json"], env=world["env"])
+
+
+@when("MCP requests an omni-1.2-flash 4-second 360p r2v from one local image with max_credits 10")
+def _mcp_r2v(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], tmp_path: Path) -> None:
+    for key, value in world["env"].items():
+        monkeypatch.setenv(key, value)
+    config.reset_settings()
+    world["mcp"] = asyncio.run(
+        mcp_tools.gflow_generate_video(
+            prompt=_PROMPT,
+            mode="r2v",
+            aspect="9:16",
+            model="omni-1.2-flash",
+            duration=4,
+            resolution="360p",
+            count=1,
+            reference_images=[str(_reference(tmp_path))],
+            max_credits=10,
+            profile=world["profile"],
+            project=world["project"],
+            wait=True,
+        )
+    )
+
+
+# --- #1554: a plain movie (no characters, no instruction cards) -> headless under auto ---
+
+
+@when("the operator runs a one-scene omni-1.2-flash 4-second movie with max_credits 10")
+def _cli_plain_movie(
+    world: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.client import FlowApiClient
+
+    manifest = tmp_path / "movie.toml"
+    manifest.write_text(
+        "schema_version = 1\n"
+        'title = "Headless movie e2e"\n'
+        f'project = "{world["project"]}"\n'
+        f"output_dir = {json.dumps(str(tmp_path / 'out'))}\n"
+        "[style]\n"
+        'look = "cinematic, soft light"\n'
+        "[[scenes]]\n"
+        'id = "harbour"\n'
+        f'action = "{_PROMPT}"\n'
+        'aspect = "9:16"\n'
+        "duration = 4\n"
+        'model = "omni-1.2-flash"\n',
+        encoding="utf-8",
+    )
+    real = FlowApiClient.generate_video
+    seen: list[tuple[str | None, str | None]] = []
+
+    async def spy(self: FlowApiClient, *args: Any, **kwargs: Any) -> Any:
+        result = await real(self, *args, **kwargs)
+        seen.append((result.route, result.visibility))  # stamped after any UI-fallback relaunch
+        return result
+
+    monkeypatch.setattr(FlowApiClient, "generate_video", spy)
+    config.reset_settings()
+    args = ["movie", "run", str(manifest), "--profile", world["profile"], "--max-credits", "10"]
+    args.append("--fail-fast")  # a failed scene must fail the run, not be skipped
+    world["cli"] = CliRunner().invoke(main, args, env=world["env"])
+    world["scene_visibility"] = seen
+
+
+@then("the movie completes with every scene at the expected visibility")
+def _plain_movie_headless(world: dict[str, Any]) -> None:
+    result = world["cli"]
+    assert result.exit_code == 0, result.output
+    seen = world["scene_visibility"]
+    assert seen == [("ui", expected_visibility())], (seen, result.output[-2000:])

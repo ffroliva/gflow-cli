@@ -364,7 +364,7 @@ class TestImageJsonOutput:
         assert result.exit_code == 0, result.output
         # Output must be pure JSON — progress chatter is suppressed under --json,
         # so json.loads succeeding is itself the assertion that nothing leaked.
-        data = _json.loads(result.output)
+        data = _json.loads(result.stdout)
         assert data["status"] == "ok"
         assert data["command"] == "image t2i"
         assert data["count"] == 1
@@ -403,7 +403,7 @@ class TestImageJsonOutput:
             )
 
         assert result.exit_code == 0, result.output
-        data = _json.loads(result.output)
+        data = _json.loads(result.stdout)
         assert data["command"] == "image i2i"
         assert data["ref_count"] == 1
         assert data["images"][0]["media_name"] == "m1"
@@ -433,7 +433,8 @@ class TestImageJsonOutput:
             )
 
         assert result.exit_code == 0, result.output
-        assert _json.loads(result.output)["warnings"] == [
+        warnings = _json.loads(result.stdout)["warnings"]  # stdout: logs go to stderr
+        assert [w for w in warnings if w["type"] == "images_missing"] == [
             {"type": "images_missing", "requested": 2, "returned": 1}
         ]
 

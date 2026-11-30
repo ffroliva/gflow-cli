@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import json
 import traceback
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for
+from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for, outcome_members
 
 # Re-exported: command modules emitting their own --json payload exit with the same code.
 from gflow_cli.errors import exit_code_for as exit_code_for
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult
+    from gflow_cli.errors import NextAction
     from gflow_cli.services.doctor import DoctorReport
 
 
@@ -84,6 +85,47 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
             "artifacts": list(ref.artifacts),
         }
     return {"status": "fail", "error": error}
+
+
+#: Failures raised before a command's handler ran, with the type URI and outcome the MCP
+#: server already uses for the same failure (``mcp/tools.py``), so both surfaces agree.
+PreflightKind = Literal["no-profile", "no-default-profile", "bad-parameter"]
+_PREFLIGHT_KINDS: dict[PreflightKind, tuple[str, NextAction]] = {
+    "no-profile": ("No Profile Found", "reauth"),
+    "no-default-profile": ("No Default Profile", "fix_input"),
+    "bad-parameter": ("Invalid Parameter", "fix_input"),
+}
+
+
+def preflight_payload(
+    detail: str,
+    *,
+    kind: PreflightKind,
+    cls: str,
+    exit_code: int = 2,
+    title: str | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    """A failure raised before the command's handler ran (#1589): nothing reached Flow.
+
+    ``kind`` is ``no-profile`` (no profile, or no saved session for it),
+    ``no-default-profile`` or ``bad-parameter`` (a usage error raised by the command).
+    ``title`` and ``extra`` members follow the MCP envelope for the same failure.
+    """
+    default_title, next_action = _PREFLIGHT_KINDS[kind]
+    return {
+        "status": "fail",
+        "error": {
+            "type": f"https://gflow-cli.dev/errors/{kind}",
+            "title": title or default_title,
+            "detail": detail,
+            **outcome_members("no", next_action),
+            "class": cls,
+            "exit_code": exit_code,
+            "exit_code_legacy": exit_code,
+            **extra,
+        },
+    }
 
 
 def unexpected_payload(
@@ -153,16 +195,22 @@ def image_result(
     saved_paths: list[Path],
     ref_count: int | None = None,
     requested: int | None = None,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a single-prompt ``image t2i`` / ``image i2i`` run.
 
     Every field captured by :class:`gflow_cli.api.dto.GeneratedImage` is
     surfaced (nothing dropped); ``local_path`` is the on-disk PNG the CLI
     downloaded. ``ref_count`` is set only by i2i (None ⇒ key omitted).
-    ``requested`` adds ``warnings`` when Flow returned fewer images (#1489).
+    ``requested`` adds ``warnings`` when Flow returned fewer images (#1489);
+    ``warnings`` appends the saved-file checks (#1534, ``saved_images_warnings``).
+    ``saved_paths`` shorter than ``images`` is a partial result (#1477): the saved
+    ones are listed and the rest named in ``missing_media_ids``.
     """
+    from gflow_cli.api.image import images_missing_warning, partial_result_fields
+
     items: list[dict[str, Any]] = []
-    for img, path in zip(images, saved_paths, strict=True):
+    for img, path in zip(images, saved_paths, strict=False):  # saved_paths is a prefix
         width, height = img.dimensions
         items.append(
             {
@@ -190,11 +238,11 @@ def image_result(
         payload.update(_path_fields(images[0]))  # one submit: every image shares its path
     if ref_count is not None:
         payload["ref_count"] = ref_count
-    if requested is not None:
-        from gflow_cli.api.image import images_missing_warning
-
-        if warnings := images_missing_warning(requested, len(items)):
-            payload["warnings"] = warnings
+    found = images_missing_warning(requested, len(images)) if requested is not None else []
+    if found := [*found, *(warnings or [])]:
+        payload["warnings"] = found
+    missing = [img.media_name for img in images[len(items) :]]
+    payload.update(partial_result_fields(requested or len(images), len(items), missing))
     return payload
 
 
@@ -284,3 +332,34 @@ def edit_video_result(
         project_id=result.project_id,
         workflow_id=result.workflow_id,
     )
+
+
+def upscale_result(
+    *,
+    media_id: str,
+    project_id: str,
+    scale: str,
+    target: Any,
+    route: str,
+    visibility: str,
+) -> dict[str, Any]:
+    """The result of ``image upscale`` / ``video upscale``, shared by ``--json`` and MCP.
+
+    ``route`` is the route taken (``direct`` or ``ui``); ``bytes`` is 0 for a cloud target.
+    """
+    from pathlib import Path
+
+    from gflow_cli.storage import is_cloud_path
+
+    path = Path(str(target))
+    size = path.stat().st_size if not is_cloud_path(target) and path.exists() else 0
+    return {
+        "status": "ok",
+        "media_id": media_id,
+        "project_id": project_id,
+        "scale": scale,
+        "path": str(target),
+        "bytes": size,
+        "route": route,
+        "visibility": visibility,
+    }

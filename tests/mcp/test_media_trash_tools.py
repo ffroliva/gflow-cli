@@ -105,6 +105,7 @@ async def test_mcp_media_trash_confirmed_succeeds(
     assert res.get("archived") is True
     assert res.get("charged") == "no"
     assert "restore_hint" in res
+    assert (res.get("route"), res.get("visibility")) == ("direct", None)
     mock_trash.assert_awaited_once()
 
 

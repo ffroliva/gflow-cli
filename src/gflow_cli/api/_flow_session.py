@@ -425,8 +425,12 @@ class FlowSession:
         settings: Settings | None = None,
         transport: FlowTransportStrategy | str | None = None,
         out_dir: Path | None = None,
+        measured_ui_surface: bool = False,
     ) -> None:
         self.profile_dir = profile_dir
+        # The caller launched a measured headless UI surface (#1554): a video's UI fallback
+        # keeps that browser instead of relaunching headed.
+        self.measured_ui_surface = measured_ui_surface
         self._unusable: bool = False
         # Serialises relaunch(); the gate is cleared while one runs so _checkout_page
         # waits for the new pool instead of blocking on the old, drained queue.

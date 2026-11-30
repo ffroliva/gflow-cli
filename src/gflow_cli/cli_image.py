@@ -40,6 +40,7 @@ from gflow_cli._cli_helpers import (
     client_visibility,
     default_project,
     image_route,
+    image_visibility,
     out_file_option,
     output_format_option,
     run_with_handlers,
@@ -48,6 +49,8 @@ from gflow_cli._cli_helpers import (
     spends_credits,
     thinking_level_option,
     tool_option,
+    upscale_out_dir_option,
+    upscale_visibility,
     validate_t2i_flags,
 )
 from gflow_cli.api import routes
@@ -62,14 +65,19 @@ from gflow_cli.api.image import (
     ImageRef,
     Model,
     ThinkingLevel,
+    describe_result_warning,
+    exit_if_partial,
+    partial_missing_ids,
     recorded_in_project,
     reference_cap_for,
+    saved_images_warnings,
 )
 from gflow_cli.api.image_upscale import TargetResolution, UpsampleImageRequest
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
-from gflow_cli.config import UiMode, get_settings, parse_jitter_range
+from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
 from gflow_cli.data.recorder import (
     OperationRecorder,
@@ -520,19 +528,14 @@ async def _run_upload(
         "subscription; on other plans use --scale 2k."
     ),
 )
+@output_format_option(allow_id=False, is_upscale_out=True)
 @click.argument("media_id")
 @click.option(
     "--scale",
     required=True,
     help="Target resolution: 2k or 4k (4k is Ultra-only). 1k is the original.",
 )
-@click.option(
-    "--out",
-    "out_dir",
-    type=click.Path(file_okay=False, path_type=Path),
-    default=None,
-    help="Output directory (defaults to the configured gflow output dir).",
-)
+@upscale_out_dir_option()
 @click.option(
     "--project",
     "project_id",
@@ -558,6 +561,7 @@ def upscale(
     project_id: str | None,
     profile: str | None,
     transport: str | None,
+    as_json: bool = False,
 ) -> None:
     """Upscale MEDIA_ID to the requested --scale and save it locally."""
     # Validate scale + mediaId format before doing anything (fail fast, exit 2).
@@ -594,8 +598,10 @@ def upscale(
             scale_label=scale.strip().lower(),
             out_dir=out_dir,
             transport=transport,
+            as_json=as_json,
         ),
         cli_command="image upscale",
+        as_json=as_json,
     )
 
 
@@ -631,7 +637,7 @@ def _resolve_upscale_project_id(*, media_id: str, explicit: str | None, profile_
     cataloged = _lookup_project_in_catalog(media_id, profile_name)
     if explicit is not None:
         if cataloged is not None and cataloged != explicit:
-            console.print(
+            Console(stderr=True).print(  # stderr: stdout may carry --json
                 f"[yellow]Note:[/yellow] --project {explicit} differs from the catalog's "
                 f"{cataloged} for this media id; using --project as given."
             )
@@ -662,23 +668,40 @@ async def _run_upscale(
     scale_label: str,
     out_dir: Path | None,
     transport: str | None = None,
+    as_json: bool = False,
 ) -> None:
     settings = get_settings()
     output_root = out_dir if out_dir is not None else settings.output_dir
     out_path = output_root / "images" / date.today().isoformat() / f"{media_id}_{scale_label}.png"
     async with FlowApiClient(
         profile_dir=profile_dir,
+        visibility=upscale_visibility(
+            settings, profile_dir, media_id, scale_label, kind="image", transport=transport
+        ),
         transport=transport,
         out_dir=output_root,
     ) as client:
-        console.print(f"Upscaling [bold]{media_id}[/bold] to {scale_label.upper()}...")
+        if not as_json:
+            console.print(f"Upscaling [bold]{media_id}[/bold] to {scale_label.upper()}...")
         target = await client.upsample_image(
             media_id=media_id,
             project_id=project_id,
             target_resolution=resolution,
             out_path=out_path,
         )
-        console.print(f"[bold green]Saved:[/bold green] {safe_path_text(target)}")
+    if as_json:
+        json_output.emit(
+            json_output.upscale_result(
+                media_id=media_id,
+                project_id=project_id,
+                scale=scale_label,
+                target=target,
+                route=Route.UI.value,  # an image upscale has no direct route
+                visibility=client.visibility.value,
+            )
+        )
+        return
+    console.print(f"[bold green]Saved:[/bold green] {safe_path_text(target)}")
 
 
 # ---------------------------------------------------------------------------
@@ -1149,6 +1172,7 @@ async def _generate_verify_download(
     STARTED operation and their ids land in ``undownloaded``; the caller's failure
     funnel passes them on so that row ends FAILED. Generation and attribution
     errors raise before the download and keep their own path.
+    #1477: with some files saved, it returns a partial result (``saved_paths`` short).
     """
     project_id = project.project_id
     # Kwarg passed only when a resolver exists (#546) — duck-typed client
@@ -1175,7 +1199,10 @@ async def _generate_verify_download(
             saved_paths=saved_paths,
             requested=count,
         )
-    except BaseException:  # Ctrl-C mid-download must keep the ids too
+    except BaseException as exc:  # Ctrl-C mid-download must keep the ids too
+        if (missing := partial_missing_ids(images, saved_paths, exc)) is not None:
+            _print_undownloaded_hint(client, profile_name, project_id, missing)
+            return images, saved_paths
         undownloaded.extend(
             record_undownloaded_images_safe(
                 recorder,
@@ -1341,9 +1368,10 @@ async def _run_t2i(
                 operation_kind="t2i",
                 undownloaded=undownloaded,
             )
+            checks = saved_images_warnings(req, images, saved_paths)  # #1534
 
             if output_format == OutputFormat.ID.value:
-                for img in images:
+                for img in images[: len(saved_paths)]:
                     click.echo(img.media_name)
             elif is_json:
                 json_output.emit(
@@ -1354,11 +1382,12 @@ async def _run_t2i(
                         images=images,
                         saved_paths=saved_paths,
                         requested=count,
+                        warnings=checks,
                     ),
                 )
             else:
                 _print_t2i_summary(images, saved_paths)
-                _print_missing_images_note(count, len(images))
+                _print_missing_images_note(count, len(images), checks)
 
             _record_generated_images_safe(
                 recorder,
@@ -1372,6 +1401,7 @@ async def _run_t2i(
                 input_media_ids=[],
                 operation_kind="t2i",
             )
+            exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. A failed download already
         # left a STARTED row for `undownloaded` (#1035); this turns it FAILED.
@@ -1392,10 +1422,12 @@ async def _run_t2i(
         recorder.close()
 
 
-def _print_missing_images_note(requested: int, returned: int) -> None:
-    """#1489: one line under the table when Flow returned fewer images than requested."""
+def _print_missing_images_note(requested: int, returned: int, warnings: list[Any]) -> None:
+    """Lines under the table: fewer images than requested (#1489), result checks (#1534)."""
     if returned < requested:
         console.print(f"{returned} of {requested} images returned. {IMAGES_MISSING_HINT}")
+    for warning in warnings:
+        console.print(escape(describe_result_warning(warning)), style="yellow")
 
 
 def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
@@ -1405,7 +1437,7 @@ def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) ->
     table.add_column("seed", justify="right")
     table.add_column("dimensions")
     table.add_column("output_path", overflow="fold")
-    for img, path in zip(images, saved_paths, strict=True):
+    for img, path in zip(images, saved_paths, strict=False):  # a prefix when partial (#1477)
         w, h = img.dimensions
         table.add_row(img.media_name, str(img.seed), f"{w}x{h}", safe_path_text(path))
     console.print(table)
@@ -1763,18 +1795,22 @@ def i2i(  # NOSONAR
     )
 
 
-def _planned_i2i_route(
-    params: I2IParams, profile_name: str, project_id: str | None, transport: str | None
-) -> Route:
-    """The route an i2i request takes, decided before launch on the request the client sends.
-
-    A new project holds none of the references, so a run without ``--project`` routes UI.
-    """
+def _planned_i2i_visibility(
+    settings: Settings,
+    params: I2IParams,
+    profile_name: str,
+    project_id: str | None,
+    transport: str | None,
+) -> BrowserVisibility:
+    """The launch visibility of an i2i request, decided before launch on the request the
+    client sends. A new project holds none of the references, so a run without ``--project``
+    routes UI."""
     if project_id is None:
-        return Route.UI
+        return client_visibility(settings, (Route.UI,))
     refs = [r for r in params.classified_refs if isinstance(r, ImageRef)]
     uuid_refs = _enrich_uuid_refs(refs, profile_name, project_id=project_id)
-    return image_route(i2i_request(params, uuid_refs), transport=transport)
+    request = i2i_request(params, uuid_refs)
+    return image_visibility(settings, request, project_id=project_id, transport=transport)
 
 
 async def _run_i2i(
@@ -1803,9 +1839,8 @@ async def _run_i2i(
     try:
         async with FlowApiClient(
             profile_dir=profile_dir,
-            visibility=client_visibility(
-                settings,
-                (_planned_i2i_route(params, profile_name, project_id, transport),),
+            visibility=_planned_i2i_visibility(
+                settings, params, profile_name, project_id, transport
             ),
             transport=transport,
             out_dir=out if out is not None else output_root,
@@ -1880,6 +1915,7 @@ async def _run_i2i(
                     ),
                 )
 
+            local_refs = req.ref_paths  # #1534: an uploaded ref keeps no local path
             # #772: a local --ref goes into the project once; later runs mention it.
             (images, saved_paths), req = await generate_reusing_uploads(
                 client,
@@ -1890,9 +1926,10 @@ async def _run_i2i(
                 project=project,
                 generate=_generate,
             )
+            checks = saved_images_warnings(req, images, saved_paths, local_refs)  # #1534
 
             if output_format == OutputFormat.ID.value:
-                for img in images:
+                for img in images[: len(saved_paths)]:
                     click.echo(img.media_name)
             elif is_json:
                 json_output.emit(
@@ -1904,11 +1941,12 @@ async def _run_i2i(
                         saved_paths=saved_paths,
                         ref_count=n_refs,
                         requested=count,
+                        warnings=checks,
                     ),
                 )
             else:
                 _print_i2i_summary(images, saved_paths)
-                _print_missing_images_note(count, len(images))
+                _print_missing_images_note(count, len(images), checks)
 
             _record_generated_images_safe(
                 recorder,
@@ -1927,6 +1965,7 @@ async def _run_i2i(
                 input_media_ids=[ref.name for ref in req.refs],
                 operation_kind="i2i",
             )
+            exit_if_partial(images, saved_paths)
     except Exception as exc:
         # #341: persist the failure before re-raising. ``req`` is None when the
         # failure predates request construction (e.g. project resolution).
@@ -1954,7 +1993,7 @@ def _print_i2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) ->
     table.add_column("seed", justify="right")
     table.add_column("dimensions")
     table.add_column("output_path", overflow="fold")
-    for img, path in zip(images, saved_paths, strict=True):
+    for img, path in zip(images, saved_paths, strict=False):  # a prefix when partial (#1477)
         w, h = img.dimensions
         table.add_row(img.media_name, str(img.seed), f"{w}x{h}", safe_path_text(path))
     console.print(table)

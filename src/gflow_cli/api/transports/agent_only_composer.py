@@ -1885,8 +1885,7 @@ async def run_agent_images(
     images: list[GeneratedImage] = []
     for m in media:
         src = _full_size_src(m.src)
-        size = await _natural_size(page, src)
-        _warn_on_aspect_mismatch(request.aspect, size)
+        size = await _natural_size(page, src)  # the aspect is checked on the saved file (#1534)
         images.append(
             GeneratedImage(
                 media_name=m.uuid,
@@ -1924,19 +1923,6 @@ async def _natural_size(page: Page, src: str) -> tuple[int, int]:
     if not (w and h):
         log.warning("migrated.agent_only.image_size_unknown", src_kind=urlsplit(src).hostname)
     return int(w), int(h)
-
-
-def _orientation(w: int, h: int) -> int:
-    return (w > h) - (w < h)
-
-
-def _warn_on_aspect_mismatch(aspect: ImageAspect, size: tuple[int, int]) -> None:
-    """The directive asks for an aspect the agent may ignore. Warn, don't fail: the run is
-    already billed and the file is valid (PLAN decision 4)."""
-    w, h = size
-    a, b = (int(x) for x in _IMAGE_ASPECT_LABEL[aspect].split(":"))
-    if w and h and _orientation(w, h) != _orientation(a, b):
-        log.warning("migrated.agent_only.aspect_mismatch", requested=aspect.value, got=f"{w}x{h}")
 
 
 async def run_agent_video(

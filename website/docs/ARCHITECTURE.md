@@ -131,6 +131,12 @@ When the project converges on the hexagonal target above, modules graduate to la
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and
 > `winsec.py` (inventory refreshed for v0.73.2 — it had drifted again since the v0.56.0
 > refresh in #507; `AGENTS.md` carries the same list and is the one to diff against).
+> The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_video.py` (`video assemble`), `cli_media.py`
+> (`gflow media trash` / `restore`) and `cli_video_captions.py` (`video transcribe` / `video captions`);
+> their MCP twins are `mcp/audio_tools.py`, `mcp/media_trash_tools.py`, `mcp/video_assembly.py` and
+> `mcp/video_captions_tools.py`. The exit-45 credit quote gate on the flow.google.com composer
+> lives in `api/transports/_mc_settings_pane.py` (`_read_credit_quote`, using
+> `api/credit_cap.py`).
 > The DDD layout below was deferred indefinitely; converge toward it incrementally
 > if/when a second `Provider` justifies the split (`gflow serve` shipped as a
 > thin adapter over the same core rather than forcing it).
@@ -464,11 +470,26 @@ used only where it is strictly necessary.
   [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
   15/15 headless cold mints accepted on two accounts (30/30 counting both visibilities), and headless and headed video submits
   accepted 6/6 each on fresh browsers.
-- **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run`,
-  reference-to-video, extend,
-  edit, end-frame image-to-video, the 4K/720p/GIF upscales, scene and character create,
-  instructions, the agent-only composer, media trash/restore, local `--ref` image-to-image and
-  credit-capped video still drive Flow's page in a headed browser. Headless operation of these
+- **Video extend on flow.google.com drives Flow's page headless.** It is a UI surface, but a
+  billed headless run was measured, so `auto` launches it headless
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **Media trash and restore never need a headed browser.** `pGCYOe` goes direct when the
+  direct read is on and available; the fallback sends it from a flow.google.com page without a click, and
+  that page is measured headless. The set of measured headless UI surfaces is
+  `HEADLESS_UI_SURFACES` in `_cli_helpers.py`, read by `ui_surface_visibility`.
+- **Image-to-image from local reference files runs headless** when the files are the only
+  reason for the UI (an existing project, no other reference, and the request would otherwise
+  go direct): `image_visibility` in `_cli_helpers.py`.
+- **Image upscale stays headed.** A headless 2K upscale was refused as unusual activity on one of
+  two accounts while headed passed, so no image upscale scale is in `HEADLESS_UI_SURFACES`;
+  `upscale_visibility` still decides the launch for the CLI and the MCP tool.
+- **The video download-menu upscales run headless.** 720p and 270p were measured headless (0
+  credits) and are in `HEADLESS_UI_SURFACES`; 4K video (Ultra only) follows them by decision,
+  unmeasured. 1080p through the menu stays headed.
+- **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run` with characters or instruction cards (a plain movie runs headless, #1554),
+  reference-to-video beyond one local image (one local image runs headless, #1554),
+  edit, end-frame image-to-video, the 1080p menu upscale, scene and character create,
+  instructions and credit-capped video other than a text-to-video of an explicit measured key still drive Flow's page in a headed browser. Headless operation of these
   surfaces is tracked in [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 - **`auth login`** is interactive and needs a display once.
 - **Selecting the mode.** `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` (default `auto`);

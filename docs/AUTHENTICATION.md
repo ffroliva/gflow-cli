@@ -542,6 +542,10 @@ Flow's `/fx/api/auth/session` endpoint **directly from the Chrome cookie store**
   transient probe failure.
 - **Transient-error retry** — HTTP 429/503/504 and network errors retry with
   exponential backoff before the verifier gives up.
+- **macOS skips `browser_cookie3`** ([#1396](https://github.com/ffroliva/gflow-cli/issues/1396)) —
+  on macOS, `browser_cookie3` fetches "Chrome Safe Storage" from the Keychain and raises a
+  password prompt on every read, so the cookie-store read goes through the profile's own
+  Playwright context instead. This is why `GFLOW_CLI_WIRE_READS` defaults to `false` on macOS.
 
 The outcome is the same `AUTHENTICATED` / no-session decision documented under
 [`gflow auth status`](#gflow-auth-status); only the transport is faster. Cookie
@@ -562,7 +566,7 @@ For deeper guidance see [SECURITY.md](SECURITY.md).
 ## FAQ
 
 **Q: Can I use `gflow-cli` without a browser at all?**
-A: Only for `auth login`. Sign-in needs Chromium so you can solve any 2FA/CAPTCHA challenge interactively, which needs a display once. After that, the measured image and video request shapes start Chrome headless only to mint the reCAPTCHA token and go to Flow over direct HTTP, with no display. The commands that still drive Flow's interface (reference-to-video, extend, edit, character create and others) open a headed window and need a display, or a virtual one such as Xvfb. The per-command list is [BROWSER_MODES](BROWSER_MODES.md); the setting is [CONFIGURATION.md § `GFLOW_CLI_HEADLESS`](CONFIGURATION.md#gflow_cli_headless). macOS and Linux are unmeasured for the headless mint.
+A: Only for `auth login`. Sign-in needs Chromium so you can solve any 2FA/CAPTCHA challenge interactively, which needs a display once. After that, the measured image and video request shapes start Chrome headless only to mint the reCAPTCHA token and go to Flow over direct HTTP, with no display. The commands that still drive Flow's interface (edit, character create, reference-to-video with more than one reference and others) open a headed window and need a display, or a virtual one such as Xvfb; `video extend` on flow.google.com drives it headless. The per-command list is [BROWSER_MODES](BROWSER_MODES.md); the setting is [CONFIGURATION.md § `GFLOW_CLI_HEADLESS`](CONFIGURATION.md#gflow_cli_headless). macOS and Linux are unmeasured for the headless mint.
 
 **Q: Does this support Google Workspace SSO?**
 A: Yes — sign in normally during `auth login`. Whatever your IdP flow looks like in the browser, that's what you'll go through. The captured cookies are the same.

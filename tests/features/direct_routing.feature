@@ -16,7 +16,7 @@ Feature: Route and refusal retry for direct generation
     Given Flow refuses every submit as unusual activity
     When the generation runs
     Then exactly two submits are sent
-    And the error is not retryable and suggests no next action
+    And the error is not retryable and says to wait
 
   Scenario: A timeout after send is never resent
     Given the submit times out after the body was sent

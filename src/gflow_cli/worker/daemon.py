@@ -13,16 +13,19 @@ import structlog
 
 from gflow_cli import telemetry
 from gflow_cli._cli_helpers import (
-    client_visibility,
-    image_route,
+    image_visibility,
     slugify_project_name,
+    ui_surface_visibility,
     video_client_visibility,
-    video_route,
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import resolve_max_credits
 from gflow_cli.api.dto import GeneratedImage, GenerationCheckpoint, ProjectInfo
-from gflow_cli.api.image import GenerateImageRequest
+from gflow_cli.api.image import (
+    GenerateImageRequest,
+    partial_missing_ids,
+    saved_images_warnings,
+)
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
@@ -225,6 +228,8 @@ class FlowWorker:
         recorded_op_id: str,
         images: list[GeneratedImage],
         save_checkpoint: Callable[..., None],
+        saved_count: int,
+        result_warnings: list[dict[str, Any]],
     ) -> None:
         save_checkpoint(
             "completed",
@@ -232,6 +237,8 @@ class FlowWorker:
             media_ids=tuple(img.media_name for img in images),
             workflow_ids=tuple(img.workflow_id for img in images if img.workflow_id),
             catalog_operation_id=recorded_op_id,
+            missing_media_ids=tuple(img.media_name for img in images[saved_count:]),
+            result_warnings=result_warnings,
         )
         self.repo.update_task_status(
             task_id,
@@ -281,6 +288,8 @@ class FlowWorker:
             media_ids: tuple[str, ...] = (),
             workflow_ids: tuple[str, ...] = (),
             catalog_operation_id: str | None = None,
+            missing_media_ids: tuple[str, ...] = (),
+            result_warnings: list[dict[str, Any]] | None = None,
         ) -> None:
             # Observer-exception policy (C1 deferred decision): a checkpoint-persist
             # failure MUST NOT abort a generation already in flight — that would
@@ -297,6 +306,8 @@ class FlowWorker:
                     media_ids=media_ids,
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
+                    missing_media_ids=missing_media_ids,
+                    result_warnings=result_warnings or (),
                 )
             except Exception as exc:
                 logger.warning(
@@ -351,8 +362,8 @@ class FlowWorker:
                 try:
                     async with FlowApiClient(
                         profile_dir=profile_dir,
-                        visibility=client_visibility(
-                            settings, (image_route(req, transport=transport),)
+                        visibility=image_visibility(
+                            settings, req, project_id=project_id, transport=transport
                         ),
                         transport=transport,
                         out_dir=out_dir,
@@ -404,6 +415,7 @@ class FlowWorker:
                                 on_checkpoint=observe_checkpoint,
                             )
 
+                        local_refs = req.ref_paths  # #1534: an uploaded ref keeps no local path
                         # #772: a local ref goes into the project once; later tasks mention it.
                         images, req = await generate_reusing_uploads(
                             client,
@@ -441,26 +453,28 @@ class FlowWorker:
                                     )
                                 saved = await client.download_image(img, target)
                                 saved_paths.append(saved)
-                        except BaseException:
-                            # #1035: Flow generated these; only the local copy failed.
-                            # The failure funnel below turns this STARTED row FAILED
-                            # and puts the first id on the task row.
-                            started_media_ids.extend(
-                                record_undownloaded_images_safe(
-                                    recorder,
-                                    logger=logger,
-                                    profile_name=self.profile_name,
-                                    profile_dir=profile_dir,
-                                    project=project,
-                                    project_created=project_created,
-                                    request=req,
-                                    images=images,
-                                    saved_paths=saved_paths,
-                                    input_media_ids=input_media_ids,
-                                    operation_kind=task.task_type,
+                        except BaseException as exc:
+                            # #1477: some files saved -> a partial result; the task completes.
+                            if partial_missing_ids(images, saved_paths, exc) is None:
+                                # #1035: Flow generated these; only the local copy
+                                # failed. The failure funnel below turns this STARTED
+                                # row FAILED and puts the first id on the task row.
+                                started_media_ids.extend(
+                                    record_undownloaded_images_safe(
+                                        recorder,
+                                        logger=logger,
+                                        profile_name=self.profile_name,
+                                        profile_dir=profile_dir,
+                                        project=project,
+                                        project_created=project_created,
+                                        request=req,
+                                        images=images,
+                                        saved_paths=saved_paths,
+                                        input_media_ids=input_media_ids,
+                                        operation_kind=task.task_type,
+                                    )
                                 )
-                            )
-                            raise
+                                raise
 
                         try:
                             recorded_op_id = recorder.record_generated_images(
@@ -496,6 +510,9 @@ class FlowWorker:
                                     exc, images=images, saved_paths=saved_paths
                                 )
                             raise
+                        result_warnings = saved_images_warnings(
+                            req, images, saved_paths, local_refs
+                        )
                 except Exception as exc:
                     logger.warning("Failed during image generation or recording", exc_info=exc)
                     raise
@@ -506,11 +523,13 @@ class FlowWorker:
                     recorded_op_id=recorded_op_id,
                     images=images,
                     save_checkpoint=save_checkpoint,
+                    saved_count=len(saved_paths),
+                    result_warnings=result_warnings,
                 )
 
             elif task.task_type in ("t2v", "i2v", "r2v"):
-                # The configured cap is resolved once, before the route: a capped job
-                # never launches headless (SCENARIO.md rows 11, 33).
+                # The configured cap is resolved once, before the route: a capped job takes
+                # the UI route, headless only for an explicit measured key (#1554).
                 req = _apply_configured_video_cap(
                     cast("GenerateVideoRequest", task.decoded.request)
                     if task.decoded is not None
@@ -526,7 +545,10 @@ class FlowWorker:
                 # declared Optional at method scope for the #341 failure funnel).
                 video_recorder = recorder
                 visibility = await video_client_visibility(
-                    settings, profile_dir, (video_route(req, transport=transport),)
+                    settings,
+                    profile_dir,
+                    request=req,
+                    transport=transport,
                 )
                 try:
                     async with FlowApiClient(
@@ -850,11 +872,13 @@ class FlowWorker:
         if output_file_val:
             out_path.parent.mkdir(parents=True, exist_ok=True)
 
+        visibility = ui_surface_visibility(settings, "video extend", transport=transport)
         async with FlowApiClient(
             profile_dir=profile_dir,
             transport=transport,
             out_dir=out_dir,
             settings=settings,
+            visibility=visibility,
         ) as client:
             if project_id is None:
                 created = await client.create_project(
@@ -900,6 +924,7 @@ class FlowWorker:
                 media_id=outcome.source_media_id or req.source_media_id or outcome.record.media_id,
                 project_id=resolved_project,
                 outcome=outcome,
+                visibility=visibility.value,
             )
         except DataStoreError as exc:  # the catalog never fails a paid run
             logger.warning("Failed to record video extend", exc_info=exc)

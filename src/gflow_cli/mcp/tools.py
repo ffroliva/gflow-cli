@@ -37,10 +37,9 @@ from pydantic import Field, ValidationError
 
 from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
-from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project
+from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
 from gflow_cli.api.client import FlowApiClient
-from gflow_cli.api.generation_route import plan_visibility
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid
@@ -601,16 +600,20 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
         file_count=len(file_paths),
     )
 
-    return {
-        "status": "completed",
-        "task_id": task_id,
-        "flow_project_id": flow_project_id,
-        "flow_media_id": completed_task.flow_media_id,
-        "flow_workflow_id": flow_workflow_id,
-        "seed": seed,
-        "files": file_paths,
-        **path_fields,
-    } | codec.task_warnings(completed_task)
+    return (
+        {
+            "status": "completed",
+            "task_id": task_id,
+            "flow_project_id": flow_project_id,
+            "flow_media_id": completed_task.flow_media_id,
+            "flow_workflow_id": flow_workflow_id,
+            "seed": seed,
+            "files": file_paths,
+            **path_fields,
+        }
+        | codec.task_partial(completed_task)
+        | codec.task_warnings(completed_task)
+    )
 
 
 async def _run_generation_task(
@@ -815,9 +818,8 @@ def _enrich_image_refs(
         if asset is None:
             continue
         entry = _ref_meta_entry(asset)
-        # Image-only: lets the worker mark a ref of the task's own project
-        # in_project (#995). Kept out of _ref_meta_entry so it never makes an
-        # i2v frame look usable.
+        # Kept out of _ref_meta_entry so a bare flow_project_id alone never satisfies
+        # the i2v "usable frame" check (#995/#1542).
         if asset.flow_project_id:
             entry["flow_project_id"] = asset.flow_project_id
         if entry:
@@ -840,61 +842,61 @@ def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
     return entry
 
 
+def _resolve_i2v_payload_refs(
+    data_repo: DataRepository, profile: str, payload: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Enrich i2v UUID frames with catalog caption, local fallback, and project id (#1542)."""
+    for ref_key in ("start_image_ref", "end_image_ref"):
+        ref_id = payload.get(ref_key)
+        if ref_id is None:
+            continue
+        asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
+        if asset is None:
+            return _bad_param(
+                "Reference Not Found",
+                f"'{ref_id}' was not found in your asset catalog for profile "
+                f"{profile!r}. Generate the image first, or pass a local file path.",
+            )
+        if asset.kind is not AssetKind.IMAGE:
+            return _bad_param(
+                "Reference Not Usable",
+                f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
+            )
+        entry = _ref_meta_entry(asset)
+        if not entry:
+            return _bad_param(
+                "Reference Not Usable",
+                f"'{ref_id}' has neither a catalog display name nor a verified "
+                "local image fallback.",
+            )
+        if display_name := entry.get("display_name"):
+            payload[f"{ref_key}_display_name"] = display_name
+        if local_path := entry.get("local_path"):
+            payload[f"{ref_key}_local_path"] = local_path
+            payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
+        if asset.flow_project_id:
+            payload[f"{ref_key}_flow_project_id"] = asset.flow_project_id
+    return None
+
+
 def _resolve_payload_refs(
     data_repo: DataRepository,
     profile: str,
     payload: dict[str, Any],
     task_type: str,
 ) -> dict[str, Any] | None:
-    """Resolve media-id refs in ``payload`` in place, by task type.
-
-    I2V start/end frame refs retain their UUID identity and gain catalog picker
-    metadata. R2V ``refs`` are merged into ``reference_images`` for local upload.
-    Image task types: refs are *enriched* with
-    display_name/local_path so the transport selects the existing asset in the
-    picker (see _enrich_image_refs). Returns an error envelope on the first
-    unresolvable VIDEO UUID, else ``None`` (image enrichment never errors).
-    """
+    """Resolve media-id refs in ``payload`` in place, by task type."""
     if task_type not in _VIDEO_TASK_TYPES:
         _enrich_image_refs(data_repo, profile, payload)
         return None
     if task_type == "i2v":
-        for ref_key in ("start_image_ref", "end_image_ref"):
-            ref_id = payload.get(ref_key)
-            if ref_id is None:
-                continue
-            asset = data_repo.get_asset_by_flow_media_id(profile, ref_id)
-            if asset is None:
-                return _bad_param(
-                    "Reference Not Found",
-                    f"'{ref_id}' was not found in your asset catalog for profile "
-                    f"{profile!r}. Generate the image first, or pass a local file path.",
-                )
-            if asset.kind is not AssetKind.IMAGE:
-                return _bad_param(
-                    "Reference Not Usable",
-                    f"'{ref_id}' is not an image asset and cannot be an I2V frame.",
-                )
-            entry = _ref_meta_entry(asset)
-            if not entry:
-                return _bad_param(
-                    "Reference Not Usable",
-                    f"'{ref_id}' has neither a catalog display name nor a verified "
-                    "local image fallback.",
-                )
-            if display_name := entry.get("display_name"):
-                payload[f"{ref_key}_display_name"] = display_name
-            if local_path := entry.get("local_path"):
-                payload[f"{ref_key}_local_path"] = local_path
-                payload[f"{ref_key}_local_sha256"] = entry["local_sha256"]
-        return None
+        return _resolve_i2v_payload_refs(data_repo, profile, payload)
     if "refs" in payload:
         resolved_paths: list[str] = []
         for ref in payload["refs"]:
             path, err = _resolve_ref_local_path(data_repo, profile, ref)
             if err is not None:
                 return err
-            # path is never None when err is None (see _resolve_ref_local_path).
             assert path is not None
             resolved_paths.append(path)
         payload["reference_images"] = list(payload.get("reference_images", [])) + resolved_paths
@@ -1046,7 +1048,8 @@ def _build_video_media_inputs(
         "the reCAPTCHA token; other shapes open a visible browser (browser_visibility "
         "overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
-        "to warnings."
+        "to warnings, and a saved image off the requested aspect, identical to a reference "
+        "or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file."
     ),
 )
 @_guarded
@@ -1127,6 +1130,8 @@ async def gflow_generate_image(
         browser_visibility: Browser window policy for this job (mirrors the CLI
             ``--browser-visibility``; overrides ``GFLOW_CLI_BROWSER_VISIBILITY``): 'auto',
             'headless' or 'headed', case-insensitive; any other value is a 400.
+            Under 'auto', one local reference file in an existing project runs in a headless
+            browser when it is the only reason for the UI path.
 
     Returns:
         Dict with 'status', 'files' (list of local file paths), and metadata.
@@ -1136,6 +1141,10 @@ async def gflow_generate_image(
         'seed' is the catalogued seed of 'flow_media_id': the seed Flow chose on the
         classic image paths; 0 on the agentic / agent-only arms, which observe none;
         null when none was recorded. It cannot be requested.
+        When a download fails after some images were saved, the task is still
+        'completed': 'files' lists the saved ones, and 'partial' (true), 'requested',
+        'returned', 'missing_media_ids', 'charged' ('no'), 'next_action' ('reconcile')
+        and 'retryable' are added (#1477).
         On failure, 'status' is 'failed' or 'error' with an RFC 9457 'error' dict; when
         Flow made media before the failure, 'flow_media_id' and 'flow_project_id' name it.
     """
@@ -1264,9 +1273,15 @@ async def gflow_generate_image(
         "Text-to-video and start-frame image-to-video at measured model keys go over direct "
         "HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow "
         "did not charge is retried once from a new headless browser, and a second one is "
-        "final (retryable false, next_action none). Other shapes, and any capped video, open "
-        "a visible browser; browser_visibility overrides. The result names route, visibility "
-        "and retried. "
+        "final (retryable false, next_action wait). A capped text-to-video of an explicit "
+        "measured key reads the quote in a headless browser, and an r2v from one local "
+        "reference image runs headless; other shapes and other capped "
+        "videos open a visible one; browser_visibility overrides. The result names route, "
+        "visibility and retried. "
+        "On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the "
+        "catalog records in project with a caption; it is bound on the UI path with no upload, "
+        "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
+        "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
         "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
     ),
 )
@@ -1303,17 +1318,16 @@ async def gflow_generate_video(  # NOSONAR
             images. See ``docs/REFERENCE_STRATEGIES.md``.
         mode: Generation mode — 't2v', 'i2v', or 'r2v'.
         aspect: Aspect ratio — '9:16' or '16:9'.
-        initial_frame: Path to start frame image (required for i2v). On an
-            account Google has moved to flow.google.com a **local file** is the
-            only form served there — on the direct path uploaded over HTTP; on the UI
-            path uploaded through the editor, then bound from the Frames picker under a
-            **run-unique** name (``hero.png`` is listed
-            as ``hero-<8 hex>.png``), so a re-run of the same file cannot bind an
-            earlier upload (#792); a Flow media UUID returns the
-            exit-36-equivalent envelope.
-        end_frame: Path to end frame image (optional for i2v). Local files are
-            driven on flow.google.com; UUID/@Name refs return the
-            exit-36-equivalent envelope on a moved account.
+        initial_frame: Path or in-project Flow media UUID for the start frame (required
+            for i2v). On flow.google.com, a local file at the measured key goes over
+            direct HTTP, otherwise uploads on the UI path under a run-unique name (#792);
+            captioned image UUIDs catalogued in ``project`` bind in place on the UI path
+            with zero upload (#1542). Cross-project UUIDs (or un-captioned UUIDs with a
+            verified local fallback) return the exit-36-equivalent envelope, while
+            uncatalogued/unusable UUIDs and non-path strings such as ``@Name`` return 400
+            before dispatch.
+        end_frame: Optional end frame (local file or in-project captioned image UUID on
+            flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
         reference_images: List of reference image paths (ingredients) for r2v.
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
@@ -1364,15 +1378,13 @@ async def gflow_generate_video(  # NOSONAR
             omitted, ``GFLOW_CLI_PROJECT`` is used if set and ``project_name`` is
             not; otherwise a fresh project is created (titled ``project_name`` when
             given) on labs.google or flow.google.com, whichever serves the
-            account. On an account served flow.google.com (``GFLOW_CLI_FLOW_HOST``,
-            read from the server/daemon environment, not per call) the ported
-            modes are 't2v'; 'i2v' with a local ``initial_frame`` with or without
-            a local ``end_frame``; and 'r2v' with local ``reference_images``, plus
-            ``reference_entities`` paired with ``reference_entity_names`` (#723). A
-            UUID frame, an end frame by UUID/``@Name``, r2v by ``ref_names``, and
-            ``reference_entities`` on 't2v' or without a paired name return the
-            exit-36-equivalent envelope. On an agent-only composer
-            (#799) only 't2v' is ported; 'i2v' and 'r2v' return that envelope too.
+            account. On flow.google.com (``GFLOW_CLI_FLOW_HOST``), ported modes are
+            't2v'; 'i2v' with local frames or captioned image UUIDs catalogued in
+            ``project`` (#1542); and 'r2v' with local ``reference_images`` plus named
+            ``reference_entities`` (#723). Cross-project UUID frames (or un-captioned UUIDs
+            with a verified local fallback), r2v ``ref_names``, and ``reference_entities``
+            on 't2v' or without names return the exit-36-equivalent envelope (agent-only
+            composers, #799, take 't2v' only).
         ui_mode: Required Flow UI arm (mirrors the CLI ``--ui-mode`` on
             ``video t2v``/``i2v``; applies to every mode of this tool,
             including 'r2v'; the direct path has no editor to verify). Labs video only
@@ -1838,7 +1850,8 @@ async def gflow_download_media(
         "profile selects the auth profile (defaults to the active profile). "
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
-        "Spends no credits: image upscale is free."
+        "2K spends no credits; whether 4K does has not been measured. "
+        "Under auto, it opens a headed browser."
     ),
 )
 @_guarded
@@ -1903,18 +1916,23 @@ async def gflow_upscale_image(
         "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "Measured: 1080p export spent 0 credits (2026-10-07); 4k Ultra export spends credits "
+        "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
+        "lists (never 4k, which spends credits), planned like 1080p; the result's scale "
+        "names the scale exported. "
+        "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
+        "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
         "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
-        "headless browser that only mints the reCAPTCHA token; every other upscale drives "
-        "the clip's download menu in a visible browser (browser_visibility overrides). The "
+        "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
+        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
+        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
         "result names route and visibility."
     ),
 )
 @_guarded
 async def gflow_upscale_video(
     media_id: str,
-    scale: str = "1080p",
+    scale: str | None = None,
     project: str | None = None,
     out_dir: str | None = None,
     profile: str = _DEFAULT_PROFILE,
@@ -1928,7 +1946,9 @@ async def gflow_upscale_video(
     Args:
         media_id: The Flow media ID (UUID) of the generated video.
         scale: Target quality: '4k' (Ultra 2160p, spends credits), '1080p' (enhanced),
-            '720p' (original or upscaled), or '270p' (GIF).
+            '720p' (original or upscaled), or '270p' (GIF); one Flow does not list for
+            the clip is refused. Omitted: 1080p, else 720p, else the 270p GIF,
+            whichever Flow lists (never 4k); the reply's 'scale' names it.
         project: Project UUID that owns the media. Resolved from local catalog when omitted.
         out_dir: Output directory, inside the configured output dir (the default).
         profile: Profile name (overrides default).
@@ -1947,12 +1967,18 @@ async def gflow_upscale_video(
     if isinstance(resolved, dict):
         return resolved
 
-    scale_label = scale.strip().lower()
-    from gflow_cli.api.transports.migrated_video_upscale import VALID_VIDEO_SCALES
+    requested = None if scale is None else scale.strip().lower()
+    from gflow_cli.api.transports.migrated_video_upscale import (
+        DEFAULT_VIDEO_SCALE,
+        VALID_VIDEO_SCALES,
+    )
 
-    if scale_label not in VALID_VIDEO_SCALES:
+    if requested is not None and requested not in VALID_VIDEO_SCALES:
         msg = f"Scale must be one of {VALID_VIDEO_SCALES}, got {scale!r}"
         return _bad_param("Invalid Scale", msg)
+    # shortcut: the default's launch is planned as 1080p (the scale is known only once the
+    # menu opens); headed is the safe side for 720p/270p. The client names the file it got.
+    scale_label = requested or DEFAULT_VIDEO_SCALE
 
     return await _run_upscale_tool(
         kind="video",
@@ -1966,9 +1992,10 @@ async def gflow_upscale_video(
         upscale=lambda client, project_id, out_path: client.upsample_video(
             media_id=media_id,
             project_id=project_id,
-            scale=scale_label,
+            scale=requested,
             out_path=out_path,
         ),
+        scale_from_client=requested is None,
     )
 
 
@@ -1983,8 +2010,13 @@ async def _run_upscale_tool(
     ext: str,
     upscale: Callable[[FlowApiClient, str, Path], Awaitable[Any]],
     browser_visibility: str | None = None,
+    scale_from_client: bool = False,
 ) -> dict[str, Any]:
-    """Shared tail of the upscale tools: validate ids, resolve the project, run, report."""
+    """Shared tail of the upscale tools: validate ids, resolve the project, run, report.
+
+    ``scale_from_client`` reports the scale the client exported (a default video upscale,
+    #1344) instead of ``scale_label``, the one planned.
+    """
     if not is_media_uuid(media_id):
         return _bad_param("Invalid Media ID", f"Media ID {media_id!r} is not a valid UUID")
 
@@ -2015,7 +2047,7 @@ async def _run_upscale_tool(
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
     route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-    visibility = plan_visibility(settings.browser_visibility, (route,))
+    visibility = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=route)
     async with (
         _profile_lock(profile),
         FlowApiClient(
@@ -2027,24 +2059,18 @@ async def _run_upscale_tool(
     ):
         target = await upscale(client, resolved_project, out_path)
 
-    from gflow_cli.storage import is_cloud_path
+    from gflow_cli.json_output import upscale_result
 
-    target_path = Path(str(target))
-    file_bytes = (
-        target_path.stat().st_size if target_path.exists() and not is_cloud_path(target) else 0
-    )
-    return {
-        "status": "ok",
-        "media_id": media_id,
-        "project_id": resolved_project,
-        "scale": scale_label,
-        "path": str(target),
-        "bytes": file_bytes,
+    return upscale_result(
+        media_id=media_id,
+        project_id=resolved_project,
+        scale=client.upscale_scale if scale_from_client else scale_label,
+        target=target,
         # The route taken, not the planned one; only upsample_video sets it (an image
         # upscale has no direct route, so its planned route is the one taken).
-        "route": (client.upscale_route if kind == "video" else route).value,
-        "visibility": client.visibility.value,
-    }
+        route=(client.upscale_route if kind == "video" else route).value,
+        visibility=client.visibility.value,
+    )
 
 
 @server.tool(

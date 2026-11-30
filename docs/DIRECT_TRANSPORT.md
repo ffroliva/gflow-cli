@@ -41,7 +41,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | Count 1 to 4 | yes | live generations: 2, 3 and 4 entries in one request returned 2, 3 and 4 images |
 | One image already in the project, referenced through its catalog record, count 1 to 4 | yes | live ref generations (2, 3 and 4 entries returned 2, 3 and 4 images) |
 | One `--reference-entity` with its `--reference-entity-name`, count 1 to 4 | yes | live generations: 2, 3 and 4 entries returned 2, 3 and 4 images |
-| A local `--ref` file | no | the UI path uploads it |
+| A local `--ref` file | no | the UI path uploads it, headless when the files are its only reason ([BROWSER_MODES](BROWSER_MODES.md)) |
 | A `gflow run` row with a `"ref"` or a character | no | whether the reference can be sent direct is known only once the referenced image exists in the project, after the route is chosen |
 | An `@Name` mention in the prompt | no | the UI picker resolves it |
 | Any other model (`imagen4`) | no | wire name not captured |
@@ -77,15 +77,18 @@ had left the process when it failed.
 |---|---|---|
 | The browser's cookies, the session tokens or the reCAPTCHA mint are unavailable, or the connection cannot be opened | no: nothing was sent | the same request runs on `ui_automation` in a new headed browser; the submit checkpoint is written first, so a cancel still applies |
 | Flow answers HTTP 200 with an error frame carrying `PUBLIC_ERROR_UNUSUAL_ACTIVITY` and no generation record | no | the request is sent **once** more, with a token from a new headless browser process ([the retry rule](BROWSER_MODES.md#the-retry-rule)) |
-| The second attempt is refused the same way, or the new browser process cannot start | no | final: `WafRejectionError` (exit 10), `charged: "no"`, `retryable: false`, `next_action: "none"` |
+| The second attempt is refused the same way | no | final: `WafRejectionError` (exit 10), `charged: "no"`, `retryable: false`, `next_action: "wait"` |
+| The new browser process for the retry cannot start | no | `RelaunchFailed` (exit 15), `charged: "no"`, `next_action: "retry"`; its detail names the refusal |
+| The `jwpduf` status poll, or the `as29s` read of the finished clip's URL, after the submit was accepted, answers with an error frame carrying `PUBLIC_ERROR_UNUSUAL_ACTIVITY` | maybe | the run stops at once: `WafRejectionError` (exit 10), `charged: "maybe"`, `retryable: false`, `next_action: "reconcile"`; it is not resent ([#1569](https://github.com/ffroliva/gflow-cli/issues/1569), [#1597](https://github.com/ffroliva/gflow-cli/issues/1597)) |
 | A redirect, HTTP 401 or HTTP 403 after the request was sent | maybe | the run stops; it is not resent |
-| A timeout, a dropped connection, any other HTTP status, or a failure while polling or downloading | maybe | the run stops with `next_action: "reconcile"`; gflow does **not** resend, because Flow may have made the media |
+| A timeout, a dropped connection, any other HTTP status, or any other failure while polling or downloading | maybe | the run stops with `next_action: "reconcile"`; gflow does **not** resend, because Flow may have made the media |
 | Flow refuses the prompt | no | the same refusal error as the UI path |
 | The reply holds fewer images than requested | yes | the returned images are saved and the run succeeds with a `client.images_missing` warning, as when the UI path reads Flow's reply ([USAGE](USAGE.md#json-output---json)) |
 | A planned direct video meets a balance of 0 | no | exit 37 before any browser starts |
 
-Every rejected reply drops the cached session token, so a stale one cannot stick in a
-long-running MCP server or worker. A reCAPTCHA mint is retried for up to 10 seconds while the
+Every rejected submit reply drops the cached session token, so a stale one cannot stick in a
+long-running MCP server or worker; a refusal of the `jwpduf` poll or the `as29s` read after an
+accepted submit does not drop it. A reCAPTCHA mint is retried for up to 10 seconds while the
 page loads its reCAPTCHA script, because a mint spends nothing. The armed page is reused for the
 life of one command, or of one MCP tool call or worker job (a long-running `gflow serve` or
 `gflow mcp run` opens a new browser session per job); a page idle for more than 600 s re-arms

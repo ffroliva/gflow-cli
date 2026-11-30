@@ -17,7 +17,7 @@ import structlog
 from gflow_cli.api import routes, video_extend
 from gflow_cli.api._flow_retry import run_with_retry
 from gflow_cli.api.credit_cap import enforce_credit_cap
-from gflow_cli.api.generation_route import Route
+from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.image_upscale import (
     TargetResolution,
     UpsampleImageRequest,
@@ -29,6 +29,7 @@ from gflow_cli.api.transports._common import (
     migrated_route,
     raise_if_migrated,
 )
+from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
     media_name_from_generate_response,
 )
@@ -137,6 +138,9 @@ class MediaEditSurface(GenerationSurface):
     #: which can differ from the planned one when a direct attempt ends ``NotSent``. Set by
     #: every path of that call; declared without a default so the facade contract is unchanged.
     upscale_route: Route
+    #: The scale the last successful ``upsample_video`` exported: the one asked for, or with
+    #: none asked for, the one the default resolved to (#1344).
+    upscale_scale: str
 
     async def capability_listing(self, project_id: str) -> JsonObject:
         """`projectInitialData` for *project_id*, fetched once per client session.
@@ -411,7 +415,7 @@ class MediaEditSurface(GenerationSurface):
         *,
         media_id: str,
         project_id: str,
-        scale: str = "1080p",
+        scale: str | None = DEFAULT_VIDEO_SCALE,
         out_path: Path,
     ) -> AnyPath:
         """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p GIF.
@@ -419,6 +423,11 @@ class MediaEditSurface(GenerationSurface):
         Drives the migrated Flow editor to export an upsampled 1080p Full HD video or
         animated GIF. There is no labs.google route for this, so
         ``GFLOW_CLI_FLOW_HOST=labs.google`` (the kill switch) refuses it with exit 36.
+
+        ``scale=None`` is the default rule (#1344): 1080p (direct for a measured source),
+        else 720p, else the 270p GIF, the first the menu lists enabled; the
+        file is then named ``<media_id>_<scale>`` in ``out_path``'s directory and
+        :attr:`upscale_scale` names the scale exported.
         """
         if self.served_route(prefer_migrated=True) != "migrated":
             raise FlowHostMigratedError(
@@ -436,17 +445,20 @@ class MediaEditSurface(GenerationSurface):
         logger.info(
             "video.upscale_started",
             media_id=media_id,
-            scale=scale,
+            scale=scale or "default",
         )
         try:
-            source = self._direct_upscale_source(media_id, scale)
+            self.upscale_scale = (scale or DEFAULT_VIDEO_SCALE).strip().lower()
+            source = self._direct_upscale_source(media_id, self.upscale_scale)
             if source is None:
                 self.upscale_route = Route.UI
                 video_bytes = await self._upscale_via_menu(project_id, media_id, scale)
             else:
-                video_bytes = await self._upscale_through_retry(project_id, source, scale)
-            ext = ".gif" if scale.strip().lower() == "270p" else ".mp4"
-            if out_path.suffix.lower() != ext:
+                video_bytes = await self._default_upscale_through_retry(project_id, source, scale)
+            ext = ".gif" if self.upscale_scale == "270p" else ".mp4"
+            if scale is None:
+                out_path = out_path.with_name(f"{media_id}_{self.upscale_scale}{ext}")
+            elif out_path.suffix.lower() != ext:
                 out_path = out_path.with_suffix(ext)
 
             target = self._write_target(out_path)
@@ -454,24 +466,56 @@ class MediaEditSurface(GenerationSurface):
             logger.info(
                 "video.upscale_completed",
                 media_id=media_id,
-                scale=scale,
+                scale=self.upscale_scale,
                 bytes=len(video_bytes),
             )
             return target
         except Exception as exc:
             await self._raise_with_incident(exc, phase="video_upscale")
 
-    async def _upscale_via_menu(self, project_id: str, media_id: str, scale: str) -> bytes:
+    async def _upscale_via_menu(self, project_id: str, media_id: str, scale: str | None) -> bytes:
         """The clip's download menu on a checked-out page (every scale; #1338's exit 22)."""
         from gflow_cli.api.transports.migrated_video_upscale import upscale_video_migrated
+
+        def exported(chosen: str) -> None:
+            self.upscale_scale = chosen
 
         page = await self._checkout_page()
         try:
             return await upscale_video_migrated(
-                page, project_id=project_id, media_id=media_id, scale=scale
+                page, project_id=project_id, media_id=media_id, scale=scale, on_scale=exported
             )
         finally:
             self._checkin_page(page)
+
+    async def _default_upscale_through_retry(
+        self, project_id: str, source: UpscaleSource, scale: str | None
+    ) -> bytes:
+        """The direct 1080p upscale; with no scale asked for, a refused submit goes to the menu.
+
+        Only Flow refusing the ``p0UkFb`` submit itself continues (#1344): nothing was
+        accepted or rendered, and the menu offers the clip's other scales. A render that
+        failed after Flow accepted it, an explicit scale, and an error from the retry loop's
+        own menu step propagate unchanged.
+        """
+        from gflow_cli.api.transports.direct_http._upscale import REFUSED_BEFORE_RENDER
+
+        try:
+            return await self._upscale_through_retry(project_id, source, scale)
+        except UpscaleUnavailableError as exc:
+            if scale is not None or self.upscale_route is Route.UI:
+                raise
+            if exc.route != REFUSED_BEFORE_RENDER:
+                raise
+            logger.info("video.upscale_default_falls_back_to_menu", media_id=source.media_id)
+            # The menu runs at the UI's own visibility (headed under auto), as the retry
+            # loop's UI step does: the scale is not known before the menu opens.
+            ui_visibility = plan_visibility(self.settings.browser_visibility, (Route.UI,))
+            host = cast("RetryHost", self)
+            if host.visibility != ui_visibility:
+                await host.relaunch(ui_visibility)
+            self.upscale_route = Route.UI
+            return await self._upscale_via_menu(project_id, source.media_id, None)
 
     def _direct_upscale_source(self, media_id: str, scale: str) -> UpscaleSource | None:
         """The catalogued source for a direct 1080p upscale, or ``None`` for the menu.
@@ -479,7 +523,9 @@ class MediaEditSurface(GenerationSurface):
         Decided from the local catalog before any page work; a transport without the direct
         path, another scale, or an unreadable catalog goes to the menu.
         """
-        if scale != "1080p" or not hasattr(type(self.transport), "upscale_video_direct"):
+        if scale != DEFAULT_VIDEO_SCALE or not hasattr(
+            type(self.transport), "upscale_video_direct"
+        ):
             return None
         from gflow_cli.api.transports.direct_http._upscale import upscale_source
 
@@ -487,7 +533,7 @@ class MediaEditSurface(GenerationSurface):
         return upscale_source(media_id, scale, row)
 
     async def _upscale_through_retry(
-        self, project_id: str, source: UpscaleSource, scale: str
+        self, project_id: str, source: UpscaleSource, scale: str | None
     ) -> bytes:
         """``p0UkFb`` through the refusal retry loop; its UI step is the download menu."""
 
@@ -568,6 +614,13 @@ class MediaEditSurface(GenerationSurface):
             finally:
                 self._checkin_page(page)
         except Exception as exc:
+            if isinstance(exc, WafRejectionError) and self.headless:
+                # #1554: never retried here (the page may have sent a billed submit), but a
+                # headless page may score lower than a headed one, so say how to try that.
+                exc.remediation_hint += (
+                    " This run used a headless browser; a headed one may score higher: "
+                    "retry with --browser-visibility headed (MCP browser_visibility='headed')."
+                )
             await self._raise_with_incident(exc, phase="video_extend")
         if outcome.video is None:
             return outcome, None

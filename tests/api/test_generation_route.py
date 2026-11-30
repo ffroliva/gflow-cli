@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -41,7 +42,7 @@ from gflow_cli.api.video import (
     Mode,
     VideoModel,
 )
-from gflow_cli.config import UiMode
+from gflow_cli.config import UiMode, reset_settings
 
 
 @dataclass
@@ -1162,3 +1163,172 @@ def test_bare_t2v_with_unmeasurable_explicit_fields_routes_ui_before_launch(
         request, flow_host="flow.google.com", proxy_configured=False, effective_max_credits=None
     )
     assert route is expected
+
+
+# --- #1554: local reference files as the only reason for the UI path ------------------------
+
+
+def _local_sha() -> str:
+    return "0" * 64
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"ref_paths": (Path("a.jpg"),)}, True),
+        (
+            {
+                "refs": (
+                    ImageRef(
+                        name="m", local_path="a.jpg", local_sha256=_local_sha(), in_project=True
+                    ),
+                )
+            },
+            True,
+        ),
+        # A catalogued file from another project is a foreign UUID reference.
+        (
+            {"refs": (ImageRef(name="m", local_path="a.jpg", local_sha256=_local_sha()),)},
+            False,
+        ),
+        # The direct rules for references still apply: one reference, a measured model.
+        ({"ref_paths": (Path("a.jpg"), Path("b.jpg"))}, False),
+        ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.GEM_PIX_2}, False),
+        ({"refs": (ImageRef(name="m"),)}, False),  # a bare UUID ref is not a local file
+        ({"ref_paths": (Path("a.jpg"),), "reference_entities": ("c",)}, False),
+        # A character passed by name only is still a character.
+        ({"ref_paths": (Path("a.jpg"),), "reference_entity_names": ("Alice",)}, False),
+        ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.IMAGEN_3_5}, False),
+        ({}, False),  # no reference at all
+    ],
+)
+def test_local_file_refs_only(
+    monkeypatch: pytest.MonkeyPatch, kwargs: dict[str, Any], expected: bool
+) -> None:
+    from gflow_cli.api.transports.direct_http._route import local_file_refs_only
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    reset_settings()
+    assert local_file_refs_only(GenerateImageRequest(prompt="a cube", **kwargs)) is expected
+
+
+@pytest.mark.parametrize(
+    ("setting", "launched", "local", "expected"),
+    [
+        # The measured surface launched headless under auto: its UI fallback stays headless.
+        ("auto", BrowserVisibility.HEADLESS, True, VisibilitySetting.HEADLESS),
+        # Launched headed (a new project): the fallback keeps auto's headed UI.
+        ("auto", BrowserVisibility.HEADED, True, VisibilitySetting.AUTO),
+        # Not the measured surface: unchanged.
+        ("auto", BrowserVisibility.HEADLESS, False, VisibilitySetting.AUTO),
+        # An explicit setting is never changed.
+        ("headed", BrowserVisibility.HEADLESS, True, VisibilitySetting.HEADED),
+    ],
+)
+def test_image_fallback_setting(
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    launched: BrowserVisibility,
+    local: bool,
+    expected: VisibilitySetting,
+) -> None:
+    from gflow_cli.api._flow_generation import image_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    reset_settings()
+    request = GenerateImageRequest(prompt="a cube", ref_paths=(Path("a.jpg"),) if local else ())
+    assert image_fallback_setting(setting, launched, request) is expected
+
+
+@pytest.mark.parametrize(
+    ("setting", "launched", "cap", "resolution", "expected"),
+    [
+        # A capped measured-shape t2v launched headless keeps headless on the UI fallback.
+        ("auto", BrowserVisibility.HEADLESS, 10, "360p", VisibilitySetting.HEADLESS),
+        # Launched headed, uncapped, or an unmeasured shape: the setting is unchanged.
+        ("auto", BrowserVisibility.HEADED, 10, "360p", VisibilitySetting.AUTO),
+        ("auto", BrowserVisibility.HEADLESS, None, "360p", VisibilitySetting.AUTO),
+        ("auto", BrowserVisibility.HEADLESS, 10, "720p", VisibilitySetting.AUTO),
+        ("headed", BrowserVisibility.HEADLESS, 10, "360p", VisibilitySetting.HEADED),
+    ],
+)
+def test_video_fallback_setting(
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+    launched: BrowserVisibility,
+    cap: int | None,
+    resolution: str,
+    expected: VisibilitySetting,
+) -> None:
+    from gflow_cli.api._flow_generation import video_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
+    reset_settings()
+    request = GenerateVideoRequest(
+        prompt="a harbour",
+        mode=Mode.T2V,
+        model=VideoModel.OMNI_1_2_FLASH,
+        duration=4,
+        resolution=resolution,
+        aspect=VideoAspect.PORTRAIT,
+        max_credits=cap,
+    )
+    assert video_fallback_setting(setting, launched, request) is expected
+
+
+@pytest.mark.parametrize(
+    ("launched", "refs", "expected"),
+    [
+        (BrowserVisibility.HEADLESS, 1, VisibilitySetting.HEADLESS),
+        (BrowserVisibility.HEADLESS, 2, VisibilitySetting.AUTO),
+        (BrowserVisibility.HEADED, 1, VisibilitySetting.AUTO),
+    ],
+)
+def test_video_fallback_setting_keeps_headless_r2v(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    launched: BrowserVisibility,
+    refs: int,
+    expected: VisibilitySetting,
+) -> None:
+    """A one-local-image r2v launched headless keeps it on the UI fallback (#1554)."""
+    from gflow_cli.api._flow_generation import video_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    reset_settings()
+    images = tuple(tmp_path / f"{i}.png" for i in range(refs))
+    request = GenerateVideoRequest(prompt="a harbour", mode=Mode.R2V, reference_images=images)
+    assert video_fallback_setting("auto", launched, request) is expected
+
+
+@pytest.mark.parametrize(
+    ("launched", "measured_run", "expected"),
+    [
+        (BrowserVisibility.HEADLESS, True, VisibilitySetting.HEADLESS),
+        (BrowserVisibility.HEADLESS, False, VisibilitySetting.AUTO),
+        (BrowserVisibility.HEADED, True, VisibilitySetting.AUTO),
+    ],
+)
+def test_video_fallback_setting_keeps_a_measured_run_headless(
+    monkeypatch: pytest.MonkeyPatch,
+    launched: BrowserVisibility,
+    measured_run: bool,
+    expected: VisibilitySetting,
+) -> None:
+    """A caller that launched a measured headless UI surface (a plain movie) keeps that
+    browser on the UI fallback, whatever its request (#1554)."""
+    from gflow_cli.api._flow_generation import video_fallback_setting
+
+    for key in ("GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_UI_MODE", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)
+    reset_settings()
+    request = GenerateVideoRequest(prompt="a harbour", mode=Mode.T2V, duration=8)
+    got = video_fallback_setting("auto", launched, request, measured_run=measured_run)
+    assert got is expected

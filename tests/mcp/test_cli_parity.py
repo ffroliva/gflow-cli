@@ -166,7 +166,10 @@ _MCP_EXEMPT: dict[str, str] = {
     "telemetry show": "same state and report returned by gflow_usage_stats",
     "telemetry on": "a person's choice about their own machine; an agent should not change it",
     "telemetry off": "a person's choice about their own machine; an agent should not change it",
-    "doctor": "interactive diagnostic; MCP tool deferred (#542)",
+    "doctor": (
+        "interactive diagnostic; MCP tool deferred (#542). Its --composer probe has its own "
+        "twin, gflow_doctor_composer (#1386), pinned by test_the_composer_probe_has_its_twin"
+    ),
     "image batch": "batch pipelines — not yet ported",
     "image upload": "asset upload — covered indirectly by reference_images paths",
     "video chain": "chain pipeline — not yet ported",
@@ -228,6 +231,13 @@ def test_a_free_twin_of_a_spending_leaf_is_a_spending_leaf_and_a_free_tool() -> 
     for leaf in _FREE_TWIN_OF_A_SPENDING_LEAF:
         assert spends_credits_decision(_command(leaf)) is True, leaf
         assert CLI_TO_MCP[leaf] not in mcp_server._SPEND_TOOLS, leaf
+
+
+def test_the_composer_probe_has_its_twin(mcp_server: Any) -> None:
+    # `doctor` stays exempt as a whole; its opt-in browser probe is not (#1386).
+    assert {"composer_project", "profile"} <= _leaf_params("doctor")
+    tool = mcp_server._tool_manager._tools["gflow_doctor_composer"]
+    assert {"project", "profile"} <= _tool_params(tool.fn)
 
 
 def test_no_leaf_is_both_mapped_and_exempt() -> None:
@@ -314,7 +324,6 @@ _PARAM_ALIASES: dict[str, str] = {
     "enable_mode": "enabled",  # CLI --enable-mode / tool `enabled`: same switch
     "disabled": "enabled",
     "output_file": "out_file",  # --out-file PATH (#1158)
-    "out_dir_deprecated": "out_dir",  # video upscale: deprecated -o DIR for --out DIR
     "yes": "confirm",  # CLI --yes confirmation flag -> MCP confirm boolean (#1363)
 }
 

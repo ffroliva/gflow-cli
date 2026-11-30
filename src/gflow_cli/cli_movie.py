@@ -41,6 +41,7 @@ from gflow_cli._cli_helpers import (
     resolve_max_credits,
     run_with_handlers,
     spends_credits,
+    ui_surface_visibility,
     video_client_visibility,
     video_route,
 )
@@ -53,6 +54,7 @@ from gflow_cli.api.credit_cap import (
 )
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import AgentInstruction
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, VideoStarted
 from gflow_cli.composition import (
     Character,
@@ -685,11 +687,18 @@ async def _run_movie(
     completed_local_paths: list[Path] = []
 
     try:
-        # A run with any UI scene launches headed for the whole run (SCENARIO.md row 34).
+        # A run with any UI scene launches headed for the whole run (SCENARIO.md row 34),
+        # except a plain movie, a measured headless UI surface (#1554).
         routes = _planned_routes(manifest, max_credits)
         visibility = await video_client_visibility(settings, profile_dir, routes)
+        plain = _plain_movie(manifest) and settings.flow_host != "labs.google"
+        if plain:
+            visibility = ui_surface_visibility(settings, "movie run")
         async with FlowApiClient(
-            profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
+            profile_dir=profile_dir,
+            out_dir=out_dir,
+            visibility=visibility,
+            measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
             # ------------------------------------------------------------------
             # Phase 1: Characters — create native (entity-identity) characters.
@@ -969,6 +978,16 @@ def _scene_request(
     )
 
 
+def _plain_movie(manifest: MovieManifest) -> bool:
+    """No characters and no instruction cards: every scene is a prompt-only clip, the
+    measured headless ``movie run`` surface (#1554)."""
+    return not (
+        manifest.characters
+        or manifest.instructions
+        or any(s.characters or s.instructions for s in manifest.scenes)
+    )
+
+
 def _planned_routes(manifest: MovieManifest, max_credits: int | None) -> list[Route]:
     """The route of every scene, in order, decided before launch."""
     return [_planned_scene_route(manifest, scene, max_credits) for scene in manifest.scenes]
@@ -980,7 +999,7 @@ def _planned_scene_route(manifest: MovieManifest, scene: Scene, max_credits: int
     Characters (created or attached in the Flow UI) and instruction cards need the UI; any
     other scene routes on its request.
     """
-    if manifest.characters or manifest.instructions or scene.characters or scene.instructions:
+    if not _plain_movie(manifest):
         return Route.UI
     prompt = compose_prompt(manifest.style, scene, manifest.characters)
     return video_route(_scene_request(scene, prompt, max_credits=max_credits))
