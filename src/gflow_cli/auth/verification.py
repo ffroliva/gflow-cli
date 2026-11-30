@@ -13,6 +13,7 @@ See docs/superpowers/specs/2026-05-17-issue-15-auth-verification-fix-design.md
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 import sqlite3
@@ -81,8 +82,9 @@ class FlowSessionOutcome(StrEnum):
     #: The headless Chrome read (or migrated-host fallback probe) could not run: a
     #: Playwright error from its launch or its read (#1400, #1640). Local, not the
     #: network, and not a corrupt store: deleting the cookie file (that outcome's
-    #: last resort) would not help. A profile something else holds is not this
-    #: outcome: its ProfileLockedError propagates.
+    #: last resort) would not help. A profile held by another gflow process, or one
+    #: Chrome refuses as already in use, raises ProfileLockedError instead; a holder
+    #: that makes Chrome fail some other way still lands here.
     PROFILE_UNAVAILABLE = "profile_unavailable"
 
 
@@ -98,7 +100,7 @@ _DETAIL_BY_OUTCOME: dict[FlowSessionOutcome, str] = {
         "This profile's cookie store is corrupt or unreadable."
     ),
     FlowSessionOutcome.PROFILE_UNAVAILABLE: (
-        "The headless Chrome read of this profile's cookies could not run."
+        "The headless Chrome read of this profile's session could not run."
     ),
 }
 
@@ -599,7 +601,9 @@ async def _verify_migrated_host_fallback(
                         )
                         return await _verify_migrated_workspace(ctx, source)
                 finally:
-                    await ctx.close()
+                    # A close that fails after a good probe must not turn it into a failure.
+                    with contextlib.suppress(PlaywrightError):
+                        await ctx.close()
     except ProfileLockedError:
         raise
     except PlaywrightError as exc:
