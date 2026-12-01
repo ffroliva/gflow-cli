@@ -1917,8 +1917,10 @@ async def toolbar_upload(  # noqa: PLR0913
         chooser = await _open_upload_chooser(page)
         # Flow holds an account's FIRST upload behind a one-time "rights to use this
         # <noun>" confirmation that renders only after the chooser hands the file over,
-        # and sends nothing until a human accepts (#719). Counted, never matched: its
-        # buttons carry no anchor and its copy is translated. The baseline is taken
+        # and sends nothing until a human accepts (#719). Its buttons carry no anchor and
+        # its copy is translated, so it is found by element, never by text: Flow's own
+        # `<flow-upload-consent-dialog>` fails the wait at once (#1540), and the generic
+        # DIALOG count is the fallback when the budget runs out. Both baselines are taken
         # BEFORE `set_files` so an already-open modal is never blamed. gflow does not
         # click it: accepting affirms the account owner holds the rights to the content.
         # docs/superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md
@@ -1934,6 +1936,7 @@ async def toolbar_upload(  # noqa: PLR0913
                 request_name=request_name,
                 route=route,
                 remediation=upload_terms_remediation(noun),
+                sent=lambda: sent,
             )
         except TimeoutError:
             try:

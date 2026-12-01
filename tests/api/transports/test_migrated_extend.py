@@ -1743,8 +1743,37 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     assert "profile_dir" in hint
     assert "not on your Google account" in hint
     assert "once per account" not in hint
+    assert "--password-store=basic" in hint  # without it Chrome cannot read gflow's cookies
+    assert "gflow serve" in hint
+    assert "gflow mcp run" in hint
     assert exit_code_for(caught.value) == 27
     assert len(page.clicks) == 2  # never a click on the consent dialog
+
+
+@pytest.mark.asyncio
+async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A modal that opens once the upload request is already out does not block it, so the
+    driver keeps waiting and a missing reply reports a slow Flow, never "no request left"."""
+    from gflow_cli.api.transports import _mc_upload_consent as consent_mod
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    monkeypatch.setattr(uv, "VIDEO_UPLOAD_BASE_S", 0.2)
+    monkeypatch.setattr(consent_mod, "_POLL_S", 0.01)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def sent_then_dialog(page: _UploadPage) -> None:
+        await page.fire(sent=True)
+        page.dialogs += 1
+
+    page = _UploadPage(sent_then_dialog)
+    with pytest.raises(MediaUploadRejectedError) as caught:
+        await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
+    assert "the request left the page and Flow did not answer" in str(caught.value)
+    assert "no upload request" not in str(caught.value)
 
 
 def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
@@ -1779,6 +1808,7 @@ async def test_a_reply_that_lands_during_the_last_consent_probe_is_not_a_timeout
         request_name="upload",
         route="ui",
         remediation="",
+        sent=lambda: False,
     )
     assert got == (200, "ok")
 
