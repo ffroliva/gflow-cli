@@ -636,9 +636,12 @@ class FlowSession:
         Playwright target to the typed retryable error, stage the incident
         bundle while the page is alive, and re-raise (design §6.2 step 5)."""
         # Keep evidence of a possible charge even when the caller must reauthenticate
-        # or fix its input. Reporting a retryable close here could repeat a billed submit.
-        has_submit_evidence = bool(getattr(e, "completed_media_ids", None)) or (
-            getattr(e, "retryable", None) is False and getattr(e, "charged", "no") != "no"
+        # or fix its input, and keep a reconcile (by instance or by class): reporting a
+        # retryable close here could repeat a billed submit (#1274).
+        has_submit_evidence = (
+            bool(getattr(e, "completed_media_ids", None))
+            or getattr(e, "next_action", None) == "reconcile"
+            or (getattr(e, "retryable", None) is False and getattr(e, "charged", "no") != "no")
         )
         if _is_target_closed(e) and not has_submit_evidence:
             wrapped = BrowserSessionClosedError()

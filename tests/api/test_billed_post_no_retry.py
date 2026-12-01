@@ -30,6 +30,7 @@ from gflow_cli.errors import (
     ContentPolicyError,
     NetworkError,
     RateLimitError,
+    RpcResponseUnavailableError,
 )
 
 _M = "3f4272fd-2897-4621-b0cd-0fb9576758d3"
@@ -286,3 +287,17 @@ async def test_closed_target_keeps_accepted_submit_evidence(
         action,
     )
     client._capture_incident.assert_awaited_once_with(error, phase="poll")
+
+
+async def test_closed_target_keeps_a_reconcile_by_class_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write whose outcome is unknown reconciles by class (retryable is never set on the
+    instance); a closed-target detail must not turn it into a retryable close (#1274)."""
+    client, _ = _client(tmp_path, monkeypatch)
+    client._capture_incident = AsyncMock()
+    error = RpcResponseUnavailableError(detail="write: Target closed")
+    with pytest.raises(RpcResponseUnavailableError) as caught:
+        await client._raise_with_incident(error, phase="poll")
+    assert caught.value is error
+    assert caught.value.next_action == "reconcile"
