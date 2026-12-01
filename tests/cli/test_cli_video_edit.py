@@ -266,3 +266,94 @@ def test_references_on_an_existing_clip_are_exit_11_before_any_browser(
     assert "not ported" in error["detail"]
     assert client.created == []
     assert client.edits == []
+
+
+@pytest.fixture
+def video_ref_edit(tmp_path: Path) -> Iterator[dict[str, Any]]:
+    """`video r2v` with a clip in --ref: capture what reaches the edit driver, spend nothing."""
+    seen: dict[str, Any] = {}
+
+    async def fake_edit(request: Any, **kwargs: Any) -> None:
+        seen["request"] = request
+        seen.update(kwargs)
+
+    with (
+        patch("gflow_cli.cli_video_edit._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video_edit.default_project", return_value=_PID),
+        patch("gflow_cli.cli_video_edit._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.cli_video_edit._edit_and_report", side_effect=fake_edit),
+    ):
+        yield seen
+
+
+def _clip_and_image(tmp_path: Path) -> tuple[Path, Path]:
+    clip, img = tmp_path / "clip.MOV", tmp_path / "style.png"
+    clip.write_bytes(_MP4_BYTES)
+    img.write_bytes(_PNG_BYTES)
+    return clip, img
+
+
+@pytest.mark.parametrize("verb", ["r2v", "generate"])
+def test_a_video_ref_routes_r2v_onto_the_edit_wire(
+    tmp_path: Path, video_ref_edit: dict[str, Any], verb: str
+) -> None:
+    """A clip among the --ref files is Flow's jIps6 edit: clip as source, images as refs."""
+    from gflow_cli.api.video import EDIT_DEFAULT_MODEL
+
+    clip, img = _clip_and_image(tmp_path)
+    args = ["video", verb, "restyle", "--ref", str(img), "--ref", str(clip)]
+    res = CliRunner().invoke(main, args)
+    assert res.exit_code == 0, res.output
+    request = video_ref_edit["request"]
+    assert request.source_video == clip.resolve()
+    assert request.reference_images == (img.resolve(),)
+    assert request.model is EDIT_DEFAULT_MODEL
+    assert request.aspect.value == "portrait"  # r2v's own 9:16 default, as the MCP twin sends
+    assert video_ref_edit["cli_command"] == "video r2v"
+    assert video_ref_edit["project_id"] == _PID
+
+
+def test_a_video_ref_keeps_an_explicit_aspect_and_model(
+    tmp_path: Path, video_ref_edit: dict[str, Any]
+) -> None:
+    from gflow_cli.api.video import Aspect, VideoModel
+
+    clip, _img = _clip_and_image(tmp_path)
+    args = ["video", "r2v", "x", "--ref", str(clip), "--aspect", "16:9", "--model", "omni-flash"]
+    res = CliRunner().invoke(main, args)
+    assert res.exit_code == 0, res.output
+    assert video_ref_edit["request"].aspect is Aspect.LANDSCAPE
+    assert video_ref_edit["request"].model is VideoModel.OMNI_FLASH
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--model", "veo-lite"], "needs an Omni edit model"),
+        (["--count", "2"], "renders one clip"),
+        (["--duration", "6"], "clip's own length"),
+        (["--reference-entity", _MID], "saved character"),
+    ],
+)
+def test_a_video_ref_refuses_what_the_edit_wire_cannot_carry(
+    tmp_path: Path, video_ref_edit: dict[str, Any], extra: list[str], message: str
+) -> None:
+    clip, _img = _clip_and_image(tmp_path)
+    res = CliRunner().invoke(main, ["video", "r2v", "x", "--ref", str(clip), *extra])
+    assert res.exit_code == 2, res.output
+    assert message in res.output
+    assert "request" not in video_ref_edit
+
+
+def test_a_video_ref_refuses_two_clips_and_six_images(
+    tmp_path: Path, video_ref_edit: dict[str, Any]
+) -> None:
+    clip, img = _clip_and_image(tmp_path)
+    two = CliRunner().invoke(main, ["video", "r2v", "x", "--ref", str(clip), "--ref", str(clip)])
+    assert two.exit_code == 2
+    assert "at most one video --ref" in two.output
+    args = ["video", "r2v", "x", "--ref", str(clip)] + ["--ref", str(img)] * 6
+    six = CliRunner().invoke(main, args)
+    assert six.exit_code == 2
+    assert "at most 5 image --ref" in six.output
+    assert "request" not in video_ref_edit

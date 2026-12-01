@@ -30,6 +30,11 @@ from gflow_cli.api.transports._common import (
     raise_if_known_landing,
     safe_page_url,
 )
+from gflow_cli.api.transports._mc_upload_consent import (
+    VIDEO_CONSENT_NOTE,
+    await_reply_or_consent,
+    consent_count,
+)
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
 )
@@ -1827,7 +1832,7 @@ def upload_terms_remediation(noun: str) -> str:
         "uploads work unattended. If you see a different dialog instead "
         "(an error, a quota notice, a re-login), that is the one blocking "
         "the upload. Nothing was spent; re-run when done."
-    )
+    ) + (VIDEO_CONSENT_NOTE if noun == "video" else "")
 
 
 async def _open_upload_chooser(page: Page) -> Any:
@@ -1914,9 +1919,18 @@ async def toolbar_upload(  # noqa: PLR0913
         # click it: accepting affirms the account owner holds the rights to the content.
         # docs/superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md
         dialogs_before = await page.locator(DIALOG).count()
+        consent_before = await consent_count(page)
         await chooser.set_files(files)
         try:
-            answer = await asyncio.wait_for(reply, timeout=timeout_s)
+            answer = await await_reply_or_consent(
+                page,
+                reply,
+                timeout_s=timeout_s,
+                consent_before=consent_before,
+                request_name=request_name,
+                route=route,
+                remediation=upload_terms_remediation(noun),
+            )
         except TimeoutError:
             try:
                 opened = await page.locator(DIALOG).count() > dialogs_before

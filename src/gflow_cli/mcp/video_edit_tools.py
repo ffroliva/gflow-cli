@@ -9,7 +9,14 @@ import structlog
 from pydantic import Field
 
 from gflow_cli.api.transports.migrated_video_edit import refuse_references_on_existing_clip
-from gflow_cli.api.video import EDIT_DEFAULT_MODEL, Aspect, EditVideoRequest, VideoModel
+from gflow_cli.api.video import (
+    EDIT_DEFAULT_MODEL,
+    Aspect,
+    EditVideoRequest,
+    VideoModel,
+    is_video_file,
+    video_ref_problem,
+)
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.server import server
@@ -223,4 +230,63 @@ async def gflow_edit_video(
     return result
 
 
-__all__ = ["gflow_edit_video"]
+async def r2v_with_clip(  # noqa: PLR0913
+    *,
+    prompt: str,
+    aspect: str,
+    reference_images: list[str],
+    reference_entities: list[str] | None,
+    model: str | None,
+    duration: int | None,
+    resolution: str | None,
+    count: int,
+    max_credits: int | None,
+    tools: list[dict[str, Any]] | None,
+    profile: str,
+    project: str | None,
+    project_name: str | None,
+    out_file: str | None,
+    wait: bool,
+) -> dict[str, Any]:
+    """r2v with a local clip in ``reference_images`` is Flow's edit wire (#1540), as on the CLI."""
+    videos = [ref for ref in reference_images if is_video_file(ref)]
+    images = [ref for ref in reference_images if not is_video_file(ref)]
+    try:
+        model_enum = VideoModel.from_cli(model)
+    except ValueError as exc:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Video Model", str(exc)
+        )
+    problem = video_ref_problem(
+        videos=len(videos),
+        images=len(images),
+        model=model_enum,
+        reference_entities=len(reference_entities or ()),
+        count=count,
+        duration=duration,
+    )
+    if problem is not None:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Unsupported Video Reference", problem
+        )
+    result = await gflow_edit_video(
+        source=videos[0],
+        prompt=prompt,
+        reference_images=images or None,
+        model=model or EDIT_DEFAULT_MODEL.value,
+        aspect=aspect,
+        resolution=resolution,
+        max_credits=max_credits,
+        tools=tools,
+        profile=profile,
+        project=project,
+        project_name=project_name,
+        out_file=out_file,
+        wait=wait,
+    )
+    if isinstance(result.get("params"), dict):
+        result["params"]["mode"] = "r2v"
+    return result
+
+
+__all__ = ["gflow_edit_video", "r2v_with_clip"]

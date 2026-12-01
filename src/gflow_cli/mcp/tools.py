@@ -42,7 +42,7 @@ from gflow_cli.api import flow_wire, routes
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
-from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid
+from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid, is_video_file
 from gflow_cli.auth import verification
 from gflow_cli.cli_data import collect_usage_stats
 from gflow_cli.cli_image import lookup_project_in_catalog
@@ -1265,6 +1265,8 @@ async def gflow_generate_image(
         "to r2v). "
         "Reference a SAVED character via @Name; pass one-off "
         "ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. "
+        "An r2v reference_images list may hold one local video clip plus up to 5 images; "
+        "that job runs as gflow_edit_video (Omni edit models, one clip, the clip's length). "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
         "Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI "
         "path and aborts before spending credits if unreachable (the direct path has no "
@@ -1328,7 +1330,8 @@ async def gflow_generate_video(  # NOSONAR
             before dispatch.
         end_frame: Optional end frame (local file or in-project captioned image UUID on
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
-        reference_images: List of reference image paths (ingredients) for r2v.
+        reference_images: Reference image paths (ingredients) for r2v; one may be a local
+            video clip, which runs the job as ``gflow_edit_video`` (#1540).
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
             ``@Name`` mention (``referenceEntities``) and dedupes against it;
@@ -1422,6 +1425,26 @@ async def gflow_generate_video(  # NOSONAR
     if isinstance(resolved := _resolve_out_file(out_file, local_only=True), dict):
         return resolved
     output = resolved
+    if mode == "r2v" and any(is_video_file(ref) for ref in reference_images or ()):
+        from gflow_cli.mcp.video_edit_tools import r2v_with_clip
+
+        return await r2v_with_clip(
+            prompt=prompt,
+            aspect=aspect,
+            reference_images=reference_images or [],
+            reference_entities=reference_entities,
+            model=model,
+            duration=duration,
+            resolution=resolution,
+            count=count,
+            max_credits=max_credits,
+            tools=tools,
+            profile=profile,
+            project=project,
+            project_name=project_name,
+            out_file=out_file,
+            wait=wait,
+        )
 
     if ui_mode is not None:
         # Normalize case to mirror the CLI's click.Choice(case_sensitive=False);
@@ -1448,11 +1471,10 @@ async def gflow_generate_video(  # NOSONAR
 
     # Validate the model alias up front (mirrors the CLI's pre-spend check) so an
     # unknown model fails fast with a 400 instead of dying deep in the worker.
-    if model is not None:
-        try:
-            VideoModel.from_cli(model)
-        except ValueError as exc:
-            return _bad_param("Invalid Video Model", str(exc))
+    try:
+        VideoModel.from_cli(model)
+    except ValueError as exc:
+        return _bad_param("Invalid Video Model", str(exc))
 
     # Centralized duration validation: validate_duration_for_model rejects an
     # invalid duration before queuing the job so the agent gets a clean 400
@@ -1699,36 +1721,6 @@ async def gflow_character_list(
         "project": project,
         "characters": [_character_to_dict(c) for c in chars],
         "count": len(chars),
-    }
-
-
-@server.tool(
-    name="gflow_character_voices",
-    description=(
-        "List the preset voices available for a Flow Character's TTS. Static lookup — "
-        "no network, no browser, no cost. Call it before creating a character to choose "
-        "a valid voice name."
-    ),
-)
-@_guarded
-async def gflow_character_voices() -> dict[str, Any]:
-    """List preset Character TTS voices.
-
-    Reads the in-process ``VOICES`` table, so unlike the other character tools it
-    opens no Flow session and needs no profile.
-
-    Returns:
-        ``{"status": "ok", "voices": [{"name", "description", "sample_url"}], "count": N}``
-    """
-    from gflow_cli.api.character import VOICES
-
-    return {
-        "status": "ok",
-        "voices": [
-            {"name": v.name, "description": v.description, "sample_url": v.sample_url}
-            for v in VOICES
-        ],
-        "count": len(VOICES),
     }
 
 

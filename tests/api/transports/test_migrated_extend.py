@@ -1713,6 +1713,46 @@ async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
 
 
 @pytest.mark.asyncio
+async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``<flow-upload-consent-dialog>`` blocks the send until a human accepts, so the
+    upload stops at the next poll instead of the size-scaled budget (#1540), and the
+    remediation says the video consent lives in the gflow profile, not the account."""
+    import time
+
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    monkeypatch.setattr(uv, "VIDEO_UPLOAD_BASE_S", 600.0)
+    monkeypatch.setattr(consent, "_POLL_S", 0.01)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def consent(page: _UploadPage) -> None:
+        page.dialogs += 1
+
+    page = _UploadPage(consent)
+    started = time.monotonic()
+    with pytest.raises(MediaUploadRejectedError, match="flow-upload-consent-dialog") as caught:
+        await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
+    assert time.monotonic() - started < 5
+    hint = caught.value.remediation_hint or ""
+    assert "upload any video by hand" in hint
+    assert "profile_dir" in hint
+    assert "not on your Google account" in hint
+    assert exit_code_for(caught.value) == 27
+    assert len(page.clicks) == 2  # never a click on the consent dialog
+
+
+def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
+    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+
+    assert "profile_dir" not in upload_terms_remediation("image")
+
+
+@pytest.mark.asyncio
 async def test_video_upload_waits_past_the_empty_first_reply(tmp_path: Any) -> None:
     from gflow_cli.api.transports import _mc_upload_video as uv
 

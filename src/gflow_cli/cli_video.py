@@ -49,11 +49,12 @@ from gflow_cli.api.video import (
     I2V_DEFAULT_MODEL,
     VideoModel,
     is_media_uuid,
+    is_video_file,
     reference_cap_for,
     validate_duration_for_model,
 )
 from gflow_cli.cli_video_captions import captions, transcribe
-from gflow_cli.cli_video_edit import edit
+from gflow_cli.cli_video_edit import edit, run_r2v_with_clip
 from gflow_cli.cli_video_extend import (
     labs_unported_extend_refusal,
     make_migrated_extend_on_started,
@@ -1617,16 +1618,16 @@ def i2v(  # NOSONAR
     "r2v",
     short_help="Generate a video from reference images + prompt (ingredients).",
     help=(
-        "Reference-to-video: condition a generation on reference images "
-        "(Flow's 'ingredients' / Elementos). Per-model cap: omni-flash accepts "
-        "up to 7, veo-lite/veo-fast/veo-lite-lp accept up to 3, veo-quality "
-        "does not support R2V at all.\n\n"
+        "Reference-to-video: condition a generation on reference images (Flow's "
+        "'ingredients'). Per-model cap: omni-flash 7, veo-lite/veo-fast/veo-lite-lp 3, "
+        "veo-quality none.\n\n"
         "\b\n"
         "Examples:\n"
         '  gflow video r2v "knight walks forward" --ref armor.png --model omni-1.2\n'
         '  gflow video r2v "they meet" --ref a.png --ref b.png --model veo-lite\n\n'
         "Needs --ref or --reference-entity (a saved character is a reference on its own); "
-        "tag one by name inline with @Name. See docs/REFERENCE_STRATEGIES.md."
+        "tag one by name inline with @Name. One --ref may be a local video clip: the run is "
+        "then a `gflow video edit` of it (#1540). See docs/REFERENCE_STRATEGIES.md."
     ),
 )
 @browser_visibility_option()
@@ -1637,8 +1638,8 @@ def i2v(  # NOSONAR
     multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=str),
     help=(
-        "Reference image (repeat per ref). Per-model cap on images + characters: "
-        "omni-flash/omni-1.2-flash=7, veo-lite/veo-fast/veo-lite-lp=3, veo-quality rejects R2V."
+        "Reference image, or one video clip plus up to 5 images (repeat per ref). Cap on "
+        "images + characters: omni-flash/omni-1.2-flash=7, veo-lite/veo-fast/veo-lite-lp=3."
     ),
 )
 @click.option(
@@ -1724,18 +1725,14 @@ def r2v(
     if not refs and not reference_entities:  # the MCP twin's rule (#1213)
         msg = "r2v needs at least one --ref IMAGE or --reference-entity ID."
         raise click.UsageError(msg)
-    # Reject over-cap ref counts (and the unsupported model+R2V combo) at the
-    # CLI boundary with a clear message (exit 2) rather than letting the domain
-    # ValueError surface as a generic error. GenerateVideoRequest.__post_init__
-    # enforces the same caps as an invariant. Mirrors the i2i pattern.
-    # r2v carries --duration too, so it needs the same CLI-edge guard t2v/i2v
-    # get; without it the DTO's ValueError surfaces as "Unexpected error." exit 1
-    # and the explanation is lost (refs #451/#288).
+    if any(is_video_file(r) for r in refs):  # a clip runs on Flow's edit wire (#1540)
+        return run_r2v_with_clip(**click.get_current_context().params)
+    # Refuse over-cap refs, R2V-less models and bad durations here (exit 2); the DTO's
+    # ValueError would surface as "Unexpected error." exit 1 (refs #451/#288).
     _reject_duration_without_control(model, duration)
     if model is not None:
         model_enum = VideoModel.from_cli(model)
-        assert model_enum is not None  # narrows for type-checkers; from_cli only
-        # returns None for input None — we just guarded against that.
+        assert model_enum is not None  # from_cli returns None only for None
         cap = reference_cap_for(model_enum)
         if cap == 0:
             msg = f"{model} does not support R2V (reference-to-video)."

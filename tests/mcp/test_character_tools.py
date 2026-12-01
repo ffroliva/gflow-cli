@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from gflow_cli.api.character import Character
+from gflow_cli.mcp import character_tools
 from gflow_cli.mcp import tools as mcp_tools
 
 _PROJECT = "proj-1234"
@@ -135,7 +136,7 @@ async def test_character_voices_lists_the_preset_voices() -> None:
     """
     from gflow_cli.api.character import VOICES
 
-    result: dict[str, Any] = await mcp_tools.gflow_character_voices()
+    result: dict[str, Any] = await character_tools.gflow_character_voices()
 
     assert result["status"] == "ok"
     assert result["count"] == len(VOICES)
@@ -151,8 +152,8 @@ async def test_character_voices_needs_no_browser_or_profile() -> None:
     def explode(*_a: Any, **_k: Any) -> Any:
         raise AssertionError("gflow_character_voices must not construct a FlowApiClient")
 
-    with patch.object(mcp_tools, "FlowApiClient", explode):
-        result = await mcp_tools.gflow_character_voices()
+    with patch.object(character_tools, "FlowApiClient", explode):
+        result = await character_tools.gflow_character_voices()
 
     assert result["status"] == "ok"
     assert result["count"] > 0

@@ -15,6 +15,7 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    default_project,
     no_max_credits_option,
     out_file_option,
     output_format_option,
@@ -36,6 +37,8 @@ from gflow_cli.api.video import (
     VideoModel,
     VideoStarted,
     is_media_uuid,
+    is_video_file,
+    video_ref_problem,
 )
 from gflow_cli.cli_video_extend import refuse_unported_extend, resolve_extend_project
 from gflow_cli.cli_video_reporting import (
@@ -75,6 +78,7 @@ async def _edit_and_report(
     output_format: str,
     project_id: str | None,
     project_name: str | None,
+    cli_command: str = "video edit",
 ) -> None:
     settings = get_settings()
     is_json = as_json or output_format == OutputFormat.JSON.value
@@ -135,7 +139,7 @@ async def _edit_and_report(
             logger=logger,
             profile_name=profile_name,
             profile_dir=profile_dir,
-            command="video edit",
+            command=cli_command,
             mode=OperationKind.EDIT,
             exc=exc,
             request=request,
@@ -147,7 +151,7 @@ async def _edit_and_report(
         recorder.close()
 
     _emit_video_result(
-        "video edit",
+        cli_command,
         request,
         result,
         output_format,
@@ -155,6 +159,85 @@ async def _edit_and_report(
         console,
         noun="Video edit",
         build=json_output.edit_video_result,
+    )
+
+
+def run_r2v_with_clip(  # noqa: PLR0913
+    *,
+    prompt: str,
+    refs: tuple[str, ...],
+    aspect: str | None,
+    model: str | None,
+    duration: str | None,
+    resolution: str | None,
+    count: int,
+    reference_entities: tuple[str, ...],
+    profile: str | None,
+    max_credits: int | None,
+    tool_specs: tuple[str, ...],
+    project_id: str | None,
+    project_name: str | None,
+    out_dir: Path | None,
+    output_file: Path | None,
+    as_json: bool,
+    output_format: str = OutputFormat.TABLE.value,
+    **_r2v_only: object,
+) -> None:
+    """Run ``video r2v`` whose ``--ref`` holds a local clip as a video edit (#1540).
+
+    Flow submits a video ingredient on ``jIps6``, the edit wire, so this is the edit
+    driver: the clip and images bound in Main Composer Ingredients, one output. Takes
+    r2v's own parameters; the ones a clip run cannot use arrive in ``_r2v_only``.
+    """
+    videos = [Path(r) for r in refs if is_video_file(r)]
+    images = [Path(r) for r in refs if not is_video_file(r)]
+    model_enum = VideoModel.from_cli(model)
+    problem = video_ref_problem(
+        videos=len(videos),
+        images=len(images),
+        model=model_enum,
+        reference_entities=len(reference_entities),
+        count=count,
+        duration=int(duration) if duration is not None else None,
+    )
+    if problem is not None:
+        raise click.UsageError(problem)
+    cli_command = "video r2v"
+    profile_name = _resolve_profile(profile)
+    project_id = default_project(project_id, project_name, profile_name)
+    is_json = as_json or output_format == OutputFormat.JSON.value
+    quiet_output = is_json or output_format == OutputFormat.ID.value
+    prompt_to_send, original_prompt, applied_tool = apply_tool_option(
+        prompt, tool_specs, category="video", quiet=quiet_output
+    )
+    request = EditVideoRequest(
+        prompt=prompt_to_send,
+        source_video=videos[0].expanduser().resolve(),
+        reference_images=tuple(p.expanduser().resolve() for p in images),
+        model=model_enum or EDIT_DEFAULT_MODEL,
+        aspect=Aspect.from_cli(aspect) if aspect is not None else None,
+        resolution=resolution.lower() if resolution is not None else None,
+        max_credits=resolve_max_credits(max_credits, get_settings().max_credits),
+        original_prompt=original_prompt,
+        tool=applied_tool,
+    )
+    provider_dir = _make_provider_dir(profile_name)
+    run_with_handlers(
+        lambda: _edit_and_report(
+            request,
+            profile_name=profile_name,
+            profile_dir=provider_dir,
+            out_dir=out_dir,
+            output_file=output_file,
+            as_json=as_json,
+            output_format=output_format,
+            project_id=project_id,
+            project_name=project_name,
+            cli_command=cli_command,
+        ),
+        cli_command=cli_command,
+        as_json=is_json,
+        output_format=output_format,
     )
 
 
@@ -299,4 +382,4 @@ def edit(
     )
 
 
-__all__ = ["edit"]
+__all__ = ["edit", "run_r2v_with_clip"]
