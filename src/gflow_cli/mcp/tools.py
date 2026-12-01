@@ -1425,27 +1425,6 @@ async def gflow_generate_video(  # NOSONAR
     if isinstance(resolved := _resolve_out_file(out_file, local_only=True), dict):
         return resolved
     output = resolved
-    if mode == "r2v" and any(is_video_file(ref) for ref in reference_images or ()):
-        from gflow_cli.mcp.video_edit_tools import r2v_with_clip
-
-        return await r2v_with_clip(
-            prompt=prompt,
-            aspect=aspect,
-            reference_images=reference_images or [],
-            reference_entities=reference_entities,
-            model=model,
-            duration=duration,
-            resolution=resolution,
-            count=count,
-            max_credits=max_credits,
-            tools=tools,
-            profile=profile,
-            project=project,
-            project_name=project_name,
-            out_file=out_file,
-            wait=wait,
-        )
-
     if ui_mode is not None:
         # Normalize case to mirror the CLI's click.Choice(case_sensitive=False);
         # both invalid branches answer with the same _bad_param RFC 9457
@@ -1466,6 +1445,30 @@ async def gflow_generate_video(  # NOSONAR
                 "(no agentic video driver exists; refs #299). Use 'classic' "
                 "or 'auto'.",
             )
+
+    if mode == "r2v" and any(is_video_file(ref) for ref in reference_images or ()):
+        from gflow_cli.mcp.video_edit_tools import r2v_with_clip
+
+        return await r2v_with_clip(
+            prompt=prompt,
+            aspect=aspect,
+            reference_images=reference_images or [],
+            reference_entities=reference_entities,
+            model=model,
+            duration=duration,
+            resolution=resolution,
+            count=count,
+            max_credits=max_credits,
+            tools=tools,
+            profile=profile,
+            project=project,
+            project_name=project_name,
+            out_file=out_file,
+            wait=wait,
+            initial_frame=initial_frame,
+            end_frame=end_frame,
+            browser_visibility=browser_visibility,
+        )
 
     from gflow_cli.api.video import I2V_DEFAULT_MODEL, VideoModel, validate_duration_for_model
 

@@ -572,12 +572,14 @@ def video_ref_problem(  # noqa: PLR0913
     reference_entities: int,
     count: int,
     duration: int | None,
+    mentions: int = 0,
 ) -> str | None:
     """Why a reference-to-video run carrying a local video ``--ref`` cannot go out, or None.
 
     A video ingredient turns Flow's submit into ``jIps6`` (the edit wire), so the run takes
     the edit rules (#1540): one clip, at most ``MAX_EDIT_REFERENCE_IMAGES`` images, an
-    Omni edit model, a single output, and the clip's own length.
+    Omni edit model, a single output, and the clip's own length. The edit driver attaches
+    no ``@Name`` mention, so one would reach Flow as plain prompt text: refuse it.
     """
     if videos > 1:
         return f"at most one video --ref is allowed (Flow binds one clip); got {videos}"
@@ -595,6 +597,8 @@ def video_ref_problem(  # noqa: PLR0913
         return f"a video --ref renders one clip; got count {count}"
     if duration is not None:
         return "a video --ref takes the clip's own length; omit duration"
+    if mentions:
+        return "a video --ref cannot attach @Name mentions; pass the character's image as --ref"
     return None
 
 

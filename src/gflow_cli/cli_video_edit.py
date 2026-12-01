@@ -49,6 +49,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import ConfigurationError, DataStoreError
+from gflow_cli.services.mentions import parse_mentions
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
 console = Console()
@@ -189,6 +190,8 @@ def run_r2v_with_clip(  # noqa: PLR0913
     driver: the clip and images bound in Main Composer Ingredients, one output. Takes
     r2v's own parameters; the ones a clip run cannot use arrive in ``_r2v_only``.
     """
+    if not prompt.strip():
+        raise click.BadParameter("PROMPT must not be empty.", param_hint="PROMPT")
     videos = [Path(r) for r in refs if is_video_file(r)]
     images = [Path(r) for r in refs if not is_video_file(r)]
     model_enum = VideoModel.from_cli(model)
@@ -199,6 +202,7 @@ def run_r2v_with_clip(  # noqa: PLR0913
         reference_entities=len(reference_entities),
         count=count,
         duration=int(duration) if duration is not None else None,
+        mentions=len(parse_mentions(prompt)),
     )
     if problem is not None:
         raise click.UsageError(problem)

@@ -1824,15 +1824,19 @@ class SubmitWatch:
 
 def upload_terms_remediation(noun: str) -> str:
     """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
+    scope = (
+        VIDEO_CONSENT_NOTE
+        if noun == "video"
+        else " It appears once per account — after that, uploads work unattended."
+    )
     return (
         f"Open the project on flow.google.com, upload any {noun} by hand, "
         f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
         "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, "
-        "uploads work unattended. If you see a different dialog instead "
+        f"to what you upload.{scope} If you see a different dialog instead "
         "(an error, a quota notice, a re-login), that is the one blocking "
         "the upload. Nothing was spent; re-run when done."
-    ) + (VIDEO_CONSENT_NOTE if noun == "video" else "")
+    )
 
 
 async def _open_upload_chooser(page: Page) -> Any:

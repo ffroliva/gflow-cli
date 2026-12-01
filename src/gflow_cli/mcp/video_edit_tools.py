@@ -27,6 +27,7 @@ from gflow_cli.mcp.video_extend_tools import (
     _resolve_ordered_references,  # pyright: ignore[reportPrivateUsage]
     _validate_extend_source,  # pyright: ignore[reportPrivateUsage]
 )
+from gflow_cli.services.mentions import parse_mentions
 
 log = structlog.get_logger()
 
@@ -163,6 +164,40 @@ async def gflow_edit_video(
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
 ) -> dict[str, Any]:
     """Edit a local video file or Flow clip UUID via Flow's V2V edit surface."""
+    return await _edit_video(
+        source=source,
+        prompt=prompt,
+        reference_images=reference_images,
+        model=model,
+        aspect=aspect,
+        resolution=resolution,
+        max_credits=max_credits,
+        tools=tools,
+        profile=profile,
+        project=project,
+        project_name=project_name,
+        out_file=out_file,
+        wait=wait,
+    )
+
+
+async def _edit_video(  # noqa: PLR0913
+    *,
+    source: str,
+    prompt: str,
+    reference_images: list[str] | None,
+    model: str,
+    aspect: str | None,
+    resolution: str | None,
+    max_credits: int | None,
+    tools: list[dict[str, Any]] | None,
+    profile: str,
+    project: str | None,
+    project_name: str | None,
+    out_file: str | None,
+    wait: bool,
+    browser_visibility: str | None = None,
+) -> dict[str, Any]:
     checked, pre_err = _preflight_edit_inputs(
         source=source,
         prompt=prompt,
@@ -209,6 +244,7 @@ async def gflow_edit_video(
     if payload_err is not None:
         return payload_err
     assert payload is not None
+    payload["browser_visibility"] = browser_visibility
     result = await common._run_generation_task(  # pyright: ignore[reportPrivateUsage]
         profile=resolved_profile, task_type="edit", payload=payload, wait=wait
     )
@@ -247,8 +283,16 @@ async def r2v_with_clip(  # noqa: PLR0913
     project_name: str | None,
     out_file: str | None,
     wait: bool,
+    initial_frame: str | None,
+    end_frame: str | None,
+    browser_visibility: str | None,
 ) -> dict[str, Any]:
     """r2v with a local clip in ``reference_images`` is Flow's edit wire (#1540), as on the CLI."""
+    if initial_frame or end_frame:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Unsupported Video Reference",
+            "a video reference cannot be combined with initial_frame or end_frame",
+        )
     videos = [ref for ref in reference_images if is_video_file(ref)]
     images = [ref for ref in reference_images if not is_video_file(ref)]
     try:
@@ -264,12 +308,13 @@ async def r2v_with_clip(  # noqa: PLR0913
         reference_entities=len(reference_entities or ()),
         count=count,
         duration=duration,
+        mentions=len(parse_mentions(prompt)),
     )
     if problem is not None:
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Unsupported Video Reference", problem
         )
-    result = await gflow_edit_video(
+    result = await _edit_video(
         source=videos[0],
         prompt=prompt,
         reference_images=images or None,
@@ -283,6 +328,7 @@ async def r2v_with_clip(  # noqa: PLR0913
         project_name=project_name,
         out_file=out_file,
         wait=wait,
+        browser_visibility=browser_visibility,
     )
     if isinstance(result.get("params"), dict):
         result["params"]["mode"] = "r2v"

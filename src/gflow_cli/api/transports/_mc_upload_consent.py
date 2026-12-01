@@ -70,4 +70,6 @@ async def await_reply_or_consent(  # noqa: PLR0913
                     route=route,
                     remediation_hint=remediation,
                 ) from None
+    if reply.done():  # it landed while the last consent probe ran
+        return reply.result()
     raise TimeoutError

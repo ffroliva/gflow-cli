@@ -1742,6 +1742,7 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     assert "upload any video by hand" in hint
     assert "profile_dir" in hint
     assert "not on your Google account" in hint
+    assert "once per account" not in hint
     assert exit_code_for(caught.value) == 27
     assert len(page.clicks) == 2  # never a click on the consent dialog
 
@@ -1750,6 +1751,36 @@ def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
     from gflow_cli.api.transports._mc_common import upload_terms_remediation
 
     assert "profile_dir" not in upload_terms_remediation("image")
+    assert "once per account" in upload_terms_remediation("image")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_lands_during_the_last_consent_probe_is_not_a_timeout() -> None:
+    import asyncio
+
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+
+    reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
+
+    class _SlowProbe:
+        def locator(self, _selector: str) -> _SlowProbe:
+            return self
+
+        async def count(self) -> int:
+            await asyncio.sleep(0.05)  # the probe outlives the budget
+            reply.set_result((200, "ok"))
+            return 0
+
+    got = await consent.await_reply_or_consent(
+        _SlowProbe(),  # type: ignore[arg-type]
+        reply,
+        timeout_s=0.01,
+        consent_before=0,
+        request_name="upload",
+        route="ui",
+        remediation="",
+    )
+    assert got == (200, "ok")
 
 
 @pytest.mark.asyncio

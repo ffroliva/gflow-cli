@@ -333,13 +333,17 @@ def test_a_video_ref_keeps_an_explicit_aspect_and_model(
         (["--count", "2"], "renders one clip"),
         (["--duration", "6"], "clip's own length"),
         (["--reference-entity", _MID], "saved character"),
+        (["--prompt", "@Captain walks"], "@Name mentions"),
+        (["--prompt", "  "], "PROMPT must not be empty"),
     ],
 )
 def test_a_video_ref_refuses_what_the_edit_wire_cannot_carry(
     tmp_path: Path, video_ref_edit: dict[str, Any], extra: list[str], message: str
 ) -> None:
     clip, _img = _clip_and_image(tmp_path)
-    res = CliRunner().invoke(main, ["video", "r2v", "x", "--ref", str(clip), *extra])
+    prompt = extra[1] if extra[:1] == ["--prompt"] else "x"
+    extra = extra[2:] if extra[:1] == ["--prompt"] else extra
+    res = CliRunner().invoke(main, ["video", "r2v", prompt, "--ref", str(clip), *extra])
     assert res.exit_code == 2, res.output
     assert message in res.output
     assert "request" not in video_ref_edit
