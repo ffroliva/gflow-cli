@@ -114,10 +114,12 @@ gflow video t2v "a hot air balloon over Tokyo at sunrise"
 
 What happens:
 
-1. `gflow-cli` reuses the saved Playwright session — no browser opens (headless).
-2. It creates an ephemeral Flow project, mints a reCAPTCHA Enterprise token via the live page, POSTs to `aisandbox-pa.googleapis.com/v1/video:batchAsyncGenerateVideoText` (see [`samples/README.md`](../samples/README.md) for the captured request/response shapes).
-3. Polls the operation every ~5 seconds via `POST /v1/video:batchCheckAsyncVideoGenerationStatus` until a terminal status.
+1. `gflow-cli` reuses the saved Chrome profile. For a measured request shape (text-to-video at measured settings is one), Chrome starts headless only to mint the reCAPTCHA token, and the request goes to Flow over direct HTTP. Other shapes drive Flow's UI, headless where that was measured and headed otherwise; [BROWSER_MODES](BROWSER_MODES.md) lists every command, and `--browser-visibility headed` (or `GFLOW_CLI_BROWSER_VISIBILITY=headed`) shows the window.
+2. Without `--project` it creates a scratch Flow project and submits the generation.
+3. It polls the operation until a terminal status.
 4. Downloads the resulting `.mp4` to a date-partitioned path under `$GFLOW_CLI_OUTPUT_DIR/videos/<YYYY-MM-DD>/`.
+
+With `--json`, the result reports the path taken: `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`.
 
 **Typical wall-clock:** 60–180 seconds for an 8-second Veo clip. Imagen image jobs (`gflow image t2i` / `i2i`) finish in 10–30 seconds — closer to a single shot.
 
@@ -214,7 +216,7 @@ gflow image t2i "a peaceful mountain lake at dawn" -n 4 --model nano-pro
 What happens:
 
 1. One shared `batch_id` is minted.
-2. Four parallel POSTs to `batchGenerateImages`, each with its own random seed and a freshly-minted reCAPTCHA token (the tokens are single-use — minting per-shot is required).
+2. Each image gets its own random seed, and each submit carries a freshly minted reCAPTCHA token (tokens are single-use). `nano-pro` at count 4 is not a measured shape, so this run drives Flow's UI; with `nano2` (any aspect, count 1-4) Chrome runs headless only for the mint and one direct HTTP request carries all four seeds ([BROWSER_MODES](BROWSER_MODES.md)).
 3. Four signed `fifeUrl` responses arrive (each is a CDN URL on `flow-content.google` valid for ~5 minutes).
 4. Four files land at `$GFLOW_CLI_OUTPUT_DIR/images/<YYYY-MM-DD>/<media_name>_1.png` through `_4.png`.
 

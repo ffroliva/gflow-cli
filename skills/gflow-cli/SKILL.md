@@ -17,7 +17,7 @@ optimization_notes: |
 
 # gflow-cli skill
 
-`gflow-cli` is a Python CLI that drives [Google Flow](https://labs.google/fx/tools/flow) — Veo (T2V/I2V) and Imagen / Nano Banana — from the terminal, built for automation: agents generate on the user's own Flow account predictably and spend its credits along an accountable path. For measured request shapes it starts Chrome headless only to mint the reCAPTCHA token and sends the request over direct HTTP; the remaining surfaces drive Flow's web UI in a headed Chrome session (Playwright). Per-command list: [`docs/BROWSER_MODES.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/BROWSER_MODES.md). Source: <https://github.com/ffroliva/gflow-cli>. Canonical command reference: [`docs/USAGE.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/USAGE.md).
+`gflow-cli` is a Python CLI that drives [Google Flow](https://labs.google/fx/tools/flow) — Veo (T2V/I2V) and Imagen / Nano Banana — from the terminal, built for automation: agents generate on the user's own Flow account predictably and spend its credits along an accountable path. For measured request shapes it starts Chrome headless only to mint the reCAPTCHA token and sends the request over direct HTTP; the remaining surfaces drive Flow's web UI through Playwright, headless where measured and headed otherwise. Every generation result reports `route` (`direct` / `ui`), `visibility` (`headless` / `headed`) and `retried`; `GFLOW_CLI_TRANSPORT=ui_automation` is the kill switch that sends every request through the UI. Per-command list: [`docs/BROWSER_MODES.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/BROWSER_MODES.md). Source: <https://github.com/ffroliva/gflow-cli>. Canonical command reference: [`docs/USAGE.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/USAGE.md).
 
 ## When to invoke this skill
 
@@ -91,11 +91,13 @@ gflow run --config <batch.json> [--project ID]            # JSON image batch; a 
                                                           # --project (or "project" in the config) reuses an existing project
 gflow run --config <batch.json> --project ID --resume     # skip rows already on disk + in the catalog (#934)
 # For accounts Flow serves flow.google.com (#639), t2i, i2i, and upscale are ported (a project is
-# created when --project is omitted, #864): i2i accepts local --ref files only, all
-# five aspects. Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). UUID references, an entity id without a name,
-# Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there (exit 36);
-# local-file video r2v takes --reference-entity with --reference-entity-name (#723).
+# created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
+# image UUID catalogued in the same --project (referenced in place, #995), all five
+# aspects. Images take a character by name (@Name, or --reference-entity with
+# --reference-entity-name; #723). Cross-project or uncaptioned UUIDs, an entity id without
+# a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
+# (exit 36); video r2v takes local --ref files and/or --reference-entity with
+# --reference-entity-name, and a character alone is enough (#723, #1213).
 # `gflow video extend` runs there one segment per call (accepts a Flow media UUID with
 # --project or a local video file with auto-created project, optional --duration 3..10,
 # up to 3 --ref images, and --max-credits pre-submit quote enforcement); -n > 1,
@@ -141,7 +143,7 @@ gflow character create --project <id> --name "<name>" --image <face.png> [--body
                        # a failure after the portrait upload is not retryable: run `character list` before re-running
 gflow character list --project <id>
 gflow character show <character-id> --project <id>
-gflow character rm --project <id> (--id <character-id> | --name "<name>") [--yes]   # delete (FREE)
+gflow character rm --project <id> (--id <character-id> | --name "<name>") [--yes]   # FREE; flow.google.com moves it to Trash (#1445)
 gflow character voices                                    # list the Gemini voice catalog
 
 # Scenes (Add Clip / compose ordered clips)

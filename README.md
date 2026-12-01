@@ -31,7 +31,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (direct HTTP; the browser only mints the reCAPTCHA token)
 
-| Command | Browser mode in v0.110.0 | Why |
+| Command | Browser mode in v0.111.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` at 9:16, count 1, no reference: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -61,7 +61,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (Flow's UI)
 
-| Command | Browser mode in v0.110.0 | Why |
+| Command | Browser mode in v0.111.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
@@ -69,7 +69,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `movie run` (with characters or instruction cards) | headed | Characters and instruction cards are set up in Flow's UI, which is not measured headless |
 | agent-only composer | the command's own launch (unmeasured) | Recognised only after the page loads, so it runs in the browser the command launched; no account available was served it ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), so headless on it is unmeasured |
 | `video r2v` (other shapes) | headed | Two or more references, a saved asset, a character or an `@` mention is not measured headless |
-| `video edit` | headed | gflow cannot drive it yet in either mode on an account served flow.google.com ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)) |
+| `video edit` | headed | On an account served flow.google.com, editing an existing clip by media id exits 23 in either mode ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)); a local clip reached the checked `jIps6` request in a $0 e2e with the submit aborted (2026-12-01); headless is unmeasured |
 | `video i2v --end-frame` | headed | Not a measured shape; a billed headless run was refused while headed completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `video upscale --scale 1080p` (menu) | headed | 1080p of a clip the local catalog does not hold as a measured direct source drives the download menu; not measured headless |
 | `scene create` | headed | Scenes are built in the UI |
@@ -84,7 +84,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **No browser**
 
-| Command | Browser mode in v0.110.0 | Why |
+| Command | Browser mode in v0.111.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -377,7 +377,7 @@ gflow-cli ships four agent entry points. Pick the one your tool reads first.
 | [**llms.txt**](llms.txt) | LLM-readable summary (llmstxt.org format) | Paste into ChatGPT, Claude, or Gemini to onboard the model |
 | [`skills/gflow-cli/SKILL.md`](skills/gflow-cli/SKILL.md) | Claude Code Skill | Symlink into `~/.claude/skills/` |
 
-An agent can also read the whole command tree from the CLI itself: `gflow --help --json`.
+An agent can also read the whole command tree from the CLI itself: `gflow --help --json`. Once per session, it should read `gflow docs overview` (the MCP server sends the same brief as its initialization instructions); MCP clients read every published page as the resources `gflow://docs` and `gflow://docs/{topic}`, and each error's `docs` member names the topic to read next.
 
 To connect an MCP client, see [How do I connect Claude Code, Cursor or Codex to Google Flow?](#how-do-i-connect-claude-code-cursor-or-codex-to-google-flow)
 

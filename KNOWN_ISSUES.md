@@ -913,7 +913,7 @@ This is because Chromium holds an exclusive lock on its SQLite cookie database w
 
 ### Flow's one-time upload-terms dialog blocks the FIRST upload on an account
 
-- **Status:** Mitigated · **Severity:** High until accepted (every `i2v --initial-frame` and `r2v --ref` on that account fails) · **Affects:** the migrated `flow.google.com` host, all versions through 0.71.0 · **Tracked:** [#719](https://github.com/ffroliva/gflow-cli/issues/719)
+- **Status:** Mitigated · **Severity:** High until accepted (every `i2v --initial-frame` and `r2v --ref` on that account fails) · **Affects:** the migrated `flow.google.com` host; through 0.71.0 it surfaced as a misleading 60 s upload timeout, and since 0.111.0 it is a typed exit 27 the moment the dialog opens · **Tracked:** [#719](https://github.com/ffroliva/gflow-cli/issues/719)
 
 Flow shows a one-time **"Rights to use this image"** confirmation the first time an account uploads a file. It renders **after** the file chooser has handed the file over, and Flow sends **nothing** until it is accepted — so the driver waited out its full 60 s budget for an upload request the page had already decided not to make, then reported:
 
@@ -927,6 +927,8 @@ the file — the upload never reached Flow or was dropped
 > **This entry previously said the opposite.** It read *"Affects: the legacy in-tree Compiled Growth worker, NOT `gflow-cli` itself"*, because *"gflow-cli's API-driven path bypasses this dialog entirely (the REST endpoint already implies acceptance)"*, with *"Workaround in gflow-cli: none needed."* That was true of the REST path and became false when the migrated driver started using the editor's **own** upload — so the entry a user hitting #719 would find was reassuring them about the exact thing that was breaking their run.
 
 **Mitigation** (v0.71.1): when the upload budget expires, the driver checks whether a dialog opened *during* the upload window and, if so, says so and points the user at the one-time acceptance instead of blaming the file.
+
+**Since v0.111.0** ([#1540](https://github.com/ffroliva/gflow-cli/issues/1540)) the driver no longer waits out the budget: every flow.google.com upload through the shared toolbar uploader (`video edit` and `video extend` sources and reference images, i2v frames, r2v image references and local `image i2i` references) exits 27 (`MediaUploadRejectedError`) as soon as `<flow-upload-consent-dialog>` opens before the upload request leaves the page. A dialog that opens after the request left is no longer counted as the blocker.
 
 **Workaround / how to clear it — once per account, ever:** open the project on `flow.google.com`, upload any image by hand, and accept the dialog. Uploads on that account then stop hitting *this* failure.
 

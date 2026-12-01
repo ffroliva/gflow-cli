@@ -854,10 +854,13 @@ Rules:
 - Write a **literal `@`** by doubling it: `@@` → `@` (e.g. `"ping me @@ 5pm"` →
   `ping me @ 5pm`). An `@` glued to a preceding word (`user@host`) is never a
   mention, so emails and handles are safe.
-- Unknown or ambiguous names fail fast with **exit 11** (`ConfigurationError`),
-  listing the available or colliding assets. If the asset catalog itself cannot be
-  loaded you get **exit 29** (`MentionIndexUnavailableError`) — so scripts can tell
-  "catalog unreachable" apart from "no such name".
+- Ambiguous names fail fast with **exit 11** (`ConfigurationError`), listing the
+  colliding assets. An unknown name is **exit 32** (`reference-not-found`) when the
+  flow.google.com character catalog loaded, and **exit 11** listing the available
+  assets when no flow.google.com catalog was loaded. If the asset catalog itself cannot be loaded you get
+  **exit 29** (`MentionIndexUnavailableError`) — so scripts can tell "catalog
+  unreachable" apart from "no such name"; on flow.google.com an image mention instead
+  falls back to the first word after `@`, and a video mention exits 29.
 
 `@Name` and `--reference-entity <id>` resolve to the **same** wire
 (`referenceEntities`) and dedupe against each other: reach for `@Name` for the
@@ -1162,7 +1165,8 @@ upload fallback).
 Reference-to-video (Flow "ingredients"): condition a generation on reference
 images, saved characters, or both. At least one `--ref` or `--reference-entity` is
 required; with neither the command is a usage error (exit 2), the same rule as the MCP
-tool's `mode="r2v"`. Per-model cap, counting images and characters together: `omni-flash`
+tool's `mode="r2v"`. A video clip is not a reference: a clip in `--ref` exits 2 before any
+browser starts and names `gflow video edit <clip> "<prompt>" --ref <image>` (#1540). Per-model cap, counting images and characters together: `omni-flash`
 and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. On flow.google.com a `--reference-entity`
 without its `--reference-entity-name` is refused before submit (exit 36). Fires
 `batchAsyncGenerateVideoReferenceImages`.
@@ -2694,6 +2698,11 @@ use. When set:
   add it to the row. A check never fails the run and never moves or deletes the file.
   Single-prompt only — `--json` rejects
   multi-prompt batches with a Click usage error.
+- Every `image t2i/i2i` and `video t2v/i2v/r2v` result also carries `route`
+  (`direct` when the request went over direct HTTP, `ui` when Flow's UI was driven),
+  `visibility` (`headless` / `headed`, `null` when unknown) and `retried` (`true` when
+  Flow refused the first direct submit unbilled and the single retry produced the
+  result); see [BROWSER_MODES](BROWSER_MODES.md).
   **`model_name_type` is `null` when Flow served the account from
   `flow.google.com`** — that host's reply carries no model field, and gflow
   reports what it observed rather than echoing your `--model` back (#789; on

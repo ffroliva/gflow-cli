@@ -124,7 +124,7 @@ is one local file in an existing project, when the request would go direct once 
 and the `gflow_upscale_video` download-menu scales (720p, 270p, and 4K, whose headless run is unmeasured). A refusal Flow did not
 charge is retried once from a new headless browser; a second one is final (`WafRejectionError`,
 `charged: "no"`, `retryable: false`, `next_action: "wait"`). `headless` for any other Flow UI shape is
-unsupported in v0.108.0 ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The
+unsupported ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). The
 completed result (blocking and queued alike) carries `route` (`direct` / `ui`), `visibility`
 (`headless` / `headed`) and `retried` (`true` when the single retry ran). The per-command list
 is [BROWSER_MODES](BROWSER_MODES.md).
@@ -266,7 +266,10 @@ finished result on `tasks/get` has `isError: true` unless the job completed (see
 [Tools](#tools-executable-actions)).
 
 MCP tool failures return a structured error object built from the same RFC 9457
-Problem Details as the CLI, plus a **`retryable`** boolean. `retryable: true`
+Problem Details as the CLI, plus a **`retryable`** boolean. Beside `type`, `title`, `detail`
+and `remediation_hint`, the object carries `charged` (`no` / `maybe` / `yes`), `next_action`,
+`docs` (a `gflow://docs/<topic>` resource to read) and, when Flow accepted clips before the
+failure, `completed_media_ids`; [ERRORS](ERRORS.md) is the full member table. `retryable: true`
 marks a transient failure a scheduler can re-run without operator intervention —
 WAF/reCAPTCHA bounce (`WafRejectionError`), rate-limit (`RateLimitError`),
 transport timeout (`TransportTimeoutError` — but one raised after a submit click is
