@@ -20,14 +20,18 @@ _POLL_S = 0.5
 # Reported on #1540 (not re-measured here): Flow keeps the video "rights" consent in the
 # browser, not on the account, under localStorage key ``flow-video-upload-consent-dismissed``.
 # docs/superpowers/spikes/2026-12-01-video-upload-consent-storage.md
-VIDEO_CONSENT_NOTE = (
-    " Unlike the image consent, the video one is kept in this gflow profile's browser "
-    "storage, not on your Google account, so accepting it in your everyday Chrome does not "
-    "carry over. With no gflow command running on the profile (a running `gflow serve` or "
-    "`gflow mcp run` counts), start Chrome with `--user-data-dir=<profile_dir> "
-    "--password-store=basic` (`gflow auth list --json` shows `profile_dir`; without that "
-    "flag Chrome cannot read gflow's saved sign-in, and signing in again there breaks the "
-    "next gflow run), upload a video on flow.google.com by hand and accept it there."
+VIDEO_CONSENT_REMEDIATION = (
+    "Accept it once in Chrome on this gflow profile: with no gflow command using the "
+    "profile (a running `gflow serve` or `gflow mcp run` counts), start Chrome with "
+    "`--user-data-dir=<profile_dir>` (`gflow auth list --json` shows `profile_dir`; on macOS "
+    "and Linux add `--password-store=basic` so Chrome can read gflow's saved sign-in, #222, "
+    "Chrome ignores it on Windows), upload a video on flow.google.com by hand and accept "
+    "the one-time 'rights to use this video' dialog. Flow keeps the video acceptance in the "
+    "browser profile, not on your Google account (reported on #1540), so accepting it in "
+    "your everyday Chrome does not carry over. gflow does not accept it for you: it affirms "
+    "that YOU hold the rights to what you upload. If you see a different dialog instead "
+    "(an error, a quota notice, a re-login), that is the one blocking the upload. Nothing "
+    "was spent; re-run when done."
 )
 
 

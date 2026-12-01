@@ -1714,7 +1714,7 @@ async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
     page = _UploadPage(rights_dialog)
     with pytest.raises(MediaUploadRejectedError, match="upload-terms") as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
-    assert "upload any video by hand" in (caught.value.remediation_hint or "")
+    assert "--user-data-dir=<profile_dir>" in (caught.value.remediation_hint or "")
     assert len(page.clicks) == 2  # toolbar add, then its upload entry: no dialog button
     assert str(page.files).endswith(".mp4")  # a staged path, never the bytes in memory
 
@@ -1747,11 +1747,11 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert time.monotonic() - started < 5
     hint = caught.value.remediation_hint or ""
-    assert "upload any video by hand" in hint
-    assert "profile_dir" in hint
-    assert "not on your Google account" in hint
+    # The gflow-profile Chrome comes first; everyday Chrome does not carry the consent over.
+    assert hint.index("--user-data-dir=<profile_dir>") < hint.index("upload a video")
+    assert "upload any video" not in hint
     assert "once per account" not in hint
-    assert "--password-store=basic" in hint  # without it Chrome cannot read gflow's cookies
+    assert "macOS and Linux add `--password-store=basic`" in hint  # #222
     assert "gflow serve" in hint
     assert "gflow mcp run" in hint
     assert exit_code_for(caught.value) == 27

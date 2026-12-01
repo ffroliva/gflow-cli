@@ -31,10 +31,11 @@ returned on the next video upload.
 ## Consequences for gflow
 
 - A gflow profile has its own browser storage, so accepting the video consent in an everyday
-  Chrome does not carry over. The remediation for exit 27 on a video upload says so, and asks
-  the user to accept it once in Chrome started on the gflow profile directory with
-  `--password-store=basic` (the store gflow seals the profile's cookies with, #222), while no
-  gflow command, `gflow serve` or `gflow mcp run` is using that profile.
+  Chrome does not carry over. The remediation for exit 27 on a video upload first asks the
+  user to accept it once in Chrome started on the gflow profile directory (with
+  `--password-store=basic` on macOS and Linux, the store gflow seals the profile's cookies
+  with, #222; Chrome ignores the flag on Windows), while no gflow command, `gflow serve` or
+  `gflow mcp run` is using that profile.
 - The upload driver detects `<flow-upload-consent-dialog>` by element and fails at once with
   exit 27 when it opens before any upload request has left the page
   (`src/gflow_cli/api/transports/_mc_upload_consent.py`).
