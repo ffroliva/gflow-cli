@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -321,6 +322,47 @@ class TestI2iRefCap:
 
 
 class TestImageT2I:
+    def test_unknown_migrated_character_returns_reference_not_found(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        from gflow_cli.cli import main
+
+        client = _make_t2i_client()
+        characters = [{"entityId": "another", "entityInfo": {"displayName": "CatalogOnly"}}]
+        client.list_characters = AsyncMock(return_value=characters)
+        client._list_characters = AsyncMock(return_value=(characters, "batchexecute:Zzl0ze"))
+        out_dir = tmp_path / "out"
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            result = runner.invoke(
+                main,
+                [
+                    "image",
+                    "t2i",
+                    "@Missing cooks",
+                    "--project",
+                    "proj-1",
+                    "--out",
+                    str(out_dir),
+                    "--json",
+                ],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 32, result.output
+        error = json.loads(result.stdout)["error"]
+        assert error["type"].endswith("/reference-not-found")
+        assert error["exit_code"] == 32
+        assert error["charged"] == "no" and error["retryable"] is False
+        assert error["next_action"] == "fix_input"
+        assert "@Missing" in error["detail"] and "CatalogOnly" not in error["detail"]
+        assert "gflow character list --project <id>" in error["remediation_hint"]
+        client.generate_image.assert_not_called()
+        client.generate_images_batch.assert_not_called()
+
     def test_t2i_single_image_writes_one_file(self, runner: CliRunner, tmp_path: Path) -> None:
         images = [_make_generated_image(media_name="m1")]
         client = _make_t2i_client(images=images)

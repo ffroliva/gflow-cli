@@ -638,6 +638,10 @@ def _unported_i2v_form(request: GenerateVideoRequest) -> str | None:
     return None
 
 
+def _missing_character_name(ids: tuple[str, ...], names: tuple[str, ...]) -> bool:
+    return len(ids) > len(names) or not all(names[: len(ids)])
+
+
 def _unported_form(request: GenerateVideoRequest) -> str | None:
     """The noun for what this request asks of the new host that is not driven yet,
     or ``None`` when the composer takes it. i2v is ported for local start/end frames
@@ -658,7 +662,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
     # that need it. This one is on the path every request takes.
     if request.reference_entities and request.mode is not Mode.R2V:
         return "character references"
-    if len(request.reference_entities) > len(request.reference_entity_names):
+    if _missing_character_name(request.reference_entities, request.reference_entity_names):
         # Attached by name through the `@` picker; an id alone has nothing to type, and
         # would otherwise fail later as a confusing chip-count mismatch.
         return "a character given by entity id without a name"
@@ -727,7 +731,7 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.
-    if len(request.reference_entities) > len(request.reference_entity_names):
+    if _missing_character_name(request.reference_entities, request.reference_entity_names):
         return "a character given by entity id without a name"
     if request.instructions:
         return "Agent instructions"

@@ -685,6 +685,31 @@ async def test_character_mentions_land_as_entity_chips() -> None:
     assert {c["reference_type"] for c in page.chips} == {"entity"}
 
 
+@pytest.mark.parametrize("history_prompts", ["store", "redacted"])
+async def test_character_attachment_logs_respect_prompt_history(
+    monkeypatch: pytest.MonkeyPatch, history_prompts: str
+) -> None:
+    from structlog.testing import capture_logs
+
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "history_prompts", history_prompts)
+    page = FakeEntityPage(entities={"Kael": "ent-kael"})
+    with capture_logs() as logs:
+        committed = await MigratedComposer().attach_character_entities(
+            page, entity_ids=("ent-kael",), names=("Kael",)
+        )
+    assert committed == ("ent-kael",)
+    assert page.committed == ["Kael"]
+    (event,) = [entry for entry in logs if entry["event"] == "migrated.character_entities_attached"]
+    assert event["entity_ids"] == ["ent-kael"]
+    if history_prompts == "redacted":
+        assert "names" not in event
+    else:
+        assert event["names"] == ["Kael"]
+
+
 async def test_the_option_titled_exactly_the_name_is_committed_directly() -> None:
     """Measured 2026-10-13: images captioned "Sussy …" ranked ABOVE the character "Sussy".
     The option whose own title IS the name is reached in one ArrowDown run and committed
