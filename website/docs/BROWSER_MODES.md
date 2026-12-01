@@ -13,7 +13,7 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 ## Headless (direct HTTP, the browser only mints the token)
 
-| Command | Browser mode in v0.110.0 | Why |
+| Command | Browser mode in v0.111.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` at 9:16, count 1, no reference: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -48,7 +48,7 @@ browser has been measured, so `auto` runs them headless.
 
 ## Headed (Flow's UI)
 
-| Command | Browser mode in v0.110.0 | Why |
+| Command | Browser mode in v0.111.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet in either mode (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)), so headless is unmeasured |
@@ -56,13 +56,13 @@ browser has been measured, so `auto` runs them headless.
 | `movie run` (with characters or instruction cards) | headed | Characters are created or attached and instruction cards are synced in Flow's UI, which is not measured headless; scene requests carry no resolution, so no scene goes direct |
 | agent-only composer | the command's own launch (unmeasured) | gflow recognises the agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) only after the page loads, so it runs in the browser the command launched: headed for most UI commands, headless for a measured headless surface such as a plain `movie run`. No account available was served it, so headless on it is unmeasured ([spike](superpowers/spikes/2026-11-30-headless-movie-and-agent-only.md)). `--browser-visibility headed` shows the window |
 | `video r2v` (other shapes) | headed | Two or more references, a saved asset, a character, an `@` mention, more than one output or `--ui-mode agentic` is not measured headless; reference-to-video is not measured over direct HTTP |
-| `video edit` | headed | On an account served flow.google.com, gflow cannot drive it yet in either mode (exit 23, [#1605](https://github.com/ffroliva/gflow-cli/issues/1605)), so headless is unmeasured |
+| `video edit` | headed | On an account served flow.google.com, editing an existing clip by media id exits 23 in either mode ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)); a local clip reached the checked `jIps6` request in a $0 e2e with the submit aborted (2026-12-01); headless is unmeasured |
 | `video i2v --end-frame` | headed | An end frame, or a start frame that is already in the project, is not a measured shape. A billed headless run was refused as unusual activity (unbilled) while the headed control completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `video upscale --scale 1080p` (menu) | headed | 1080p of a clip the local catalog does not hold as a measured direct source is planned through the download menu and launches headed; not measured headless (the menu offered no 1080p on the clip tried). A planned direct 1080p that falls back to the menu at run time stays in the headless browser it launched |
 | `scene create` | headed | Reads the retired labs.google session token; refused identically headless and headed on an account served flow.google.com (HTTP 410), so headless is unmeasured ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554), [#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `scene show` | headed | As `scene create` |
-| `character create` | headed | On an account served flow.google.com, gflow cannot drive it yet in either mode ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)), so headless is unmeasured |
-| `character list` | headed | Reads the project's characters (also `character show` and `character rm`); headless is unmeasured until a character can be created ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)) |
+| `character create` | headed | On an account served flow.google.com, `--image` / `--body-image` creates the character in Flow's editor; `--face-prompt` still reads a labs.google route that host refuses (exit 7, [#1587](https://github.com/ffroliva/gflow-cli/issues/1587)); headless is unmeasured |
+| `character list` | headed | Reads the project's characters (also `character show` and `character rm`, which moves a character to Flow's Trash on flow.google.com); headless is unmeasured |
 | `instructions add` | headed | Every `instructions` subcommand reads a labs.google route that an account served flow.google.com refuses, identically headless and headed, so headless is unmeasured ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
 | `data sync` | headed | Reads the project in the profile's browser |
@@ -79,7 +79,7 @@ These conditions also send a request that would otherwise go direct to the heade
 
 ## No browser
 
-| Command | Browser mode in v0.110.0 | Why |
+| Command | Browser mode in v0.111.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
@@ -165,7 +165,7 @@ below (the in-flight count, the start history, the armed page) carries from one 
   every request through Flow's UI, headed, as before v0.108.0.
 - An explicit `--browser-visibility headless` (or `GFLOW_CLI_BROWSER_VISIBILITY` / the deprecated
   `GFLOW_CLI_HEADLESS=true`) also runs the other Flow UI shapes headless at the user's choice; this is
-  unsupported in v0.108.0, see [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
+  unsupported, see [#1554](https://github.com/ffroliva/gflow-cli/issues/1554).
 
 Evidence: [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)
 ([#1371](https://github.com/ffroliva/gflow-cli/issues/1371)).

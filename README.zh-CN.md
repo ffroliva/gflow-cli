@@ -23,7 +23,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.110.0 中的浏览器模式 | 原因 |
+| 命令 | v0.111.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 的文生图（任意宽高比，数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro`：已测量的图片请求形态 |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -53,7 +53,7 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.110.0 中的浏览器模式 | 原因 |
+| 命令 | v0.111.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
@@ -61,7 +61,7 @@
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
-| `video edit` | headed | 在 flow.google.com 账户上 gflow 暂时无法在任一模式下驱动（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)） |
+| `video edit` | headed | 在 flow.google.com 账户上，按媒体 ID 编辑已有片段时在任一模式下均以退出码 23 结束（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；本地片段在 2026-12-01 的 $0 e2e 中到达已校验的 `jIps6` 请求（提交被中止）；无头模式尚未测量 |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 1080p` (menu) | headed | 本地媒体库中没有的片段的 1080p 驱动下载菜单；未测量无头运行 |
 | `scene create` | headed | 场景在 UI 中构建 |
@@ -76,7 +76,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.110.0 中的浏览器模式 | 原因 |
+| 命令 | v0.111.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |

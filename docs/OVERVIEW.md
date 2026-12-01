@@ -31,6 +31,8 @@ Inspect capabilities, schemas, and active models offline before building prompts
 
 ## 2. Generation Modes, Frames, References, and Characters
 
+**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
+
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
 - **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
@@ -40,6 +42,7 @@ Inspect capabilities, schemas, and active models offline before building prompts
 ### Videos
 - **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`.
 - **Aspects:** `9:16` (portrait) or `16:9` (landscape) — no square video.
+- **A local clip plus reference images is `video edit`** (`gflow video edit <clip> "<prompt>" --ref <image>`, MCP `gflow_edit_video`), not `r2v`: `video r2v` / `video gen` with a clip in `--ref` exit `2`, and `gflow_generate_video` with a clip in `reference_images` returns `bad-parameter`, both naming the edit command.
 - **Mutually exclusive inputs:** never combine a start/end frame (`--initial-frame` / `initial_frame` / `--end-frame`) with reference images/entities (`--ref` / `reference_images` / `reference_entities`); CLI refuses with exit `2` and MCP returns `bad-parameter`.
 - **Wait vs async tasks (MCP):** generation tools default to `wait=true` (blocks until completion, which may hit client timeouts on long videos). Pass `wait=false` to enqueue and poll `tasks/get` (cancel pre-submit with `tasks/cancel` or `gflow cancel <task_id>`).
 
@@ -49,8 +52,8 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 - **Characters:**
   - `image t2i`/`i2i` and `gflow_generate_image` reference characters inline in the prompt using `@Name` (`character list` / `gflow_character_list` gives IDs and names).
   - `video r2v` and `gflow_generate_video(mode="r2v")` pass character IDs (`--reference-entity` / `reference_entities`) **paired 1-to-1 in order** with their display names (`--reference-entity-name` / `reference_entity_names`). Passing an ID without its matching name fails pre-submit.
-  - Characters are not accepted on `t2v` or `i2v`.
-- **Host limitations on `flow.google.com` (`exit 36`):** on an account served `flow.google.com`, gflow cannot drive chains, agentic instructions, `image batch`, or cross-project references yet (`next_action: none`). `video edit` runs on `flow.google.com` with Omni models; with a media UUID source, `reference_images` are refused.
+  - A `t2v` with a character is refused before submit (exit `36`); use `r2v`, which runs with a character alone, and `video generate --reference-entity` routes there. `i2v` takes no characters (the CLI has no `--reference-entity` on it).
+- **Host limitations on `flow.google.com` (`exit 36`):** on an account served `flow.google.com`, gflow cannot drive chains, agentic instructions, `image batch`, or cross-project references yet (`next_action: none`). `video edit` targets `flow.google.com` with Omni models; editing an existing clip by media UUID can fail with exit `23` ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605), open), while a local clip reached its checked `jIps6` request in a $0 e2e with the submit aborted (2026-12-01); and with a media UUID source, `reference_images` are refused.
 - **Output path safety (MCP):** `out_file` on MCP tools must resolve inside `GFLOW_CLI_OUTPUT_DIR` (relative filenames are safest); path traversal outside it fails pre-submit.
 
 ---
@@ -72,7 +75,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 
 Every failure follows [RFC 9457](ERRORS.md): CLI `--json` returns `{"status": "fail", "error": {...}}` (except non-interactive `gflow media trash --json` without `--yes`, which emits the `ProblemDetails` object bare at top level) and MCP tools return `{"status": ..., "error": {...}}` with `isError: true`. Branch on `isError`, not on the status string: `error`, `failed`, `rate_limited` and `invalid_tools` are all failures. A call that fails the tool's input schema returns `isError: true` with a plain validation message and no envelope. When parsing CLI JSON failures, fall back to reading top-level fields (`type`, `docs`, etc.) if `"error"` is absent.
 
-Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe|yes`), `next_action`, `retryable`, `operation_id` (when known), and `docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
+Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe|yes`), `next_action`, `retryable`, `operation_id` (when known), `completed_media_ids` (clips Flow accepted before a failure, when any), and `docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
 
 ### `next_action` Decision Table
 

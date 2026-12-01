@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.111.0] — 2026-12-01
+
 ### Added
 
 - **Agent guidance: once-per-session overview, MCP `gflow://docs/{topic}` resources, and `docs` pointer on every error ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)).**
@@ -70,7 +72,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held equal to the registered MCP tool count, as the hero rows already were. Test-only.
 
 ### Fixed
-
 
 - **The flow.google.com image e2e tests assert the route each run took.** On an account
   served flow.google.com, text-to-image at measured settings now goes direct, so three tests
@@ -7802,7 +7803,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...HEAD
+[0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/ffroliva/gflow-cli/compare/v0.107.0...v0.108.0
