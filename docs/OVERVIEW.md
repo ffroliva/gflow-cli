@@ -62,7 +62,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
   - **Images (`t2i`, `i2i`, `2k` upscale):** draw from a per-model daily image quota, not Veo credits.
   - **Free utilities:** `auth status|renew`, `credits user|list`, `models`, `capabilities`, `docs`, `data list|stats|download`, `media trash|restore`, `scene create --out-file`, `instructions`, `character create --image`, `video upscale` (`720p`/`1080p`/`270p`), `video assemble`, `video captions`, `video transcribe`, `audio narrate`.
 - **Pre-submit credit cap:** pass `--max-credits N` (`max_credits` on MCP, or env `GFLOW_CLI_MAX_CREDITS`) on billed video commands to inspect Flow's quote before submit. Unreadable or over-cap quotes abort pre-submit with exit `45` (`CreditCapExceededError`, `charged: no`).
-- **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters all credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`).
+- **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`). `gflow_upscale_image` stays registered: its `2k` scale draws from the image quota, but the cost of `4k` has not been measured, so do not request `4k` in no-spend mode.
 - **Golden rule on failures — NEVER auto-resend ambiguous writes:**
   Every error envelope carries `charged` (`no` | `maybe` | `yes`) and `next_action`. A billed video or image submit carries a single-use reCAPTCHA token and is sent at most once (`reconcile`). If `charged` is `maybe` or `yes`, inspect the project (`gflow data list` / Flow UI / `operation_id`) before regenerating to avoid double-billing.
 
@@ -70,7 +70,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 
 ## 4. Error Envelopes, `next_action`, and Exit Codes
 
-Every failure follows [RFC 9457](ERRORS.md): CLI `--json` returns `{"status": "fail", "error": {...}}` (except non-interactive `gflow media trash --json` without `--yes`, which emits the `ProblemDetails` object bare at top level) and MCP tools return `{"status": "error"|"failed", "error": {...}}` with `isError: true`. When parsing CLI JSON failures, fall back to reading top-level fields (`type`, `docs`, etc.) if `"error"` is absent.
+Every failure follows [RFC 9457](ERRORS.md): CLI `--json` returns `{"status": "fail", "error": {...}}` (except non-interactive `gflow media trash --json` without `--yes`, which emits the `ProblemDetails` object bare at top level) and MCP tools return `{"status": ..., "error": {...}}` with `isError: true`. Branch on `isError`, not on the status string: `error`, `failed`, `rate_limited` and `invalid_tools` are all failures. A call that fails the tool's input schema returns `isError: true` with a plain validation message and no envelope. When parsing CLI JSON failures, fall back to reading top-level fields (`type`, `docs`, etc.) if `"error"` is absent.
 
 Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe|yes`), `next_action`, `retryable`, `operation_id` (when known), and `docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
 
@@ -88,7 +88,7 @@ Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe
 
 ### Exit Code Families (CLI)
 
-Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4–9` -> `40–44`, `8` -> `3`).
+Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` -> `40`–`44`, and `8` -> `3`).
 
 | Legacy | Mode 2 | Family / Typical Cause | Action |
 |---|---|---|---|

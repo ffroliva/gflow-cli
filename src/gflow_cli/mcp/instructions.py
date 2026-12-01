@@ -46,13 +46,14 @@ generation or work around the policy; ask the operator to restart without `--no-
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image` (image upscale is account-tier
-  gated; confirm with the user if an option spends credits).
+  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image` (`2k` draws from the image
+  quota; the cost of `4k` has not been measured, so do not request `4k` in this mode).
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, and `gflow://docs/known-issues` for known issues.
 
 ## Errors, `charged`, `next_action`, and `docs`
-Every failure returns an RFC 9457 error envelope with `charged` (`no|maybe|yes`),
+Every application failure returns an RFC 9457 error envelope (a call that fails the tool's
+input schema returns only a plain validation message) with `charged` (`no|maybe|yes`),
 `next_action` (`retry`, `retry_after`, `wait`, `reauth`, `fix_input`, `reconcile`, `none`),
 `retryable`, and `docs` (`gflow://docs/<topic>`). Read the topic named in `error.docs`
 rather than retrying blindly.
