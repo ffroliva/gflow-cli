@@ -31,6 +31,7 @@ from gflow_cli.api.transports._common import (
     safe_page_url,
 )
 from gflow_cli.api.transports._mc_upload_consent import (
+    UPLOAD_CONSENT_DIALOG,
     VIDEO_CONSENT_NOTE,
     await_reply_or_consent,
     consent_count,
@@ -1874,6 +1875,15 @@ async def _open_upload_chooser(page: Page) -> Any:
         ) from e
 
 
+async def _dialog_opened(page: Page, before: int) -> bool:
+    try:
+        return await page.locator(DIALOG).count() > before
+    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
+        # A dead or navigated page raises here too; escaping would replace a
+        # mapped exit 27 with an unmapped traceback (#752).
+        return False
+
+
 async def toolbar_upload(  # noqa: PLR0913
     page: Page,
     files: Any,
@@ -1929,45 +1939,37 @@ async def toolbar_upload(  # noqa: PLR0913
         await chooser.set_files(files)
         try:
             answer = await await_reply_or_consent(
-                page,
-                reply,
-                timeout_s=timeout_s,
-                consent_before=consent_before,
-                request_name=request_name,
-                route=route,
-                remediation=upload_terms_remediation(noun),
-                sent=lambda: sent,
+                page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
+            )
+            blocked = (
+                f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
+                f"no {request_name} request left the page"
             )
         except TimeoutError:
-            try:
-                opened = await page.locator(DIALOG).count() > dialogs_before
-            except Exception:  # noqa: BLE001 - a probe is never the failure it reports
-                # A dead or navigated page raises here too; escaping would replace a
-                # mapped exit 27 with an unmapped traceback (#752).
-                opened = False
-            if opened and not sent:
+            if sent or not await _dialog_opened(page, dialogs_before):
+                went_out = (
+                    "the request left the page and Flow did not answer in time"
+                    if sent
+                    else "no upload request ever left the page"
+                )
                 raise MediaUploadRejectedError(
                     detail=(
-                        f"migrated host: a dialog opened after the file was chosen and no "
-                        f"{request_name} request left the page — most likely Flow's one-time "
-                        f"upload-terms confirmation (host=migrated)"
+                        f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
+                        f"of choosing the file — {went_out}"
                     ),
                     route=route,
-                    remediation_hint=upload_terms_remediation(noun),
+                    remediation_hint=timeout_hint,
                 ) from None
-            went_out = (
-                "the request left the page and Flow did not answer in time"
-                if sent
-                else "no upload request ever left the page"
+            answer, blocked = None, (
+                f"a dialog opened after the file was chosen and no {request_name} request "
+                "left the page — most likely Flow's one-time upload-terms confirmation"
             )
+        if answer is None:  # the send is held behind a dialog gflow does not accept
             raise MediaUploadRejectedError(
-                detail=(
-                    f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
-                    f"of choosing the file — {went_out}"
-                ),
+                detail=f"migrated host: {blocked} (host=migrated)",
                 route=route,
-                remediation_hint=timeout_hint,
-            ) from None
+                remediation_hint=upload_terms_remediation(noun),
+            )
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)

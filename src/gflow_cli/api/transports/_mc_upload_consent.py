@@ -10,8 +10,6 @@ import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from gflow_cli.errors import MediaUploadRejectedError
-
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
@@ -37,18 +35,15 @@ async def consent_count(page: Page) -> int:
     return await page.locator(UPLOAD_CONSENT_DIALOG).count()
 
 
-async def await_reply_or_consent(  # noqa: PLR0913
+async def await_reply_or_consent(
     page: Page,
     reply: asyncio.Future[tuple[int, str | None]],
     *,
     timeout_s: float,
     consent_before: int,
-    request_name: str,
-    route: str,
-    remediation: str,
     sent: Callable[[], bool],
-) -> tuple[int, str | None]:
-    """Wait for ``reply``; raise exit 27 as soon as the consent modal appears unsent.
+) -> tuple[int, str | None] | None:
+    """Wait for ``reply``; return ``None`` as soon as the consent modal appears unsent.
 
     The modal blocks the send until a human accepts it, so waiting out a video's
     size-scaled budget (minutes) would only delay the same answer. A modal that opens
@@ -66,15 +61,7 @@ async def await_reply_or_consent(  # noqa: PLR0913
             except Exception:  # noqa: BLE001 - a probe is never the failure it reports
                 shown = False
             if shown and not sent() and not reply.done():
-                raise MediaUploadRejectedError(
-                    detail=(
-                        f"migrated host: Flow's upload-terms consent dialog "
-                        f"({UPLOAD_CONSENT_DIALOG}) opened and no {request_name} request "
-                        "left the page (host=migrated)"
-                    ),
-                    route=route,
-                    remediation_hint=remediation,
-                ) from None
+                return None
     if reply.done():  # it landed while the last consent probe ran
         return reply.result()
     raise TimeoutError

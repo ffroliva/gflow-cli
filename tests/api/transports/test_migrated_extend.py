@@ -1843,9 +1843,6 @@ async def test_a_reply_that_lands_during_the_last_consent_probe_is_not_a_timeout
         reply,
         timeout_s=0.01,
         consent_before=0,
-        request_name="upload",
-        route="ui",
-        remediation="",
         sent=lambda: False,
     )
     assert got == (200, "ok")
