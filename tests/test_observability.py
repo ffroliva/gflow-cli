@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tomllib
+import warnings
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -80,20 +81,23 @@ def test_show_locals_is_false_in_exception_renderer():
 
 
 def test_text_renderer_formats_exceptions_without_leaking_locals(monkeypatch):
-    fake_tty = StringIO()
-    fake_tty.isatty = lambda: True  # type: ignore[method-assign]
-    monkeypatch.setattr("sys.stderr", fake_tty)
+    fake_stderr = StringIO()
+    monkeypatch.setattr("sys.stderr", fake_stderr)
     configure_logging(LogFormat.TEXT, LogLevel.INFO)
     log = structlog.get_logger("test")
-    try:
-        _secret_token = "DO_NOT_LEAK_text_xyz123"
-        raise ValueError("boom")
-    except ValueError:
-        log.exception("oops")
-    output = fake_tty.getvalue()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            _secret_token = "DO_NOT_LEAK_text_xyz123"
+            raise ValueError("boom")
+        except ValueError:
+            log.exception("oops")
+    output = fake_stderr.getvalue()
     assert "oops" in output
     assert "ValueError: boom" in output
     assert "DO_NOT_LEAK_text_xyz123" not in output
+    # structlog 24.x/25.x warn when a pre-rendered string reaches ConsoleRenderer.
+    assert [str(w.message) for w in caught] == []
 
 
 def test_logs_go_to_stderr_not_stdout(monkeypatch):

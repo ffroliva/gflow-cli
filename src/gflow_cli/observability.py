@@ -3,10 +3,9 @@
 Public API:
     * :func:`configure_logging` — bootstrap structlog. TTY auto-detection
       decides between text (human) and JSON (machine-parseable) renderers
-      when ``LogFormat.AUTO`` is selected. Mounts an
-      :class:`structlog.processors.ExceptionRenderer` configured with
-      ``show_locals=False`` so frame-local variables (which can contain
-      auth tokens, signed URLs, ...) NEVER reach the wire.
+      when ``LogFormat.AUTO`` is selected. Exceptions render without
+      frame-local variables (which can contain auth tokens, signed URLs, ...):
+      ``show_locals=False`` on the JSON path, ``plain_traceback`` on the text path.
     * :func:`emit_error_event` — structured ``error_raised`` event for any
       caught :class:`gflow_cli.errors.GFlowError`. Stable fields:
       ``error_class``, ``problem`` (RFC 9457 Problem Details), ``cli_command``.
@@ -85,33 +84,33 @@ def configure_logging(
     JSON logs use an explicit
     :class:`structlog.processors.ExceptionRenderer` +
     :class:`structlog.tracebacks.ExceptionDictTransformer` pair to keep frame
-    locals out of serialized exceptions. TEXT logs use the default exception
-    formatter, which produces the string expected by ``ConsoleRenderer`` and
-    does not include frame locals.
+    locals out of serialized exceptions. TEXT logs let ``ConsoleRenderer``
+    format the exception with ``plain_traceback``: its default formatter is
+    Rich's, which prints frame locals.
     """
     log_format = LogFormat.JSON if resolves_to_json(log_format) else LogFormat.TEXT
 
-    timestamper = structlog.processors.TimeStamper(fmt="iso", utc=True)
-    if log_format == LogFormat.TEXT:
-        exc_renderer = structlog.processors.ExceptionRenderer()
-    else:
-        exc_renderer = structlog.processors.ExceptionRenderer(
-            structlog.tracebacks.ExceptionDictTransformer(show_locals=False),
-        )
-    shared_processors: list[Any] = [
+    processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,
-        timestamper,
+        structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
-        exc_renderer,
     ]
-    renderer: Any
     if log_format == LogFormat.TEXT:
-        renderer = structlog.dev.ConsoleRenderer(colors=True)
+        processors.append(
+            structlog.dev.ConsoleRenderer(
+                colors=True, exception_formatter=structlog.dev.plain_traceback
+            )
+        )
     else:
-        renderer = structlog.processors.JSONRenderer()
+        processors += [
+            structlog.processors.ExceptionRenderer(
+                structlog.tracebacks.ExceptionDictTransformer(show_locals=False),
+            ),
+            structlog.processors.JSONRenderer(),
+        ]
     structlog.configure(
-        processors=[*shared_processors, renderer],
+        processors=processors,
         # WARNING by default: a command prints its result, not its progress (#1041).
         wrapper_class=structlog.make_filtering_bound_logger(_LEVELS[log_level]),
         # Route to stderr: the default PrintLoggerFactory writes to stdout,
