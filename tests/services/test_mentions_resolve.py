@@ -526,6 +526,7 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
         # The same character passed by name alone binds to its catalog id once.
         ((), ("Sussy",), ("sussy",), ("Sussy",), False),
         ((), ("sussy",), ("sussy",), ("Sussy",), False),
+        ((), ("Sussy", "ByName"), ("sussy",), ("Sussy", "ByName"), False),
     ],
 )
 async def test_character_mentions_keep_explicit_names_paired_with_their_ids(

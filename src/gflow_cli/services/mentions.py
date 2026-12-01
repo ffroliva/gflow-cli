@@ -404,8 +404,9 @@ def _merge_entity_mentions(
             ids.append(mention.id)
             names.append(mention.name)
             # The same character passed by name alone is now bound to its id: attach it once.
-            key = mention.name.casefold()
-            by_name = [name for name in by_name if name.casefold() != key]
+            # lower(), as the catalog match itself compares names.
+            key = mention.name.lower()
+            by_name = [name for name in by_name if name.lower() != key]
         else:
             by_name.append(mention.name)
 
