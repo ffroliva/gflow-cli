@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 import structlog
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 
 from gflow_cli import docs_catalog
 from gflow_cli.errors import ConfigurationError
@@ -268,6 +269,61 @@ _DOC_CAP_BYTES = 64 * 1024
 _MAX_HEADINGS_IN_FOOTER = 25
 _HEADINGS_CAP_BYTES = 1024
 
+#: Bundled documentation slugs exposed over MCP (#1604): published user/operator/agent
+#: guides only (matches ``website/docs/`` mirrors, excluding dated
+#: ``live-verification-*`` logs and unpublished maintainer notes).
+MCP_DOC_SLUGS: frozenset[str] = frozenset(
+    {
+        "account-safety",
+        "architecture",
+        "authentication",
+        "browser-modes",
+        "capabilities",
+        "character",
+        "configuration",
+        "data-layer",
+        "debugging",
+        "development",
+        "e2e-testing",
+        "errors",
+        "external-storage",
+        "film-image-recipe",
+        "instructions",
+        "mcp",
+        "media-library",
+        "movie",
+        "overview",
+        "prompt-expansion",
+        "security",
+        "sponsors",
+        "telemetry",
+        "tools",
+        "usage",
+        "user-guide",
+    }
+)
+
+
+def _utf8_line_prefix(encoded: bytes, budget: int) -> str:
+    """Return a UTF-8 prefix of at most *budget* bytes trimmed to a clean newline boundary."""
+    prefix = encoded[: max(0, budget)].decode("utf-8", errors="ignore")
+    last_nl = prefix.rfind("\n")
+    return prefix[:last_nl] if last_nl > 0 else prefix
+
+
+def _unclosed_fence(text: str) -> str:
+    """Return the unclosed triple-backtick opening fence if *text* ends mid-block, else ``""``."""
+    fence = ""
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if not fence:
+            if stripped.startswith("```"):
+                ticks = len(stripped) - len(stripped.lstrip("`"))
+                fence = "`" * ticks
+        elif stripped.startswith(fence) and not stripped[len(fence) :].strip():
+            fence = ""
+    return fence
+
 
 def _cap_doc(text: str, slug: str) -> str:
     """Bound oversized documentation pages (body + footer) to 64 KB (#1604)."""
@@ -289,11 +345,16 @@ def _cap_doc(text: str, slug: str) -> str:
         f"Ask the operator to run `gflow docs --search <term>` or `gflow docs {slug}` "
         "in a terminal if an omitted section is needed.]"
     )
-    prefix_budget = max(0, _DOC_CAP_BYTES - len(footer.encode("utf-8")) - 2)
-    prefix = encoded[:prefix_budget].decode("utf-8", errors="ignore")
-    last_nl = prefix.rfind("\n")
-    if last_nl > 0:
-        prefix = prefix[:last_nl]
+    footer_bytes = len(footer.encode("utf-8"))
+    prefix = _utf8_line_prefix(encoded, _DOC_CAP_BYTES - footer_bytes - 2)
+    fence = _unclosed_fence(prefix)
+    if fence:
+        closing = f"\n{fence}"
+        prefix = _utf8_line_prefix(
+            encoded, _DOC_CAP_BYTES - footer_bytes - 2 - len(closing.encode("utf-8"))
+        )
+        if _unclosed_fence(prefix):
+            return f"{prefix}{closing}\n\n{footer}"
     return f"{prefix}\n\n{footer}"
 
 
@@ -306,12 +367,10 @@ def _cap_doc(text: str, slug: str) -> str:
     ),
 )
 async def docs_index() -> str:
-    """Return a compact index of bundled documentation topics (#1604)."""
-    all_topics = docs_catalog.topics()
-    if not all_topics:
+    """Return a compact index of published documentation topics (#1604)."""
+    regular = [t for t in docs_catalog.topics() if t.slug in MCP_DOC_SLUGS]
+    if not regular:
         return "No bundled documentation topics are available in this installation."
-    regular = [t for t in all_topics if not t.slug.startswith("live-verification-")]
-    release_logs = len(all_topics) - len(regular)
     lines = [
         "# gflow documentation — topic index",
         "",
@@ -321,11 +380,6 @@ async def docs_index() -> str:
     for topic in regular:
         desc = topic.summary or topic.title
         lines.append(f"- `{topic.slug}` — {desc}")
-    if release_logs:
-        lines.append(
-            f"- `live-verification-*` — {release_logs} dated release verification records "
-            "(pass any full slug to `gflow://docs/<slug>`)"
-        )
     return "\n".join(lines)
 
 
@@ -335,16 +389,20 @@ async def docs_index() -> str:
     description="Markdown content of one bundled gflow documentation topic, capped at 64 KB.",
 )
 async def docs_topic(topic: str) -> str:
-    """Return one bundled documentation topic by slug or filename, capped at 64 KB (#1604)."""
+    """Return one published documentation topic by slug or filename, capped at 64 KB (#1604)."""
     bounded = topic[:100]
     try:
         entry = docs_catalog.resolve(topic)
-    except ConfigurationError:
-        available = [t.slug for t in docs_catalog.topics()]
+    except ConfigurationError as exc:
+        available = [t.slug for t in docs_catalog.topics() if t.slug in MCP_DOC_SLUGS]
         key = bounded.strip().lower().removesuffix(".md").replace("_", "-")
         near = docs_catalog.closest_matches(key, available)
         hint = f" Did you mean {', '.join(near)}?" if near else ""
-        return (
+        raise ResourceNotFoundError(
             f"Unknown documentation topic {bounded!r}.{hint} Read gflow://docs for the topic index."
+        ) from exc
+    if entry.slug not in MCP_DOC_SLUGS:
+        raise ResourceNotFoundError(
+            f"Unknown documentation topic {bounded!r}. Read gflow://docs for the topic index."
         )
     return _cap_doc(docs_catalog.read(entry), entry.slug)

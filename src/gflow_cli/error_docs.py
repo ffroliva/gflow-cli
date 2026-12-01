@@ -38,10 +38,10 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}waf-rejection": "account-safety",
     # Browser modes & Flow UI surfaces
     f"{_PREFIX}browser-session-closed": "browser-modes",
-    f"{_PREFIX}flow-agent-ui": "browser-modes",
-    f"{_PREFIX}flow-host-migrated": "browser-modes",
+    f"{_PREFIX}flow-agent-ui": "debugging",
+    f"{_PREFIX}flow-host-migrated": "capabilities",
     f"{_PREFIX}relaunch-failed": "browser-modes",
-    f"{_PREFIX}ui-mode-unavailable": "browser-modes",
+    f"{_PREFIX}ui-mode-unavailable": "configuration",
     # Account tier / capability gates
     f"{_PREFIX}extend-unavailable": "capabilities",
     f"{_PREFIX}server-cancel-unavailable": "capabilities",
@@ -69,11 +69,11 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}video-model-selection": "debugging",
     f"{_PREFIX}wire-format": "debugging",
     # Model / mode rules
-    f"{_PREFIX}model-mode-incompatibility": "overview",
+    f"{_PREFIX}model-mode-incompatibility": "capabilities",
     # Asset references & uploads
-    f"{_PREFIX}media-upload-rejected": "reference-strategies",
-    f"{_PREFIX}mention-index-unavailable": "reference-strategies",
-    f"{_PREFIX}reference-not-found": "reference-strategies",
+    f"{_PREFIX}media-upload-rejected": "media-library",
+    f"{_PREFIX}mention-index-unavailable": "media-library",
+    f"{_PREFIX}reference-not-found": "media-library",
     # Security boundaries
     f"{_PREFIX}security": "security",
     # Credits, parameters, pipelines & general error reference
@@ -114,12 +114,6 @@ def cli_docs_pointer(problem_type: str | None) -> str:
 def mcp_docs_pointer(problem_type: str | None) -> str:
     """MCP resource URI pointer for *problem_type*, e.g. ``gflow://docs/authentication``."""
     return f"gflow://docs/{topic_for_type(problem_type)}"
-
-
-def with_cli_docs(error: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy of *error* with ``docs`` formatted as ``gflow docs <topic>``."""
-    ptype = error.get("type")
-    return {**error, "docs": cli_docs_pointer(ptype if isinstance(ptype, str) else None)}
 
 
 def with_mcp_docs(error: dict[str, Any]) -> dict[str, Any]:

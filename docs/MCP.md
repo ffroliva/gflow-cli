@@ -227,8 +227,8 @@ version that names only the registered credit-free tools and never advertises re
 tools.
 
 ### Resources (Context feeds)
-* `gflow://docs`: Bounded index of bundled documentation topics (`live-verification-*` release logs summarized as one line so the index stays under 16 KB — [#1604](https://github.com/ffroliva/gflow-cli/issues/1604)).
-* `gflow://docs/{topic}`: Reads any bundled page (slug or filename, e.g. `gflow://docs/overview` or `gflow://docs/errors`), capped at 64 KB with top-level `##` headings listed on truncation and path-traversal refused via dictionary lookup. Error envelopes carry the matching resource URI in `error.docs`.
+* `gflow://docs`: Bounded index of published documentation topics (`MCP_DOC_SLUGS`, excluding dated `live-verification-*` logs and unpublished maintainer specs — [#1604](https://github.com/ffroliva/gflow-cli/issues/1604)).
+* `gflow://docs/{topic}`: Reads any published topic (slug or filename, e.g. `gflow://docs/overview` or `gflow://docs/errors`), raising an MCP not-found resource error on unknown or excluded slugs. Pages over 64 KB are truncated with fence-safe Markdown cleanup and top-level `##` headings listed; path-traversal is refused via dictionary lookup. Error envelopes carry the matching resource URI in `error.docs`.
 * `gflow://docs/mcp-guide`: A specialized, agent-targeted guide instructing the LLM to use the registered MCP tools (rather than running raw shell wrapper commands).
 * `gflow://docs/known-issues`: Bounded index of KNOWN_ISSUES.md (titles + status, a few KB — #501); read `gflow://docs/known-issues/{slug}` for one issue's full text (capped at 16 KB). The old behavior injected the whole ~70 KB file per fetch.
 * `gflow://db/schema`: Exposes SQLite schema definitions, allowing agents to understand project and media tables.

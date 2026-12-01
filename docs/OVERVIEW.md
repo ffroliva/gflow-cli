@@ -50,7 +50,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
   - `image t2i`/`i2i` and `gflow_generate_image` reference characters inline in the prompt using `@Name` (`character list` / `gflow_character_list` gives IDs and names).
   - `video r2v` and `gflow_generate_video(mode="r2v")` pass character IDs (`--reference-entity` / `reference_entities`) **paired 1-to-1 in order** with their display names (`--reference-entity-name` / `reference_entity_names`). Passing an ID without its matching name fails pre-submit.
   - Characters are not accepted on `t2v` or `i2v`.
-- **Unsupported migrated shapes (`exit 36`):** chains, agentic instructions, `image batch`, and cross-project references are not retryable (`next_action: none`). `video edit` runs on `flow.google.com` with Omni models; with a media UUID source, `reference_images` are refused.
+- **Host limitations on `flow.google.com` (`exit 36`):** on an account served `flow.google.com`, gflow cannot drive chains, agentic instructions, `image batch`, or cross-project references yet (`next_action: none`). `video edit` runs on `flow.google.com` with Omni models; with a media UUID source, `reference_images` are refused.
 - **Output path safety (MCP):** `out_file` on MCP tools must resolve inside `GFLOW_CLI_OUTPUT_DIR` (relative filenames are safest); path traversal outside it fails pre-submit.
 
 ---
@@ -111,10 +111,10 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4–9` -> `40–44`
 | `21` | `21` | `ChainPartialError` (earlier links billed & saved) | Resume with `--resume-from` |
 | `22`, `35`, `36`, `39` | `22`, `35`, `36`, `39` | Tier/capability gate (`upscale-unavailable`, `server-cancel-unavailable`, `extend-unavailable`, `flow-host-migrated`, `flow-access-unavailable`) | Terminal for this call |
 | `23`, `25`, `28`, `31` | `23`, `25`, `28`, `31` | UI selector drift (23), Agent UI (25), UI mode unavailable (28), Flow app error (31) | Check [BROWSER_MODES.md](BROWSER_MODES.md) / [DEBUGGING.md](DEBUGGING.md) |
-| `24`, `26`, `27`, `32` | `24`, `26`, `27`, `32` | Engine unavailable (24), media attribution (26), upload rejected (27), ref not found (32) | Check [REFERENCE_STRATEGIES.md](REFERENCE_STRATEGIES.md) |
+| `24`, `26`, `27`, `32` | `24`, `26`, `27`, `32` | Engine unavailable (24), media attribution (26), upload rejected (27), ref not found (32) | Check [MEDIA_LIBRARY.md](MEDIA_LIBRARY.md) |
 | `33` | `33` | `gflow doctor` findings present (diagnostic status, not an error class) | Read findings |
 | `37` | `37` | `InsufficientCreditsError` (account credits too low for selected model) | `wait` / cheaper model |
-| `45` | `45` | `CreditCapExceededError` (quote unreadable or above `--max-credits`) | Raise cap or cheaper model |
+| `45` | `45` | `CreditCapExceededError` (quote unreadable or above `--max-credits`) | Ask user before raising cap, or pick cheaper model |
 | `80` | `80` | Partial `image t2i`/`i2i` save (`--count > 1`) | Download `missing_media_ids` |
 
 **Follow the `docs` pointer:** whenever an error includes `"docs": "gflow docs <topic>"` or `"docs": "gflow://docs/<topic>"`, fetch that single topic first rather than guessing flags or retrying blindly.

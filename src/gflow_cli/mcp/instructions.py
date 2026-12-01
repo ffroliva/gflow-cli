@@ -12,16 +12,18 @@ from gflow_cli import docs_catalog
 from gflow_cli.errors import ConfigurationError
 
 _MCP_PREFACE = (
-    "Use registered MCP tools (not shell `gflow` commands). Read `gflow://docs` for "
-    "the topic index or `gflow://docs/<topic>` (from `error.docs`) when a call fails.\n\n"
+    "Use registered MCP tools (not shell `gflow` commands). Always confirm with the user "
+    "before starting a credit-spending generation or raising `max_credits`. Read `gflow://docs` "
+    "for the topic index or `gflow://docs/<topic>` (from `error.docs`) when a call fails.\n\n"
 )
 
 _FALLBACK_OVERVIEW = (
     "# gflow-cli Agent Overview\n\n"
     "Call `gflow_auth_status` before generation. Inspect models with `gflow_list_models` "
-    "and capabilities with `capabilities://self`. Cap video spend with `max_credits`. "
-    "Never blindly resend when `charged` is `yes` or `maybe` (`next_action: reconcile`). "
-    "On any error, inspect `next_action`, `charged`, and read `error.docs` (`gflow://docs/<topic>`)."
+    "and capabilities with `capabilities://self`. Cap video spend with `max_credits` (confirm with "
+    "the user before raising it). Never blindly resend when `charged` is `yes` or `maybe` "
+    "(`next_action: reconcile`). On any error, inspect `next_action`, `charged`, and read "
+    "`error.docs` (`gflow://docs/<topic>`)."
 )
 
 _NO_SPEND_INSTRUCTIONS = """\
@@ -37,11 +39,15 @@ generation or work around the policy; ask the operator to restart without `--no-
 - **Discovery & status (0 credits):** `gflow_auth_status`, `gflow_get_credits`,
   `gflow_list_projects`, `gflow_list_models`, `gflow_list_tools`, `gflow_usage_stats`,
   `gflow_doctor_composer`, `capabilities://self`.
-- **Characters, instructions, media & recovery (0 credits):** `gflow_character_list`,
+- **Characters, media & recovery (0 credits):** `gflow_character_list`,
   `gflow_character_show`, `gflow_character_voices`, `gflow_character_create` (from local image),
-  `gflow_instructions_*`, `gflow_media_trash`, `gflow_media_restore`, `gflow_download_media`.
-- **Local media & narration (0 Flow credits):** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`.
+  `gflow_media_trash`, `gflow_media_restore`, `gflow_download_media`.
+- **Agent instructions (0 credits):** `gflow_instructions_add`, `gflow_instructions_apply`,
+  `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
+  `gflow_instructions_toggle_mode`.
+- **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
+  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image` (image upscale is account-tier
+  gated; confirm with the user if an option spends credits).
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, and `gflow://docs/known-issues` for known issues.
 

@@ -12,17 +12,18 @@ from __future__ import annotations
 import asyncio
 import hmac
 import io
+import json
 import os
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import structlog
 from mcp.server import MCPServer
 from mcp.server.caching import CacheableMethod, CacheHint
 from mcp.server.mcpserver.context import Context
-from mcp.types import CallToolResult, InputRequiredResult
+from mcp.types import CallToolResult, InputRequiredResult, TextContent
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse, Response
@@ -30,6 +31,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from gflow_cli import __version__
 from gflow_cli.config import get_settings, reset_settings
+from gflow_cli.error_docs import with_mcp_docs
 from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp import tasks_extension as tasks_module
 from gflow_cli.mcp.envelope_status import is_failure
@@ -74,40 +76,74 @@ _CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
 tasks_extension = TasksExtension()
 
 
-class GflowMCPServer(MCPServer):
-    """``MCPServer`` that flags a tool's failure envelope with ``isError`` (#1453, #1464).
+def _is_mcp_docs_pointer(value: object) -> bool:
+    return isinstance(value, str) and value.startswith("gflow://docs/")
 
-    Every tool returns its envelope as a plain dict, so the SDK reports even a
-    failure as a successful result. A plain ``tools/call`` whose
-    ``structuredContent`` has a failure ``status`` (``envelope_status.FAILURE_STATUSES``,
-    the set ``envelope_status.outcome_of`` counts for telemetry) is returned with
-    ``isError: true``; ``structuredContent`` itself is unchanged. The check runs
-    after ``super().call_tool``, so output-schema validation has already run, and
-    it covers envelopes built outside ``_guarded`` too. Other statuses
-    (``ok``, ``pending``, ``completed``, ...) are left as they are.
-    """
+
+def _normalize_failure_docs(structured: dict[str, Any]) -> dict[str, Any] | None:
+    """Ensure failed MCP envelopes always carry a ``gflow://docs/<topic>`` pointer (#1604)."""
+    raw_err = structured.get("error")
+    if isinstance(raw_err, dict):
+        err = cast("dict[str, Any]", raw_err)
+        if _is_mcp_docs_pointer(err.get("docs")):
+            return None
+        return {**structured, "error": with_mcp_docs(err)}
+    if is_failure(structured) and not _is_mcp_docs_pointer(structured.get("docs")):
+        return with_mcp_docs(structured)
+    return None
+
+
+def _replace_json_text_content(content: list[Any], normalized: dict[str, Any]) -> list[Any] | None:
+    """Keep JSON ``TextContent`` aligned when ``structured_content``'s ``docs`` is rewritten."""
+    serialized = json.dumps(normalized, ensure_ascii=False)
+    updated: list[Any] = []
+    changed = False
+    for block in content:
+        if isinstance(block, TextContent):
+            try:
+                parsed = json.loads(block.text)
+            except ValueError:
+                updated.append(block)
+                continue
+            if isinstance(parsed, dict):
+                updated.append(block.model_copy(update={"text": serialized}))
+                changed = True
+                continue
+        updated.append(block)
+    return updated if changed else None
+
+
+class GflowMCPServer(MCPServer):
+    """``MCPServer`` enforcing failure ``isError`` (#1453, #1464) and ``docs`` (#1604)."""
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
     ) -> CallToolResult | InputRequiredResult:
         result = await super().call_tool(name, arguments, context)
-        if (
-            isinstance(result, CallToolResult)
-            and not result.is_error
-            and is_failure(result.structured_content)
-        ):
-            return result.model_copy(update={"is_error": True})
-        return result
+        if not isinstance(result, CallToolResult):
+            return result
+        updates: dict[str, Any] = {}
+        sc: object = result.structured_content
+        if isinstance(sc, dict):
+            sc_dict = cast("dict[str, Any]", sc)
+            normalized = _normalize_failure_docs(sc_dict)
+            if normalized is not None:
+                updates["structured_content"] = normalized
+                if content := _replace_json_text_content(list(result.content), normalized):
+                    updates["content"] = content
+        if not result.is_error and is_failure(cast("object", result.structured_content)):
+            updates["is_error"] = True
+        return result.model_copy(update=updates) if updates else result
 
 
 # ``MCPServer`` is the mcp>=2 successor to ``FastMCP`` (which 2.0.0 deleted).
 # The decorator API is unchanged; ``version`` is now a first-class constructor
 # argument, so the old ``server._mcp_server.version = ...`` private-API poke is
-# gone.
+# gone. Boot-time ``_apply_no_spend_policy`` populates ``instructions`` via
+# ``_sync_instructions`` so no disk doc is read at module import time.
 server = GflowMCPServer(
     name=_SERVER_NAME,
     version=_SERVER_VERSION,
-    instructions=build_mcp_instructions(no_spend=False),
     cache_hints=_CACHE_HINTS,
     extensions=[tasks_extension],
 )

@@ -3,23 +3,36 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
+
+_REPO = Path(__file__).resolve().parents[2]
+_REPO_DOCS = _REPO / "docs"
+_WEBSITE_DOCS = _REPO / "website" / "docs"
 
 
 @pytest.mark.asyncio
-async def test_docs_index_is_bounded_and_lists_core_topics() -> None:
-    from gflow_cli.mcp.resources import docs_index
+async def test_docs_index_is_bounded_and_matches_published_website_docs() -> None:
+    from gflow_cli.mcp.resources import MCP_DOC_SLUGS, docs_index
+
+    canonical_names = {f.name for f in _REPO_DOCS.iterdir() if f.is_file()}
+    expected_published = {
+        p.stem.lower().replace("_", "-")
+        for p in _WEBSITE_DOCS.glob("*.md")
+        if p.name in canonical_names
+    }
+    assert MCP_DOC_SLUGS == expected_published
 
     index = await docs_index()
     assert len(index.encode("utf-8")) < 16 * 1024
     for slug in ("overview", "errors", "authentication", "account-safety"):
         assert f"`{slug}`" in index
     assert "gflow://docs/{topic}" in index or "gflow://docs/<topic>" in index
-    # Live verification logs are summarized rather than listed one per release.
-    assert "live-verification-v0.100.0" not in index
-    assert "live-verification" in index.lower()
+    assert "live-verification" not in index.lower()
 
 
 @pytest.mark.asyncio
@@ -62,25 +75,37 @@ async def test_docs_topic_does_not_collide_with_known_issues_or_mcp_guide(
 
 
 @pytest.mark.asyncio
-async def test_docs_topic_rejects_traversal_and_bounds_reflected_input() -> None:
-    from gflow_cli.mcp.resources import docs_topic
+async def test_docs_topic_raises_not_found_on_unknown_excluded_or_traversal(
+    mcp_server: Any,
+) -> None:
+    from gflow_cli import docs_catalog
+    from gflow_cli.mcp.resources import MCP_DOC_SLUGS, docs_topic
 
-    traversal = await docs_topic("../../../../etc/passwd")
-    assert "gflow://docs" in traversal
-    assert "root:" not in traversal
+    for bad in ("../../../../etc/passwd", ".."):
+        with pytest.raises(ResourceNotFoundError) as exc_info:
+            await docs_topic(bad)
+        assert "gflow://docs" in str(exc_info.value)
 
-    dotdot = await docs_topic("..")
-    assert "gflow://docs" in dotdot
+    with pytest.raises(ResourceNotFoundError) as long_exc:
+        await docs_topic("x" * 500)
+    assert "x" * 101 not in str(long_exc.value)
 
-    long_bad = "x" * 500
-    refusal = await docs_topic(long_bad)
-    assert "gflow://docs" in refusal
-    assert "x" * 101 not in refusal
+    excluded = next(
+        t.slug for t in docs_catalog.topics() if t.slug.startswith("live-verification-")
+    )
+    assert excluded not in MCP_DOC_SLUGS
+    with pytest.raises(ResourceNotFoundError):
+        await docs_topic(excluded)
+    with pytest.raises(ResourceNotFoundError):
+        await docs_topic("reference-strategies")
+
+    with pytest.raises(ResourceNotFoundError):
+        await mcp_server.read_resource("gflow://docs/nonexistent")
 
 
 @pytest.mark.asyncio
-async def test_docs_topic_caps_oversized_pages_with_headings() -> None:
-    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc, docs_topic
+async def test_docs_topic_caps_oversized_pages_and_closes_code_fences() -> None:
+    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc, _unclosed_fence, docs_topic
 
     content = await docs_topic("usage")
     assert len(content.encode("utf-8")) <= _DOC_CAP_BYTES
@@ -94,18 +119,71 @@ async def test_docs_topic_caps_oversized_pages_with_headings() -> None:
     capped = _cap_doc(synthetic, "synthetic")
     assert len(capped.encode("utf-8")) <= _DOC_CAP_BYTES
 
-
-def test_mcp_instructions_populated_and_within_token_budget(mcp_server: Any) -> None:
-    instructions = mcp_server.instructions
-    assert instructions is not None
-    assert len(instructions) <= 22_000
-    init_opts = mcp_server._lowlevel_server.create_initialization_options()
-    assert init_opts.instructions == instructions
-    for marker in ("gflow://docs/", "next_action", "charged", "max_credits"):
-        assert marker in instructions
+    fenced_lines = ["## Section\n", "```json\n"] + [f'"line_{i}": {i},\n' for i in range(5000)]
+    fenced_doc = "".join(fenced_lines) + "```\n"
+    fenced_capped = _cap_doc(fenced_doc, "synthetic")
+    assert len(fenced_capped.encode("utf-8")) <= _DOC_CAP_BYTES
+    assert _unclosed_fence(fenced_capped) == ""
+    assert "\n```\n\n[truncated at 64 KB." in fenced_capped
 
 
-def test_mcp_instructions_respect_no_spend_truth_rule(
+def test_docs_catalog_topics_caches_per_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import docs_catalog
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "ALPHA.md").write_text("# Alpha\n\nSummary line.\n", encoding="utf-8")
+
+    scans = 0
+    real_iterdir = Path.iterdir
+
+    def counting_iterdir(self: Path):  # type: ignore[no-untyped-def]
+        nonlocal scans
+        if self == docs_dir:
+            scans += 1
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", counting_iterdir)
+    monkeypatch.setattr(docs_catalog, "_docs_dir", lambda: docs_dir)
+    docs_catalog.clear_cache()
+
+    first = docs_catalog.topics()
+    first.clear()
+    second = docs_catalog.topics()
+    third = docs_catalog.topics()
+    assert scans == 1
+    assert [t.slug for t in second] == ["alpha"]
+    assert [t.slug for t in third] == ["alpha"]
+
+    docs_catalog.clear_cache()
+    docs_catalog.topics()
+    assert scans == 2
+
+
+def test_mcp_instructions_populated_at_boot_with_confirmation_rule(mcp_server: Any) -> None:
+    from gflow_cli.mcp import server as server_mod
+
+    fresh = server_mod.GflowMCPServer(name="probe", version="0.0.0")
+    assert fresh.instructions is None
+
+    saved = server_mod.server._lowlevel_server.instructions
+    try:
+        server_mod._sync_instructions()
+        instructions = mcp_server.instructions
+        assert instructions is not None
+        assert len(instructions) <= 22_000
+        init_opts = mcp_server._lowlevel_server.create_initialization_options()
+        assert init_opts.instructions == instructions
+        assert "confirm" in instructions.lower()
+        for marker in ("gflow://docs/", "next_action", "charged", "max_credits"):
+            assert marker in instructions
+    finally:
+        server_mod.server._lowlevel_server.instructions = saved
+
+
+def test_mcp_instructions_and_overview_match_registered_tool_names(
     mcp_server: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from gflow_cli.mcp import server as server_mod
@@ -113,6 +191,14 @@ def test_mcp_instructions_respect_no_spend_truth_rule(
     monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
     server_mod._register_surfaces()
     mgr = server_mod.server._tool_manager
+    registered_all = {t.name for t in mgr.list_tools()}
+
+    overview_text = (_REPO_DOCS / "OVERVIEW.md").read_text(encoding="utf-8")
+    overview_tools = set(re.findall(r"`(gflow_[a-z0-9_]+)`", overview_text))
+    assert overview_tools <= registered_all, (
+        f"docs/OVERVIEW.md mentions unknown MCP tools: {sorted(overview_tools - registered_all)}"
+    )
+
     saved_tools = {n: mgr.get_tool(n) for n in server_mod._SPEND_TOOLS}
     saved_instructions = server_mod.server._lowlevel_server.instructions
     try:
@@ -121,6 +207,11 @@ def test_mcp_instructions_respect_no_spend_truth_rule(
         no_spend_text = server_mod.server.instructions or ""
         assert "NO-SPEND" in no_spend_text
         assert "NOT registered" in no_spend_text
+
+        surfaces_section = no_spend_text.split("## Available Surfaces", 1)[1].split("## ", 1)[0]
+        listed_no_spend = set(re.findall(r"`(gflow_[a-z0-9_]+)`", surfaces_section))
+        registered_no_spend = {t.name for t in mgr.list_tools()}
+        assert listed_no_spend == registered_no_spend
 
         monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
         server_mod._apply_no_spend_policy()
@@ -142,3 +233,4 @@ def test_mcp_instructions_fallback_when_docs_unavailable(monkeypatch: pytest.Mon
     fallback = build_mcp_instructions(no_spend=False)
     assert "gflow://docs/" in fallback
     assert "next_action" in fallback
+    assert "confirm" in fallback.lower()

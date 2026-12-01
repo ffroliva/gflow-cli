@@ -461,3 +461,90 @@ async def test_auth_status_and_media_trash_envelopes_carry_mcp_docs_pointer() ->
     trash_res = await gflow_media_trash(media_id="m-1", confirm=False)
     assert trash_res["status"] == "error"
     assert trash_res["error"]["docs"] == "gflow://docs/errors"
+
+
+@pytest.mark.asyncio
+async def test_all_mcp_error_envelope_producers_emit_valid_mcp_docs_pointer(
+    tmp_path: Path,
+) -> None:
+    from gflow_cli.auth.verification import FlowSessionOutcome
+    from gflow_cli.errors import AuthExpiredError
+    from gflow_cli.mcp import generation_params
+    from gflow_cli.mcp.auth_status_errors import auth_status_error
+    from gflow_cli.mcp.media_trash_tools import gflow_media_trash
+    from gflow_cli.mcp.resources import MCP_DOC_SLUGS
+    from gflow_cli.mcp.tools import (
+        _error_payload,
+        _gflow_error_dict,
+        _masked_unexpected_dict,
+        _rate_limited_envelope,
+        task_payload,
+    )
+
+    envelopes: list[tuple[str, dict[str, Any]]] = [
+        ("gflow_error", _error_payload(_gflow_error_dict(AuthExpiredError("expired")))["error"]),
+        ("unexpected", _error_payload(_masked_unexpected_dict(RuntimeError("boom")))["error"]),
+        ("bad_param", generation_params.bad_param("Bad Param", "bad")["error"]),
+        (
+            "profile_error",
+            generation_params.profile_error(
+                "no-profile", "No Profile", "missing", next_action="reauth"
+            )["error"],
+        ),
+        ("rate_limited", _rate_limited_envelope()["error"]),
+        ("task_missing", task_payload("default", "missing-id", tmp_path / "missing.db")["error"]),
+    ]
+    auth_env = auth_status_error(
+        SimpleNamespace(outcome=FlowSessionOutcome.VERIFICATION_ERROR, detail="probe")
+    )
+    assert auth_env is not None
+    envelopes.append(("auth_status", auth_env))
+    trash_res = await gflow_media_trash(media_id="m-1", confirm=False)
+    envelopes.append(("media_trash", trash_res["error"]))
+
+    for label, err in envelopes:
+        docs_val = err.get("docs")
+        assert isinstance(docs_val, str) and docs_val.startswith("gflow://docs/"), (
+            f"{label}: expected gflow://docs/<topic>, got {docs_val!r}"
+        )
+        slug = docs_val.removeprefix("gflow://docs/")
+        assert slug in MCP_DOC_SLUGS, f"{label}: {slug!r} not in MCP_DOC_SLUGS"
+
+
+@pytest.mark.asyncio
+async def test_mcp_server_call_tool_normalizes_missing_or_cli_docs_fail_closed() -> None:
+    import json
+
+    from mcp.types import TextContent
+
+    from gflow_cli.mcp.server import GflowMCPServer
+
+    probe_server = GflowMCPServer(name="docs-normalizer-probe", version="0.0.0")
+
+    @probe_server.tool(name="dummy_cli_docs")
+    async def dummy_cli_docs() -> dict[str, Any]:
+        return {
+            "status": "error",
+            "error": {
+                "type": "https://gflow-cli.dev/errors/rate-limit",
+                "docs": "gflow docs account-safety",
+            },
+        }
+
+    @probe_server.tool(name="dummy_missing_docs")
+    async def dummy_missing_docs() -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "error": {"type": "https://gflow-cli.dev/errors/auth-expired"},
+        }
+
+    for tool_name, expected_docs in (
+        ("dummy_cli_docs", "gflow://docs/account-safety"),
+        ("dummy_missing_docs", "gflow://docs/authentication"),
+    ):
+        res = await probe_server.call_tool(tool_name, {})
+        assert res.is_error is True
+        assert res.structured_content is not None
+        assert res.structured_content["error"]["docs"] == expected_docs
+        assert res.content and isinstance(res.content[0], TextContent)
+        assert json.loads(res.content[0].text)["error"]["docs"] == expected_docs
