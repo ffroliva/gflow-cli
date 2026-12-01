@@ -27,6 +27,7 @@ from gflow_cli.api.character import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.errors import FlowHostMigratedError
 from gflow_cli.services.character_create import character_create, character_create_from_files
 
 console = Console()
@@ -74,6 +75,15 @@ def character() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...]) -> Path | None:
+    """Refuse a repeated file option: Flow's editor has one slot for it (#1385)."""
+    if len(value) > 1:
+        raise click.UsageError(
+            f"--{(param.name or '').replace('_', '-')} given more than once", ctx
+        )
+    return value[0] if value else None
+
+
 @spends_credits(True)
 @character.command("create")
 @click.option("--project", "project_id", required=True, help="Flow project id.")
@@ -87,7 +97,8 @@ def character() -> None:
     "--image",
     "image",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default=None,
+    multiple=True,
+    callback=_one_file,
     help=(
         "Build the character from this local image as its portrait instead of generating "
         "one (flow.google.com). Nothing is generated: no credits, no image quota."
@@ -97,7 +108,8 @@ def character() -> None:
     "--body-image",
     "body_image",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default=None,
+    multiple=True,
+    callback=_one_file,
     help="Local image for the body slot; only with --image.",
 )
 @click.option(
@@ -506,7 +518,9 @@ def rm(
     as_json: bool,
     profile: str | None,
 ) -> None:
-    """Delete a Character by --id or --name.
+    """Remove a Character by --id or --name.
+
+    On flow.google.com the character moves to Trash and can be restored there.
 
     Exactly one of --id or --name must be supplied.  An ambiguous name (multiple
     characters share it) exits with code 11; use --id to disambiguate.  FREE —
@@ -534,6 +548,18 @@ def rm(
     )
 
 
+def _character_rm_route(client: FlowApiClient) -> str:
+    route = client.served_route(prefer_migrated=False)
+    if route == "blocked":
+        raise FlowHostMigratedError(
+            detail=(
+                "Flow served this project on flow.google.com, which the labs host setting disables."
+            ),
+            remediation_hint="Set GFLOW_CLI_FLOW_HOST=auto to move the character to Trash.",
+        )
+    return route
+
+
 async def _run_rm(
     *,
     profile_dir: Path,
@@ -545,18 +571,23 @@ async def _run_rm(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
+        _character_rm_route(client)
         char = await client.get_character(project_id, entity_id=entity_id, name=name)
+        trash = _character_rm_route(client) == "migrated"
         if not assume_yes and not as_json and output_format != "id":
+            prompt = "Move to Trash" if trash else "Delete"
             click.confirm(
-                f"Delete character {char.display_name!r} ({char.entity_id})?",
-                abort=True,
+                f"{prompt} character {char.display_name!r} ({char.entity_id})?", abort=True
             )
-        await client.delete_characters(project_id, [char.entity_id])
+        if trash:
+            await client.trash_character(project_id, char.entity_id)
+        else:
+            await client.delete_characters(project_id, [char.entity_id])
     if output_format == "json":
         json_output.emit(
             {
                 "status": "ok",
-                "deleted": {
+                ("trashed" if trash else "deleted"): {
                     "entity_id": char.entity_id,
                     "display_name": char.display_name,
                 },
@@ -565,7 +596,8 @@ async def _run_rm(
     elif output_format == "id":
         click.echo(char.entity_id)
     else:
-        click.echo(f"Deleted character {char.display_name!r} ({char.entity_id}).")
+        verb = "Trashed" if trash else "Deleted"
+        click.echo(f"{verb} character {char.display_name!r} ({char.entity_id}).")
 
 
 # ---------------------------------------------------------------------------

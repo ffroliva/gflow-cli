@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from click.testing import CliRunner
 
 from gflow_cli import cli_character
@@ -65,6 +66,9 @@ class _FakeClient:
             raise self._get_exc
         assert self._get_result is not None
         return self._get_result
+
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        return "labs"
 
     async def delete_characters(self, project_id: str, entity_ids: list[str]) -> None:
         self._deleted.append((project_id, list(entity_ids)))
@@ -261,6 +265,63 @@ def test_rm_json_output(monkeypatch):
     assert data["status"] == "ok"
     assert data["deleted"]["entity_id"] == "eid-alpha"
     assert deleted == [("proj-1", ["eid-alpha"])]
+
+
+def test_rm_on_flow_trashes_character(monkeypatch):
+    trashed: list = []
+
+    class _MigratedClient(_FakeClient):
+        def served_route(self, *, prefer_migrated: bool) -> str:
+            return "migrated"
+
+        async def trash_character(self, project_id: str, entity_id: str) -> None:
+            trashed.append((project_id, entity_id))
+
+        async def delete_characters(self, project_id: str, entity_ids: list[str]) -> None:
+            pytest.fail("a moved account must use Trash")
+
+    _patch(monkeypatch, get_result=_CHAR_A)
+    monkeypatch.setattr(
+        cli_character, "FlowApiClient", lambda **kw: _MigratedClient(get_result=_CHAR_A, **kw)
+    )
+    res = CliRunner().invoke(
+        main,
+        ["character", "rm", "--project", "proj-1", "--id", "eid-alpha", "--json"],
+        catch_exceptions=False,
+    )
+    assert res.exit_code == 0
+    assert json.loads(res.output)["trashed"]["entity_id"] == "eid-alpha"
+    assert trashed == [("proj-1", "eid-alpha")]
+
+
+@pytest.mark.parametrize("blocked_after_read", [False, True])
+def test_rm_on_blocked_host_never_deletes(monkeypatch, blocked_after_read):
+    deleted: list = []
+    reads: list = []
+
+    class _BlockedClient(_FakeClient):
+        def served_route(self, *, prefer_migrated: bool) -> str:
+            return "labs" if blocked_after_read and not reads else "blocked"
+
+        async def get_character(self, project_id, *, entity_id=None, name=None):
+            reads.append(project_id)
+            return await super().get_character(project_id, entity_id=entity_id, name=name)
+
+    _patch(monkeypatch, get_result=_CHAR_A)
+    monkeypatch.setattr(
+        cli_character,
+        "FlowApiClient",
+        lambda **kw: _BlockedClient(get_result=_CHAR_A, deleted=deleted, **kw),
+    )
+    res = CliRunner().invoke(
+        main,
+        ["character", "rm", "--project", "proj-1", "--id", "eid-alpha", "--yes"],
+        catch_exceptions=False,
+    )
+    assert res.exit_code == 36
+    assert "GFLOW_CLI_FLOW_HOST=auto" in res.output
+    assert deleted == []
+    assert reads == (["proj-1"] if blocked_after_read else [])
 
 
 def test_rm_requires_id_or_name():

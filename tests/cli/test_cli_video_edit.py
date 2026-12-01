@@ -266,3 +266,20 @@ def test_references_on_an_existing_clip_are_exit_11_before_any_browser(
     assert "not ported" in error["detail"]
     assert client.created == []
     assert client.edits == []
+
+
+@pytest.mark.parametrize("verb", ["r2v", "gen"])
+def test_a_video_clip_in_r2v_ref_is_a_usage_error_naming_video_edit(
+    tmp_path: Path, client: type[_RecordingClient], verb: str
+) -> None:
+    """#1540: a clip plus a reference image is `video edit`, so r2v refuses it (exit 2)."""
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(_PNG_BYTES)
+    res = CliRunner().invoke(
+        main, ["video", verb, "glow", "--ref", str(clip), "--ref", str(ref), "--project", _PID]
+    )
+    assert res.exit_code == 2, res.output
+    assert 'gflow video edit <clip> "<prompt>" --ref <image>' in res.output
+    assert client.created == []

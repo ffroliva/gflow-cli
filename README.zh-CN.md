@@ -23,7 +23,7 @@
 
 **无头**（直接 HTTP；浏览器只生成 reCAPTCHA 令牌）
 
-| 命令 | v0.110.0 中的浏览器模式 | 原因 |
+| 命令 | v0.111.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 的文生图（任意宽高比，数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro`：已测量的图片请求形态 |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
@@ -44,6 +44,7 @@
 | `video extend` | 在 `flow.google.com` 上为 headless；labs.google 上为 headed | 驱动 Flow 的扩展控件；已测量一次计费的无头扩展（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`GFLOW_CLI_TRANSPORT=ui_automation` 保持有头 |
 | `media trash` | 无浏览器或 headless | 直接读取可用时不使用浏览器发送；否则从 flow.google.com 页面发送，已测量可无头运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。`media restore` 同样。`GFLOW_CLI_TRANSPORT=ui_automation` 使页面回退保持有头 |
 | `image i2i --ref` | 单个本地文件为 headless | 在已有项目中仅使用一个本地参考文件、且文件上传后的请求可直接发送时：新文件直接上传并生成，项目中已有的文件通过 Flow 的 UI 附加，两者均在无头浏览器中运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）。多个文件、其他参考、角色或未测量的模型则保持有头 |
+| `image upload --project` | 上传到已有项目时为 headless | 与本地 `image i2i --ref` 文件相同的上传方式，按决定沿用该行（[#1200](https://github.com/ffroliva/gflow-cli/issues/1200)）。不带 `--project` 时，新项目通过 Flow 的 UI 创建，以 headed 运行 |
 | `video upscale --scale 720p` | 在 `flow.google.com` 上为 headless | 驱动下载菜单；720p 和 270p GIF 已测量可无头运行，0 积分（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 4k` | 在 `flow.google.com` 上为 headless（未测量） | 仅 Ultra；按决定沿用已测量的菜单路径（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video t2v --max-credits` | 仅因积分上限需要 UI 时为 headless | 显式指定的已测量形态（例如 `--model omni-1.2-flash --duration 4 --resolution 360p`）加上积分上限时，以无头方式读取 Flow 报价（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
@@ -52,16 +53,15 @@
 
 **有头**（Flow 的界面）
 
-| 命令 | v0.110.0 中的浏览器模式 | 原因 |
+| 命令 | v0.111.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
-| `image upload` | headed | 在 flow.google.com 账户上需要已停用的 labs.google 会话令牌（[#1023](https://github.com/ffroliva/gflow-cli/issues/1023)），因此从未观察到成功的无头上传 |
 | `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
-| `video edit` | headed | 在 flow.google.com 账户上 gflow 暂时无法在任一模式下驱动（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)） |
+| `video edit` | headed | 在 flow.google.com 账户上，按媒体 ID 编辑已有片段时在任一模式下均以退出码 23 结束（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；本地片段在 2026-12-01 的 $0 e2e 中到达已校验的 `jIps6` 请求（提交被中止）；无头模式尚未测量 |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 1080p` (menu) | headed | 本地媒体库中没有的片段的 1080p 驱动下载菜单；未测量无头运行 |
 | `scene create` | headed | 场景在 UI 中构建 |
@@ -76,7 +76,7 @@
 
 **不使用浏览器**
 
-| 命令 | v0.110.0 中的浏览器模式 | 原因 |
+| 命令 | v0.111.0 中的浏览器模式 | 原因 |
 |---|---|---|
 | `video assemble` | none | 本地 ffmpeg 处理 |
 | `video captions` | none | 本地 ffmpeg 处理 |
@@ -317,13 +317,6 @@ gflow auth login --browser chrome
 | 机器可读的自我描述 | `capabilities`、`--help --json`、`models`、`llms.txt`、Agent 技能 | — | — | — | — | Agent 技能 |
 | 每个版本都在真实 Flow 上实测 | 是（自 v0.54.0 起） | — | — | — | — | — |
 
-**我该选哪个？**
-
-- 想要在一个 PyPI 包里同时获得命令行和 MCP 服务器，并带有零扣费安全开关（`--no-spend`）和每个错误上的 `charged` 字段：选 gflow-cli。
-- 想要本地网页面板：选 [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp)。
-- 想要在多个 Google 账号间合并积分：选 [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent)。
-- 想要 Chrome 扩展和仪表盘：选 [crisng95/flowkit](https://github.com/crisng95/flowkit)。
-
 完整的计划列表见 [#1367](https://github.com/ffroliva/gflow-cli/issues/1367)。如果发现表格中有错误，欢迎提交 issue 或 pull request 更正。
 
 ## 常见问题
@@ -473,7 +466,7 @@ gflow-cli 由一个人维护。每个版本都在真实的 Google Flow 上验证
 [![Sponsor $5 one-time](https://img.shields.io/badge/☕_sponsor-$5_one--time-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=one-time&amount=5)
 [![Sponsor $5 a month](https://img.shields.io/badge/💖_sponsor-$5_a_month-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/ffroliva/sponsorships?frequency=monthly&amount=5)
 
-在工作中依赖 gflow-cli？每月的公司赞助档位会在英文版 README 展示贵司 Logo，Silver 及以上档位还享有优先处理 issue 的权益。所有赞助档位及其权益：[docs/SPONSORS.md](docs/SPONSORS.md)。
+在工作中依赖 gflow-cli，或希望触达它的用户？企业可以赞助英文版 README 顶部的推荐横幅或赞助者列表中的一行，均附带可追踪链接。详情：[docs/SPONSORS.md](docs/SPONSORS.md)。
 
 在你的 fork 中修复了 gflow-cli 的问题？欢迎[提交 issue](https://github.com/ffroliva/gflow-cli/issues) 或 pull request，合并到上游的修复对所有人都有帮助。
 

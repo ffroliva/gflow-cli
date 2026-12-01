@@ -136,22 +136,15 @@ _MCP_EXEMPT: dict[str, str] = {
     ),
     "run": "image-batch config runner (rows, batch:N and local-file refs) — not yet ported",
     "character rm": (
-        "irreversible deletion of a user-owned Flow entity — deliberately CLI-only, "
-        "same rule as `data prune`/`data errors prune`. The CLI gates it behind a "
-        "confirmation prompt that has no MCP equivalent, so an agent cannot take "
-        "informed consent on the user's behalf (the #481 shape). Note it is FREE, "
-        "so cost is NOT the reason — irreversibility is"
+        "project character removal is CLI-only. The labs route is irreversible, "
+        "and the interactive CLI confirmation has no MCP equivalent"
     ),
-    # Deferred with a named shape, not a policy exclusion (#861). The consumer that
-    # filed #861 IS an agent, so "agents do not need it" would be false. What is true is
-    # that documentation is not a tool call: MCP models documents as *resources*, and
-    # wrapping `docs --search` as a tool would hand an agent a second, worse way to read
-    # the same prose its tool descriptions already carry. The upgrade path is a resources
-    # provider over `gflow_cli.docs_catalog` — which is why every decision in that module
-    # is Click-free and returns data.
+    # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604).
+    # `gflow://docs` lists the topic index and `gflow://docs/{topic}` serves each page
+    # over `gflow_cli.docs_catalog`; `gflow docs --search` stays CLI-only.
     "docs": (
-        "read-only local documentation; the MCP shape for prose is a resources "
-        "provider over docs_catalog, not a tool — deferred, not excluded (#861)"
+        "twin is the MCP resources gflow://docs and gflow://docs/{topic} over docs_catalog "
+        "(--search stays CLI-only, #1604)"
     ),
     "data errors export": "local catalog maintenance — deliberately CLI-only (#345)",
     "data errors prune": "destructive local retention — deliberately CLI-only (#345)",
@@ -171,7 +164,12 @@ _MCP_EXEMPT: dict[str, str] = {
         "twin, gflow_doctor_composer (#1386), pinned by test_the_composer_probe_has_its_twin"
     ),
     "image batch": "batch pipelines — not yet ported",
-    "image upload": "asset upload — covered indirectly by reference_images paths",
+    "image upload": (
+        "the MCP generate tools take a local reference path and upload it in place into the "
+        "generation's own project (#772 reuses a catalogued upload), which is the only "
+        "project where flow.google.com accepts the id; a standalone upload tool would add "
+        "a second door to the same maseQ write (#1200)"
+    ),
     "video chain": "chain pipeline — not yet ported",
     "movie run": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
     "movie template": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",

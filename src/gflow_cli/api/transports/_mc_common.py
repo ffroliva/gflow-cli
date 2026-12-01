@@ -9,6 +9,7 @@ import asyncio
 import json
 import re
 import time
+import weakref
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,12 @@ from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
     safe_page_url,
+)
+from gflow_cli.api.transports._mc_upload_consent import (
+    UPLOAD_CONSENT_DIALOG,
+    VIDEO_CONSENT_REMEDIATION,
+    await_reply_or_consent,
+    consent_count,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -199,29 +206,51 @@ DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
 PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
 
 
+async def _close_promo(close: Any) -> None:
+    try:
+        await close.click(timeout=3000)
+        log.info("migrated.promo_dismissed", issue_ref="#1557")
+    except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
+        log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
+
+
+#: Pages whose promo handler stays installed for the page's life (#1641).
+_PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
+
+
+async def guard_promo(page: Page) -> None:
+    """Close the promo whenever it covers a click on this page, for the page's life (#1641).
+
+    The promo renders after the page settles and returns on every load (#1557), about a
+    second after a one-shot dismissal has already looked, so the handler stays installed
+    and Playwright runs it whenever the promo is up before (or while retrying) an action.
+    Installed once per page: a second registration of the same locator would run the
+    handler twice. Best-effort: a guard that cannot install is logged, and the blocked
+    click reports the promo.
+    """
+    if page in _PROMO_GUARDED:
+        return
+    try:
+        # no_wait_after: a close that fails must not hold every later action waiting for
+        # the promo to hide; the blocked action then reports the occluder itself.
+        await page.add_locator_handler(
+            page.locator(PROMO_DIALOG_CLOSE).first, _close_promo, no_wait_after=True
+        )
+    except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
+        log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
+        return
+    _PROMO_GUARDED.add(page)
+
+
 @asynccontextmanager
 async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
-    """Close Flow's bonus-credit promo whenever it covers a click inside the block (#1557).
+    """The promo guard around a block that clicks (#1557); it stays for the page's life.
 
-    The promo renders after the page settles, so a dismissal right after load comes too
-    early. Playwright runs this handler whenever the promo is up before (or while
-    retrying) an action; a page without it pays nothing. The handler is removed on exit
-    because the page is pooled.
+    Removing it on exit would remove a guard the editor gate installed, and the promo
+    returns on every load anyway (#1641).
     """
-    promo = page.locator(PROMO_DIALOG_CLOSE).first  # strict mode: one match only
-
-    async def close_promo(close: Any) -> None:
-        try:
-            await close.click(timeout=3000)
-            log.info("migrated.promo_dismissed", issue_ref="#1557")
-        except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
-            log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
-
-    await page.add_locator_handler(promo, close_promo)
-    try:
-        yield
-    finally:
-        await page.remove_locator_handler(promo)
+    await guard_promo(page)
+    yield
 
 
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
@@ -615,6 +644,10 @@ def _unported_i2v_form(request: GenerateVideoRequest) -> str | None:
     return None
 
 
+def _missing_character_name(ids: tuple[str, ...], names: tuple[str, ...]) -> bool:
+    return len(ids) > len(names) or not all(names[: len(ids)])
+
+
 def _unported_form(request: GenerateVideoRequest) -> str | None:
     """The noun for what this request asks of the new host that is not driven yet,
     or ``None`` when the composer takes it. i2v is ported for local start/end frames
@@ -635,7 +668,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
     # that need it. This one is on the path every request takes.
     if request.reference_entities and request.mode is not Mode.R2V:
         return "character references"
-    if len(request.reference_entities) > len(request.reference_entity_names):
+    if _missing_character_name(request.reference_entities, request.reference_entity_names):
         # Attached by name through the `@` picker; an id alone has nothing to type, and
         # would otherwise fail later as a confusing chip-count mismatch.
         return "a character given by entity id without a name"
@@ -704,7 +737,7 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.
-    if len(request.reference_entities) > len(request.reference_entity_names):
+    if _missing_character_name(request.reference_entities, request.reference_entity_names):
         return "a character given by entity id without a name"
     if request.instructions:
         return "Agent instructions"
@@ -1796,12 +1829,14 @@ class SubmitWatch:
 
 def upload_terms_remediation(noun: str) -> str:
     """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
+    if noun == "video":
+        return VIDEO_CONSENT_REMEDIATION
     return (
         f"Open the project on flow.google.com, upload any {noun} by hand, "
         f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
         "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, "
-        "uploads work unattended. If you see a different dialog instead "
+        "to what you upload. It appears once per account — after that, uploads "
+        "work unattended. If you see a different dialog instead "
         "(an error, a quota notice, a re-login), that is the one blocking "
         "the upload. Nothing was spent; re-run when done."
     )
@@ -1840,6 +1875,15 @@ async def _open_upload_chooser(page: Page) -> Any:
                 f"{FRAME_PICKER_OPEN_S:.0f}s (host=migrated)"
             ),
         ) from e
+
+
+async def _dialog_opened(page: Page, before: int) -> bool:
+    try:
+        return await page.locator(DIALOG).count() > before
+    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
+        # A dead or navigated page raises here too; escaping would replace a
+        # mapped exit 27 with an unmapped traceback (#752).
+        return False
 
 
 async def toolbar_upload(  # noqa: PLR0913
@@ -1885,45 +1929,50 @@ async def toolbar_upload(  # noqa: PLR0913
         chooser = await _open_upload_chooser(page)
         # Flow holds an account's FIRST upload behind a one-time "rights to use this
         # <noun>" confirmation that renders only after the chooser hands the file over,
-        # and sends nothing until a human accepts (#719). Counted, never matched: its
-        # buttons carry no anchor and its copy is translated. The baseline is taken
+        # and sends nothing until a human accepts (#719). Its buttons carry no anchor and
+        # its copy is translated, so it is found by element, never by text: Flow's own
+        # `<flow-upload-consent-dialog>` fails the wait at once (#1540), and the generic
+        # DIALOG count is the fallback when the budget runs out. Both baselines are taken
         # BEFORE `set_files` so an already-open modal is never blamed. gflow does not
         # click it: accepting affirms the account owner holds the rights to the content.
         # docs/superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md
         dialogs_before = await page.locator(DIALOG).count()
+        consent_before = await consent_count(page)
         await chooser.set_files(files)
         try:
-            answer = await asyncio.wait_for(reply, timeout=timeout_s)
+            answer = await await_reply_or_consent(
+                page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
+            )
+            blocked = (
+                f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
+                f"no {request_name} request left the page"
+            )
         except TimeoutError:
-            try:
-                opened = await page.locator(DIALOG).count() > dialogs_before
-            except Exception:  # noqa: BLE001 - a probe is never the failure it reports
-                # A dead or navigated page raises here too; escaping would replace a
-                # mapped exit 27 with an unmapped traceback (#752).
-                opened = False
-            if opened and not sent:
+            if sent or not await _dialog_opened(page, dialogs_before):
+                went_out = (
+                    "the request left the page and Flow did not answer in time"
+                    if sent
+                    else "no upload request ever left the page"
+                )
                 raise MediaUploadRejectedError(
                     detail=(
-                        f"migrated host: a dialog opened after the file was chosen and no "
-                        f"{request_name} request left the page — most likely Flow's one-time "
-                        f"upload-terms confirmation (host=migrated)"
+                        f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
+                        f"of choosing the file — {went_out}"
                     ),
                     route=route,
-                    remediation_hint=upload_terms_remediation(noun),
+                    remediation_hint=timeout_hint,
                 ) from None
-            went_out = (
-                "the request left the page and Flow did not answer in time"
-                if sent
-                else "no upload request ever left the page"
+            answer = None
+            blocked = (
+                f"a dialog opened after the file was chosen and no {request_name} request "
+                "left the page — most likely Flow's one-time upload-terms confirmation"
             )
+        if answer is None:  # the send is held behind a dialog gflow does not accept
             raise MediaUploadRejectedError(
-                detail=(
-                    f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
-                    f"of choosing the file — {went_out}"
-                ),
+                detail=f"migrated host: {blocked} (host=migrated)",
                 route=route,
-                remediation_hint=timeout_hint,
-            ) from None
+                remediation_hint=upload_terms_remediation(noun),
+            )
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)

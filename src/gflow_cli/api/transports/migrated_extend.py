@@ -49,6 +49,7 @@ from gflow_cli.api.transports._mc_common import (
     _at,  # pyright: ignore[reportPrivateUsage]
     _frames,  # pyright: ignore[reportPrivateUsage]
     batch_rpcids,
+    guard_promo,
     url_rpcids,
 )
 from gflow_cli.api.transports._mc_settings_pane import (
@@ -633,6 +634,9 @@ async def _source_clip(page: Page, *, project_id: str, media_id: str) -> SourceC
         if clip is not None and not found.done():
             found.set_result(clip)
 
+    # The clip editor is entered directly, not through the editor gate, so the
+    # bonus-credit promo that opens after load needs its own guard here (#1641).
+    await guard_promo(page)
     page.on("response", on_response)
     try:
         await page.goto(

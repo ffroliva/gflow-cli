@@ -16,7 +16,7 @@ Each variable in `.env.template` documented here:
 
 **What:** Root directory for Playwright persistent contexts (signed-in Google sessions).
 **Default:** Per-OS user-data-dir via [`platformdirs`](https://github.com/platformdirs/platformdirs):
-- Windows: `%LOCALAPPDATA%\gflow-cli` (e.g. `C:\Users\<you>\AppData\Local\gflow-cli`)
+- Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli` (e.g. `C:\Users\<you>\AppData\Local\ffroliva\gflow-cli`)
 - macOS: `~/Library/Application Support/gflow-cli`
 - Linux (XDG): `$XDG_DATA_HOME/gflow-cli` (typically `~/.local/share/gflow-cli`)
 
@@ -79,7 +79,8 @@ Set, `image t2i`/`i2i`, `video t2v`/`i2v`/`r2v`, `gflow run` and the MCP
   `GFLOW_CLI_PROJECT_NAME` does not: it names the pinned project.
 - It is ignored where `--project` names the project that owns existing media
   (`video extend`, `upscale`) or is required (`scene`, `character`, `instructions`).
-  `image batch` and `image upload` have no `--project` and still create their own project.
+  `image batch` has no `--project` and still creates its own project; `image upload`
+  takes `--project` and the pin like a generation command (#1200).
 - A project belongs to one Google account. When the local catalog records the id only
   under other profiles, the run is refused before a browser starts (exit 2; MCP: a 400
   envelope). An id the catalog has never seen is used as given.
@@ -413,6 +414,11 @@ path and fall back to the integrity-verified local-file upload — or a typed
 failure when no verified file exists. This is deliberate: the privacy boundary
 outranks picker convenience.
 
+**Character names (#1661):** `redacted` keeps the `entity_ids` of the characters a
+generation attached and drops their `entity_names`, since a name can come straight from
+the prompt (`@Name`). If the catalog is unavailable, an image mention falls back to its name alone.
+Flow receives that name for the picker, but redacted history has neither a name nor an id for that character.
+
 ```bash
 GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ```
@@ -589,7 +595,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 - `flow.google.com` — force the migrated composer for everything, including what it cannot serve yet (those requests then exit 36/11 instead of falling back).
 - `labs.google` — never use the migrated composer; where Flow serves `flow.google.com`, requests fail with exit 36 (kill switch).
 **Default:** `auto`
-**Scope today:** the migrated composer covers `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, and `gflow image i2i` (local files or same-`--project` catalogued UUIDs, #995). Images support Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro, all five aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16 — `3:4` was added to that host's radiogroup by 2026-09-17, #864) and count 1–4; the page owns the `ogiZ0b` reCAPTCHA + submit and the response already contains completed signed image URLs. Start+end frames (`--initial-frame` + `--end-frame`) are ported for local files, in-project image UUIDs, and mixed pairs (#639, #1542). Image prompts may tag a character with `@Name` (or `--reference-entity` paired with `--reference-entity-name`; an id alone exits 36), attached through the composer's `@` picker (#723). `video extend` is ported for a single segment from a clip (one PROMPT; `-n` > 1, `--scene`/`--resume-from`, `--seed` and an `--aspect` other than the source's exit 36, and `--out-file` saves the clip Flow returns, #882; with the Omni key, measured 2026-11-08, Flow grows the source clip in place by ~4s, so that is the whole extended clip, #1184). Cross-project or un-captioned UUID frames/references, `@Name` video frames, r2v UUID/`@Name` references, character entities on text-to-video and image-to-video, Agent instructions, Imagen 4, scenes, instructions and tools are not ported yet and fail before submit where Flow serves flow.google.com. MCP uses the same image service and queue payload, and inherits this setting from the server/daemon environment rather than per call. Local-file `video r2v` takes a character with `--reference-entity` paired with `--reference-entity-name` (#723); an id alone exits 36. `gflow character create --image` (and MCP `gflow_character_create`) builds a character from local files on this host (#639); `--face-prompt` generation is not ported to it. See [USAGE § `gflow character create`](USAGE.md#gflow-character-create).
+**Scope today:** the migrated composer covers `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, and `gflow image i2i` (local files or same-`--project` catalogued UUIDs, #995). Images support Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro, all five aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16 — `3:4` was added to that host's radiogroup by 2026-09-17, #864) and count 1–4; the page owns the `ogiZ0b` reCAPTCHA + submit and the response already contains completed signed image URLs. Start+end frames (`--initial-frame` + `--end-frame`) are ported for local files, in-project image UUIDs, and mixed pairs (#639, #1542). Image prompts may tag a character with `@Name` (or `--reference-entity` paired with `--reference-entity-name`; an id alone exits 36), attached through the composer's `@` picker (#723). `video extend` is ported for a single segment from a clip (one PROMPT; `-n` > 1, `--scene`/`--resume-from`, `--seed` and an `--aspect` other than the source's exit 36, and `--out-file` saves the clip Flow returns, #882; with the Omni key, measured 2026-11-08, Flow grows the source clip in place by ~4s, so that is the whole extended clip, #1184). Cross-project or un-captioned UUID frames/references, `@Name` video frames, r2v media UUIDs or media mentions, character entities on text-to-video and image-to-video, Agent instructions, Imagen 4, scenes, instructions and tools are not ported yet and fail before submit where Flow serves flow.google.com. MCP uses the same image service and queue payload, and inherits this setting from the server/daemon environment rather than per call. Local-file `video r2v` takes a character with `--reference-entity` paired with `--reference-entity-name` (#723); an id alone exits 36. `gflow character create --image` (and MCP `gflow_character_create`) builds a character from local files on this host (#639); `--face-prompt` generation is not ported to it. See [USAGE § `gflow character create`](USAGE.md#gflow-character-create).
 
 ### `GFLOW_CLI_WIRE_READS`
 

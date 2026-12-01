@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.111.0] — 2026-12-01
+
+### Added
+
+- **Agent guidance: once-per-session overview, MCP `gflow://docs/{topic}` resources, and `docs` pointer on every error ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)).**
+  - Added [`docs/OVERVIEW.md`](docs/OVERVIEW.md) (`gflow docs overview`, ~3k tokens) covering discovery surfaces, frame/reference/character rules, spend safety (`--max-credits`, `--no-spend`, `charged`), `next_action`, and exit-code families.
+  - The MCP server now sends this brief as initialization `instructions`, switching to a dedicated no-spend brief under `--no-spend` / `GFLOW_MCP_NO_SPEND=1` so removed spend tools are never advertised.
+  - Added MCP resources `gflow://docs` (bounded index of published guidance topics, excluding `live-verification-*` release logs) and `gflow://docs/{topic}` (reads published `docs_catalog` pages, raising resource-not-found on unknown/excluded topics and capping oversized pages at a fence-safe 64 KB whose footer names the omitted sections).
+  - Every RFC 9457 error envelope (`GFlowError.to_problem_details()`, CLI `--json` preflight/unexpected/confirmation errors, worker queue envelopes, and MCP errors) plus CLI human error stderr output now includes a `docs` pointer (`gflow docs <topic>` on CLI/worker, `gflow://docs/<topic>` on MCP) validated against real `docs/` pages. Contributed by @deepslit.
+- **`gflow image upload` works where Flow serves flow.google.com, into a chosen project ([#1200](https://github.com/ffroliva/gflow-cli/issues/1200)).** It uploads with the same `maseQ` write a local `image i2i --ref` file takes, instead of the retired labs.google token that ended in exit 3 there; labs.google keeps the REST upload. New `--project` (and the `GFLOW_CLI_PROJECT` pin) uploads into an existing project, which is where flow.google.com later accepts the id as `--ref` or `--initial-frame`; without it a new project is created as before. `--json` prints `status`, `media_id`, `mime`, `bytes`, `project_id`, `display_name`, `width` and `height`. A file that is not an image or exceeds 20 MB exits 2 before any browser starts, and an upload Flow refuses (an `INVALID_ARGUMENT` error frame on the direct write; other codes stay indeterminate) exits 27 (`MediaUploadRejectedError`) instead of an indeterminate network error, for `image i2i --ref` uploads too. With `--project` the browser runs headless under `auto`, following the measured `image i2i --ref` upload.
+
+### Changed
+
+- **`video r2v` runs with only a saved character, and `video generate --reference-entity` resolves to it ([#1213](https://github.com/ffroliva/gflow-cli/issues/1213)).** `--ref` is no longer required on `gflow video r2v`: a `--reference-entity` (with `--reference-entity-name`) is a reference on its own, and a call with neither is a usage error (exit 2), the rule the MCP tool's `mode="r2v"` already applied. `gflow video generate` (`gen`) now routes `--reference-entity`, with or without `--ref`, to `video r2v` instead of passing it to `video t2v`; call `video t2v` directly to send a character with a text-to-video.
+- **`@Name` resolves through the active character catalog on flow.google.com ([#1661](https://github.com/ffroliva/gflow-cli/issues/1661)).** Mention resolution reads the same catalog as `gflow character list`, so a trashed character no longer resolves. A missing mention from an available catalog returns `reference-not-found` (exit 32). An image `@Name` sends the character's id together with its display name, and a video `@Name` on `r2v` resolves instead of exiting 29 before submit (`r2v` still needs a `--ref` or `--reference-entity` in the same command; a prompt `@Name` alone stays exit 2). If the catalog cannot be read, an image mention still falls back to the first word after `@`, and a video mention exits 29. Split from #1646. Contributed by @rayw-lab.
+- **With `GFLOW_CLI_HISTORY_PROMPTS=redacted`, generation operation history omits character names ([#1661](https://github.com/ffroliva/gflow-cli/issues/1661)).** A name can come straight from the prompt, as an `@Name` mention or the by-name image fallback, so `metadata_json` keeps `entity_ids` and drops `entity_names` in that mode, also for an explicit `--reference-entity-name`. Flow's `@` picker now receives the character's real name: before, a catalog-matched `@Name` was replaced by its SHA-256 hash in redacted mode, which the picker could not match.
+
+### Fixed
+
+- **Queue recovery records the right outcome for a job another process is running, and the
+  submit gate stops any job that is no longer `processing`.** A job recovery settled while it
+  waited is never submitted, and a job that finished meanwhile stays `completed`.
+- **Exception logging no longer crashes in TEXT format ([#1675](https://github.com/ffroliva/gflow-cli/issues/1675)).** TEXT logs render tracebacks as strings, while JSON logs keep structured exceptions with frame locals excluded.
+- **`character create` refuses a repeated `--image` or `--body-image` ([#1385](https://github.com/ffroliva/gflow-cli/issues/1385)).** Each takes one file, because Flow's character editor has one slot for each; a second occurrence was silently dropped (only the last file was used) and now exits 2 naming the option.
+- **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
+- **`gflow auth status` no longer reports a held profile as signed out on an account served flow.google.com ([#1640](https://github.com/ffroliva/gflow-cli/issues/1640)).** When the flow.google.com session probe meets a profile held by another gflow process, or one Chrome refuses as already in use, `gflow auth status` and `gflow_auth_status` now report it as profile-locked (exit 11), and a browser that cannot start or read as `profile_unavailable`, instead of "Signed in to Google, but not to the Flow app." Contributed by @deepslit.
+- **A bonus-credit promo that opens after a project page loads no longer blocks the next click ([#1641](https://github.com/ffroliva/gflow-cli/issues/1641)).** On an account that shows Flow's bonus-credit promo, the dialog opens about a second after every project page load, after the editor gate's one-shot dialog check has already looked, and its backdrop intercepted the next click (`video extend` ended at exit 23, `image i2i --ref <file>` at exit 1). The editor gate, and `video extend`'s direct entry into the clip editor, now install a handler for the page's life that clicks the promo's own close button (`flow-g1-promo-dialog button.close-button`, the #1557 anchor) whenever it covers an action. It never clicks the claim or no-thanks buttons.
+- **`character rm` moves a character to Trash on flow.google.com (#1445).** Flow keeps it in the
+  project's Trash, where it can be restored; trashed characters are excluded from `character list`
+  and `character show`. Contract changes on an account served flow.google.com: `--json` reports the
+  removed character under `trashed` instead of `deleted`; a `character show` miss (CLI and
+  `gflow_character_show`) has type `/character-not-found`, still exit 11; and a profile pinned to
+  `GFLOW_CLI_FLOW_HOST=labs.google` whose project Flow serves from flow.google.com exits 36 before
+  anything is removed. On labs.google, `character rm` still deletes through `flow:batchDeleteAssets`.
+- **`character rm` on flow.google.com skips Flow replies about other characters ([#1663](https://github.com/ffroliva/gflow-cli/issues/1663)).**
+  A `rzMKMb` reply naming another character no longer reads as a failed removal, and a reply for
+  this character that does not confirm the move is marked `reconcile` (check the project's
+  Trash before running it again). The MCP `gflow_character_list` and `gflow_character_show`
+  descriptions now say that characters in Trash are omitted.
+- **On flow.google.com's classic composer and `video edit`, a failure after an accepted submit names the clip and is no longer retryable.** The error envelope carries `completed_media_ids` and keeps a `reauth` or `fix_input` action, even when the browser closes. Failed `video chain` and fail-fast `movie run` commands also list earlier outputs from the run. Contributed by @rayw-lab.
+- **An upload stopped by Flow's rights dialog fails at once, and `video r2v` refuses a video clip as `--ref` ([#1540](https://github.com/ffroliva/gflow-cli/issues/1540)).** Every flow.google.com upload through the shared toolbar uploader (the `video edit` source and reference images, the `video extend` source and reference images, i2v frames, r2v image references and local `image i2i` references) now exits 27 (`MediaUploadRejectedError`) as soon as `<flow-upload-consent-dialog>` opens before the upload request leaves the page, instead of waiting out the upload budget; a dialog that opens after the request left no longer counts as the blocker. For a video the remediation first says to accept the dialog once in Chrome started with `--user-data-dir=<profile_dir>` (plus `--password-store=basic` on macOS and Linux) while no gflow command, including `gflow serve` or `gflow mcp run`, uses the profile, since the video acceptance is reported to be kept in the profile's browser storage, not on the Google account. gflow still never accepts it for you (#719). A local clip plus reference images is `gflow video edit <clip> "<prompt>" --ref <image>` (MCP `gflow_edit_video`): `video r2v` and `video gen` with a clip in `--ref` now exit 2 naming that command, and MCP `gflow_generate_video` with a clip, or the media UUID of a catalogued clip, in `reference_images` returns a 400 naming `gflow_edit_video`, both before any browser starts; `gflow_edit_video` and `gflow_extend_video` likewise refuse a catalogued clip's media UUID in `reference_images`, which take images. Contributed by @blackai-dev.
+
+### Documentation
+
+- Documentation drift from the v0.57.0 doc review ([#531](https://github.com/ffroliva/gflow-cli/issues/531)): the Windows profile and home paths include the `ffroliva` author segment that `platformdirs` adds (`%LOCALAPPDATA%\ffroliva\gflow-cli`), the testing-topology table in `docs/ARCHITECTURE.md` names the test directories that exist, a reference to a missing file in `docs/CHARACTER.md` is removed, and the stale root `CONFIGURATION.md` is removed in favour of `docs/CONFIGURATION.md`.
+
+### Tests
+
+- The live proof that an unlisted upscale scale is exit 22 uses an Omni 1.2 Flash clip, pinned to the download menu: Flow began listing 1080p for Veo 3.1 Lite clips (measured 2026-11-30), so the nightly canary reported it RED ([#559](https://github.com/ffroliva/gflow-cli/issues/559)). `docs/USAGE.md` and the `gflow_upscale_video` description no longer say a Lite clip lists no 1080p.
+- `tests/test_problem_details_extensions.py` imports every module that subclasses an `errors.py` class before it checks each error class's declared defaults, so `CharacterNotFoundError` and `RelaunchFailed` are checked even when the file runs alone ([#1663](https://github.com/ffroliva/gflow-cli/issues/1663)).
+- The browser-launch and cookie diagnostic events of `FlowApiClient` (`client.persistent_context_launch`, `client.context_cookie_state`, `client.preread_flow_cookies`, `client.context_cookies_seeded`, `client.har_capture_enabled` and their failure events) have their event names and the field keys and values that triage reads pinned by tests, and the remaining mutmut survivors in the client lifecycle are recorded as equivalent in `docs/DEVELOPMENT.md` (#1266).
+
 ## [0.110.0] — 2026-11-30
 
 ### Added
@@ -7751,7 +7803,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...HEAD
+[0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0
 [0.108.0]: https://github.com/ffroliva/gflow-cli/compare/v0.107.0...v0.108.0

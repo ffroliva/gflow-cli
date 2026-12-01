@@ -184,11 +184,24 @@ def _read(entry: Any) -> str:
         return ""
 
 
+_topics_cache: tuple[str, tuple[Topic, ...]] | None = None
+
+
+def clear_cache() -> None:
+    """Drop the cached topic catalog (for tests that swap or mutate the docs directory)."""
+    global _topics_cache
+    _topics_cache = None
+
+
 def topics() -> list[Topic]:
     """Every shipped page, by slug. Empty when no docs directory is available."""
+    global _topics_cache
     directory = _docs_dir()
     if directory is None:
         return []
+    key = str(directory)
+    if _topics_cache is not None and _topics_cache[0] == key:
+        return list(_topics_cache[1])
     found: list[Topic] = []
     for entry in directory.iterdir():
         name = entry.name
@@ -196,7 +209,9 @@ def topics() -> list[Topic]:
             continue
         title, summary = _title_and_summary(_read(entry))
         found.append(Topic(slug=_slug(name), file_name=name, title=title or name, summary=summary))
-    return sorted(found, key=lambda t: t.slug)
+    ordered = tuple(sorted(found, key=lambda t: t.slug))
+    _topics_cache = (key, ordered)
+    return list(ordered)
 
 
 def read(topic: Topic) -> str:

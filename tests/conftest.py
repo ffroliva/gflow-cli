@@ -262,6 +262,16 @@ def _reset_winsec_caches() -> Iterator[None]:
     winsec._file_acl_cache.clear()
 
 
+@pytest.fixture(autouse=True)
+def _reset_docs_catalog_cache() -> Iterator[None]:
+    """Keep process-wide docs_catalog caching from leaking mocked dirs across tests."""
+    from gflow_cli import docs_catalog
+
+    docs_catalog.clear_cache()
+    yield
+    docs_catalog.clear_cache()
+
+
 @pytest.fixture
 def install_log_capture() -> Iterator[structlog.testing.LogCapture]:
     """Install a fresh structlog ``LogCapture`` processor + ``merge_contextvars``.

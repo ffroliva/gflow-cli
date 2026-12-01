@@ -122,6 +122,7 @@ repository.
 
 ```bash
 gflow docs                          # every topic, with what it covers
+gflow docs overview                 # compact ~3k-token agent brief (surfaces, rules, errors)
 gflow docs usage                    # print one page (raw Markdown — pipe it)
 gflow docs --search "r2v duration"  # find the line that answers a question
 ```
@@ -152,8 +153,10 @@ gflow docs configuration | grep GFLOW_CLI_STORAGE_URI
 gflow docs --search "exit code" --json | jq -r '.matches[].path'
 ```
 
-There is deliberately **no MCP twin** — see the note at the top of
-`src/gflow_cli/cli_docs.py`.
+Over MCP, `gflow://docs` serves the published topic index and `gflow://docs/{topic}` reads
+published pages (fence-safe 64 KB cap); `--search` stays CLI-only (`src/gflow_cli/cli_docs.py`). Every
+RFC 9457 error envelope carries a `docs` pointer (`gflow docs <topic>` on CLI,
+`gflow://docs/<topic>` on MCP).
 
 ## `gflow auth`
 
@@ -231,7 +234,7 @@ or stored.
 
 ## `gflow image upload`
 
-Upload a local PNG/JPEG/WebP/GIF into a fresh Flow project and print the asset UUID + dimensions Flow inferred. The UUID is what later subcommands (`gflow image i2i --ref UUID`, `video i2v`) accept as an initial frame. Note for `video i2v`: the UUID is preferentially selected from the generation project's media picker, and `upload` puts the asset in a *fresh scratch project* — pass `--project <id>` of the project that holds the asset to select it in place. Since v0.58.0 (#529) a picker miss falls back to re-uploading the catalog's recorded local file (integrity-verified); exit 9 now only occurs when neither the tile nor a verified local file is available.
+Upload one local PNG/JPEG/WebP/GIF into a Flow project and print its media id. It works where Flow serves flow.google.com (the same `maseQ` upload a local `image i2i --ref` file takes) and where it serves labs.google (the REST upload) ([#1200](https://github.com/ffroliva/gflow-cli/issues/1200)). Upload into the project you will generate in: on flow.google.com `gflow image i2i --ref <id>` and `video i2v --initial-frame <id>` take an uploaded id in place only in the same `--project`, because the local catalog records the project and the caption Flow listed the image under. Without `--project` (or `GFLOW_CLI_PROJECT`) a new project titled `gflow-cli upload` is created. For `video i2v` a picker miss falls back to re-uploading the catalog's recorded local file (integrity-verified, #529).
 
 ```text
 gflow image upload PATH [OPTIONS]
@@ -240,19 +243,22 @@ Arguments:
   PATH                      Local image file (PNG, JPEG, WebP, or GIF). [required]
 
 Options:
+  --project ID              Upload into this existing project (default: GFLOW_CLI_PROJECT, else a new one).
   --profile NAME            Profile name (overrides default).
+  --transport NAME          Override the transport strategy.
+  -o, --output json|table   Output format; --json is an alias for -o json.
 ```
 
-The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) before calling Flow — anything else is rejected client-side. There is also a hard **20 MB size cap** to match Flow's documented per-file limit; oversize files fail fast without burning a network round-trip.
+The uploader **validates the file's magic bytes** (PNG `\x89PNG`, JPEG `\xff\xd8\xff`, WebP `RIFF...WEBP`, or GIF87a/89a) and the **20 MB size cap** before any browser starts; anything else exits 2 and nothing is sent. An upload Flow refuses exits 27 (`MediaUploadRejectedError`). With `--project` the browser runs headless under `GFLOW_CLI_BROWSER_VISIBILITY=auto`, as for `image i2i --ref`; creating a new project keeps it headed ([BROWSER_MODES.md](BROWSER_MODES.md)).
 
 **Examples:**
 
 ```bash
-# Upload and read the printed UUID
-gflow image upload hero.png
+# Upload into the project you will generate in
+gflow image upload hero.png --project <project-id>
 
-# Pick a profile explicitly
-gflow image upload ./shots/01.jpg --profile experiments
+# Machine-readable result
+gflow image upload ./shots/01.jpg --project <project-id> --json
 ```
 
 Output (truncated):
@@ -262,11 +268,13 @@ Asset UUID: ddb6ef97-262d-49f4-8269-4a28c0fae6a2
 Dimensions: 1024 x 1024  Project: <project-id>
 ```
 
-Capture the UUID into a shell variable to chain into `i2i` or `video i2v`:
+`--json` prints one object: `{"status": "ok", "media_id": "...", "mime": "image/png", "bytes": 48213, "project_id": "...", "display_name": "...", "width": 1024, "height": 1024}`. On flow.google.com the dimensions are read from the file's header, since Flow's reply does not name them (0 when unreadable).
+
+Capture the id into a shell variable to chain into `i2i` or `video i2v`:
 
 ```bash
-UUID=$(gflow image upload hero.png | awk '/Asset UUID:/ {print $3}')
-gflow image i2i "make it cinematic" --ref "$UUID"
+UUID=$(gflow image upload hero.png --project "$P" --json | jq -r .media_id)
+gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 ```
 
 ## `gflow image upscale`
@@ -451,10 +459,11 @@ Notes:
   and 270p exports an animated GIF. A saved MP4 is checked to really be at least the
   requested resolution, so a preview or the 720p original is refused (exit 7,
   `WireFormatError`) rather than saved as the export.
-- **Flow decides which scales a clip offers.** Measured 2026-11-18: a Veo 3.1 Fast clip's
-  download menu lists 270p, 720p, 1080p and 4K; Veo 3.1 Lite and Veo 3.1 Quality clips list
-  only 270p and 720p; an Omni 1.2 Flash clip lists 270p, 360p (its original) and 720p
-  (upscaled). Asking for a scale the menu does not list exits 22
+- **Flow decides which scales a clip offers, and the offer changes.** Measured 2026-11-18: a
+  Veo 3.1 Fast clip's download menu lists 270p, 720p, 1080p and 4K; Veo 3.1 Lite and Veo 3.1
+  Quality clips list only 270p and 720p; an Omni 1.2 Flash clip lists 270p, 360p (its
+  original) and 720p (upscaled). Measured 2026-11-30 on one account served flow.google.com: a
+  Veo 3.1 Lite clip's menu also lists 1080p, and the Omni 1.2 Flash clip still does not. Asking for a scale the menu does not list exits 22
   (`UpscaleUnavailableError`) and names the scales Flow does list; exit 23 is kept for a menu
   in which no scale can be read at all, or whose text carries the requested scale although
   gflow could not pick its item.
@@ -488,6 +497,7 @@ codes are the ones documented in the mode verb's section below.
 | `video generate PROMPT` | `video t2v` |
 | `video generate PROMPT --initial-frame F [--end-frame E]` | `video i2v` |
 | `video generate PROMPT --ref IMAGE` | `video r2v` |
+| `video generate PROMPT --reference-entity ID` (with or without `--ref`) | `video r2v` |
 | `video generate` with a frame **and** `--ref` | usage error (exit 2) naming `video i2v` and `video r2v` |
 
 ```bash
@@ -499,7 +509,7 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
 
 - The resolved verb parses the arguments itself, so its defaults, limits, environment
   variables and checks apply exactly as on a direct call. The bridge routes on `--ref`,
-  `--initial-frame` and `--end-frame` alone. Any usage error the resolved verb raises (an
+  `--reference-entity`, `--initial-frame` and `--end-frame` alone. Any usage error the resolved verb raises (an
   option it does not take, or one of its own rules) is exit 2,
   followed by a line naming the verb the bridge picked:
 
@@ -515,9 +525,10 @@ gflow video generate "knight walks forward" --ref armor.png      # video r2v
   $ gflow video generate "a knight" --end-frame a.png
   Error: --end-frame needs --initial-frame (that is `gflow video i2v`).
   ```
-- A character by id (`--reference-entity`) without `--ref` is passed to `video t2v`
-  unchanged, with whatever `video t2v` does with it on the host Flow serves (see that
-  section); with a frame it is a usage error, because `video i2v` takes none.
+- A character by id (`--reference-entity`) resolves to `video r2v`, with or without
+  `--ref` (#1213); with a frame it is a usage error, because `video i2v` takes none.
+  Routing is on ids: `--reference-entity-name` without an id still resolves to `video t2v`.
+  To send a character with a text-to-video, call `video t2v` directly.
 - The file destination is `--out-file PATH` (`gflow image generate "a cat" --out-file cat.png`).
   `-o/--output` selects the output format (`json|table|id`). Passing a file path to `-o` is a usage error (exit 2).
 - `--json` emits the resolved verb's payload (its `command` is the mode verb, e.g.
@@ -820,7 +831,7 @@ the model sees. Shipped in v0.40.0 (#344).
 gflow image t2i "@CaptainZoro on a rain-soaked neon rooftop, cinematic" --project <id>
 
 # Two saved Characters in one video prompt (each staged as a reference, cap-checked)
-gflow video r2v "@Zoro hands @Mika the sword" --project <id>
+gflow video r2v "@Zoro hands @Mika the sword" --ref sword.png --project <id>
 ```
 
 **Where `@Name` works** — character mentions on image **and** video; media/asset
@@ -830,7 +841,8 @@ mentions on image **only**:
 |---|---|---|
 | `image t2i` | ✅ | ✅ (in-project asset → `referenceImages`) |
 | `image i2i` | ✅ | ✅ |
-| `video t2v` / `i2v` / `r2v` | ✅ where Flow serves labs (not observed this cycle); on flow.google.com not ported yet (**exit 29**, before submit) — pass `--reference-entity` + `--reference-entity-name` to `r2v` instead | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
+| `video r2v` | ✅ with at least one `--ref` or `--reference-entity` in the same command (a prompt `@Name` alone is exit 2, #1213); on flow.google.com through the composer's `@` picker, against the active character catalog | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
+| `video t2v` | ✅ where Flow serves labs (not observed this cycle); not ported to the migrated composer yet; on flow.google.com gflow refuses character references before submit (**exit 36**) | ❌ — media-on-video is Phase 3; fails fast with **exit 11** |
 
 Rules:
 - **`--project <id>` is required** — mentions resolve against that project's assets.
@@ -842,10 +854,13 @@ Rules:
 - Write a **literal `@`** by doubling it: `@@` → `@` (e.g. `"ping me @@ 5pm"` →
   `ping me @ 5pm`). An `@` glued to a preceding word (`user@host`) is never a
   mention, so emails and handles are safe.
-- Unknown or ambiguous names fail fast with **exit 11** (`ConfigurationError`),
-  listing the available or colliding assets. If the asset catalog itself cannot be
-  loaded you get **exit 29** (`MentionIndexUnavailableError`) — so scripts can tell
-  "catalog unreachable" apart from "no such name".
+- Ambiguous names fail fast with **exit 11** (`ConfigurationError`), listing the
+  colliding assets. An unknown name is **exit 32** (`reference-not-found`) when the
+  flow.google.com character catalog loaded, and **exit 11** listing the available
+  assets when no flow.google.com catalog was loaded. If the asset catalog itself cannot be loaded you get
+  **exit 29** (`MentionIndexUnavailableError`) — so scripts can tell "catalog
+  unreachable" apart from "no such name"; on flow.google.com an image mention instead
+  falls back to the first word after `@`, and a video mention exits 29.
 
 `@Name` and `--reference-entity <id>` resolve to the **same** wire
 (`referenceEntities`) and dedupe against each other: reach for `@Name` for the
@@ -1148,14 +1163,19 @@ upload fallback).
 ## `gflow video r2v`
 
 Reference-to-video (Flow "ingredients"): condition a generation on reference
-images. Per-model cap: `omni-flash` and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. Fires
+images, saved characters, or both. At least one `--ref` or `--reference-entity` is
+required; with neither the command is a usage error (exit 2), the same rule as the MCP
+tool's `mode="r2v"`. A video clip is not a reference: a clip in `--ref` exits 2 before any
+browser starts and names `gflow video edit <clip> "<prompt>" --ref <image>` (#1540). Per-model cap, counting images and characters together: `omni-flash`
+and `omni-1.2-flash` ≤7, the `veo-*` models ≤3. On flow.google.com a `--reference-entity`
+without its `--reference-entity-name` is refused before submit (exit 36). Fires
 `batchAsyncGenerateVideoReferenceImages`.
 
 ```text
-gflow video r2v PROMPT --ref IMG [--ref IMG ...] [--model] [--duration] [--resolution] [--count] [--aspect] [...]
+gflow video r2v PROMPT [--ref IMG ...] [--reference-entity ID [--reference-entity-name NAME] ...] [--model] [--duration] [--resolution] [--count] [--aspect] [...]
 
 Options:
-  --ref PATH                Reference image; repeat for up to 7 (omni-flash, omni-1.2-flash) / 3 (veo). [required]
+  --ref PATH                Reference image; up to 7 (omni-flash, omni-1.2-flash) / 3 (veo), images + characters.
   --resolution [360p|720p]  Video resolution ('360p' or '720p', supported on omni-flash and omni-1.2-flash; on any other
                         model, or on the labs editor, the run stops before submit with exit 11
                         and no credits spent).
@@ -1170,6 +1190,7 @@ Options:
 ```bash
 gflow video r2v "a knight in this armor walks forward" --ref armor.png
 gflow video r2v "blend these worlds" --ref a.png --ref b.png --ref c.png --model omni-1.2
+gflow video r2v "she waves at the camera" --reference-entity <entityId> --reference-entity-name Ana
 ```
 
 > **On Flow's migrated `flow.google.com` host (#639)** — a moved account, or
@@ -1184,8 +1205,9 @@ gflow video r2v "blend these worlds" --ref a.png --ref b.png --ref c.png --model
 > key (exit 7 otherwise, aborted before it is sent, so nothing is billed, #1178; see exit 7) — sent, that
 > would have been a full-price clip with none of your references on it. A character entity is attached there through the composer's `@` picker when
 > `--reference-entity` is paired with `--reference-entity-name` (#723), and its chip is
-> verified before submit; an id without a name exits 36, and a video `@Name` exits 29
-> because the character catalog cannot be read on that host.
+> verified before submit; an id without a name exits 36. A video `@Name` resolves against
+> the active character catalog and attaches the same way; if that catalog cannot be read,
+> it exits 29.
 >
 > **Explicit `--model omni-flash` accepts `--duration 4/6/8/10`.** Route-blocked
 > requests measured on 2026-11-07 retained the character entity with an
@@ -1287,7 +1309,8 @@ project whenever no project is named, and print `Using the default project <id>
 and `--project-name`, which asks for a new named project, both win over it. It never
 applies where `--project` names the project that owns existing media (`video extend`,
 `image`/`video upscale`) or is required (`scene`, `character`, `instructions`), and
-`image batch` / `image upload`, which have no `--project`, still create their own. A
+`image batch`, which has no `--project`, still creates its own (`image upload` follows
+the pin). A
 `GFLOW_CLI_PROJECT_NAME` set in the environment names the pinned project rather than
 asking for a new one. Project
 ids belong to one Google account, so a pin the local catalog records only under another
@@ -1884,10 +1907,15 @@ workflow ids), including on accounts Flow serves from `flow.google.com`. Provide
 gflow character rm --project PROJECT_ID (--id ENTITY_ID | --name NAME) [--yes] [--json] [--profile NAME]
 ```
 
-Deletes a Character by `--id` or `--name`. Provide **exactly one** of `--id` or
-`--name`. Prompts for confirmation unless `--yes` (or `--json`) is supplied; an
-ambiguous `--name` (multiple characters share it) exits with code **11**.
-**FREE** — no reCAPTCHA, no credit (`POST flow:batchDeleteAssets`).
+Removes a Character by `--id` or `--name`. On `flow.google.com` it moves the
+character to the project's Trash, where it can be restored. Trashed characters
+are omitted from `character list` and `character show`. JSON
+output names the removed character under `trashed`. On the labs host, the
+command deletes the character and JSON output uses `deleted`.
+
+Provide exactly one of `--id` or `--name`. The command asks for confirmation
+unless `--yes` or a machine-readable output format is supplied. Unknown IDs
+and ambiguous names exit with code **11**. Neither path spends credits.
 
 ### `gflow character voices`
 
@@ -2670,6 +2698,11 @@ use. When set:
   add it to the row. A check never fails the run and never moves or deletes the file.
   Single-prompt only — `--json` rejects
   multi-prompt batches with a Click usage error.
+- Every `image t2i/i2i` and `video t2v/i2v/r2v` result also carries `route`
+  (`direct` when the request went over direct HTTP, `ui` when Flow's UI was driven),
+  `visibility` (`headless` / `headed`, `null` when unknown) and `retried` (`true` when
+  Flow refused the first direct submit unbilled and the single retry produced the
+  result); see [BROWSER_MODES](BROWSER_MODES.md).
   **`model_name_type` is `null` when Flow served the account from
   `flow.google.com`** — that host's reply carries no model field, and gflow
   reports what it observed rather than echoing your `--model` back (#789; on
@@ -3029,7 +3062,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |
 | `31` | `FlowAppError`        | Flow did not serve the page gflow asked for. Two shapes: its error-boundary page rendered instead of the editor (a transient client-side crash), or it redirected to `flow.google.com/about` instead of the project ([#756](https://github.com/ffroliva/gflow-cli/issues/756)) | Crash: retry shortly; if it persists, Flow itself is degraded. `/about`: run `gflow auth login --profile <name>` and finish Google's "Confirm it's you" if it asks; then open the project in a browser on that host and confirm this account can reach it. A retry is **measured** not to help — 5/5 consecutive attempts during a live occurrence landed on `/about` again ([2026-09-11](superpowers/spikes/2026-09-11-about-redirect-is-stable-for-an-account.md); the [2026-09-10 run](superpowers/spikes/2026-09-10-about-redirect-stability.md) got 0/5 only because the redirect had stopped reproducing) — so gflow does not flag it retryable. One cause is measured since: Google wanted the account to "Confirm it's you" while its cookies were healthy ([2026-09-23](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-23-about-cta-leads-to-google-reauth.md)); `gflow auth login` waits on that check ([#902](https://github.com/ffroliva/gflow-cli/issues/902)) |
-| `32` | `ReferenceNotFoundError` | A referenced media NAME is not in this project's picker. Flow indexes a short auto-caption, not the generation prompt, so a prompt used as a reference name never matches. On flow.google.com it is also raised for an image character (#723) when no picker option is titled exactly the name, several are, or the match is media; after up to ~90 s of reloads, for a catalogued same-`--project` UUID ref (`image i2i --ref`, #995, or `video i2v` Start/End frame, #1542) whose image is no longer in the project grid (deleted in Flow); and when an `@` reference attaches out of order, landing before a chip already in the prompt (#997); and when a local `--ref` upload does not become the `@` picker's active row within 8 s, or the new chip is not that upload (`video extend`, `video r2v`, and the `image i2i` fallback, [#1581](https://github.com/ffroliva/gflow-cli/issues/1581)), before anything is submitted | Reference the asset by its media UUID (if Flow deleted it, regenerate it or pass its local file), pass a local file with `--ref`, or check what exists with `gflow data list images`. For a character the picker never offers (#1333), check the name with `gflow character list --project <id>`; when several options or a media asset share the name, rename the colliding asset in Flow, or give the character a unique one-word name. Out of order: re-run; if it repeats, report it with the reference count and window size |
+| `32` | `ReferenceNotFoundError` | A referenced media NAME is not in this project's picker. Flow indexes a short auto-caption, not the generation prompt, so a prompt used as a reference name never matches. On flow.google.com this includes an unmatched `@Name` when the catalog is available. For an image character (#723) it is also raised when no picker option is titled exactly the name, several are, or the match is media; after up to ~90 s of reloads, for a catalogued same-`--project` UUID ref (`image i2i --ref`, #995, or `video i2v` Start/End frame, #1542) whose image is no longer in the project grid (deleted in Flow); and when an `@` reference attaches out of order, landing before a chip already in the prompt (#997); and when a local `--ref` upload does not become the `@` picker's active row within 8 s, or the new chip is not that upload (`video extend`, `video r2v`, and the `image i2i` fallback, [#1581](https://github.com/ffroliva/gflow-cli/issues/1581)), before anything is submitted | Reference the asset by its media UUID (if Flow deleted it, regenerate it or pass its local file), pass a local file with `--ref`, or check what exists with `gflow data list images`. For a character the picker never offers (#1333), check the name with `gflow character list --project <id>`; when several options or a media asset share the name, rename the colliding asset in Flow, or give the character a unique one-word name. Out of order: re-run; if it repeats, report it with the reference count and window size |
 | `33` | — (`gflow doctor` verdict) | Doctor found warn/fail findings — a successful diagnosis, not an error class | Review the report; see [`gflow doctor`](#gflow-doctor) |
 | `34` | `SyncPartialError`    | `gflow data sync` failed on some projects but succeeded on others — completed writes stay committed | Retryable: re-run the same command; it resumes with what is still nameless (see [`gflow data sync`](#gflow-data-sync)) |
 | `35` | `ExtendUnavailableError` | No Veo extend model is orderable for this account and aspect — the extend family is tier-gated and there is no square variant — or, on flow.google.com, Flow shows the Extend menu item disabled for the account (beside a plan-upgrade link; a plan upgrade or a top-up may clear it, #1334). **Never auto-retry**: neither clears on its own. |

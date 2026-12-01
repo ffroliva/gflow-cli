@@ -116,6 +116,6 @@
     "migrated_route": "function (url: 'object', flow_host: 'str', *, prefer_migrated: 'bool' = False) -> 'str'",
     "screenshot_clause": "function (shot: 'Path | None') -> 'str' sha=d964b8b010c05795",
     "selector_drift_detail": "function (probe: 'str', what: 'str', shot: 'Path | None') -> 'str' sha=594082d815af8fbf",
-    "zip_entity_refs": "function (entity_ids: 'tuple[str, ...]', entity_names: 'tuple[str, ...]') -> 'list[tuple[str, str]]' sha=42b91457e8930150"
+    "zip_entity_refs": "function (entity_ids: 'tuple[str, ...]', entity_names: 'tuple[str, ...]') -> 'list[tuple[str, str]]' sha=f091cbb72c9dd9ca"
   }
 }

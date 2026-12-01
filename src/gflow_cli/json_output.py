@@ -18,6 +18,7 @@ import json
 import traceback
 from typing import TYPE_CHECKING, Any, Literal
 
+from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import GFlowError, is_retryable, legacy_exit_code_for, outcome_members
 
 # Re-exported: command modules emitting their own --json payload exit with the same code.
@@ -113,13 +114,15 @@ def preflight_payload(
     ``title`` and ``extra`` members follow the MCP envelope for the same failure.
     """
     default_title, next_action = _PREFLIGHT_KINDS[kind]
+    problem_type = f"https://gflow-cli.dev/errors/{kind}"
     return {
         "status": "fail",
         "error": {
-            "type": f"https://gflow-cli.dev/errors/{kind}",
+            "type": problem_type,
             "title": title or default_title,
             "detail": detail,
             **outcome_members("no", next_action),
+            "docs": cli_docs_pointer(problem_type),
             "class": cls,
             "exit_code": exit_code,
             "exit_code_legacy": exit_code,
@@ -150,6 +153,7 @@ def unexpected_payload(
         # #1201: an unclassified failure proves nothing about billing.
         "charged": "maybe",
         "next_action": "none",
+        "docs": cli_docs_pointer("https://gflow-cli.dev/errors/unknown"),
     }
     if debug is not None:
         error["detail"] = str(debug)

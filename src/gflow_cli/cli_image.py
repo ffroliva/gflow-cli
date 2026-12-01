@@ -77,6 +77,7 @@ from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.cli_image_params import I2I_PROJECT_TITLE, I2IParams, i2i_request
+from gflow_cli.cli_image_upload import upload
 from gflow_cli.config import Settings, UiMode, get_settings, parse_jitter_range
 from gflow_cli.data.models import AssetKind, OperationKind
 from gflow_cli.data.recorder import (
@@ -402,109 +403,7 @@ def image() -> None:
     """
 
 
-# ---------------------------------------------------------------------------
-# upload subcommand
-# ---------------------------------------------------------------------------
-
-
-@spends_credits(False)
-@image.command(
-    "upload",
-    short_help="Upload a local image into an ephemeral Flow project.",
-    help=(
-        "Upload a local image (PNG/JPEG) into a fresh Flow project and print the "
-        "asset UUID + dimensions Flow inferred.\n\n"
-        "\b\n"
-        "Examples:\n"
-        "  gflow image upload hero.png\n"
-        "  gflow image upload ./shots/01.jpg --profile experiments\n\n"
-        "The asset UUID printed by this command is what later subcommands "
-        "(t2i with reference, i2i, video i2v) accept as a starting frame."
-    ),
-)
-@click.argument(
-    "path",
-    type=click.Path(
-        exists=True,
-        dir_okay=False,
-        readable=True,
-        # resolve_path follows symlinks AND canonicalises the path. Closes the
-        # exfiltration vector where `./hero.png -> ~/.ssh/id_rsa` would pass
-        # `exists=True` and silently upload a private key. The magic-byte check
-        # in `FlowApiClient.upload_image` is the second layer of defense.
-        resolve_path=True,
-        path_type=Path,
-    ),
-)
-@click.option("--profile", default=None, help="Profile name (overrides default).")
-@click.option(
-    "--transport",
-    type=click.Choice(transport_choices(), case_sensitive=False),
-    default=None,
-    help=(
-        "Override transport strategy. Falls back to GFLOW_CLI_TRANSPORT env var "
-        "or built-in default (direct_http; ui_automation is the kill switch). Set "
-        "GFLOW_CLI_EXPERIMENTAL_TRANSPORTS=1 to enable "
-        "evaluate_fetch/bearer/sapisidhash."
-    ),
-)
-def upload(path: Path, profile: str | None, transport: str | None) -> None:
-    """Upload PATH and print the asset UUID."""
-    profile_name = _resolve_profile(profile)
-    provider_dir = _make_provider_dir(profile_name)
-    run_with_handlers(
-        lambda: _run_upload(
-            profile_name=profile_name,
-            profile_dir=provider_dir,
-            image_path=path,
-            transport=transport,
-        ),
-        cli_command="image upload",
-    )
-
-
-async def _run_upload(
-    *,
-    profile_name: str,
-    profile_dir: Path,
-    image_path: Path,
-    transport: str | None = None,
-) -> None:
-    settings = get_settings()
-    recorder = OperationRecorder.open(settings)
-    try:
-        async with FlowApiClient(
-            profile_dir=profile_dir,
-            transport=transport,
-            out_dir=settings.output_dir,
-        ) as client:
-            console.print(_CREATING_PROJECT_MSG)
-            project = await client.create_project(title="gflow-cli upload")
-            console.print(f"  Project: [dim]{project.project_id}[/dim]")
-            console.print(f"  Uploading {image_path.name}...")
-            asset = await client.upload_image(project.project_id, image_path)
-            # Render the UUID prominently — that's the load-bearing output.
-            console.print(f"[bold green]Asset UUID:[/bold green] [bold]{asset.name}[/bold]")
-            console.print(
-                f"[dim]Dimensions:[/dim] {asset.width} x {asset.height}  "
-                f"[dim]Project:[/dim] {project.project_id}",
-            )
-            try:
-                recorder.record_upload_image(
-                    profile_name=profile_name,
-                    profile_dir=profile_dir,
-                    project=project,
-                    asset=asset,
-                    image_path=image_path,
-                )
-            except DataStoreError as exc:
-                _warn_persistence_failed_after_success(
-                    exc=exc,
-                    flow_media_id=asset.name,
-                    local_path=image_path,
-                )
-    finally:
-        recorder.close()
+image.add_command(upload)
 
 
 # ---------------------------------------------------------------------------

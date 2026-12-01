@@ -26,10 +26,12 @@ def registered_server(monkeypatch: pytest.MonkeyPatch):
     # Save the exact Tool objects so restore keeps registration metadata
     # (descriptions) intact for the rest of the session-wide registry.
     saved = {n: mgr.get_tool(n) for n in server_mod._SPEND_TOOLS}
+    saved_instructions = server_mod.server._lowlevel_server.instructions
     yield server_mod
     for name, tool in saved.items():
         if tool is not None and mgr.get_tool(name) is None:
             mgr._tools[name] = tool
+    server_mod.server._lowlevel_server.instructions = saved_instructions
 
 
 def _tool_names(server_mod) -> set[str]:
@@ -84,12 +86,14 @@ async def test_guide_matches_no_spend_registry(
     from gflow_cli.mcp.resources import mcp_guide
 
     monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
+    registered_server._apply_no_spend_policy()
     guide = await mcp_guide()
     assert "NO-SPEND" in guide
     assert "### gflow_generate_image" not in guide
     assert "### gflow_generate_video" not in guide
     assert "### gflow_extend_video" not in guide
     assert "gflow_auth_status" in guide
+    assert "NO-SPEND mode" in (registered_server.server.instructions or "")
 
 
 @pytest.mark.asyncio

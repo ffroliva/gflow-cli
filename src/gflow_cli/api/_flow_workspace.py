@@ -24,6 +24,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.scene import ConcatInput, Scene, SceneWorkflow
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.video import (
+    VIDEO_FILE_EXTENSIONS,
     is_media_uuid,
 )
 from gflow_cli.errors import (
@@ -61,7 +62,6 @@ MAX_IMAGE_BYTES = 20 * 1024 * 1024  # 20 MB
 # Validated by extension, size cap, and container magic bytes before any file
 # leaves disk (preventing symlink-laundering of arbitrary local files).
 MAX_VIDEO_BYTES = 1024 * 1024 * 1024  # 1 GB
-ALLOWED_VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".3gp", ".avi"})
 
 # Server-side concat returns the combined MP4 inline as base64 in `encodedVideo`
 # (~1.27 MB base64 per second of video). Cap before b64decode to avoid OOM on a
@@ -158,8 +158,8 @@ async def validate_video_file(video_path: Path) -> None:
     if not video_path.is_file():
         msg = f"Video path is not a regular file: {video_path.name}"
         raise ValueError(msg)
-    if video_path.suffix.lower() not in ALLOWED_VIDEO_EXTENSIONS:
-        allowed = ", ".join(sorted(ALLOWED_VIDEO_EXTENSIONS))
+    if video_path.suffix.lower() not in VIDEO_FILE_EXTENSIONS:
+        allowed = ", ".join(sorted(VIDEO_FILE_EXTENSIONS))
         msg = (
             f"Unsupported video extension {video_path.suffix!r} for {video_path.name}; "
             f"Flow accepts {allowed}"

@@ -12,7 +12,9 @@ then closes it with Escape, clicking no model. To read the picker it briefly swi
 a pane in Image mode to Video and restores it; the settings label (model, aspect,
 count) is compared before and after on every path, so a failed restore fails the test
 as ``migrated.model_menu.restore``, apart from an unreadable picker
-(``migrated.model_menu.picker``). Both are graded after the selector report is printed.
+(``migrated.model_menu.picker``, which leaves entries not evaluated) or a final close
+failure after a good read (``migrated.model_menu.close``). All outcomes are graded after
+the selector report is printed.
 
 Never submits and clicks no model; the only change is that brief mode switch, restored
 before the pane closes: ``e2e_auth`` (zero credits). Needs

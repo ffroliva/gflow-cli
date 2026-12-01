@@ -12,7 +12,10 @@ import re
 from pathlib import Path
 
 import structlog
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 
+from gflow_cli import docs_catalog
+from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp.server import server
 
 log = structlog.get_logger()
@@ -91,7 +94,7 @@ Generate images using Google Flow's image models.
 Generate videos using Google's Veo model.
 - **Modes:** t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video)
 - **Aspects:** 9:16 (portrait), 16:9 (landscape)
-- **Note:** i2v requires `initial_frame`; r2v requires `reference_images`
+- **Note:** i2v requires `initial_frame`; r2v requires `reference_images` or `reference_entities`
 
 ### gflow_extend_video
 Continue an existing video (local video file or Flow clip UUID) by one segment on `flow.google.com`.
@@ -260,3 +263,150 @@ async def db_schema() -> str:
     if migration_path.exists():
         return migration_path.read_text(encoding="utf-8")
     return "Migration file not found."
+
+
+_DOC_CAP_BYTES = 64 * 1024
+_MAX_HEADINGS_IN_FOOTER = 25
+_HEADINGS_CAP_BYTES = 1024
+
+#: Bundled documentation slugs exposed over MCP (#1604): published user/operator/agent
+#: guides only (matches ``website/docs/`` mirrors, excluding dated
+#: ``live-verification-*`` logs and unpublished maintainer notes).
+MCP_DOC_SLUGS: frozenset[str] = frozenset(
+    {
+        "account-safety",
+        "architecture",
+        "authentication",
+        "browser-modes",
+        "capabilities",
+        "character",
+        "configuration",
+        "data-layer",
+        "debugging",
+        "development",
+        "e2e-testing",
+        "errors",
+        "external-storage",
+        "film-image-recipe",
+        "instructions",
+        "mcp",
+        "media-library",
+        "movie",
+        "overview",
+        "prompt-expansion",
+        "security",
+        "sponsors",
+        "telemetry",
+        "tools",
+        "usage",
+        "user-guide",
+    }
+)
+
+
+def _utf8_line_prefix(encoded: bytes, budget: int) -> str:
+    """Return a UTF-8 prefix of at most *budget* bytes trimmed to a clean newline boundary."""
+    prefix = encoded[: max(0, budget)].decode("utf-8", errors="ignore")
+    last_nl = prefix.rfind("\n")
+    return prefix[:last_nl] if last_nl > 0 else prefix
+
+
+def _unclosed_fence(text: str) -> str:
+    """Return the unclosed triple-backtick opening fence if *text* ends mid-block, else ``""``."""
+    fence = ""
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if not fence:
+            if stripped.startswith("```"):
+                ticks = len(stripped) - len(stripped.lstrip("`"))
+                fence = "`" * ticks
+        elif stripped.startswith(fence) and not stripped[len(fence) :].strip():
+            fence = ""
+    return fence
+
+
+def _truncation_footer(slug: str, omitted_headings: list[str]) -> str:
+    shown = omitted_headings[:_MAX_HEADINGS_IN_FOOTER]
+    joined = ", ".join(h.strip() for h in shown)
+    if len(joined.encode("utf-8")) > _HEADINGS_CAP_BYTES:
+        joined = (
+            joined.encode("utf-8")[: _HEADINGS_CAP_BYTES - 4].decode("utf-8", errors="ignore")
+            + " ..."
+        )
+    if (more := len(omitted_headings) - len(shown)) > 0:
+        joined += f", and {more} more"
+    section_hint = f" Sections not included: {joined}." if joined else ""
+    return (
+        f"[truncated at 64 KB.{section_hint} "
+        f"Ask the operator to run `gflow docs --search <term>` or `gflow docs {slug}` "
+        "in a terminal if an omitted section is needed.]"
+    )
+
+
+def _cap_doc(text: str, slug: str) -> str:
+    """Bound oversized documentation pages (body + footer) to 64 KB (#1604)."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= _DOC_CAP_BYTES:
+        return text
+    # The footer names the sections after the cut, so reserve its largest possible size first.
+    largest_footer = _truncation_footer(slug, ["x" * _HEADINGS_CAP_BYTES] * 10**6)
+    budget = _DOC_CAP_BYTES - len(largest_footer.encode("utf-8")) - 2
+    prefix = _utf8_line_prefix(encoded, budget)
+    closing = ""
+    if fence := _unclosed_fence(prefix):
+        prefix = _utf8_line_prefix(encoded, budget - len(fence) - 1)
+        # Close the fence this shorter cut leaves open (the same one, or none).
+        if fence := _unclosed_fence(prefix):
+            closing = f"\n{fence}"
+    omitted = re.findall(r"^##\s+(.+)$", text[len(prefix) :], flags=re.MULTILINE)
+    return f"{prefix}{closing}\n\n{_truncation_footer(slug, omitted)}"
+
+
+@server.resource(
+    uri="gflow://docs",
+    name="Documentation Index",
+    description=(
+        "Bounded index of bundled gflow documentation topics. Read "
+        "gflow://docs/{topic} for one topic's content."
+    ),
+)
+async def docs_index() -> str:
+    """Return a compact index of published documentation topics (#1604)."""
+    regular = [t for t in docs_catalog.topics() if t.slug in MCP_DOC_SLUGS]
+    if not regular:
+        return "No bundled documentation topics are available in this installation."
+    lines = [
+        "# gflow documentation — topic index",
+        "",
+        "Read one topic: `gflow://docs/{topic}` (e.g. `gflow://docs/overview`, `gflow://docs/errors`).",
+        "",
+    ]
+    for topic in regular:
+        desc = topic.summary or topic.title
+        lines.append(f"- `{topic.slug}` — {desc}")
+    return "\n".join(lines)
+
+
+@server.resource(
+    uri="gflow://docs/{topic}",
+    name="Documentation Topic",
+    description="Markdown content of one bundled gflow documentation topic, capped at 64 KB.",
+)
+async def docs_topic(topic: str) -> str:
+    """Return one published documentation topic by slug or filename, capped at 64 KB (#1604)."""
+    bounded = topic[:100]
+    try:
+        entry = docs_catalog.resolve(topic)
+    except ConfigurationError as exc:
+        available = [t.slug for t in docs_catalog.topics() if t.slug in MCP_DOC_SLUGS]
+        key = bounded.strip().lower().removesuffix(".md").replace("_", "-")
+        near = docs_catalog.closest_matches(key, available)
+        hint = f" Did you mean {', '.join(near)}?" if near else ""
+        raise ResourceNotFoundError(
+            f"Unknown documentation topic {bounded!r}.{hint} Read gflow://docs for the topic index."
+        ) from exc
+    if entry.slug not in MCP_DOC_SLUGS:
+        raise ResourceNotFoundError(
+            f"Unknown documentation topic {bounded!r}. Read gflow://docs for the topic index."
+        )
+    return _cap_doc(docs_catalog.read(entry), entry.slug)

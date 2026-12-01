@@ -67,9 +67,9 @@ def test_observability_resolved_redacted(monkeypatch) -> None:
     assert logs[0]["kind"] == "entity"
     assert logs[0]["id"] == "e1-uuid-12345678901234567890123456"
 
-    # Verify metadata JSON payload (name is hashed)
+    # The log is redacted, but the Flow picker still needs the display name.
     assert len(res.mentions) == 1
-    assert res.mentions[0].name == expected_hash
+    assert res.mentions[0].name == "Zoro"
     assert res.mentions[0].kind == "entity"
     assert res.mentions[0].id == "e1-uuid-12345678901234567890123456"
 

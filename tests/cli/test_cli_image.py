@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -83,19 +84,156 @@ def _make_mock_client(*, asset_name: str = "asset-uuid-123") -> MagicMock:
             height=1536,
         )
     )
+    # labs: no in-place upload, so the command keeps the REST upload (#1200)
+    client.upload_reference_in_place = AsyncMock(return_value=None)
     return client
+
+
+# A 1x1 PNG header: magic bytes + IHDR, enough for the local check and the dimensions read.
+_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"
+_PROJECT = "0f4bd0a5-1c2e-4d55-9b8a-6a3f1e2d4c7b"
+_MEDIA = "f9efcc22-495d-4c89-9b9b-f9dce015742b"
+
+
+def _migrated_client() -> MagicMock:
+    """flow.google.com: the in-place (``maseQ``) upload answers with the media id."""
+    from gflow_cli.api.image import ImageRef
+
+    client = _make_mock_client()
+    client.upload_reference_in_place = AsyncMock(
+        return_value=ImageRef(name=_MEDIA, display_name="hero-1a2b3c4d.png", in_project=True)
+    )
+    return client
+
+
+def _invoke_upload(runner: CliRunner, tmp_path: Path, client: MagicMock, *args: str) -> object:
+    from gflow_cli.cli import main
+
+    with (
+        patch("gflow_cli.cli_image_upload.FlowApiClient", return_value=client),
+        patch("gflow_cli.cli_image_upload._make_provider_dir", return_value=tmp_path / "prof"),
+        patch("gflow_cli.cli_image_upload._resolve_profile", return_value="default"),
+    ):
+        return runner.invoke(main, ["image", "upload", *args])
+
+
+class TestImageUploadMigrated:
+    """#1200: ``image upload`` on flow.google.com, through the in-place upload."""
+
+    def test_json_names_the_media_id_mime_and_bytes_in_the_given_project(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        import json
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT, "--json")
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert payload == {
+            "status": "ok",
+            "media_id": _MEDIA,
+            "mime": "image/png",
+            "bytes": len(_PNG),
+            "project_id": _PROJECT,
+            "display_name": "hero-1a2b3c4d.png",
+            "width": 1,
+            "height": 1,
+        }
+        client.create_project.assert_not_called()  # --project: nothing new is created
+        client.upload_reference_in_place.assert_awaited_once_with(_PROJECT, png)
+        client.upload_image.assert_not_called()  # the labs REST route is never tried
+
+    def test_the_uploaded_id_round_trips_into_ref_in_the_same_project(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        """The recorded upload is what ``--ref <id>`` resolves in place (#933/#995)."""
+        from gflow_cli.cli_image import _classify_ref, _enrich_uuid_refs
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        result = _invoke_upload(
+            runner, tmp_path, _migrated_client(), str(png), "--project", _PROJECT
+        )
+        assert result.exit_code == 0, result.output
+
+        ref = _classify_ref(_MEDIA)
+        assert not isinstance(ref, Path)  # the id is taken as a media UUID, not a path
+        [same] = _enrich_uuid_refs([ref], "default", project_id=_PROJECT)
+        assert same.in_project is True
+        assert same.display_name == "hero-1a2b3c4d.png"  # the caption the composer finds
+        [other] = _enrich_uuid_refs([ref], "default", project_id=_MEDIA)
+        assert other.in_project is False  # another project does not hold the image
+
+    def test_a_file_that_is_not_an_image_exits_2_before_any_browser(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        key = tmp_path / "id_rsa.png"
+        key.write_bytes(b"-----BEGIN OPENSSH PRIVATE KEY-----")
+        with patch("gflow_cli.cli_image_upload.FlowApiClient") as client_cls:
+            from gflow_cli.cli import main
+
+            result = runner.invoke(main, ["image", "upload", str(key)])
+        assert result.exit_code == 2, result.output
+        assert "Not a supported image format" in result.output
+        client_cls.assert_not_called()
+
+    def test_a_catalog_failure_keeps_stdout_one_json_document(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        import json
+
+        from gflow_cli.errors import DataStoreError
+
+        class _BrokenRecorder(FakeRecorder):
+            def record_upload_image(self, **kwargs: object) -> None:
+                raise DataStoreError(detail="database is locked")
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        with patch("gflow_cli.cli_image_upload.OperationRecorder.open") as open_:
+            open_.return_value = _BrokenRecorder()
+            result = _invoke_upload(
+                runner, tmp_path, _migrated_client(), str(png), "--project", _PROJECT, "--json"
+            )
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)["media_id"] == _MEDIA  # no console line before it
+
+    def test_the_id_is_printed_even_when_closing_the_client_fails(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        client.__aexit__ = AsyncMock(side_effect=RuntimeError("browser close failed"))
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT)
+        assert result.exit_code != 0  # the close failure is still reported
+        assert _MEDIA in result.output  # but the stored upload's id was printed first
+
+    def test_a_flow_rejection_exits_27(self, runner: CliRunner, tmp_path: Path) -> None:
+        from gflow_cli.errors import MediaUploadRejectedError
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        client.upload_reference_in_place = AsyncMock(
+            side_effect=MediaUploadRejectedError(detail="Flow refused the upload")
+        )
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT)
+        assert result.exit_code == 27, result.output
 
 
 class TestImageUpload:
     def test_image_upload_prints_uuid(self, runner: CliRunner, tmp_path: Path) -> None:
         png = tmp_path / "hero.png"
-        png.write_bytes(b"\x89PNG\r\n\x1a\n")  # placeholder bytes; client is mocked
+        png.write_bytes(_PNG)  # placeholder bytes; client is mocked
         client = _make_mock_client(asset_name="asset-uuid-123")
 
         with (
-            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
-            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
-            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_image_upload.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image_upload._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image_upload._resolve_profile", return_value="default"),
         ):
             from gflow_cli.cli import main
 
@@ -117,15 +255,17 @@ class TestImageUpload:
 
     def test_image_upload_uses_default_profile(self, runner: CliRunner, tmp_path: Path) -> None:
         png = tmp_path / "hero.png"
-        png.write_bytes(b"\x89PNG\r\n\x1a\n")
+        png.write_bytes(_PNG)
         client = _make_mock_client()
 
         # _resolve_profile is the single chokepoint — assert it's invoked with None
         # when --profile is omitted, which is what "uses default" means in this CLI.
         with (
-            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
-            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
-            patch("gflow_cli.cli_image._resolve_profile", return_value="default") as resolve_mock,
+            patch("gflow_cli.cli_image_upload.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image_upload._make_provider_dir", return_value=tmp_path / "prof"),
+            patch(
+                "gflow_cli.cli_image_upload._resolve_profile", return_value="default"
+            ) as resolve_mock,
         ):
             from gflow_cli.cli import main
 
@@ -182,6 +322,47 @@ class TestI2iRefCap:
 
 
 class TestImageT2I:
+    def test_unknown_migrated_character_returns_reference_not_found(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        from gflow_cli.cli import main
+
+        client = _make_t2i_client()
+        characters = [{"entityId": "another", "entityInfo": {"displayName": "CatalogOnly"}}]
+        client.list_characters = AsyncMock(return_value=characters)
+        client._list_characters = AsyncMock(return_value=(characters, "batchexecute:Zzl0ze"))
+        out_dir = tmp_path / "out"
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            result = runner.invoke(
+                main,
+                [
+                    "image",
+                    "t2i",
+                    "@Missing cooks",
+                    "--project",
+                    "proj-1",
+                    "--out",
+                    str(out_dir),
+                    "--json",
+                ],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 32, result.output
+        error = json.loads(result.stdout)["error"]
+        assert error["type"].endswith("/reference-not-found")
+        assert error["exit_code"] == 32
+        assert error["charged"] == "no" and error["retryable"] is False
+        assert error["next_action"] == "fix_input"
+        assert "@Missing" in error["detail"] and "CatalogOnly" not in error["detail"]
+        assert "gflow character list --project <id>" in error["remediation_hint"]
+        client.generate_image.assert_not_called()
+        client.generate_images_batch.assert_not_called()
+
     def test_t2i_single_image_writes_one_file(self, runner: CliRunner, tmp_path: Path) -> None:
         images = [_make_generated_image(media_name="m1")]
         client = _make_t2i_client(images=images)
@@ -867,14 +1048,14 @@ class TestTransportFlag:
 class TestRecorderIntegration:
     def test_upload_records_upload_image(self, runner: CliRunner, tmp_path: Path) -> None:
         png = tmp_path / "hero.png"
-        png.write_bytes(b"\x89PNG\r\n\x1a\n")
+        png.write_bytes(_PNG)
         client = _make_mock_client(asset_name="asset-uuid-123")
         recorder = FakeRecorder()
 
         with (
-            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
-            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
-            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_image_upload.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image_upload._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image_upload._resolve_profile", return_value="default"),
             patch("gflow_cli.cli_image.OperationRecorder.open", return_value=recorder),
         ):
             from gflow_cli.cli import main

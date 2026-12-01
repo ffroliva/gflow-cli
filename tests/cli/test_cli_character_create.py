@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
@@ -761,6 +762,19 @@ def test_a_body_prompt_cannot_ride_on_a_file_built_character(tmp_path: Path) -> 
     out, files_saga, _ = _invoke_files(tmp_path, "--image", str(face), "--body-prompt", "armor")
     assert out.exit_code == 2  # type: ignore[attr-defined]
     assert "--body-image" in out.output  # type: ignore[attr-defined]
+    files_saga.assert_not_awaited()
+
+
+@pytest.mark.parametrize("flag", ["--image", "--body-image"])
+def test_a_repeated_image_option_is_a_usage_error_not_a_silent_last_wins(
+    tmp_path: Path, flag: str
+) -> None:
+    # #1385: Click kept only the last value, so a second --body-image was silently dropped.
+    face, a, b = (_jpeg(tmp_path / f"{n}.jpg") for n in ("face", "a", "b"))
+    base = [] if flag == "--image" else ["--image", str(face)]
+    out, files_saga, _ = _invoke_files(tmp_path, *base, flag, str(a), flag, str(b))
+    assert out.exit_code == 2, out.output  # type: ignore[attr-defined]
+    assert f"{flag} given more than once" in out.output  # type: ignore[attr-defined]
     files_saga.assert_not_awaited()
 
 

@@ -3,7 +3,7 @@
 Single source of truth for where things live on disk:
 
   * **profiles + config** under `<user_data_dir>/gflow-cli/`
-    - Windows: `%LOCALAPPDATA%\\gflow-cli\\`
+    - Windows: `%LOCALAPPDATA%\\ffroliva\\gflow-cli\\` (platformdirs adds the author)
     - macOS:   `~/Library/Application Support/gflow-cli/`
     - Linux:   `$XDG_DATA_HOME/gflow-cli/` (typically `~/.local/share/gflow-cli/`)
 

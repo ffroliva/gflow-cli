@@ -906,11 +906,14 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
     """Print user-facing message + remediation, emit ``error_raised`` event,
     return exit code.
     """
+    from gflow_cli.error_docs import cli_docs_pointer
+
     emit_error_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
     if exc.remediation_hint:
         console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")
+    console.print(f"Docs: {cli_docs_pointer(exc.problem_type)}", markup=False)
     _print_incident_ref(exc.incident_ref, console=console)
     return exit_code_for(exc)
 

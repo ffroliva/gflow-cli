@@ -1606,9 +1606,11 @@ async def test_migrated_session_in_place_drives_write_and_read_paths(
         assert new_lf.sha256 is not None
         assert verified_local_path(new_lf) == new_file.resolve()
 
+        # A clip is never an MCP reference image (#1540); its ref metadata still meets here.
         mcp_path, err = _resolve_ref_local_path(repo, "p", MEDIA)
-        assert err is None
-        assert mcp_path == str(new_file.resolve())
+        assert mcp_path is None
+        assert err is not None
+        assert err["error"]["title"] == "Video Clip As Reference"
 
         entry = _ref_meta_entry(asset)
         assert entry["local_path"] == str(new_file.resolve())

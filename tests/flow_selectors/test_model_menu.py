@@ -164,14 +164,25 @@ class _Loc:
         return self
 
     async def count(self) -> int:
-        if self.selector == VISIBLE_OVERLAY:  # the pane, plus the menu while it is up
-            return 1 + self.page.menu_open
+        if self.selector == run_probe._MENU_SURFACE:  # noqa: SLF001
+            return 1 if (self.page.menu_open and not self.page.menu_role_drifted) else 0
+        if self.selector == VISIBLE_OVERLAY:  # the pane, menu, plus any toast overlay
+            return 1 + int(self.page.menu_open) + int(self.page.toast_open)
         return 1 if self.page.mode == "image" else 0
+
+    async def get_attribute(self, name: str, **_: object) -> str | None:
+        if name == "aria-expanded" and not self.page.aria_expanded_absent:
+            return "true" if self.page.menu_open else "false"
+        return None
 
     async def text_content(self) -> str:
         return f"{self.page.mode} model 16:9 x1"
 
     async def click(self, **_: object) -> None:
+        if self.page.toast_hides_on_click:
+            self.page.toast_open = False
+        if self.page.toast_appears_on_click:
+            self.page.toast_open = True
         self.page.menu_open = True
 
     async def wait_for(self, **_: object) -> None:
@@ -202,11 +213,20 @@ class _Page:
         menu_fails: bool = False,
         menu_renders: bool = True,
         items_drifted: bool = False,
+        menu_role_drifted: bool = False,
+        aria_expanded_absent: bool = False,
+        toast_hides_on_click: bool = False,
+        toast_appears_on_click: bool = False,
     ):
         self.mode = "image" if image_mode else "video"
         self.menu_fails = menu_fails
         self.menu_renders = menu_renders
         self.items_drifted = items_drifted  # the menu opens; its item role no longer matches
+        self.menu_role_drifted = menu_role_drifted
+        self.aria_expanded_absent = aria_expanded_absent
+        self.toast_hides_on_click = toast_hides_on_click
+        self.toast_appears_on_click = toast_appears_on_click
+        self.toast_open = toast_hides_on_click
         self.menu_open = False
         self.calls: list[str] = []
         self.keyboard = _Keyboard(self)
@@ -239,11 +259,13 @@ def fake_composer(monkeypatch: pytest.MonkeyPatch) -> None:
     async def picker(page: _Page, pane: _Page, *, what: str) -> _Loc:
         loc = _Loc(page)
         if not page.menu_renders:  # the click lands, but no menu appears
-            loc.click = _noop  # type: ignore[method-assign]
-        return loc
 
-    async def _noop(**_: object) -> None:
-        return None
+            async def _click_no_menu(**_: object) -> None:
+                if page.toast_appears_on_click:
+                    page.toast_open = True
+
+            loc.click = _click_no_menu  # type: ignore[method-assign]
+        return loc
 
     monkeypatch.setattr(MigratedComposer, "_open_pane", open_pane)
     monkeypatch.setattr(MigratedComposer, "_select", _select)
@@ -337,8 +359,64 @@ async def test_check_passes_when_the_picker_reads_and_the_label_is_unchanged() -
 async def test_check_reports_a_read_failure_as_picker_drift_and_still_compares_labels() -> None:
     page = _Page(image_mode=True, menu_fails=True)
     offered, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
-    assert offered == []
+    assert offered is None
     assert _failed(outcomes) == {"migrated.model_menu.picker"}
+    assert set(_grades(offered).values()) == {Grade.EXPECTED_ABSENT}
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_hiding_toast_does_not_skip_escape_when_menu_opens() -> None:
+    """#1643(1): a snackbar/toast hiding as the menu opens must not suppress Escape."""
+    page = _Page(image_mode=True, toast_hides_on_click=True)
+    assert await run_probe.read_video_model_menu(page) == LIVE_MENU  # type: ignore[arg-type]
+    assert "press:Escape" in page.calls
+    assert page.mode == "image"
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_unrelated_toast_appearing_does_not_press_escape_when_menu_never_opened() -> None:
+    """#1643(1): an unrelated toast overlay appearing on click must not press Escape."""
+    page = _Page(image_mode=True, menu_fails=True, menu_renders=False, toast_appears_on_click=True)
+    with pytest.raises(PlaywrightTimeoutError):
+        await run_probe.read_video_model_menu(page)  # type: ignore[arg-type]
+    assert "press:Escape" not in page.calls
+    assert page.mode == "image"
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_drifted_menu_role_closes_via_aria_expanded_and_missing_attr_uses_menu_surface() -> (
+    None
+):
+    """#1643(1): both aria-expanded and the mounted menu surface independently trigger Escape."""
+    page_role = _Page(image_mode=True, menu_fails=True, menu_role_drifted=True)
+    with pytest.raises(PlaywrightTimeoutError):
+        await run_probe.read_video_model_menu(page_role)  # type: ignore[arg-type]
+    assert "press:Escape" in page_role.calls
+
+    page_surface = _Page(image_mode=True, items_drifted=True, aria_expanded_absent=True)
+    with pytest.raises(PlaywrightTimeoutError):
+        await run_probe.read_video_model_menu(page_surface)  # type: ignore[arg-type]
+    assert "press:Escape" in page_surface.calls
+
+
+@pytest.mark.usefixtures("fake_composer")
+async def test_check_keeps_good_read_when_only_final_pane_close_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1643(2): a strict pane-close failure reports `.close` without discarding `offered`."""
+    from gflow_cli.errors import UiSelectorDriftError
+
+    async def failing_close(self: MigratedComposer, page: _Page, *, strict: bool = True) -> None:
+        page.calls.append(f"close:strict={strict}")
+        if strict:
+            raise UiSelectorDriftError("pane stuck open")
+
+    monkeypatch.setattr(MigratedComposer, "_close_pane", failing_close)
+    page = _Page(image_mode=True)
+    offered, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
+    assert offered == LIVE_MENU
+    assert _failed(outcomes) == {"migrated.model_menu.close"}
+    assert _grades(offered) == dict.fromkeys(registry.VIDEO_MODEL_MENU, Grade.HIT)
 
 
 @pytest.mark.usefixtures("fake_composer")
@@ -346,5 +424,6 @@ async def test_check_reports_a_failed_restore_distinctly(monkeypatch: pytest.Mon
     """The read error AND the restore that left the pane in Video mode both surface."""
     monkeypatch.setattr(MigratedComposer, "_select", _failing_restore)
     page = _Page(image_mode=True, menu_fails=True)
-    _, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
+    offered, outcomes = await run_probe.check_video_model_menu(page)  # type: ignore[arg-type]
+    assert offered is None
     assert _failed(outcomes) == {"migrated.model_menu.picker", "migrated.model_menu.restore"}

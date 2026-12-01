@@ -829,6 +829,8 @@ class FakePage:
         if css == migrated_composer.AGENT_PANEL_CLOSE:
             close = [Radio("right_panel_close", "")] if dom.agent_panel_expanded else []
             return FakeLocator(self, "agent_panel_close", close)
+        if css == "flow-upload-consent-dialog":
+            return FakeLocator(self, "consent", [])  # the upload-terms modal never opens here
         raise AssertionError(f"composer used an unmodelled selector: {css!r}")
 
 
@@ -6368,6 +6370,8 @@ async def test_a_terminal_timeout_after_the_submit_was_accepted_names_the_clip_1
     assert getattr(ei.value, "completed_media_ids", None) == [MEDIA]
     assert MEDIA in str(ei.value)
     assert (ei.value.charged, is_retryable(ei.value)) == ("maybe", False)
+    # The envelope names the clip too, not only the prose detail (docs/ERRORS.md).
+    assert ei.value.to_problem_details()["completed_media_ids"] == [MEDIA]
 
 
 def _hung_abort_page(request: FakeRequest, entered: asyncio.Event, release: asyncio.Event) -> Any:

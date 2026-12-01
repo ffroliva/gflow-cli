@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args
 
+from gflow_cli.error_docs import cli_docs_pointer
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -120,9 +122,10 @@ class ProblemDetails(TypedDict, total=False):
     next_action: NextAction  # gflow extension (#1201) — always present, agrees with retryable
     operation_id: str  # gflow extension (#1201) — local job / media id, when one exists
     retry_after: float  # gflow extension (#1201) — seconds, with next_action retry_after
-    completed_media_ids: list[str]  # gflow extension (#1201) — a partial chain's billed links
+    completed_media_ids: list[str]  # Media Flow completed or accepted before failure (#1201).
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
     max_credits: int  # gflow extension — caller's credit ceiling
+    docs: str  # gflow extension (#1604) — CLI/MCP documentation pointer
 
 
 class GFlowError(Exception):
@@ -141,6 +144,7 @@ class GFlowError(Exception):
     problem_type: str = "about:blank"
     title: str = "Error"
     _default_remediation: str = ""
+    completed_media_ids: list[str]  # Set by raise sites with evidence of accepted media.
     #: Set post-raise by the incident capture boundary (diagnostics design).
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).
@@ -221,10 +225,7 @@ class GFlowError(Exception):
         return "none" if self.charged == "no" else "reconcile"
 
     def to_problem_details(self) -> ProblemDetails:
-        out: ProblemDetails = {
-            "type": self.problem_type,
-            "title": self.title,
-        }
+        out: ProblemDetails = {"type": self.problem_type, "title": self.title}
         if self.status is not None:
             out["status"] = self.status
         if self.detail:
@@ -235,15 +236,19 @@ class GFlowError(Exception):
             out["remediation_hint"] = self.remediation_hint
         if self.route:
             out["route"] = self.route
-        if self.incident_ref is not None:
-            out["incident"] = {
-                "id": self.incident_ref.id,
-                "capture_status": self.incident_ref.capture_status,
-            }
+        if (ref := self.incident_ref) is not None:
+            out["incident"] = {"id": ref.id, "capture_status": ref.capture_status}
         out["charged"] = self.charged
         out["next_action"] = self.resolved_next_action()
         if self.operation_id:
             out["operation_id"] = self.operation_id
+        # The media a failed run already made, set on the instance by the raise site
+        # (a partial chain, a cap refusal, or Flow accepting the submit before the error).
+        # isinstance, not truthiness: a MagicMock answers every getattr with a truthy mock.
+        ids: object = getattr(self, "completed_media_ids", None)
+        if isinstance(ids, (list, tuple)) and ids:
+            out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
+        out["docs"] = cli_docs_pointer(self.problem_type)
         return out
 
 
@@ -959,8 +964,6 @@ class CreditCapExceededError(GFlowError):
         out = super().to_problem_details()
         out["quoted"] = self.quoted
         out["max_credits"] = self.max_credits
-        if getattr(self, "completed_media_ids", None):
-            out["completed_media_ids"] = self.completed_media_ids
         return out
 
 
@@ -1327,7 +1330,7 @@ class MediaAttributionError(GFlowError):
 
 
 class ReferenceNotFoundError(GFlowError):
-    """Raised when a named remote reference is absent from the project picker.
+    """Raised when a reference is absent from the project catalog or picker.
 
     Canonical case (#493 recon, 2026-08-14): a remote reference NAME
     (``ref_names`` — a DTO/MCP field, not a CLI flag) searches Flow's
@@ -1733,13 +1736,6 @@ class ChainPartialError(GFlowError):
         self.completed_media_ids: list[str] = list(completed_media_ids or [])
         if self.partial_results:
             self.charged = "yes"
-
-    def to_problem_details(self) -> ProblemDetails:
-        pd = super().to_problem_details()
-        ids: list[str] | None = getattr(self, "completed_media_ids", None)
-        if ids:
-            pd["completed_media_ids"] = ids
-        return pd
 
 
 class ChainManifestError(ConfigurationError):

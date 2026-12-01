@@ -245,15 +245,16 @@ async def test_create_closes_the_bonus_promo_before_clicking_new_project() -> No
 
     assert info.project_id == PID
     assert page.clicks == [mc.PROMO_DIALOG_CLOSE, mc.NEW_PROJECT_BUTTON]
-    assert page.locator_handlers == {}  # not left on the pooled page
+    # #1641: the guard stays for the page's life; the promo returns on every load.
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
 
 
-async def test_a_promo_close_that_raises_is_logged_and_leaves_no_handler(
+async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: Any,
 ) -> None:
     # The handler is best-effort: a close click that fails must not replace the Create
-    # click's own typed failure, and the pooled page must not keep the handler.
+    # click's own typed failure.
     monkeypatch.setattr(mc, "CREATE_LATE_REQUEST_GRACE_S", 0.1)
     page = _page_creating()
     page.present[mc.PROMO_DIALOG_CLOSE] = True
@@ -262,7 +263,7 @@ async def test_a_promo_close_that_raises_is_logged_and_leaves_no_handler(
     with pytest.raises(UiSelectorDriftError, match="cdk-overlay-backdrop"):
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
-    assert page.locator_handlers == {}
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
     assert any(e["event"] == "migrated.promo_not_dismissed" for e in install_log_capture.entries)
 
 

@@ -100,6 +100,7 @@ def test_cli_error_to_exit_code_and_remediation(
     result = runner.invoke(main, ["image", "t2i", "test prompt"])
     assert result.exit_code == expected_exit_code, result.output
     assert expected_in_output.lower() in result.output.lower()
+    assert "Docs: gflow docs " in result.output
 
 
 # ---- wiring smoke: all 6 wrapped _run_* helpers ----
@@ -115,10 +116,10 @@ def _make_image_file(parent: Path, name: str = "in.png") -> Path:
 def test_image_upload_wires_run_with_handlers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image")
+    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_image_upload")
     img = _make_image_file(tmp_path)
     monkeypatch.setattr(
-        "gflow_cli.cli_image._run_upload",
+        "gflow_cli.cli_image_upload._run_upload",
         _make_raiser(AuthExpiredError(detail="401", status=401, route="upload")),
     )
     runner = CliRunner()
