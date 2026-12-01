@@ -30,6 +30,12 @@ from gflow_cli.api.transports._common import (
     raise_if_known_landing,
     safe_page_url,
 )
+from gflow_cli.api.transports._mc_upload_consent import (
+    UPLOAD_CONSENT_DIALOG,
+    VIDEO_CONSENT_REMEDIATION,
+    await_reply_or_consent,
+    consent_count,
+)
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
 )
@@ -1823,12 +1829,14 @@ class SubmitWatch:
 
 def upload_terms_remediation(noun: str) -> str:
     """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
+    if noun == "video":
+        return VIDEO_CONSENT_REMEDIATION
     return (
         f"Open the project on flow.google.com, upload any {noun} by hand, "
         f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
         "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, "
-        "uploads work unattended. If you see a different dialog instead "
+        "to what you upload. It appears once per account — after that, uploads "
+        "work unattended. If you see a different dialog instead "
         "(an error, a quota notice, a re-login), that is the one blocking "
         "the upload. Nothing was spent; re-run when done."
     )
@@ -1867,6 +1875,15 @@ async def _open_upload_chooser(page: Page) -> Any:
                 f"{FRAME_PICKER_OPEN_S:.0f}s (host=migrated)"
             ),
         ) from e
+
+
+async def _dialog_opened(page: Page, before: int) -> bool:
+    try:
+        return await page.locator(DIALOG).count() > before
+    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
+        # A dead or navigated page raises here too; escaping would replace a
+        # mapped exit 27 with an unmapped traceback (#752).
+        return False
 
 
 async def toolbar_upload(  # noqa: PLR0913
@@ -1912,45 +1929,50 @@ async def toolbar_upload(  # noqa: PLR0913
         chooser = await _open_upload_chooser(page)
         # Flow holds an account's FIRST upload behind a one-time "rights to use this
         # <noun>" confirmation that renders only after the chooser hands the file over,
-        # and sends nothing until a human accepts (#719). Counted, never matched: its
-        # buttons carry no anchor and its copy is translated. The baseline is taken
+        # and sends nothing until a human accepts (#719). Its buttons carry no anchor and
+        # its copy is translated, so it is found by element, never by text: Flow's own
+        # `<flow-upload-consent-dialog>` fails the wait at once (#1540), and the generic
+        # DIALOG count is the fallback when the budget runs out. Both baselines are taken
         # BEFORE `set_files` so an already-open modal is never blamed. gflow does not
         # click it: accepting affirms the account owner holds the rights to the content.
         # docs/superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md
         dialogs_before = await page.locator(DIALOG).count()
+        consent_before = await consent_count(page)
         await chooser.set_files(files)
         try:
-            answer = await asyncio.wait_for(reply, timeout=timeout_s)
+            answer = await await_reply_or_consent(
+                page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
+            )
+            blocked = (
+                f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
+                f"no {request_name} request left the page"
+            )
         except TimeoutError:
-            try:
-                opened = await page.locator(DIALOG).count() > dialogs_before
-            except Exception:  # noqa: BLE001 - a probe is never the failure it reports
-                # A dead or navigated page raises here too; escaping would replace a
-                # mapped exit 27 with an unmapped traceback (#752).
-                opened = False
-            if opened and not sent:
+            if sent or not await _dialog_opened(page, dialogs_before):
+                went_out = (
+                    "the request left the page and Flow did not answer in time"
+                    if sent
+                    else "no upload request ever left the page"
+                )
                 raise MediaUploadRejectedError(
                     detail=(
-                        f"migrated host: a dialog opened after the file was chosen and no "
-                        f"{request_name} request left the page — most likely Flow's one-time "
-                        f"upload-terms confirmation (host=migrated)"
+                        f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
+                        f"of choosing the file — {went_out}"
                     ),
                     route=route,
-                    remediation_hint=upload_terms_remediation(noun),
+                    remediation_hint=timeout_hint,
                 ) from None
-            went_out = (
-                "the request left the page and Flow did not answer in time"
-                if sent
-                else "no upload request ever left the page"
+            answer = None
+            blocked = (
+                f"a dialog opened after the file was chosen and no {request_name} request "
+                "left the page — most likely Flow's one-time upload-terms confirmation"
             )
+        if answer is None:  # the send is held behind a dialog gflow does not accept
             raise MediaUploadRejectedError(
-                detail=(
-                    f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
-                    f"of choosing the file — {went_out}"
-                ),
+                detail=f"migrated host: {blocked} (host=migrated)",
                 route=route,
-                remediation_hint=timeout_hint,
-            ) from None
+                remediation_hint=upload_terms_remediation(noun),
+            )
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)

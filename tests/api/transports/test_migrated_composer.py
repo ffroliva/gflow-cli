@@ -829,6 +829,8 @@ class FakePage:
         if css == migrated_composer.AGENT_PANEL_CLOSE:
             close = [Radio("right_panel_close", "")] if dom.agent_panel_expanded else []
             return FakeLocator(self, "agent_panel_close", close)
+        if css == "flow-upload-consent-dialog":
+            return FakeLocator(self, "consent", [])  # the upload-terms modal never opens here
         raise AssertionError(f"composer used an unmodelled selector: {css!r}")
 
 

@@ -1618,14 +1618,19 @@ def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_billed_clic
 
 
 class _UploadPage:
-    """The toolbar uploader's surface: ``scenario`` runs when the file is handed over."""
+    """The toolbar uploader's surface: ``scenario`` runs when the file is handed over.
+
+    ``dialogs`` counts generic ``[role='dialog']`` elements, ``consent`` Flow's own
+    ``<flow-upload-consent-dialog>``; a scenario opening the consent raises both.
+    """
 
     URL = "https://aisandbox-pa.googleapis.com/upload/v1/flow/upload/video/abc"
 
     def __init__(self, scenario: Any) -> None:
-        self.scenario, self.dialogs, self.clicks = scenario, 0, []
+        self.scenario, self.dialogs, self.consent, self.clicks = scenario, 0, 0, []
         self.listeners: dict[str, list[Any]] = {}
         self.files: Any = None
+        self.pending: Any = None
 
     def on(self, event: str, fn: Any) -> None:
         self.listeners.setdefault(event, []).append(fn)
@@ -1640,6 +1645,8 @@ class _UploadPage:
             first = property(lambda self: self)
 
             async def count(self) -> int:
+                if selector == "flow-upload-consent-dialog":
+                    return page.consent
                 return page.dialogs if "dialog" in selector else 1
 
             async def click(self, **_kw: Any) -> None:
@@ -1692,7 +1699,7 @@ async def _coro(value: Any) -> Any:
 async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Flow's one-time "rights to use this video" dialog, with nothing sent, is exit 27
+    """A generic dialog still open when the budget runs out, with nothing sent, is exit 27
     naming the video remediation; gflow clicks only the toolbar add and upload entries."""
     from gflow_cli.api.transports import _mc_upload_video as uv
     from gflow_cli.errors import MediaUploadRejectedError
@@ -1707,9 +1714,139 @@ async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
     page = _UploadPage(rights_dialog)
     with pytest.raises(MediaUploadRejectedError, match="upload-terms") as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
-    assert "upload any video by hand" in (caught.value.remediation_hint or "")
+    assert "--user-data-dir=<profile_dir>" in (caught.value.remediation_hint or "")
     assert len(page.clicks) == 2  # toolbar add, then its upload entry: no dialog button
     assert str(page.files).endswith(".mp4")  # a staged path, never the bytes in memory
+
+
+@pytest.mark.asyncio
+async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``<flow-upload-consent-dialog>`` blocks the send until a human accepts, so the
+    upload stops at the next poll instead of the size-scaled budget (#1540), and the
+    remediation says the video consent lives in the gflow profile, not the account."""
+    import time
+
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    monkeypatch.setattr(uv, "VIDEO_UPLOAD_BASE_S", 600.0)
+    monkeypatch.setattr(consent, "_POLL_S", 0.01)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def consent(page: _UploadPage) -> None:
+        page.dialogs += 1
+        page.consent += 1
+
+    page = _UploadPage(consent)
+    started = time.monotonic()
+    with pytest.raises(MediaUploadRejectedError, match="flow-upload-consent-dialog") as caught:
+        await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
+    assert time.monotonic() - started < 5
+    hint = caught.value.remediation_hint or ""
+    # The gflow-profile Chrome comes first; everyday Chrome does not carry the consent over.
+    assert hint.index("--user-data-dir=<profile_dir>") < hint.index("upload a video")
+    assert "upload any video" not in hint
+    assert "once per account" not in hint
+    assert "--password-store=basic" in hint  # #222
+    assert "macOS" in hint
+    assert "gflow serve" in hint
+    assert "gflow mcp run" in hint
+    assert exit_code_for(caught.value) == 27
+    assert len(page.clicks) == 2  # never a click on the consent dialog
+
+
+@pytest.mark.asyncio
+async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A modal that opens once the upload request is already out does not block it, so the
+    driver keeps waiting and a missing reply reports a slow Flow, never "no request left"."""
+    from gflow_cli.api.transports import _mc_upload_consent as consent_mod
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    monkeypatch.setattr(uv, "VIDEO_UPLOAD_BASE_S", 0.2)
+    monkeypatch.setattr(consent_mod, "_POLL_S", 0.01)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def sent_then_dialog(page: _UploadPage) -> None:
+        await page.fire(sent=True)
+        page.dialogs += 1
+        page.consent += 1
+
+    page = _UploadPage(sent_then_dialog)
+    with pytest.raises(MediaUploadRejectedError) as caught:
+        await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
+    assert "the request left the page and Flow did not answer" in str(caught.value)
+    assert "no upload request" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_a_generic_dialog_during_an_upload_does_not_fail_fast(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only ``<flow-upload-consent-dialog>`` ends the wait early: any other dialog leaves
+    the upload running, and a reply that lands several polls later is the answer."""
+    import asyncio
+
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+    from gflow_cli.api.transports import _mc_upload_video as uv
+
+    monkeypatch.setattr(consent, "_POLL_S", 0.01)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    reply = json.dumps({"mediaId": UPLOADED_WF, "media": {"workflowId": UPLOADED_MEDIA}})
+
+    async def dialog_then_reply(page: _UploadPage) -> None:
+        page.dialogs += 1
+
+        async def later() -> None:
+            await asyncio.sleep(0.1)  # ~10 consent probes see the generic dialog first
+            await page.fire(sent=True, status=200, body=reply)
+
+        page.pending = asyncio.create_task(later())
+
+    page = _UploadPage(dialog_then_reply)
+    assert await uv.upload_video(page, PID, clip) == UPLOADED_MEDIA  # type: ignore[arg-type]
+
+
+def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
+    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+
+    assert "profile_dir" not in upload_terms_remediation("image")
+    assert "once per account" in upload_terms_remediation("image")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_lands_during_the_last_consent_probe_is_not_a_timeout() -> None:
+    import asyncio
+
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+
+    reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
+
+    class _SlowProbe:
+        def locator(self, _selector: str) -> _SlowProbe:
+            return self
+
+        async def count(self) -> int:
+            await asyncio.sleep(0.05)  # the probe outlives the budget
+            reply.set_result((200, "ok"))
+            return 0
+
+    got = await consent.await_reply_or_consent(
+        _SlowProbe(),  # type: ignore[arg-type]
+        reply,
+        timeout_s=0.01,
+        consent_before=0,
+        sent=lambda: False,
+    )
+    assert got == (200, "ok")
 
 
 @pytest.mark.asyncio

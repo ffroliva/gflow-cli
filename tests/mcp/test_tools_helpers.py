@@ -297,6 +297,24 @@ def test_resolve_payload_refs_i2v_rejects_non_image_asset(tmp_path: Path) -> Non
     assert err["error"]["title"] == "Reference Not Usable"
 
 
+def test_resolve_payload_refs_r2v_refuses_a_catalogued_video_uuid(tmp_path: Path) -> None:
+    """#1540: a clip's media UUID resolves to its .mp4, which the extension-only refusal
+    never saw; the catalog kind refuses it with the same 400 naming gflow_edit_video."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"video")
+    repo = _FakeRepo(asset=_Asset([_LocalFile(clip)], kind=AssetKind.VIDEO))
+    payload: dict[str, object] = {"refs": [_A_UUID]}
+
+    err = _resolve_payload_refs(repo, "default", payload, task_type="r2v")
+
+    assert err is not None
+    assert err["error"]["title"] == "Video Clip As Reference"
+    assert "gflow_edit_video" in err["error"]["detail"]
+    assert "reference_images" not in payload
+
+
 def test_resolve_payload_refs_i2v_project_alone_is_not_usable() -> None:
     """A catalogued project id is a routing hint, not a frame: still refused (#995)."""
     from gflow_cli.mcp.tools import _resolve_payload_refs

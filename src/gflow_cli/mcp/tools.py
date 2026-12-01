@@ -42,7 +42,7 @@ from gflow_cli.api import flow_wire, routes
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
-from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid
+from gflow_cli.api.video import VIDEO_DURATION_CHOICES, is_media_uuid, is_video_file
 from gflow_cli.auth import verification
 from gflow_cli.cli_data import collect_usage_stats
 from gflow_cli.cli_image import lookup_project_in_catalog
@@ -739,6 +739,15 @@ def _resolve_out_file(
     return _confined_output_file(out_file)
 
 
+def _video_clip_as_reference() -> dict[str, Any]:
+    """The 400 for a video clip in ``reference_images``, by path or catalog UUID (#1540)."""
+    return _bad_param(
+        "Video Clip As Reference",
+        "reference_images takes images, not a video clip. To edit a clip with reference "
+        "images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]).",
+    )
+
+
 def _resolve_ref_local_path(
     data_repo: DataRepository,
     profile: str,
@@ -754,7 +763,8 @@ def _resolve_ref_local_path(
 
     Returns ``(local_path, None)`` or ``(None, error_envelope)``. Fail-fast
     cases: a UUID absent from the catalog → *Reference Not Found*; a catalogued
-    asset with no local file on disk → *Reference Not On Disk*. (Automatic
+    video → *Video Clip As Reference* (#1540); a catalogued asset with no local
+    file on disk → *Reference Not On Disk*. (Automatic
     download-by-media-id for the on-disk-missing case is a planned follow-up;
     for now the caller re-generates or passes a local path.)
     """
@@ -765,6 +775,8 @@ def _resolve_ref_local_path(
             f"'{ref_id}' was not found in your asset catalog for profile "
             f"{profile!r}. Generate the image first, or pass a local file path.",
         )
+    if asset.kind is AssetKind.VIDEO:  # #1540: a clip's UUID would resolve to its .mp4
+        return None, _video_clip_as_reference()
     for local_file in asset.local_files:
         if (path := verified_local_path(local_file)) is not None:
             return str(path), None
@@ -1252,6 +1264,8 @@ async def gflow_generate_image(
         "reference_entities alongside the mention. A matching @Name can supply an explicit id's "
         "name on flow.google.com. Use reference_images for one-off ingredients. "
         "See docs/REFERENCE_STRATEGIES.md. "
+        "A video clip is not a reference: to edit a clip with reference images, call "
+        "gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
         "Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI "
         "path and aborts before spending credits if unreachable (the direct path has no "
@@ -1317,6 +1331,7 @@ async def gflow_generate_video(  # NOSONAR
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
         reference_images: Local image paths or catalog UUIDs with verified local files.
             For r2v, supply these or reference_entities even if the prompt contains a mention.
+            A video clip is a 400 naming ``gflow_edit_video`` (#1540).
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
             ``@Name`` mention (``referenceEntities``) and dedupes against it;
@@ -1404,13 +1419,14 @@ async def gflow_generate_video(  # NOSONAR
     """
     if (proj_err := _validate_project(project)) is not None:
         return proj_err
+    if any(is_video_file(ref) for ref in reference_images or ()):  # #1540
+        return _video_clip_as_reference()
     if max_credits is not None and max_credits < 0:
         return _bad_param("Invalid max_credits", "max_credits must be >= 0.")
     # #1008: a video moved to a local file cannot live in a cloud bucket.
     if isinstance(resolved := _resolve_out_file(out_file, local_only=True), dict):
         return resolved
     output = resolved
-
     if ui_mode is not None:
         # Normalize case to mirror the CLI's click.Choice(case_sensitive=False);
         # both invalid branches answer with the same _bad_param RFC 9457
@@ -1436,11 +1452,10 @@ async def gflow_generate_video(  # NOSONAR
 
     # Validate the model alias up front (mirrors the CLI's pre-spend check) so an
     # unknown model fails fast with a 400 instead of dying deep in the worker.
-    if model is not None:
-        try:
-            VideoModel.from_cli(model)
-        except ValueError as exc:
-            return _bad_param("Invalid Video Model", str(exc))
+    try:
+        VideoModel.from_cli(model)
+    except ValueError as exc:
+        return _bad_param("Invalid Video Model", str(exc))
 
     # Centralized duration validation: validate_duration_for_model rejects an
     # invalid duration before queuing the job so the agent gets a clean 400
@@ -1686,36 +1701,6 @@ async def gflow_character_list(
         "project": project,
         "characters": [_character_to_dict(c) for c in chars],
         "count": len(chars),
-    }
-
-
-@server.tool(
-    name="gflow_character_voices",
-    description=(
-        "List the preset voices available for a Flow Character's TTS. Static lookup — "
-        "no network, no browser, no cost. Call it before creating a character to choose "
-        "a valid voice name."
-    ),
-)
-@_guarded
-async def gflow_character_voices() -> dict[str, Any]:
-    """List preset Character TTS voices.
-
-    Reads the in-process ``VOICES`` table, so unlike the other character tools it
-    opens no Flow session and needs no profile.
-
-    Returns:
-        ``{"status": "ok", "voices": [{"name", "description", "sample_url"}], "count": N}``
-    """
-    from gflow_cli.api.character import VOICES
-
-    return {
-        "status": "ok",
-        "voices": [
-            {"name": v.name, "description": v.description, "sample_url": v.sample_url}
-            for v in VOICES
-        ],
-        "count": len(VOICES),
     }
 
 

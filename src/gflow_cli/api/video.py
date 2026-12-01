@@ -12,6 +12,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import PurePath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
@@ -103,6 +104,14 @@ EDIT_SUPPORTED_MODELS: frozenset[VideoModel] = frozenset(
 #: Measured live at $0 (2026-11-24): the UI allows attaching >5 images with no warning,
 #: but Flow's ``jIps6`` request silently truncates ``entry[8]`` to 5 images.
 MAX_EDIT_REFERENCE_IMAGES = 5
+#: Video containers Flow's uploader accepts (its file input ``accept`` list). r2v refuses
+#: a ``--ref`` with one of these suffixes and names ``gflow video edit`` instead (#1540).
+VIDEO_FILE_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".3gp", ".avi"})
+
+
+def is_video_file(path: str | Path) -> bool:
+    """True when ``path`` names a video container Flow's uploader accepts."""
+    return PurePath(path).suffix.lower() in VIDEO_FILE_EXTENSIONS
 
 
 # Module-level alias map — friendly CLI strings -> VideoModel. Hoisted out of

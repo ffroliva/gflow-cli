@@ -459,3 +459,23 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             worker.close()
     finally:
         reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_generate_video_refuses_a_clip_reference_naming_gflow_edit_video(
+    tmp_path: Path,
+) -> None:
+    """#1540: a clip in r2v ``reference_images`` is a 400 that routes the agent to the edit."""
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(_PNG_BYTES)
+    run_mock = AsyncMock()
+    with patch.object(common, "_run_generation_task", run_mock):
+        res = await common.gflow_generate_video(
+            prompt="glow", mode="r2v", reference_images=[str(clip), str(ref)], project=_PID
+        )
+    assert res["status"] == "error"
+    assert res["error"]["status"] == 400
+    assert "gflow_edit_video" in res["error"]["detail"]
+    run_mock.assert_not_called()
