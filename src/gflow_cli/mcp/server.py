@@ -81,21 +81,27 @@ def _is_mcp_docs_pointer(value: object) -> bool:
 
 
 def _normalize_failure_docs(structured: dict[str, Any]) -> dict[str, Any] | None:
-    """Ensure failed MCP envelopes always carry a ``gflow://docs/<topic>`` pointer (#1604)."""
+    """Ensure failed MCP envelopes always carry a ``gflow://docs/<topic>`` pointer (#1604).
+
+    Builders set the pointer themselves; this guards a future builder that forgets to.
+    """
+    if not is_failure(structured):
+        return None
     raw_err = structured.get("error")
     if isinstance(raw_err, dict):
         err = cast("dict[str, Any]", raw_err)
         if _is_mcp_docs_pointer(err.get("docs")):
             return None
         return {**structured, "error": with_mcp_docs(err)}
-    if is_failure(structured) and not _is_mcp_docs_pointer(structured.get("docs")):
+    if not _is_mcp_docs_pointer(structured.get("docs")):
         return with_mcp_docs(structured)
     return None
 
 
 def _replace_json_text_content(content: list[Any], normalized: dict[str, Any]) -> list[Any] | None:
     """Keep JSON ``TextContent`` aligned when ``structured_content``'s ``docs`` is rewritten."""
-    serialized = json.dumps(normalized, ensure_ascii=False)
+    # Match the SDK's dict-return text (func_metadata._convert_to_content: indent=2, raw UTF-8).
+    serialized = json.dumps(normalized, ensure_ascii=False, indent=2, default=str)
     updated: list[Any] = []
     changed = False
     for block in content:

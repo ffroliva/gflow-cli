@@ -515,6 +515,7 @@ async def test_all_mcp_error_envelope_producers_emit_valid_mcp_docs_pointer(
 async def test_mcp_server_call_tool_normalizes_missing_or_cli_docs_fail_closed() -> None:
     import json
 
+    import pydantic_core
     from mcp.types import TextContent
 
     from gflow_cli.mcp.server import GflowMCPServer
@@ -527,6 +528,7 @@ async def test_mcp_server_call_tool_normalizes_missing_or_cli_docs_fail_closed()
             "status": "error",
             "error": {
                 "type": "https://gflow-cli.dev/errors/rate-limit",
+                "detail": "Limite atingido — réessayez",
                 "docs": "gflow docs account-safety",
             },
         }
@@ -538,6 +540,10 @@ async def test_mcp_server_call_tool_normalizes_missing_or_cli_docs_fail_closed()
             "error": {"type": "https://gflow-cli.dev/errors/auth-expired"},
         }
 
+    @probe_server.tool(name="dummy_ok_with_error_field")
+    async def dummy_ok_with_error_field() -> dict[str, Any]:
+        return {"status": "completed", "error": {"type": "https://gflow-cli.dev/errors/x"}}
+
     for tool_name, expected_docs in (
         ("dummy_cli_docs", "gflow://docs/account-safety"),
         ("dummy_missing_docs", "gflow://docs/authentication"),
@@ -548,3 +554,14 @@ async def test_mcp_server_call_tool_normalizes_missing_or_cli_docs_fail_closed()
         assert res.structured_content["error"]["docs"] == expected_docs
         assert res.content and isinstance(res.content[0], TextContent)
         assert json.loads(res.content[0].text)["error"]["docs"] == expected_docs
+        # Same serialization the SDK uses for a dict return, so the text block reads the
+        # same whether or not the envelope was rewritten.
+        sdk_text = pydantic_core.to_json(res.structured_content, fallback=str, indent=2).decode()
+        assert res.content[0].text == sdk_text
+
+    ok = await probe_server.call_tool("dummy_ok_with_error_field", {})
+    assert ok.is_error is False
+    assert ok.structured_content == {
+        "status": "completed",
+        "error": {"type": "https://gflow-cli.dev/errors/x"},
+    }
