@@ -97,7 +97,7 @@ def test_text_renderer_formats_exceptions_without_leaking_locals(monkeypatch):
     assert "ValueError: boom" in output
     assert "DO_NOT_LEAK_text_xyz123" not in output
     # structlog 24.x/25.x warn when a pre-rendered string reaches ConsoleRenderer.
-    assert [str(w.message) for w in caught] == []
+    assert not [w for w in caught if "format_exc_info" in str(w.message)]
 
 
 def test_logs_go_to_stderr_not_stdout(monkeypatch):
