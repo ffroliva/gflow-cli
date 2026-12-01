@@ -132,6 +132,11 @@ def test_overview_exit_code_table_matches_exit_code_map() -> None:
         f"Exit codes missing from docs/OVERVIEW.md: {sorted(expected_codes - legacy_codes)}"
     )
     assert {40, 41, 42, 43, 44} <= mode2_codes
+    assert not (legacy_codes - expected_codes), (
+        f"docs/OVERVIEW.md lists unknown exit codes: {sorted(legacy_codes - expected_codes)}"
+    )
+    unknown_mode2 = mode2_codes - expected_codes - {40, 41, 42, 43, 44}
+    assert not unknown_mode2, f"docs/OVERVIEW.md lists unknown codes: {sorted(unknown_mode2)}"
 
     real_classes = {cls.__name__ for cls in _all_error_classes()}
     unknown_names = named_classes - real_classes
