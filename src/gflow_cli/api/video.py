@@ -104,8 +104,8 @@ EDIT_SUPPORTED_MODELS: frozenset[VideoModel] = frozenset(
 #: Measured live at $0 (2026-11-24): the UI allows attaching >5 images with no warning,
 #: but Flow's ``jIps6`` request silently truncates ``entry[8]`` to 5 images.
 MAX_EDIT_REFERENCE_IMAGES = 5
-#: Video containers Flow's uploader accepts (its file input ``accept`` list). A ``--ref``
-#: with one of these suffixes is a video ingredient, routed onto the ``jIps6`` edit wire (#1540).
+#: Video containers Flow's uploader accepts (its file input ``accept`` list). r2v refuses
+#: a ``--ref`` with one of these suffixes and names ``gflow video edit`` instead (#1540).
 VIDEO_FILE_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".3gp", ".avi"})
 
 
@@ -562,44 +562,6 @@ class GenerateVideoRequest:
         if self.seed is not None and not (0 <= self.seed <= 2**31 - 1):
             msg = "seed out of range"
             raise ValueError(msg)
-
-
-def video_ref_problem(  # noqa: PLR0913
-    *,
-    videos: int,
-    images: int,
-    model: VideoModel | None,
-    reference_entities: int,
-    count: int,
-    duration: int | None,
-    mentions: int = 0,
-) -> str | None:
-    """Why a reference-to-video run carrying a local video ``--ref`` cannot go out, or None.
-
-    A video ingredient turns Flow's submit into ``jIps6`` (the edit wire), so the run takes
-    the edit rules (#1540): one clip, at most ``MAX_EDIT_REFERENCE_IMAGES`` images, an
-    Omni edit model, a single output, and the clip's own length. The edit driver attaches
-    no ``@Name`` mention, so one would reach Flow as plain prompt text: refuse it.
-    """
-    if videos > 1:
-        return f"at most one video --ref is allowed (Flow binds one clip); got {videos}"
-    if model is not None and model not in EDIT_SUPPORTED_MODELS:
-        supported = ", ".join(sorted(m.value for m in EDIT_SUPPORTED_MODELS))
-        return f"a video --ref needs an Omni edit model ({supported}); got {model.value!r}"
-    if images > MAX_EDIT_REFERENCE_IMAGES:
-        return (
-            f"a video --ref allows at most {MAX_EDIT_REFERENCE_IMAGES} image --ref "
-            f"(Flow silently drops extras); got {images}"
-        )
-    if reference_entities:
-        return "a video --ref cannot be combined with a saved character (--reference-entity)"
-    if count != 1:
-        return f"a video --ref renders one clip; got count {count}"
-    if duration is not None:
-        return "a video --ref takes the clip's own length; omit duration"
-    if mentions:
-        return "a video --ref cannot attach @Name mentions; pass the character's image as --ref"
-    return None
 
 
 @dataclass(frozen=True)

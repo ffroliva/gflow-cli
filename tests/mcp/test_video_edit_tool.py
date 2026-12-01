@@ -462,101 +462,20 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
 
 
 @pytest.mark.asyncio
-async def test_generate_video_r2v_with_a_clip_reference_queues_an_edit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_generate_video_refuses_a_clip_reference_naming_gflow_edit_video(
+    tmp_path: Path,
 ) -> None:
-    """r2v whose reference_images hold a local clip is Flow's jIps6 edit (#1540): the
-    clip becomes the source, the images its references, and the job is task_type 'edit'."""
-    from gflow_cli.mcp.tools import gflow_generate_video
-
-    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
-    reset_settings()
-    clip, img = tmp_path / "clip.mov", tmp_path / "style.png"
+    """#1540: a clip in r2v ``reference_images`` is a 400 that routes the agent to the edit."""
+    clip = tmp_path / "in.mp4"
     clip.write_bytes(_MP4_BYTES)
-    img.write_bytes(_PNG_BYTES)
-    run_mock = AsyncMock(return_value={"status": "completed", "flow_media_id": _MID})
-    try:
-        with (
-            patch.object(common, "_resolve_and_validate_profile", return_value="default"),
-            patch("gflow_cli.cli_video_extend.default_project", return_value=_PID),
-            patch.object(common, "_run_generation_task", run_mock),
-        ):
-            res = await gflow_generate_video(
-                prompt="restyle", mode="r2v", reference_images=[str(img), str(clip)]
-            )
-    finally:
-        reset_settings()
-    assert res["status"] == "completed"
-    assert res["params"]["mode"] == "r2v"
-    call_kw = run_mock.call_args.kwargs
-    assert call_kw["task_type"] == "edit"
-    payload = call_kw["payload"]
-    assert payload["source_video"] == str(clip.resolve())
-    assert payload["reference_images"] == [str(img.resolve())]
-    assert payload["model"] == "omni_1_2_flash"
-    assert payload["aspect"] == "9:16"
-    assert payload["browser_visibility"] is None
-
-
-@pytest.mark.asyncio
-async def test_generate_video_clip_reference_checks_ui_mode_and_keeps_visibility(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The clip route answers ui_mode 'agentic' with the same 400 as every r2v, and
-    queues the caller's browser_visibility instead of dropping it."""
-    from gflow_cli.mcp.tools import gflow_generate_video
-
-    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
-    reset_settings()
-    clip = tmp_path / "clip.mp4"
-    clip.write_bytes(_MP4_BYTES)
-    run_mock = AsyncMock(return_value={"status": "completed", "flow_media_id": _MID})
-    try:
-        with (
-            patch.object(common, "_resolve_and_validate_profile", return_value="default"),
-            patch("gflow_cli.cli_video_extend.default_project", return_value=_PID),
-            patch.object(common, "_run_generation_task", run_mock),
-        ):
-            agentic = await gflow_generate_video(
-                prompt="x", mode="r2v", reference_images=[str(clip)], ui_mode="agentic"
-            )
-            await gflow_generate_video(
-                prompt="x",
-                mode="r2v",
-                reference_images=[str(clip)],
-                browser_visibility="headed",
-            )
-    finally:
-        reset_settings()
-    assert agentic["error"]["title"] == "Unsupported ui_mode for video"
-    run_mock.assert_called_once()
-    assert run_mock.call_args.kwargs["payload"]["browser_visibility"] == "headed"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("extra", "message"),
-    [
-        ({"model": "veo_lite"}, "needs an Omni edit model"),
-        ({"count": 2}, "renders one clip"),
-        ({"duration": 6}, "clip's own length"),
-        ({"reference_entities": [_MID]}, "saved character"),
-        ({"reference_images": ["a.mp4", "b.mp4"]}, "at most one video"),
-        ({"initial_frame": "start.png"}, "initial_frame or end_frame"),
-        ({"end_frame": "end.png"}, "initial_frame or end_frame"),
-        ({"prompt": "@Captain walks"}, "@Name mentions"),
-    ],
-)
-async def test_generate_video_refuses_a_clip_reference_the_edit_wire_cannot_carry(
-    extra: dict[str, Any], message: str
-) -> None:
-    from gflow_cli.mcp.tools import gflow_generate_video
-
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(_PNG_BYTES)
     run_mock = AsyncMock()
-    kwargs: dict[str, Any] = {"prompt": "x", "reference_images": ["clip.mp4"], **extra}
     with patch.object(common, "_run_generation_task", run_mock):
-        res = await gflow_generate_video(mode="r2v", **kwargs)
+        res = await common.gflow_generate_video(
+            prompt="glow", mode="r2v", reference_images=[str(clip), str(ref)], project=_PID
+        )
     assert res["status"] == "error"
-    assert res["error"]["title"] == "Unsupported Video Reference"
-    assert message in res["error"]["detail"]
+    assert res["error"]["status"] == 400
+    assert "gflow_edit_video" in res["error"]["detail"]
     run_mock.assert_not_called()

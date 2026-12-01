@@ -146,7 +146,7 @@ def _refuse_an_image_as_the_prompt(positionals: tuple[str, ...]) -> None:
         "Resolves to:\n"
         "  PROMPT                                -> gflow video t2v\n"
         "  PROMPT --initial-frame F [--end-frame E] -> gflow video i2v\n"
-        "  PROMPT --ref IMAGE|VIDEO              -> gflow video r2v\n"
+        "  PROMPT --ref IMAGE                    -> gflow video r2v\n"
         "  PROMPT --reference-entity ID          -> gflow video r2v\n\n"
         "The options below are the union of the three verbs; their defaults and limits "
         "are the resolved verb's (see its --help). A frame AND --ref, --end-frame without "

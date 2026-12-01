@@ -1265,8 +1265,8 @@ async def gflow_generate_image(
         "to r2v). "
         "Reference a SAVED character via @Name; pass one-off "
         "ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. "
-        "An r2v reference_images list may hold one local video clip plus up to 5 images; "
-        "that job runs as gflow_edit_video (Omni edit models, one clip, the clip's length). "
+        "A video clip is not a reference: to edit a clip with reference images, call "
+        "gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
         "Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI "
         "path and aborts before spending credits if unreachable (the direct path has no "
@@ -1330,8 +1330,8 @@ async def gflow_generate_video(  # NOSONAR
             before dispatch.
         end_frame: Optional end frame (local file or in-project captioned image UUID on
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
-        reference_images: Reference image paths (ingredients) for r2v; one may be a local
-            video clip, which runs the job as ``gflow_edit_video`` (#1540).
+        reference_images: Reference image paths (ingredients) for r2v; a video clip is a
+            400 naming ``gflow_edit_video`` (#1540).
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
             ``@Name`` mention (``referenceEntities``) and dedupes against it;
@@ -1419,6 +1419,12 @@ async def gflow_generate_video(  # NOSONAR
     """
     if (proj_err := _validate_project(project)) is not None:
         return proj_err
+    if any(is_video_file(ref) for ref in reference_images or ()):  # #1540
+        return _bad_param(
+            "Video Clip As Reference",
+            "reference_images takes images, not a video clip. To edit a clip with reference "
+            "images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]).",
+        )
     if max_credits is not None and max_credits < 0:
         return _bad_param("Invalid max_credits", "max_credits must be >= 0.")
     # #1008: a video moved to a local file cannot live in a cloud bucket.
@@ -1445,30 +1451,6 @@ async def gflow_generate_video(  # NOSONAR
                 "(no agentic video driver exists; refs #299). Use 'classic' "
                 "or 'auto'.",
             )
-
-    if mode == "r2v" and any(is_video_file(ref) for ref in reference_images or ()):
-        from gflow_cli.mcp.video_edit_tools import r2v_with_clip
-
-        return await r2v_with_clip(
-            prompt=prompt,
-            aspect=aspect,
-            reference_images=reference_images or [],
-            reference_entities=reference_entities,
-            model=model,
-            duration=duration,
-            resolution=resolution,
-            count=count,
-            max_credits=max_credits,
-            tools=tools,
-            profile=profile,
-            project=project,
-            project_name=project_name,
-            out_file=out_file,
-            wait=wait,
-            initial_frame=initial_frame,
-            end_frame=end_frame,
-            browser_visibility=browser_visibility,
-        )
 
     from gflow_cli.api.video import I2V_DEFAULT_MODEL, VideoModel, validate_duration_for_model
 
