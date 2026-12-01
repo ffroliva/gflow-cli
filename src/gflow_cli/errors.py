@@ -120,7 +120,7 @@ class ProblemDetails(TypedDict, total=False):
     next_action: NextAction  # gflow extension (#1201) — always present, agrees with retryable
     operation_id: str  # gflow extension (#1201) — local job / media id, when one exists
     retry_after: float  # gflow extension (#1201) — seconds, with next_action retry_after
-    completed_media_ids: list[str]  # gflow extension (#1201) — a partial chain's billed links
+    completed_media_ids: list[str]  # Media Flow completed or accepted before failure (#1201).
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
     max_credits: int  # gflow extension — caller's credit ceiling
 
@@ -141,6 +141,7 @@ class GFlowError(Exception):
     problem_type: str = "about:blank"
     title: str = "Error"
     _default_remediation: str = ""
+    completed_media_ids: list[str]  # Set by raise sites with evidence of accepted media.
     #: Set post-raise by the incident capture boundary (diagnostics design).
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).
@@ -244,6 +245,12 @@ class GFlowError(Exception):
         out["next_action"] = self.resolved_next_action()
         if self.operation_id:
             out["operation_id"] = self.operation_id
+        # The media a failed run already made, set on the instance by the raise site
+        # (a partial chain, a cap refusal, or Flow accepting the submit before the error).
+        # isinstance, not truthiness: a MagicMock answers every getattr with a truthy mock.
+        ids: object = getattr(self, "completed_media_ids", None)
+        if isinstance(ids, (list, tuple)) and ids:
+            out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
         return out
 
 
@@ -959,8 +966,6 @@ class CreditCapExceededError(GFlowError):
         out = super().to_problem_details()
         out["quoted"] = self.quoted
         out["max_credits"] = self.max_credits
-        if getattr(self, "completed_media_ids", None):
-            out["completed_media_ids"] = self.completed_media_ids
         return out
 
 
@@ -1733,13 +1738,6 @@ class ChainPartialError(GFlowError):
         self.completed_media_ids: list[str] = list(completed_media_ids or [])
         if self.partial_results:
             self.charged = "yes"
-
-    def to_problem_details(self) -> ProblemDetails:
-        pd = super().to_problem_details()
-        ids: list[str] | None = getattr(self, "completed_media_ids", None)
-        if ids:
-            pd["completed_media_ids"] = ids
-        return pd
 
 
 class ChainManifestError(ConfigurationError):

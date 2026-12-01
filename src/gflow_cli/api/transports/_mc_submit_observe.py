@@ -142,12 +142,17 @@ CLIP_RECOVER_HINT = "recover with `gflow data download <media-id>`"
 USER_ACTIONS = ("reauth", "fix_input")
 
 
+def mark_possibly_billed(error: GFlowError) -> None:
+    """A repeated submit may bill again. Keep any action only the user can take."""
+    error.charged, error.retryable = "maybe", False
+    if error.next_action not in USER_ACTIONS:
+        error.next_action = "reconcile"
+
+
 def _note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:
     """Keep media that may be billed recoverable from the raised verdict. An action only
     the user can take (``reauth``, ``fix_input``) is kept (#1416)."""
-    verdict.charged, verdict.retryable = "maybe", False
-    if verdict.next_action not in USER_ACTIONS:
-        verdict.next_action = "reconcile"
+    mark_possibly_billed(verdict)
     if media_ids:
         setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
         hint = f" ({recover_hint})" if recover_hint else ""

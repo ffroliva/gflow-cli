@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this character that does not confirm the move is marked `reconcile` (check the project's
   Trash before running it again). The MCP `gflow_character_list` and `gflow_character_show`
   descriptions now say that characters in Trash are omitted.
+- **On flow.google.com's classic composer and `video edit`, a failure after an accepted submit names the clip and is no longer retryable.** The error envelope carries `completed_media_ids` and keeps a `reauth` or `fix_input` action, even when the browser closes. Failed `video chain` and fail-fast `movie run` commands also list earlier outputs from the run. Contributed by @rayw-lab.
 
 ### Documentation
 
