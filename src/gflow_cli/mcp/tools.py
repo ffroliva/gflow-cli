@@ -1260,7 +1260,8 @@ async def gflow_generate_image(
         "duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), "
         "and count select the Veo model, clip length, and batch size (CLI parity). "
         "The prompt supports @CharacterName mentions to tag saved project characters by name "
-        "(resolves active project characters to referenceEntities). For r2v, supply "
+        "(resolves active project characters to referenceEntities). On flow.google.com, "
+        "video character mentions require r2v. For r2v, supply "
         "reference_images or reference_entities alongside a prompt mention; pair entity ids "
         "with reference_entity_names on flow.google.com. "
         "Reference a SAVED character via @Name; pass one-off "
@@ -1314,8 +1315,8 @@ async def gflow_generate_video(  # NOSONAR
     Args:
         prompt: The text prompt describing the desired video. Supports ``@CharacterName``
             mentions to tag a saved project character by name (resolves to referenceEntities).
-            Use ``@Name`` for a saved character; use ``reference_images`` for one-off ingredient
-            images. See ``docs/REFERENCE_STRATEGIES.md``.
+            On flow.google.com, video character mentions require ``r2v``. Use
+            ``reference_images`` for ingredients. See ``docs/REFERENCE_STRATEGIES.md``.
         mode: Generation mode — 't2v', 'i2v', or 'r2v'.
         aspect: Aspect ratio — '9:16' or '16:9'.
         initial_frame: Path or in-project Flow media UUID for the start frame (required
