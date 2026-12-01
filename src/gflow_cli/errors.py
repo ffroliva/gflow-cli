@@ -120,7 +120,7 @@ class ProblemDetails(TypedDict, total=False):
     next_action: NextAction  # gflow extension (#1201) — always present, agrees with retryable
     operation_id: str  # gflow extension (#1201) — local job / media id, when one exists
     retry_after: float  # gflow extension (#1201) — seconds, with next_action retry_after
-    completed_media_ids: list[str]  # gflow extension (#1201) — a partial chain's billed links
+    completed_media_ids: list[str]  # Media Flow completed or accepted before failure (#1201).
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
     max_credits: int  # gflow extension — caller's credit ceiling
 
@@ -141,6 +141,7 @@ class GFlowError(Exception):
     problem_type: str = "about:blank"
     title: str = "Error"
     _default_remediation: str = ""
+    completed_media_ids: list[str]  # Set by raise sites with evidence of accepted media.
     #: Set post-raise by the incident capture boundary (diagnostics design).
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).

@@ -364,7 +364,9 @@ def test_attached_submit_evidence_reaches_the_envelope() -> None:
     from gflow_cli.errors import WafRejectionError
 
     exc = TransportTimeoutError("poll timed out")
-    attach_submit_evidence(exc, quoted_credits=None, started_ids=["media-1"])
+    started_ids = ["media-1"]
+    attach_submit_evidence(exc, quoted_credits=None, started_ids=started_ids)
+    started_ids.clear()
     for env in (exc.to_problem_details(), error_payload(exc)["error"]):
         assert (env["charged"], env["next_action"]) == ("maybe", "reconcile")
         assert env["completed_media_ids"] == ["media-1"]

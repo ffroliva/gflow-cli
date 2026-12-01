@@ -53,7 +53,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.transports import _mc_media, migrated_existing_frames
+from gflow_cli.api.transports import _mc_media, _mc_submit_observe, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
     flow_landing_kind,
@@ -326,7 +326,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_common import (
     url_rpcid as url_rpcid,
 )
-from gflow_cli.api.transports._mc_submit_observe import USER_ACTIONS, SubmitObserveMixin
+from gflow_cli.api.transports._mc_submit_observe import SubmitObserveMixin
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import (
     GenerateVideoRequest,
@@ -512,11 +512,9 @@ def attach_submit_evidence(
     if quoted_credits is not None:
         setattr(exc, "quoted_credits", quoted_credits)  # noqa: B010
     if started_ids:
-        setattr(exc, "completed_media_ids", started_ids)  # noqa: B010
+        setattr(exc, "completed_media_ids", list(started_ids))  # noqa: B010
         if isinstance(exc, GFlowError):
-            exc.charged, exc.retryable = "maybe", False
-            if exc.next_action not in USER_ACTIONS:
-                exc.next_action = "reconcile"
+            _mc_submit_observe.mark_possibly_billed(exc)
 
 
 async def run_video(

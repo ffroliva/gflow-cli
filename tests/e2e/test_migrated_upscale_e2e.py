@@ -346,11 +346,15 @@ async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
     real_catalog: None,
     tmp_path: Path,
 ) -> None:
-    """Live proof (#1338): 1080p on a Veo 3.1 Lite clip is exit 22, not selector drift.
+    """Live proof (#1338): a scale the clip's menu does not list is exit 22, not drift.
 
-    Measured 2026-11-18, that clip's download menu lists 270p and 720p only, so nothing is
-    clicked and this spends nothing. Should Flow start listing 1080p for it, the export
-    runs (measured free, 2026-10-07) and the test fails, which is the signal wanted.
+    The clip is an Omni 1.2 Flash one, whose menu listed 270p, 360p and 720p but no 1080p
+    (measured 2026-11-18 and 2026-11-30), so nothing is clicked and this spends nothing. A
+    Veo 3.1 Lite clip served this proof until Flow began listing 1080p for it (measured
+    2026-11-30, #559). The client is pinned to ``ui_automation`` because the contract under
+    test is the menu's: the direct 1080p route never reads it. Should Flow start listing
+    1080p here too, the export runs (measured free) and the test fails, which is the
+    signal wanted.
     """
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
@@ -358,11 +362,11 @@ async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
     rows = list_videos(
         db_path=get_settings().resolved_db_path(), profile=profile, limit=100, offset=0
     )
-    lite = [r for r in rows if r.project_id and r.model == "veo_3_1_lite"]
+    lite = [r for r in rows if r.project_id and r.model == "omni_1_2_flash"]
     if not lite:
-        pytest.skip(f"no catalogued Veo 3.1 Lite clip for profile {profile!r}")
+        pytest.skip(f"no catalogued Omni 1.2 Flash clip for profile {profile!r}")
 
-    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+    async with FlowApiClient(profile_dir=e2e_profile_dir, transport="ui_automation") as client:
         with pytest.raises(UpscaleUnavailableError, match="Flow does not offer 1080p") as exc:
             await client.upsample_video(
                 media_id=lite[0].media_id,
