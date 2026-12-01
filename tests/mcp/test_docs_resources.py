@@ -140,6 +140,10 @@ def test_cap_doc_footer_lists_only_the_sections_that_were_cut() -> None:
     first_missing = next(i for i in range(100) if f"## Cut_{i}\n" not in capped)
     assert f"Cut_{first_missing}," in footer
     assert f"Cut_{first_missing - 1}," not in footer
+    # More sections were cut than the footer names: it says how many it left out.
+    omitted = 100 - first_missing
+    assert footer.rstrip().endswith("in a terminal if an omitted section is needed.]")
+    assert f"and {omitted - 25} more." in footer
 
 
 def test_cap_doc_closes_the_fence_left_open_after_the_recut(

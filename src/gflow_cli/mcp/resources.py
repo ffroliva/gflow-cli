@@ -326,12 +326,15 @@ def _unclosed_fence(text: str) -> str:
 
 
 def _truncation_footer(slug: str, omitted_headings: list[str]) -> str:
-    joined = ", ".join(h.strip() for h in omitted_headings[:_MAX_HEADINGS_IN_FOOTER])
+    shown = omitted_headings[:_MAX_HEADINGS_IN_FOOTER]
+    joined = ", ".join(h.strip() for h in shown)
     if len(joined.encode("utf-8")) > _HEADINGS_CAP_BYTES:
         joined = (
             joined.encode("utf-8")[: _HEADINGS_CAP_BYTES - 4].decode("utf-8", errors="ignore")
             + " ..."
         )
+    if (more := len(omitted_headings) - len(shown)) > 0:
+        joined += f", and {more} more"
     section_hint = f" Sections not included: {joined}." if joined else ""
     return (
         f"[truncated at 64 KB.{section_hint} "
@@ -346,7 +349,7 @@ def _cap_doc(text: str, slug: str) -> str:
     if len(encoded) <= _DOC_CAP_BYTES:
         return text
     # The footer names the sections after the cut, so reserve its largest possible size first.
-    largest_footer = _truncation_footer(slug, ["x" * _HEADINGS_CAP_BYTES])
+    largest_footer = _truncation_footer(slug, ["x" * _HEADINGS_CAP_BYTES] * 10**6)
     budget = _DOC_CAP_BYTES - len(largest_footer.encode("utf-8")) - 2
     prefix = _utf8_line_prefix(encoded, budget)
     closing = ""
