@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **On flow.google.com's classic composer and `video edit`, a failure after an accepted submit names the clip and is no longer retryable.** The error envelope carries `completed_media_ids` and keeps a `reauth` or `fix_input` action, even when the browser closes. Failed `video chain` and fail-fast `movie run` commands also list earlier outputs from the run. Contributed by @rayw-lab.
+- **Exception logging no longer crashes in TEXT format ([#1675](https://github.com/ffroliva/gflow-cli/issues/1675)).** TEXT logs render tracebacks as strings, while JSON logs keep structured exceptions with frame locals excluded.
 - **`character create` refuses a repeated `--image` or `--body-image` ([#1385](https://github.com/ffroliva/gflow-cli/issues/1385)).** Each takes one file, because Flow's character editor has one slot for each; a second occurrence was silently dropped (only the last file was used) and now exits 2 naming the option.
 - **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
 - **`gflow auth status` no longer reports a held profile as signed out on an account served flow.google.com ([#1640](https://github.com/ffroliva/gflow-cli/issues/1640)).** When the flow.google.com session probe meets a profile held by another gflow process, or one Chrome refuses as already in use, `gflow auth status` and `gflow_auth_status` now report it as profile-locked (exit 11), and a browser that cannot start or read as `profile_unavailable`, instead of "Signed in to Google, but not to the Flow app." Contributed by @deepslit.
@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this character that does not confirm the move is marked `reconcile` (check the project's
   Trash before running it again). The MCP `gflow_character_list` and `gflow_character_show`
   descriptions now say that characters in Trash are omitted.
+- **On flow.google.com's classic composer and `video edit`, a failure after an accepted submit names the clip and is no longer retryable.** The error envelope carries `completed_media_ids` and keeps a `reauth` or `fix_input` action, even when the browser closes. Failed `video chain` and fail-fast `movie run` commands also list earlier outputs from the run. Contributed by @rayw-lab.
 
 ### Documentation
 
