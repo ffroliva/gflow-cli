@@ -3,7 +3,7 @@
 Sessions live under `Settings.home / profile_<name>/`. Default location is
 the OS-native user-data-dir (via `platformdirs`):
 
-  * Windows: `%LOCALAPPDATA%\\gflow-cli\\profile_<name>`
+  * Windows: `%LOCALAPPDATA%\\ffroliva\\gflow-cli\\profile_<name>`
   * macOS:   `~/Library/Application Support/gflow-cli/profile_<name>`
   * Linux:   `~/.local/share/gflow-cli/profile_<name>` (XDG)
 

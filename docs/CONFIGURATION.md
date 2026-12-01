@@ -16,7 +16,7 @@ Each variable in `.env.template` documented here:
 
 **What:** Root directory for Playwright persistent contexts (signed-in Google sessions).
 **Default:** Per-OS user-data-dir via [`platformdirs`](https://github.com/platformdirs/platformdirs):
-- Windows: `%LOCALAPPDATA%\gflow-cli` (e.g. `C:\Users\<you>\AppData\Local\gflow-cli`)
+- Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli` (e.g. `C:\Users\<you>\AppData\Local\ffroliva\gflow-cli`)
 - macOS: `~/Library/Application Support/gflow-cli`
 - Linux (XDG): `$XDG_DATA_HOME/gflow-cli` (typically `~/.local/share/gflow-cli`)
 

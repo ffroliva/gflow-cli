@@ -50,6 +50,7 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
     CreditBudget,
     mark_prior_work_billed,
+    merged_media_ids,
     preserve_credit_cap_partials,
 )
 from gflow_cli.api.generation_route import Route
@@ -73,6 +74,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     CreditCapExceededError,
     DataStoreError,
+    GFlowError,
     WireFormatError,
 )
 from gflow_cli.movie_manifest import (
@@ -646,6 +648,8 @@ async def _run_one_scene(
         if continue_on_error and not isinstance(exc, CreditCapExceededError):
             console.print(f"    [red]Scene failed:[/red] {escape(str(exc))}")
             return None
+        if run_media_ids and isinstance(exc, GFlowError):
+            exc.completed_media_ids = list(run_media_ids)
         raise
 
 
@@ -1061,7 +1065,7 @@ async def _generate_scene(
         )
     except Exception as exc:
         if started_media_ids:
-            setattr(exc, "completed_media_ids", list(started_media_ids))  # noqa: B010
+            setattr(exc, "completed_media_ids", merged_media_ids(started_media_ids, exc))  # noqa: B010
         # #341: persist the scene failure before the per-scene handler in
         # `_run_one_scene` decides continue-vs-abort.
         record_failed_operation_safe(

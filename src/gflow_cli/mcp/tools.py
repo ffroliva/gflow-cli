@@ -1665,7 +1665,8 @@ def _character_to_dict(char: Any) -> dict[str, Any]:
     description=(
         "List the saved Flow CHARACTER entities in a project. Read-only, spends no credits. "
         "On flow.google.com, returns each character's entity_id, display_name, voice, "
-        "personality, workflow_ids and thumbnail_media_id. Pass entity_id in "
+        "personality, workflow_ids and thumbnail_media_id; characters moved to the "
+        "project's Trash are omitted. Pass entity_id in "
         "reference_entities paired with display_name in reference_entity_names (image and "
         "video r2v). Trashed characters are omitted from this catalog and from @Name lookup. "
         "If the catalog is unavailable, image mentions can still use the @ picker and "
@@ -1735,7 +1736,8 @@ async def gflow_character_voices() -> dict[str, Any]:
     description=(
         "Show one saved Flow CHARACTER entity by id or by exact display name. "
         "Read-only, spends no credits. On flow.google.com, returns the character's "
-        "entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id. "
+        "entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id; a "
+        "character in the project's Trash is not found (character-not-found, exit 11). "
         "Exactly one of entity_id or name is required; ambiguous names fail. Drives a browser."
     ),
 )
@@ -1912,7 +1914,7 @@ async def gflow_upscale_image(
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
         "flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). "
-        "Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; "
+        "Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; "
         "4k requires Flow Ultra); a scale the clip's menu does not list returns "
         "UpscaleUnavailableError (exit 22) naming the scales it does list. "
         "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "

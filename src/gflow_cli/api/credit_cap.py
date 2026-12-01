@@ -49,6 +49,11 @@ def resolve_max_credits(cli_value: int | None, configured: int | None) -> int | 
     return cli_value if cli_value is not None else configured
 
 
+def merged_media_ids(prior: Sequence[str], exc: BaseException) -> list[str]:
+    """List previous outputs followed by any additional ids attached to the failure."""
+    return list(dict.fromkeys([*prior, *getattr(exc, "completed_media_ids", [])]))
+
+
 def preserve_credit_cap_partials(
     exc: BaseException, completed_media_ids: Sequence[str]
 ) -> list[str]:

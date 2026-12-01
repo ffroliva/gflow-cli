@@ -9,6 +9,7 @@ answer; raise sites may override it; ``retryable`` must never contradict
 
 from __future__ import annotations
 
+import importlib
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,7 +37,22 @@ from gflow_cli.json_output import error_payload, exit_code_for, unexpected_paylo
 _DOC = Path(__file__).resolve().parents[1] / "docs" / "ERRORS.md"
 
 
+_SRC = Path(__file__).resolve().parents[1] / "src" / "gflow_cli"
+
+
+def _import_error_modules() -> None:
+    """Import every module that subclasses an ``errors.py`` class, so the walk below sees
+    those classes whatever other tests ran first (#1663)."""
+    names = set(re.findall(r"^class (\w+)\(", (_SRC / "errors.py").read_text("utf-8"), re.M))
+    base = re.compile(r"^class \w+\((?:\w+\.)?(\w+)\)", re.M)
+    for path in _SRC.rglob("*.py"):
+        if path.name != "errors.py" and names & set(base.findall(path.read_text("utf-8"))):
+            parts = path.relative_to(_SRC).with_suffix("").parts
+            importlib.import_module(".".join(("gflow_cli", *parts)).removesuffix(".__init__"))
+
+
 def _all_error_classes() -> list[type[GFlowError]]:
+    _import_error_modules()
     seen: list[type[GFlowError]] = []
     stack: list[type[GFlowError]] = [GFlowError]
     while stack:
@@ -57,6 +73,12 @@ def _bare(cls: type[GFlowError], retryable: bool | None) -> GFlowError:
 
 
 _SUBCLASSES = [c for c in _all_error_classes() if c is not GFlowError]
+
+
+def test_the_walk_sees_error_classes_defined_outside_errors_py() -> None:
+    # Run alone, the walk must still see them (#1663): no other test imports their modules.
+    names = {c.__name__ for c in _SUBCLASSES}
+    assert {"CharacterNotFoundError", "RelaunchFailed"} <= names
 
 
 @pytest.mark.parametrize("cls", _SUBCLASSES, ids=lambda c: c.__name__)
@@ -329,3 +351,56 @@ def test_hand_built_envelopes_carry_the_members_and_their_doc_rows(
 )
 def test_auth_status_uris_are_documented(uri: str, expected: tuple[str, str]) -> None:
     assert _doc_rows()[uri][1:] == expected
+
+
+def test_attached_submit_evidence_reaches_the_envelope() -> None:
+    """A failure after Flow accepted the submit names the accepted media (#1201, #1529).
+
+    ``attach_submit_evidence`` marks the error ``maybe`` / ``reconcile`` and records the
+    accepted media on ``completed_media_ids``; the envelope must carry those ids too, or a
+    caller told to reconcile has nothing to reconcile against.
+    """
+    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+    from gflow_cli.errors import WafRejectionError
+
+    exc = TransportTimeoutError("poll timed out")
+    started_ids = ["media-1"]
+    attach_submit_evidence(exc, quoted_credits=None, started_ids=started_ids)
+    started_ids.clear()
+    for env in (exc.to_problem_details(), error_payload(exc)["error"]):
+        assert (env["charged"], env["next_action"]) == ("maybe", "reconcile")
+        assert env["completed_media_ids"] == ["media-1"]
+    # A timeout is retryable by class; after Flow accepted the submit a retry may bill twice.
+    assert is_retryable(exc) is False
+    assert error_payload(exc)["error"]["retryable"] is False
+
+    refusal = WafRejectionError("refused")
+    attach_submit_evidence(refusal, quoted_credits=None, started_ids=["media-2"])
+    assert refusal.to_problem_details()["completed_media_ids"] == ["media-2"]
+
+
+def test_envelope_omits_completed_media_ids_without_accepted_media() -> None:
+    exc = TransportTimeoutError("poll timed out")
+    assert "completed_media_ids" not in exc.to_problem_details()
+    exc.completed_media_ids = []  # type: ignore[attr-defined]
+    assert "completed_media_ids" not in exc.to_problem_details()
+
+
+def test_attached_submit_evidence_keeps_a_user_action() -> None:
+    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+
+    exc = TransportTimeoutError("x", next_action="reauth")
+    attach_submit_evidence(exc, quoted_credits=None, started_ids=["media-1"])
+    env = exc.to_problem_details()
+    assert (env["charged"], env["next_action"]) == ("maybe", "reauth")
+    assert env["completed_media_ids"] == ["media-1"]
+
+
+def test_attached_submit_evidence_without_accepted_media_changes_nothing() -> None:
+    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+
+    exc = TransportTimeoutError("x")
+    before = exc.to_problem_details()
+    attach_submit_evidence(exc, quoted_credits=3, started_ids=[])
+    assert exc.to_problem_details() == before
+    assert is_retryable(exc) is True

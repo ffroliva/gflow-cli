@@ -515,8 +515,7 @@ the verification ledger (file count + dims + structlog invariants + read-back), 
 
 ### Phase-2 coverage status (2026-06-02)
 
-Now covered by shipped unit/BDD tests (see `docs/superpowers/character-scenario.md` for the full scenario
-table → test mapping):
+Now covered by shipped unit/BDD tests:
 
 - #1 — char-gen never direct-POSTs: `tests/services/test_character_gen_no_direct_post.py`
 - #3/#4 — persist-before-spend recovery: saga recovery tests + BDD resume

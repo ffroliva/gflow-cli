@@ -702,6 +702,38 @@ class TestRunMovieOrchestrator:
                 continue_on_error=False,
             )
 
+    async def test_fail_fast_lists_prior_and_accepted_scenes(self, tmp_path: Path) -> None:
+        from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+        from gflow_cli.cli_movie import _run_movie
+        from gflow_cli.errors import TransportTimeoutError
+
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")))
+        state = MovieState(title="T", project="p")
+        error = TransportTimeoutError("poll timed out")
+        attach_submit_evidence(error, quoted_credits=None, started_ids=["media-2"])
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder"),
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch(
+                "gflow_cli.cli_movie._generate_scene",
+                new=AsyncMock(side_effect=[_make_video_result(), error]),
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            pytest.raises(TransportTimeoutError) as caught,
+        ):
+            await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=tmp_path / "state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=False,
+            )
+        assert caught.value.to_problem_details()["completed_media_ids"] == ["media-1", "media-2"]
+        assert state.scenes["s2"].media_id == "media-2"
+
     async def test_two_scene_run_does_not_crash_on_cooldown(self, tmp_path: Path) -> None:
         """Regression: the reCAPTCHA cooldown on scene 2+ must not NameError."""
         from gflow_cli.cli_movie import _run_movie

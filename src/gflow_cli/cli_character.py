@@ -75,6 +75,15 @@ def character() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...]) -> Path | None:
+    """Refuse a repeated file option: Flow's editor has one slot for it (#1385)."""
+    if len(value) > 1:
+        raise click.UsageError(
+            f"--{(param.name or '').replace('_', '-')} given more than once", ctx
+        )
+    return value[0] if value else None
+
+
 @spends_credits(True)
 @character.command("create")
 @click.option("--project", "project_id", required=True, help="Flow project id.")
@@ -88,7 +97,8 @@ def character() -> None:
     "--image",
     "image",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default=None,
+    multiple=True,
+    callback=_one_file,
     help=(
         "Build the character from this local image as its portrait instead of generating "
         "one (flow.google.com). Nothing is generated: no credits, no image quota."
@@ -98,7 +108,8 @@ def character() -> None:
     "--body-image",
     "body_image",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    default=None,
+    multiple=True,
+    callback=_one_file,
     help="Local image for the body slot; only with --image.",
 )
 @click.option(

@@ -51,7 +51,7 @@ async def test_trash_character_with_no_reply_requires_reconciliation(
     page.locator.return_value.click = click
     monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
 
-    async def no_reply(_page, rpcid, action, *, timeout_s, write):
+    async def no_reply(_page, rpcid, action, *, timeout_s, write, accept):
         assert rpcid == migrated_character.PATCH_RPC
         assert write is True
         await action()
@@ -76,9 +76,18 @@ def _trash_with_reply(monkeypatch: pytest.MonkeyPatch, reply: object) -> Mock:
     return page
 
 
-async def test_trash_character_accepts_the_archived_echo(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_trash_character_accepts_its_archive_echo_and_filters_other_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     page = _trash_with_reply(monkeypatch, [[_PROJECT, _ENTITY, None, [1, "Zoro", [], None, True]]])
     await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    accept = migrated_composer.rpc_reply.await_args.kwargs["accept"]  # type: ignore[attr-defined]
+    archived = [1, "Zoro", [], None, True]
+    assert accept([[_PROJECT, _ENTITY, None, archived]])
+    assert not accept([[_PROJECT, _PORTRAIT_WF, None, archived]])
+    assert not accept([[_BODY_WF, _ENTITY, None, archived]])
+    assert accept(["unparseable"])  # left to the drift check
+    assert accept([[_PROJECT, 7, None, archived]])  # a changed id shape is drift, not a wait
 
 
 @pytest.mark.parametrize(
@@ -96,8 +105,11 @@ async def test_trash_character_refuses_an_echo_that_does_not_confirm_the_archive
     monkeypatch: pytest.MonkeyPatch, row: list[Any]
 ) -> None:
     page = _trash_with_reply(monkeypatch, [row])
-    with pytest.raises(WireFormatError, match="archived"):
+    with pytest.raises(WireFormatError, match="archived") as exc:
         await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    assert not is_retryable(exc.value)
+    assert exc.value.to_problem_details()["next_action"] == "reconcile"
+    assert "Trash" in str(exc.value.remediation_hint)
 
 
 async def test_trash_character_types_a_browser_failure(monkeypatch: pytest.MonkeyPatch) -> None:

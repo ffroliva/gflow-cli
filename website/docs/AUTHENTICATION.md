@@ -58,7 +58,7 @@ The session is **always stored outside the project tree** in a stable, user-loca
 
 | OS | Default profile dir |
 |---|---|
-| Windows | `%LOCALAPPDATA%\gflow-cli\profile_<name>\`  (e.g. `C:\Users\<you>\AppData\Local\gflow-cli\profile_default\`) |
+| Windows | `%LOCALAPPDATA%\ffroliva\gflow-cli\profile_<name>\`  (e.g. `C:\Users\<you>\AppData\Local\ffroliva\gflow-cli\profile_default\`) |
 | macOS | `~/Library/Application Support/gflow-cli/profile_<name>/` |
 | Linux (XDG) | `$XDG_DATA_HOME/gflow-cli/profile_<name>/` (typically `~/.local/share/gflow-cli/profile_<name>/`) |
 

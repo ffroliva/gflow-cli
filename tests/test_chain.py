@@ -155,6 +155,33 @@ async def test_chain_deducts_credit_quote_and_marks_partial_refusal(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_chain_lists_completed_and_accepted_media(tmp_path: Path, wrapped: bool) -> None:
+    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+    from gflow_cli.errors import TransportTimeoutError
+
+    error = WireFormatError("poll failed") if wrapped else TransportTimeoutError("poll timed out")
+    attach_submit_evidence(error, quoted_credits=None, started_ids=["m2"])
+    client = MagicMock()
+    client.generate_video = AsyncMock(
+        side_effect=[
+            _ok_result("m0", tmp_path / "0.mp4"),
+            _ok_result("m1", tmp_path / "1.mp4"),
+            error,
+        ]
+    )
+    with pytest.raises(ChainPartialError if wrapped else TransportTimeoutError) as caught:
+        await run_chain(
+            client=client,
+            links=[ChainLinkSpec(prompt=f"link {i}") for i in range(3)],
+            out_dir=tmp_path,
+            model=VideoModel.VEO_3_1_LITE,
+            extractor=_fake_extractor([]),
+        )
+    assert caught.value.to_problem_details()["completed_media_ids"] == ["m0", "m1", "m2"]
+
+
+@pytest.mark.asyncio
 async def test_chain_persists_a_started_but_unresolved_link_for_resume(
     tmp_path: Path,
 ) -> None:

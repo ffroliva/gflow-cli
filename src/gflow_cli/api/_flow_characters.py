@@ -86,7 +86,7 @@ class CharacterSurface(MediaEditSurface):
     async def list_characters(
         self, project_id: str, *, migrated_read: bool = True
     ) -> list[Character]:
-        """Return all CHARACTER entities in *project_id*.
+        """Return the CHARACTER entities in *project_id* (on flow.google.com, not those in Trash).
 
         Maps to ``GET .../trpc/flow.projectInitialData?input=…``, and to
         ``flow.google.com``'s ``Zzl0ze`` project read when that route refuses

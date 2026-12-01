@@ -24,7 +24,14 @@ from gflow_cli.api import routes
 from gflow_cli.api._retry import MAX_ATTEMPTS, _make_retrying  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image_upscale import TargetResolution
-from gflow_cli.errors import EXIT_CODE_MAP, NetworkError, RateLimitError
+from gflow_cli.errors import (
+    EXIT_CODE_MAP,
+    AuthExpiredError,
+    ContentPolicyError,
+    NetworkError,
+    RateLimitError,
+    RpcResponseUnavailableError,
+)
 
 _M = "3f4272fd-2897-4621-b0cd-0fb9576758d3"
 _P = "0b6d3c1e-5a4f-4c2b-9e7d-1a2b3c4d5e6f"
@@ -251,3 +258,46 @@ async def test_upsample_closed_browser_stays_a_reconcile_not_a_retryable_close(
     assert caught.value.next_action == "reconcile"
     assert _exit_code_for(caught.value) == 6
     c._capture_incident.assert_awaited_once()  # the incident is still staged
+
+
+@pytest.mark.parametrize(
+    ("error_type", "action"), [(AuthExpiredError, "reauth"), (ContentPolicyError, "fix_input")]
+)
+async def test_closed_target_keeps_accepted_submit_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error_type: type[AuthExpiredError | ContentPolicyError],
+    action: str,
+) -> None:
+    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+    from gflow_cli.json_output import error_payload
+
+    client, _ = _client(tmp_path, monkeypatch)
+    client._capture_incident = AsyncMock()
+    error = error_type("Target closed")
+    attach_submit_evidence(error, quoted_credits=None, started_ids=["accepted"])
+    with pytest.raises(error_type) as caught:
+        await client._raise_with_incident(error, phase="poll")
+    assert caught.value is error
+    envelope = error_payload(error)["error"]
+    assert envelope["completed_media_ids"] == ["accepted"]
+    assert (envelope["charged"], envelope["retryable"], envelope["next_action"]) == (
+        "maybe",
+        False,
+        action,
+    )
+    client._capture_incident.assert_awaited_once_with(error, phase="poll")
+
+
+async def test_closed_target_keeps_a_reconcile_by_class_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write whose outcome is unknown reconciles by class (retryable is never set on the
+    instance); a closed-target detail must not turn it into a retryable close (#1274)."""
+    client, _ = _client(tmp_path, monkeypatch)
+    client._capture_incident = AsyncMock()
+    error = RpcResponseUnavailableError(detail="write: Target closed")
+    with pytest.raises(RpcResponseUnavailableError) as caught:
+        await client._raise_with_incident(error, phase="poll")
+    assert caught.value is error
+    assert caught.value.next_action == "reconcile"

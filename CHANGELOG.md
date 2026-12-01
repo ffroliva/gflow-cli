@@ -19,12 +19,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Exception logging no longer crashes in TEXT format ([#1675](https://github.com/ffroliva/gflow-cli/issues/1675)).** TEXT logs render tracebacks as strings, while JSON logs keep structured exceptions with frame locals excluded.
+- **`character create` refuses a repeated `--image` or `--body-image` ([#1385](https://github.com/ffroliva/gflow-cli/issues/1385)).** Each takes one file, because Flow's character editor has one slot for each; a second occurrence was silently dropped (only the last file was used) and now exits 2 naming the option.
 - **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.
 - **`gflow auth status` no longer reports a held profile as signed out on an account served flow.google.com ([#1640](https://github.com/ffroliva/gflow-cli/issues/1640)).** When the flow.google.com session probe meets a profile held by another gflow process, or one Chrome refuses as already in use, `gflow auth status` and `gflow_auth_status` now report it as profile-locked (exit 11), and a browser that cannot start or read as `profile_unavailable`, instead of "Signed in to Google, but not to the Flow app." Contributed by @deepslit.
 - **A bonus-credit promo that opens after a project page loads no longer blocks the next click ([#1641](https://github.com/ffroliva/gflow-cli/issues/1641)).** On an account that shows Flow's bonus-credit promo, the dialog opens about a second after every project page load, after the editor gate's one-shot dialog check has already looked, and its backdrop intercepted the next click (`video extend` ended at exit 23, `image i2i --ref <file>` at exit 1). The editor gate, and `video extend`'s direct entry into the clip editor, now install a handler for the page's life that clicks the promo's own close button (`flow-g1-promo-dialog button.close-button`, the #1557 anchor) whenever it covers an action. It never clicks the claim or no-thanks buttons.
+- **`character rm` moves a character to Trash on flow.google.com (#1445).** Flow keeps it in the
+  project's Trash, where it can be restored; trashed characters are excluded from `character list`
+  and `character show`. Contract changes on an account served flow.google.com: `--json` reports the
+  removed character under `trashed` instead of `deleted`; a `character show` miss (CLI and
+  `gflow_character_show`) has type `/character-not-found`, still exit 11; and a profile pinned to
+  `GFLOW_CLI_FLOW_HOST=labs.google` whose project Flow serves from flow.google.com exits 36 before
+  anything is removed. On labs.google, `character rm` still deletes through `flow:batchDeleteAssets`.
+- **`character rm` on flow.google.com skips Flow replies about other characters ([#1663](https://github.com/ffroliva/gflow-cli/issues/1663)).**
+  A `rzMKMb` reply naming another character no longer reads as a failed removal, and a reply for
+  this character that does not confirm the move is marked `reconcile` (check the project's
+  Trash before running it again). The MCP `gflow_character_list` and `gflow_character_show`
+  descriptions now say that characters in Trash are omitted.
+- **On flow.google.com's classic composer and `video edit`, a failure after an accepted submit names the clip and is no longer retryable.** The error envelope carries `completed_media_ids` and keeps a `reauth` or `fix_input` action, even when the browser closes. Failed `video chain` and fail-fast `movie run` commands also list earlier outputs from the run. Contributed by @rayw-lab.
+
+### Documentation
+
+- Documentation drift from the v0.57.0 doc review ([#531](https://github.com/ffroliva/gflow-cli/issues/531)): the Windows profile and home paths include the `ffroliva` author segment that `platformdirs` adds (`%LOCALAPPDATA%\ffroliva\gflow-cli`), the testing-topology table in `docs/ARCHITECTURE.md` names the test directories that exist, a reference to a missing file in `docs/CHARACTER.md` is removed, and the stale root `CONFIGURATION.md` is removed in favour of `docs/CONFIGURATION.md`.
 
 ### Tests
 
+- The live proof that an unlisted upscale scale is exit 22 uses an Omni 1.2 Flash clip, pinned to the download menu: Flow began listing 1080p for Veo 3.1 Lite clips (measured 2026-11-30), so the nightly canary reported it RED ([#559](https://github.com/ffroliva/gflow-cli/issues/559)). `docs/USAGE.md` and the `gflow_upscale_video` description no longer say a Lite clip lists no 1080p.
+- `tests/test_problem_details_extensions.py` imports every module that subclasses an `errors.py` class before it checks each error class's declared defaults, so `CharacterNotFoundError` and `RelaunchFailed` are checked even when the file runs alone ([#1663](https://github.com/ffroliva/gflow-cli/issues/1663)).
 - The browser-launch and cookie diagnostic events of `FlowApiClient` (`client.persistent_context_launch`, `client.context_cookie_state`, `client.preread_flow_cookies`, `client.context_cookies_seeded`, `client.har_capture_enabled` and their failure events) have their event names and the field keys and values that triage reads pinned by tests, and the remaining mutmut survivors in the client lifecycle are recorded as equivalent in `docs/DEVELOPMENT.md` (#1266).
 
 ## [0.110.0] — 2026-11-30
@@ -41,13 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`character rm` moves a character to Trash on flow.google.com (#1445).** Flow keeps it in the
-  project's Trash, where it can be restored; trashed characters are excluded from `character list`
-  and `character show`. Contract changes on an account served flow.google.com: `--json` reports the
-  removed character under `trashed` instead of `deleted`; a `character show` miss (CLI and
-  `gflow_character_show`) has type `/character-not-found`, still exit 11; and a profile pinned to
-  `GFLOW_CLI_FLOW_HOST=labs.google` whose project Flow serves from flow.google.com exits 36 before
-  anything is removed. On labs.google, `character rm` still deletes through `flow:batchDeleteAssets`.
 
 - **The flow.google.com image e2e tests assert the route each run took.** On an account
   served flow.google.com, text-to-image at measured settings now goes direct, so three tests

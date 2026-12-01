@@ -321,7 +321,7 @@ Stable event names emitted at the boundary:
 
 Process-boundary contextvars bind once: `correlation_id` (UUID4 per CLI invocation) and `cli_version`. Both ride along on every event line.
 
-Format defaults to **human-readable on TTY**, **JSON when piped or `GFLOW_CLI_LOG_FORMAT=json`**. The exception renderer is constructed as `structlog.processors.ExceptionRenderer(structlog.tracebacks.ExceptionDictTransformer(show_locals=False))` — the verbose form makes the privacy guarantee visible at the call site (frame locals may contain auth cookies and signed URLs, never log them).
+Format defaults to **human-readable on TTY**, **JSON when piped or `GFLOW_CLI_LOG_FORMAT=json`**. JSON exceptions use `structlog.tracebacks.ExceptionDictTransformer(show_locals=False)` so frame locals (which may contain auth cookies and signed URLs) are never serialized. TEXT exceptions are formatted by `ConsoleRenderer` with `structlog.dev.plain_traceback`, which omits frame locals; its default Rich formatter would print them.
 
 Pipes cleanly into `jq` / Loki / Datadog without configuration. See [`docs/USER_GUIDE.md` § Journey 6](USER_GUIDE.md#journey-6-read-the-structured-logs) for `jq` recipes.
 
@@ -362,16 +362,21 @@ and [SECURITY § Automatic incident bundles](SECURITY.md#automatic-incident-bund
 
 ## Testing topology
 
-| Layer | Test type | Where | Network? |
+| Area | Test type | Where | Network? |
 |---|---|---|---|
-| `domain/*` | Unit | `tests/domain/` | no |
-| `application/*` (handlers) | Unit (mock ports) | `tests/handlers/` | no |
-| `application/*` ↔ `infrastructure/*` | Integration (mocked HTTP) | `tests/integration/` | no |
-| `infrastructure/flow/*` | Contract (replayed HTTP fixtures) | `tests/providers/` | no (replay) |
-| `infrastructure/flow/*` | Live opt-in (`@pytest.mark.live` + `GFLOW_LIVE=1`) | `tests/providers/test_flow_live.py` | yes |
-| `interfaces/cli/*` | BDD (`pytest-bdd` Gherkin) | `tests/features/` | no (mocked provider) |
+| `api/` (client, transports, wire parsers) | Unit and contract (replayed wire fixtures) | `tests/api/` | no |
+| `services/`, `data/`, `auth/`, `worker/`, `tools/`, `ui/` | Unit | `tests/services/`, `tests/data/`, `tests/auth/`, `tests/worker/`, `tests/tools/`, `tests/ui/` | no |
+| `cli*.py` | Unit (Click `CliRunner`) | `tests/cli/` | no |
+| `mcp/` | Unit, schema and CLI parity | `tests/mcp/` | no |
+| Cross-module | Integration (`containers` marker for the storage container tests) | `tests/integration/` | no |
+| Behaviour scenarios | BDD (`pytest-bdd` Gherkin) | `tests/features/` | no |
+| Real Flow | E2E (`-m e2e` with `GFLOW_CLI_E2E_PROFILE`, cost sub-markers) | `tests/e2e/` | yes |
+| Real Flow, minimal | Smoke (`-m smoke`) | `tests/smoke/` | yes |
 
-CI runs everything except `live`. Live tests run on the maintainer's machine before each release.
+The default selection (`pyproject.toml` `addopts`) excludes `e2e`, `live`, `smoke`, `containers` and
+`engine_contract`; CI runs that offline suite, plus the `containers` and `engine_contract` jobs. The
+`tests/e2e/` suite runs against real Flow on the maintainer's machine (see
+[E2E_TESTING](E2E_TESTING.md)), and its zero-credit tiers run nightly as the canary (#559).
 
 ## When to break the rules
 
@@ -422,7 +427,7 @@ The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvi
 
 `gflow-cli` does **not** reverse-engineer Google's OAuth flow. Instead it piggybacks on Playwright's persistent context: `gflow auth login --browser chrome` opens a real Chrome window, the user signs in normally, and the resulting cookie jar is saved to a per-OS user-data dir via [`platformdirs`](https://github.com/platformdirs/platformdirs):
 
-- Windows: `%LOCALAPPDATA%\gflow-cli\profile_default\`
+- Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli\profile_default\`
 - macOS: `~/Library/Application Support/gflow-cli/profile_default/`
 - Linux: `~/.local/share/gflow-cli/profile_default/`
 
