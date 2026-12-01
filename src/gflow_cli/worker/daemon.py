@@ -745,6 +745,9 @@ class FlowWorker:
                 # `remediation_hint`. `update_task_status` COALESCEs, so a task that
                 # failed before any media id existed still writes NULL, as before.
                 flow_media_id=started_media_ids[0] if started_media_ids else None,
+                # The submit gate stopped it: whoever settled the row (an abort, or startup
+                # recovery in another process) already wrote its record. Keep that record.
+                only_from=("processing",) if isinstance(exc, TaskCancelledError) else (),
             )
 
     def _failure_status(self, task_id: str, exc: Exception, error: dict[str, Any]) -> str:

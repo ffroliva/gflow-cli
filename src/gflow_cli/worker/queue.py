@@ -167,8 +167,8 @@ class QueueRepository:
     def get_processing_tasks(self, profile_name: str) -> list[QueueTask]:
         """All currently-``processing`` rows for a profile, oldest first.
 
-        Startup crash recovery (:func:`recover_processing`) reads each row's
-        checkpoint to classify it, rather than blanket-failing them all.
+        Startup crash recovery (:func:`recover_processing`) takes the task ids from
+        here and re-reads each row inside the transaction that settles it.
         """
         rows = self._store.conn.execute(
             f"""
@@ -320,7 +320,7 @@ class QueueRepository:
         may_have_spent: bool,
         project_id: str | None = None,
     ) -> bool:
-        """Write the pre-submit checkpoint while the row is ``processing``; ``False`` means stop.
+        """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
 
         One ``BEGIN IMMEDIATE`` with :func:`abort_task`'s, so the two cannot interleave:
         an abort either lands first (the worker stops, nothing is charged) or sees this

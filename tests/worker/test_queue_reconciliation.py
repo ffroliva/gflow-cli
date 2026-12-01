@@ -29,7 +29,7 @@ from gflow_cli.api.video import GenerateVideoRequest, VideoResult, VideoStarted,
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError
 from gflow_cli.worker.daemon import FlowWorker
-from gflow_cli.worker.queue import QueueRepository, QueueTask, recover_processing
+from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task, recover_processing
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -394,7 +394,7 @@ def test_classify_interrupted_treats_completed_checkpoint_as_indeterminate() -> 
 
 
 # Startup recovery running while a worker in another process still runs the job.
-# Each test is one interleaving a model check of the queue found (TLA+, everystate).
+# Each test is one interleaving of the two.
 
 _SUBMIT = {"claimant": "worker:default:1", "phase": "submit_attempted", "may_have_spent": True}
 
@@ -465,6 +465,7 @@ async def test_a_worker_stops_at_the_submit_gate_when_recovery_settled_its_row(
     assert task.status == "failed"
     assert task.error is not None
     assert task.error["charged"] == "no"
+    assert task.error["next_action"] == "retry"  # recovery's record, not the gate stop's
 
 
 def test_recovery_decides_from_the_checkpoint_it_settles_on(
@@ -501,4 +502,18 @@ def test_recovery_leaves_a_job_that_completed_after_its_listing(
     task = QueueRepository(temp_db).get_task("t7")
     assert task is not None
     assert task.status == "completed"
+    assert counts == {"failed": 0, "indeterminate": 0}
+
+
+def test_recovery_leaves_a_job_aborted_after_its_listing(
+    temp_db: DataStore, other_process: QueueRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _claimed(other_process, "t8")
+    _between_listing_and_settle(monkeypatch, lambda: abort_task(other_process, "t8"))
+
+    counts = recover_processing(QueueRepository(temp_db), "default")
+
+    task = QueueRepository(temp_db).get_task("t8")
+    assert task is not None
+    assert task.status == "cancelled"
     assert counts == {"failed": 0, "indeterminate": 0}
