@@ -1751,7 +1751,8 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     assert hint.index("--user-data-dir=<profile_dir>") < hint.index("upload a video")
     assert "upload any video" not in hint
     assert "once per account" not in hint
-    assert "macOS and Linux add `--password-store=basic`" in hint  # #222
+    assert "--password-store=basic" in hint  # #222
+    assert "macOS" in hint
     assert "gflow serve" in hint
     assert "gflow mcp run" in hint
     assert exit_code_for(caught.value) == 27

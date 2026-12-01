@@ -776,7 +776,8 @@ def _resolve_ref_local_path(
 
     Returns ``(local_path, None)`` or ``(None, error_envelope)``. Fail-fast
     cases: a UUID absent from the catalog → *Reference Not Found*; a catalogued
-    asset with no local file on disk → *Reference Not On Disk*. (Automatic
+    video → *Video Clip As Reference* (#1540); a catalogued asset with no local
+    file on disk → *Reference Not On Disk*. (Automatic
     download-by-media-id for the on-disk-missing case is a planned follow-up;
     for now the caller re-generates or passes a local path.)
     """
