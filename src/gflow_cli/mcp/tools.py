@@ -752,6 +752,15 @@ def _resolve_out_file(
     return _confined_output_file(out_file)
 
 
+def _video_clip_as_reference() -> dict[str, Any]:
+    """The 400 for a video clip in ``reference_images``, by path or catalog UUID (#1540)."""
+    return _bad_param(
+        "Video Clip As Reference",
+        "reference_images takes images, not a video clip. To edit a clip with reference "
+        "images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]).",
+    )
+
+
 def _resolve_ref_local_path(
     data_repo: DataRepository,
     profile: str,
@@ -778,6 +787,8 @@ def _resolve_ref_local_path(
             f"'{ref_id}' was not found in your asset catalog for profile "
             f"{profile!r}. Generate the image first, or pass a local file path.",
         )
+    if asset.kind is AssetKind.VIDEO:  # #1540: a clip's UUID would resolve to its .mp4
+        return None, _video_clip_as_reference()
     for local_file in asset.local_files:
         if (path := verified_local_path(local_file)) is not None:
             return str(path), None
@@ -1420,11 +1431,7 @@ async def gflow_generate_video(  # NOSONAR
     if (proj_err := _validate_project(project)) is not None:
         return proj_err
     if any(is_video_file(ref) for ref in reference_images or ()):  # #1540
-        return _bad_param(
-            "Video Clip As Reference",
-            "reference_images takes images, not a video clip. To edit a clip with reference "
-            "images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]).",
-        )
+        return _video_clip_as_reference()
     if max_credits is not None and max_credits < 0:
         return _bad_param("Invalid max_credits", "max_credits must be >= 0.")
     # #1008: a video moved to a local file cannot live in a cloud bucket.
