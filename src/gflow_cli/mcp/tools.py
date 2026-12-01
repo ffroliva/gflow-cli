@@ -1260,8 +1260,9 @@ async def gflow_generate_image(
         "duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), "
         "and count select the Veo model, clip length, and batch size (CLI parity). "
         "The prompt supports @CharacterName mentions to tag saved project characters by name "
-        "(resolves active project characters to referenceEntities). For r2v you can also "
-        "pass reference_entities plus reference_entity_names. "
+        "(resolves active project characters to referenceEntities). For r2v, supply "
+        "reference_images or reference_entities alongside a prompt mention; pair entity ids "
+        "with reference_entity_names on flow.google.com. "
         "Reference a SAVED character via @Name; pass one-off "
         "ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
@@ -1327,7 +1328,8 @@ async def gflow_generate_video(  # NOSONAR
             before dispatch.
         end_frame: Optional end frame (local file or in-project captioned image UUID on
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
-        reference_images: List of reference image paths (ingredients) for r2v.
+        reference_images: Local image paths or catalog UUIDs with verified local files.
+            For r2v, supply these or reference_entities even if the prompt contains a mention.
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
             ``@Name`` mention (``referenceEntities``) and dedupes against it;

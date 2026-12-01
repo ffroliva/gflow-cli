@@ -416,7 +416,8 @@ outranks picker convenience.
 
 **Character names (#1661):** `redacted` keeps the `entity_ids` of the characters a
 generation attached and drops their `entity_names`, since a name can come straight from
-the prompt (`@Name`). Flow still receives the real name, because its `@` picker matches on it.
+the prompt (`@Name`). If the catalog is unavailable, an image mention falls back to its name alone.
+Flow receives that name for the picker, but redacted history has neither a name nor an id for that character.
 
 ```bash
 GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"

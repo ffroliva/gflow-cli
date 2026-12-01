@@ -446,7 +446,7 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
     flow_host: str,
     archived: bool,
 ) -> None:
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, MagicMock, call, patch
 
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
@@ -496,4 +496,4 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
                 )
                 assert out.reference_entities == (entity_id,)
                 assert out.reference_entity_names == ("Sussy",)
-        assert migrated_read.await_count == 2
+        assert migrated_read.await_args_list == [call(client._page, "proj-1")] * 2

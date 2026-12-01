@@ -151,12 +151,12 @@ Give the character a reference image first (`gflow character` create flow), then
 ## Command examples
 
 ```bash
-# 1. Saved Character, inline, on any path — the everyday case
+# 1. One saved character in an image or a reference video
 gflow image t2i "@CaptainZoro on a rain-soaked neon rooftop, cinematic"  --project <id>
-gflow video t2v "@CaptainZoro walking through the crowd, slow tracking shot" --project <id>
+gflow video r2v "@CaptainZoro walking through the crowd, slow tracking shot" --ref crowd.png --project <id>
 
 # 2. Two saved Characters in one video prompt (multi-ref, cap-checked)
-gflow video r2v "@Zoro hands @Mika the sword" --project <id>
+gflow video r2v "@Zoro hands @Mika the sword" --ref sword.png --project <id>
 
 # 3. Explicit id in a script (image path) — no name-resolution ambiguity
 gflow image i2i "same man, colder grade" --reference-entity fe_id_abc123 --ref hero.png --project <id>

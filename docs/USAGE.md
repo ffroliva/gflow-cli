@@ -827,7 +827,7 @@ the model sees. Shipped in v0.40.0 (#344).
 gflow image t2i "@CaptainZoro on a rain-soaked neon rooftop, cinematic" --project <id>
 
 # Two saved Characters in one video prompt (each staged as a reference, cap-checked)
-gflow video r2v "@Zoro hands @Mika the sword" --project <id>
+gflow video r2v "@Zoro hands @Mika the sword" --ref sword.png --project <id>
 ```
 
 **Where `@Name` works** — character mentions on image **and** video; media/asset
