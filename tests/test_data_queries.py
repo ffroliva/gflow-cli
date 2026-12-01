@@ -854,7 +854,7 @@ def test_usage_stats_groups_by_command_model_status_month(tmp_path: Path) -> Non
             aspect_ratio="16:9",
             error_type=None,
             error_detail=None,
-            started_at=(now - timedelta(days=1)).isoformat(),
+            started_at=now.isoformat(),
         )
     )
     # Op 3: video t2v, veo-2.0, failed
@@ -875,7 +875,7 @@ def test_usage_stats_groups_by_command_model_status_month(tmp_path: Path) -> Non
             aspect_ratio="16:9",
             error_type="waf-rejection",
             error_detail=None,
-            started_at=(now - timedelta(days=2)).isoformat(),
+            started_at=now.isoformat(),
         )
     )
     # Op 4: out of window (20 weeks ago)
