@@ -167,7 +167,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
     # 1. configure_logging() installs structlog processors (TTY-aware renderer,
-    #    show_locals=False exception formatter, etc.).
+    #    exception formatters that omit frame locals, etc.).
     # 2. bind_contextvars() attaches process-scoped fields that flow through
     #    every event emitted in this invocation. We bind these ONLY here —
     #    binding inside async tasks risks cross-task leakage (spec C6).

@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import structlog
 
-from gflow_cli.api.credit_cap import CreditBudget, preserve_credit_cap_partials
+from gflow_cli.api.credit_cap import CreditBudget, merged_media_ids, preserve_credit_cap_partials
 from gflow_cli.api.video import (
     Aspect,
     GenerateVideoRequest,
@@ -330,6 +330,7 @@ def _annotate_chain_error(
         if isinstance(exc, CreditCapExceededError):
             preserve_credit_cap_partials(exc, completed_media_ids)
         else:
+            exc.completed_media_ids = merged_media_ids(completed_media_ids, exc)
             exc.charged = "yes"
 
 
@@ -367,7 +368,7 @@ async def _generate_link(
         raise ChainPartialError(
             detail=f"chain aborted at link {index}: {exc}",
             partial_results=list(completed_paths),
-            completed_media_ids=list(completed_media_ids),
+            completed_media_ids=merged_media_ids(completed_media_ids, exc),
             cause=exc,
         ) from exc
 

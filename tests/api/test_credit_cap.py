@@ -89,6 +89,7 @@ def test_preserve_credit_cap_partials_and_mcp_docstring_preserved() -> None:
     err.charged = "maybe"
     assert preserve(err, ["m1"]) == ["m2"]
     assert err.completed_media_ids == ["m1", "m2"]
+    assert err.to_problem_details()["completed_media_ids"] == ["m1", "m2"]
     assert err.charged == "maybe"
     assert err.next_action == "reconcile"
 
