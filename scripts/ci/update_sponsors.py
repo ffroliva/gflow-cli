@@ -13,7 +13,8 @@ Trust boundary — this publishes data about real people into public pages:
 - profile links are built from a validated login, and avatars are only loaded from GitHub's
   avatar host.
 
-Usage (needs GH_TOKEN with the `read:user` scope — the workflow's SPONSORS_READ_TOKEN):
+Usage (needs GH_TOKEN with the `read:user` and `read:org` scopes; in the workflow this is
+SPONSORS_READ_TOKEN):
     python scripts/ci/update_sponsors.py
 """
 
