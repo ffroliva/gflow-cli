@@ -24,6 +24,10 @@ The report on #1540 describes a $0 DOM, network and bundle inspection on flow.go
   user agrees).
 - Both are rendered by the custom element `<flow-upload-consent-dialog>`.
 
+The contributor's pull request (#1674) also reports a $0 check of the fail-fast: on a copy of a
+profile with only `localStorage['flow-video-upload-consent-dismissed']` cleared, the dialog
+returned on the next video upload.
+
 ## Consequences for gflow
 
 - A gflow profile has its own browser storage, so accepting the video consent in an everyday
@@ -39,6 +43,6 @@ The report on #1540 describes a $0 DOM, network and bundle inspection on flow.go
 
 ## Open
 
-The storage location is the contributor's observation. The offline tests cover the fail-fast
-and the remediation text; a maintainer re-measurement would clear the key on a copy of a
-profile and confirm the dialog returns while the account's image consent stays accepted.
+The storage location rests on the contributor's observations. The offline tests cover the
+fail-fast and the remediation text; only a maintainer repetition of the cleared-key check is
+outstanding.
