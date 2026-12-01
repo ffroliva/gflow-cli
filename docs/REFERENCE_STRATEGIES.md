@@ -77,8 +77,10 @@ Notes:
   Flow binds the clip and the images in Main Composer Ingredients on its edit wire.
   `video r2v` / `video gen` with a clip in `--ref` exit 2 naming that command, and
   `gflow_generate_video` with a clip in `reference_images` returns a 400 naming
-  `gflow_edit_video`, before any browser starts. The first video upload on a gflow profile
-  meets Flow's rights dialog; see KNOWN_ISSUES (#719).
+  `gflow_edit_video`, before any browser starts. A local video source may meet Flow's rights
+  dialog even when the account accepted it elsewhere: as reported on #1540, Flow stores the
+  video acceptance per browser profile, so a gflow profile needs its own; see KNOWN_ISSUES
+  (#719).
 - **`--reference-entity` IS available on `t2v` and `r2v`** (both carry `referenceEntities` on the
   wire). It is deliberately absent from `i2v`, whose DTO rejects reference entities — an i2v
   request carries start/end frames instead. Corrected 2026-08-14: this section previously denied
