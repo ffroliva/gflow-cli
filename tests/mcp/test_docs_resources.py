@@ -127,6 +127,37 @@ async def test_docs_topic_caps_oversized_pages_and_closes_code_fences() -> None:
     assert "\n```\n\n[truncated at 64 KB." in fenced_capped
 
 
+def test_cap_doc_footer_lists_only_the_sections_that_were_cut() -> None:
+    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc
+
+    kept = "".join(f"## Kept_{i}\n{'k' * 1000}\n" for i in range(10))
+    cut = "".join(f"## Cut_{i}\n{'c' * 1000}\n" for i in range(100))
+    capped = _cap_doc(kept + cut, "synthetic")
+
+    assert len(capped.encode("utf-8")) <= _DOC_CAP_BYTES
+    footer = capped[capped.rindex("[truncated at 64 KB.") :]
+    assert "Kept_" not in footer
+    first_missing = next(i for i in range(100) if f"## Cut_{i}\n" not in capped)
+    assert f"Cut_{first_missing}," in footer
+    assert f"Cut_{first_missing - 1}," not in footer
+
+
+def test_cap_doc_closes_the_fence_left_open_after_the_recut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shorter re-cut can end inside an earlier, longer fence than the first cut did."""
+    from gflow_cli.mcp import resources
+
+    cap = 4096
+    monkeypatch.setattr(resources, "_DOC_CAP_BYTES", cap)
+    for n in range(2100):
+        doc = "````md\n" + "a\n" * n + "````\n```\n" + "b\n" * 3000 + "```\n"
+        capped = resources._cap_doc(doc, "synthetic")  # pyright: ignore[reportPrivateUsage]
+        assert len(capped.encode("utf-8")) <= cap, n
+        body = capped[: capped.rindex("[truncated at 64 KB.")]
+        assert resources._unclosed_fence(body) == "", n  # pyright: ignore[reportPrivateUsage]
+
+
 def test_docs_catalog_topics_caches_per_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

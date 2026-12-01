@@ -325,37 +325,38 @@ def _unclosed_fence(text: str) -> str:
     return fence
 
 
+def _truncation_footer(slug: str, omitted_headings: list[str]) -> str:
+    joined = ", ".join(h.strip() for h in omitted_headings[:_MAX_HEADINGS_IN_FOOTER])
+    if len(joined.encode("utf-8")) > _HEADINGS_CAP_BYTES:
+        joined = (
+            joined.encode("utf-8")[: _HEADINGS_CAP_BYTES - 4].decode("utf-8", errors="ignore")
+            + " ..."
+        )
+    section_hint = f" Sections not included: {joined}." if joined else ""
+    return (
+        f"[truncated at 64 KB.{section_hint} "
+        f"Ask the operator to run `gflow docs --search <term>` or `gflow docs {slug}` "
+        "in a terminal if an omitted section is needed.]"
+    )
+
+
 def _cap_doc(text: str, slug: str) -> str:
     """Bound oversized documentation pages (body + footer) to 64 KB (#1604)."""
     encoded = text.encode("utf-8")
     if len(encoded) <= _DOC_CAP_BYTES:
         return text
-    headings = re.findall(r"^##\s+(.+)$", text, flags=re.MULTILINE)[:_MAX_HEADINGS_IN_FOOTER]
-    joined_headings = ", ".join(h.strip() for h in headings)
-    if len(joined_headings.encode("utf-8")) > _HEADINGS_CAP_BYTES:
-        joined_headings = (
-            joined_headings.encode("utf-8")[: _HEADINGS_CAP_BYTES - 4].decode(
-                "utf-8", errors="ignore"
-            )
-            + " ..."
-        )
-    section_hint = f" Top-level sections: {joined_headings}." if joined_headings else ""
-    footer = (
-        f"[truncated at 64 KB.{section_hint} "
-        f"Ask the operator to run `gflow docs --search <term>` or `gflow docs {slug}` "
-        "in a terminal if an omitted section is needed.]"
-    )
-    footer_bytes = len(footer.encode("utf-8"))
-    prefix = _utf8_line_prefix(encoded, _DOC_CAP_BYTES - footer_bytes - 2)
-    fence = _unclosed_fence(prefix)
-    if fence:
-        closing = f"\n{fence}"
-        prefix = _utf8_line_prefix(
-            encoded, _DOC_CAP_BYTES - footer_bytes - 2 - len(closing.encode("utf-8"))
-        )
-        if _unclosed_fence(prefix):
-            return f"{prefix}{closing}\n\n{footer}"
-    return f"{prefix}\n\n{footer}"
+    # The footer names the sections after the cut, so reserve its largest possible size first.
+    largest_footer = _truncation_footer(slug, ["x" * _HEADINGS_CAP_BYTES])
+    budget = _DOC_CAP_BYTES - len(largest_footer.encode("utf-8")) - 2
+    prefix = _utf8_line_prefix(encoded, budget)
+    closing = ""
+    if fence := _unclosed_fence(prefix):
+        prefix = _utf8_line_prefix(encoded, budget - len(fence) - 1)
+        # Close the fence this shorter cut leaves open (the same one, or none).
+        if fence := _unclosed_fence(prefix):
+            closing = f"\n{fence}"
+    omitted = re.findall(r"^##\s+(.+)$", text[len(prefix) :], flags=re.MULTILINE)
+    return f"{prefix}{closing}\n\n{_truncation_footer(slug, omitted)}"
 
 
 @server.resource(
