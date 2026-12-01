@@ -70,7 +70,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 
 ## 4. Error Envelopes, `next_action`, and Exit Codes
 
-Every failure follows [RFC 9457](ERRORS.md): CLI `--json` returns `{"status": "fail", "error": {...}}` and MCP tools return `{"status": "error"|"failed", "error": {...}}` with `isError: true`.
+Every failure follows [RFC 9457](ERRORS.md): CLI `--json` returns `{"status": "fail", "error": {...}}` (except non-interactive `gflow media trash --json` without `--yes`, which emits the `ProblemDetails` object bare at top level) and MCP tools return `{"status": "error"|"failed", "error": {...}}` with `isError: true`. When parsing CLI JSON failures, fall back to reading top-level fields (`type`, `docs`, etc.) if `"error"` is absent.
 
 Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe|yes`), `next_action`, `retryable`, `operation_id` (when known), and `docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
 

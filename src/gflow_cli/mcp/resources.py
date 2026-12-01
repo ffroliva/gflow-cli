@@ -266,26 +266,35 @@ async def db_schema() -> str:
 
 _DOC_CAP_BYTES = 64 * 1024
 _MAX_HEADINGS_IN_FOOTER = 25
+_HEADINGS_CAP_BYTES = 1024
 
 
 def _cap_doc(text: str, slug: str) -> str:
-    """Bound oversized documentation pages to 64 KB with section headings (#1604)."""
+    """Bound oversized documentation pages (body + footer) to 64 KB (#1604)."""
     encoded = text.encode("utf-8")
     if len(encoded) <= _DOC_CAP_BYTES:
         return text
-    prefix = encoded[:_DOC_CAP_BYTES].decode("utf-8", errors="ignore")
+    headings = re.findall(r"^##\s+(.+)$", text, flags=re.MULTILINE)[:_MAX_HEADINGS_IN_FOOTER]
+    joined_headings = ", ".join(h.strip() for h in headings)
+    if len(joined_headings.encode("utf-8")) > _HEADINGS_CAP_BYTES:
+        joined_headings = (
+            joined_headings.encode("utf-8")[: _HEADINGS_CAP_BYTES - 4].decode(
+                "utf-8", errors="ignore"
+            )
+            + " ..."
+        )
+    section_hint = f" Top-level sections: {joined_headings}." if joined_headings else ""
+    footer = (
+        f"[truncated at 64 KB.{section_hint} "
+        f"Ask the operator to run `gflow docs --search <term>` or `gflow docs {slug}` "
+        "in a terminal if an omitted section is needed.]"
+    )
+    prefix_budget = max(0, _DOC_CAP_BYTES - len(footer.encode("utf-8")) - 2)
+    prefix = encoded[:prefix_budget].decode("utf-8", errors="ignore")
     last_nl = prefix.rfind("\n")
     if last_nl > 0:
         prefix = prefix[:last_nl]
-    headings = re.findall(r"^##\s+(.+)$", text, flags=re.MULTILINE)[:_MAX_HEADINGS_IN_FOOTER]
-    section_hint = (
-        f" Top-level sections: {', '.join(h.strip() for h in headings)}." if headings else ""
-    )
-    return (
-        f"{prefix}\n\n"
-        f"[truncated at 64 KB.{section_hint} "
-        f"Run `gflow docs --search <term>` or `gflow docs {slug}` to inspect the full page.]"
-    )
+    return f"{prefix}\n\n{footer}"
 
 
 @server.resource(

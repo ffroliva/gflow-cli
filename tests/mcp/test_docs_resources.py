@@ -80,13 +80,19 @@ async def test_docs_topic_rejects_traversal_and_bounds_reflected_input() -> None
 
 @pytest.mark.asyncio
 async def test_docs_topic_caps_oversized_pages_with_headings() -> None:
-    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, docs_topic
+    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc, docs_topic
 
     content = await docs_topic("usage")
-    assert len(content.encode("utf-8")) <= _DOC_CAP_BYTES + 2048
+    assert len(content.encode("utf-8")) <= _DOC_CAP_BYTES
     assert "truncated" in content.lower()
     assert "## " in content
+    assert "operator" in content.lower()
     assert "gflow docs --search" in content
+
+    long_headings = "\n".join(f"## {'LongSection_' * 20}{i}\nbody" for i in range(30))
+    synthetic = long_headings + "\n" + ("x" * (_DOC_CAP_BYTES + 10_000))
+    capped = _cap_doc(synthetic, "synthetic")
+    assert len(capped.encode("utf-8")) <= _DOC_CAP_BYTES
 
 
 def test_mcp_instructions_populated_and_within_token_budget(mcp_server: Any) -> None:
