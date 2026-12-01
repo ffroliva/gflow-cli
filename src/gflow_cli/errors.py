@@ -1332,7 +1332,7 @@ class MediaAttributionError(GFlowError):
 
 
 class ReferenceNotFoundError(GFlowError):
-    """Raised when a named remote reference is absent from the project picker.
+    """Raised when a reference is absent from the project catalog or picker.
 
     Canonical case (#493 recon, 2026-08-14): a remote reference NAME
     (``ref_names`` — a DTO/MCP field, not a CLI flag) searches Flow's

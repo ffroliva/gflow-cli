@@ -15,6 +15,7 @@ from gflow_cli.errors import (
     DataStoreError,
     GFlowError,
     MentionIndexUnavailableError,
+    ReferenceNotFoundError,
 )
 
 if TYPE_CHECKING:
@@ -52,12 +53,14 @@ class AssetIndex:
         media_assets: list[Any] | None = None,
         *,
         characters_unavailable: bool = False,
+        migrated_catalog: bool = False,
     ) -> None:
         self.entries: list[IndexEntry] = []
         # True when the character catalog could not be read and the caller allowed
         # it (#723, image path only): an unmatched mention then becomes a character
         # named by its first word, attached through the composer's ``@`` picker.
         self.characters_unavailable = characters_unavailable
+        self.migrated_catalog = migrated_catalog
 
         for e in entities or []:
             if hasattr(e, "entity_id") and hasattr(e, "display_name"):
@@ -113,8 +116,12 @@ class AssetIndex:
         """
         entities: list[Any] = []
         characters_unavailable = False
+        catalog_route = None
         try:
-            entities = list(await client.list_characters(project_id))
+            # With flow_host=auto, the reply's route identifies the catalog we read.
+            entities, catalog_route = await client._list_characters(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+                project_id
+            )
         except (GFlowError, *retryable_engine_errors()) as exc:
             if not characters_optional:
                 raise MentionIndexUnavailableError(
@@ -136,6 +143,7 @@ class AssetIndex:
             entities=entities,
             media_assets=media_assets,
             characters_unavailable=characters_unavailable,
+            migrated_catalog=catalog_route == "batchexecute:Zzl0ze",
         )
 
 
@@ -170,6 +178,24 @@ def parse_mentions(text: str) -> list[MentionToken]:
             continue
         tokens.append(MentionToken(start_idx=m.start(), end_idx=m.end(), candidate_text=candidate))
     return tokens
+
+
+def _unknown_mention(candidate: str, index: AssetIndex) -> GFlowError:
+    match = re.match(r"^(\w[\w-]*)", candidate, re.UNICODE)
+    name = match.group(1) if match else candidate
+    log.info("mention_unresolved", name=name)
+    if index.migrated_catalog:
+        return ReferenceNotFoundError(
+            detail=f"Character mention '@{name}' was not found in this project's catalog.",
+            remediation_hint=(
+                "Run `gflow character list --project <id>` to check this project's character names."
+            ),
+        )
+
+    available = sorted({re.sub(r"\x1b\[[0-9;]*m", "", entry.name) for entry in index.entries})
+    return ConfigurationError(
+        detail=f"Unknown mention '@{name}'. Available assets: {', '.join(available) or '<none>'}"
+    )
 
 
 def resolve_mentions(
@@ -286,19 +312,7 @@ def resolve_mentions(
                 continue
 
         if matched_entry is None:
-            m = re.match(r"^(\w[\w-]*)", cand, re.UNICODE)
-            unknown_name = m.group(1) if m else cand
-
-            def strip_ansi(s: str) -> str:
-                return re.sub(r"\x1b\[[0-9;]*m", "", s)
-
-            available_names = sorted({strip_ansi(ent.name) for ent in index.entries})
-            available_str = ", ".join(available_names) if available_names else "<none>"
-
-            log.info("mention_unresolved", name=unknown_name)
-            raise ConfigurationError(
-                detail=f"Unknown mention '@{unknown_name}'. Available assets: {available_str}"
-            )
+            raise _unknown_mention(cand, index)
 
         if matched_entry.kind == "media" and path == "video":
             log.info("mention_unresolved", name=matched_entry.name)

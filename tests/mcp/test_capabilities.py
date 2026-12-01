@@ -203,6 +203,7 @@ def test_partial_generation_notes_name_what_is_missing(host: str) -> None:
     for missing in ("an r2v reference by Flow media UUID", "exit 36"):
         assert missing in video, f"{_VIDEO} note does not name {missing!r}"
     assert "reference-to-video from local --ref files and/or a named character" in video
+    assert "MCP resolves catalogued r2v image UUIDs to verified local files" in video
 
 
 def test_no_note_asserts_unmeasured_billing() -> None:

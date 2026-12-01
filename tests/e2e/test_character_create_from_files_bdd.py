@@ -208,7 +208,7 @@ async def _verify_archive_and_restore(world: dict[str, Any], e2e_profile_dir: Pa
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.transports import migrated_character, migrated_composer
-    from gflow_cli.errors import ConfigurationError
+    from gflow_cli.errors import ReferenceNotFoundError
     from gflow_cli.services.mentions import resolve_and_apply
 
     project, entity = world["project"], world["archived_entity"]
@@ -229,7 +229,7 @@ async def _verify_archive_and_restore(world: dict[str, Any], e2e_profile_dir: Pa
             await wait_for_visibility(False)
             with pytest.raises(CharacterNotFoundError):
                 await client.get_character(project, entity_id=entity)
-            with pytest.raises(ConfigurationError, match="Unknown mention.*ArchiveProbe"):
+            with pytest.raises(ReferenceNotFoundError, match="@ArchiveProbe"):
                 await resolve_and_apply(
                     client,
                     GenerateImageRequest(prompt="@ArchiveProbe stands in a studio"),

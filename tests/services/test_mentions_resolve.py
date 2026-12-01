@@ -10,6 +10,7 @@ from gflow_cli.errors import (
     DataStoreError,
     MentionIndexUnavailableError,
     NetworkError,
+    ReferenceNotFoundError,
 )
 from gflow_cli.services.mentions import (
     AssetIndex,
@@ -19,24 +20,24 @@ from gflow_cli.services.mentions import (
 
 
 class _FailingCharacterClient:
-    """Fake FlowApiClient whose list_characters() always raises, simulating an
+    """Fake FlowApiClient whose character catalog read always raises, simulating an
     upstream Flow API outage (network/auth/rate-limit/etc.)."""
 
-    async def list_characters(self, project_id: str, *, migrated_read: bool = True) -> list[Any]:
+    async def _list_characters(self, project_id: str) -> tuple[list[Any], str]:
         raise NetworkError("connection reset")
 
 
 class _EmptyCharacterClient:
-    """Fake FlowApiClient whose list_characters() succeeds with zero rows —
+    """Fake FlowApiClient whose character catalog read succeeds with zero rows —
     distinct from an outage."""
 
-    async def list_characters(self, project_id: str, *, migrated_read: bool = True) -> list[Any]:
-        return []
+    async def _list_characters(self, project_id: str) -> tuple[list[Any], str]:
+        return [], "projectInitialData"
 
 
 def _character(entity_id: str, name: str, workflow_ids: tuple[str, ...]) -> SimpleNamespace:
     """A minimal Character-shaped stub (entity_id/display_name/workflow_ids) —
-    the shape AssetIndex reads from client.list_characters."""
+    the shape AssetIndex reads from the catalog."""
     return SimpleNamespace(entity_id=entity_id, display_name=name, workflow_ids=workflow_ids)
 
 
@@ -456,7 +457,7 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
     from gflow_cli.api.transports.migrated_character import parse_project_read
     from gflow_cli.api.video import GenerateVideoRequest, Mode
     from gflow_cli.config import Settings, get_settings
-    from gflow_cli.errors import ConfigurationError, WireFormatError
+    from gflow_cli.errors import WireFormatError
     from gflow_cli.services.mentions import resolve_and_apply
 
     monkeypatch.setattr("gflow_cli.data.queries.list_project_media_assets", lambda **_: [])
@@ -498,7 +499,7 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
             ),
         ):
             if archived:
-                with pytest.raises(ConfigurationError, match="Unknown mention '@Sussy'"):
+                with pytest.raises(ReferenceNotFoundError, match="@Sussy"):
                     await resolve_and_apply(
                         client, req, path=path, project_id="proj-1", tool_specs=()
                     )
@@ -513,6 +514,29 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
                 else:
                     assert _unported_form(out) is None
         assert migrated_read.await_args_list == [call(client._page, "proj-1")] * 2
+
+
+async def test_labs_catalog_miss_keeps_configuration_error(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.config import Settings
+    from gflow_cli.services.mentions import resolve_and_apply
+
+    monkeypatch.setattr("gflow_cli.data.queries.list_project_media_assets", lambda **_: [])
+    client = FlowApiClient(profile_dir=tmp_path / "prof", settings=Settings(flow_host="auto"))
+    client._get_json = AsyncMock(return_value={"result": {"data": {"json": {}}}})  # type: ignore[method-assign]
+    with pytest.raises(ConfigurationError, match="Unknown mention '@Missing'"):
+        await resolve_and_apply(
+            client,
+            GenerateImageRequest(prompt="@Missing cooks"),
+            path="image",
+            project_id="proj-1",
+            tool_specs=(),
+        )
 
 
 @pytest.mark.parametrize(

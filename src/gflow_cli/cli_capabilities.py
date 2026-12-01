@@ -58,9 +58,10 @@ _MIGRATED_VIDEO = (
     "video-to-video edit (`video edit` from a local video file with 0-5 local --ref "
     "files, or an existing clip UUID without --ref), and single-segment "
     "extend from a Flow media UUID or local video file (with optional --duration "
-    "3-10 and up to 3 local --ref images). Not driven there yet (exit 36): a video "
+    "3-10 and up to 3 local --ref images). MCP resolves catalogued r2v image UUIDs "
+    "to verified local files before dispatch. Not driven there yet (exit 36): a video "
     "frame UUID the catalog does not record in this --project (or without a caption), "
-    "an r2v reference by Flow media UUID, character "
+    "an r2v reference by Flow media UUID passed to the composer, character "
     "references on t2v/i2v, a character given by id without a name, and extend "
     "chains, --scene and --seed. The agent-only composer (#799) takes text-to-video "
     "only."
@@ -86,9 +87,10 @@ _UPLOAD_BASE = (
     "and the MCP generate tools upload local reference paths themselves."
 )
 _UPLOAD_MIGRATED = (
-    " flow.google.com: an uploaded id is not taken as a video r2v reference (exit 36), "
-    "and as an image reference or video i2v frame only when the catalog records it in "
-    "the same --project (#995/#1542)."
+    " flow.google.com: the migrated r2v composer refuses media UUIDs (exit 36). MCP can "
+    "use a catalogued r2v image UUID when it can verify a local file for upload. "
+    "An uploaded id works as an image reference or video i2v frame when the catalog "
+    "records it in the same --project (#995/#1542)."
 )
 _NO_SPEND = (
     "This MCP server runs no-spend (GFLOW_MCP_NO_SPEND / --no-spend): the generate "

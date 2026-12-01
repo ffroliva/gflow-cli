@@ -62,12 +62,11 @@ entity keys were absent on every generation operation, so character provenance
 could not be reconstructed for those runs — the gap is forward-only, not
 backfillable (issue [#402](https://github.com/ffroliva/gflow-cli/issues/402)).
 
-Unlike `assets.metadata_json`, this column is **not** passed through
-`redact_metadata`. Entity ids and names are Flow-side handles the user picked
-rather than prompt text, so they stay readable in `redacted` prompt mode — the
-same treatment `character create` already gave them. Keep that in mind before
-adding a key here: anything prompt-derived must be hashed by its own builder
-(as `tool` does) rather than relying on column-level redaction.
+Generation operations keep `entity_ids` and omit `entity_names` in `redacted`
+prompt mode. Character creation still records the created entity's id and name.
+Each builder is responsible for redacting its own prompt-derived fields
+(for example, `tool` hashes its parameters), since this column bypasses
+`redact_metadata`.
 
 ### Asset `metadata_json.sync.*` provenance (#543)
 

@@ -91,6 +91,9 @@ the display name for an explicit id. `video r2v` still needs a `--ref` image or 
 `--reference-entity` in the same command: a prompt `@Name` on its own is a usage error (exit 2,
 #1213). Other video modes still refuse characters (exit 36).
 
+- **If the catalog loads and a mention matches no asset.** The command exits 32
+  (`reference-not-found` in MCP). Run `gflow character list --project <id>`
+  to check the project's character names.
 - **If the character catalog cannot be read.** An image mention that matches no media asset
   becomes a character **by name**: the name is the **first word after `@`**. A character
   whose name has several words needs the catalog to resolve, so use a one-word name if you
