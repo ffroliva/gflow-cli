@@ -1618,14 +1618,19 @@ def test_the_click_time_bounding_prompt_adoption_is_taken_before_the_billed_clic
 
 
 class _UploadPage:
-    """The toolbar uploader's surface: ``scenario`` runs when the file is handed over."""
+    """The toolbar uploader's surface: ``scenario`` runs when the file is handed over.
+
+    ``dialogs`` counts generic ``[role='dialog']`` elements, ``consent`` Flow's own
+    ``<flow-upload-consent-dialog>``; a scenario opening the consent raises both.
+    """
 
     URL = "https://aisandbox-pa.googleapis.com/upload/v1/flow/upload/video/abc"
 
     def __init__(self, scenario: Any) -> None:
-        self.scenario, self.dialogs, self.clicks = scenario, 0, []
+        self.scenario, self.dialogs, self.consent, self.clicks = scenario, 0, 0, []
         self.listeners: dict[str, list[Any]] = {}
         self.files: Any = None
+        self.pending: Any = None
 
     def on(self, event: str, fn: Any) -> None:
         self.listeners.setdefault(event, []).append(fn)
@@ -1640,6 +1645,8 @@ class _UploadPage:
             first = property(lambda self: self)
 
             async def count(self) -> int:
+                if selector == "flow-upload-consent-dialog":
+                    return page.consent
                 return page.dialogs if "dialog" in selector else 1
 
             async def click(self, **_kw: Any) -> None:
@@ -1692,7 +1699,7 @@ async def _coro(value: Any) -> Any:
 async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Flow's one-time "rights to use this video" dialog, with nothing sent, is exit 27
+    """A generic dialog still open when the budget runs out, with nothing sent, is exit 27
     naming the video remediation; gflow clicks only the toolbar add and upload entries."""
     from gflow_cli.api.transports import _mc_upload_video as uv
     from gflow_cli.errors import MediaUploadRejectedError
@@ -1732,6 +1739,7 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
 
     async def consent(page: _UploadPage) -> None:
         page.dialogs += 1
+        page.consent += 1
 
     page = _UploadPage(consent)
     started = time.monotonic()
@@ -1768,12 +1776,42 @@ async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait
     async def sent_then_dialog(page: _UploadPage) -> None:
         await page.fire(sent=True)
         page.dialogs += 1
+        page.consent += 1
 
     page = _UploadPage(sent_then_dialog)
     with pytest.raises(MediaUploadRejectedError) as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert "the request left the page and Flow did not answer" in str(caught.value)
     assert "no upload request" not in str(caught.value)
+
+
+@pytest.mark.asyncio
+async def test_a_generic_dialog_during_an_upload_does_not_fail_fast(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only ``<flow-upload-consent-dialog>`` ends the wait early: any other dialog leaves
+    the upload running, and a reply that lands several polls later is the answer."""
+    import asyncio
+
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+    from gflow_cli.api.transports import _mc_upload_video as uv
+
+    monkeypatch.setattr(consent, "_POLL_S", 0.01)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+    reply = json.dumps({"mediaId": UPLOADED_WF, "media": {"workflowId": UPLOADED_MEDIA}})
+
+    async def dialog_then_reply(page: _UploadPage) -> None:
+        page.dialogs += 1
+
+        async def later() -> None:
+            await asyncio.sleep(0.1)  # ~10 consent probes see the generic dialog first
+            await page.fire(sent=True, status=200, body=reply)
+
+        page.pending = asyncio.create_task(later())
+
+    page = _UploadPage(dialog_then_reply)
+    assert await uv.upload_video(page, PID, clip) == UPLOADED_MEDIA  # type: ignore[arg-type]
 
 
 def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
