@@ -43,6 +43,7 @@ from gflow_cli.data.recorder import (
 from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
+from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
     DataStoreError,
@@ -107,8 +108,9 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
         if "detail" in error_payload:
             error_payload["detail"] = redact_error_detail(str(error_payload["detail"]))
         return error_payload
+    unknown_type = "https://gflow-cli.dev/errors/unknown"
     return {
-        "type": "https://gflow-cli.dev/errors/unknown",
+        "type": unknown_type,
         "title": "Unknown Error",
         "status": 500,
         # Hash, never the raw message — it may carry tokens (#341,
@@ -119,6 +121,7 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
         "class": f"{type(exc).__module__}.{type(exc).__qualname__}",
         "exit_code": 1,
         "exit_code_legacy": 1,
+        "docs": cli_docs_pointer(unknown_type),
         # #1201: same members as a typed failure; nothing is proven.
         **outcome_members("maybe", "none"),
     }
@@ -745,6 +748,9 @@ class FlowWorker:
                 # `remediation_hint`. `update_task_status` COALESCEs, so a task that
                 # failed before any media id existed still writes NULL, as before.
                 flow_media_id=started_media_ids[0] if started_media_ids else None,
+                # The submit gate stopped it: whoever settled the row (an abort, or startup
+                # recovery in another process) already wrote its record. Keep that record.
+                only_from=("processing",) if isinstance(exc, TaskCancelledError) else (),
             )
 
     def _failure_status(self, task_id: str, exc: Exception, error: dict[str, Any]) -> str:

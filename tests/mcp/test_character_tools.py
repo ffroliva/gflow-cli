@@ -290,7 +290,7 @@ def test_character_list_tool_description_states_flow_google_com_mention_limits()
     desc = mcp_tools.server._tool_manager._tools["gflow_character_list"].description  # noqa: SLF001
     assert "works as @Name in a prompt" not in desc
     for phrase in (
-        "first word",
+        "Trashed characters",
         "@ picker",
         "exit 29",
         "mention index unavailable",
@@ -312,8 +312,7 @@ def test_mcp_doc_character_list_states_flow_google_com_mention_limits() -> None:
         )
         assert "can be used as an `@Name` mention" not in line, rel
         for phrase in (
-            "migrated_read=False",
-            "first whitespace-delimited word",
+            "Trashed characters",
             "exit 29",
             "mention index unavailable",
             "video r2v",

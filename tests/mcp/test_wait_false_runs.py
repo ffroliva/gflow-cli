@@ -121,6 +121,25 @@ async def test_a_wait_false_job_runs_to_completion(db: DataStore, wired: dict[st
     assert reply["task_id"] not in tasks_extension.DETACHED
 
 
+async def test_unknown_migrated_character_keeps_typed_mcp_error(wired: dict[str, Any]) -> None:
+    client = wired["client"]
+    characters = [{"entityId": "another", "entityInfo": {"displayName": "CatalogOnly"}}]
+    client.list_characters = AsyncMock(return_value=characters)
+    client._list_characters = AsyncMock(return_value=(characters, "batchexecute:Zzl0ze"))
+
+    result = await tools.gflow_generate_image(prompt="@Missing cooks", project="proj-1")
+
+    assert result["status"] == "failed", result
+    error = result["error"]
+    assert error["type"].endswith("/reference-not-found"), error
+    assert error["charged"] == "no" and error["retryable"] is False
+    assert error["next_action"] == "fix_input"
+    assert "@Missing" in error["detail"] and "CatalogOnly" not in error["detail"]
+    assert "gflow character list --project <id>" in error["remediation_hint"]
+    client.generate_image.assert_not_called()
+    client.generate_images_batch.assert_not_called()
+
+
 async def test_an_old_pending_row_is_never_claimed(db: DataStore, wired: dict[str, Any]) -> None:
     """Rows queued by the broken releases must not start billing after an upgrade."""
     QueueRepository(db).enqueue_task(

@@ -52,6 +52,7 @@ from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
+from gflow_cli.error_docs import mcp_docs_pointer, with_mcp_docs
 from gflow_cli.errors import GFlowError, exit_code_for, is_retryable, outcome_members
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
@@ -60,6 +61,7 @@ from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
+from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import (
     validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
@@ -119,8 +121,8 @@ _ToolsParam = Annotated[
 ]
 _ENTITIES_DESCRIPTION = (
     "Saved character entity ids to attach. On flow.google.com each id needs its display "
-    "name at the same position in reference_entity_names, or the call fails before "
-    "submit; gflow_character_list returns both."
+    "name at the same position in reference_entity_names or a matching @Name "
+    "in the prompt. gflow_character_list returns ids and names."
 )
 _ImageEntitiesParam = Annotated[list[str] | None, Field(description=_ENTITIES_DESCRIPTION)]
 _VideoEntitiesParam = Annotated[
@@ -131,8 +133,8 @@ _EntityNamesParam = Annotated[
     list[str] | None,
     Field(
         description=(
-            "Display name of each reference_entities id, same order. Required on "
-            "flow.google.com, where an id without its name fails before submit."
+            "Display names in reference_entities order. On flow.google.com, a "
+            "matching @Name in the prompt can supply a missing name."
         )
     ),
 ]
@@ -229,6 +231,7 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         "detail": detail,
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
+        "docs": mcp_docs_pointer(_UNKNOWN_ERROR_TYPE),
         # #1201: an unclassified failure proves nothing about billing.
         **outcome_members("maybe", "none"),
     }
@@ -364,34 +367,22 @@ def _resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
         cli_flag: str | None = None if profile == "default" else profile
         resolved = resolve_profile(cli_flag)
     except NoProfilesError:
-        return {
-            "status": "error",
-            "error": {
-                "type": "https://gflow-cli.dev/errors/no-profile",
-                "title": "No Profile Found",
-                "status": 400,
-                "detail": (
-                    "No gflow profiles exist. Run `gflow auth login --browser chrome` first."
-                ),
-                **outcome_members("no", "reauth"),
-            },
-        }
+        return _profile_error(
+            "no-profile",
+            "No Profile Found",
+            "No gflow profiles exist. Run `gflow auth login --browser chrome` first.",
+            next_action="reauth",
+        )
     except NoDefaultProfileError as exc:
-        return {
-            "status": "error",
-            "error": {
-                "type": "https://gflow-cli.dev/errors/no-default-profile",
-                "title": "No Default Profile",
-                "status": 400,
-                "detail": (
-                    f"Multiple profiles exist ({', '.join(exc.available)}) but none is set as "
-                    "default. Pass profile=<name> explicitly, or run "
-                    "`gflow auth use <name>` / set GFLOW_CLI_PROFILE."
-                ),
-                "available_profiles": exc.available,
-                **outcome_members("no", "fix_input"),
-            },
-        }
+        return _profile_error(
+            "no-default-profile",
+            "No Default Profile",
+            f"Multiple profiles exist ({', '.join(exc.available)}) but none is set as "
+            "default. Pass profile=<name> explicitly, or run "
+            "`gflow auth use <name>` / set GFLOW_CLI_PROFILE.",
+            next_action="fix_input",
+            extra={"available_profiles": exc.available},
+        )
 
     # Sanity-check: the profile directory must exist on disk. If auth was never
     # completed the FlowApiClient would fail with a cryptic Playwright error;
@@ -403,19 +394,13 @@ def _resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
     settings = get_settings()
     profile_dir = settings.profile_subdir(resolved)
     if not profile_dir.exists():
-        return {
-            "status": "error",
-            "error": {
-                "type": "https://gflow-cli.dev/errors/no-profile",
-                "title": "Profile Directory Not Found",
-                "status": 400,
-                "detail": (
-                    f"Profile {resolved!r} resolved but its directory does not exist: "
-                    f"{profile_dir}. Run `gflow auth login --browser chrome` first."
-                ),
-                **outcome_members("no", "reauth"),
-            },
-        }
+        return _profile_error(
+            "no-profile",
+            "Profile Directory Not Found",
+            f"Profile {resolved!r} resolved but its directory does not exist: "
+            f"{profile_dir}. Run `gflow auth login --browser chrome` first.",
+            next_action="reauth",
+        )
 
     log.debug("mcp.tool.profile_resolved", requested=profile, resolved=resolved)
     return resolved
@@ -547,10 +532,12 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
     with DataStore.open(db_path) as store:
         completed_task = QueueRepository(store).get_task(task_id)
         if completed_task is None:
+            indeterminate_type = "https://gflow-cli.dev/errors/indeterminate-outcome"
             err = {
-                "type": "https://gflow-cli.dev/errors/indeterminate-outcome",
+                "type": indeterminate_type,
                 "title": "Task Not Found",
                 "detail": f"Task {task_id!r} was not found after execution; the job may have run.",
+                "docs": mcp_docs_pointer(indeterminate_type),
                 **outcome_members("maybe", "reconcile"),
             }
             return {"status": "error", "task_id": task_id, "error": err}
@@ -565,14 +552,14 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
                 status=completed_task.status,
                 error=completed_task.error,
             )
+            raw_error = completed_task.error or {
+                "detail": f"Task ended in unexpected status {completed_task.status!r}",
+                **outcome_members("maybe", "reconcile"),
+            }
             failed: dict[str, Any] = {
                 "status": "failed",
                 "task_id": task_id,
-                "error": completed_task.error
-                or {
-                    "detail": f"Task ended in unexpected status {completed_task.status!r}",
-                    **outcome_members("maybe", "reconcile"),
-                },
+                "error": with_mcp_docs(raw_error),
             }
             # #1035/#895: media Flow generated before the failure (a lost
             # download) is still reachable by these ids.
@@ -1048,10 +1035,11 @@ def _build_video_media_inputs(
         "@Name; reference an arbitrary one-off image via reference_images. See "
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
-        "reference files. A character attaches there by name (@Name, or "
-        "reference_entities paired with reference_entity_names); a UUID media "
+        "reference files. The picker uses @Name or reference_entity_names to "
+        "find characters. A UUID media "
         "reference the local catalog records in that same project is referenced in "
-        "place (#995), but any other UUID, an entity id without a name, and image4 "
+        "place (#995), but any other UUID, an entity id with no name (neither in "
+        "reference_entity_names nor from an @Name in the prompt), and image4 "
         "are not ported to that composer yet and fail before submit; retrying will not "
         "clear it. On an agent-only "
         "composer (#799) only text-to-image runs, so reference_images and character "
@@ -1103,8 +1091,8 @@ async def gflow_generate_image(
             mention (``referenceEntities``) and dedupes against it; use ids when
             a display name would be ambiguous, since names are not unique.
         reference_entity_names: Display names paired positionally with
-            ``reference_entities`` (mirrors ``--reference-entity-name``); required
-            for each id on flow.google.com.
+            ``reference_entities`` (mirrors ``--reference-entity-name``). A matching
+            prompt mention can fill a missing name on flow.google.com.
         tools: Optional list of prompt tools to apply before generation.
             Each item is ``{"name": str, "options": dict}``.  Valid names
             include ``"creative-director"`` (which supports an ``options``
@@ -1271,12 +1259,11 @@ async def gflow_generate_image(
         "Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), "
         "duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), "
         "and count select the Veo model, clip length, and batch size (CLI parity). "
-        "The prompt supports @CharacterName mentions to tag saved project characters by name "
-        "(resolves to referenceEntities; on flow.google.com a video @Name is not supported "
-        "yet, exit 29 before submit, so pass reference_entities plus reference_entity_names "
-        "to r2v). "
-        "Reference a SAVED character via @Name; pass one-off "
-        "ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. "
+        "Tag a saved project character by name with @CharacterName (referenceEntities). "
+        "On flow.google.com, video mentions require r2v. For r2v, supply reference_images or "
+        "reference_entities alongside the mention. A matching @Name can supply an explicit id's "
+        "name on flow.google.com. Use reference_images for one-off ingredients. "
+        "See docs/REFERENCE_STRATEGIES.md. "
         "A video clip is not a reference: to edit a clip with reference images, call "
         "gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
@@ -1328,8 +1315,8 @@ async def gflow_generate_video(  # NOSONAR
     Args:
         prompt: The text prompt describing the desired video. Supports ``@CharacterName``
             mentions to tag a saved project character by name (resolves to referenceEntities).
-            Use ``@Name`` for a saved character; use ``reference_images`` for one-off ingredient
-            images. See ``docs/REFERENCE_STRATEGIES.md``.
+            On flow.google.com, video character mentions require ``r2v``. Use
+            ``reference_images`` for ingredients. See ``docs/REFERENCE_STRATEGIES.md``.
         mode: Generation mode — 't2v', 'i2v', or 'r2v'.
         aspect: Aspect ratio — '9:16' or '16:9'.
         initial_frame: Path or in-project Flow media UUID for the start frame (required
@@ -1342,16 +1329,17 @@ async def gflow_generate_video(  # NOSONAR
             before dispatch.
         end_frame: Optional end frame (local file or in-project captioned image UUID on
             flow.google.com, #1542); follows the same 400 / exit-36 rules as ``initial_frame``.
-        reference_images: Reference image paths (ingredients) for r2v; a video clip is a
-            400 naming ``gflow_edit_video`` (#1540).
+        reference_images: Local image paths or catalog UUIDs with verified local files.
+            For r2v, supply these or reference_entities even if the prompt contains a mention.
+            A video clip is a 400 naming ``gflow_edit_video`` (#1540).
         reference_entities: Saved Flow CHARACTER entity **ids** to attach
             (mirrors the CLI ``--reference-entity``). Same wire as an
             ``@Name`` mention (``referenceEntities``) and dedupes against it;
             use ids when a display name would be ambiguous, since names are
             not unique. Satisfies r2v's reference requirement on its own.
         reference_entity_names: Display names paired positionally with
-            ``reference_entities`` (mirrors ``--reference-entity-name``); required
-            for each id on flow.google.com, where the picker attaches by name.
+            ``reference_entities`` (mirrors ``--reference-entity-name``). A matching
+            prompt mention can fill a missing name on flow.google.com.
         model: Optional Veo model — 'veo_lite', 'veo_fast', 'veo_quality',
             'omni_flash', 'omni_1_2_flash' (aliases accepted, mirrors the CLI ``--model``). When
             omitted, Flow's UI default applies EXCEPT for i2v with frames,
@@ -1395,11 +1383,11 @@ async def gflow_generate_video(  # NOSONAR
             given) on labs.google or flow.google.com, whichever serves the
             account. On flow.google.com (``GFLOW_CLI_FLOW_HOST``), ported modes are
             't2v'; 'i2v' with local frames or captioned image UUIDs catalogued in
-            ``project`` (#1542); and 'r2v' with local ``reference_images`` plus named
+            ``project`` (#1542); and 'r2v' with local ``reference_images`` and/or named
             ``reference_entities`` (#723). Cross-project UUID frames (or un-captioned UUIDs
             with a verified local fallback), r2v ``ref_names``, and ``reference_entities``
-            on 't2v' or without names return the exit-36-equivalent envelope (agent-only
-            composers, #799, take 't2v' only).
+            on 't2v' or missing a name from either the names list or a matching prompt mention
+            return exit 36 equivalents. Agent-only composers (#799) take 't2v' only.
         ui_mode: Required Flow UI arm (mirrors the CLI ``--ui-mode`` on
             ``video t2v``/``i2v``; applies to every mode of this tool,
             including 'r2v'; the direct path has no editor to verify). Labs video only
@@ -1683,10 +1671,9 @@ def _character_to_dict(char: Any) -> dict[str, Any]:
         "personality, workflow_ids and thumbnail_media_id; characters moved to the "
         "project's Trash are omitted. Pass entity_id in "
         "reference_entities paired with display_name in reference_entity_names (image and "
-        "video r2v). On flow.google.com, an image @Name still attaches the first word "
-        "after @ by name via the @ picker without reading the character catalog, while "
-        "video @Name is not supported yet (exit 29, mention index unavailable); video r2v "
-        "takes reference_entities plus reference_entity_names. Drives a browser."
+        "video r2v). Trashed characters are omitted from this catalog and from @Name lookup. "
+        "If the catalog is unavailable, image mentions can still use the @ picker and "
+        "video mentions fail with exit 29 (mention index unavailable). Drives a browser."
     ),
 )
 @_guarded
@@ -2319,6 +2306,7 @@ def _gflow_error_dict(exc: GFlowError) -> dict[str, Any]:
         **exc.to_problem_details(),
         "message": _format_mcp_error(exc),
         "retryable": is_retryable(exc),
+        "docs": mcp_docs_pointer(exc.problem_type),
     }
 
 

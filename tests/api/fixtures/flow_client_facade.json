@@ -104,6 +104,7 @@
     "problem": {
      "charged": "no",
      "detail": "character not found: 'Kael'",
+     "docs": "gflow docs configuration",
      "next_action": "fix_input",
      "remediation_hint": "Run `gflow character list` to see available characters.",
      "route": "projectInitialData",
@@ -343,6 +344,7 @@
     "problem": {
      "charged": "maybe",
      "detail": "video generation failed: no reason given",
+     "docs": "gflow docs errors",
      "next_action": "none",
      "remediation_hint": "Check request parameters and network connection, then retry the API call.",
      "route": "batchCheckAsyncVideoGenerationStatus",

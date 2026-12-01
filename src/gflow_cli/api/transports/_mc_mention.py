@@ -45,6 +45,7 @@ from gflow_cli.api.transports.migrated_existing_refs import (
 from gflow_cli.api.transports.migrated_existing_refs import (
     require_appended as _require_appended,
 )
+from gflow_cli.config import get_settings
 from gflow_cli.errors import ReferenceNotFoundError
 
 if TYPE_CHECKING:
@@ -336,11 +337,12 @@ class MentionMixin(UploadFrameMixin):
                 ),
             )
         committed = tuple(c.get("entity_id", "") for c in chips)
+        name_fields = {"names": list(names)} if get_settings().history_prompts == "store" else {}
         log.info(
             "migrated.character_entities_attached",
             count=len(chips),
-            names=list(names),
             entity_ids=list(committed),
+            **name_fields,
         )
         return committed
 

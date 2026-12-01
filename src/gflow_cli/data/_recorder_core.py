@@ -253,9 +253,10 @@ class RecorderCore:
         (issue #402) — without them a `--reference-entity` generation left no
         trace of the entity anywhere in the catalog, while `--ref` media were
         recorded in full. Order is preserved: it mirrors the attach order the
-        transport sent. Both keys are stored verbatim even in ``redacted`` mode —
-        they are Flow-side handles the user picked, not prompt text, and
-        ``record_character_started`` already stores the same pair unredacted.
+        transport sent. In ``redacted`` mode only ``entity_ids`` is stored: a name
+        can come straight from the prompt (an ``@Name`` mention, or the by-name
+        image fallback, which has no id at all), so it follows the prompt's
+        privacy rule (#1661). The ids are opaque Flow handles and keep provenance.
         """
         metadata: dict[str, object] = {}
         tool_meta = self._tool_metadata(request.tool)
@@ -265,7 +266,7 @@ class RecorderCore:
         if entity_ids:
             metadata["entity_ids"] = list(entity_ids)
         entity_names = getattr(request, "reference_entity_names", ())
-        if entity_names:
+        if entity_names and self.prompt_mode != "redacted":
             metadata["entity_names"] = list(entity_names)
         source_media_id = getattr(request, "source_media_id", None)
         if source_media_id:

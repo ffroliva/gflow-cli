@@ -107,14 +107,14 @@ async def test_mention_free_prompt_never_touches_catalog_sources(
     # sources are unavailable -- the source loaders must not even be called,
     # since resolve_and_apply only builds an AssetIndex when tokens are found.
     async def _fail_characters(self: Any, project_id: str) -> Any:
-        raise AssertionError("list_characters must not be called for a mention-free prompt")
+        raise AssertionError("The character catalog must not be read for a mention-free prompt")
 
     def _fail_media(*, db_path: Any, project_id: str) -> Any:
         raise AssertionError(
             "list_project_media_assets must not be called for a mention-free prompt"
         )
 
-    monkeypatch.setattr("gflow_cli.api.client.FlowApiClient.list_characters", _fail_characters)
+    monkeypatch.setattr("gflow_cli.api.client.FlowApiClient._list_characters", _fail_characters)
     monkeypatch.setattr("gflow_cli.data.queries.list_project_media_assets", _fail_media)
 
     req = GenerateImageRequest(prompt="plain prompt, no mentions")

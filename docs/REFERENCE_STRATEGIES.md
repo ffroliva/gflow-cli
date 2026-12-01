@@ -67,9 +67,9 @@ Which reference methods each path accepts (design spec §2, verified against `cl
 |---|---|---|
 | `image t2i` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com) | `@Name` (in-project UUID → `referenceImages`) |
 | `image i2i` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com) | `@Name` · `--ref <path-or-uuid>` |
-| `video t2v` | `@Name` · `--reference-entity <id>` | ❌ — media mentions on the video path are Phase 3 |
+| `video t2v` | `@Name` · `--reference-entity <id>`; not ported to the migrated composer yet; on flow.google.com gflow refuses character references before submit (exit 36) | ❌ — media mentions on the video path are Phase 3 |
 | `video i2v` | ❌ — start/end frames replace ingredients | local path or catalog UUID via `IMAGE` / `--initial-frame` · optional `--end-frame` |
-| `video r2v` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com, where a video `@Name` exits 29) | `--ref <path>` (local images; a video clip is refused, see below); `@media` is Phase 3 |
+| `video r2v` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com) | `--ref <path>` (local images; a video clip is refused, see below); `@media` is Phase 3 |
 
 Notes:
 - **A video clip is not an r2v `--ref`** (#1540). To edit a local clip with reference
@@ -91,18 +91,23 @@ Notes:
 
 ## On flow.google.com (images and video r2v, #723)
 
-On an account Flow serves from `flow.google.com`, `image t2i` and `image i2i` take a character
-mention (`@Name` or `--reference-entity`) through the composer's own `@` picker. **Video:**
-local-file `video r2v` takes a character there with `--reference-entity` paired with
-`--reference-entity-name` (#723; `gflow character list` reads both on `flow.google.com`, #987).
-Other video modes still refuse characters (exit 36), and a video `@Name` exits 29 because
-`@Name` mention resolution does not query the `flow.google.com` character catalog yet.
+On an account Flow serves from `flow.google.com`, `image t2i`, `image i2i` and `video r2v` take a
+character mention (`@Name`, or `--reference-entity` paired with `--reference-entity-name`) through
+the composer's own `@` picker (#723). `@Name` resolves against the same active character catalog
+`gflow character list` reads (#987), so a trashed character does not resolve, and the mention
+sends the character's id together with its exact display name. A matching `@Name` also fills
+the display name for an explicit id. `video r2v` still needs a `--ref` image or a
+`--reference-entity` in the same command: a prompt `@Name` on its own is a usage error (exit 2,
+#1213). Other video modes still refuse characters (exit 36).
 
-- **No catalog needed for image `@Name`.** On `flow.google.com`, `@Name` mention resolution keeps
-  the pre-#987 labs catalog probe (`migrated_read=False`); when that character source fails, an image mention that matches no media asset
+- **If the catalog loads and a mention matches no asset.** The command exits 32
+  (`reference-not-found` in MCP). Run `gflow character list --project <id>`
+  to check the project's character names.
+- **If the character catalog cannot be read.** An image mention that matches no media asset
   becomes a character **by name**: the name is the **first word after `@`**. A character
-  whose name has several words needs the catalog to resolve, so use a one-word name on that
-  host. The name stays in the prompt as plain text (`@Sussy cooks` → chip + `Sussy cooks`).
+  whose name has several words needs the catalog to resolve, so use a one-word name if you
+  rely on this fallback. The name stays in the prompt as plain text (`@Sussy cooks` → chip +
+  `Sussy cooks`). A video mention exits 29 (mention index unavailable) instead.
   Media mentions resolve as before.
 - **The option titled exactly the name is picked, not the first option.** The picker
   lists characters and media in one list, and their DOM is identical apart from a translated
@@ -159,12 +164,12 @@ Give the character a reference image first (`gflow character` create flow), then
 ## Command examples
 
 ```bash
-# 1. Saved Character, inline, on any path — the everyday case
+# 1. One saved character in an image or a reference video
 gflow image t2i "@CaptainZoro on a rain-soaked neon rooftop, cinematic"  --project <id>
-gflow video t2v "@CaptainZoro walking through the crowd, slow tracking shot" --project <id>
+gflow video r2v "@CaptainZoro walking through the crowd, slow tracking shot" --ref crowd.png --project <id>
 
 # 2. Two saved Characters in one video prompt (multi-ref, cap-checked)
-gflow video r2v "@Zoro hands @Mika the sword" --project <id>
+gflow video r2v "@Zoro hands @Mika the sword" --ref sword.png --project <id>
 
 # 3. Explicit id in a script (image path) — no name-resolution ambiguity
 gflow image i2i "same man, colder grade" --reference-entity fe_id_abc123 --ref hero.png --project <id>

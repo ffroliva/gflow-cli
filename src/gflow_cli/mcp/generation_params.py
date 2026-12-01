@@ -17,7 +17,8 @@ from gflow_cli.api.generation_route import Route
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.config import UiMode
 from gflow_cli.data.models import AssetLookup
-from gflow_cli.errors import outcome_members
+from gflow_cli.error_docs import mcp_docs_pointer
+from gflow_cli.errors import NextAction, outcome_members
 
 _BAD_PARAM_TYPE = "https://gflow-cli.dev/errors/bad-parameter"
 
@@ -31,7 +32,32 @@ def bad_param(title: str, detail: str) -> dict[str, Any]:
             "title": title,
             "status": 400,
             "detail": detail,
+            "docs": mcp_docs_pointer(_BAD_PARAM_TYPE),
             **outcome_members("no", "fix_input"),
+        },
+    }
+
+
+def profile_error(
+    slug: str,
+    title: str,
+    detail: str,
+    *,
+    next_action: NextAction,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build an MCP profile-resolution error envelope with ``docs`` attached."""
+    problem_type = f"https://gflow-cli.dev/errors/{slug}"
+    return {
+        "status": "error",
+        "error": {
+            "type": problem_type,
+            "title": title,
+            "status": 400,
+            "detail": detail,
+            "docs": mcp_docs_pointer(problem_type),
+            **(extra or {}),
+            **outcome_members("no", next_action),
         },
     }
 
