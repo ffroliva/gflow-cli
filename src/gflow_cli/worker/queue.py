@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
+from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
     GFlowError,
@@ -457,35 +458,41 @@ def classify_interrupted(checkpoint: dict[str, Any] | None) -> str:
 
 
 #: The record of a task a user cancelled before it submitted anything (#1201).
+_CANCELLED_TYPE = "https://gflow-cli.dev/errors/cancelled"
 CANCELLED_ERROR: dict[str, Any] = {
-    "type": "https://gflow-cli.dev/errors/cancelled",
+    "type": _CANCELLED_TYPE,
     "title": "Cancelled",
     "detail": "Cancelled before it ran.",
     "reason": "cancelled",
+    "docs": cli_docs_pointer(_CANCELLED_TYPE),
     **outcome_members("no", "none"),
 }
 
 
 def _recovery_error(status: str, reason: str) -> dict[str, Any]:
     if status == "indeterminate":
+        indeterminate_type = "https://gflow-cli.dev/errors/indeterminate-outcome"
         return {
-            "type": "https://gflow-cli.dev/errors/indeterminate-outcome",
+            "type": indeterminate_type,
             "title": "Indeterminate Generation Outcome",
             "detail": (
                 f"Task interrupted ({reason}) after submit was attempted; a credit "
                 "may have been spent and the outcome is unknown. NOT retried automatically."
             ),
             "reason": reason,
+            "docs": cli_docs_pointer(indeterminate_type),
             **outcome_members("maybe", "reconcile"),
         }
     if reason == "cancelled":
         # A user's cancel is not a failure to retry, whichever pre-submit phase it hit.
         return CANCELLED_ERROR | {"detail": "Cancelled before any submit; nothing spent."}
+    recovery_type = "https://gflow-cli.dev/errors/daemon-recovery"
     return {
-        "type": "https://gflow-cli.dev/errors/daemon-recovery",
+        "type": recovery_type,
         "title": "Interrupted Before Submit",
         "detail": f"Task interrupted ({reason}) before any submit; nothing spent, safe to retry.",
         "reason": reason,
+        "docs": cli_docs_pointer(recovery_type),
         **outcome_members("no", "retry"),
     }
 

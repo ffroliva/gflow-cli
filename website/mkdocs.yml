@@ -80,6 +80,7 @@ nav:
       - Prompt Expansion: PROMPT_EXPANSION.md
   - Agent-driven (MCP):
       - Let your assistant drive it: agents.md
+      - Agent Overview: OVERVIEW.md
       - MCP Server: MCP.md
       - Error envelope: ERRORS.md
       - Capabilities: CAPABILITIES.md

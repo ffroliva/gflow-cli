@@ -100,6 +100,7 @@ def test_cli_error_to_exit_code_and_remediation(
     result = runner.invoke(main, ["image", "t2i", "test prompt"])
     assert result.exit_code == expected_exit_code, result.output
     assert expected_in_output.lower() in result.output.lower()
+    assert "Docs: gflow docs " in result.output
 
 
 # ---- wiring smoke: all 6 wrapped _run_* helpers ----

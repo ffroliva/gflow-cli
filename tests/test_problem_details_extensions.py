@@ -211,10 +211,12 @@ class TestCliJson:
         assert err["charged"] == "no"
         assert err["next_action"] == "retry_after"
         assert err["retryable"] is True
+        assert err["docs"] == "gflow docs account-safety"
 
     def test_unexpected_payload_carries_the_members(self) -> None:
         err = unexpected_payload()["error"]
         assert (err["charged"], err["next_action"]) == ("maybe", "none")
+        assert err["docs"] == "gflow docs debugging"
 
 
 class TestMcp:
@@ -226,6 +228,8 @@ class TestMcp:
         cli = error_payload(exc)["error"]
         for key in ("charged", "next_action", "operation_id", "retryable"):
             assert mcp[key] == cli[key], key
+        assert cli["docs"] == "gflow docs errors"
+        assert mcp["docs"] == "gflow://docs/errors"
 
     def test_masked_unexpected_dict_carries_the_members(self) -> None:
         from gflow_cli.mcp.tools import (
@@ -234,6 +238,7 @@ class TestMcp:
 
         masked: dict[str, Any] = _masked_unexpected_dict(RuntimeError("boom"))
         assert (masked["charged"], masked["next_action"]) == ("maybe", "none")
+        assert masked["docs"] == "gflow://docs/debugging"
 
 
 def _doc_rows() -> dict[str, tuple[str, str, str]]:
@@ -328,6 +333,8 @@ _EXPECTED_HAND_BUILT = {
 def test_hand_built_envelopes_carry_the_members_and_their_doc_rows(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    from gflow_cli import docs_catalog
+
     rows = _doc_rows()
     envelopes = _hand_built_envelopes(monkeypatch, tmp_path)
     assert {e["type"] for e in envelopes} == set(_EXPECTED_HAND_BUILT)
@@ -338,6 +345,10 @@ def test_hand_built_envelopes_carry_the_members_and_their_doc_rows(
         assert env["retryable"] is (env["next_action"] in RETRY_ACTIONS), env["type"]
         assert env["type"] in rows, env["type"]
         assert rows[env["type"]][1:] == got, env["type"]
+        docs_ptr = env.get("docs", "")
+        assert docs_ptr.startswith(("gflow docs ", "gflow://docs/")), env
+        topic_slug = docs_ptr.removeprefix("gflow docs ").removeprefix("gflow://docs/")
+        assert docs_catalog.resolve(topic_slug).slug == topic_slug
 
 
 @pytest.mark.parametrize(
@@ -404,3 +415,153 @@ def test_attached_submit_evidence_without_accepted_media_changes_nothing() -> No
     attach_submit_evidence(exc, quoted_credits=3, started_ids=[])
     assert exc.to_problem_details() == before
     assert is_retryable(exc) is True
+
+
+def test_task_payload_rewrites_worker_cli_docs_pointer_to_mcp(tmp_path: Path) -> None:
+    from gflow_cli.data.repository import DataRepository
+    from gflow_cli.data.store import DataStore
+    from gflow_cli.mcp.tools import task_payload
+    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.worker.queue import QueueRepository
+
+    db_path = tmp_path / "worker.db"
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profile")
+        repo = QueueRepository(store)
+        repo.enqueue_task(
+            task_id="t-1",
+            profile_name="default",
+            task_type="image",
+            payload={"prompt": "test"},
+        )
+        worker_err = _error_payload_for(RateLimitError("429"))
+        assert worker_err["docs"] == "gflow docs account-safety"
+        repo.update_task_status("t-1", status="failed", error=worker_err)
+    res = task_payload("default", "t-1", db_path)
+    assert res["status"] == "failed"
+    assert res["error"]["docs"] == "gflow://docs/account-safety"
+
+
+@pytest.mark.asyncio
+async def test_auth_status_and_media_trash_envelopes_carry_mcp_docs_pointer() -> None:
+    from gflow_cli.auth.verification import FlowSessionOutcome
+    from gflow_cli.mcp.auth_status_errors import auth_status_error
+    from gflow_cli.mcp.media_trash_tools import gflow_media_trash
+
+    for outcome in (
+        FlowSessionOutcome.PROFILE_MARKER_MISSING,
+        FlowSessionOutcome.COOKIE_STORE_UNREADABLE,
+        FlowSessionOutcome.PROFILE_UNAVAILABLE,
+        FlowSessionOutcome.VERIFICATION_ERROR,
+    ):
+        env = auth_status_error(SimpleNamespace(outcome=outcome, detail="probe detail"))
+        assert env is not None
+        assert env["docs"] == "gflow://docs/authentication"
+
+    trash_res = await gflow_media_trash(media_id="m-1", confirm=False)
+    assert trash_res["status"] == "error"
+    assert trash_res["error"]["docs"] == "gflow://docs/errors"
+
+
+@pytest.mark.asyncio
+async def test_all_mcp_error_envelope_producers_emit_valid_mcp_docs_pointer(
+    tmp_path: Path,
+) -> None:
+    from gflow_cli.auth.verification import FlowSessionOutcome
+    from gflow_cli.errors import AuthExpiredError
+    from gflow_cli.mcp import generation_params
+    from gflow_cli.mcp.auth_status_errors import auth_status_error
+    from gflow_cli.mcp.media_trash_tools import gflow_media_trash
+    from gflow_cli.mcp.resources import MCP_DOC_SLUGS
+    from gflow_cli.mcp.tools import (
+        _error_payload,
+        _gflow_error_dict,
+        _masked_unexpected_dict,
+        _rate_limited_envelope,
+        task_payload,
+    )
+
+    envelopes: list[tuple[str, dict[str, Any]]] = [
+        ("gflow_error", _error_payload(_gflow_error_dict(AuthExpiredError("expired")))["error"]),
+        ("unexpected", _error_payload(_masked_unexpected_dict(RuntimeError("boom")))["error"]),
+        ("bad_param", generation_params.bad_param("Bad Param", "bad")["error"]),
+        (
+            "profile_error",
+            generation_params.profile_error(
+                "no-profile", "No Profile", "missing", next_action="reauth"
+            )["error"],
+        ),
+        ("rate_limited", _rate_limited_envelope()["error"]),
+        ("task_missing", task_payload("default", "missing-id", tmp_path / "missing.db")["error"]),
+    ]
+    auth_env = auth_status_error(
+        SimpleNamespace(outcome=FlowSessionOutcome.VERIFICATION_ERROR, detail="probe")
+    )
+    assert auth_env is not None
+    envelopes.append(("auth_status", auth_env))
+    trash_res = await gflow_media_trash(media_id="m-1", confirm=False)
+    envelopes.append(("media_trash", trash_res["error"]))
+
+    for label, err in envelopes:
+        docs_val = err.get("docs")
+        assert isinstance(docs_val, str) and docs_val.startswith("gflow://docs/"), (
+            f"{label}: expected gflow://docs/<topic>, got {docs_val!r}"
+        )
+        slug = docs_val.removeprefix("gflow://docs/")
+        assert slug in MCP_DOC_SLUGS, f"{label}: {slug!r} not in MCP_DOC_SLUGS"
+
+
+@pytest.mark.asyncio
+async def test_mcp_server_call_tool_normalizes_missing_or_cli_docs_fail_closed() -> None:
+    import json
+
+    import pydantic_core
+    from mcp.types import TextContent
+
+    from gflow_cli.mcp.server import GflowMCPServer
+
+    probe_server = GflowMCPServer(name="docs-normalizer-probe", version="0.0.0")
+
+    @probe_server.tool(name="dummy_cli_docs")
+    async def dummy_cli_docs() -> dict[str, Any]:
+        return {
+            "status": "error",
+            "error": {
+                "type": "https://gflow-cli.dev/errors/rate-limit",
+                "detail": "Limite atingido — réessayez",
+                "docs": "gflow docs account-safety",
+            },
+        }
+
+    @probe_server.tool(name="dummy_missing_docs")
+    async def dummy_missing_docs() -> dict[str, Any]:
+        return {
+            "status": "failed",
+            "error": {"type": "https://gflow-cli.dev/errors/auth-expired"},
+        }
+
+    @probe_server.tool(name="dummy_ok_with_error_field")
+    async def dummy_ok_with_error_field() -> dict[str, Any]:
+        return {"status": "completed", "error": {"type": "https://gflow-cli.dev/errors/x"}}
+
+    for tool_name, expected_docs in (
+        ("dummy_cli_docs", "gflow://docs/account-safety"),
+        ("dummy_missing_docs", "gflow://docs/authentication"),
+    ):
+        res = await probe_server.call_tool(tool_name, {})
+        assert res.is_error is True
+        assert res.structured_content is not None
+        assert res.structured_content["error"]["docs"] == expected_docs
+        assert res.content and isinstance(res.content[0], TextContent)
+        assert json.loads(res.content[0].text)["error"]["docs"] == expected_docs
+        # Same serialization the SDK uses for a dict return, so the text block reads the
+        # same whether or not the envelope was rewritten.
+        sdk_text = pydantic_core.to_json(res.structured_content, fallback=str, indent=2).decode()
+        assert res.content[0].text == sdk_text
+
+    ok = await probe_server.call_tool("dummy_ok_with_error_field", {})
+    assert ok.is_error is False
+    assert ok.structured_content == {
+        "status": "completed",
+        "error": {"type": "https://gflow-cli.dev/errors/x"},
+    }

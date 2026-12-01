@@ -3,11 +3,11 @@
 Three shapes, all read-only, all offline: list the topics, print one, or search for the
 line that answers a question. No network, no account, no credits, no database.
 
-**No MCP twin yet — deferred with a shape, not excluded on principle** (registered in
-`tests/mcp/test_cli_parity.py::_MCP_EXEMPT`, so the decision is enforced rather than
-asserted here). Documentation is not a tool call: MCP models documents as **resources**,
-and the upgrade path is a resources provider over `gflow_cli.docs_catalog` — which is why
-every decision lives in that module, Click-free and returning data. This file renders.
+Documentation is not a tool call: MCP exposes the published pages as the resources
+``gflow://docs`` and ``gflow://docs/{topic}`` over ``gflow_cli.docs_catalog`` (#1604),
+while ``gflow docs --search`` remains CLI-only (recorded in
+``tests/mcp/test_cli_parity.py``). Every resolution and search rule lives in
+``gflow_cli.docs_catalog``, Click-free and returning data. This file renders.
 """
 
 from __future__ import annotations
@@ -153,7 +153,9 @@ def _emit_topics(*, as_json: bool, output_format: str = "table") -> None:
         table.add_row(entry.slug, entry.summary or entry.title)
     console.print(table)
     console.print(
-        "  Show one: [bold]gflow docs <topic>[/]   Find a line: [bold]gflow docs --search <term>[/]"
+        "  Overview: [bold]gflow docs overview[/]   "
+        "Show one: [bold]gflow docs <topic>[/]   "
+        "Find a line: [bold]gflow docs --search <term>[/]"
     )
 
 
