@@ -1618,9 +1618,10 @@ def i2v(  # NOSONAR
     "r2v",
     short_help="Generate a video from reference images + prompt (ingredients).",
     help=(
-        "Reference-to-video: condition a generation on reference images (Flow's "
-        "'ingredients'). Per-model cap: omni-flash 7, veo-lite/veo-fast/veo-lite-lp 3, "
-        "veo-quality none.\n\n"
+        "Reference-to-video: condition a generation on reference images "
+        "(Flow's 'ingredients' / Elementos). Per-model cap: omni-flash accepts "
+        "up to 7, veo-lite/veo-fast/veo-lite-lp accept up to 3, veo-quality "
+        "does not support R2V at all.\n\n"
         "\b\n"
         "Examples:\n"
         '  gflow video r2v "knight walks forward" --ref armor.png --model omni-1.2\n'
