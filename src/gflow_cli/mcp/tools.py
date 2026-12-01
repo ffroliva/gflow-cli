@@ -52,6 +52,7 @@ from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
+from gflow_cli.error_docs import mcp_docs_pointer, with_mcp_docs
 from gflow_cli.errors import GFlowError, exit_code_for, is_retryable, outcome_members
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
@@ -60,6 +61,7 @@ from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
 from gflow_cli.mcp.generation_params import path_fields as _path_fields
+from gflow_cli.mcp.generation_params import profile_error as _profile_error
 from gflow_cli.mcp.generation_params import upscale_route_for as _upscale_route
 from gflow_cli.mcp.generation_params import (
     validate_image_ui_and_thinking as _validate_image_ui_and_thinking,
@@ -229,6 +231,7 @@ def _masked_unexpected_dict(exc: Exception) -> dict[str, Any]:
         "detail": detail,
         # Same key set as _gflow_error_dict so clients see ONE envelope schema.
         "message": detail,
+        "docs": mcp_docs_pointer(_UNKNOWN_ERROR_TYPE),
         # #1201: an unclassified failure proves nothing about billing.
         **outcome_members("maybe", "none"),
     }
@@ -364,34 +367,22 @@ def _resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
         cli_flag: str | None = None if profile == "default" else profile
         resolved = resolve_profile(cli_flag)
     except NoProfilesError:
-        return {
-            "status": "error",
-            "error": {
-                "type": "https://gflow-cli.dev/errors/no-profile",
-                "title": "No Profile Found",
-                "status": 400,
-                "detail": (
-                    "No gflow profiles exist. Run `gflow auth login --browser chrome` first."
-                ),
-                **outcome_members("no", "reauth"),
-            },
-        }
+        return _profile_error(
+            "no-profile",
+            "No Profile Found",
+            "No gflow profiles exist. Run `gflow auth login --browser chrome` first.",
+            next_action="reauth",
+        )
     except NoDefaultProfileError as exc:
-        return {
-            "status": "error",
-            "error": {
-                "type": "https://gflow-cli.dev/errors/no-default-profile",
-                "title": "No Default Profile",
-                "status": 400,
-                "detail": (
-                    f"Multiple profiles exist ({', '.join(exc.available)}) but none is set as "
-                    "default. Pass profile=<name> explicitly, or run "
-                    "`gflow auth use <name>` / set GFLOW_CLI_PROFILE."
-                ),
-                "available_profiles": exc.available,
-                **outcome_members("no", "fix_input"),
-            },
-        }
+        return _profile_error(
+            "no-default-profile",
+            "No Default Profile",
+            f"Multiple profiles exist ({', '.join(exc.available)}) but none is set as "
+            "default. Pass profile=<name> explicitly, or run "
+            "`gflow auth use <name>` / set GFLOW_CLI_PROFILE.",
+            next_action="fix_input",
+            extra={"available_profiles": exc.available},
+        )
 
     # Sanity-check: the profile directory must exist on disk. If auth was never
     # completed the FlowApiClient would fail with a cryptic Playwright error;
@@ -403,19 +394,13 @@ def _resolve_and_validate_profile(profile: str) -> str | dict[str, Any]:
     settings = get_settings()
     profile_dir = settings.profile_subdir(resolved)
     if not profile_dir.exists():
-        return {
-            "status": "error",
-            "error": {
-                "type": "https://gflow-cli.dev/errors/no-profile",
-                "title": "Profile Directory Not Found",
-                "status": 400,
-                "detail": (
-                    f"Profile {resolved!r} resolved but its directory does not exist: "
-                    f"{profile_dir}. Run `gflow auth login --browser chrome` first."
-                ),
-                **outcome_members("no", "reauth"),
-            },
-        }
+        return _profile_error(
+            "no-profile",
+            "Profile Directory Not Found",
+            f"Profile {resolved!r} resolved but its directory does not exist: "
+            f"{profile_dir}. Run `gflow auth login --browser chrome` first.",
+            next_action="reauth",
+        )
 
     log.debug("mcp.tool.profile_resolved", requested=profile, resolved=resolved)
     return resolved
@@ -547,10 +532,12 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
     with DataStore.open(db_path) as store:
         completed_task = QueueRepository(store).get_task(task_id)
         if completed_task is None:
+            indeterminate_type = "https://gflow-cli.dev/errors/indeterminate-outcome"
             err = {
-                "type": "https://gflow-cli.dev/errors/indeterminate-outcome",
+                "type": indeterminate_type,
                 "title": "Task Not Found",
                 "detail": f"Task {task_id!r} was not found after execution; the job may have run.",
+                "docs": mcp_docs_pointer(indeterminate_type),
                 **outcome_members("maybe", "reconcile"),
             }
             return {"status": "error", "task_id": task_id, "error": err}
@@ -565,14 +552,14 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
                 status=completed_task.status,
                 error=completed_task.error,
             )
+            raw_error = completed_task.error or {
+                "detail": f"Task ended in unexpected status {completed_task.status!r}",
+                **outcome_members("maybe", "reconcile"),
+            }
             failed: dict[str, Any] = {
                 "status": "failed",
                 "task_id": task_id,
-                "error": completed_task.error
-                or {
-                    "detail": f"Task ended in unexpected status {completed_task.status!r}",
-                    **outcome_members("maybe", "reconcile"),
-                },
+                "error": with_mcp_docs(raw_error),
             }
             # #1035/#895: media Flow generated before the failure (a lost
             # download) is still reachable by these ids.
@@ -2334,6 +2321,7 @@ def _gflow_error_dict(exc: GFlowError) -> dict[str, Any]:
         **exc.to_problem_details(),
         "message": _format_mcp_error(exc),
         "retryable": is_retryable(exc),
+        "docs": mcp_docs_pointer(exc.problem_type),
     }
 
 

@@ -122,6 +122,7 @@ repository.
 
 ```bash
 gflow docs                          # every topic, with what it covers
+gflow docs overview                 # compact ~3k-token agent brief (surfaces, rules, errors)
 gflow docs usage                    # print one page (raw Markdown — pipe it)
 gflow docs --search "r2v duration"  # find the line that answers a question
 ```
@@ -152,8 +153,10 @@ gflow docs configuration | grep GFLOW_CLI_STORAGE_URI
 gflow docs --search "exit code" --json | jq -r '.matches[].path'
 ```
 
-There is deliberately **no MCP twin** — see the note at the top of
-`src/gflow_cli/cli_docs.py`.
+Over MCP, `gflow://docs` serves the topic index and `gflow://docs/{topic}` reads one
+bundled page (64 KB cap); `--search` stays CLI-only (`src/gflow_cli/cli_docs.py`). Every
+RFC 9457 error envelope carries a `docs` pointer (`gflow docs <topic>` on CLI,
+`gflow://docs/<topic>` on MCP).
 
 ## `gflow auth`
 

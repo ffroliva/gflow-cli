@@ -13,6 +13,8 @@ from pathlib import Path
 
 import structlog
 
+from gflow_cli import docs_catalog
+from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp.server import server
 
 log = structlog.get_logger()
@@ -260,3 +262,80 @@ async def db_schema() -> str:
     if migration_path.exists():
         return migration_path.read_text(encoding="utf-8")
     return "Migration file not found."
+
+
+_DOC_CAP_BYTES = 64 * 1024
+_MAX_HEADINGS_IN_FOOTER = 25
+
+
+def _cap_doc(text: str, slug: str) -> str:
+    """Bound oversized documentation pages to 64 KB with section headings (#1604)."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= _DOC_CAP_BYTES:
+        return text
+    prefix = encoded[:_DOC_CAP_BYTES].decode("utf-8", errors="ignore")
+    last_nl = prefix.rfind("\n")
+    if last_nl > 0:
+        prefix = prefix[:last_nl]
+    headings = re.findall(r"^##\s+(.+)$", text, flags=re.MULTILINE)[:_MAX_HEADINGS_IN_FOOTER]
+    section_hint = (
+        f" Top-level sections: {', '.join(h.strip() for h in headings)}." if headings else ""
+    )
+    return (
+        f"{prefix}\n\n"
+        f"[truncated at 64 KB.{section_hint} "
+        f"Run `gflow docs --search <term>` or `gflow docs {slug}` to inspect the full page.]"
+    )
+
+
+@server.resource(
+    uri="gflow://docs",
+    name="Documentation Index",
+    description=(
+        "Bounded index of bundled gflow documentation topics. Read "
+        "gflow://docs/{topic} for one topic's content."
+    ),
+)
+async def docs_index() -> str:
+    """Return a compact index of bundled documentation topics (#1604)."""
+    all_topics = docs_catalog.topics()
+    if not all_topics:
+        return "No bundled documentation topics are available in this installation."
+    regular = [t for t in all_topics if not t.slug.startswith("live-verification-")]
+    release_logs = len(all_topics) - len(regular)
+    lines = [
+        "# gflow documentation — topic index",
+        "",
+        "Read one topic: `gflow://docs/{topic}` (e.g. `gflow://docs/overview`, `gflow://docs/errors`).",
+        "",
+    ]
+    for topic in regular:
+        desc = topic.summary or topic.title
+        lines.append(f"- `{topic.slug}` — {desc}")
+    if release_logs:
+        lines.append(
+            f"- `live-verification-*` — {release_logs} dated release verification records "
+            "(pass any full slug to `gflow://docs/<slug>`)"
+        )
+    return "\n".join(lines)
+
+
+@server.resource(
+    uri="gflow://docs/{topic}",
+    name="Documentation Topic",
+    description="Markdown content of one bundled gflow documentation topic, capped at 64 KB.",
+)
+async def docs_topic(topic: str) -> str:
+    """Return one bundled documentation topic by slug or filename, capped at 64 KB (#1604)."""
+    bounded = topic[:100]
+    try:
+        entry = docs_catalog.resolve(topic)
+    except ConfigurationError:
+        available = [t.slug for t in docs_catalog.topics()]
+        key = bounded.strip().lower().removesuffix(".md").replace("_", "-")
+        near = docs_catalog.closest_matches(key, available)
+        hint = f" Did you mean {', '.join(near)}?" if near else ""
+        return (
+            f"Unknown documentation topic {bounded!r}.{hint} Read gflow://docs for the topic index."
+        )
+    return _cap_doc(docs_catalog.read(entry), entry.slug)

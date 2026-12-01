@@ -216,7 +216,19 @@ CLI↔MCP parity is enforced programmatically: `tests/mcp/test_cli_parity.py` wa
 * `expand_prompt`: Helps the agent structure simple ideas into Google's official 5-component prompt formula (Subject + Action + Location + Composition + Style) before sending them to the generation tools.
 * `create_character`: Assists agents in defining face, body, and voice parameters for consistent subject generation.
 
+### Initialization `instructions`
+The server sends a once-per-session agent overview (`instructions`) during MCP initialization
+([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)), loaded from
+`docs/OVERVIEW.md` through `gflow_cli.docs_catalog`. It covers discovery
+surfaces, frame/reference/character rules, spend safety (`max_credits`, `charged`,
+`next_action`), and exit-code families in ~3k tokens so clients can cache it across turns.
+Under `--no-spend` / `GFLOW_MCP_NO_SPEND=1`, the brief switches to a dedicated no-spend
+version that names only the registered credit-free tools and never advertises removed spend
+tools.
+
 ### Resources (Context feeds)
+* `gflow://docs`: Bounded index of bundled documentation topics (`live-verification-*` release logs summarized as one line so the index stays under 16 KB — [#1604](https://github.com/ffroliva/gflow-cli/issues/1604)).
+* `gflow://docs/{topic}`: Reads any bundled page (slug or filename, e.g. `gflow://docs/overview` or `gflow://docs/errors`), capped at 64 KB with top-level `##` headings listed on truncation and path-traversal refused via dictionary lookup. Error envelopes carry the matching resource URI in `error.docs`.
 * `gflow://docs/mcp-guide`: A specialized, agent-targeted guide instructing the LLM to use the registered MCP tools (rather than running raw shell wrapper commands).
 * `gflow://docs/known-issues`: Bounded index of KNOWN_ISSUES.md (titles + status, a few KB — #501); read `gflow://docs/known-issues/{slug}` for one issue's full text (capped at 16 KB). The old behavior injected the whole ~70 KB file per fetch.
 * `gflow://db/schema`: Exposes SQLite schema definitions, allowing agents to understand project and media tables.

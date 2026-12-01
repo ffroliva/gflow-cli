@@ -153,7 +153,9 @@ def _emit_topics(*, as_json: bool, output_format: str = "table") -> None:
         table.add_row(entry.slug, entry.summary or entry.title)
     console.print(table)
     console.print(
-        "  Show one: [bold]gflow docs <topic>[/]   Find a line: [bold]gflow docs --search <term>[/]"
+        "  Overview: [bold]gflow docs overview[/]   "
+        "Show one: [bold]gflow docs <topic>[/]   "
+        "Find a line: [bold]gflow docs --search <term>[/]"
     )
 
 

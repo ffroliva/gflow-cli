@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args
 
+from gflow_cli.error_docs import cli_docs_pointer
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -123,6 +125,7 @@ class ProblemDetails(TypedDict, total=False):
     completed_media_ids: list[str]  # Media Flow completed or accepted before failure (#1201).
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
     max_credits: int  # gflow extension — caller's credit ceiling
+    docs: str  # gflow extension (#1604) — CLI/MCP documentation pointer
 
 
 class GFlowError(Exception):
@@ -222,10 +225,7 @@ class GFlowError(Exception):
         return "none" if self.charged == "no" else "reconcile"
 
     def to_problem_details(self) -> ProblemDetails:
-        out: ProblemDetails = {
-            "type": self.problem_type,
-            "title": self.title,
-        }
+        out: ProblemDetails = {"type": self.problem_type, "title": self.title}
         if self.status is not None:
             out["status"] = self.status
         if self.detail:
@@ -236,11 +236,8 @@ class GFlowError(Exception):
             out["remediation_hint"] = self.remediation_hint
         if self.route:
             out["route"] = self.route
-        if self.incident_ref is not None:
-            out["incident"] = {
-                "id": self.incident_ref.id,
-                "capture_status": self.incident_ref.capture_status,
-            }
+        if (ref := self.incident_ref) is not None:
+            out["incident"] = {"id": ref.id, "capture_status": ref.capture_status}
         out["charged"] = self.charged
         out["next_action"] = self.resolved_next_action()
         if self.operation_id:
@@ -251,6 +248,7 @@ class GFlowError(Exception):
         ids: object = getattr(self, "completed_media_ids", None)
         if isinstance(ids, (list, tuple)) and ids:
             out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
+        out["docs"] = cli_docs_pointer(self.problem_type)
         return out
 
 

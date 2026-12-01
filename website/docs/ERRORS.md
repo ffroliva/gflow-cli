@@ -30,10 +30,15 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic composer or `video edit` |
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
+| `docs` | yes (on RFC 9457 errors) | Offline documentation pointer for the failure's topic (`gflow docs <topic>` on CLI `--json` and worker envelopes; `gflow://docs/<topic>` on MCP) ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)) |
 
 `charged`, `next_action`, `operation_id`, `retry_after` and `completed_media_ids` were added in
-[#1201](https://github.com/ffroliva/gflow-cli/issues/1201). They are additive: no
-existing member changed.
+[#1201](https://github.com/ffroliva/gflow-cli/issues/1201). `docs` was added in
+[#1604](https://github.com/ffroliva/gflow-cli/issues/1604). Note that `https://gflow-cli.dev/errors/...`
+`type` URIs are stable RFC 9457 identifiers and do **not** resolve over HTTP; read `docs`
+instead (`gflow docs <topic>` or `gflow://docs/<topic>`). The OpenAI-compatible HTTP error
+responses on `POST /v1/images/generations` keep OpenAI's schema rather than adding `docs`.
+These additions are backwards-compatible: no existing member changed.
 
 `CreditCapExceededError` (exit 45) is gflow's refusal when Flow's pre-submit quote is missing
 or over the requested cap. It reports `quoted`, `max_credits`, `charged: no`, and

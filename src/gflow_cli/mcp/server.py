@@ -33,6 +33,7 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.mcp import openai_errors
 from gflow_cli.mcp import tasks_extension as tasks_module
 from gflow_cli.mcp.envelope_status import is_failure
+from gflow_cli.mcp.instructions import build_mcp_instructions
 from gflow_cli.mcp.tasks_extension import TasksExtension
 
 log = structlog.get_logger()
@@ -106,6 +107,7 @@ class GflowMCPServer(MCPServer):
 server = GflowMCPServer(
     name=_SERVER_NAME,
     version=_SERVER_VERSION,
+    instructions=build_mcp_instructions(no_spend=False),
     cache_hints=_CACHE_HINTS,
     extensions=[tasks_extension],
 )
@@ -198,6 +200,13 @@ def no_spend_active() -> bool:
     return value not in ("", "0", "false", "off", "no", "n", "f")
 
 
+def _sync_instructions() -> None:
+    """Keep initialization ``instructions`` truthful with the active no-spend policy (#1604)."""
+    server._lowlevel_server.instructions = build_mcp_instructions(  # type: ignore[attr-defined]
+        no_spend=no_spend_active()
+    )
+
+
 def _apply_no_spend_policy() -> None:
     """Registration-policy seam (#496): under no-spend the credit-spending
     generate tools are removed from the registry entirely, so ``tools/list``
@@ -206,6 +215,7 @@ def _apply_no_spend_policy() -> None:
     error. Tools bind via import-time decorators, so the policy runs as a
     post-registration removal rather than an ``if`` around each decorator.
     """
+    _sync_instructions()
     if not no_spend_active():
         return
     # Idempotent: remove_tool raises ToolError on a missing name, and this

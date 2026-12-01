@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.media_trash import restore_media_service, trash_media_service
@@ -33,10 +34,11 @@ async def gflow_media_trash(
             "Invalid Media ID", "media_id must not be empty or blank."
         )
     if not confirm:
+        confirm_type = "https://gflow-cli.dev/errors/confirmation-required"
         return {
             "status": "error",
             "error": {
-                "type": "https://gflow-cli.dev/errors/confirmation-required",
+                "type": confirm_type,
                 "title": "Confirmation required",
                 "status": 400,
                 "detail": (
@@ -46,6 +48,7 @@ async def gflow_media_trash(
                 "remediation_hint": (
                     "Call gflow_media_trash with confirm=True to confirm trashing this item."
                 ),
+                "docs": mcp_docs_pointer(confirm_type),
                 **common.outcome_members("no", "fix_input"),  # pyright: ignore[reportPrivateUsage]
             },
         }
