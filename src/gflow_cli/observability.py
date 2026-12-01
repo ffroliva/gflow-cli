@@ -79,25 +79,25 @@ def configure_logging(
     Logs are written to **stderr** (stdout is reserved for command output such
     as ``--json`` payloads, so a consumer can ``json.loads(stdout)`` cleanly).
     Renders text on a TTY, JSON when stderr is piped (``LogFormat.AUTO``).
-    Sets ``show_locals=False`` on the exception renderer so frame locals
-    (which can contain auth tokens or signed URLs) are NEVER serialized.
+    Keeps frame locals out of exception output because they can contain auth
+    tokens or signed URLs.
 
-    The implementation uses the explicit
+    JSON logs use an explicit
     :class:`structlog.processors.ExceptionRenderer` +
-    :class:`structlog.tracebacks.ExceptionDictTransformer` pair rather than
-    the simpler ``format_exc_info`` processor. ``format_exc_info`` does NOT
-    accept a ``show_locals`` flag; its default behaviour happens to omit
-    locals today, but a future maintainer who swaps in
-    ``RichTracebackFormatter(show_locals=True)`` could silently leak frame
-    locals (auth tokens). The explicit form makes the privacy contract
-    visible at the call site.
+    :class:`structlog.tracebacks.ExceptionDictTransformer` pair to keep frame
+    locals out of serialized exceptions. TEXT logs use the default exception
+    formatter, which produces the string expected by ``ConsoleRenderer`` and
+    does not include frame locals.
     """
     log_format = LogFormat.JSON if resolves_to_json(log_format) else LogFormat.TEXT
 
     timestamper = structlog.processors.TimeStamper(fmt="iso", utc=True)
-    exc_renderer = structlog.processors.ExceptionRenderer(
-        structlog.tracebacks.ExceptionDictTransformer(show_locals=False),
-    )
+    if log_format == LogFormat.TEXT:
+        exc_renderer = structlog.processors.ExceptionRenderer()
+    else:
+        exc_renderer = structlog.processors.ExceptionRenderer(
+            structlog.tracebacks.ExceptionDictTransformer(show_locals=False),
+        )
     shared_processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
         structlog.processors.add_log_level,

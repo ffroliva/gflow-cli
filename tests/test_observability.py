@@ -79,6 +79,23 @@ def test_show_locals_is_false_in_exception_renderer():
     assert "DO_NOT_LEAK_xyz123" not in output
 
 
+def test_text_renderer_formats_exceptions_without_leaking_locals(monkeypatch):
+    fake_tty = StringIO()
+    fake_tty.isatty = lambda: True  # type: ignore[method-assign]
+    monkeypatch.setattr("sys.stderr", fake_tty)
+    configure_logging(LogFormat.TEXT, LogLevel.INFO)
+    log = structlog.get_logger("test")
+    try:
+        _secret_token = "DO_NOT_LEAK_text_xyz123"
+        raise ValueError("boom")
+    except ValueError:
+        log.exception("oops")
+    output = fake_tty.getvalue()
+    assert "oops" in output
+    assert "ValueError: boom" in output
+    assert "DO_NOT_LEAK_text_xyz123" not in output
+
+
 def test_logs_go_to_stderr_not_stdout(monkeypatch):
     """Logs must land on stderr, leaving stdout clean for command output.
 
