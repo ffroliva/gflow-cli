@@ -158,6 +158,8 @@ async def test_redacted_history_never_stores_the_character_name(
 
     metas = _record_all(tmp_path, "redacted", image, video)
 
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        assert _NAME not in "\n".join(store.conn.iterdump())  # no column holds the name
     assert set(metas) == {("t2i", "succeeded"), ("r2v", "started"), ("t2i", "failed")}
     for (mode, _), meta in metas.items():
         assert "entity_names" not in meta

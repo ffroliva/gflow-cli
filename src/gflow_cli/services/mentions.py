@@ -403,6 +403,9 @@ def _merge_entity_mentions(
         if mention.id:
             ids.append(mention.id)
             names.append(mention.name)
+            # The same character passed by name alone is now bound to its id: attach it once.
+            key = mention.name.casefold()
+            by_name = [name for name in by_name if name.casefold() != key]
         else:
             by_name.append(mention.name)
 
