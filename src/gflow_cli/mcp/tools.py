@@ -119,8 +119,8 @@ _ToolsParam = Annotated[
 ]
 _ENTITIES_DESCRIPTION = (
     "Saved character entity ids to attach. On flow.google.com each id needs its display "
-    "name at the same position in reference_entity_names, or the call fails before "
-    "submit; gflow_character_list returns both."
+    "name at the same position in reference_entity_names or a matching @Name "
+    "in the prompt. gflow_character_list returns ids and names."
 )
 _ImageEntitiesParam = Annotated[list[str] | None, Field(description=_ENTITIES_DESCRIPTION)]
 _VideoEntitiesParam = Annotated[
@@ -131,8 +131,8 @@ _EntityNamesParam = Annotated[
     list[str] | None,
     Field(
         description=(
-            "Display name of each reference_entities id, same order. Required on "
-            "flow.google.com, where an id without its name fails before submit."
+            "Display names in reference_entities order. On flow.google.com, a "
+            "matching @Name in the prompt can supply a missing name."
         )
     ),
 ]
@@ -1036,8 +1036,8 @@ def _build_video_media_inputs(
         "@Name; reference an arbitrary one-off image via reference_images. See "
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
-        "reference files. A character attaches there by name (@Name, or "
-        "reference_entities paired with reference_entity_names); a UUID media "
+        "reference files. The picker uses @Name or reference_entity_names to "
+        "find characters. A UUID media "
         "reference the local catalog records in that same project is referenced in "
         "place (#995), but any other UUID, an entity id without a name, and image4 "
         "are not ported to that composer yet and fail before submit; retrying will not "
@@ -1091,8 +1091,8 @@ async def gflow_generate_image(
             mention (``referenceEntities``) and dedupes against it; use ids when
             a display name would be ambiguous, since names are not unique.
         reference_entity_names: Display names paired positionally with
-            ``reference_entities`` (mirrors ``--reference-entity-name``); required
-            for each id on flow.google.com.
+            ``reference_entities`` (mirrors ``--reference-entity-name``). A matching
+            prompt mention can fill a missing name on flow.google.com.
         tools: Optional list of prompt tools to apply before generation.
             Each item is ``{"name": str, "options": dict}``.  Valid names
             include ``"creative-director"`` (which supports an ``options``
@@ -1260,9 +1260,9 @@ async def gflow_generate_image(
         "duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), "
         "and count select the Veo model, clip length, and batch size (CLI parity). "
         "Tag a saved project character by name with @CharacterName (referenceEntities). "
-        "On flow.google.com, video mentions require r2v. Supply reference_images or "
-        "reference_entities alongside the mention; pair explicit ids with reference_entity_names "
-        "on that host. Use reference_images for one-off ingredients. "
+        "On flow.google.com, video mentions require r2v. For r2v, supply reference_images or "
+        "reference_entities alongside the mention. A matching @Name can supply an explicit id's "
+        "name on flow.google.com. Use reference_images for one-off ingredients. "
         "See docs/REFERENCE_STRATEGIES.md. "
         "max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. "
         "Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI "
@@ -1335,8 +1335,8 @@ async def gflow_generate_video(  # NOSONAR
             use ids when a display name would be ambiguous, since names are
             not unique. Satisfies r2v's reference requirement on its own.
         reference_entity_names: Display names paired positionally with
-            ``reference_entities`` (mirrors ``--reference-entity-name``); required
-            for each id on flow.google.com, where the picker attaches by name.
+            ``reference_entities`` (mirrors ``--reference-entity-name``). A matching
+            prompt mention can fill a missing name on flow.google.com.
         model: Optional Veo model — 'veo_lite', 'veo_fast', 'veo_quality',
             'omni_flash', 'omni_1_2_flash' (aliases accepted, mirrors the CLI ``--model``). When
             omitted, Flow's UI default applies EXCEPT for i2v with frames,
@@ -1380,11 +1380,11 @@ async def gflow_generate_video(  # NOSONAR
             given) on labs.google or flow.google.com, whichever serves the
             account. On flow.google.com (``GFLOW_CLI_FLOW_HOST``), ported modes are
             't2v'; 'i2v' with local frames or captioned image UUIDs catalogued in
-            ``project`` (#1542); and 'r2v' with local ``reference_images`` plus named
+            ``project`` (#1542); and 'r2v' with local ``reference_images`` and/or named
             ``reference_entities`` (#723). Cross-project UUID frames (or un-captioned UUIDs
             with a verified local fallback), r2v ``ref_names``, and ``reference_entities``
-            on 't2v' or without names return the exit-36-equivalent envelope (agent-only
-            composers, #799, take 't2v' only).
+            on 't2v' or missing a name from either the names list or a matching prompt mention
+            return exit 36 equivalents. Agent-only composers (#799) take 't2v' only.
         ui_mode: Required Flow UI arm (mirrors the CLI ``--ui-mode`` on
             ``video t2v``/``i2v``; applies to every mode of this tool,
             including 'r2v'; the direct path has no editor to verify). Labs video only

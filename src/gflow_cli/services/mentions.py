@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 import structlog
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.config import get_settings
 from gflow_cli.errors import (
     ConfigurationError,
@@ -101,21 +102,20 @@ class AssetIndex:
         (see ``resolve_and_apply``) — a mention-free prompt never reaches here,
         so its sources are never queried. A source that loads fine with zero
         rows is a legitimate empty catalog, not an outage, and is returned as
-        such. A source that RAISES its documented typed error is an outage:
+        such. A source that raises a transport or store error is an outage:
         fail closed with ``MentionIndexUnavailableError`` (naming which source)
         instead of silently degrading to an empty index, which would make an
         outage indistinguishable from "no matching asset".
 
-        ``characters_optional`` (image path, #723) is the one exception: on an account
-        Flow serves from flow.google.com, share the active character listing with the
-        character commands. If that listing is unavailable, the optional browser fallback
-        still verifies the kind of any chip selected by name.
+        On flow.google.com, this reads the same active catalog as the character commands.
+        If the character listing is unavailable, ``characters_optional`` lets images
+        use the composer's by-name picker, which verifies the selected chip's kind (#723).
         """
         entities: list[Any] = []
         characters_unavailable = False
         try:
             entities = list(await client.list_characters(project_id))
-        except GFlowError as exc:
+        except (GFlowError, *retryable_engine_errors()) as exc:
             if not characters_optional:
                 raise MentionIndexUnavailableError(
                     detail="the character source is unavailable"
@@ -151,6 +151,7 @@ class ResolvedMention:
 class ResolvedMentions:
     mentions: list[ResolvedMention]
     de_tagged_prompt: str
+    existing_entity_names: dict[str, str]
 
 
 # A mention is an ``@`` that is NOT escaped (``@@`` → literal ``@``) and NOT
@@ -350,16 +351,15 @@ def resolve_mentions(
 
         if matched_entry.id not in seen_mention_ids:
             seen_mention_ids.add(matched_entry.id)
-            if matched_entry.id not in existing_set:
-                resolved_list.append(
-                    ResolvedMention(
-                        # Flow's picker needs the character's exact display name.
-                        name=matched_entry.name if matched_entry.kind == "entity" else log_name,
-                        kind=matched_entry.kind,
-                        id=matched_entry.id,
-                        shadowed=shadowed_id,
-                    )
+            resolved_list.append(
+                ResolvedMention(
+                    # Flow's picker needs the character's exact display name.
+                    name=matched_entry.name if matched_entry.kind == "entity" else log_name,
+                    kind=matched_entry.kind,
+                    id=matched_entry.id,
+                    shadowed=shadowed_id,
                 )
+            )
 
         matched_len = len(matched_entry.name)
         replacements.append((tok.start_idx, tok.start_idx + 1 + matched_len, matched_entry.name))
@@ -376,7 +376,41 @@ def resolve_mentions(
         current_prompt = current_prompt[:start] + name + current_prompt[end:]
     current_prompt = current_prompt.replace("@@", "@")
 
-    return ResolvedMentions(mentions=resolved_list, de_tagged_prompt=current_prompt)
+    return ResolvedMentions(
+        mentions=[m for m in resolved_list if not m.id or m.id not in existing_set],
+        de_tagged_prompt=current_prompt,
+        existing_entity_names={
+            m.id: m.name for m in resolved_list if m.kind == "entity" and m.id in existing_set
+        },
+    )
+
+
+def _merge_entity_mentions(
+    entity_ids: tuple[str, ...], entity_names: tuple[str, ...], resolved: ResolvedMentions
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    ids = list(entity_ids)
+    # Names past the ID slots belong to characters selected by name alone (#723).
+    padded_names = list(entity_names[: len(ids)])
+    padded_names.extend([""] * (len(ids) - len(padded_names)))
+    names = [
+        name or resolved.existing_entity_names.get(entity_id, "")
+        for entity_id, name in zip(ids, padded_names, strict=True)
+    ]
+    by_name = list(entity_names[len(ids) :])
+    for mention in resolved.mentions:
+        if mention.kind != "entity":
+            continue
+        if mention.id:
+            ids.append(mention.id)
+            names.append(mention.name)
+        else:
+            by_name.append(mention.name)
+
+    # Preserve an omitted trailing name. An internal gap must stay at its own ID.
+    if not by_name:
+        while len(names) > len(entity_names) and not names[-1]:
+            names.pop()
+    return tuple(ids), tuple(names + by_name)
 
 
 _ReqT = TypeVar("_ReqT")
@@ -408,10 +442,10 @@ async def resolve_and_apply(
     Shared by the t2i / i2i / video CLI paths and the worker daemon (both image
     and video), which each previously inlined this block. Mentions parse →
     require an explicit project → resolve against the project's ``AssetIndex`` →
-    append entity ids (both paths) and media refs (image path only) → de-tag the
-    prompt. ``tool_specs``, when present, rewrite the prompt afterwards. Returns
-    an updated request of the same type (or ``req`` unchanged when there is
-    nothing to do).
+    fill or append character references (both paths) and append media refs
+    (image path only) → de-tag the prompt. ``tool_specs``, when present, rewrite the
+    prompt afterwards. Returns an updated request of the same type (or ``req``
+    unchanged when there is nothing to do).
     """
     r: Any = req
 
@@ -424,7 +458,7 @@ async def resolve_and_apply(
             )
 
         is_image = path == "image"
-        # Video keeps failing closed: its migrated driver does not attach by name.
+        # Only images can fall back to the picker without a catalog match.
         index = await AssetIndex.build_for_project(client, project_id, characters_optional=is_image)
 
         existing_refs = list(r.reference_entities)
@@ -442,23 +476,19 @@ async def resolve_and_apply(
             existing_names=list(r.reference_entity_names),
         )
 
-        new_entities = list(r.reference_entities)
-        new_entity_names = list(r.reference_entity_names)
+        new_entities, new_entity_names = _merge_entity_mentions(
+            r.reference_entities, r.reference_entity_names, resolved
+        )
         for m in resolved.mentions:
-            if m.kind == "entity":
-                if m.id:
-                    new_entities.append(m.id)
-                # A by-name character (#723) has no id: only its name rides along.
-                new_entity_names.append(m.name)
-            elif m.kind == "media" and is_image:
+            if m.kind == "media" and is_image:
                 from gflow_cli.api.image import ImageRef
 
                 current_refs.append(ImageRef(name=m.id, display_name=m.name))
 
         changes: dict[str, Any] = {
             "prompt": resolved.de_tagged_prompt,
-            "reference_entities": tuple(new_entities),
-            "reference_entity_names": tuple(new_entity_names),
+            "reference_entities": new_entities,
+            "reference_entity_names": new_entity_names,
         }
         if is_image:
             changes["refs"] = tuple(current_refs)

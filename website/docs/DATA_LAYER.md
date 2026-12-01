@@ -50,7 +50,7 @@ neither a tool nor an entity leaves the column `NULL`:
 |---|---|---|
 | `tool` | `{name, version, model, params, config_hash}` (redacted mode: `{name, version, params_hash, config_hash}`) | `--tool` rewrote the prompt |
 | `entity_ids` | `["entity-abc", …]` — Flow CHARACTER entity ids, in attach order | `--reference-entity` was used |
-| `entity_names` | `["Ana", …]` — display names paired with `--reference-entity-name` | `--reference-entity-name` was used |
+| `entity_names` | `["Ana", …]` — character display names from prompt mentions or `--reference-entity-name` | For generation operations when names are supplied and prompt history is set to `store` |
 | `entity_id` / `name` | scalar id + display name of the entity being created | `character create` only |
 
 Entity keys cover `image t2i`, `image i2i`, and movie R2V — the surfaces that

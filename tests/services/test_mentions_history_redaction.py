@@ -108,8 +108,10 @@ def _image() -> GeneratedImage:
     )
 
 
-def _record_all(tmp_path: Path, mode: Literal["store", "redacted"], image: Any, video: Any) -> str:
-    """Write the generation rows the CLI writes and return the whole database as SQL."""
+def _record_all(
+    tmp_path: Path, mode: Literal["store", "redacted"], image: Any, video: Any
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Write the generation rows the CLI writes and read their operation metadata."""
     saved = tmp_path / "image.png"
     saved.write_bytes(b"image-bytes")
     with DataStore.open(tmp_path / "gflow.db") as store:
@@ -139,17 +141,11 @@ def _record_all(tmp_path: Path, mode: Literal["store", "redacted"], image: Any, 
             request=image,
             flow_project_id=_PROJECT,
         )
-        conn = store.conn
-        return "\n".join(conn.iterdump())
-
-
-def _entity_metadata(dump: str) -> list[dict[str, Any]]:
-    out = []
-    for line in dump.splitlines():
-        for chunk in line.split("'"):
-            if chunk.startswith("{") and '"entity_ids"' in chunk:
-                out.append(json.loads(chunk.replace("''", "'")))
-    return out
+        rows = store.conn.execute("SELECT mode, status, metadata_json FROM operations").fetchall()
+        assert len(rows) == 3
+        return {
+            (row["mode"], row["status"]): json.loads(row["metadata_json"] or "{}") for row in rows
+        }
 
 
 @pytest.mark.parametrize("source", ["catalog", "fallback", "explicit"])
@@ -160,14 +156,13 @@ async def test_redacted_history_never_stores_the_character_name(
     image = await _request(tmp_path, source, video=False)
     video = await _request(tmp_path, "explicit" if source == "fallback" else source, video=True)
 
-    dump = _record_all(tmp_path, "redacted", image, video)
+    metas = _record_all(tmp_path, "redacted", image, video)
 
-    assert _NAME not in dump
-    metas = _entity_metadata(dump)
-    assert metas, "the generation rows lost their entity provenance"
-    for meta in metas:
+    assert set(metas) == {("t2i", "succeeded"), ("r2v", "started"), ("t2i", "failed")}
+    for (mode, _), meta in metas.items():
         assert "entity_names" not in meta
-        assert set(meta["entity_ids"]) <= {_ENTITY}
+        expected_ids = [] if source == "fallback" and mode == "t2i" else [_ENTITY]
+        assert meta.get("entity_ids", []) == expected_ids
 
 
 async def test_stored_history_keeps_the_character_name(
@@ -177,7 +172,7 @@ async def test_stored_history_keeps_the_character_name(
     image = await _request(tmp_path, "catalog", video=False)
     video = await _request(tmp_path, "catalog", video=True)
 
-    metas = _entity_metadata(_record_all(tmp_path, "store", image, video))
+    metas = _record_all(tmp_path, "store", image, video)
 
-    assert metas
-    assert all(meta["entity_names"] == [_NAME] for meta in metas)
+    assert all(meta["entity_names"] == [_NAME] for meta in metas.values())
+    assert all(meta["entity_ids"] == [_ENTITY] for meta in metas.values())

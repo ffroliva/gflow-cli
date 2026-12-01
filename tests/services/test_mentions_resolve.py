@@ -440,18 +440,21 @@ async def test_resolve_and_apply_keeps_a_passed_character_single(
 
 @pytest.mark.parametrize("flow_host", ["auto", "flow.google.com"])
 @pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.parametrize("explicit_id", [False, True])
 async def test_resolve_and_apply_uses_active_migrated_characters(
     tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
     flow_host: str,
     archived: bool,
+    explicit_id: bool,
 ) -> None:
     from unittest.mock import AsyncMock, MagicMock, call, patch
 
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports._mc_common import _unported_form, _unported_image_form
     from gflow_cli.api.transports.migrated_character import parse_project_read
-    from gflow_cli.api.video import GenerateVideoRequest
+    from gflow_cli.api.video import GenerateVideoRequest, Mode
     from gflow_cli.config import Settings, get_settings
     from gflow_cli.errors import ConfigurationError, WireFormatError
     from gflow_cli.services.mentions import resolve_and_apply
@@ -481,9 +484,18 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
         "gflow_cli.api.transports.migrated_character.read_project",
         new=AsyncMock(return_value=project_read),
     ) as migrated_read:
+        entity_ids = (entity_id,) if explicit_id else ()
         for path, req in (
-            ("image", GenerateImageRequest(prompt="@Sussy cooks")),
-            ("video", GenerateVideoRequest(prompt="@Sussy runs")),
+            ("image", GenerateImageRequest(prompt="@Sussy cooks", reference_entities=entity_ids)),
+            (
+                "video",
+                GenerateVideoRequest(
+                    prompt="@Sussy runs",
+                    mode=Mode.R2V,
+                    reference_entities=entity_ids,
+                    reference_images=() if explicit_id else (tmp_path / "look.png",),
+                ),
+            ),
         ):
             if archived:
                 with pytest.raises(ConfigurationError, match="Unknown mention '@Sussy'"):
@@ -496,4 +508,129 @@ async def test_resolve_and_apply_uses_active_migrated_characters(
                 )
                 assert out.reference_entities == (entity_id,)
                 assert out.reference_entity_names == ("Sussy",)
+                if isinstance(out, GenerateImageRequest):
+                    assert _unported_image_form(out) is None
+                else:
+                    assert _unported_form(out) is None
         assert migrated_read.await_args_list == [call(client._page, "proj-1")] * 2
+
+
+@pytest.mark.parametrize(
+    ("ids", "names", "expected_ids", "expected_names", "missing_name"),
+    [
+        (("sussy",), ("Explicit",), ("sussy",), ("Explicit",), False),
+        (("other", "sussy"), ("Other",), ("other", "sussy"), ("Other", "Sussy"), False),
+        (("other", "sussy"), (), ("other", "sussy"), ("", "Sussy"), True),
+        (("other",), (), ("other", "sussy"), ("", "Sussy"), True),
+        (("other",), ("Other", "ByName"), ("other", "sussy"), ("Other", "Sussy", "ByName"), False),
+    ],
+)
+async def test_character_mentions_keep_explicit_names_paired_with_their_ids(
+    monkeypatch: pytest.MonkeyPatch,
+    ids: tuple[str, ...],
+    names: tuple[str, ...],
+    expected_ids: tuple[str, ...],
+    expected_names: tuple[str, ...],
+    missing_name: bool,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports._mc_common import _unported_image_form
+    from gflow_cli.api.transports._video_common import zip_entity_refs
+    from gflow_cli.services.mentions import resolve_and_apply
+
+    monkeypatch.setattr(
+        AssetIndex,
+        "build_for_project",
+        AsyncMock(return_value=AssetIndex(entities=[_character("sussy", "Sussy", ("wf-1",))])),
+    )
+    req = GenerateImageRequest(
+        prompt="@Sussy cooks",
+        reference_entities=ids,
+        reference_entity_names=names,
+    )
+    out = await resolve_and_apply(
+        _EmptyCharacterClient(),  # type: ignore[arg-type]
+        req,
+        path="image",
+        project_id="proj-1",
+        tool_specs=(),
+    )
+
+    assert out.reference_entities == expected_ids
+    assert out.reference_entity_names == expected_names
+    expected_refusal = "a character given by entity id without a name" if missing_name else None
+    assert _unported_image_form(out) == expected_refusal
+    if missing_name:
+        assert zip_entity_refs(out.reference_entities, out.reference_entity_names) == [
+            ("other", "other"),
+            ("sussy", "Sussy"),
+        ]
+
+
+@pytest.mark.parametrize("at_project", [False, True])
+@pytest.mark.parametrize("browser_engine", ["playwright", "patchright"])
+async def test_migrated_catalog_navigation_error_falls_back_for_images_only(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, at_project: bool, browser_engine: str
+) -> None:
+    import sys
+    from unittest.mock import AsyncMock, MagicMock
+
+    from playwright.async_api import Error as PlaywrightError
+
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.transports import migrated_composer
+    from gflow_cli.api.video import GenerateVideoRequest
+    from gflow_cli.config import Settings
+    from gflow_cli.errors import exit_code_for
+    from gflow_cli.services.mentions import resolve_and_apply
+
+    target = migrated_composer.MIGRATED_PROJECT_URL.format(project_id="proj-1")
+    page = MagicMock(url=target if at_project else "https://flow.google.com")
+    error_type: type[Exception] = PlaywrightError
+    if browser_engine == "patchright":
+
+        class PatchrightError(Exception):
+            pass
+
+        monkeypatch.setitem(
+            sys.modules,
+            "patchright.async_api",
+            SimpleNamespace(Error=PatchrightError, TimeoutError=PatchrightError),
+        )
+        error_type = PatchrightError
+    navigation = AsyncMock(side_effect=error_type("net::ERR_CONNECTION_RESET"))
+    setattr(page, "reload" if at_project else "goto", navigation)
+    client = FlowApiClient(
+        profile_dir=tmp_path / "prof",
+        settings=Settings(flow_host="flow.google.com", browser_engine=browser_engine),
+    )
+    client._page = page  # noqa: SLF001
+
+    async def trigger_read(_page: Any, _rpc: str, trigger: Any, **_kwargs: Any) -> Any:
+        return await trigger()
+
+    monkeypatch.setattr(migrated_composer, "rpc_reply", trigger_read)
+    monkeypatch.setattr("gflow_cli.data.queries.list_project_media_assets", lambda **_: [])
+    image = await resolve_and_apply(
+        client,
+        GenerateImageRequest(prompt="@Sussy cooks"),
+        path="image",
+        project_id="proj-1",
+        tool_specs=(),
+    )
+    assert image.reference_entities == ()
+    assert image.reference_entity_names == ("Sussy",)
+
+    with pytest.raises(MentionIndexUnavailableError, match="character") as error:
+        await resolve_and_apply(
+            client,
+            GenerateVideoRequest(prompt="@Sussy runs"),
+            path="video",
+            project_id="proj-1",
+            tool_specs=(),
+        )
+    assert exit_code_for(error.value) == 29
+    assert navigation.await_count == 2
