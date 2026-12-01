@@ -167,8 +167,8 @@ class QueueRepository:
     def get_processing_tasks(self, profile_name: str) -> list[QueueTask]:
         """All currently-``processing`` rows for a profile, oldest first.
 
-        Startup crash recovery (:func:`recover_processing`) reads each row's
-        checkpoint to classify it, rather than blanket-failing them all.
+        Startup crash recovery (:func:`recover_processing`) takes the task ids from
+        here and re-reads each row inside the transaction that settles it.
         """
         rows = self._store.conn.execute(
             f"""
@@ -320,11 +320,13 @@ class QueueRepository:
         may_have_spent: bool,
         project_id: str | None = None,
     ) -> bool:
-        """Write the pre-submit checkpoint unless the row was aborted; ``False`` means stop.
+        """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
 
         One ``BEGIN IMMEDIATE`` with :func:`abort_task`'s, so the two cannot interleave:
         an abort either lands first (the worker stops, nothing is charged) or sees this
-        checkpoint (the row reads ``abandoned``, ``charged: maybe``).
+        checkpoint (the row reads ``abandoned``, ``charged: maybe``). Any other settled
+        status stops it too: startup recovery in another process may have recorded the
+        job as not charged.
         """
         document = make_checkpoint_document(
             claimant=claimant, phase=phase, may_have_spent=may_have_spent, project_id=project_id
@@ -333,7 +335,7 @@ class QueueRepository:
             row = self._store.conn.execute(
                 "SELECT status FROM generation_queue WHERE task_id = ?", (task_id,)
             ).fetchone()
-            if row is not None and row["status"] in ("cancelled", "abandoned"):
+            if row is not None and row["status"] != "processing":
                 return False
             self._store.conn.execute(
                 "UPDATE generation_queue SET checkpoint_json = ?, updated_at = ? WHERE task_id = ?",
@@ -497,9 +499,10 @@ def mark_interrupted(
 ) -> str:
     """Persist the truthful terminal state for one interrupted task and return it.
 
-    Shared by the daemon's ``CancelledError`` handler and startup
-    :func:`recover_processing` so the phase→status classification lives in exactly
-    one place.
+    For a process settling a task it ran itself (the daemon's ``CancelledError``
+    handler, the MCP server's detached runs). :func:`recover_processing` settles rows
+    another process may still be running, so it decides inside its write instead; both
+    classify through :func:`classify_interrupted`.
     """
     status = classify_interrupted(checkpoint)
     repo.update_task_status(
@@ -530,6 +533,30 @@ def recover_processing(
     _ = client  # ponytail: reconcile hook, unused until F1 live-page readback lands
     counts = {"failed": 0, "indeterminate": 0}
     for task in repo.get_processing_tasks(profile_name):
-        status = mark_interrupted(repo, task.task_id, task.checkpoint, "daemon restart")
-        counts[status] += 1
+        status = _settle_if_processing(repo.store, task.task_id)
+        if status is not None:
+            counts[status] += 1
     return counts
+
+
+def _settle_if_processing(store: DataStore, task_id: str) -> str | None:
+    """Settle one interrupted row from the row as it reads inside the write; ``None`` if left.
+
+    A worker in another process may still be running the job. Between the listing and
+    here it can pass its submit gate or finish, so a status decided from the listing
+    could say "nothing spent" for a billed job, or overwrite a completed one.
+    """
+    with store.transaction(immediate=True):
+        row = store.conn.execute(
+            "SELECT status, checkpoint_json FROM generation_queue WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        if row is None or row["status"] != "processing":
+            return None
+        checkpoint = json.loads(row["checkpoint_json"]) if row["checkpoint_json"] else None
+        status = classify_interrupted(checkpoint)
+        store.conn.execute(
+            "UPDATE generation_queue SET status = ?, error_json = ?, updated_at = ? "
+            "WHERE task_id = ?",
+            (status, json.dumps(_recovery_error(status, "daemon restart")), _utc_now(), task_id),
+        )
+    return status

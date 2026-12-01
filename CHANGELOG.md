@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Queue recovery records the right outcome for a job another process is running, and the
+  submit gate stops any job that is no longer `processing`.** A job recovery settled while it
+  waited is never submitted, and a job that finished meanwhile stays `completed`.
 - **Exception logging no longer crashes in TEXT format ([#1675](https://github.com/ffroliva/gflow-cli/issues/1675)).** TEXT logs render tracebacks as strings, while JSON logs keep structured exceptions with frame locals excluded.
 - **`character create` refuses a repeated `--image` or `--body-image` ([#1385](https://github.com/ffroliva/gflow-cli/issues/1385)).** Each takes one file, because Flow's character editor has one slot for each; a second occurrence was silently dropped (only the last file was used) and now exits 2 naming the option.
 - **The selector-drift check reads the video model picker more reliably ([#1643](https://github.com/ffroliva/gflow-cli/issues/1643)).** It decides the picker is open from the picker itself rather than from any overlay on the page, keeps a good read when only the final close fails (reported as `migrated.model_menu.close`), and grades the model entries as not evaluated when the read fails, instead of reporting every model missing. Contributed by @deepslit.

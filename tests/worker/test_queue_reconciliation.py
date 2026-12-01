@@ -29,10 +29,10 @@ from gflow_cli.api.video import GenerateVideoRequest, VideoResult, VideoStarted,
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import DataStoreError
 from gflow_cli.worker.daemon import FlowWorker
-from gflow_cli.worker.queue import QueueRepository, recover_processing
+from gflow_cli.worker.queue import QueueRepository, QueueTask, abort_task, recover_processing
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from gflow_cli.api.video import VideoStartedCallback
 
@@ -391,3 +391,129 @@ def test_classify_interrupted_treats_completed_checkpoint_as_indeterminate() -> 
     from gflow_cli.worker.queue import classify_interrupted
 
     assert classify_interrupted({"phase": "completed"}) == "indeterminate"
+
+
+# Startup recovery running while a worker in another process still runs the job.
+# Each test is one interleaving of the two.
+
+_SUBMIT = {"claimant": "worker:default:1", "phase": "submit_attempted", "may_have_spent": True}
+
+
+@pytest.fixture
+def other_process(temp_db: DataStore) -> Iterator[QueueRepository]:
+    """A second connection to the same database: the worker's own process."""
+    store = DataStore.open(temp_db.path)
+    try:
+        yield QueueRepository(store)
+    finally:
+        store.close()
+
+
+def _claimed(repo: QueueRepository, task_id: str) -> QueueTask:
+    repo.enqueue_task(
+        task_id, "default", "t2i", {"prompt": "x", "aspect": "1:1", "count": 1, "project_id": "p"}
+    )
+    claimed = repo.claim_task(task_id, "worker:default:1")
+    assert claimed is not None
+    repo.update_checkpoint(
+        task_id, claimant="worker:default:1", phase="claimed", may_have_spent=False
+    )
+    return claimed
+
+
+def _between_listing_and_settle(
+    monkeypatch: pytest.MonkeyPatch, step: Callable[[], object]
+) -> None:
+    """Run ``step`` after recovery lists the processing rows and before it settles them."""
+    listing = QueueRepository.get_processing_tasks
+
+    def listed_then_step(self: QueueRepository, profile_name: str) -> list[QueueTask]:
+        tasks = listing(self, profile_name)
+        step()
+        return tasks
+
+    monkeypatch.setattr(QueueRepository, "get_processing_tasks", listed_then_step)
+
+
+async def test_a_worker_stops_at_the_submit_gate_when_recovery_settled_its_row(
+    temp_db: DataStore, other_process: QueueRepository
+) -> None:
+    """Recovery marked the job failed with nothing charged; the worker must not then bill it."""
+    claimed = _claimed(other_process, "t5")
+    recover_processing(QueueRepository(temp_db), "default")
+
+    sent: list[str] = []
+
+    async def _submit(*, on_checkpoint: object = None, **_: Any) -> GeneratedImage:
+        if on_checkpoint is not None:
+            on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))  # type: ignore[operator]
+        sent.append("submit")
+        return _IMAGE
+
+    fake = _FakeClient()
+    fake.generate_image = _submit  # type: ignore[assignment]
+    worker = FlowWorker("default", str(temp_db.path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake):
+            await worker.process_task(claimed)
+    finally:
+        worker.close()
+
+    assert sent == []
+    task = QueueRepository(temp_db).get_task("t5")
+    assert task is not None
+    assert task.status == "failed"
+    assert task.error is not None
+    assert task.error["charged"] == "no"
+    assert task.error["next_action"] == "retry"  # recovery's record, not the gate stop's
+
+
+def test_recovery_decides_from_the_checkpoint_it_settles_on(
+    temp_db: DataStore, other_process: QueueRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker passes its submit gate after recovery listed the row: may have spent."""
+    _claimed(other_process, "t6")
+    _between_listing_and_settle(
+        monkeypatch, lambda: other_process.checkpoint_before_submit("t6", **_SUBMIT)
+    )
+
+    counts = recover_processing(QueueRepository(temp_db), "default")
+
+    task = QueueRepository(temp_db).get_task("t6")
+    assert task is not None
+    assert task.status == "indeterminate"
+    assert task.error is not None
+    assert task.error["charged"] == "maybe"
+    assert counts == {"failed": 0, "indeterminate": 1}
+
+
+def test_recovery_leaves_a_job_that_completed_after_its_listing(
+    temp_db: DataStore, other_process: QueueRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _claimed(other_process, "t7")
+    assert other_process.checkpoint_before_submit("t7", **_SUBMIT) is True
+    _between_listing_and_settle(
+        monkeypatch,
+        lambda: other_process.update_task_status("t7", "completed", flow_media_id="m1"),
+    )
+
+    counts = recover_processing(QueueRepository(temp_db), "default")
+
+    task = QueueRepository(temp_db).get_task("t7")
+    assert task is not None
+    assert task.status == "completed"
+    assert counts == {"failed": 0, "indeterminate": 0}
+
+
+def test_recovery_leaves_a_job_aborted_after_its_listing(
+    temp_db: DataStore, other_process: QueueRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _claimed(other_process, "t8")
+    _between_listing_and_settle(monkeypatch, lambda: abort_task(other_process, "t8"))
+
+    counts = recover_processing(QueueRepository(temp_db), "default")
+
+    task = QueueRepository(temp_db).get_task("t8")
+    assert task is not None
+    assert task.status == "cancelled"
+    assert counts == {"failed": 0, "indeterminate": 0}
