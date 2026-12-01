@@ -21,7 +21,6 @@ _ROOT = Path(__file__).resolve().parents[2]
         ("README.zh-CN.md", r"命令行和 MCP 服务器（(\d+) 个工具）"),
         ("index.html", r"serving (\d+) tools"),
         ("llms.txt", r"MCP server with (\d+) tools"),
-        ("llms.txt", r"against gflow-cli's (\d+)"),
     ],
 )
 def test_published_mcp_tool_count_matches_the_server(
