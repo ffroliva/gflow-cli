@@ -69,16 +69,16 @@ Which reference methods each path accepts (design spec §2, verified against `cl
 | `image i2i` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com) | `@Name` · `--ref <path-or-uuid>` |
 | `video t2v` | `@Name` · `--reference-entity <id>` | ❌ — media mentions on the video path are Phase 3 |
 | `video i2v` | ❌ — start/end frames replace ingredients | local path or catalog UUID via `IMAGE` / `--initial-frame` · optional `--end-frame` |
-| `video r2v` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com, where a video `@Name` exits 29) | `--ref <path>` (local ingredients; one may be a video clip, see below); `@media` is Phase 3 |
+| `video r2v` | `@Name` · `--reference-entity <id>` (+ `--reference-entity-name` on flow.google.com, where a video `@Name` exits 29) | `--ref <path>` (local images; a video clip is refused, see below); `@media` is Phase 3 |
 
 Notes:
-- **A video clip in `video r2v --ref`** (#1540): one `--ref` with a video suffix (`.mp4`,
-  `.mov`, `.m4v`, `.3gp`, `.avi`, …) turns the run into Flow's edit of that clip, the wire
-  `gflow video edit` uses. Up to 5 image `--ref` go with it as ingredients. It needs
-  flow.google.com and an Omni edit model (default `omni-1.2-flash`), renders one clip at the
-  clip's own length, and refuses a second clip, `--count` above 1, `--duration` and
-  `--reference-entity` with exit 2. The first video upload on a gflow profile meets Flow's
-  rights dialog; see KNOWN_ISSUES (#719).
+- **A video clip is not an r2v `--ref`** (#1540). To edit a local clip with reference
+  images, run `gflow video edit <clip> "<prompt>" --ref <image>` (MCP `gflow_edit_video`):
+  Flow binds the clip and the images in Main Composer Ingredients on its edit wire.
+  `video r2v` / `video gen` with a clip in `--ref` exit 2 naming that command, and
+  `gflow_generate_video` with a clip in `reference_images` returns a 400 naming
+  `gflow_edit_video`, before any browser starts. The first video upload on a gflow profile
+  meets Flow's rights dialog; see KNOWN_ISSUES (#719).
 - **`--reference-entity` IS available on `t2v` and `r2v`** (both carry `referenceEntities` on the
   wire). It is deliberately absent from `i2v`, whose DTO rejects reference entities — an i2v
   request carries start/end frames instead. Corrected 2026-08-14: this section previously denied
