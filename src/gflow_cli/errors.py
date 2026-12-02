@@ -795,9 +795,9 @@ class VideoModelSelectionError(ConfigurationError):
     T2V, charging a credit for a text-only video. Raised pre-submit by the
     transport, so no credit is spent.
 
-    Distinct exit code 18 so scripted callers can branch on "the model UI failed"
-    (a retryable transport/selector issue) versus exit 17 "I picked an
-    incompatible model" (a request mistake).
+    Exit 18 ("the model UI could not select it") versus exit 17 ("I picked an
+    incompatible model"). The picker was clicked twice already; the detail lists what
+    Flow offered, and the fix is one of those models (``fix_input``, #1702).
     """
 
     problem_type = "https://gflow-cli.dev/errors/video-model-selection"
@@ -805,10 +805,12 @@ class VideoModelSelectionError(ConfigurationError):
     next_action = "fix_input"
     title = "Could not select the requested video model"
     _default_remediation = (
-        "gflow could not select the requested model in Flow's editor (the model "
-        "picker option was not found). This is usually transient — retry the "
-        "command. If it persists, Flow's model-picker UI may have changed; please "
-        "report it referencing issue #125."
+        "gflow could not select the requested model in Flow's editor, so nothing "
+        "was submitted. The detail lists the models Flow offered: pass the --model "
+        "value of one of them (`gflow models list`). If that list is empty, the "
+        "menu did not open; run the command again. If the picker itself was not "
+        "found, or the model you asked for is listed, Flow's model-picker UI may "
+        "have changed; please report it referencing issue #125."
     )
 
 
@@ -1237,10 +1239,10 @@ class FlowAccessUnavailableError(GFlowError):
     The evidence, the four refuted alternatives, and the surfaces this does **not**
     cover are in ``docs/superpowers/spikes/2026-09-15-unentitled-account-signal.md``.
 
-    The remediation cites Google's eligibility page rather than paraphrasing it: Flow
-    wants age verification, a supported region *and* a paid plan, and only the missing
-    plan was measured here. Asserting which one failed would be the confident guess this
-    class exists to stop.
+    The remediation cites Google's eligibility page rather than paraphrasing all of it:
+    Flow wants an age-verified account in a supported country, and a Google AI plan
+    only for some features (#1702), and only a missing plan was measured here.
+    Asserting which one failed would be the confident guess this class exists to stop.
     """
 
     problem_type = "https://gflow-cli.dev/errors/flow-access-unavailable"
@@ -1248,10 +1250,10 @@ class FlowAccessUnavailableError(GFlowError):
     next_action = "none"
     title = "This Google account cannot reach Flow"
     _default_remediation = (
-        "Google Flow served its unavailable screen for this account. Flow needs a "
-        "Google AI Plus, Pro or Ultra subscription (or a qualifying Workspace plan), "
-        "an age-verified account, and a supported region — check which applies at "
-        "https://support.google.com/flow/answer/16353333 and open "
+        "Google Flow served its unavailable screen for this account. Flow needs an "
+        "age-verified Google account (18 or older) in a supported country; a Google "
+        "AI or qualifying Workspace plan is needed only for some features. Check "
+        "which applies at https://support.google.com/flow/answer/16353333 and open "
         "https://flow.google.com in a browser on this account to confirm. Signing in "
         "again cannot change it."
     )
@@ -1511,9 +1513,11 @@ class AuthBrowserRejectedError(GFlowError):
     title = "Login browser rejected"
     _default_remediation = (
         "Google's sign-in rejected this browser for advertising automation "
-        "(navigator.webdriver), not for being Chromium. Re-run `gflow auth login`; "
-        "with Google Chrome installed, the `chrome` strategy retries automatically "
-        "on a path with no automation surface."
+        "(navigator.webdriver), not for being Chromium. This happens in the internal browser, "
+        "used when Google Chrome is not installed or with `--browser internal`, so a plain "
+        "re-run repeats it. Install Google Chrome, then run `gflow auth login --browser chrome` "
+        "with the same `--profile`: if Google rejects that window too, gflow signs in again in "
+        "a Chrome it does not automate."
     )
 
 
