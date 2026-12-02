@@ -397,9 +397,25 @@ async def test_accepted_submit_ids_keep_only_nonblank_strings(
 
 @pytest.mark.parametrize(
     "ids",
-    [None, [], "accepted", {"media_id": "accepted"}, [None, 42, "", " \t", "has space"]],
-    ids=["absent", "empty", "string", "mapping", "invalid-members"],
+    ["accepted", {"media_id": "accepted"}, {"accepted"}, [None, 42, "", " \t", "has space"]],
+    ids=["string", "mapping", "set", "invalid-members"],
 )
+async def test_target_closed_with_unusable_ids_is_never_reported_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: object
+) -> None:
+    # #1274/#1658: any truthy completed_media_ids is evidence of a possible charge, even
+    # when no id survives the filter, so the close must not read as a retryable one.
+    client, _ = _client(tmp_path, monkeypatch)
+    error = PwError("Target closed")
+    error.completed_media_ids = ids  # type: ignore[attr-defined]
+
+    with pytest.raises(PwError) as caught:
+        await client._raise_with_incident(error, phase="poll")
+
+    assert caught.value is error
+
+
+@pytest.mark.parametrize("ids", [None, []], ids=["absent", "empty"])
 async def test_target_closed_without_valid_submit_evidence_stays_retryable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: object
 ) -> None:

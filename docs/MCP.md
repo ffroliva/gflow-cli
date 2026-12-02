@@ -275,7 +275,8 @@ WAF/reCAPTCHA bounce (`WafRejectionError`), rate-limit (`RateLimitError`),
 transport timeout (`TransportTimeoutError` — but one raised after a submit click is
 `false`, see below), network blip (`NetworkError` — but not a failed download of media Flow already made,
 see below), a
-dropped browser session (`BrowserSessionClosedError`), a Flow web-app crash
+dropped browser session (`BrowserSessionClosedError` — but not one after Flow accepted a
+video, which is `false` with `reconcile`, see [ERRORS](ERRORS.md)), a Flow web-app crash
 (`FlowAppError`), an agentic-cohort flap (`FlowAgentUiError` — but see the
 agent-only exception in § 6.1, which overrides it to `false`), an unreachable
 UI arm (`UiModeUnavailableError`), and a partially-completed sync

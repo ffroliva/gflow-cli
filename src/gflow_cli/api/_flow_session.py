@@ -636,7 +636,7 @@ class FlowSession:
         """Normalize raw failures carrying accepted media and closed-target errors,
         then stage the incident bundle and raise (design §6.2 step 5)."""
         raw_ids: object = getattr(e, "completed_media_ids", None)
-        typed_has_ids = isinstance(e, GFlowError) and bool(raw_ids)
+        has_ids = bool(raw_ids)
         media_ids = (
             [
                 media_id
@@ -671,10 +671,10 @@ class FlowSession:
 
         # Keep evidence of a possible charge even when the caller must reauthenticate
         # or fix its input, and keep a reconcile (by instance or by class): reporting a
-        # retryable close here could repeat a billed submit (#1274).
+        # retryable close here could repeat a billed submit (#1274). Any truthy ids count,
+        # even when none survives the filter above: the guard fails closed.
         has_submit_evidence = (
-            typed_has_ids
-            or bool(media_ids)
+            has_ids
             or getattr(e, "next_action", None) == "reconcile"
             or (getattr(e, "retryable", None) is False and getattr(e, "charged", "no") != "no")
         )

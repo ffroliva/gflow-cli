@@ -217,7 +217,9 @@ place today:
   `fix_input` action is kept. Unexpected failures with accepted media report
   `retryable: false` in CLI, MCP, and worker errors, including a closed browser (exit 15).
   After a later link fails this way, `video chain` reports the clips already saved to disk
-  as a partial result (exit 21). Reconcile the accepted link before using `--resume-from`.
+  as a partial result (exit 21). The chain records the accepted link at
+  `.gflow-pending-<media_id>.mp4` in its output directory, and `--resume-from` refuses to
+  continue until that file exists: download the accepted clip to that path, then resume.
   Any other failure at or after the click keeps the class default. On the labs
   (`labs.google`) composer, a selector drift found while
   configuring settings, the prompt, navigation, video settings, the video editor mode or

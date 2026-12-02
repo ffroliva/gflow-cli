@@ -394,7 +394,9 @@ async def _generate_link(
             partial.retryable = False
             partial.incident_ref = accepted.incident_ref
             partial.remediation_hint = (
-                f"{accepted.remediation_hint} Use --resume-from after reconciling the link."
+                f"{accepted.remediation_hint} Save the accepted clip as "
+                ".gflow-pending-<media_id>.mp4 in the chain's output directory, "
+                "then use --resume-from."
             )
             quote: object = getattr(accepted, "quoted_credits", None)
             if type(quote) is int:
