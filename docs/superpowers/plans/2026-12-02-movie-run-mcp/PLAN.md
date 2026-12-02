@@ -279,11 +279,15 @@ observer (wrapped so spend never goes back), and the reply is read through
 
 ## Task 11 — Live verification
 
-- [ ] `gflow auth status` and `gflow credits user` on a flow.google.com profile; browser lease via
+- [x] `gflow auth status` and `gflow credits user` on a flow.google.com profile; browser lease via
   `agentctl`
-- [ ] `@e2e @e2e_video`: two-scene plain manifest over MCP; both scenes `ok`; second call with the
-  same `run_id` submits nothing (20)
-- [ ] `/gflow:pr-council-review`, SonarCloud 0 new issues
+- [x] `@e2e @e2e_video`: two-scene plain manifest over MCP; both scenes `ok`; second call with the
+  same `run_id` submits nothing (20). `tests/e2e/test_movie_run_mcp_video_e2e.py`: 1 passed in
+  122 s; two 3 s Omni 1.2 clips spent 6 credits; the resumed call sent nothing
+- [x] $0 live run of the MCP path (`tests/e2e/test_movie_run_mcp_e2e.py`): two billed scenes with
+  no local file fetched, nothing generated, blocking and queued; two refusals at no cost
+- [x] Review: council dimensions (security, tests, docs and parity), `/code-review xhigh` and
+  `/ponytail-review xhigh`; every must-fix addressed. SonarCloud: 0 new issues, 0 hotspots
 
 ---
 
