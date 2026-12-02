@@ -32,6 +32,7 @@ from gflow_cli.errors import (
     AuthMissingError,
     BrowserSessionClosedError,
     ContentPolicyError,
+    GFlowError,
     NetworkError,
     RateLimitError,
     WafRejectionError,
@@ -632,14 +633,48 @@ class FlowSession:
                 pass
 
     async def _raise_with_incident(self, e: Exception, *, phase: str) -> NoReturn:
-        """Shared failure boundary for client entry points: map a closed
-        Playwright target to the typed retryable error, stage the incident
-        bundle while the page is alive, and re-raise (design §6.2 step 5)."""
+        """Normalize raw failures carrying accepted media and closed-target errors,
+        then stage the incident bundle and raise (design §6.2 step 5)."""
+        raw_ids: object = getattr(e, "completed_media_ids", None)
+        typed_has_ids = isinstance(e, GFlowError) and bool(raw_ids)
+        media_ids = (
+            [
+                media_id
+                for media_id in cast("list[object] | tuple[object, ...]", raw_ids)
+                if isinstance(media_id, str) and media_id and not any(map(str.isspace, media_id))
+            ]
+            if isinstance(raw_ids, (list, tuple))
+            else []
+        )
+        if media_ids and not isinstance(e, GFlowError):
+            error_type = BrowserSessionClosedError if _is_target_closed(e) else GFlowError
+            wrapped = error_type(
+                detail="Flow accepted the video submission before result collection failed.",
+                remediation_hint=(
+                    "Check the accepted media in Flow before resubmitting. Use "
+                    "`gflow data download <media_id>` for a finished, catalogued clip."
+                ),
+                charged="maybe",
+                retryable=False,
+                next_action="reconcile",
+            )
+            wrapped.completed_media_ids = media_ids
+            quote: object = getattr(e, "quoted_credits", None)
+            if type(quote) is int:
+                setattr(wrapped, "quoted_credits", quote)  # noqa: B010
+            # The recorder classifies and fingerprints the exception that actually failed.
+            await self._capture_incident(e, phase=phase)
+            ref = getattr(e, "incident_ref", None)
+            if ref is not None:
+                wrapped.incident_ref = ref
+            raise wrapped from e
+
         # Keep evidence of a possible charge even when the caller must reauthenticate
         # or fix its input, and keep a reconcile (by instance or by class): reporting a
         # retryable close here could repeat a billed submit (#1274).
         has_submit_evidence = (
-            bool(getattr(e, "completed_media_ids", None))
+            typed_has_ids
+            or bool(media_ids)
             or getattr(e, "next_action", None) == "reconcile"
             or (getattr(e, "retryable", None) is False and getattr(e, "charged", "no") != "no")
         )

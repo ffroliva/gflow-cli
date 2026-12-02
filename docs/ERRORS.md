@@ -211,10 +211,15 @@ place today:
   the run naming the run's clip or images. A request that left without the guard's
   judgment outranks any refusal and reads `maybe` / `reconcile`. Every submit frame of a
   batched request is checked. A refusal of a request that is not a submit waits up to
-  1 s for the run's own submit before it reads `no`. A video failure after Flow accepted
-  the submit reads `maybe` / `reconcile` and names the accepted clip in
-  `completed_media_ids`; a `reauth` or `fix_input` action is kept. Any other failure at or after the click keeps
-  the class default. On the labs (`labs.google`) composer, a selector drift found while
+  1 s for the run's own submit before it reads `no`. If collection fails after Flow accepted
+  a video on the classic composer or through `video edit`, the error reads `maybe` /
+  `reconcile` and names the accepted clip in `completed_media_ids`. A `reauth` or
+  `fix_input` action is kept. Unexpected failures with accepted media report
+  `retryable: false` in CLI, MCP, and worker errors, including a closed browser (exit 15).
+  After a later link fails this way, `video chain` reports the clips already saved to disk
+  as a partial result (exit 21). Reconcile the accepted link before using `--resume-from`.
+  Any other failure at or after the click keeps the class default. On the labs
+  (`labs.google`) composer, a selector drift found while
   configuring settings, the prompt, navigation, video settings, the video editor mode or
   a character reads `no` as well
   ([#1336](https://github.com/ffroliva/gflow-cli/issues/1336)); a drift after the labs

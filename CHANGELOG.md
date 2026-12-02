@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Keep accepted video IDs when classic video generation or `video edit` fails to collect
+  a result on flow.google.com.** CLI errors, structured logs, MCP errors, and worker failures
+  include `completed_media_ids` and direct callers to reconcile before resubmitting.
+  If a later chain link fails this way, `video chain` still reports earlier clips as partial results.
+
 ## [0.111.0] — 2026-12-01
 
 ### Added

@@ -48,7 +48,13 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
+import gflow_cli.chain as chain_mod
+from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.credit_cap import CreditBudget
+from gflow_cli.api.dto import ProjectInfo
+from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
 from gflow_cli.api.video import (
     Aspect,
     GenerateVideoRequest,
@@ -58,11 +64,19 @@ from gflow_cli.api.video import (
     VideoStatus,
 )
 from gflow_cli.chain import ChainLinkSpec, reject_unusable_links, run_chain
+from gflow_cli.cli_video_reporting import _chain_json
+from gflow_cli.config import Settings
+from gflow_cli.diagnostics import IncidentRecorder
 from gflow_cli.errors import (
+    AuthExpiredError,
     ChainPartialError,
+    ContentPolicyError,
     CreditCapExceededError,
+    GFlowError,
     ModelModeIncompatibilityError,
+    TransportTimeoutError,
     WireFormatError,
+    exit_code_for,
 )
 
 
@@ -155,12 +169,19 @@ async def test_chain_deducts_credit_quote_and_marks_partial_refusal(tmp_path: Pa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("wrapped", [False, True])
-async def test_chain_lists_completed_and_accepted_media(tmp_path: Path, wrapped: bool) -> None:
-    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
-    from gflow_cli.errors import TransportTimeoutError
-
-    error = WireFormatError("poll failed") if wrapped else TransportTimeoutError("poll timed out")
+@pytest.mark.parametrize(
+    ("error_type", "raised_type"),
+    [
+        (TransportTimeoutError, TransportTimeoutError),
+        (WireFormatError, ChainPartialError),
+        (AuthExpiredError, AuthExpiredError),
+        (ContentPolicyError, ContentPolicyError),
+    ],
+)
+async def test_chain_lists_completed_and_accepted_media(
+    tmp_path: Path, error_type: type[GFlowError], raised_type: type[GFlowError]
+) -> None:
+    error = error_type("poll failed")
     attach_submit_evidence(error, quoted_credits=None, started_ids=["m2"])
     client = MagicMock()
     client.generate_video = AsyncMock(
@@ -170,7 +191,7 @@ async def test_chain_lists_completed_and_accepted_media(tmp_path: Path, wrapped:
             error,
         ]
     )
-    with pytest.raises(ChainPartialError if wrapped else TransportTimeoutError) as caught:
+    with pytest.raises(raised_type) as caught:
         await run_chain(
             client=client,
             links=[ChainLinkSpec(prompt=f"link {i}") for i in range(3)],
@@ -179,6 +200,81 @@ async def test_chain_lists_completed_and_accepted_media(tmp_path: Path, wrapped:
             extractor=_fake_extractor([]),
         )
     assert caught.value.to_problem_details()["completed_media_ids"] == ["m0", "m1", "m2"]
+    if raised_type is error_type:
+        assert caught.value is error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("synthetic-private-chain-sentinel"),
+        PlaywrightError("Target closed: synthetic-private-chain-sentinel"),
+    ],
+    ids=["runtime", "target-closed"],
+)
+async def test_chain_preserves_partial_result_after_raw_accepted_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    clip = tmp_path / "link0.mp4"
+    budget = CreditBudget(10)
+    monkeypatch.setattr(chain_mod, "CreditBudget", lambda _: budget)
+    requests: list[GenerateVideoRequest] = []
+
+    class Transport:
+        async def generate_video(self, *, request: GenerateVideoRequest, **_: Any) -> VideoResult:
+            requests.append(request)
+            if len(requests) == 1:
+                clip.write_bytes(b"fake clip")
+                return _ok_result("m0", clip, quoted_credits=4)
+            attach_submit_evidence(error, quoted_credits=3, started_ids=["m1"])
+            raise error
+
+    settings = Settings(home=tmp_path, incident_capture=True)
+    client = FlowApiClient(profile_dir=tmp_path / "profile", settings=settings)
+    client._recorder = IncidentRecorder(settings)
+    client.transport = Transport()  # type: ignore[assignment]
+    client.create_project = AsyncMock(return_value=ProjectInfo(project_id="project", title="p"))
+    recorder = MagicMock()
+
+    with pytest.raises(ChainPartialError) as caught:
+        await run_chain(
+            client=client,
+            links=_two_link_specs(),
+            out_dir=tmp_path,
+            model=VideoModel.VEO_3_1_LITE,
+            extractor=_fake_extractor([]),
+            recorder=recorder,
+            max_credits=10,
+        )
+
+    partial = caught.value
+    assert [req.max_credits for req in requests] == [10, 6]
+    assert budget.remaining == 3
+    assert getattr(partial, "quoted_credits", None) == 3
+    assert partial.completed_media_ids == ["m0", "m1"]
+    assert partial.partial_results == [clip] and clip.is_file()
+    assert partial.retryable is False
+    assert partial.next_action == "reconcile"
+    assert partial.incident_ref is not None
+    assert partial.incident_ref is getattr(error, "incident_ref", None)
+    assert "synthetic-private-chain-sentinel" not in partial.detail
+    envelope = partial.to_problem_details()
+    assert envelope["completed_media_ids"] == ["m0", "m1"]
+    assert "synthetic-private-chain-sentinel" not in repr(envelope)
+    assert "--resume-from" in partial.remediation_hint
+    assert exit_code_for(partial) == 21
+    result = _chain_json(
+        chain_id="fake-chain",
+        results=[],
+        partial=True,
+        completed_paths=partial.partial_results,
+        error=partial,
+    )
+    assert result["partial"] is True
+    assert result["completed_paths"] == [str(clip)]
+    completed, pending = [call.args[0] for call in recorder.record_chain_link.call_args_list]
+    assert completed.local_path == clip
+    assert pending.media_id == "m1" and not pending.local_path.exists()
 
 
 @pytest.mark.asyncio
