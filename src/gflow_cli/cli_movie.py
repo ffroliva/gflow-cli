@@ -24,7 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -54,8 +54,9 @@ from gflow_cli.api.credit_cap import (
     preserve_credit_cap_partials,
 )
 from gflow_cli.api.generation_route import Route
-from gflow_cli.api.image import AgentInstruction
+from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE, AgentInstruction
 from gflow_cli.api.submit_policy import BrowserVisibility
+from gflow_cli.api.transports.migrated_recover import recover_clip
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, VideoStarted
 from gflow_cli.composition import (
     Character,
@@ -85,7 +86,12 @@ from gflow_cli.movie_manifest import (
 )
 from gflow_cli.paths import resolve_batch_output_dir
 from gflow_cli.services.character_create import character_create
-from gflow_cli.storage import cloud_info_from_path, refuse_cloud_storage_for_local_file
+from gflow_cli.services.media_recovery import record_local_file, resolve_asset
+from gflow_cli.storage import (
+    cloud_info_from_path,
+    is_cloud_path,
+    refuse_cloud_storage_for_local_file,
+)
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -285,8 +291,9 @@ def run(
 
     profile_name = _resolve_profile(profile)
     pdir = _make_provider_dir(profile_name)
-    run_with_handlers(
-        lambda: _run_movie(
+
+    async def _run_cli() -> None:
+        partial = await _run_movie(
             manifest=manifest,
             state=state,
             state_path=state_path,
@@ -296,9 +303,12 @@ def run(
             continue_on_error=continue_on_error,
             stitch=stitch,
             max_credits=effective_max_credits,
-        ),
-        cli_command="movie run",
-    )
+        )
+        if partial:
+            # #1717: some scenes delivered, not all — the same contract as a partial image run.
+            raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+
+    run_with_handlers(_run_cli, cli_command="movie run")
 
 
 # ---------------------------------------------------------------------------
@@ -326,14 +336,18 @@ def _style_tag(s: Scene, style: StyleSpec) -> str:
     return ("  " + " ".join(bits)) if bits else ""
 
 
-def _format_scene_line(s: Scene, style: StyleSpec, *, done: bool, stale: bool) -> str:
+def _format_scene_line(
+    s: Scene, style: StyleSpec, *, done: bool, stale: bool, fetch: bool = False
+) -> str:
     """Return the single-line plan summary for one scene."""
     mode = "r2v" if s.characters else "t2v"
     refs = f"  refs=\\[{', '.join(s.characters)}]" if s.characters else ""
     framing_tag = f"  {s.framing}" if s.framing else ""
     model_tag = f"  {s.model}" if s.model else ""
     dur_tag = f"  {s.duration}s" if s.duration else ""
-    if done:
+    if done and fetch:
+        status = "fetch (billed, not downloaded)"
+    elif done:
         status = "[dim]skip (done)[/dim]"
     elif stale:
         status = "pending (re-run: style changed)"
@@ -368,7 +382,8 @@ def _print_plan(
             done = not stale
         if not done:
             pending_operations += 1
-        console.print(_format_scene_line(s, manifest.style, done=done, stale=stale))
+        fetch = done and done_state is not None and _needs_fetch(done_state)
+        console.print(_format_scene_line(s, manifest.style, done=done, stale=stale, fetch=fetch))
 
     operation_noun = "operation" if pending_operations == 1 else "operations"
     console.print(f"\n  {pending_operations} pending video {operation_noun}")
@@ -508,6 +523,61 @@ class MovieRunContext:
     out_dir: Path
     brief_cache: _BriefSyncCache
     budget: CreditBudget
+    # Errors a continue-on-error run swallowed; the first is raised when nothing was delivered.
+    errors: list[BaseException] = field(default_factory=list[BaseException])
+
+
+def _needs_fetch(scene_state: SceneState) -> bool:
+    """#1717: Flow billed the scene (it has a media id) but its clip is not on disk.
+
+    A cloud ``local_path`` is trusted as stored: checking it would re-download every run.
+    """
+    if scene_state.status != "completed" or not scene_state.media_id:
+        return False
+    path = scene_state.local_path
+    return path is None or (not is_cloud_path(path) and not Path(path).exists())
+
+
+async def _fetch_billed_clip(
+    client: FlowApiClient, scene: Scene, scene_state: SceneState, context: MovieRunContext
+) -> None:
+    """#1717: download a billed scene's clip by its media id. Submits nothing, spends nothing.
+
+    shortcut: writes to the local output dir even under a cloud ``storage_uri``, like
+    ``gflow data download``; route it through the storage layer if a user needs cloud here.
+    """
+    from gflow_cli.api._engine import retryable_engine_errors  # noqa: PLC0415 - cycle
+
+    console.print(
+        f"  Scene {scene.id!r} — billed, not downloaded; fetching {scene_state.media_id}…"
+    )
+    try:
+        clip = await recover_clip(
+            client.page,
+            project_id=context.manifest.project,
+            media_id=scene_state.media_id,
+            out_dir=context.out_dir,
+        )
+    except (GFlowError, TimeoutError, *retryable_engine_errors()) as exc:
+        log.warning(
+            "movie.refetch_failed",
+            scene_id=scene.id,
+            media_id=scene_state.media_id,
+            error_class=type(exc).__name__,
+        )
+        context.errors.append(exc)
+        console.print(f"    [yellow]Fetch failed:[/yellow] {escape(str(exc))}")
+        return
+    context.state.scenes[scene.id] = replace(
+        scene_state, local_path=str(clip.path), flow_operation_id=clip.workflow_id
+    )
+    context.state.save(context.state_path)
+    try:  # the catalog's local_files row, as `gflow data download` writes it
+        asset = resolve_asset(clip.media_id, profile=context.profile_name, route="movie.run")
+        record_local_file(asset, clip.path, clip.bytes)
+    except DataStoreError as exc:
+        log.warning("movie.refetch_not_catalogued", media_id=clip.media_id, error=str(exc))
+    console.print(f"    saved: {clip.path}")
 
 
 def _record_scene_success(
@@ -647,6 +717,7 @@ async def _run_one_scene(
         )
         if continue_on_error and not isinstance(exc, CreditCapExceededError):
             console.print(f"    [red]Scene failed:[/red] {escape(str(exc))}")
+            context.errors.append(exc)
             return None
         if run_media_ids and isinstance(exc, GFlowError):
             exc.completed_media_ids = list(run_media_ids)
@@ -679,7 +750,11 @@ async def _run_movie(
     continue_on_error: bool,
     stitch: bool = False,
     max_credits: int | None = None,
-) -> None:
+) -> bool:
+    """Run the movie; True when it ended partial (some scenes delivered, not all).
+
+    A run that delivered no scene raises the first scene error it swallowed (#1717).
+    """
     settings = get_settings()
     if stitch:
         # ffmpeg concatenates the clips from disk (#1008).
@@ -687,8 +762,7 @@ async def _run_movie(
     recorder = OperationRecorder.open(settings)
     include_prompts = getattr(settings, "history_prompts", "store") == "store"
     budget = CreditBudget(max_credits)
-
-    completed_local_paths: list[Path] = []
+    errors: list[BaseException] = []
 
     try:
         # A run with any UI scene launches headed for the whole run (SCENARIO.md row 34),
@@ -724,11 +798,6 @@ async def _run_movie(
             # ------------------------------------------------------------------
             # Scenes — one scene = one clip = one generation
             # ------------------------------------------------------------------
-            console.print("\n[bold]Scenes[/bold]")
-            generated_any = False
-            run_media_ids: list[str] = []
-            # One memo for the whole run so scenes sharing a brief sync it once.
-            brief_cache = _BriefSyncCache()
             context = MovieRunContext(
                 manifest=manifest,
                 state=state,
@@ -736,55 +805,22 @@ async def _run_movie(
                 profile_name=profile_name,
                 profile_dir=profile_dir,
                 out_dir=out_dir,
-                brief_cache=brief_cache,
+                # One memo for the whole run so scenes sharing a brief sync it once.
+                brief_cache=_BriefSyncCache(),
                 budget=budget,
+                errors=errors,
             )
-
-            for scene in manifest.scenes:
-                scene_state = state.scenes.get(scene.id)
-                if scene_state is not None and scene_state.status == "completed":
-                    prompt_now = compose_prompt(manifest.style, scene, manifest.characters)
-                    if scene_state.is_stale_for(prompt_now):
-                        console.print(
-                            f"  Scene {scene.id!r} — prompt/style changed since last "
-                            "run; regenerating."
-                        )
-                    else:
-                        console.print(
-                            f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]"
-                        )
-                        if scene_state.local_path:
-                            completed_local_paths.append(Path(scene_state.local_path))
-                        generated_any = True
-                        continue
-
-                console.print(f"\n  Generating scene [bold]{scene.id!r}[/bold]…")
-                local_path = await _run_one_scene(
-                    client=client,
-                    recorder=recorder,
-                    scene=scene,
-                    context=context,
-                    generated_any=generated_any,
-                    run_media_ids=run_media_ids,
-                    continue_on_error=continue_on_error,
-                )
-                if local_path is not None:
-                    completed_local_paths.append(local_path)
-                generated_any = True
+            await _run_scenes(client, recorder, context, continue_on_error=continue_on_error)
 
     finally:
         recorder.close()
         # Always write the handoff manifest (pure projection of run state).
         _write_handoff(manifest, state, state_path, out_dir, include_prompts)
 
-    _print_summary(manifest=manifest, completed_local_paths=completed_local_paths)
+    delivered = _print_summary(manifest=manifest, state=state)
 
     if stitch:
-        completed = [
-            Path(s.local_path)
-            for s in state.scenes.values()
-            if s.status == "completed" and s.local_path
-        ]
+        completed = [Path(s.local_path) for s in delivered if s.local_path]
         if len(completed) >= 2:
             preview = out_dir / "preview.mp4"
             _ffmpeg_concat(completed, preview)
@@ -792,6 +828,65 @@ async def _run_movie(
                 console.print(f"  [dim]stitch preview:[/dim] {preview}")
         else:
             console.print("  [dim]stitch skipped — need ≥2 completed clips.[/dim]")
+
+    return _is_partial(delivered, manifest, errors)
+
+
+def _is_partial(
+    delivered: list[SceneState], manifest: MovieManifest, errors: list[BaseException]
+) -> bool:
+    """#1717: False when every scene is on disk, True when some are; none raises the first error."""
+    if len(delivered) == len(manifest.scenes):
+        return False
+    if not delivered and errors:
+        raise errors[0]
+    return True
+
+
+async def _run_scenes(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    context: MovieRunContext,
+    *,
+    continue_on_error: bool,
+) -> None:
+    """Scenes — one scene = one clip = one generation; then fetch billed clips not on disk."""
+    manifest, state = context.manifest, context.state
+    console.print("\n[bold]Scenes[/bold]")
+    generated_any = False
+    run_media_ids: list[str] = []
+    to_fetch: list[tuple[Scene, SceneState]] = []
+
+    for scene in manifest.scenes:
+        scene_state = state.scenes.get(scene.id)
+        if scene_state is not None and scene_state.status == "completed":
+            prompt_now = compose_prompt(manifest.style, scene, manifest.characters)
+            if scene_state.is_stale_for(prompt_now):
+                console.print(
+                    f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating."
+                )
+            else:
+                console.print(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
+                if _needs_fetch(scene_state):
+                    to_fetch.append((scene, scene_state))
+                generated_any = True
+                continue
+
+        console.print(f"\n  Generating scene [bold]{scene.id!r}[/bold]…")
+        await _run_one_scene(
+            client=client,
+            recorder=recorder,
+            scene=scene,
+            context=context,
+            generated_any=generated_any,
+            run_media_ids=run_media_ids,
+            continue_on_error=continue_on_error,
+        )
+        generated_any = True
+
+    # After the generations: a clip's route replaces the page (migrated_recover).
+    for scene, scene_state in to_fetch:
+        await _fetch_billed_clip(client, scene, scene_state, context)
 
 
 # ---------------------------------------------------------------------------
@@ -1158,20 +1253,32 @@ def _ffmpeg_concat(clips: list[Path], out: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _print_summary(
-    *,
-    manifest: MovieManifest,
-    completed_local_paths: list[Path],
-) -> None:
-    total = len(manifest.scenes)
-    done = len(completed_local_paths)
-    failed = total - done
+def _print_summary(*, manifest: MovieManifest, state: MovieState) -> list[SceneState]:
+    """Print delivered / billed-not-downloaded / failed scenes; return the delivered ones."""
+    delivered: list[SceneState] = []
+    billed: list[str] = []
+    failed = 0
+    for scene in manifest.scenes:
+        scene_state = state.scenes.get(scene.id)
+        if scene_state is None or scene_state.status != "completed":
+            failed += 1
+        elif _needs_fetch(scene_state):
+            billed.append(scene_state.media_id)
+        else:
+            delivered.append(scene_state)
 
-    console.print(f"\n[bold green]Movie run complete:[/bold green] {done}/{total} scenes")
+    total = len(manifest.scenes)
+    console.print(f"\n[bold green]Movie run complete:[/bold green] {len(delivered)}/{total} scenes")
+    if billed:
+        console.print(
+            f"  [yellow]{len(billed)} scene(s) billed, not downloaded[/yellow] "
+            f"({', '.join(billed)}) — re-run to fetch them; no new generation."
+        )
     if failed:
         console.print(f"  [yellow]{failed} scene(s) failed[/yellow] — re-run to retry.")
 
-    if completed_local_paths:
+    if delivered:
         console.print("\n  Completed clips:")
-        for p in completed_local_paths:
-            console.print(f"    {p}")
+        for scene_state in delivered:
+            console.print(f"    {scene_state.local_path}")
+    return delivered

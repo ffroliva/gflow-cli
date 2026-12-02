@@ -175,6 +175,18 @@ re-run**: the sibling `<manifest>-state.json` records completed scenes (keyed on
 versioned handoff manifest (`<manifest>-handoff.json`) is always written at the
 end.
 
+A scene Flow generated and billed whose clip is not on disk (its download failed, or
+the file was deleted) is **billed, not downloaded**. A re-run downloads it by its media
+id from the manifest's project: it submits nothing and spends no credits
+([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)). `--dry-run` marks such a
+scene `fetch (billed, not downloaded)`, and the run summary lists its media id.
+
+The exit code says what was delivered: **0** when every scene's clip is on disk, **80**
+when some are and some are not (failed, or billed and not downloaded; the same code as a
+partial image run, see [ERRORS.md](ERRORS.md#partial-image-results)), and the first
+scene's own error code when no scene was delivered. Before #1717, a run with failed
+scenes exited 0 under the default `--continue-on-error`.
+
 > **Future — fire-and-forget.** Flow's status-poll and download endpoints are
 > non-generative and *could* be driven browser-free over Bearer REST (no
 > reCAPTCHA, no extra credits), letting the browser close right after submit

@@ -2927,6 +2927,11 @@ Refer to the complete [Movie Manifests Guide](MOVIE.md) for detailed syntax, cha
 * `--max-credits N`: Refuse before submit if Flow's quote exceeds this per-command cap (default: `GFLOW_CLI_MAX_CREDITS`).
 * `--no-max-credits`: Ignore `GFLOW_CLI_MAX_CREDITS` for this command.
 
+Re-running a manifest skips completed scenes, and downloads by media id any scene Flow
+billed whose clip is not on disk, without a new generation. The command exits 0 when every
+scene's clip is on disk, 80 when only some are, and with the first scene's error when none
+is ([MOVIE.md](MOVIE.md), [#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+
 ### Manifest structure (movie.toml)
 
 ```toml

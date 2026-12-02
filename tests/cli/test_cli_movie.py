@@ -208,11 +208,13 @@ class TestMovieDryRun:
             '[[scenes]]\nid = "new"\naction = "Never rendered"\n'
         )
         manifest = _write_toml(tmp_path / "movie.toml", toml)
+        done_clip = tmp_path / "completed.mp4"
+        done_clip.write_bytes(b"mp4")
         state = MovieState(title="F", project="p")
         state.scenes["completed"] = SceneState(
             media_id="media-completed",
             flow_operation_id="op-completed",
-            local_path="/out/completed.mp4",
+            local_path=str(done_clip),
             status="completed",
         )
         state.scenes["stale"] = SceneState(
@@ -272,10 +274,12 @@ class TestMovieDryRun:
         manifest = _write_toml(tmp_path / "movie.toml", _VALID_MANIFEST)
         state_path = MovieState.state_path_for(manifest)
         state = MovieState(title="My Film", project="proj-abc")
+        clip = tmp_path / "intro.mp4"
+        clip.write_bytes(b"mp4")
         state.scenes["intro"] = SceneState(
             media_id="m1",
             flow_operation_id="op-1",
-            local_path="/out/intro.mp4",
+            local_path=str(clip),
             status="completed",
         )
         state.save(state_path)
@@ -283,6 +287,20 @@ class TestMovieDryRun:
         result = runner.invoke(cli_main, ["movie", "run", str(manifest), "--dry-run"])
         assert result.exit_code == 0
         assert "skip" in result.output.lower()
+
+    def test_dry_run_marks_billed_scene_without_a_file_for_fetch_1717(self, tmp_path: Path) -> None:
+        manifest = _write_toml(tmp_path / "movie.toml", _VALID_MANIFEST)
+        state = MovieState(title="My Film", project="proj-abc")
+        state.scenes["intro"] = SceneState(
+            media_id="m1", flow_operation_id=None, local_path=None, status="completed"
+        )
+        state.save(MovieState.state_path_for(manifest))
+
+        result = CliRunner().invoke(cli_main, ["movie", "run", str(manifest), "--dry-run"])
+
+        assert result.exit_code == 0
+        assert "fetch (billed, not downloaded)" in result.output
+        assert "0 pending video operations" in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -326,6 +344,20 @@ class TestMovieRunLive:
         mock_resolve.assert_called_once()
         mock_run.assert_called_once()
 
+    @pytest.mark.parametrize(("partial", "code"), [(True, 80), (False, 0)])
+    def test_partial_run_exits_80_1717(self, tmp_path: Path, partial: bool, code: int) -> None:
+        """#1717: some scenes delivered but not all exits 80, like a partial image run."""
+        manifest = _write_toml(tmp_path / "movie.toml", _VALID_MANIFEST)
+
+        with (
+            patch("gflow_cli.cli_movie._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_movie._make_provider_dir", return_value=tmp_path / "profile"),
+            patch("gflow_cli.cli_movie._run_movie", new=AsyncMock(return_value=partial)),
+        ):
+            result = CliRunner().invoke(cli_main, ["movie", "run", str(manifest)])
+
+        assert result.exit_code == code
+
 
 # ---------------------------------------------------------------------------
 # _print_summary
@@ -337,10 +369,11 @@ class TestPrintSummary:
         from gflow_cli.cli_movie import _print_summary
 
         manifest = _manifest(scenes=(Scene(id="s", action="x"),))
-        _print_summary(
-            manifest=manifest,
-            completed_local_paths=[Path("/out/a.mp4")],
+        state = MovieState(title="T", project="p")
+        state.scenes["s"] = SceneState(
+            media_id="m", flow_operation_id=None, local_path="gs://b/a.mp4", status="completed"
         )
+        assert len(_print_summary(manifest=manifest, state=state)) == 1
 
     def test_multi_scene(self) -> None:
         from gflow_cli.cli_movie import _print_summary
@@ -348,19 +381,18 @@ class TestPrintSummary:
         manifest = _manifest(
             scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")),
         )
-        _print_summary(
-            manifest=manifest,
-            completed_local_paths=[Path("/out/a.mp4"), Path("/out/b.mp4")],
-        )
+        state = MovieState(title="T", project="p")
+        for sid in ("s1", "s2"):
+            state.scenes[sid] = SceneState(
+                media_id=sid, flow_operation_id=None, local_path=f"s3://b/{sid}", status="completed"
+            )
+        assert len(_print_summary(manifest=manifest, state=state)) == 2
 
     def test_no_completed_scenes(self) -> None:
         from gflow_cli.cli_movie import _print_summary
 
         manifest = _manifest(scenes=(Scene(id="s", action="x"),))
-        _print_summary(
-            manifest=manifest,
-            completed_local_paths=[],
-        )
+        assert _print_summary(manifest=manifest, state=MovieState(title="T", project="p")) == []
 
 
 # ---------------------------------------------------------------------------
@@ -478,6 +510,7 @@ class TestRunMovieOrchestrator:
             patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
             patch("gflow_cli.cli_movie._create_character", new=AsyncMock(return_value=False)),
             patch("gflow_cli.cli_movie._generate_scene", new=AsyncMock(side_effect=drift)),
+            pytest.raises(UiSelectorDriftError),
         ):
             rec.open.return_value = MagicMock()
             await _run_movie(
@@ -617,23 +650,27 @@ class TestRunMovieOrchestrator:
 
         manifest = _manifest(scenes=(Scene(id="s", action="x"),))
         state = MovieState(title="T", project="p")
+        clip = tmp_path / "v.mp4"
+        clip.write_bytes(b"mp4")
         state.scenes["s"] = SceneState(
             media_id="m",
             flow_operation_id="op-old",
-            local_path="/out/v.mp4",
+            local_path=str(clip),
             status="completed",
         )
         state_path = tmp_path / "m-state.json"
         mock_generate = AsyncMock()
+        mock_fetch = AsyncMock()
 
         with (
             patch("gflow_cli.cli_movie.get_settings"),
             patch("gflow_cli.cli_movie.OperationRecorder") as mock_recorder_cls,
             patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
             patch("gflow_cli.cli_movie._generate_scene", new=mock_generate),
+            patch("gflow_cli.cli_movie.recover_clip", new=mock_fetch),
         ):
             mock_recorder_cls.open.return_value = MagicMock()
-            await _run_movie(
+            partial = await _run_movie(
                 manifest=manifest,
                 state=state,
                 state_path=state_path,
@@ -644,6 +681,136 @@ class TestRunMovieOrchestrator:
             )
 
         mock_generate.assert_not_called()
+        mock_fetch.assert_not_called()
+        assert partial is False
+
+    @pytest.mark.parametrize("local_path", [None, "deleted.mp4"])
+    async def test_refetches_billed_scene_without_a_local_file_1717(
+        self, tmp_path: Path, local_path: str | None
+    ) -> None:
+        """#1717: a billed scene with no clip on disk is fetched by media id, never re-submitted."""
+        from gflow_cli.api.transports.migrated_recover import RecoveredClip
+        from gflow_cli.cli_movie import _run_movie
+
+        manifest = _manifest(scenes=(Scene(id="s2", action="x"),))
+        state = MovieState(title="T", project="p")
+        state.scenes["s2"] = SceneState(
+            media_id="m2",
+            flow_operation_id=None,
+            local_path=str(tmp_path / local_path) if local_path else None,
+            status="completed",
+        )
+        state_path = tmp_path / "m-state.json"
+        out_dir = tmp_path / "out"
+        fetched = out_dir / "m2.mp4"
+        mock_generate = AsyncMock()
+
+        async def fake_recover(page: object, **kwargs: object) -> RecoveredClip:
+            fetched.parent.mkdir(parents=True, exist_ok=True)
+            fetched.write_bytes(b"clip")
+            return RecoveredClip(media_id="m2", workflow_id="wf-2", path=fetched, bytes=4)
+
+        mock_fetch = AsyncMock(side_effect=fake_recover)
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._generate_scene", new=mock_generate),
+            patch("gflow_cli.cli_movie.recover_clip", new=mock_fetch),
+        ):
+            rec.open.return_value = MagicMock()
+            partial = await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=state_path,
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=out_dir,
+                continue_on_error=True,
+            )
+
+        mock_generate.assert_not_called()
+        assert mock_fetch.await_args is not None
+        assert mock_fetch.await_args.kwargs["media_id"] == "m2"
+        assert mock_fetch.await_args.kwargs["project_id"] == "p"
+        assert state.scenes["s2"].local_path == str(fetched)
+        assert state.scenes["s2"].flow_operation_id == "wf-2"
+        saved = json.loads(state_path.read_text(encoding="utf-8"))
+        assert saved["scenes"]["s2"]["local_path"] == str(fetched)
+        assert partial is False
+
+    async def test_failed_refetch_reports_billed_not_downloaded_1717(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """#1717: a failed fetch keeps the scene billed-not-downloaded; the run is partial."""
+        from gflow_cli.cli_movie import _run_movie
+        from gflow_cli.errors import MediaDownloadError
+
+        clip = tmp_path / "s1.mp4"
+        clip.write_bytes(b"mp4")
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")))
+        state = MovieState(title="T", project="p")
+        state.scenes["s1"] = SceneState(
+            media_id="m1", flow_operation_id="w1", local_path=str(clip), status="completed"
+        )
+        state.scenes["s2"] = SceneState(
+            media_id="m2", flow_operation_id=None, local_path=None, status="completed"
+        )
+        mock_generate = AsyncMock()
+        failure = MediaDownloadError(media_id="m2", detail="route read failed")
+
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._generate_scene", new=mock_generate),
+            patch("gflow_cli.cli_movie.recover_clip", new=AsyncMock(side_effect=failure)),
+        ):
+            rec.open.return_value = MagicMock()
+            partial = await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
+
+        mock_generate.assert_not_called()
+        assert state.scenes["s2"].status == "completed"
+        assert state.scenes["s2"].local_path is None
+        assert partial is True
+        out = capsys.readouterr().out
+        assert "billed, not downloaded" in out
+        assert "m2" in out
+
+    async def test_run_with_nothing_delivered_raises_the_scene_error_1717(
+        self, tmp_path: Path
+    ) -> None:
+        """#1717: when no scene is delivered the run is a failure with the scene's typed error."""
+        from gflow_cli.cli_movie import _run_movie
+
+        manifest = _manifest(scenes=(Scene(id="s", action="x"),))
+        error = UiSelectorDriftError(detail="composer drift", charged="no")
+
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._generate_scene", new=AsyncMock(side_effect=error)),
+            pytest.raises(UiSelectorDriftError),
+        ):
+            rec.open.return_value = MagicMock()
+            await _run_movie(
+                manifest=manifest,
+                state=MovieState(title="T", project="p"),
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
 
     async def test_continue_on_error_records_failure(self, tmp_path: Path) -> None:
         from gflow_cli.cli_movie import _run_movie
@@ -660,6 +827,7 @@ class TestRunMovieOrchestrator:
                 "gflow_cli.cli_movie._generate_scene",
                 new=AsyncMock(side_effect=RuntimeError("API down")),
             ),
+            pytest.raises(RuntimeError, match="API down"),
         ):
             mock_recorder_cls.open.return_value = MagicMock()
             await _run_movie(
@@ -777,10 +945,12 @@ class TestRunMovieOrchestrator:
             scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")),
         )
         state = MovieState(title="T", project="p")
+        clip = tmp_path / "v.mp4"
+        clip.write_bytes(b"mp4")
         state.scenes["s1"] = SceneState(
             media_id="m",
             flow_operation_id="op-old",
-            local_path="/out/v.mp4",
+            local_path=str(clip),
             status="completed",
         )
         state_path = tmp_path / "m-state.json"

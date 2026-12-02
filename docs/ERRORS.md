@@ -378,6 +378,11 @@ every media id. Over MCP the same run is a `completed` task carrying the same me
 (see [MCP.md](MCP.md)). A script that accepts partial results can test for it:
 `gflow image t2i ... --count 2 || [ $? -eq 80 ]`.
 
+`movie run` uses the same exit 80 when some scenes' clips are on disk and others are not
+(a failed scene, or a scene billed and not downloaded). A run that delivered no scene
+exits with its first scene's error. See [MOVIE.md](MOVIE.md)
+([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+
 ## Exit codes: the stable core (opt-in in this release)
 
 In this release, gflow introduces a stable exit-code core. The default remains today's

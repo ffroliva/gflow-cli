@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `movie run` exits **80** when some scenes' clips are on disk and others are not, and
+  with the first scene's error code when no scene was delivered. Before, a run with
+  failed scenes exited 0 under the default `--continue-on-error`. Exit 0 now means every
+  scene's clip is on disk ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+
 ### Added
 
 - MCP clients can read one `##` section of a documentation topic with
@@ -16,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `movie run` now downloads the clip of a scene Flow billed but that never reached disk
+  (its download failed, or the file was deleted) when the run is repeated. It fetches the
+  clip by its media id, submits nothing and spends no credits. Before, the scene was
+  skipped as completed, so the clip stayed only in Flow and `--stitch` left it out. The
+  run summary lists such scenes as "billed, not downloaded"
+  ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 - `GFLOW_MCP_NO_SPEND` set in a `.env` file now enables no-spend mode for `gflow mcp run`
   and `gflow serve`, as `.env.template` documents. Before, only the process environment
   or `--no-spend` did, so the credit-spending tools stayed listed
