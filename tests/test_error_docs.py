@@ -8,7 +8,6 @@ that fits cleanly inside the MCP per-topic byte cap without truncation.
 
 from __future__ import annotations
 
-import importlib
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -22,36 +21,15 @@ from gflow_cli.error_docs import (
     topic_for_type,
     with_mcp_docs,
 )
-from gflow_cli.errors import _CORE_V2_EXIT_CODES, EXIT_CODE_MAP, GFlowError, legacy_exit_code_for
+from gflow_cli.errors import _CORE_V2_EXIT_CODES, EXIT_CODE_MAP, legacy_exit_code_for
 from gflow_cli.mcp.resources import MCP_DOC_SLUGS
+from tests._error_classes import all_error_classes
 
 _REPO = Path(__file__).resolve().parents[1]
 _SRC = _REPO / "src" / "gflow_cli"
 _ERRORS_MD = _REPO / "docs" / "ERRORS.md"
 _OVERVIEW_MD = _REPO / "docs" / "OVERVIEW.md"
 _MCP_DOC_CAP_BYTES = 64 * 1024
-
-
-def _import_error_modules() -> None:
-    """Import modules defining ``GFlowError`` subclasses so running this file alone sees all."""
-    names = set(re.findall(r"^class (\w+)\(", (_SRC / "errors.py").read_text("utf-8"), re.M))
-    base = re.compile(r"^class \w+\((?:\w+\.)?(\w+)\)", re.M)
-    for path in _SRC.rglob("*.py"):
-        if path.name != "errors.py" and names & set(base.findall(path.read_text("utf-8"))):
-            parts = path.relative_to(_SRC).with_suffix("").parts
-            importlib.import_module(".".join(("gflow_cli", *parts)).removesuffix(".__init__"))
-
-
-def _all_error_classes() -> list[type[GFlowError]]:
-    _import_error_modules()
-    seen: list[type[GFlowError]] = []
-    stack: list[type[GFlowError]] = [GFlowError]
-    while stack:
-        cls = stack.pop()
-        if cls not in seen:
-            seen.append(cls)
-            stack.extend(cls.__subclasses__())
-    return [c for c in seen if c.__module__.startswith("gflow_cli")]
 
 
 def _documented_type_uris() -> set[str]:
@@ -62,7 +40,7 @@ def _documented_type_uris() -> set[str]:
 def test_every_gflow_error_subclass_has_explicit_doc_topic() -> None:
     missing = [
         cls.__name__
-        for cls in _all_error_classes()
+        for cls in all_error_classes()
         if cls.problem_type != "about:blank" and cls.problem_type not in ERROR_TYPE_TO_TOPIC
     ]
     assert not missing, f"GFlowError subclasses missing ERROR_TYPE_TO_TOPIC entry: {missing}"
@@ -89,7 +67,7 @@ def test_every_mapped_topic_exists_and_fits_mcp_cap() -> None:
 def test_every_mapped_topic_mentions_its_error() -> None:
     names: dict[str, set[str]] = defaultdict(set)
     types_by_code: dict[int, set[str]] = defaultdict(set)
-    for cls in _all_error_classes():
+    for cls in all_error_classes():
         names[cls.problem_type].add(cls.__name__)
         legacy = legacy_exit_code_for(cls.__new__(cls))
         for code in (legacy, _CORE_V2_EXIT_CODES.get(legacy, legacy)):
@@ -163,6 +141,6 @@ def test_overview_exit_code_table_matches_exit_code_map() -> None:
     unknown_mode2 = mode2_codes - expected_codes - {40, 41, 42, 43, 44}
     assert not unknown_mode2, f"docs/OVERVIEW.md lists unknown codes: {sorted(unknown_mode2)}"
 
-    real_classes = {cls.__name__ for cls in _all_error_classes()}
+    real_classes = {cls.__name__ for cls in all_error_classes()}
     unknown_names = named_classes - real_classes
     assert not unknown_names, f"Unknown error classes in docs/OVERVIEW.md: {sorted(unknown_names)}"

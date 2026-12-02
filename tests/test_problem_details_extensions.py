@@ -9,7 +9,6 @@ answer; raise sites may override it; ``retryable`` must never contradict
 
 from __future__ import annotations
 
-import importlib
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,35 +32,12 @@ from gflow_cli.errors import (
     is_retryable,
 )
 from gflow_cli.json_output import error_payload, exit_code_for, unexpected_payload
+from tests._error_classes import all_error_classes
 
 _DOC = Path(__file__).resolve().parents[1] / "docs" / "ERRORS.md"
 
 
 _SRC = Path(__file__).resolve().parents[1] / "src" / "gflow_cli"
-
-
-def _import_error_modules() -> None:
-    """Import every module that subclasses an ``errors.py`` class, so the walk below sees
-    those classes whatever other tests ran first (#1663)."""
-    names = set(re.findall(r"^class (\w+)\(", (_SRC / "errors.py").read_text("utf-8"), re.M))
-    base = re.compile(r"^class \w+\((?:\w+\.)?(\w+)\)", re.M)
-    for path in _SRC.rglob("*.py"):
-        if path.name != "errors.py" and names & set(base.findall(path.read_text("utf-8"))):
-            parts = path.relative_to(_SRC).with_suffix("").parts
-            importlib.import_module(".".join(("gflow_cli", *parts)).removesuffix(".__init__"))
-
-
-def _all_error_classes() -> list[type[GFlowError]]:
-    _import_error_modules()
-    seen: list[type[GFlowError]] = []
-    stack: list[type[GFlowError]] = [GFlowError]
-    while stack:
-        cls = stack.pop()
-        if cls not in seen:
-            seen.append(cls)
-            stack.extend(cls.__subclasses__())
-    # Shipped classes only: other test modules define throwaway subclasses.
-    return [c for c in seen if c.__module__.startswith("gflow_cli")]
 
 
 def _bare(cls: type[GFlowError], retryable: bool | None) -> GFlowError:
@@ -72,7 +48,7 @@ def _bare(cls: type[GFlowError], retryable: bool | None) -> GFlowError:
     return exc
 
 
-_SUBCLASSES = [c for c in _all_error_classes() if c is not GFlowError]
+_SUBCLASSES = [c for c in all_error_classes() if c is not GFlowError]
 
 
 def test_the_walk_sees_error_classes_defined_outside_errors_py() -> None:
@@ -121,7 +97,7 @@ def test_declared_next_action_agrees_with_retryable_errors(cls: type[GFlowError]
     assert (cls.next_action in RETRY_ACTIONS) is issubclass(cls, RETRYABLE_ERRORS), cls.__name__
 
 
-@pytest.mark.parametrize("cls", _all_error_classes(), ids=lambda c: c.__name__)
+@pytest.mark.parametrize("cls", all_error_classes(), ids=lambda c: c.__name__)
 @pytest.mark.parametrize("retryable", [None, True, False])
 def test_retryable_agrees_with_next_action(cls: type[GFlowError], retryable: bool | None) -> None:
     exc = _bare(cls, retryable)
@@ -258,7 +234,7 @@ def test_errors_doc_lists_every_type_uri() -> None:
     rows = _doc_rows()
     missing = [
         c.__name__
-        for c in _all_error_classes()
+        for c in all_error_classes()
         if c.problem_type != "about:blank" and c.problem_type not in rows
     ]
     assert not missing, f"docs/ERRORS.md is missing: {missing}"
