@@ -298,9 +298,10 @@ Two video model errors stop a request before submission.
   command again; if it persists, Flow's model picker may have changed.
 - `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
   this Google account has no Flow entitlement. Nothing expired and nothing was charged, and
-  signing in again cannot change it. Flow needs an age-verified account in a supported region
-  on a qualifying Google AI or Workspace plan; open https://flow.google.com on this account
-  to confirm.
+  signing in again cannot change it. Eligibility depends on age verification, region and, in
+  some regions or for some features, a Google AI or Workspace plan; check Google's eligibility
+  page (https://support.google.com/flow/answer/16353333) and open https://flow.google.com on
+  this account to confirm.
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before

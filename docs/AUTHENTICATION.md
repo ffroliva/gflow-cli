@@ -256,8 +256,9 @@ launched as a plain process with no automation flags and no debugging port, wher
 the window once the Flow editor has loaded and `gflow` extracts the verified session from the
 profile. There is no flag and no prompt for this — the fallback simply happens.
 If Google rejects the internal login browser (`AuthBrowserRejectedError`), install Google
-Chrome and run `gflow auth login --browser chrome`; the `chrome` strategy signs in on a path
-with no automation surface.
+Chrome and run `gflow auth login --browser chrome` again, keeping any `--profile NAME` you
+passed; if Google rejects the automated Chrome launch too, that strategy falls back to the
+Passive Capture flow described above.
 
 **Behind a proxy.** Set [`GFLOW_CLI_BROWSER_PROXY`](CONFIGURATION.md#gflow_cli_browser_proxy)
 before `gflow auth login`, so you sign in from the same IP you will generate from. Both
