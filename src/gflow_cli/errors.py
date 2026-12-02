@@ -795,11 +795,9 @@ class VideoModelSelectionError(ConfigurationError):
     T2V, charging a credit for a text-only video. Raised pre-submit by the
     transport, so no credit is spent.
 
-    Distinct exit code 18 so scripted callers can branch on "the model UI could
-    not select it" versus exit 17 "I picked an incompatible model" (a request
-    mistake). The transport already clicks the picker twice before raising. When
-    the menu opened, the detail lists what Flow offered, and the fix is one of
-    those models (``next_action = fix_input``, #1702).
+    Exit 18 ("the model UI could not select it") versus exit 17 ("I picked an
+    incompatible model"). The picker was clicked twice already; the detail lists what
+    Flow offered, and the fix is one of those models (``fix_input``, #1702).
     """
 
     problem_type = "https://gflow-cli.dev/errors/video-model-selection"
@@ -1515,13 +1513,11 @@ class AuthBrowserRejectedError(GFlowError):
     title = "Login browser rejected"
     _default_remediation = (
         "Google's sign-in rejected this browser for advertising automation "
-        "(navigator.webdriver), not for being Chromium. This happens in the internal "
-        "browser, which `gflow auth login` uses when Google Chrome is not installed "
-        "or with `--browser internal`, "
-        "so a plain re-run repeats it. Install Google Chrome, then run "
-        "`gflow auth login --browser chrome` with the same `--profile`: if Google "
-        "rejects that window too, gflow signs in again in a Chrome it does not "
-        "automate."
+        "(navigator.webdriver), not for being Chromium. This happens in the internal browser, "
+        "used when Google Chrome is not installed or with `--browser internal`, so a plain "
+        "re-run repeats it. Install Google Chrome, then run `gflow auth login --browser chrome` "
+        "with the same `--profile`: if Google rejects that window too, gflow signs in again in "
+        "a Chrome it does not automate."
     )
 
 
