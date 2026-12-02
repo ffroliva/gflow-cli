@@ -9,7 +9,7 @@
 **v0.111.0 — beta.** Agents get a session overview and a documentation pointer on every error, `@Name` characters resolve on flow.google.com, and a failure after an accepted submit names the clip.
 
 **Added.**
-- **Agent guidance (#1604).** `docs/OVERVIEW.md` is sent as the MCP server instructions, `gflow://docs` and `gflow://docs/{topic}` serve the published guidance, and every RFC 9457 error carries `docs`: `gflow docs <topic>` on the CLI, `gflow://docs/<topic>` on MCP.
+- **Agent guidance (#1604).** `docs/OVERVIEW.md` is sent as the MCP server instructions, `gflow://docs`, `gflow://docs/{topic}` and `gflow://docs/{topic}/{section}` (#1685) serve the published guidance, and every RFC 9457 error carries `docs`: `gflow docs <topic>` on the CLI, `gflow://docs/<topic>` on MCP.
 - **`gflow image upload` on flow.google.com (#1200).**
 - **`video r2v` with only a saved character (#1213).**
 
