@@ -372,9 +372,10 @@ def _parse_doc_sections(text: str) -> list[_DocSection]:
     fence = ""
     pos = 0
     for line in text.splitlines(keepends=True):
-        if not fence:
-            if match := re.match(r"^##\s+(.+?)\s*$", line):
-                raw_headings.append((pos, match.group(1)))
+        # A plain prefix test instead of a regex: no backtracking on long lines.
+        if not fence and line.startswith("##") and line[2:3] in (" ", "\t"):
+            if title := line[2:].strip():
+                raw_headings.append((pos, title))
         fence = _fence_step(fence, line)
         pos += len(line)
     sections: list[_DocSection] = []
