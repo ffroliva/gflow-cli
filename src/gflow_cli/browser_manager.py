@@ -254,8 +254,9 @@ def disable_translate_offer(profile_dir: Path) -> None:
         section["enabled"] = False
         prefs_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = prefs_path.with_name("Preferences.gflow-tmp")  # same dir: replace stays atomic
-        tmp.write_text(json.dumps(prefs), "utf-8")
         try:
+            tmp.write_text(json.dumps(prefs), "utf-8")
+            os.chmod(tmp, 0o600)  # the file holds account data; Chrome keeps it owner-only
             os.replace(tmp, prefs_path)
         finally:
             tmp.unlink(missing_ok=True)
