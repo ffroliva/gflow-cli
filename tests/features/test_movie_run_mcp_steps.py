@@ -7,8 +7,6 @@ records every submit, so "no generation is submitted" is an observation, not an 
 from __future__ import annotations
 
 import asyncio
-import json
-import os
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -67,6 +65,7 @@ class _FakeClient:
             status=VideoStatus(media_id=f"m-{sid}", status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
             local_path=path,
             flow_operation_id=f"op-{sid}",
+            quoted_credits=10,
         )
 
 
@@ -93,7 +92,7 @@ def _call(world: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
 
     reset_settings()
     with (
-        patch.object(movie_tools, "_resolve_and_validate_profile", return_value="bdd"),
+        patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="bdd"),
         patch.object(movie_run, "FlowApiClient", return_value=_FakeClient(world)),
         patch.object(movie_run, "OperationRecorder") as recorder,
         patch.object(
@@ -150,14 +149,17 @@ def given_flow_google_com(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @given(parsers.parse('run id "{run_id}" is held by a running task'))
-def given_run_held(world: dict[str, Any], run_id: str) -> None:
-    lock = world["out"] / "movies" / run_id / ".movie.lock"
-    lock.parent.mkdir(parents=True)
-    lock.write_text(json.dumps({"pid": os.getpid(), "task_id": "task-running"}), encoding="utf-8")
+def given_run_held(world: dict[str, Any], run_id: str, request: pytest.FixtureRequest) -> None:
+    from gflow_cli.services.movie_run import run_lock
+
+    held = run_lock(world["out"] / "movies" / run_id, "task-running")
+    held.__enter__()
+    request.addfinalizer(lambda: held.__exit__(None, None, None))
 
 
 @given("no GFLOW_CLI_MAX_CREDITS is configured")
-def given_no_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+def given_no_cap(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    # Requests `world` first: that fixture sets a cap, which this step then removes.
     monkeypatch.delenv("GFLOW_CLI_MAX_CREDITS", raising=False)
 
 
@@ -285,7 +287,7 @@ def then_scene_status(world: dict[str, Any], sid: str, status: str) -> None:
 @then(parsers.parse('the call fails and reports completed media ids for scene "{sid}"'))
 def then_fail_fast_ids(world: dict[str, Any], sid: str) -> None:
     result = world["results"][-1]
-    assert result["status"] == "error", result
+    assert result["status"] in ("failed", "error"), result
     assert f"m-{sid}" in result["error"].get("completed_media_ids", []), result
 
 

@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -35,6 +37,7 @@ from gflow_cli.api.credit_cap import (
     merged_media_ids,
     preserve_credit_cap_partials,
 )
+from gflow_cli.api.dto import GenerationCheckpointObserver
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.submit_policy import BrowserVisibility
@@ -57,7 +60,7 @@ from gflow_cli.composition import (
     compose_prompt,
     resume_hash,
 )
-from gflow_cli.config import get_settings
+from gflow_cli.config import Settings, get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import (
@@ -67,6 +70,7 @@ from gflow_cli.errors import (
     DataStoreError,
     GFlowError,
     MediaDownloadError,
+    TaskCancelledError,
     WireFormatError,
 )
 from gflow_cli.movie_manifest import (
@@ -74,6 +78,10 @@ from gflow_cli.movie_manifest import (
     MovieManifest,
     MovieState,
     SceneState,
+)
+from gflow_cli.profile_lease import (
+    _lock_nonblocking,  # pyright: ignore[reportPrivateUsage]
+    _unlock,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.services.character_create import character_create
 from gflow_cli.services.media_recovery import record_local_file, resolve_asset
@@ -238,6 +246,8 @@ class MovieRunContext:
     run_media_ids: list[str] = field(default_factory=list[str])
     # Completed scenes generated again because their prompt changed (billed again).
     regenerated: list[str] = field(default_factory=list[str])
+    # The queue's submit gate and checkpoint (MCP); None on the CLI.
+    on_checkpoint: GenerationCheckpointObserver | None = None
 
 
 @dataclass(frozen=True)
@@ -284,6 +294,104 @@ def scene_outcomes(manifest: MovieManifest, state: MovieState) -> tuple[SceneOut
         else:
             outcomes.append(SceneOutcome(scene.id, "failed", st.media_id or None, None))
     return tuple(outcomes)
+
+
+def result_to_dict(result: MovieRunResult) -> dict[str, Any]:
+    """The JSON shape an MCP caller receives."""
+    return {
+        "status": result.status,
+        "scenes": [
+            {
+                "id": s.id,
+                "status": s.status,
+                "media_id": s.media_id,
+                "downloaded": s.downloaded,
+                "path": s.path,
+            }
+            for s in result.scenes
+        ],
+        "completed_media_ids": [
+            s.media_id
+            for s in result.scenes
+            if s.media_id and s.status in ("ok", "billed_not_downloaded")
+        ],
+        "regenerated": list(result.regenerated),
+        "state_path": str(result.state_path),
+        "handoff_path": str(result.handoff_path),
+    }
+
+
+_LOCK_NAME = ".movie.lock"
+
+
+@contextmanager
+def run_lock(run_dir: Path, owner: str) -> Generator[None]:
+    """One run per run directory, across processes (#1459).
+
+    The kernel lock on byte 0 is released when its holder exits, so a crashed run never
+    blocks a resume; the owner (a task id) is written after it for the refusal message.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    fd = os.open(run_dir / _LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            _lock_nonblocking(fd)
+        except OSError:
+            os.lseek(fd, 1, os.SEEK_SET)
+            holder = os.read(fd, 128).decode("utf-8", "replace").strip() or "unknown"
+            raise ConfigurationError(
+                detail=f"Movie run {run_dir.name!r} is already running (task {holder}).",
+                remediation_hint="Wait for that task to finish, or cancel it, then call again.",
+            ) from None
+        os.lseek(fd, 1, os.SEEK_SET)
+        os.write(fd, owner.encode("utf-8")[:128].ljust(128))
+        try:
+            yield
+        finally:
+            _unlock(fd)
+    finally:
+        os.close(fd)
+
+
+def result_path_for(state_path: Path) -> Path:
+    """Where a finished queued run leaves its result, beside the state file."""
+    return state_path.with_name(state_path.stem.replace("-state", "") + "-result.json")
+
+
+async def run_manifest(
+    manifest_path: Path,
+    *,
+    out_dir: Path,
+    profile_name: str,
+    profile_dir: Path,
+    max_credits: int,
+    fail_fast: bool,
+    owner: str,
+    settings: Settings | None = None,
+    on_checkpoint: GenerationCheckpointObserver | None = None,
+) -> MovieRunResult:
+    """Run a manifest file as one queued task (#1459): lock its directory, resume from its
+    state file, and leave the result beside it for ``tasks/get``."""
+    manifest = MovieManifest.from_toml_path(manifest_path)
+    state_path = MovieState.state_path_for(manifest_path)
+    result_file = result_path_for(state_path)
+    with run_lock(manifest_path.parent, owner):
+        result_file.unlink(missing_ok=True)
+        state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+        result = await run_movie(
+            manifest=manifest,
+            state=state,
+            state_path=state_path,
+            profile_name=profile_name,
+            profile_dir=profile_dir,
+            out_dir=out_dir,
+            continue_on_error=not fail_fast,
+            max_credits=max_credits,
+            settings=settings,
+            on_checkpoint=on_checkpoint,
+        )
+        result_file.write_text(json.dumps(result_to_dict(result), indent=2), encoding="utf-8")
+    return result
 
 
 def _on_disk(scene_state: SceneState) -> bool:
@@ -500,6 +608,7 @@ async def _run_one_scene(
             project_id=context.manifest.project,
             max_credits=context.budget.max_credits,
             on_accepted=lambda media_id: _record_submitted(context, scene, prompt, media_id),
+            on_checkpoint=context.on_checkpoint,
         )
         _record_scene_success(
             video_result, scene, prompt, reference_entities, context, run_media_ids
@@ -516,7 +625,7 @@ async def _run_one_scene(
             context,
             run_media_ids,
         )
-        if continue_on_error and not isinstance(exc, CreditCapExceededError):
+        if continue_on_error and not isinstance(exc, (CreditCapExceededError, TaskCancelledError)):
             _say(f"    [red]Scene failed:[/red] {escape(str(exc))}")
             context.errors.append(exc)
             return None
@@ -553,6 +662,8 @@ async def run_movie(
     stitch: bool = False,
     max_credits: int | None = None,
     progress: MovieProgress | None = None,
+    settings: Settings | None = None,
+    on_checkpoint: GenerationCheckpointObserver | None = None,
 ) -> MovieRunResult:
     """Run the movie and report what it delivered.
 
@@ -571,6 +682,8 @@ async def run_movie(
             continue_on_error=continue_on_error,
             stitch=stitch,
             max_credits=max_credits,
+            settings=settings or get_settings(),
+            on_checkpoint=on_checkpoint,
         )
     finally:
         if token is not None:
@@ -588,8 +701,9 @@ async def _run_movie(
     continue_on_error: bool,
     stitch: bool,
     max_credits: int | None,
+    settings: Settings,
+    on_checkpoint: GenerationCheckpointObserver | None,
 ) -> MovieRunResult:
-    settings = get_settings()
     if stitch:
         # ffmpeg concatenates the clips from disk (#1008).
         refuse_cloud_storage_for_local_file(settings.storage_uri, "movie run --stitch")
@@ -648,6 +762,7 @@ async def _run_movie(
                 errors=errors,
                 run_media_ids=run_media_ids,
                 regenerated=regenerated,
+                on_checkpoint=on_checkpoint,
             )
             await _run_scenes(client, recorder, context, continue_on_error=continue_on_error)
 
@@ -977,6 +1092,16 @@ def _scene_request(
     )
 
 
+def uses_cards_or_face_prompts(manifest: MovieManifest) -> bool:
+    """Instruction cards or face-prompt characters: surfaces gflow cannot drive on an
+    account served flow.google.com yet (#639, #1587)."""
+    return bool(
+        manifest.instructions
+        or any(s.instructions for s in manifest.scenes)
+        or any(c.face_prompt for c in manifest.characters.values())
+    )
+
+
 def _plain_movie(manifest: MovieManifest) -> bool:
     """No characters and no instruction cards: every scene is a prompt-only clip, the
     measured headless ``movie run`` surface (#1554)."""
@@ -1019,6 +1144,7 @@ async def _generate_scene(
     project_id: str | None = None,
     max_credits: int | None = None,
     on_accepted: Callable[[str], None] | None = None,
+    on_checkpoint: GenerationCheckpointObserver | None = None,
 ) -> Any:
     """Generate one clip for *scene* using the pre-composed *prompt*.
 
@@ -1060,6 +1186,7 @@ async def _generate_scene(
             out_dir=out_dir,
             download=True,
             on_started=on_started,
+            on_checkpoint=on_checkpoint,
         )
     except Exception as exc:
         if started_media_ids:

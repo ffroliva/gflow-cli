@@ -62,7 +62,9 @@ __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "DecodedPayload",
     "browser_visibility",
+    "MovieTaskRequest",
     "build_image_request",
+    "build_movie_request",
     "build_video_edit_request",
     "build_video_extend_request",
     "build_video_request",
@@ -76,8 +78,13 @@ _IMAGE_TASK_TYPES = frozenset({"t2i", "i2i"})
 _VIDEO_TASK_TYPES = frozenset({"t2v", "i2v", "r2v"})
 _VIDEO_EXTEND_TASK_TYPES = frozenset({"extend"})
 _VIDEO_EDIT_TASK_TYPES = frozenset({"edit"})
+_MOVIE_TASK_TYPES = frozenset({"movie"})
 _KNOWN_TASK_TYPES = (
-    _IMAGE_TASK_TYPES | _VIDEO_TASK_TYPES | _VIDEO_EXTEND_TASK_TYPES | _VIDEO_EDIT_TASK_TYPES
+    _IMAGE_TASK_TYPES
+    | _VIDEO_TASK_TYPES
+    | _VIDEO_EXTEND_TASK_TYPES
+    | _VIDEO_EDIT_TASK_TYPES
+    | _MOVIE_TASK_TYPES
 )
 
 # The only version this codec writes. 0 (an absent key) is read-only legacy
@@ -87,6 +94,17 @@ _KNOWN_SCHEMA_VERSIONS = (0, CURRENT_SCHEMA_VERSION)
 
 # RFC 9457 `route` stamped on every QueueSchemaError raised from this codec.
 _CODEC_ROUTE = "worker.queue.codec"
+
+
+@dataclass(frozen=True)
+class MovieTaskRequest:
+    """A queued ``gflow_movie_run`` (#1459): paths are absolute, already confined by the tool."""
+
+    manifest_path: Path
+    out_dir: Path
+    max_credits: int
+    fail_fast: bool
+    run_id: str
 
 
 @dataclass(frozen=True)
@@ -103,7 +121,13 @@ class DecodedPayload:
 
     schema_version: int
     task_type: str
-    request: GenerateImageRequest | GenerateVideoRequest | MigratedExtendRequest | EditVideoRequest
+    request: (
+        GenerateImageRequest
+        | GenerateVideoRequest
+        | MigratedExtendRequest
+        | EditVideoRequest
+        | MovieTaskRequest
+    )
     fields: dict[str, Any]
     #: The MCP twin of ``--browser-visibility``; ``None`` keeps the configured setting.
     browser_visibility: VisibilitySetting | None = None
@@ -135,9 +159,15 @@ def decode_payload(task_type: str, payload: dict[str, Any]) -> DecodedPayload:
 
     try:
         request: (
-            GenerateImageRequest | GenerateVideoRequest | MigratedExtendRequest | EditVideoRequest
+            GenerateImageRequest
+            | GenerateVideoRequest
+            | MigratedExtendRequest
+            | EditVideoRequest
+            | MovieTaskRequest
         )
-        if task_type in _IMAGE_TASK_TYPES:
+        if task_type in _MOVIE_TASK_TYPES:
+            request = build_movie_request(fields)
+        elif task_type in _IMAGE_TASK_TYPES:
             request = build_image_request(fields)
         elif task_type in _VIDEO_EXTEND_TASK_TYPES:
             request = build_video_extend_request(fields)
@@ -173,6 +203,24 @@ def browser_visibility(payload: dict[str, Any]) -> VisibilitySetting | None:
         raise QueueSchemaError(
             f"browser_visibility must be one of {expected}", route=_CODEC_ROUTE
         ) from exc
+
+
+def build_movie_request(fields: dict[str, Any]) -> MovieTaskRequest:
+    """Map a ``movie`` payload onto its request; raises ``ValueError`` on a bad field."""
+    manifest_path = Path(str(fields["manifest_path"]))
+    out_dir = Path(str(fields["out_dir"]))
+    if not (manifest_path.is_absolute() and out_dir.is_absolute()):
+        raise ValueError("manifest_path and out_dir must be absolute")
+    max_credits = fields["max_credits"]
+    if isinstance(max_credits, bool) or not isinstance(max_credits, int) or max_credits < 0:
+        raise ValueError("max_credits must be a non-negative integer")
+    return MovieTaskRequest(
+        manifest_path=manifest_path,
+        out_dir=out_dir,
+        max_credits=max_credits,
+        fail_fast=bool(fields.get("fail_fast", False)),
+        run_id=str(fields.get("run_id") or manifest_path.stem),
+    )
 
 
 def encode_payload(task_type: str, decoded: DecodedPayload) -> dict[str, Any]:

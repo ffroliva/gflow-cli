@@ -58,6 +58,7 @@ from gflow_cli.errors import (
     TaskCancelledError,
     outcome_members,
 )
+from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
 from gflow_cli.paths import extend_output_path, image_output_path, numbered_path
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
@@ -325,6 +326,7 @@ class FlowWorker:
             | GenerateVideoRequest
             | MigratedExtendRequest
             | EditVideoRequest
+            | codec.MovieTaskRequest
             | None
         ) = None
         recorder: OperationRecorder | None = None
@@ -619,12 +621,13 @@ class FlowWorker:
                     "Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id
                 )
 
-            elif task.task_type in ("extend", "edit"):
+            elif task.task_type in ("extend", "edit", "movie"):
                 # Kept for the failure record below: the edit's prompt and model.
                 req = task.decoded.request if task.decoded is not None else None
                 run_clip_task = {
                     "extend": self._run_video_extend_task,
                     "edit": partial(self._run_video_edit_task, built_requests=built_requests),
+                    "movie": self._run_movie_task,
                 }[task.task_type]
                 recorder = OperationRecorder(
                     DataRepository(self.db), prompt_mode=settings.history_prompts
@@ -816,6 +819,43 @@ class FlowWorker:
     def _build_video_request(self, payload: dict[str, Any]) -> GenerateVideoRequest:
         # Delegates to the codec (Task C2) — see _build_image_request.
         return codec.build_video_request(payload)
+
+    async def _run_movie_task(  # noqa: PLR0913
+        self,
+        *,
+        task: QueueTask,
+        recorder: OperationRecorder,
+        profile_dir: Path,
+        transport: str,
+        out_dir: Path,
+        settings: Any,
+        checkpoint_project_id: list[str | None],
+        started_media_ids: list[str],
+        observe_checkpoint: Callable[[GenerationCheckpoint], None],
+    ) -> str | None:
+        """#1459: a whole movie manifest as one task. Its state file is the resume point;
+        every scene's submit goes through this task's gate and checkpoint."""
+        del recorder, transport  # the run opens its own recorder and Flow client
+        from gflow_cli.services.movie_run import run_manifest  # noqa: PLC0415 - cycle
+
+        req = task.decoded.request if task.decoded is not None else None
+        if not isinstance(req, codec.MovieTaskRequest):
+            req = codec.build_movie_request(task.payload)
+        manifest = MovieManifest.from_toml_path(req.manifest_path)
+        checkpoint_project_id[0] = manifest.project
+        result = await run_manifest(
+            req.manifest_path,
+            out_dir=out_dir,
+            profile_name=task.profile_name,
+            profile_dir=profile_dir,
+            max_credits=req.max_credits,
+            fail_fast=req.fail_fast,
+            owner=task.task_id,
+            settings=settings,
+            on_checkpoint=observe_checkpoint,
+        )
+        started_media_ids.extend(s.media_id for s in result.scenes if s.media_id)
+        return started_media_ids[0] if started_media_ids else None
 
     async def _run_video_extend_task(  # noqa: PLR0913
         self,
