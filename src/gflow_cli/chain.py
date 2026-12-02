@@ -390,17 +390,22 @@ async def _generate_link(
             cause=exc,
         )
         if accepted is not None:
-            partial.retryable = False
-            partial.incident_ref = accepted.incident_ref
-            partial.remediation_hint = (
-                f"{accepted.remediation_hint} Save the accepted clip as "
-                ".gflow-pending-<media_id>.mp4 in the chain's output directory, "
-                "then use --resume-from."
-            )
-            quote: object = getattr(accepted, "quoted_credits", None)
-            if type(quote) is int:
-                setattr(partial, "quoted_credits", quote)  # noqa: B010
+            _carry_accepted_evidence(partial, accepted)
         raise partial from exc
+
+
+def _carry_accepted_evidence(partial: ChainPartialError, accepted: GFlowError) -> None:
+    """Copy an accepted link's reconcile evidence onto the chain's partial result."""
+    partial.retryable = False
+    partial.incident_ref = accepted.incident_ref
+    partial.remediation_hint = (
+        f"{accepted.remediation_hint} Save the accepted clip as "
+        ".gflow-pending-<media_id>.mp4 in the chain's output directory, "
+        "then use --resume-from."
+    )
+    quote: object = getattr(accepted, "quoted_credits", None)
+    if type(quote) is int:
+        setattr(partial, "quoted_credits", quote)  # noqa: B010
 
 
 def _notify_link_failed(
