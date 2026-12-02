@@ -482,6 +482,15 @@ window, so this setting does not apply to it.
 **Login is not affected.** `gflow auth login` always opens at `0,0`, whatever this is set
 to and whatever position the profile saved from an earlier off-screen run.
 
+**Chrome's offer to translate is turned off in the generation profile.** That offer is
+a separate bubble window, and with the main window off-screen Windows draws it at `0,0`
+over the desktop, on any machine whose Chrome language differs from the page (for
+example a Chinese Windows reading Flow in English, #1695). Before each generation launch
+gflow sets the profile's `translate.enabled` preference to `false`; the
+`--disable-features=Translate` switch does not stop the bubble on Chrome 158. The setting
+stays in the profile, so `gflow auth login` on that profile does not offer translation
+either. Measurement script: `scripts/dev/spike_translate_bubble.py`.
+
 **When to bring it back on-screen:** to watch a run, debug a step, or record a demo.
 
 **Not for a screen that needs a person.** If a run stops on an account chooser, a Google

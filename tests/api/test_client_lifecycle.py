@@ -200,6 +200,36 @@ class TestEnterSetup:
             await client._enter_setup()  # noqa: SLF001
         assert scripts == [_WEBDRIVER_SCRIPT]
 
+    async def test_translate_offer_is_turned_off_with_the_lease_held_before_launch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1695: the pref must be on disk before Chrome starts, or this launch still
+        shows the bubble; and only with the lease held, or another run's Chrome can
+        rewrite it."""
+        client = _client(tmp_path)
+        _stub_pre_launch(client)
+        calls: list[str] = []
+
+        class _Lease(_FreeLease):
+            async def aacquire(self) -> _FreeLease:
+                calls.append("lease")
+                return self
+
+        monkeypatch.setattr(client_module, "ProfileLease", _Lease)
+        monkeypatch.setattr(client_module, "ensure_profile_hardened", lambda _d: None)
+        monkeypatch.setattr(
+            client_module, "disable_translate_offer", lambda d: calls.append(f"pref:{d}")
+        )
+
+        async def _launch(_kwargs: object) -> object:
+            calls.append("launch")
+            raise _Stop
+
+        client._launch_persistent_context = _launch  # type: ignore[method-assign, assignment]  # noqa: SLF001
+        with pytest.raises(_Stop):
+            await client._enter_setup()  # noqa: SLF001
+        assert calls == ["lease", f"pref:{client.profile_dir}", "launch"]
+
 
 # --- _build_transport_setup -------------------------------------------------------
 

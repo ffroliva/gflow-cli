@@ -770,3 +770,100 @@ class TestDisableFeaturesArgs:
             assert [a for a in args if a.startswith("--disable-features")] == [
                 "--disable-features=CloudSyncedFolderChecker"
             ]
+
+
+# ---------------------------------------------------------------------------
+# Chrome's offer to translate stays off in generation profiles (#1695)
+# ---------------------------------------------------------------------------
+
+
+class TestDisableTranslateOffer:
+    """The Translate bubble is a detached window: with the main window off-screen,
+    Windows places it at (0, 0) over the desktop. ``--disable-features=Translate``
+    does not stop it on Chrome 158, while the profile pref ``translate.enabled=false``
+    does, for English and non-English pages alike (scripts/dev/spike_translate_bubble.py)."""
+
+    @staticmethod
+    def _prefs(profile: Path) -> Path:
+        return profile / "Default" / "Preferences"
+
+    def test_absent_preferences_are_created_with_the_offer_off(self, tmp_path: Path) -> None:
+        import json
+
+        from gflow_cli.browser_manager import disable_translate_offer
+
+        disable_translate_offer(tmp_path)
+
+        assert json.loads(self._prefs(tmp_path).read_text("utf-8")) == {
+            "translate": {"enabled": False}
+        }
+
+    def test_existing_preferences_keep_every_other_key(self, tmp_path: Path) -> None:
+        import json
+
+        from gflow_cli.browser_manager import disable_translate_offer
+
+        self._prefs(tmp_path).parent.mkdir(parents=True)
+        self._prefs(tmp_path).write_text(
+            json.dumps({"profile": {"name": "x"}, "translate": {"enabled": True, "k": 1}}),
+            "utf-8",
+        )
+
+        disable_translate_offer(tmp_path)
+
+        assert json.loads(self._prefs(tmp_path).read_text("utf-8")) == {
+            "profile": {"name": "x"},
+            "translate": {"enabled": False, "k": 1},
+        }
+        assert list(self._prefs(tmp_path).parent.iterdir()) == [self._prefs(tmp_path)]
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '{"translate": {"enabled": false}, "a": 1}',
+            "{not json",
+            "[1, 2]",
+            '{"translate": "off"}',
+        ],
+        ids=["already-off", "corrupt", "non-dict", "translate-not-dict"],
+    )
+    def test_file_is_left_byte_identical_when_nothing_safe_to_change(
+        self, tmp_path: Path, content: str
+    ) -> None:
+        from gflow_cli.browser_manager import disable_translate_offer
+
+        self._prefs(tmp_path).parent.mkdir(parents=True)
+        self._prefs(tmp_path).write_bytes(content.encode())
+
+        with patch("gflow_cli.browser_manager.os.replace") as replace:
+            disable_translate_offer(tmp_path)
+
+        replace.assert_not_called()
+        assert self._prefs(tmp_path).read_bytes() == content.encode()
+
+    def test_a_failed_write_never_aborts_the_launch(self, tmp_path: Path) -> None:
+        from gflow_cli.browser_manager import disable_translate_offer
+
+        with patch("gflow_cli.browser_manager.os.replace", side_effect=PermissionError("held")):
+            disable_translate_offer(tmp_path)  # no raise
+
+        assert not self._prefs(tmp_path).exists()
+        assert list(self._prefs(tmp_path).parent.iterdir()) == []
+
+    def test_every_generation_launch_site_turns_the_offer_off(self) -> None:
+        """The two launch sites that move the window off-screen (``window_position_args``)
+        are the ones where the bubble lands on the desktop."""
+        import gflow_cli
+
+        src = Path(gflow_cli.__file__).parent
+        sites = [
+            py.relative_to(src).as_posix()
+            for py in src.rglob("*.py")
+            if "window_position_args(" in py.read_text(encoding="utf-8")
+            and py.name != "browser_manager.py"
+        ]
+        assert sorted(sites) == ["api/client.py", "api/transports/ui_automation.py"]
+        missing = [
+            s for s in sites if "disable_translate_offer(" not in (src / s).read_text("utf-8")
+        ]
+        assert not missing, f"generation launch sites without the #1695 pref: {missing}"
