@@ -674,24 +674,28 @@ def _handle_scene_failure(
         error=str(exc),
         exc_info=True,
     )
-    if reference_entities and isinstance(exc, WireFormatError):
-        failed_method = "degraded"
-    else:
-        failed_method = "text"
-    context.state.scenes[scene.id] = SceneState(
+    context.state.scenes[scene.id] = _failed_scene_state(
+        exc, prompt, scene_media_ids, degraded=bool(reference_entities)
+    )
+    context.state.save(context.state_path)
+
+
+def _failed_scene_state(
+    exc: Exception, prompt: str, scene_media_ids: list[str], *, degraded: bool
+) -> SceneState:
+    """The record a failed scene leaves. A content-safety refusal rendered nothing; other
+    billed failures (a failed download, a timeout) may have a clip in Flow, so the scene
+    stays fetchable (#1717)."""
+    fetchable = bool(scene_media_ids) and not isinstance(exc, ContentPolicyError)
+    return SceneState(
         media_id=scene_media_ids[0] if scene_media_ids else "",
         flow_operation_id=None,
         local_path=None,
-        # A content-safety refusal rendered nothing; other billed failures (a failed
-        # download, a timeout) may have a clip in Flow, so the scene stays fetchable (#1717).
-        status=(
-            "completed" if scene_media_ids and not isinstance(exc, ContentPolicyError) else "failed"
-        ),
+        status="completed" if fetchable else "failed",
         prompt=prompt,
-        consistency_method=failed_method,
+        consistency_method="degraded" if degraded and isinstance(exc, WireFormatError) else "text",
         style_hash=resume_hash(prompt),
     )
-    context.state.save(context.state_path)
 
 
 async def _run_one_scene(
@@ -733,7 +737,6 @@ async def _run_one_scene(
             prompt=prompt,
             reference_entities=reference_entities,
             reference_entity_names=reference_entity_names,
-            reference_audio=None,
             profile_name=context.profile_name,
             profile_dir=context.profile_dir,
             out_dir=context.out_dir,
@@ -1000,6 +1003,30 @@ async def _fetch_billed_clips(
         await _fetch_billed_clip(client, scene, scene_state, context)
 
 
+def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunContext) -> bool:
+    """True when an earlier run already settled this scene (delivered, to be fetched, or sent
+    without an answer); False when it must be generated, including a changed prompt."""
+    if scene_state.status == "submitted":
+        return True  # Flow accepted it in a run that stopped: fetched, never re-submitted
+    if scene_state.status == "submitting":
+        _say(
+            f"  [yellow]Scene {scene.id!r} — sent to Flow in a run that stopped before Flow "
+            "answered; not sent again.[/yellow] Check the Flow project; give the scene a "
+            "new id to generate it again."
+        )
+        return True
+    if scene_state.status != "completed":
+        return False
+    manifest = context.manifest
+    if scene_state.is_stale_for(compose_prompt(manifest.style, scene, manifest.characters)):
+        _say(f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating.")
+        context.regenerated.append(scene.id)
+        return False
+    if not needs_fetch(scene_state):
+        _say(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
+    return True
+
+
 async def _generate_scenes(
     client: FlowApiClient,
     recorder: OperationRecorder,
@@ -1007,32 +1034,12 @@ async def _generate_scenes(
     continue_on_error: bool,
 ) -> None:
     """Generate each pending scene in order; completed scenes are skipped or fetched."""
-    manifest, state = context.manifest, context.state
     generated_any = False
-    for scene in manifest.scenes:
-        scene_state = state.scenes.get(scene.id)
-        if scene_state is not None and scene_state.status == "submitted":
-            # Flow accepted it in an earlier run that stopped: fetched, never re-submitted.
+    for scene in context.manifest.scenes:
+        scene_state = context.state.scenes.get(scene.id)
+        if scene_state is not None and _handled_before(scene, scene_state, context):
             generated_any = True
             continue
-        if scene_state is not None and scene_state.status == "submitting":
-            _say(
-                f"  [yellow]Scene {scene.id!r} — sent to Flow in a run that stopped before Flow "
-                "answered; not sent again.[/yellow] Check the Flow project; give the scene a "
-                "new id to generate it again."
-            )
-            generated_any = True
-            continue
-        if scene_state is not None and scene_state.status == "completed":
-            prompt_now = compose_prompt(manifest.style, scene, manifest.characters)
-            if scene_state.is_stale_for(prompt_now):
-                _say(f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating.")
-                context.regenerated.append(scene.id)
-            else:
-                if not needs_fetch(scene_state):
-                    _say(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
-                generated_any = True
-                continue
 
         _say(f"\n  Generating scene [bold]{scene.id!r}[/bold]…")
         await _run_one_scene(
@@ -1320,7 +1327,6 @@ async def _generate_scene(
     prompt: str,
     reference_entities: tuple[str, ...] = (),
     reference_entity_names: tuple[str, ...] = (),
-    reference_audio: str | None = None,
     profile_name: str,
     profile_dir: Path,
     out_dir: Path,
@@ -1331,13 +1337,12 @@ async def _generate_scene(
 ) -> Any:
     """Generate one clip for *scene* using the pre-composed *prompt*.
 
-    Signature is pinned (P2 fills ``reference_entities`` / ``reference_audio``).
+    P2 fills ``reference_entities``.
     Mode is R2V when the scene names characters AND references are present;
     in P1 identity is text (no references), so character scenes still submit as
     T2V with the character description embedded in the composed prompt. P2 adds
     ``reference_entities`` which flips these scenes to R2V.
     """
-    del reference_audio  # reserved for P2 (native identity / voice)
     request = _scene_request(
         scene,
         prompt,

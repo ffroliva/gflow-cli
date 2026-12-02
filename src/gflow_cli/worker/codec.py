@@ -94,6 +94,7 @@ _KNOWN_SCHEMA_VERSIONS = (0, CURRENT_SCHEMA_VERSION)
 
 # RFC 9457 `route` stamped on every QueueSchemaError raised from this codec.
 _CODEC_ROUTE = "worker.queue.codec"
+_BAD_MAX_CREDITS = "max_credits must be a non-negative integer"
 
 
 @dataclass(frozen=True)
@@ -212,7 +213,7 @@ def build_movie_request(fields: dict[str, Any]) -> MovieTaskRequest:
         raise ValueError("manifest_path and out_dir must be absolute")
     max_credits = fields["max_credits"]
     if isinstance(max_credits, bool) or not isinstance(max_credits, int) or max_credits < 0:
-        raise ValueError("max_credits must be a non-negative integer")
+        raise ValueError(_BAD_MAX_CREDITS)
     return MovieTaskRequest(
         manifest_path=manifest_path,
         out_dir=out_dir,
@@ -473,7 +474,7 @@ def build_video_request(payload: dict[str, Any]) -> GenerateVideoRequest:
         or not isinstance(raw_max_credits, int)
         or raw_max_credits < 0
     ):
-        raise ValueError("max_credits must be a non-negative integer")
+        raise ValueError(_BAD_MAX_CREDITS)
     max_credits = raw_max_credits
 
     start_image = Path(payload["start_image"]) if payload.get("start_image") else None
@@ -607,7 +608,7 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
     model_val = _optional_str(payload, "model")
     raw_max_credits = _optional_int(payload, "max_credits")
     if raw_max_credits is not None and raw_max_credits < 0:
-        raise ValueError("max_credits must be a non-negative integer")
+        raise ValueError(_BAD_MAX_CREDITS)
     raw_refs = payload.get("reference_images", [])
     if not isinstance(raw_refs, list) or not all(
         isinstance(p, str) for p in cast("list[Any]", raw_refs)

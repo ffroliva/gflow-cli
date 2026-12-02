@@ -1504,7 +1504,6 @@ class TestEntityIdentity:
             "run_movie must pass character display names so the UI picker "
             "can select tiles by name instead of UUID"
         )
-        assert gen.call_args.kwargs["reference_audio"] is None
         assert state.scenes["s"].consistency_method == "entity"
 
     async def test_missing_entity_id_fails_loud(self, tmp_path: Path) -> None:

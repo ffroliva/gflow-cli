@@ -26,7 +26,7 @@ from gflow_cli.services.movie_run import mcp_refusal, run_lock
 
 _TITLE = "Invalid Movie Run"
 _RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
-_WINDOWS_DEVICE = re.compile(r"(?i)CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]")
+_WINDOWS_DEVICE = re.compile(r"(?i)CON|PRN|AUX|NUL|COM\d|LPT\d")
 #: An inline manifest above this is refused; a 100-scene manifest is about 20 KB.
 MAX_MANIFEST_BYTES = 64 * 1024
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"})
@@ -159,7 +159,8 @@ def _checked(path: Path, flow_host: str) -> MovieManifest:
 
 @server.tool(name="gflow_movie_run", description=_DESCRIPTION)
 @common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_movie_run(  # noqa: PLR0913 - the CLI's options, one parameter each
+# One parameter per CLI option of `gflow movie run`.
+async def gflow_movie_run(  # noqa: PLR0913
     manifest_path: Annotated[
         str | None,
         Field(
