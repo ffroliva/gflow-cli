@@ -490,3 +490,13 @@ def test_mcp_instructions_fallback_when_docs_unavailable(monkeypatch: pytest.Mon
     assert "gflow://docs/" in fallback
     assert "next_action" in fallback
     assert "confirm" in fallback.lower()
+
+
+@pytest.mark.asyncio
+async def test_real_truncated_pages_name_every_cut_section(mcp_server: Any) -> None:
+    # The unknown-section error says the topic and its footer name every section; that holds
+    # only while the footer of each real truncated page is not itself clipped.
+    for slug in ("usage", "mcp"):
+        text = (await mcp_server.read_resource(f"gflow://docs/{slug}"))[0].content
+        footer = text[text.rfind("[truncated") :]
+        assert " more" not in footer, f"{slug}: the truncation footer no longer lists every section"

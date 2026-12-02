@@ -141,11 +141,11 @@ _MCP_EXEMPT: dict[str, str] = {
     ),
     # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604, #1685).
     # `gflow://docs` lists the topic index, `gflow://docs/{topic}` serves each page, and
-    # `gflow://docs/{topic}/{section}` serves one `##` section over `gflow_cli.docs_catalog`;
+    # `gflow://docs/{topic}/{section}` serves one `##` section (split in `gflow_cli.mcp.resources`);
     # `gflow docs --search` stays CLI-only.
     "docs": (
         "twin is the MCP resources gflow://docs, gflow://docs/{topic}, and "
-        "gflow://docs/{topic}/{section} over docs_catalog (--search stays CLI-only, #1604, #1685)"
+        "gflow://docs/{topic}/{section} (--search stays CLI-only, #1604, #1685)"
     ),
     "data errors export": "local catalog maintenance — deliberately CLI-only (#345)",
     "data errors prune": "destructive local retention — deliberately CLI-only (#345)",
