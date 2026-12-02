@@ -37,7 +37,7 @@ Inspect capabilities, schemas, and active models offline before building prompts
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
 - **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
-- **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; recover missing IDs with `gflow data download <media_id>` / `gflow_download_media` instead of regenerating.
+- **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; recover missing IDs with `gflow data download <media_id>` / `gflow_download_media` instead of regenerating. `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
 - **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; runs in a headed Chrome session by default).
 
 ### Videos
@@ -123,6 +123,6 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `33` | `33` | `gflow doctor` findings present (diagnostic status, not an error class) | Read findings |
 | `37` | `37` | `InsufficientCreditsError` (account credits too low for selected model) | `wait` / cheaper model |
 | `45` | `45` | `CreditCapExceededError` (quote unreadable or above `--max-credits`) | Ask user before raising cap, or pick cheaper model |
-| `80` | `80` | Partial `image t2i`/`i2i` save (`--count > 1`) | Download `missing_media_ids` |
+| `80` | `80` | Partial `image t2i`/`i2i` save (`--count > 1`), or a `movie run` that delivered some scenes but not all | Download `missing_media_ids`; re-run the movie to fetch billed scenes |
 
 **Follow the `docs` pointer:** whenever an error includes `"docs": "gflow docs <topic>"` or `"docs": "gflow://docs/<topic>"`, fetch that single topic first rather than guessing flags or retrying blindly.

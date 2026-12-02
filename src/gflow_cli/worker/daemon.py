@@ -29,7 +29,13 @@ from gflow_cli.api.image import (
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
-from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult, VideoStarted
+from gflow_cli.api.video import (
+    EditVideoRequest,
+    GenerateVideoRequest,
+    VideoResult,
+    VideoStarted,
+    raise_if_video_failed,
+)
 from gflow_cli.api.video_extend import ExtendStarted, MigratedExtendRequest
 from gflow_cli.cli_video_extend import make_migrated_extend_on_started
 from gflow_cli.config import get_settings
@@ -139,29 +145,6 @@ def _relocate_video_output_file(result: VideoResult, output_file_val: str | None
             shutil.move(result.local_path, output_file)
             return replace(result, local_path=output_file)
     return result
-
-
-def _assert_video_succeeded(result: VideoResult, flow_media_id: str | None) -> None:
-    """Raise a reconcile-marked FlowApiError when Flow accepted then failed a video job."""
-    if result.status.succeeded:
-        return
-    reasons = (
-        ", ".join(result.status.failure_reasons)
-        if result.status.failure_reasons
-        else result.status.error_message or "Unknown reason"
-    )
-    raise FlowApiError(
-        f"Video generation failed: {reasons}",
-        # #1201: Flow took the submit; same answer as CLI video_result.
-        next_action="reconcile",
-        operation_id=flow_media_id or None,
-        # Not the class's "retry the API call": Flow may have billed it.
-        remediation_hint=(
-            "Flow took this job and then reported it failed, so it may "
-            "have charged for it. Check the project on Flow before "
-            "running it again."
-        ),
-    )
 
 
 async def run_counted(job: Awaitable[None]) -> None:
@@ -622,7 +605,7 @@ class FlowWorker:
                         # data-store contract, on_started recorder safety).
                         logger.warning("Failed to record completed video", exc_info=exc)
 
-                    _assert_video_succeeded(result, flow_media_id)
+                    raise_if_video_failed(result, flow_media_id)
                 except Exception as exc:
                     logger.warning("Failed during video generation or recording", exc_info=exc)
                     raise
@@ -1039,5 +1022,5 @@ class FlowWorker:
             )
         except DataStoreError as exc:  # the catalog never fails a paid run
             logger.warning("Failed to record completed video edit", exc_info=exc)
-        _assert_video_succeeded(result, flow_media_id)
+        raise_if_video_failed(result, flow_media_id)
         return flow_media_id
