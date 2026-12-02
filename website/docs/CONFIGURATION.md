@@ -166,6 +166,8 @@ Use `--no-max-credits` on one CLI command to ignore this default.
 When set, gflow compares the cap with Flow's own pre-submit credit quote. A missing or
 over-limit quote refuses before submit with exit 45. Chain, extend, and movie commands
 deduct earlier quoted spend from the same command budget. Images do not use this setting.
+The MCP tool `gflow_movie_run` requires a cap: it uses this value when the call passes no
+`max_credits`, and refuses the call when neither is set.
 
 ### `GFLOW_CLI_PROVIDER`
 

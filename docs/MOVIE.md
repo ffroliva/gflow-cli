@@ -188,6 +188,10 @@ scene's own error code when no scene was delivered. A run stopped by `--fail-fas
 the credit cap exits with that error's code, as before. A clip stored in cloud storage (`GFLOW_CLI_STORAGE_URI`) counts as on disk without a check. Before #1717, a run with failed
 scenes exited 0 under the default `--continue-on-error`.
 
+## Over MCP
+
+`gflow_movie_run` runs the same pipeline for an MCP client ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)): pass a manifest under the output directory, or the manifest as text with a `run_id`. A repeated call with the same manifest or `run_id` resumes, and the reply reports each scene's status. Every path must be inside the configured output directory, a credit cap is required, and instruction cards or face-prompt characters are refused on an account served flow.google.com. Details: [MCP](MCP.md).
+
 > **Future — fire-and-forget.** Flow's status-poll and download endpoints are
 > non-generative and *could* be driven browser-free over Bearer REST (no
 > reCAPTCHA, no extra credits), letting the browser close right after submit

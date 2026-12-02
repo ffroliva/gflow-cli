@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gflow_movie_run` runs a multi-scene movie manifest over MCP, the twin of `gflow movie run`
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). It takes a manifest under the
+  output directory, or the manifest as text with a `run_id`; a repeated call with the same
+  manifest or `run_id` resumes without billing finished scenes again. It requires a credit
+  cap (`max_credits` or `GFLOW_CLI_MAX_CREDITS`), confines every path to the output directory,
+  refuses instruction cards and face-prompt characters on an account served flow.google.com,
+  and reports each scene's status. A scene is recorded as submitted the moment Flow accepts
+  it, so a run stopped mid-scene, from the CLI too, is fetched rather than billed again.
 - MCP clients can read one `##` section of a documentation topic with
   `gflow://docs/{topic}/{section}`, and a topic cut at 64 KB lists the section URIs it
   did not show, so an agent can reach every part of a long page such as USAGE.md
