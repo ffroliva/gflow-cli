@@ -380,7 +380,8 @@ every media id. Over MCP the same run is a `completed` task carrying the same me
 
 `movie run` uses the same exit 80 when some scenes' clips are on disk and others are not
 (a failed scene, or a scene billed and not downloaded). A run that delivered no scene
-exits with its first scene's error. See [MOVIE.md](MOVIE.md)
+exits with its first scene's error. A run stopped by `--fail-fast` or by the credit cap
+exits with that error's code, as before. See [MOVIE.md](MOVIE.md)
 ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 
 ## Exit codes: the stable core (opt-in in this release)

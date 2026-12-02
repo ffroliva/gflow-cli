@@ -184,7 +184,8 @@ scene `fetch (billed, not downloaded)`, and the run summary lists its media id.
 The exit code says what was delivered: **0** when every scene's clip is on disk, **80**
 when some are and some are not (failed, or billed and not downloaded; the same code as a
 partial image run, see [ERRORS.md](ERRORS.md#partial-image-results)), and the first
-scene's own error code when no scene was delivered. Before #1717, a run with failed
+scene's own error code when no scene was delivered. A run stopped by `--fail-fast` or by
+the credit cap exits with that error's code, as before. Before #1717, a run with failed
 scenes exited 0 under the default `--continue-on-error`.
 
 > **Future — fire-and-forget.** Flow's status-poll and download endpoints are

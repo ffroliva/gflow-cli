@@ -2931,6 +2931,7 @@ Re-running a manifest skips completed scenes, and downloads by media id any scen
 billed whose clip is not on disk, without a new generation. The command exits 0 when every
 scene's clip is on disk, 80 when only some are, and with the first scene's error when none
 is ([MOVIE.md](MOVIE.md), [#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+A run stopped by `--fail-fast` or by the credit cap exits with that error's code, as before.
 
 ### Manifest structure (movie.toml)
 

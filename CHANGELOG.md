@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `movie run` exits **80** when some scenes' clips are on disk and others are not, and
   with the first scene's error code when no scene was delivered. Before, a run with
   failed scenes exited 0 under the default `--continue-on-error`. Exit 0 now means every
-  scene's clip is on disk ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+  scene's clip is on disk; a run stopped by `--fail-fast` or the credit cap still exits
+  with that error's code ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 
 ### Added
 

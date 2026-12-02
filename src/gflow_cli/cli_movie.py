@@ -57,6 +57,7 @@ from gflow_cli.api.credit_cap import (
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE, AgentInstruction
 from gflow_cli.api.submit_policy import BrowserVisibility
+from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports.migrated_recover import recover_clip
 from gflow_cli.api.video import (
     Aspect,
@@ -81,9 +82,11 @@ from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
 from gflow_cli.errors import (
     ConfigurationError,
+    ContentPolicyError,
     CreditCapExceededError,
     DataStoreError,
     GFlowError,
+    MediaDownloadError,
     WireFormatError,
 )
 from gflow_cli.movie_manifest import (
@@ -537,15 +540,20 @@ class MovieRunContext:
     run_media_ids: list[str] = field(default_factory=list[str])
 
 
-def _needs_fetch(scene_state: SceneState) -> bool:
-    """#1717: Flow billed the scene (it has a media id) but its clip is not on disk.
-
-    A cloud ``local_path`` is trusted as stored: checking it would re-download every run.
-    """
-    if scene_state.status != "completed" or not scene_state.media_id:
-        return False
+def _on_disk(scene_state: SceneState) -> bool:
+    """The scene's clip is stored. A cloud ``local_path`` is trusted as stored: checking it
+    would re-download every run."""
     path = scene_state.local_path
-    return path is None or (not is_cloud_path(path) and not Path(path).exists())
+    return path is not None and (is_cloud_path(path) or Path(path).exists())
+
+
+def _needs_fetch(scene_state: SceneState) -> bool:
+    """#1717: Flow billed the scene (it has a media id) but its clip is not on disk."""
+    return (
+        scene_state.status == "completed"
+        and bool(scene_state.media_id)
+        and not _on_disk(scene_state)
+    )
 
 
 async def _fetch_billed_clip(
@@ -556,36 +564,52 @@ async def _fetch_billed_clip(
     shortcut: writes to the local output dir even under a cloud ``storage_uri``, like
     ``gflow data download``; route it through the storage layer if a user needs cloud here.
     """
-    console.print(
-        f"  Scene {scene.id!r} — billed, not downloaded; fetching {scene_state.media_id}…"
-    )
+    media_id = scene_state.media_id
+    console.print(f"  Scene {scene.id!r} — billed, not downloaded; fetching {media_id}…")
+    try:  # the catalog row, as `gflow data download` uses it: its project id comes first
+        asset = resolve_asset(media_id, profile=context.profile_name, route="movie.run")
+    except DataStoreError:
+        asset = None
+    project_id = (asset.flow_project_id if asset else None) or context.manifest.project
     try:
         clip = await recover_clip(
-            client.page,
-            project_id=context.manifest.project,
-            media_id=scene_state.media_id,
-            out_dir=context.out_dir,
+            client.page, project_id=project_id, media_id=media_id, out_dir=context.out_dir
         )
-    except (GFlowError, TimeoutError, ValueError, *retryable_engine_errors()) as exc:
+    except (GFlowError, TimeoutError, ValueError, OSError, *retryable_engine_errors()) as exc:
         log.warning(
             "movie.refetch_failed",
             scene_id=scene.id,
-            media_id=scene_state.media_id,
+            media_id=media_id,
             error_class=type(exc).__name__,
         )
-        context.errors.append(exc)
+        context.errors.append(_typed_fetch_error(exc, media_id))
         console.print(f"    [yellow]Fetch failed:[/yellow] {escape(str(exc))}")
         return
     context.state.scenes[scene.id] = replace(
         scene_state, local_path=str(clip.path), flow_operation_id=clip.workflow_id
     )
     context.state.save(context.state_path)
-    try:  # the catalog's local_files row, as `gflow data download` writes it
-        asset = resolve_asset(clip.media_id, profile=context.profile_name, route="movie.run")
-        record_local_file(asset, clip.path, clip.bytes)
-    except DataStoreError as exc:
-        log.warning("movie.refetch_not_catalogued", media_id=clip.media_id, error=str(exc))
+    if asset is not None:
+        try:  # the local_files row, so `gflow data list` sees the copy
+            record_local_file(asset, clip.path, clip.bytes)
+        except (DataStoreError, OSError) as exc:
+            log.warning("movie.refetch_not_catalogued", media_id=media_id, error=str(exc))
     console.print(f"    saved: {clip.path}")
+
+
+def _typed_fetch_error(exc: BaseException, media_id: str) -> GFlowError:
+    """A fetch failure as a GFlowError, so a run that delivered nothing exits with a typed
+    code. The clip is billed and still in Flow."""
+    if isinstance(exc, GFlowError):
+        return exc
+    typed = MediaDownloadError(
+        media_id=media_id,
+        detail=f"fetching billed clip {media_id} failed ({type(exc).__name__})",
+        remediation_hint=recoverable_clip_hint(media_id),
+        retryable=False,
+    )
+    typed.__cause__ = exc
+    return typed
 
 
 def _record_scene_success(
@@ -654,7 +678,11 @@ def _handle_scene_failure(
         media_id=scene_media_ids[0] if scene_media_ids else "",
         flow_operation_id=None,
         local_path=None,
-        status="completed" if scene_media_ids else "failed",
+        # A content-safety refusal rendered nothing; other billed failures (a failed
+        # download, a timeout) may have a clip in Flow, so the scene stays fetchable (#1717).
+        status=(
+            "completed" if scene_media_ids and not isinstance(exc, ContentPolicyError) else "failed"
+        ),
         prompt=prompt,
         consistency_method=failed_method,
         style_hash=resume_hash(prompt),
@@ -1292,19 +1320,22 @@ def _print_summary(*, manifest: MovieManifest, state: MovieState) -> list[SceneS
     failed = 0
     for scene in manifest.scenes:
         scene_state = state.scenes.get(scene.id)
-        if scene_state is None or scene_state.status != "completed":
-            failed += 1
-        elif _needs_fetch(scene_state):
-            billed.append(scene_state.media_id)
-        else:
-            delivered.append(scene_state)
+        if scene_state is not None and scene_state.status == "completed":
+            if _on_disk(scene_state):
+                delivered.append(scene_state)
+                continue
+            if scene_state.media_id:
+                billed.append(scene_state.media_id)
+                continue
+        failed += 1
 
     total = len(manifest.scenes)
     console.print(f"\n[bold green]Movie run complete:[/bold green] {len(delivered)}/{total} scenes")
     if billed:
         console.print(
             f"  [yellow]{len(billed)} scene(s) billed, not downloaded[/yellow] "
-            f"({', '.join(billed)}) — re-run to fetch them; no new generation."
+            f"({', '.join(billed)}) — re-run to fetch them, no new generation; "
+            "if a fetch keeps failing, check the clip in the Flow project."
         )
     if failed:
         console.print(f"  [yellow]{failed} scene(s) failed[/yellow] — re-run to retry.")

@@ -14,7 +14,12 @@ from click.testing import CliRunner
 from gflow_cli import config
 from gflow_cli.cli import main as cli_main
 from gflow_cli.composition import Character, ManifestCard, Scene, SceneInstructions, StyleSpec
-from gflow_cli.errors import CreditCapExceededError, FlowApiError, UiSelectorDriftError
+from gflow_cli.errors import (
+    ContentPolicyError,
+    CreditCapExceededError,
+    FlowApiError,
+    UiSelectorDriftError,
+)
 from gflow_cli.movie_manifest import (
     CharacterState,
     MovieManifest,
@@ -388,6 +393,16 @@ class TestPrintSummary:
             )
         assert len(_print_summary(manifest=manifest, state=state)) == 2
 
+    def test_completed_without_media_id_or_file_is_not_delivered_1717(self) -> None:
+        from gflow_cli.cli_movie import _print_summary
+
+        manifest = _manifest(scenes=(Scene(id="s", action="x"),))
+        state = MovieState(title="T", project="p")
+        state.scenes["s"] = SceneState(
+            media_id="", flow_operation_id=None, local_path=None, status="completed"
+        )
+        assert _print_summary(manifest=manifest, state=state) == []
+
     def test_no_completed_scenes(self) -> None:
         from gflow_cli.cli_movie import _print_summary
 
@@ -744,7 +759,7 @@ class TestRunMovieOrchestrator:
     ) -> None:
         """#1717: a failed fetch keeps the scene billed-not-downloaded; the run is partial."""
         from gflow_cli.cli_movie import _run_movie
-        from gflow_cli.errors import MediaDownloadError
+        from gflow_cli.exceptions import WireFormatError
 
         clip = tmp_path / "s1.mp4"
         clip.write_bytes(b"mp4")
@@ -757,7 +772,7 @@ class TestRunMovieOrchestrator:
             media_id="m2", flow_operation_id=None, local_path=None, status="completed"
         )
         mock_generate = AsyncMock()
-        failure = MediaDownloadError(media_id="m2", detail="route read failed")
+        failure = WireFormatError(detail="no signed URL for the clip", route="as29s")
 
         with (
             patch("gflow_cli.cli_movie.get_settings"),
@@ -862,6 +877,109 @@ class TestRunMovieOrchestrator:
 
         assert info.value is unbilled
         assert info.value.completed_media_ids == ["m2"]
+        assert info.value.charged == "yes"
+
+    async def test_content_safety_refusal_is_failed_not_fetchable_1717(
+        self, tmp_path: Path
+    ) -> None:
+        """#1717: a render Flow refused rendered nothing, so the scene is not fetched forever."""
+        from gflow_cli.api.credit_cap import CreditBudget
+        from gflow_cli.cli_movie import MovieRunContext, _BriefSyncCache, _handle_scene_failure
+
+        scene = Scene(id="s", action="x")
+        state = MovieState(title="T", project="p")
+        context = MovieRunContext(
+            _manifest(scenes=(scene,)),
+            state,
+            tmp_path / "state.json",
+            "default",
+            tmp_path,
+            tmp_path,
+            _BriefSyncCache(),
+            CreditBudget(None),
+        )
+        refused = ContentPolicyError("video generation failed: SAFETY")
+        refused.completed_media_ids = ["m-refused"]
+
+        _handle_scene_failure(refused, scene, "prompt", (), context, [])
+
+        assert state.scenes["s"].status == "failed"
+
+    async def test_fetch_file_error_is_typed_and_runs_after_generation_1717(
+        self, tmp_path: Path
+    ) -> None:
+        """#1717: a disk error on fetch is a typed download error; fetches run last."""
+        from gflow_cli.cli_movie import _run_movie
+
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")))
+        state = MovieState(title="T", project="p")
+        state.scenes["s1"] = SceneState(
+            media_id="m1", flow_operation_id=None, local_path=None, status="completed"
+        )
+        calls: list[str] = []
+
+        async def generate(**kwargs: object) -> object:
+            calls.append("generate")
+            raise UiSelectorDriftError(detail="composer drift", charged="no")
+
+        async def fetch(page: object, **kwargs: object) -> object:
+            calls.append("fetch")
+            raise PermissionError("read-only disk")
+
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._sync_scene_instructions", new=AsyncMock()),
+            patch("gflow_cli.cli_movie._generate_scene", new=AsyncMock(side_effect=generate)),
+            patch("gflow_cli.cli_movie.recover_clip", new=AsyncMock(side_effect=fetch)),
+            patch("asyncio.sleep", new=AsyncMock()),
+            pytest.raises(UiSelectorDriftError),
+        ):
+            rec.open.return_value = MagicMock()
+            await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
+
+        assert calls == ["generate", "fetch"]
+        assert state.scenes["s1"].local_path is None
+
+    async def test_only_fetch_failure_raises_a_typed_download_error_1717(
+        self, tmp_path: Path
+    ) -> None:
+        from gflow_cli.cli_movie import _run_movie
+        from gflow_cli.errors import MediaDownloadError
+
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"),))
+        state = MovieState(title="T", project="p")
+        state.scenes["s1"] = SceneState(
+            media_id="m1", flow_operation_id=None, local_path=None, status="completed"
+        )
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie.recover_clip", new=AsyncMock(side_effect=TimeoutError())),
+            pytest.raises(MediaDownloadError) as info,
+        ):
+            rec.open.return_value = MagicMock()
+            await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
+
+        assert info.value.media_id == "m1"
         assert info.value.charged == "yes"
 
     async def test_run_with_nothing_delivered_raises_the_scene_error_1717(
