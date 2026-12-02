@@ -581,7 +581,7 @@ async def docs_topic_section(topic: str, section: str) -> str:
     text = docs_catalog.read(entry)
     sections = _parse_doc_sections(text)
     by_slug = {sec.slug: sec for sec in sections}
-    match = by_slug.get(section.strip().lower())
+    match = by_slug.get(_slugify(section[:100]))
     if match is None:
         bounded_sec = section[:100]
         slugs = [sec.slug for sec in sections]

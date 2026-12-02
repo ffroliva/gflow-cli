@@ -232,6 +232,9 @@ async def test_docs_topic_section_errors_and_security(
     assert "more" in str(typo_exc.value)
     assert "gflow://docs/usage and its footer name every section" in str(typo_exc.value)
 
+    # A heading title resolves like its slug, rather than only earning a "Did you mean" hint.
+    assert (await docs_topic_section("usage", "Exit Codes")).startswith("## Exit codes")
+
     for bad_section in ("../../../../etc/passwd", "..", ""):
         with pytest.raises(ResourceNotFoundError):
             await docs_topic_section("usage", bad_section)
@@ -500,3 +503,17 @@ async def test_real_truncated_pages_name_every_cut_section(mcp_server: Any) -> N
         text = (await mcp_server.read_resource(f"gflow://docs/{slug}"))[0].content
         footer = text[text.rfind("[truncated") :]
         assert " more" not in footer, f"{slug}: the truncation footer no longer lists every section"
+
+
+def test_no_published_section_exceeds_the_resource_cap() -> None:
+    # A `##` section over 64 KB would have no MCP path to its tail (#1685).
+    from gflow_cli import docs_catalog
+    from gflow_cli.mcp.resources import MCP_DOC_SLUGS, _parse_doc_sections
+
+    for topic in docs_catalog.topics():
+        if topic.slug not in MCP_DOC_SLUGS:
+            continue
+        text = docs_catalog.read(topic)
+        for sec in _parse_doc_sections(text):
+            size = len(text[sec.start : sec.end].encode("utf-8"))
+            assert size < 65_536, f"{topic.slug}/{sec.slug} is {size} bytes"
