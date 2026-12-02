@@ -1028,3 +1028,30 @@ def test_flow_access_unavailable_remediation_matches_googles_eligibility() -> No
     assert "only for some features" in hint
     assert "Plus, Pro or Ultra subscription" not in hint
     assert "https://support.google.com/flow/answer/16353333" in hint
+
+
+def test_every_split_name_is_exported_under_its_public_identity() -> None:
+    """#1715: the error classes and helpers live in ``gflow_cli._errors`` but are
+    reached, repr'd, pickled and recorded as ``gflow_cli.errors``. A name added there
+    without a re-export would silently keep its private path."""
+    import importlib
+    import pkgutil
+
+    import gflow_cli._errors as pkg
+    import gflow_cli.errors as errors
+
+    checked = 0
+    for info in pkgutil.iter_modules(pkg.__path__):
+        mod = importlib.import_module(f"{pkg.__name__}.{info.name}")
+        tree = ast.parse(Path(mod.__file__ or "").read_text(encoding="utf-8"))
+        defined = [
+            n.name
+            for n in tree.body
+            if isinstance(n, ast.ClassDef | ast.FunctionDef) and not n.name.startswith("_")
+        ]
+        for name in defined:
+            obj = getattr(mod, name)
+            assert getattr(errors, name, None) is obj, f"{info.name}.{name} is not re-exported"
+            assert obj.__module__ == "gflow_cli.errors", f"{name}: {obj.__module__}"
+            checked += 1
+    assert checked > 50, checked
