@@ -432,7 +432,7 @@ async def test_target_closed_without_valid_submit_evidence_stays_retryable(
     ("error_type", "action", "docs_topic"),
     [
         (AuthExpiredError, "reauth", "authentication"),
-        (ContentPolicyError, "fix_input", "account-safety"),
+        (ContentPolicyError, "fix_input", "user-guide"),
     ],
 )
 async def test_closed_target_keeps_accepted_submit_evidence(
