@@ -13,7 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The error classes move into the private `gflow_cli._errors` package (base, Flow wire,
   configuration, Flow app and UI, sign-in, local processing); `gflow_cli.errors` keeps
   `EXIT_CODE_MAP`, the exit-code helpers and `is_retryable`, and still exports every class.
-  Every import from `gflow_cli.errors` keeps working. No behaviour change.
+  Every import from `gflow_cli.errors` keeps working, and each moved class and function
+  still reports `gflow_cli.errors` as its module. One tooling difference: `inspect.getsource()`
+  on a moved class can no longer find its source (it raises `OSError` or returns unrelated
+  lines). Nothing else changes.
 - `movie run` exits **80** when some scenes' clips are on disk and others are not, and
   with the first scene's error code when no scene was delivered. Before, a run with
   failed scenes exited 0 under the default `--continue-on-error`. Exit 0 now means every
