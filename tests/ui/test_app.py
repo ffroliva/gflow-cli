@@ -220,7 +220,11 @@ async def test_daemon_lifespan_releases_lease_after_worker_cancellation() -> Non
                 await asyncio.Event().wait()
 
         task = asyncio.create_task(_run())
-        await asyncio.wait_for(started.wait(), timeout=1)
+        # This clock includes the lifespan's synchronous start-up (DataStore.open +
+        # crash recovery), which exceeds 1 s on a loaded machine (#1711). The test
+        # proves shutdown after cancellation, not start-up latency; 30 s stays under
+        # faulthandler_timeout (60 s), so a real hang still fails as TimeoutError.
+        await asyncio.wait_for(started.wait(), timeout=30)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
