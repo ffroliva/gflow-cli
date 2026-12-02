@@ -581,7 +581,7 @@ async def docs_topic_section(topic: str, section: str) -> str:
     text = docs_catalog.read(entry)
     sections = _parse_doc_sections(text)
     by_slug = {sec.slug: sec for sec in sections}
-    match = by_slug.get(_slugify(section[:100]))
+    match = by_slug.get(_slugify(section))  # full length: published slugs are not capped
     if match is None:
         bounded_sec = section[:100]
         slugs = [sec.slug for sec in sections]
@@ -592,7 +592,10 @@ async def docs_topic_section(topic: str, section: str) -> str:
             packed = _pack_section_uris(uris)
             avail = f" Available sections: {packed}."
             if not packed.endswith(uris[-1]):  # the list was clipped
-                avail += f" gflow://docs/{entry.slug} and its footer name every section."
+                avail += (
+                    f" Read gflow://docs/{entry.slug} and its footer for more, or ask the operator"
+                    f" to run `gflow docs {entry.slug}` for the whole page."
+                )
         else:
             avail = f" This topic has no `##` sections; read gflow://docs/{entry.slug}."
         raise ResourceNotFoundError(

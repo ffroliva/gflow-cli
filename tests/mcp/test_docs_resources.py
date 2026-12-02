@@ -230,7 +230,7 @@ async def test_docs_topic_section_errors_and_security(
     assert "Available sections:" in str(typo_exc.value)
     # usage has more sections than the list holds; the error must say where the rest are.
     assert "more" in str(typo_exc.value)
-    assert "gflow://docs/usage and its footer name every section" in str(typo_exc.value)
+    assert "run `gflow docs usage` for the whole page" in str(typo_exc.value)
 
     # A heading title resolves like its slug, rather than only earning a "Did you mean" hint.
     assert (await docs_topic_section("usage", "Exit Codes")).startswith("## Exit codes")
@@ -247,9 +247,13 @@ async def test_docs_topic_section_errors_and_security(
     docs_dir = tmp_path / "docs"
     docs_dir.mkdir()
     (docs_dir / "OVERVIEW.md").write_text("# Overview\n\nJust a single intro.\n", encoding="utf-8")
+    long_title = "word " * 30  # slug of about 150 characters, longer than the error-display bound
+    (docs_dir / "USAGE.md").write_text(f"# Usage\n\n## {long_title}\n\nbody\n", encoding="utf-8")
     monkeypatch.setattr(docs_catalog, "_docs_dir", lambda: docs_dir)
     docs_catalog.clear_cache()
     try:
+        long_slug = "-".join(["word"] * 30)
+        assert (await docs_topic_section("usage", long_slug)).startswith("## word")
         with pytest.raises(ResourceNotFoundError) as no_sec_exc:
             await docs_topic_section("overview", "anything")
         assert "has no `##` sections" in str(no_sec_exc.value)
@@ -497,8 +501,8 @@ def test_mcp_instructions_fallback_when_docs_unavailable(monkeypatch: pytest.Mon
 
 @pytest.mark.asyncio
 async def test_real_truncated_pages_name_every_cut_section(mcp_server: Any) -> None:
-    # The unknown-section error says the topic and its footer name every section; that holds
-    # only while the footer of each real truncated page is not itself clipped.
+    # Every cut section of a real truncated page stays reachable only while its footer is not
+    # itself clipped ("and N more"); this fails first when USAGE.md or MCP.md outgrows it.
     for slug in ("usage", "mcp"):
         text = (await mcp_server.read_resource(f"gflow://docs/{slug}"))[0].content
         footer = text[text.rfind("[truncated") :]
