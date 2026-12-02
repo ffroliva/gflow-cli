@@ -294,7 +294,8 @@ Two video model errors stop a request before submission.
 - `model-mode-incompatibility` (exit 17) means gflow does not accept the selected
   model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
 - `video-model-selection` (exit 18) means gflow could not select the requested
-  model in Flow's picker. Check that the editor offers that model.
+  model in Flow's picker. Nothing was submitted. This is usually transient, so run the
+  command again; if it persists, Flow's model picker may have changed.
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before

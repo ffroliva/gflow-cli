@@ -22,7 +22,7 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}auth-login-timeout": "authentication",
     f"{_PREFIX}auth-missing": "authentication",
     f"{_PREFIX}cookie-store-unreadable": "authentication",
-    f"{_PREFIX}flow-access-unavailable": "debugging",
+    f"{_PREFIX}flow-access-unavailable": "errors",
     f"{_PREFIX}flow-account-chooser": "authentication",
     f"{_PREFIX}no-default-profile": "authentication",
     f"{_PREFIX}no-profile": "authentication",
