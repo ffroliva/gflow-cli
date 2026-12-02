@@ -19,7 +19,7 @@ They have different answers, so separate them:
 
 | | What it is | What it costs | How it shows up |
 |---|---|---|---|
-| **Rate limiting / quota** | Daily or per-minute model quota reached | Wait for the quota to reset or switch models | `RateLimitError`, exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`) |
+| **Rate limiting / quota** | Daily/per-minute model quota reached, or HTTP 429 throttling (including speech/transcription endpoints) | Wait for the quota or `retry_after` window to reset (or switch models when a generation quota is hit) | `RateLimitError`, exit 4 (40 with `GFLOW_CLI_EXIT_CODES=2`) |
 | **A WAF / reCAPTCHA block** | Google's bot-scoring decided a *profile* looks automated | Nothing directly, but that profile is unusable until the score decays | Exit **10**, `WafRejectionError`, `PUBLIC_ERROR_UNUSUAL_ACTIVITY` |
 
 Neither is an account ban. **We have never observed an account ban**, on any of
