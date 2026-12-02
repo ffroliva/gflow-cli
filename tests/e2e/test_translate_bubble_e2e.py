@@ -27,7 +27,9 @@ from gflow_cli.config import reset_settings
 pytestmark = [
     pytest.mark.e2e,
     pytest.mark.e2e_auth,
-    pytest.mark.skipif(sys.platform != "win32", reason="the bubble placement is a Windows behaviour"),
+    pytest.mark.skipif(
+        sys.platform != "win32", reason="the bubble placement is a Windows behaviour"
+    ),
 ]
 
 
@@ -80,7 +82,11 @@ def _on_screen_windows(pids: set[int]) -> list[str]:
         pid = wt.DWORD()
         u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         rect = wt.RECT()
-        if pid.value in pids and u32.IsWindowVisible(hwnd) and u32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        if (
+            pid.value in pids
+            and u32.IsWindowVisible(hwnd)
+            and u32.GetWindowRect(hwnd, ctypes.byref(rect))
+        ):
             if rect.left > -10000 and rect.top > -10000:
                 buf = ctypes.create_unicode_buffer(256)
                 u32.GetWindowTextW(hwnd, buf, 256)

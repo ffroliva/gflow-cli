@@ -229,7 +229,6 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             # down. aacquire so a #478 opt-in wait polls with asyncio.sleep
             # instead of blocking the event loop.
             self._lease = await ProfileLease(profile_dir).aacquire()
-            locale_env = os.getenv("GFLOW_CLI_LOCALE", "en-US")
             channel = channel_for_profile(profile_dir)
             # #477: refuse a bundled-Chromium open of a profile last written by
             # a newer Chromium — downgrade cleanup can shred the session store.
@@ -239,7 +238,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
                 str(profile_dir),
                 headless=False,
                 viewport=cast("ViewportSize", _VIEWPORT),
-                locale=locale_env,
+                locale=os.getenv("GFLOW_CLI_LOCALE", "en-US"),
                 channel=channel,
                 args=[
                     "--disable-blink-features=AutomationControlled",
