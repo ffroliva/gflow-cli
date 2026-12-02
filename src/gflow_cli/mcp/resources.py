@@ -313,59 +313,74 @@ def _utf8_line_prefix(encoded: bytes, budget: int) -> str:
 
 
 def _unclosed_fence(text: str) -> str:
-    """Return the unclosed triple-backtick opening fence if *text* ends mid-block, else ``""``."""
+    """Return the unclosed Markdown code fence if text ends mid-block, else an empty string."""
     fence = ""
     for line in text.splitlines():
         stripped = line.lstrip()
         if not fence:
-            if stripped.startswith("```"):
-                ticks = len(stripped) - len(stripped.lstrip("`"))
-                fence = "`" * ticks
-        elif stripped.startswith(fence) and not stripped[len(fence) :].strip():
-            fence = ""
+            if stripped.startswith((chr(96) * 3, "~~~")):
+                marker = stripped[0]
+                length = len(stripped) - len(stripped.lstrip(marker))
+                fence = marker * length
+        else:
+            marker = fence[0]
+            length = len(stripped) - len(stripped.lstrip(marker))
+            if length >= len(fence) and not stripped[length:].strip():
+                fence = ""
     return fence
 
 
 def _slugify_heading(heading: str) -> str:
-    """Return a URL-safe lowercase slug for a Markdown ``##`` heading."""
+    """Return a URL-safe lowercase slug for a Markdown section heading."""
     return re.sub(r"[^a-z0-9]+", "-", heading.strip().lower()).strip("-") or "section"
 
 
-def _iter_doc_sections(text: str) -> list[tuple[str, str, str]]:
-    """Return ``(slug, heading, full_section_markdown)`` for each ``##`` section in *text*."""
-    sections: list[tuple[str, str, str]] = []
+def _iter_doc_sections(text: str) -> list[tuple[str, str, str, int, int]]:
+    """Return each section with its slug, heading, body, and source offsets."""
+    sections: list[tuple[str, str, str, int, int]] = []
     seen_slugs: dict[str, int] = {}
     current_heading: str | None = None
     current_lines: list[str] = []
+    current_start: int | None = None
     fence = ""
 
-    def _flush() -> None:
-        if current_heading is None:
+    def _flush(end: int) -> None:
+        if current_heading is None or current_start is None:
             return
         base = _slugify_heading(current_heading)
         count = seen_slugs.get(base, 0) + 1
         seen_slugs[base] = count
         slug = base if count == 1 else f"{base}-{count}"
-        sections.append((slug, current_heading, "\n".join(current_lines).rstrip() + "\n"))
+        sections.append(
+            (slug, current_heading, "\n".join(current_lines).rstrip() + "\n", current_start, end)
+        )
 
-    for line in text.splitlines():
+    offset = 0
+    for raw_line in text.splitlines(keepends=True):
+        line_start = offset
+        offset += len(raw_line)
+        line = raw_line.rstrip("\r\n")
         stripped = line.lstrip()
         if not fence:
-            if stripped.startswith("```"):
-                ticks = len(stripped) - len(stripped.lstrip("`"))
-                fence = "`" * ticks
+            if stripped.startswith((chr(96) * 3, "~~~")):
+                marker = stripped[0]
+                length = len(stripped) - len(stripped.lstrip(marker))
+                fence = marker * length
             elif line.startswith("## "):
-                _flush()
+                _flush(line_start)
                 current_heading = line[3:].strip()
                 current_lines = [line]
+                current_start = line_start
                 continue
-        elif stripped.startswith(fence) and not stripped[len(fence) :].strip():
-            fence = ""
+        else:
+            marker = fence[0]
+            length = len(stripped) - len(stripped.lstrip(marker))
+            if length >= len(fence) and not stripped[length:].strip():
+                fence = ""
         if current_heading is not None:
             current_lines.append(line)
-    _flush()
+    _flush(len(text))
     return sections
-
 
 def _truncation_footer(slug: str, omitted_sections: list[tuple[str, str]]) -> str:
     shown = omitted_sections[:_MAX_HEADINGS_IN_FOOTER]
@@ -410,11 +425,10 @@ def _cap_doc(text: str, slug: str) -> str:
         if fence := _unclosed_fence(prefix):
             closing = f"\n{fence}"
     cut_pos = len(prefix)
-    omitted_titles = set(re.findall(r"^##\s+(.+)$", text[cut_pos:], flags=re.MULTILINE))
     omitted = [
         (s_slug, title)
-        for s_slug, title, _body in _iter_doc_sections(text)
-        if title in omitted_titles
+        for s_slug, title, _body, section_start, section_end in _iter_doc_sections(text)
+        if text[max(cut_pos, section_start) : section_end].strip()
     ]
     return f"{prefix}{closing}\n\n{_truncation_footer(slug, omitted)}"
 
@@ -491,10 +505,10 @@ async def docs_section(topic: str, section: str) -> str:
     text = docs_catalog.read(entry)
     sections = _iter_doc_sections(text)
     target = _slugify_heading(section[:100])
-    for s_slug, _title, body in sections:
+    for s_slug, _title, body, _start, _end in sections:
         if s_slug == target:
             return _cap_doc(body, entry.slug)
-    available = [s_slug for s_slug, _title, _body in sections]
+    available = [s_slug for s_slug, _title, _body, _start, _end in sections]
     near = docs_catalog.closest_matches(target, available)
     hint = f" Did you mean {', '.join(near)}?" if near else ""
     raise ResourceNotFoundError(
