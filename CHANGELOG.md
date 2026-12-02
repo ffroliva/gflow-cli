@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Chrome's "Translate this page?" bubble no longer opens at the top-left of the desktop
+  during off-screen generation runs when Chrome's language differs from the page, for
+  example on a Chinese-language Windows. gflow now turns off the profile's translate
+  offer before each generation launch, because the `--disable-features=Translate`
+  switch no longer stops it ([#1695](https://github.com/ffroliva/gflow-cli/issues/1695)).
 - Error messages from the CLI, worker, and MCP now point to a guide that explains the
   error or to its entry in the error reference. The account safety guide also gives
   the correct rate-limit exit codes ([#1686](https://github.com/ffroliva/gflow-cli/issues/1686)).

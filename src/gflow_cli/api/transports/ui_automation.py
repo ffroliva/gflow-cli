@@ -218,6 +218,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
                 browser_proxy_kwargs,
                 channel_for_profile,
                 disable_features_args,
+                disable_translate_offer,
                 ensure_profile_engine_compatible,
                 window_position_args,
             )
@@ -233,6 +234,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             # #477: refuse a bundled-Chromium open of a profile last written by
             # a newer Chromium — downgrade cleanup can shred the session store.
             ensure_profile_engine_compatible(profile_dir, channel)
+            disable_translate_offer(profile_dir)  # #1695, with the lease held
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
                 headless=False,

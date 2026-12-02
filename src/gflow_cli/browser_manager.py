@@ -66,7 +66,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
@@ -227,6 +227,41 @@ def window_position_args(position: str) -> list[str]:
     ``UiAutomationTransport``) so they cannot drift. Login launches stay visible.
     """
     return [f"--window-position={position}"] if position else []
+
+
+def disable_translate_offer(profile_dir: Path) -> None:
+    """Turn off Chrome's offer to translate pages in this profile (#1695).
+
+    The offer is a detached bubble: with the generation window off-screen, Windows
+    places it at (0, 0) over the user's desktop. ``--disable-features=Translate`` does
+    not stop it on Chrome 158, and ``--lang`` stops it only for English pages; the
+    profile pref does both (scripts/dev/spike_translate_bubble.py). Call it with the
+    profile lease held and before Chrome starts, since Chrome rewrites the file on
+    exit. It never aborts a launch, and it leaves a file it cannot read unchanged.
+    """
+    prefs_path = profile_dir / "Default" / "Preferences"
+    try:
+        raw: object = json.loads(prefs_path.read_text("utf-8")) if prefs_path.exists() else {}
+        if not isinstance(raw, dict):
+            return
+        prefs = cast("dict[str, object]", raw)
+        translate = prefs.setdefault("translate", {})
+        if not isinstance(translate, dict):
+            return
+        section = cast("dict[str, object]", translate)
+        if section.get("enabled") is False:
+            return
+        section["enabled"] = False
+        prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = prefs_path.with_name("Preferences.gflow-tmp")  # same dir: replace stays atomic
+        tmp.write_text(json.dumps(prefs), "utf-8")
+        try:
+            os.replace(tmp, prefs_path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    except (OSError, ValueError) as exc:
+        # The class only: a JSON error message can quote the file, which holds account data.
+        log.warning("browser.translate_pref_not_written", error=type(exc).__name__)
 
 
 #: Chrome features gflow turns off on top of the driver's own list (#1140):
