@@ -289,6 +289,24 @@ uses it for "findings present". Exit 80 is not an error either: see
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 
+Two video model errors stop a request before submission.
+
+- `model-mode-incompatibility` (exit 17) means gflow does not accept the selected
+  model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
+- `video-model-selection` (exit 18) means gflow could not select the requested
+  model in Flow's picker. Nothing was submitted. This is usually transient, so run the
+  command again; if it persists, Flow's model picker may have changed.
+- `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
+  this Google account has no Flow entitlement. Nothing expired and nothing was charged, and
+  signing in again cannot change it. Flow needs an age-verified account (18 or older) in a
+  supported country; a Google AI or qualifying Workspace plan is needed only for some
+  features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
+  and open https://flow.google.com on this account to confirm.
+
+`media-attribution` (exit 26) means gflow could not establish which project
+assets the request produced. Inspect the project's recent results before
+submitting again, since the generation may already have been billed.
+
 ### Envelopes built without an error class
 
 These are built by hand in the MCP server or the worker queue, and carry the same

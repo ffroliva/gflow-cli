@@ -317,6 +317,11 @@ reuse) is project-scoped; mirrors `gflow scene` / `gflow data` ergonomics. Use `
 positional `<id|name>`. Exit codes are **reused** (not-found → 11 `ConfigurationError`; reuse poll-timeout →
 9 `TransportTimeoutError`, with the `entityId` surfaced in the hint so the paid image isn't re-spent).
 
+On an account served flow.google.com, `CharacterNotFoundError` (exit 11) means
+the project has no active character matching the supplied ID or name. Run
+`gflow character list --project <id>` to check the available characters. If
+you removed the character, look in the project's Trash.
+
 Model aliases resolve via the existing picker (`nano-banana-2 → NARWHAL`, `omni-flash/r2v → abra_r2v_10s`);
 never hard-code wire names in user-facing help — see [[cli-model-aliases-verify-in-docs]].
 
