@@ -107,6 +107,9 @@ async def _bubbles_after_launch(home: Path) -> list[str]:
     transport = UiAutomationTransport()
     await transport.setup(profile)  # standalone: the transport owns the launch
     try:
+        page = transport._page  # noqa: SLF001 - the e2e checks what loaded
+        # setup() swallows a failed goto; no Flow page would make "no bubble" vacuous.
+        assert page is not None and ".google" in page.url, page.url if page else None
         seen: list[str] = []
         for _ in range(10):  # the offer follows page-language detection
             await asyncio.sleep(1)
@@ -122,7 +125,8 @@ async def _bubbles_after_launch(home: Path) -> list[str]:
 def _off_screen_chrome(monkeypatch: pytest.MonkeyPatch) -> Path:
     if not is_playwright_chrome_channel_available():
         pytest.skip("needs Google Chrome at Playwright's channel path")
-    monkeypatch.delenv("GFLOW_CLI_BROWSER_WINDOW_POSITION", raising=False)  # the default
+    # Explicit, not the default: a .env placing the window on screen would read as a bubble.
+    monkeypatch.setenv("GFLOW_CLI_BROWSER_WINDOW_POSITION", "-30000,-30000")
     reset_settings()
     return Path(os.environ["GFLOW_CLI_HOME"])
 

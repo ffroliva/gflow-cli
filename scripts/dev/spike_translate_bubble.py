@@ -31,6 +31,10 @@ from typing import Any
 from playwright.async_api import async_playwright
 
 from gflow_cli.browser_manager import disable_features_args, window_position_args
+from gflow_cli.config import BrowserEngine
+
+# The script launches plain Playwright, so it reads that driver's list, whatever engine is set.
+_FEATURES = disable_features_args(BrowserEngine.PLAYWRIGHT)
 
 _TEXT = {
     "en": "The quick brown fox jumps over the lazy dog while the weather stays warm and "
@@ -153,7 +157,7 @@ async def _observe(profile: Path, url: str, extra: list[str]) -> dict[str, Any]:
                 "--disable-blink-features=AutomationControlled",
                 "--disable-dev-shm-usage",
                 *window_position_args("-30000,-30000"),
-                *disable_features_args(),
+                *_FEATURES,
                 *extra,
             ],
         )
@@ -213,15 +217,18 @@ async def _main(ui: str) -> None:
         ("pt page, Preferences translate.enabled=false", "pt", [], False, False),
         ("existing profile, merged pref before 2nd launch", "en", [], None, True),
         ("--disable-translate", "en", ["--disable-translate"], None, False),
-        (
-            "--disable-features += TranslateUI,TranslateRanker (one switch, last wins)",
-            "en",
-            [disable_features_args()[-1] + ",TranslateUI,TranslateRanker"],
-            None,
-            False,
-        ),
-        ("baseline again (control holds)", "en", [], None, False),
     ]
+    if _FEATURES:  # empty when the driver bundle cannot be read; then there is no switch to extend
+        arms.append(
+            (
+                "--disable-features += TranslateUI,TranslateRanker (one switch, last wins)",
+                "en",
+                [_FEATURES[-1] + ",TranslateUI,TranslateRanker"],
+                None,
+                False,
+            )
+        )
+    arms.append(("baseline again (control holds)", "en", [], None, False))
     try:
         for name, lang, extra, pref, existing in arms:
             result = await _arm(name, base + lang, ui, extra, pref, existing)

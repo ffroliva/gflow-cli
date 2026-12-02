@@ -53,8 +53,9 @@ exited, and it kept every other key it had written.
 
 Before each generation launch, with the profile lease held, gflow merges
 `translate.enabled: false` into the profile's `Default/Preferences`
-(`browser_manager.disable_translate_offer`). Login launches are unchanged; their window is
-visible, so the bubble opens beside it.
+(`browser_manager.disable_translate_offer`). Login launches do not write it; their window is
+visible. The preference stays in the profile, so after a generation run a login on the same
+profile does not offer translation either.
 
 ## Verification
 

@@ -242,11 +242,11 @@ def disable_translate_offer(profile_dir: Path) -> None:
     prefs_path = profile_dir / "Default" / "Preferences"
     try:
         raw: object = json.loads(prefs_path.read_text("utf-8")) if prefs_path.exists() else {}
-        if not isinstance(raw, dict):
-            return
-        prefs = cast("dict[str, object]", raw)
-        translate = prefs.setdefault("translate", {})
-        if not isinstance(translate, dict):
+        prefs = cast("dict[str, object]", raw) if isinstance(raw, dict) else None
+        translate = prefs.setdefault("translate", {}) if prefs is not None else None
+        if prefs is None or not isinstance(translate, dict):
+            # Not a shape Chrome writes; leave it alone, but say why the bubble may stay.
+            log.warning("browser.translate_pref_not_written", error="unexpected_shape")
             return
         section = cast("dict[str, object]", translate)
         if section.get("enabled") is False:
@@ -254,9 +254,11 @@ def disable_translate_offer(profile_dir: Path) -> None:
         section["enabled"] = False
         prefs_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = prefs_path.with_name("Preferences.gflow-tmp")  # same dir: replace stays atomic
+        tmp.unlink(missing_ok=True)  # O_EXCL below: created owner-only, never a leftover's mode
         try:
-            tmp.write_text(json.dumps(prefs), "utf-8")
-            os.chmod(tmp, 0o600)  # the file holds account data; Chrome keeps it owner-only
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # holds account data
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(json.dumps(prefs))
             os.replace(tmp, prefs_path)
         finally:
             tmp.unlink(missing_ok=True)
@@ -268,7 +270,8 @@ def disable_translate_offer(profile_dir: Path) -> None:
 #: Chrome features gflow turns off on top of the driver's own list (#1140):
 #: CloudSyncedFolderChecker's startup task (a Windows cloud-files COM call) can never
 #: answer, and Chrome's shutdown, headed or headless, waits on it until the 30 s
-#: close timeout. Translate: Playwright 1.65 stopped disabling it, patchright 1.64 still does.
+#: close timeout. Translate: Playwright 1.65 stopped disabling it, patchright 1.64 still does;
+#: it no longer keeps Chrome 158's translate bubble closed, which disable_translate_offer does.
 _EXTRA_DISABLED_FEATURES = ("Translate", "CloudSyncedFolderChecker")
 
 # Where Playwright 1.65 builds its switch; the pin tests fail loudly if this moves.
