@@ -103,6 +103,8 @@ async def test_no_spend_refuses_4k_before_profile_client_or_queue(
     assert error["next_action"] == "fix_input"
     assert error["retryable"] is False
     assert "2k" in error["remediation_hint"]
+    # 4K needs a server started without --no-spend; a bare "use 2k" reads as a retry.
+    assert "without --no-spend" in error["remediation_hint"]
     assert error["docs"] == "gflow://docs/configuration"
     assert await server.read_resource(error["docs"])
 

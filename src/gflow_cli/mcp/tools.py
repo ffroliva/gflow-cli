@@ -1863,7 +1863,10 @@ async def gflow_upscale_image(
         raise ConfigurationError(
             "MCP no-spend mode allows only 2k image upscales.",
             status=403,
-            remediation_hint="Use scale='2k' to upscale within the image quota.",
+            remediation_hint=(
+                "A 4k upscale needs an MCP server started without --no-spend; "
+                "scale='2k' stays available here and draws from the image quota."
+            ),
         )
 
     resolved = _resolve_and_validate_profile(profile)

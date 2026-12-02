@@ -256,6 +256,9 @@ def _apply_no_spend_policy() -> None:
     path for prompt injection to probe, no reliance on the model honoring an
     error. Tools bind via import-time decorators, so the policy runs as a
     post-registration removal rather than an ``if`` around each decorator.
+
+    The one exception is ``gflow_upscale_image``: its 2K scale draws only from the
+    image quota, so the tool stays registered and refuses other scales per call (#1688).
     """
     _sync_instructions()
     if not no_spend_active():
