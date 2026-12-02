@@ -166,11 +166,12 @@ async def test_the_message_names_the_requirement_the_user_can_act_on() -> None:
     err = await _raise_on(_Page("https://flow.google.com/unavailable", unavailable=1))
     assert err is not None
     text = f"{err} {getattr(err, 'remediation_hint', '') or ''}".casefold()
-    assert "subscription" in text or "google ai" in text, text
+    assert "age-verified" in text and "18" in text, text
+    assert "supported" in text, text
+    assert "google ai" in text and "only for" in text, text
+    assert "flow needs a google ai" not in text, text
     assert "support.google.com/flow/answer/16353333" in text, (
-        "cite Google's own eligibility page rather than paraphrasing rules that "
-        "change — region, age and plan are all requirements and only one of them "
-        "was measured here"
+        "cite Google's own eligibility page alongside current age/region eligibility rules"
     )
 
 

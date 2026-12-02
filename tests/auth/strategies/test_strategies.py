@@ -691,16 +691,13 @@ class TestInternalChromiumStrategy:
             with pytest.raises(AuthBrowserRejectedError) as excinfo:
                 await strategy.login(profile_dir, headless=False)
 
-        # This used to assert the hint said "--browser chrome" / "GFLOW_CLI_AUTH_BROWSER=chrome",
-        # i.e. "you picked the wrong binary, pick Chrome". The 2026-09-08 spike disproved
-        # that: bundled Chromium signed in fine WITH the anti-automation flags, and real
-        # Chrome was rejected WITHOUT them. Pinning the old advice would have kept a
-        # now-wrong remediation on the one exit code whose whole job is to explain this.
-        # Assert the cause, which is what stays true.
+        # RealChromeStrategy catches AuthBrowserRejectedError and falls back to passive
+        # capture, so exit 14 only escapes from InternalChromiumStrategy (#1702).
         hint = excinfo.value.remediation_hint
         assert hint is not None
         assert "navigator.webdriver" in hint
-        assert "gflow auth login" in hint
+        assert "gflow auth login --browser chrome" in hint
+        assert "--profile" in hint
         mock_ctx.close.assert_called_once()
 
 

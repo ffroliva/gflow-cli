@@ -265,7 +265,7 @@ uses it for "findings present". Exit 80 is not an error either: see
 | `https://gflow-cli.dev/errors/profile-locked` | `ProfileLockedError` | 11 | `no` | `wait` |
 | `https://gflow-cli.dev/errors/auth-login-timeout` | `AuthLoginTimeoutError`, `IdentityRecheckPendingError` | 12 | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/security` | `SecurityError` | 13 | `no` | `fix_input` |
-| `https://gflow-cli.dev/errors/auth-browser-rejected` | `AuthBrowserRejectedError` | 14 | `no` | `reauth` |
+| `https://gflow-cli.dev/errors/auth-browser-rejected` | `AuthBrowserRejectedError` | 14 | `no` | `fix_input` |
 | `https://gflow-cli.dev/errors/browser-session-closed` | `BrowserSessionClosedError` | 15 | `maybe` | `retry` |
 | `https://gflow-cli.dev/errors/relaunch-failed` | `RelaunchFailed` | 15 | `no` | `retry` |
 | `https://gflow-cli.dev/errors/data-integrity` | `DataIntegrityError` | 16 | `maybe` | `fix_input` |
@@ -303,8 +303,9 @@ Two video model errors stop a request before submission.
 - `model-mode-incompatibility` (exit 17) means gflow does not accept the selected
   model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
 - `video-model-selection` (exit 18) means gflow could not select the requested
-  model in Flow's picker. Nothing was submitted. This is usually transient, so run the
-  command again; if it persists, Flow's model picker may have changed.
+  `--model` in Flow's picker (already probed twice). Nothing was submitted. Choose a
+  model offered for the account (`gflow models`) or omit `--model` for Flow's default;
+  if Flow's picker shows the model and selection still fails, report issue #125.
 - `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
   this Google account has no Flow entitlement. Nothing expired and nothing was charged, and
   signing in again cannot change it. Flow needs an age-verified account (18 or older) in a

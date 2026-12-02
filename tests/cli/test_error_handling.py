@@ -16,10 +16,12 @@ from gflow_cli.errors import (
     AuthExpiredError,
     AuthLoginTimeoutError,
     ContentPolicyError,
+    FlowAccessUnavailableError,
     GFlowError,
     NetworkError,
     RateLimitError,
     SecurityError,
+    VideoModelSelectionError,
     WireFormatError,
 )
 
@@ -610,29 +612,28 @@ class TestAuthLoginErrors:
         assert result.exit_code == 11, result.output
         assert "Session saved" not in result.output
 
-    def test_browser_rejected_exits_14_names_the_real_discriminator(self) -> None:
-        """AuthBrowserRejectedError blames the automation signal, not the binary.
+    def test_browser_rejected_exits_14_directs_to_chrome_install_and_flag(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """AuthBrowserRejectedError only escapes from InternalChromiumStrategy (#1702).
 
-        This test previously asserted the guidance "rerun with `--browser chrome`"
-        and "set GFLOW_CLI_AUTH_BROWSER=chrome", on the premise that Google rejects
-        Playwright's bundled Chromium. The 2026-09-08 spike disproved that premise:
-        bundled Chromium signed in normally *with* the stealth flags, while real
-        Chrome *without* them was rejected at /v3/signin/rejected in 17.5 s. The
-        discriminator is `navigator.webdriver`, not the browser.
-
-        So the old assertions were pinning advice that would send a user to swap
-        browsers over a setting — a test protecting a defect. They are inverted here
-        deliberately: the disproved advice must NOT come back.
+        RealChromeStrategy catches AuthBrowserRejectedError internally and falls back
+        to passive capture, so exit 14 only reaches the caller when `--browser internal`
+        was passed or Chrome is missing (`--browser auto` fallback). Advising a bare
+        `gflow auth login` repeats the internal launch; direct the user to install
+        Google Chrome and run `gflow auth login --browser chrome` with the same profile.
         """
+        monkeypatch.setenv("COLUMNS", "300")
         result = self._invoke_auth_login(AuthBrowserRejectedError())
         assert result.exit_code == 14, result.output
-        assert "Login browser rejected" in result.output
-        assert "navigator.webdriver" in result.output
-        assert "retries automatically" in result.output
-        # The disproved guidance must stay gone.
-        assert "--browser chrome" not in result.output
-        assert "GFLOW_CLI_AUTH_BROWSER=chrome" not in result.output
-        assert "Session saved" not in result.output
+        plain = _plain(result.output)
+        assert "Login browser rejected" in plain
+        assert "navigator.webdriver" in plain
+        assert "Google Chrome" in plain
+        assert "gflow auth login --browser chrome" in plain
+        assert "--profile" in plain
+        assert "Re-run `gflow auth login`;" not in plain
+        assert "Session saved" not in plain
 
     def test_untyped_exception_exits_1_and_keeps_bracketed_text(
         self, monkeypatch: pytest.MonkeyPatch
@@ -658,3 +659,91 @@ class TestAuthLoginErrors:
         assert "Unexpected error during login" in plain
         assert "gflow-cli[chain]" in plain
         assert "Session saved" not in plain
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_exit", "expected_action", "expected_doc", "must_contain", "must_omit"),
+    [
+        (
+            AuthBrowserRejectedError(),
+            14,
+            "fix_input",
+            "authentication",
+            ("Google Chrome", "gflow auth login --browser chrome", "--profile"),
+            ("Re-run `gflow auth login`;",),
+        ),
+        (
+            VideoModelSelectionError(detail="Flow offered: ['Veo 3.1 - Lite']"),
+            18,
+            "fix_input",
+            "errors",
+            ("--model", "gflow models", "issue #125"),
+            ("transient", "retry the command"),
+        ),
+        (
+            FlowAccessUnavailableError(detail="unavailable", retryable=False),
+            39,
+            "none",
+            "errors",
+            (
+                "18",
+                "age-verified",
+                "supported",
+                "only for",
+                "support.google.com/flow/answer/16353333",
+            ),
+            ("Flow needs a Google AI Plus",),
+        ),
+    ],
+    ids=["exit-14-browser-rejected", "exit-18-video-model-selection", "exit-39-flow-access"],
+)
+def test_exits_14_18_39_cli_json_and_mcp_envelopes(
+    exc: GFlowError,
+    expected_exit: int,
+    expected_action: str,
+    expected_doc: str,
+    must_contain: tuple[str, ...],
+    must_omit: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    install_log_capture: structlog.testing.LogCapture,
+) -> None:
+    """#1702: CLI text, CLI --json, and MCP envelopes agree for exits 14, 18, and 39."""
+    import json as json_mod
+
+    from gflow_cli.mcp.tools import _gflow_error_dict  # pyright: ignore[reportPrivateUsage]
+
+    monkeypatch.setenv("COLUMNS", "300")
+    _patch_profile_resolution(monkeypatch, tmp_path, "gflow_cli.cli_video")
+    monkeypatch.setattr("gflow_cli.cli_video._run_t2v", _make_raiser(exc))
+
+    runner = CliRunner()
+    cli_res = runner.invoke(main, ["video", "t2v", "test prompt"])
+    assert any(e.get("event") == "error_raised" for e in install_log_capture.entries)
+    assert cli_res.exit_code == expected_exit, cli_res.output
+    plain = _plain(cli_res.output)
+    assert f"Docs: gflow docs {expected_doc}" in plain
+
+    json_res = runner.invoke(main, ["video", "t2v", "test prompt", "--json"])
+    assert json_res.exit_code == expected_exit, json_res.output
+    json_err = json_mod.loads(json_res.output)["error"]
+    mcp_err = _gflow_error_dict(exc)
+
+    for env in (json_err, mcp_err):
+        assert env["charged"] == "no"
+        assert env["next_action"] == expected_action
+        assert env["retryable"] is False
+
+    assert json_err["exit_code"] == expected_exit
+    assert json_err["docs"] == f"gflow docs {expected_doc}"
+    assert mcp_err["docs"] == f"gflow://docs/{expected_doc}"
+
+    for token in must_contain:
+        assert token in plain, f"missing {token!r} in CLI output: {plain}"
+        assert token in json_err["remediation_hint"]
+        assert token in mcp_err["remediation_hint"]
+        assert token in mcp_err["message"]
+    for forbidden in must_omit:
+        assert forbidden.casefold() not in plain.casefold()
+        assert forbidden.casefold() not in json_err["remediation_hint"].casefold()
+        assert forbidden.casefold() not in mcp_err["message"].casefold()

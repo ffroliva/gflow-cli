@@ -107,7 +107,8 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `9` | `44` | `TransportTimeoutError` | `retry` if `charged: no`, else `reconcile` |
 | `10` | `10` | `WafRejectionError` (HTTP 403 / `UNUSUAL_ACTIVITY` cooldown) | Check [ACCOUNT_SAFETY.md](ACCOUNT_SAFETY.md) |
 | `11` | `11` | `ConfigurationError`, `ProfileLockedError`, `ProfileAccessError`, `ProfileEngineDowngradeError` | Fix config/profile or `wait` |
-| `12`, `14`, `38` | `12`, `14`, `38` | Interactive login timeout / browser rejected / account chooser | `reauth` (`--browser chrome`) |
+| `12`, `38` | `12`, `38` | Interactive login timeout / account chooser | `reauth` (`--browser chrome`) |
+| `14` | `14` | `AuthBrowserRejectedError` (internal login browser rejected) | `fix_input` (install Chrome, `--browser chrome`) |
 | `13` | `13` | `SecurityError` (path escapes `GFLOW_CLI_HOME` or `GFLOW_CLI_OUTPUT_DIR`) | Fix path |
 | `15` | `15` | `BrowserSessionClosedError` / `RelaunchFailed` | `retry` |
 | `16`, `34` | `16`, `34` | `DataStoreError`, `SyncPartialError` | Check [DATA_LAYER.md](DATA_LAYER.md) |

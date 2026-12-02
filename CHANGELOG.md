@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Align remediation text and `next_action` for exits 14 (`AuthBrowserRejectedError`), 18
+  (`VideoModelSelectionError`), and 39 (`FlowAccessUnavailableError`) with their actual
+  raising paths and Google's current Flow eligibility rules ([#1702](https://github.com/ffroliva/gflow-cli/issues/1702)).
 - Error messages from the CLI, worker, and MCP now point to a guide that explains the
   error or to its entry in the error reference. The account safety guide also gives
   the correct rate-limit exit codes ([#1686](https://github.com/ffroliva/gflow-cli/issues/1686)).

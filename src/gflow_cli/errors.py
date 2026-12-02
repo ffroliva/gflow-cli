@@ -787,17 +787,16 @@ class ModelModeIncompatibilityError(ConfigurationError):
 
 class VideoModelSelectionError(ConfigurationError):
     """Raised when the requested video model could not be selected in Flow's UI
-    for an i2v generation (issue #125).
+    (issue #125).
 
-    The model picker option was not found (e.g. a selector drift / render race).
-    For i2v this is FATAL rather than a silent fallback: leaving Flow on its
-    default model (``omni-flash``) would drop the start/end frames and route to
-    T2V, charging a credit for a text-only video. Raised pre-submit by the
-    transport, so no credit is spent.
+    ``_select_video_model`` already probes Flow's model picker twice before
+    raising and lists the options offered for the account in ``detail``. Raising
+    pre-submit prevents a silent fallback to Flow's default model (which for
+    i2v would drop start/end frames and charge a text-only clip), so no credit
+    is spent.
 
-    Distinct exit code 18 so scripted callers can branch on "the model UI failed"
-    (a retryable transport/selector issue) versus exit 17 "I picked an
-    incompatible model" (a request mistake).
+    Distinct exit code 18 separates "Flow's picker did not offer or select the
+    requested model" from exit 17 "mode/model combination rejected locally".
     """
 
     problem_type = "https://gflow-cli.dev/errors/video-model-selection"
@@ -805,10 +804,11 @@ class VideoModelSelectionError(ConfigurationError):
     next_action = "fix_input"
     title = "Could not select the requested video model"
     _default_remediation = (
-        "gflow could not select the requested model in Flow's editor (the model "
-        "picker option was not found). This is usually transient — retry the "
-        "command. If it persists, Flow's model-picker UI may have changed; please "
-        "report it referencing issue #125."
+        "gflow could not select the requested `--model` in Flow's model picker "
+        "(the picker was already checked twice). Choose a model offered for this "
+        "account (`gflow models`), or omit `--model` to use Flow's default. If "
+        "Flow's web picker shows the model and selection still fails, report it "
+        "referencing issue #125."
     )
 
 
@@ -1229,7 +1229,7 @@ class FlowAccessUnavailableError(GFlowError):
     **Not retryable, and that is the point.** Before this existed the state had no route,
     so the editor sweep reported the only thing it could see and told the user Google had
     changed its frontend — measured as an A/B on 2026-09-15, exit 23 before, 39 after.
-    Not 3 or 8 (nothing expired; a re-login cannot buy a subscription) and not 23
+    Not 3 or 8 (nothing expired; a re-login cannot change account eligibility) and not 23
     (nothing drifted; the app loaded and routed to a component built for this state).
 
     Detected by component, not by URL or status: there is no entitlement field on the
@@ -1237,10 +1237,9 @@ class FlowAccessUnavailableError(GFlowError):
     The evidence, the four refuted alternatives, and the surfaces this does **not**
     cover are in ``docs/superpowers/spikes/2026-09-15-unentitled-account-signal.md``.
 
-    The remediation cites Google's eligibility page rather than paraphrasing it: Flow
-    wants age verification, a supported region *and* a paid plan, and only the missing
-    plan was measured here. Asserting which one failed would be the confident guess this
-    class exists to stop.
+    The remediation cites Google's eligibility page: Flow requires an age-verified
+    account (18+) in a supported country or region; basic video generation and editing
+    do not require a paid plan, while Google AI or Workspace tiers unlock extra features.
     """
 
     problem_type = "https://gflow-cli.dev/errors/flow-access-unavailable"
@@ -1248,10 +1247,10 @@ class FlowAccessUnavailableError(GFlowError):
     next_action = "none"
     title = "This Google account cannot reach Flow"
     _default_remediation = (
-        "Google Flow served its unavailable screen for this account. Flow needs a "
-        "Google AI Plus, Pro or Ultra subscription (or a qualifying Workspace plan), "
-        "an age-verified account, and a supported region — check which applies at "
-        "https://support.google.com/flow/answer/16353333 and open "
+        "Google Flow served its unavailable screen for this account. Flow requires "
+        "an age-verified account (18 or older) in a supported country or region; a "
+        "Google AI or qualifying Workspace plan is needed only for certain features "
+        "— check https://support.google.com/flow/answer/16353333 and open "
         "https://flow.google.com in a browser on this account to confirm. Signing in "
         "again cannot change it."
     )
@@ -1503,17 +1502,17 @@ class IdentityRecheckPendingError(AuthLoginTimeoutError):
 
 
 class AuthBrowserRejectedError(GFlowError):
-    """Raised when Google rejects the login browser before sign-in can complete."""
+    """Raised when Google rejects the internal login browser before sign-in completes."""
 
     problem_type = "https://gflow-cli.dev/errors/auth-browser-rejected"
     charged = "no"
-    next_action = "reauth"
+    next_action = "fix_input"
     title = "Login browser rejected"
     _default_remediation = (
-        "Google's sign-in rejected this browser for advertising automation "
-        "(navigator.webdriver), not for being Chromium. Re-run `gflow auth login`; "
-        "with Google Chrome installed, the `chrome` strategy retries automatically "
-        "on a path with no automation surface."
+        "Google's sign-in rejected the internal Chromium browser for advertising "
+        "automation (navigator.webdriver). Install Google Chrome and run "
+        "`gflow auth login --browser chrome` (keep `--profile <name>` if you passed "
+        "one) so login can fall back to Chrome without an automation surface."
     )
 
 
