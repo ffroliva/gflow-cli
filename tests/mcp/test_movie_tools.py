@@ -109,7 +109,7 @@ def test_a_refused_inline_manifest_never_replaces_the_stored_one(world: dict[str
     _refused(_call(world, manifest_toml=bad, run_id="keep", max_credits=100), "output_dir")
 
     assert stored.read_text(encoding="utf-8") == good
-    assert not stored.with_name("movie.toml.pending").exists()
+    assert not list(stored.parent.glob("*.pending"))  # the refused staging file is gone
 
 
 def test_the_worker_rechecks_a_manifest_changed_after_it_was_queued(world: dict[str, Any]) -> None:
@@ -443,7 +443,10 @@ def test_a_run_with_the_real_recorder_completes(world: dict[str, Any]) -> None:
     assert {s["status"] for s in saved["scenes"].values()} == {"completed"}
 
 
-def test_an_explicit_headed_run_without_a_display_is_refused(world: dict[str, Any]) -> None:
+@pytest.mark.parametrize("visibility", ["headed", "HEADED"])
+def test_an_explicit_headed_run_without_a_display_is_refused(
+    world: dict[str, Any], visibility: str
+) -> None:
     """A headed browser cannot open on a server with no display: refused before queueing."""
     from gflow_cli.mcp import movie_tools
 
@@ -453,7 +456,7 @@ def test_an_explicit_headed_run_without_a_display_is_refused(world: dict[str, An
             manifest_toml=_manifest(("s1",)),
             run_id="nodisplay",
             max_credits=100,
-            browser_visibility="headed",
+            browser_visibility=visibility,
         )
 
     _refused(result, "display")

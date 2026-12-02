@@ -9,7 +9,9 @@ directory; what flow.google.com cannot drive yet is refused before any browser s
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 from pathlib import Path, PureWindowsPath
 from typing import Annotated, Any
 
@@ -126,8 +128,11 @@ def _checked_and_stored(
     source = path
     if manifest_toml is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        source = path.with_name(path.name + ".pending")
-        source.write_text(manifest_toml, encoding="utf-8")
+        # Created exclusively under a fresh name, so the write never follows a planted link.
+        fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".pending")
+        with os.fdopen(fd, "w", encoding="utf-8") as staged:
+            staged.write(manifest_toml)
+        source = Path(name)
     try:
         manifest = _checked(source, flow_host)
         if clips_dir is None and manifest.output_dir:
@@ -212,7 +217,8 @@ async def gflow_movie_run(  # noqa: PLR0913
     settings = get_settings()
     cap = max_credits if max_credits is not None else settings.max_credits
     problem = _input_problem(manifest_path, manifest_toml, run_id, cap)
-    if problem is None and browser_visibility == "headed" and not has_display():
+    headed = (browser_visibility or "").lower() == "headed"  # the parameter is case-insensitive
+    if problem is None and headed and not has_display():
         problem = "browser_visibility='headed' needs a display, and this server has none."
     if problem is not None:
         return _bad(problem)
