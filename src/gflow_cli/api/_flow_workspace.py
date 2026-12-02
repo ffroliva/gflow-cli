@@ -29,6 +29,7 @@ from gflow_cli.api.video import (
 )
 from gflow_cli.errors import (
     AuthExpiredError,
+    BrowserSessionClosedError,
     SceneConcatError,
     TransportTimeoutError,
     WireFormatError,
@@ -256,6 +257,9 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             return await migrated_composer.create_project(page, title)
+        except BrowserSessionClosedError as exc:
+            await self._capture_incident(exc, phase="project.create")
+            raise
         finally:
             self._checkin_page(page)
 
