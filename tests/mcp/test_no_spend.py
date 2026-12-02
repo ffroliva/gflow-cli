@@ -198,3 +198,21 @@ def test_falsy_dotenv_value_does_not_gate(
     reset_settings()
 
     assert registered_server.no_spend_active() is False
+
+
+@pytest.mark.parametrize(("dotenv", "announced"), [("GFLOW_MCP_NO_SPEND=1", True), ("", False)])
+def test_startup_line_states_no_spend_whatever_its_source(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys, dotenv: str, announced: bool
+) -> None:
+    """#1700: a server put in no-spend mode by .env says so, like one started with the flag."""
+    from gflow_cli.cli import _activate_no_spend
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
+    monkeypatch.chdir(tmp_path)
+    _dotenv(tmp_path / ".env", dotenv)
+    reset_settings()
+
+    _activate_no_spend(False)
+
+    assert ("no-spend mode" in capsys.readouterr().err) is announced
