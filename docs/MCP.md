@@ -466,8 +466,9 @@ rather than refused. Every read-only tool stays available. Image upscale stays a
 }
 ```
 
-Setting `GFLOW_MCP_NO_SPEND=1` in the environment does the same thing and also
-covers `gflow serve`. `gflow mcp setup` writes the plain (spending) block above —
+Setting `GFLOW_MCP_NO_SPEND=1` in the environment, or in a `.env` file, does the same
+thing and also covers `gflow serve`. An MCP client starts the server from a working
+directory it chooses, so put the line in `$GFLOW_CLI_HOME/.env` rather than a project `.env`. A project `.env` that sets it to `0` still wins over the home file; the server's startup line on stderr says when no-spend is on. `gflow mcp setup` writes the plain (spending) block above —
 add the flag or the env var yourself if you want the read-only server.
 
 ##### Option B: Local Clone (Development)

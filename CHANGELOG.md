@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `GFLOW_MCP_NO_SPEND` set in a `.env` file now enables no-spend mode for `gflow mcp run`
+  and `gflow serve`, as `.env.template` documents. Before, only the process environment
+  or `--no-spend` did, so the credit-spending tools stayed listed
+  ([#1700](https://github.com/ffroliva/gflow-cli/issues/1700)).
 - The remediation for three errors now names the step that works where they are raised
   ([#1702](https://github.com/ffroliva/gflow-cli/issues/1702)): exit 14 (login browser
   rejected) says to install Google Chrome and sign in with `--browser chrome`, since only
