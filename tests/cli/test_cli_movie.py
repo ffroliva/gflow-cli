@@ -357,7 +357,10 @@ class TestMovieRunLive:
         with (
             patch("gflow_cli.cli_movie._resolve_profile", return_value="default"),
             patch("gflow_cli.cli_movie._make_provider_dir", return_value=tmp_path / "profile"),
-            patch("gflow_cli.cli_movie.run_movie", new=AsyncMock(return_value=partial)),
+            patch(
+                "gflow_cli.cli_movie.run_movie",
+                new=AsyncMock(return_value=MagicMock(partial=partial)),
+            ),
         ):
             result = CliRunner().invoke(cli_main, ["movie", "run", str(manifest)])
 
@@ -694,7 +697,7 @@ class TestRunMovieOrchestrator:
             patch("gflow_cli.services.movie_run.recover_clip", new=mock_fetch),
         ):
             mock_recorder_cls.open.return_value = MagicMock()
-            partial = await run_movie(
+            result = await run_movie(
                 manifest=manifest,
                 state=state,
                 state_path=state_path,
@@ -706,7 +709,7 @@ class TestRunMovieOrchestrator:
 
         mock_generate.assert_not_called()
         mock_fetch.assert_not_called()
-        assert partial is False
+        assert result.partial is False
 
     @pytest.mark.parametrize("local_path", [None, "deleted.mp4"])
     async def test_refetches_billed_scene_without_a_local_file_1717(
@@ -743,7 +746,7 @@ class TestRunMovieOrchestrator:
             patch("gflow_cli.services.movie_run.recover_clip", new=mock_fetch),
         ):
             rec.open.return_value = MagicMock()
-            partial = await run_movie(
+            result = await run_movie(
                 manifest=manifest,
                 state=state,
                 state_path=state_path,
@@ -761,7 +764,7 @@ class TestRunMovieOrchestrator:
         assert state.scenes["s2"].flow_operation_id == "wf-2"
         saved = json.loads(state_path.read_text(encoding="utf-8"))
         assert saved["scenes"]["s2"]["local_path"] == str(fetched)
-        assert partial is False
+        assert result.partial is False
 
     async def test_failed_refetch_reports_billed_not_downloaded_1717(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -791,7 +794,7 @@ class TestRunMovieOrchestrator:
             patch("gflow_cli.services.movie_run.recover_clip", new=AsyncMock(side_effect=failure)),
         ):
             rec.open.return_value = MagicMock()
-            partial = await run_movie(
+            result = await run_movie(
                 manifest=manifest,
                 state=state,
                 state_path=tmp_path / "m-state.json",
@@ -804,7 +807,7 @@ class TestRunMovieOrchestrator:
         mock_generate.assert_not_called()
         assert state.scenes["s2"].status == "completed"
         assert state.scenes["s2"].local_path is None
-        assert partial is True
+        assert result.partial is True
         out = capsys.readouterr().out
         assert "billed, not downloaded" in out
         assert "m2" in out

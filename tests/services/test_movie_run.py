@@ -1,0 +1,189 @@
+"""The movie run service (#1459): no stdout, typed per-scene result, `submitted` resume."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import structlog
+
+from gflow_cli.api.transports.migrated_recover import RecoveredClip
+from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
+from gflow_cli.composition import Scene, StyleSpec, compose_prompt
+from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
+from gflow_cli.observability import configure_logging
+from gflow_cli.services import movie_run
+
+
+def _manifest(*scene_ids: str) -> MovieManifest:
+    return MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=tuple(Scene(id=sid, action=f"action {sid}") for sid in scene_ids),
+    )
+
+
+class _Client:
+    """Flow client double: each submit takes the next outcome; reports acceptance first."""
+
+    def __init__(self, outcomes: list[str | Exception]) -> None:
+        self.outcomes = outcomes
+        self.submits = 0
+        self.page = MagicMock()
+
+    async def __aenter__(self) -> _Client:
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+    async def generate_video(self, *, out_dir: Path, on_started: Any, **kwargs: Any) -> VideoResult:
+        self.submits += 1
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome  # refused before Flow accepted it: nothing billed
+        on_started(VideoStarted(media_id=outcome))
+        path = out_dir / f"{outcome}.mp4"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"clip")
+        return VideoResult(
+            status=VideoStatus(media_id=outcome, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+            local_path=path,
+            flow_operation_id=f"op-{outcome}",
+        )
+
+
+async def _run(
+    tmp_path: Path,
+    manifest: MovieManifest,
+    state: MovieState,
+    client: _Client,
+    *,
+    progress: Any = None,
+) -> movie_run.MovieRunResult:
+    async def recover(page: object, **kw: Any) -> RecoveredClip:
+        path = Path(kw["out_dir"]) / f"{kw['media_id']}.mp4"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"clip")
+        return RecoveredClip(media_id=kw["media_id"], workflow_id="wf", path=path, bytes=4)
+
+    with (
+        patch.object(movie_run, "OperationRecorder") as recorder,
+        patch.object(movie_run, "FlowApiClient", return_value=client),
+        patch.object(movie_run, "video_client_visibility", new=AsyncMock()),
+        patch.object(movie_run, "recover_clip", new=AsyncMock(side_effect=recover)),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        recorder.open.return_value = MagicMock()
+        return await movie_run.run_movie(
+            manifest=manifest,
+            state=state,
+            state_path=tmp_path / "m-state.json",
+            profile_name="p",
+            profile_dir=tmp_path / "profile",
+            out_dir=tmp_path / "out",
+            continue_on_error=True,
+            progress=progress,
+        )
+
+
+async def test_service_never_writes_stdout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Scenario 19 at unit level: without a progress callback nothing reaches stdout once
+    logging is set up as the MCP server sets it up (structlog on stderr)."""
+    configure_logging()
+    try:
+        await _run(tmp_path, _manifest("s1"), MovieState(title="T", project="p"), _Client(["m1"]))
+    finally:
+        structlog.reset_defaults()
+
+    assert capsys.readouterr().out == ""
+
+
+async def test_progress_lines_go_to_the_callback(tmp_path: Path) -> None:
+    lines: list[str] = []
+    await _run(
+        tmp_path,
+        _manifest("s1"),
+        MovieState(title="T", project="p"),
+        _Client(["m1"]),
+        progress=lines.append,
+    )
+
+    assert any("Generating scene" in line for line in lines)
+    assert any("Movie run complete" in line for line in lines)
+
+
+async def test_result_reports_each_scene(tmp_path: Path) -> None:
+    drift = UiSelectorDriftError(detail="drift", charged="no")
+    result = await _run(
+        tmp_path, _manifest("s1", "s2"), MovieState(title="T", project="p"), _Client(["m1", drift])
+    )
+
+    assert result.status == "partial"
+    by_id = {s.id: s for s in result.scenes}
+    assert (by_id["s1"].status, by_id["s1"].downloaded, by_id["s1"].media_id) == ("ok", True, "m1")
+    assert by_id["s2"].status == "failed"
+    assert result.handoff_path.name == "m-handoff.json"
+
+
+async def test_accepted_scene_is_saved_submitted_before_it_finishes(tmp_path: Path) -> None:
+    """Scenario 18: once Flow accepts a scene, the state file says so, so a crash cannot
+    lead a resumed run to bill it again."""
+    seen: dict[str, str] = {}
+    state = MovieState(title="T", project="p")
+    original_save = MovieState.save
+
+    def spy(self: MovieState, path: Path) -> None:
+        if "s1" in self.scenes:
+            seen.setdefault("first_status", self.scenes["s1"].status)
+        original_save(self, path)
+
+    with patch.object(MovieState, "save", spy):
+        await _run(tmp_path, _manifest("s1"), state, _Client(["m1"]))
+
+    assert seen["first_status"] == "submitted"
+    assert state.scenes["s1"].status == "completed"
+
+
+async def test_submitted_scene_is_fetched_on_resume_never_resubmitted(tmp_path: Path) -> None:
+    """Scenarios 1 and 18: a scene left `submitted` by a stopped run is fetched by media id."""
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m-left", flow_operation_id=None, local_path=None, status="submitted"
+    )
+    client = _Client([])
+
+    result = await _run(tmp_path, _manifest("s1"), state, client)
+
+    assert client.submits == 0
+    assert result.status == "ok"
+    assert result.scenes[0].media_id == "m-left"
+    assert state.scenes["s1"].local_path is not None
+
+
+async def test_a_changed_prompt_is_listed_as_regenerated(tmp_path: Path) -> None:
+    """Scenario 3: a scene re-billed because its prompt changed is named in the result."""
+    manifest = _manifest("s1")
+    clip = tmp_path / "old.mp4"
+    clip.write_bytes(b"clip")
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m-old",
+        flow_operation_id=None,
+        local_path=str(clip),
+        status="completed",
+        prompt="an older prompt",
+    )
+    assert compose_prompt(manifest.style, manifest.scenes[0], {}) != "an older prompt"
+
+    result = await _run(tmp_path, manifest, state, _Client(["m-new"]))
+
+    assert result.regenerated == ("s1",)
+    assert result.scenes[0].media_id == "m-new"

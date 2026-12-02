@@ -255,7 +255,7 @@ def run(
     pdir = _make_provider_dir(profile_name)
 
     async def _run_cli() -> None:
-        partial = await run_movie(
+        result = await run_movie(
             manifest=manifest,
             state=state,
             state_path=state_path,
@@ -265,8 +265,9 @@ def run(
             continue_on_error=continue_on_error,
             stitch=stitch,
             max_credits=effective_max_credits,
+            progress=console.print,
         )
-        if partial:
+        if result.partial:
             # #1717: some scenes delivered, not all — the same contract as a partial image run.
             raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
@@ -339,7 +340,9 @@ def _print_plan(
         done_state = state.scenes.get(s.id)
         done = False
         stale = False
-        if done_state is not None and done_state.status == "completed":
+        if done_state is not None and done_state.status == "submitted":
+            done = True  # accepted by Flow in a stopped run: fetched, never re-submitted
+        elif done_state is not None and done_state.status == "completed":
             stale = done_state.is_stale_for(compose_prompt(manifest.style, s, manifest.characters))
             done = not stale
         if not done:

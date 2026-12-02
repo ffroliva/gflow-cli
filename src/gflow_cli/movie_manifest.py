@@ -808,7 +808,7 @@ class SceneState:
     media_id: str
     flow_operation_id: str | None
     local_path: str | None
-    status: str  # "completed" | "failed"
+    status: str  # "completed" | "failed" | "submitted" (accepted by Flow, not yet finished)
     prompt: str | None = None  # composed Veo prompt (for handoff projection)
     consistency_method: str = "text"  # "text" | "entity" | "degraded" (P2)
     style_hash: str | None = None  # SHA-256 of composed prompt for resume detection
