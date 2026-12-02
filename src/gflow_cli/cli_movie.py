@@ -106,6 +106,7 @@ from gflow_cli.storage import (
 
 console = Console()
 log = structlog.get_logger(__name__)
+_COMMAND = "movie run"
 
 # ---------------------------------------------------------------------------
 # Template
@@ -319,7 +320,7 @@ def run(
             # #1717: some scenes delivered, not all — the same contract as a partial image run.
             raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
-    run_with_handlers(_run_cli, cli_command="movie run")
+    run_with_handlers(_run_cli, cli_command=_COMMAND)
 
 
 # ---------------------------------------------------------------------------
@@ -575,7 +576,12 @@ async def _fetch_billed_clip(
         clip = await recover_clip(
             client.page, project_id=project_id, media_id=media_id, out_dir=context.out_dir
         )
-    except (GFlowError, TimeoutError, ValueError, OSError, *retryable_engine_errors()) as exc:
+    except (
+        GFlowError,
+        ValueError,
+        OSError,
+        *retryable_engine_errors(),
+    ) as exc:  # OSError: TimeoutError
         log.warning(
             "movie.refetch_failed",
             scene_id=scene.id,
@@ -808,7 +814,7 @@ async def _run_movie(
         visibility = await video_client_visibility(settings, profile_dir, routes)
         plain = _plain_movie(manifest) and settings.flow_host != "labs.google"
         if plain:
-            visibility = ui_surface_visibility(settings, "movie run")
+            visibility = ui_surface_visibility(settings, _COMMAND)
         async with FlowApiClient(
             profile_dir=profile_dir,
             out_dir=out_dir,
@@ -1236,7 +1242,7 @@ async def _generate_scene(
             logger=log,
             profile_name=profile_name,
             profile_dir=profile_dir,
-            command="movie run",
+            command=_COMMAND,
             mode=OperationKind(request.mode.value),
             exc=exc,
             request=request,
