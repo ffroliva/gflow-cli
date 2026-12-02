@@ -249,6 +249,10 @@ def test_flag_after_a_warm_settings_cache_still_enables_no_spend(
     from gflow_cli.config import get_settings
 
     assert get_settings().mcp_no_spend == ""  # cached, without the flag's value
+    # The flag writes os.environ directly; set-then-delete makes monkeypatch remove it at
+    # teardown, or later tests on this worker would run with no-spend on.
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "0")
+    monkeypatch.delenv("GFLOW_MCP_NO_SPEND")
     _activate_no_spend(True)
 
     assert registered_server.no_spend_active() is True
