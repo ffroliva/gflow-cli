@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The remediation for three errors now names the step that works where they are raised
+  ([#1702](https://github.com/ffroliva/gflow-cli/issues/1702)): exit 14 (login browser
+  rejected) says to install Google Chrome and sign in with `--browser chrome`, since only
+  the internal browser raises it; exit 18 (video model not selectable) points to the
+  models Flow offered instead of calling the failure transient; and exit 39 (no Flow
+  access) states Google's eligibility rules: an age-verified account (18 or older) in a
+  supported country, with a Google AI plan needed only for some features.
 - Chrome's "Translate this page?" bubble no longer opens at the top-left of the desktop
   during off-screen generation runs when Chrome's language differs from the page, for
   example on a Chinese-language Windows. gflow now turns off the profile's translate
@@ -29,17 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a result on flow.google.com.** CLI errors, structured logs, MCP errors, and worker failures
   include `completed_media_ids` and direct callers to reconcile before resubmitting.
   If a later chain link fails this way, `video chain` still reports earlier clips as partial results.
-- The remediation for three errors now names the step that works where they are raised
-  ([#1702](https://github.com/ffroliva/gflow-cli/issues/1702)): exit 14 (login browser
-  rejected) says to install Google Chrome and sign in with `--browser chrome`, since only
-  the internal browser raises it; exit 18 (video model not selectable) points to the
-  models Flow offered instead of calling the failure transient; and exit 39 (no Flow
-  access) states Google's eligibility rules: an age-verified account (18 or older) in a
-  supported country, with a Google AI plan needed only for some features.
-- Error messages from the CLI, worker, and MCP now point to a guide that explains the
-  error or to its entry in the error reference. The account safety guide also gives
-  the correct rate-limit exit codes ([#1686](https://github.com/ffroliva/gflow-cli/issues/1686)).
-- MCP no-spend mode now refuses 4K image upscales before profile lookup or browser launch. The 2K upscale stays available and draws from the image quota. ([#1688](https://github.com/ffroliva/gflow-cli/issues/1688))
 
 ## [0.111.0] — 2026-12-01
 
