@@ -155,6 +155,19 @@ def test_a_partial_chain_document_carries_the_error_members(tmp_path: Path) -> N
         chain_id="c", results=[], partial=True, completed_paths=exc.partial_results, error=exc
     )
     assert (payload["charged"], payload["next_action"]) == ("yes", "reconcile")
+    assert "completed_media_ids" not in payload
+
+    with_ids = ChainPartialError(
+        "x", partial_results=[tmp_path / "a.mp4"], completed_media_ids=["m0", "m1"]
+    )
+    payload_with_ids = _chain_json(
+        chain_id="c",
+        results=[],
+        partial=True,
+        completed_paths=with_ids.partial_results,
+        error=with_ids,
+    )
+    assert payload_with_ids["completed_media_ids"] == ["m0", "m1"]
 
 
 def test_the_task_reply_fallback_carries_the_members(tmp_path: Path) -> None:

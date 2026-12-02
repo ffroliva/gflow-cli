@@ -334,10 +334,19 @@ def _annotate_chain_error(
             exc.charged = "yes"
 
 
-def _should_wrap_chain_abort(exc: Exception, has_completed_paths: bool) -> bool:
-    return isinstance(exc, WireFormatError | WafRejectionError) or (
-        has_completed_paths and not isinstance(exc, GFlowError)
-    )
+def _accepted_raw_wrapper(exc: Exception) -> GFlowError | None:
+    """Recognize the wrapper the client raises from an accepted raw failure."""
+    cause = exc.__cause__
+    if (
+        type(exc) is GFlowError
+        and isinstance(cause, Exception)
+        and not isinstance(cause, GFlowError)
+        and exc.retryable is False
+        and exc.next_action == "reconcile"
+        and getattr(exc, "completed_media_ids", None)
+    ):
+        return exc
+    return None
 
 
 async def _generate_link(
@@ -356,7 +365,11 @@ async def _generate_link(
         return await client.generate_video(req=req, on_started=link_on_started)
     except Exception as exc:
         _notify_link_failed(on_link_failed, req, exc)
-        if not _should_wrap_chain_abort(exc, bool(completed_paths)):
+        accepted = _accepted_raw_wrapper(exc) if completed_paths else None
+        if accepted is None and not (
+            isinstance(exc, WireFormatError | WafRejectionError)
+            or (completed_paths and not isinstance(exc, GFlowError))
+        ):
             _annotate_chain_error(exc, completed_paths, completed_media_ids)
             raise
         _log.warning(
@@ -365,12 +378,35 @@ async def _generate_link(
             error_class=type(exc).__name__,
             completed=len(completed_paths),
         )
-        raise ChainPartialError(
-            detail=f"chain aborted at link {index}: {exc}",
+        detail = (
+            f"Flow accepted link {index} before result collection failed "
+            f"(media ids: {', '.join(getattr(accepted, 'completed_media_ids', []))})."
+            if accepted is not None
+            else f"chain aborted at link {index}: {exc}"
+        )
+        partial = ChainPartialError(
+            detail=detail,
             partial_results=list(completed_paths),
             completed_media_ids=merged_media_ids(completed_media_ids, exc),
             cause=exc,
-        ) from exc
+        )
+        if accepted is not None:
+            _carry_accepted_evidence(partial, accepted)
+        raise partial from exc
+
+
+def _carry_accepted_evidence(partial: ChainPartialError, accepted: GFlowError) -> None:
+    """Copy an accepted link's reconcile evidence onto the chain's partial result."""
+    partial.retryable = False
+    partial.incident_ref = accepted.incident_ref
+    partial.remediation_hint = (
+        f"{accepted.remediation_hint} Save the accepted clip as "
+        ".gflow-pending-<media_id>.mp4 in the chain's output directory, "
+        "then use --resume-from."
+    )
+    quote: object = getattr(accepted, "quoted_credits", None)
+    if type(quote) is int:
+        setattr(partial, "quoted_credits", quote)  # noqa: B010
 
 
 def _notify_link_failed(
