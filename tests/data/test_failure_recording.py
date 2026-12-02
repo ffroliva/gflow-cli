@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 import structlog
 
 from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
@@ -14,7 +15,7 @@ from gflow_cli.data.recorder import (
     _classify_failure,
     record_failed_operation_safe,
 )
-from gflow_cli.data.redaction import ERROR_DETAIL_MAX_CHARS, redact_error_detail
+from gflow_cli.data.redaction import ERROR_DETAIL_MAX_CHARS, PromptMode, redact_error_detail
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
@@ -85,13 +86,13 @@ def test_redact_error_detail_truncates() -> None:
 
 
 def test_classify_gflow_error_uses_problem_type_slug() -> None:
-    error_type, detail = _classify_failure(WafRejectionError("blocked", status=403))
+    error_type, detail = _classify_failure(WafRejectionError("blocked", status=403), mode="store")
     assert error_type == "waf-rejection"
     assert detail == "blocked"
 
 
 def test_classify_non_gflow_error_hashes_message() -> None:
-    error_type, detail = _classify_failure(RuntimeError("secret123"))
+    error_type, detail = _classify_failure(RuntimeError("secret123"), mode="store")
     assert error_type == "RuntimeError"
     assert detail is not None
     assert "secret123" not in detail
@@ -357,7 +358,7 @@ def test_all_gflow_error_slugs_unique_and_nonempty() -> None:
     for cls in _subclasses(GFlowError):
         if cls.__module__ != errors_mod.__name__:
             continue
-        error_type, _ = _classify_failure(cls("x"))
+        error_type, _ = _classify_failure(cls("x"), mode="store")
         assert error_type, f"{cls.__name__} produced an empty error_type"
         prior = slugs.get(error_type)
         # Parent/child pairs sharing a URI would collapse — only identical
@@ -397,13 +398,16 @@ def test_record_failed_operation_updates_all_started_rows_count_gt_1(tmp_path: P
     assert statuses == ["failed", "failed"]  # no stranded STARTED sibling, no extra insert
 
 
-def test_record_completed_video_records_failed_when_not_succeeded(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["store", "redacted"])
+def test_record_completed_video_records_failed_when_not_succeeded(
+    tmp_path: Path, mode: PromptMode
+) -> None:
     """A poll that completes with succeeded=False is a FAILED generation (#341
     review) — previously recorded SUCCEEDED and invisible to `data list errors`."""
     from gflow_cli.api.video import VideoResult, VideoStatus
 
     with DataStore.open(tmp_path / "gflow.db") as store:
-        recorder = OperationRecorder(DataRepository(store), prompt_mode="store")
+        recorder = OperationRecorder(DataRepository(store), prompt_mode=mode)
         req = _started_video(recorder, tmp_path)
         result = VideoResult(
             status=VideoStatus(
@@ -424,7 +428,11 @@ def test_record_completed_video_records_failed_when_not_succeeded(tmp_path: Path
         (op,) = _fetch_operations(store)
         assert op["status"] == OperationStatus.FAILED.value
         assert op["error_type"] == "generation-failed"
-        assert op["error_detail"] == "PUBLIC_ERROR_UNSAFE_GENERATION"
+        reason = "PUBLIC_ERROR_UNSAFE_GENERATION"
+        expected = (
+            reason if mode == "store" else "sha256:" + hashlib.sha256(reason.encode()).hexdigest()
+        )
+        assert op["error_detail"] == expected
 
 
 # ---------------------------------------------------------------------------

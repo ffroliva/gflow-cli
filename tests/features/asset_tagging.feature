@@ -1,5 +1,13 @@
 Feature: Asset tagging (@ mentions) in prompt text
 
+  Scenario: a failed mention lists the catalog to the caller and hashes the detail in redacted history
+    Given a project with character "Zoro" and media "logo"
+    And operation history is redacted
+    When I run gflow image t2i "@Missing walking" --project proj-123
+    Then the command should fail with exit code 11
+    And the output should contain "Available assets: Zoro, logo"
+    And history should store only the digest of "Unknown mention '@Missing'. Available assets: Zoro, logo"
+
   Scenario: unresolved mention aborts before any credited generation
     Given a project with no assets
     When I run gflow image t2i "@nonexistent walking" --project proj-123

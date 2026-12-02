@@ -7,8 +7,8 @@ different reasons — so they are two surfaces and get two tests:
   replaces an untyped error with *"Unexpected Error; details were logged server-side"* and
   **no remediation key at all**;
 * ``gflow_generate_video`` runs through the worker queue, where ``daemon.py``'s non-GFlowError
-  branch replaces the message with ``detail: "sha256:<hash>"`` and emits neither
-  ``remediation_hint`` nor ``retryable``.
+  branch replaces the message with ``detail: "sha256:<hash>"`` and marks it non-retryable
+  with no ``remediation_hint``.
 
 An agent cannot read a ``--help`` it was never given. A hash tells it nothing, so it either
 gives up on a clip the user has already paid for, or re-generates and bills again. Typing
@@ -79,25 +79,15 @@ class TestQueuedTaskEnvelope:
     """`gflow_generate_video` — the daemon surface, which is *different code*."""
 
     @staticmethod
-    def _daemon_payload(exc: BaseException) -> dict[str, Any]:
+    def _daemon_payload(exc: Exception) -> dict[str, Any]:
         """The branch `worker/daemon.py` takes for a failed task, in isolation.
 
-        Mirrors `daemon.py`'s own dispatch rather than booting a daemon: the decision
+        Calls `daemon.py`'s own dispatch without booting a daemon: the decision
         under test is only *which* branch a transport failure lands in.
         """
-        from gflow_cli.data.redaction import redact_error_detail
-        from gflow_cli.errors import EXIT_CODE_MAP, GFlowError, is_retryable
+        from gflow_cli.worker.daemon import _error_payload_for
 
-        if isinstance(exc, GFlowError):
-            payload = dict(exc.to_problem_details())
-            payload["exit_code"] = next(
-                (code for cls, code in EXIT_CODE_MAP.items() if isinstance(exc, cls)), 1
-            )
-            payload["retryable"] = is_retryable(exc)
-            if "detail" in payload:
-                payload["detail"] = redact_error_detail(str(payload["detail"]))
-            return payload
-        return {"title": "Unknown Error", "detail": "sha256:...", "exit_code": 1}
+        return _error_payload_for(exc, mode="store")
 
     def test_a_typed_failure_survives_the_queue(self) -> None:
         payload = self._daemon_payload(_transport_failure())
@@ -112,7 +102,7 @@ class TestQueuedTaskEnvelope:
 
         assert str(payload["detail"]).startswith("sha256:")
         assert "remediation_hint" not in payload
-        assert "retryable" not in payload
+        assert payload["retryable"] is False
 
 
 class TestToolDocstringIsTrue:

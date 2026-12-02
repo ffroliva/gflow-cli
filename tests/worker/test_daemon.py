@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -1332,6 +1333,30 @@ async def _run_t2i_failing(
     row = repo.get_task(task_id)
     assert row is not None and row.error is not None
     return row
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["store", "redacted"])
+async def test_queue_and_history_share_the_mention_failure_detail(
+    temp_db: DataStore, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    from gflow_cli.errors import ConfigurationError
+
+    monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", mode)
+    reset_settings()
+    detail = "Unknown mention '@Brume'. Available assets: 雪の森, Ember Finch"
+    row = await _run_t2i_failing(
+        temp_db, "mentions", ConfigurationError(detail=detail), after_submit=False
+    )
+    expected = (
+        "sha256:" + hashlib.sha256(detail.encode()).hexdigest() if mode == "redacted" else detail
+    )
+    assert row.error["detail"] == expected
+    assert row.error["exit_code"] == 11
+    operation = temp_db.conn.execute(
+        "SELECT error_detail FROM operations WHERE status='failed'"
+    ).fetchone()
+    assert operation["error_detail"] == expected
 
 
 @pytest.mark.asyncio

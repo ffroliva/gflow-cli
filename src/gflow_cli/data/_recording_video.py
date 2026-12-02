@@ -533,7 +533,7 @@ class VideoRecordingMixin(RecorderCore):
         return (
             OperationStatus.FAILED,
             "generation-failed",
-            redact_error_detail(reasons),
+            redact_error_detail(reasons, mode=self.prompt_mode),
         )
 
     def _build_completed_video_asset(
@@ -752,7 +752,7 @@ class VideoRecordingMixin(RecorderCore):
         :func:`record_failed_operation_safe` so a data-layer fault here can
         never mask the generation error.
         """
-        error_type, error_detail = _classify_failure(exc)
+        error_type, error_detail = _classify_failure(exc, mode=self.prompt_mode)
         completed_at = _now_utc_iso()
         repo = self.repository
         repo.upsert_profile(profile_name, profile_dir)

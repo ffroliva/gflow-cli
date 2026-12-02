@@ -398,7 +398,7 @@ gflow restricts the database file to your user, so do not share one database bet
 **What:** Controls how prompt text is persisted in the local database.
 **Values:**
 - `store` (default) — the full prompt text is saved to the database alongside the operation record.
-- `redacted` — only the SHA-256 hash of the prompt is stored; the prompt text itself is never written to disk. Use this when prompts may contain sensitive content.
+- `redacted` — operation history stores a SHA-256 hash of the prompt. It also hashes the complete error detail on failed operations, since a lookup error can quote a name or list an entire catalog. Worker queue rows apply the same rule to exception details.
 
 **Default:** `store`
 

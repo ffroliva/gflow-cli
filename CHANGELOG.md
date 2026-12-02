@@ -84,6 +84,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Redacted history now stores a SHA-256 digest of each new failure detail, including
+  worker exception details. A failed reference lookup could previously save the requested
+  name and the project's catalog listing in SQLite. ([#1680](https://github.com/ffroliva/gflow-cli/issues/1680))
 - **Queue recovery records the right outcome for a job another process is running, and the
   submit gate stops any job that is no longer `processing`.** A job recovery settled while it
   waited is never submitted, and a job that finished meanwhile stays `completed`.

@@ -227,7 +227,7 @@ async worker (which mirrors its `generation_queue.error_json` failure into
   `MediaDownloadError` and marks it the same way (#941; it was exit 7 and stayed `pending`).
 - A poll that COMPLETES with a Flow-reported failure (`succeeded=false`) is
   recorded as `failed` with `error_type=generation-failed` and the
-  `failure_reasons` as detail — not as a success.
+  failure reasons as detail, hashed in `redacted` mode.
 - The write itself is best-effort: `record_failed_operation_safe` wraps it in
   a broad warn-only guard (`failure_record_skipped` structlog event) so a
   data-layer fault can never mask the generation error or change the exit code.
@@ -289,8 +289,16 @@ This means the recorder OWNS redaction — call sites cannot leak signed URLs in
 
 ### `error_detail` redaction (#341)
 
-Failure rows persist the exception's Problem-Details `detail` string through
-[`redact_error_detail`](../src/gflow_cli/data/redaction.py): free-text
+With `GFLOW_CLI_HISTORY_PROMPTS=redacted`, a new failure row stores a nonempty
+error detail as `sha256:<digest>` of the entire detail. Identical details have the
+same digest. This covers names from the prompt, candidate lists from the catalog,
+and failure reasons returned by Flow. The error type remains available for filtering.
+The worker applies the same rule to exception details in `generation_queue.error_json`.
+The queue separately stores the request payload it needs to execute the job.
+
+In the default `store` mode, failure rows persist a scrubbed, readable copy of the
+exception's Problem Details `detail` through
+[`redact_error_detail`](../src/gflow_cli/data/redaction.py). Free-text
 `Bearer …` / `SAPISIDHASH …` tokens and auth-cookie pairs become
 `<redacted:secret>`, flow.google.com's bare `at` XSRF value and `0cAF…` reCAPTCHA
 tokens become `<redacted:token>`, URLs carrying signed-query markers and
