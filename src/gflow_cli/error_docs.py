@@ -13,39 +13,39 @@ DEFAULT_ERROR_TOPIC = "errors"
 
 _PREFIX = "https://gflow-cli.dev/errors/"
 
-#: Canonical ``type`` URI -> ``docs_catalog`` topic slug (every target must exist and be <= 64 KB).
+#: Each target explains the error and fits in a single MCP docs resource (64 KB).
 ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     # Authentication & profile identity
-    f"{_PREFIX}aisandbox-auth": "authentication",
+    f"{_PREFIX}aisandbox-auth": "errors",
     f"{_PREFIX}auth-browser-rejected": "authentication",
     f"{_PREFIX}auth-expired": "authentication",
     f"{_PREFIX}auth-login-timeout": "authentication",
     f"{_PREFIX}auth-missing": "authentication",
     f"{_PREFIX}cookie-store-unreadable": "authentication",
-    f"{_PREFIX}flow-access-unavailable": "authentication",
+    f"{_PREFIX}flow-access-unavailable": "errors",
     f"{_PREFIX}flow-account-chooser": "authentication",
     f"{_PREFIX}no-default-profile": "authentication",
     f"{_PREFIX}no-profile": "authentication",
-    f"{_PREFIX}profile-access": "authentication",
+    f"{_PREFIX}profile-access": "configuration",
     f"{_PREFIX}profile-engine-downgrade": "authentication",
     f"{_PREFIX}profile-marker-missing": "authentication",
     f"{_PREFIX}profile-unavailable": "authentication",
     f"{_PREFIX}verification-error": "authentication",
     # Rate limits, WAF, content safety & reCAPTCHA
-    f"{_PREFIX}content-policy": "account-safety",
+    f"{_PREFIX}content-policy": "user-guide",
     f"{_PREFIX}rate-limit": "account-safety",
-    f"{_PREFIX}recaptcha-mint": "account-safety",
+    f"{_PREFIX}recaptcha-mint": "errors",
     f"{_PREFIX}waf-rejection": "account-safety",
     # Browser modes & Flow UI surfaces
-    f"{_PREFIX}browser-session-closed": "browser-modes",
+    f"{_PREFIX}browser-session-closed": "debugging",
     f"{_PREFIX}flow-agent-ui": "debugging",
     f"{_PREFIX}flow-host-migrated": "capabilities",
     f"{_PREFIX}relaunch-failed": "browser-modes",
     f"{_PREFIX}ui-mode-unavailable": "configuration",
     # Account tier / capability gates
-    f"{_PREFIX}extend-unavailable": "capabilities",
-    f"{_PREFIX}server-cancel-unavailable": "capabilities",
-    f"{_PREFIX}upscale-unavailable": "capabilities",
+    f"{_PREFIX}extend-unavailable": "errors",
+    f"{_PREFIX}server-cancel-unavailable": "errors",
+    f"{_PREFIX}upscale-unavailable": "errors",
     # Characters
     f"{_PREFIX}character-not-found": "character",
     # Configuration & browser runtime
@@ -56,26 +56,26 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}data-integrity": "data-layer",
     f"{_PREFIX}data-migration": "data-layer",
     f"{_PREFIX}data-store": "data-layer",
-    f"{_PREFIX}queue-schema": "data-layer",
+    f"{_PREFIX}queue-schema": "errors",
     f"{_PREFIX}sync-partial": "data-layer",
     # Diagnostics, network, wire & UI drift debugging
     f"{_PREFIX}flow-app": "debugging",
-    f"{_PREFIX}media-attribution": "debugging",
+    f"{_PREFIX}media-attribution": "errors",
     f"{_PREFIX}network": "debugging",
-    f"{_PREFIX}rpc-response-unavailable": "debugging",
+    f"{_PREFIX}rpc-response-unavailable": "errors",
     f"{_PREFIX}transport-timeout": "debugging",
     f"{_PREFIX}ui-selector-drift": "debugging",
     f"{_PREFIX}unknown": "debugging",
-    f"{_PREFIX}video-model-selection": "debugging",
+    f"{_PREFIX}video-model-selection": "errors",
     f"{_PREFIX}wire-format": "debugging",
     # Model / mode rules
-    f"{_PREFIX}model-mode-incompatibility": "capabilities",
+    f"{_PREFIX}model-mode-incompatibility": "errors",
     # Asset references & uploads
-    f"{_PREFIX}media-upload-rejected": "media-library",
-    f"{_PREFIX}mention-index-unavailable": "media-library",
+    f"{_PREFIX}media-upload-rejected": "errors",
+    f"{_PREFIX}mention-index-unavailable": "errors",
     f"{_PREFIX}reference-not-found": "media-library",
     # Security boundaries
-    f"{_PREFIX}security": "security",
+    f"{_PREFIX}security": "overview",
     # Credits, parameters, pipelines & general error reference
     f"{_PREFIX}api-error": "errors",
     f"{_PREFIX}bad-parameter": "errors",

@@ -46,8 +46,8 @@ generation or work around the policy; ask the operator to restart without `--no-
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image` (`2k` draws from the image
-  quota; the cost of `4k` has not been measured, so do not request `4k` in this mode).
+  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image`. The image upscale tool accepts
+  `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, and `gflow://docs/known-issues` for known issues.
 

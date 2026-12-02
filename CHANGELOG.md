@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Error messages from the CLI, worker, and MCP now point to a guide that explains the
+  error or to its entry in the error reference. The account safety guide also gives
+  the correct rate-limit exit codes ([#1686](https://github.com/ffroliva/gflow-cli/issues/1686)).
+- MCP no-spend mode now refuses 4K image upscales before profile lookup or browser launch. The 2K upscale stays available and draws from the image quota. ([#1688](https://github.com/ffroliva/gflow-cli/issues/1688))
 - **Keep accepted video IDs when classic video generation or `video edit` fails to collect
   a result on flow.google.com.** CLI errors, structured logs, MCP errors, and worker failures
   include `completed_media_ids` and direct callers to reconcile before resubmitting.
