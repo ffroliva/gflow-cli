@@ -247,6 +247,8 @@ def test_mcp_instructions_and_overview_match_registered_tool_names(
         listed_no_spend = set(re.findall(r"`(gflow_[a-z0-9_]+)`", surfaces_section))
         registered_no_spend = {t.name for t in mgr.list_tools()}
         assert listed_no_spend == registered_no_spend
+        for brief in (surfaces_section, overview_text):
+            assert "refuses `4k` before opening a browser" in brief
 
         monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
         server_mod._apply_no_spend_policy()

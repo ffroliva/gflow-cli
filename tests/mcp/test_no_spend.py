@@ -10,6 +10,8 @@ and no-spend must be a hard guarantee.
 
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 
@@ -66,6 +68,45 @@ def test_no_spend_removes_both_generate_tools(
     assert "gflow_list_models" in names
     assert "gflow_video_assemble" in names
     assert "gflow_narrate" in names
+    assert "gflow_upscale_image" in names
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scale", ["4k", "4K", " 4K "])
+async def test_no_spend_refuses_4k_before_profile_client_or_queue(
+    registered_server, monkeypatch: pytest.MonkeyPatch, scale: str
+) -> None:
+    from gflow_cli.mcp import tools
+
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
+    registered_server._apply_no_spend_policy()
+    side_effects = Mock(side_effect=AssertionError("4K reached profile, client or queue"))
+    for name in (
+        "_resolve_and_validate_profile",
+        "_profile_lock",
+        "FlowApiClient",
+        "QueueRepository",
+    ):
+        monkeypatch.setattr(tools, name, side_effects)
+
+    server = registered_server.server
+    result = await server.call_tool(
+        "gflow_upscale_image", {"media_id": "3a56bb5e-92a2-44f4-9992-3c6a9bf0cd14", "scale": scale}
+    )
+    side_effects.assert_not_called()
+    assert result.is_error is True
+    assert result.structured_content["status"] == "error"
+    error = result.structured_content["error"]
+    assert error["type"] == "https://gflow-cli.dev/errors/configuration"
+    assert error["status"] == 403
+    assert error["charged"] == "no"
+    assert error["next_action"] == "fix_input"
+    assert error["retryable"] is False
+    assert "2k" in error["remediation_hint"]
+    # 4K needs a server started without --no-spend; a bare "use 2k" reads as a retry.
+    assert "without --no-spend" in error["remediation_hint"]
+    assert error["docs"] == "gflow://docs/configuration"
+    assert await server.read_resource(error["docs"])
 
 
 @pytest.mark.parametrize("value", ["0", "false", ""])
