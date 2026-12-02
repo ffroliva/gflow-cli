@@ -108,7 +108,7 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `11` | `11` | `ConfigurationError`, `ProfileLockedError`, `ProfileAccessError`, `ProfileEngineDowngradeError` | Fix config/profile or `wait` |
 | `12`, `14`, `38` | `12`, `14`, `38` | Interactive login timeout / browser rejected / account chooser | `reauth` (`--browser chrome`) |
 | `13` | `13` | `SecurityError` (path escapes `GFLOW_CLI_HOME` or `GFLOW_CLI_OUTPUT_DIR`) | Fix path |
-| `15` | `15` | `BrowserSessionClosedError` / `RelaunchFailed` | `retry`, unless the error reads `reconcile` (Flow accepted a video first) |
+| `15` | `15` | `BrowserSessionClosedError` / `RelaunchFailed` | `retry` |
 | `16`, `29`, `30`, `34` | `16`, `29`, `30`, `34` | `DataStoreError`, `MentionIndexUnavailableError`, `QueueSchemaError`, `SyncPartialError` | Check [DATA_LAYER.md](DATA_LAYER.md) |
 | `17`–`20` | `17`–`20` | Model/mode mismatch (17), model picker failed (18), concat/frame processing (19–20) | Check input/codecs |
 | `21` | `21` | `ChainPartialError` (earlier links billed & saved) | Resume with `--resume-from` |

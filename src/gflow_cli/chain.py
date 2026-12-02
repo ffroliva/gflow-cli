@@ -47,7 +47,6 @@ from gflow_cli.api.video import (
     validate_duration_for_model,
 )
 from gflow_cli.errors import (
-    BrowserSessionClosedError,
     ChainPartialError,
     CreditCapExceededError,
     GFlowError,
@@ -336,10 +335,10 @@ def _annotate_chain_error(
 
 
 def _accepted_raw_wrapper(exc: Exception) -> GFlowError | None:
-    """Recognize the two wrappers the client raises from an accepted raw failure."""
+    """Recognize the wrapper the client raises from an accepted raw failure."""
     cause = exc.__cause__
     if (
-        (type(exc) is GFlowError or type(exc) is BrowserSessionClosedError)
+        type(exc) is GFlowError
         and isinstance(cause, Exception)
         and not isinstance(cause, GFlowError)
         and exc.retryable is False

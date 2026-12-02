@@ -647,9 +647,13 @@ class FlowSession:
             else []
         )
         if media_ids and not isinstance(e, GFlowError):
-            error_type = BrowserSessionClosedError if _is_target_closed(e) else GFlowError
-            wrapped = error_type(
-                detail="Flow accepted the video submission before result collection failed.",
+            # Never BrowserSessionClosedError, even for a closed page: library callers recreate
+            # the client and retry on that class, which would resubmit an accepted video.
+            wrapped = GFlowError(
+                detail=(
+                    "Flow accepted the video submission before result collection failed "
+                    f"(media ids: {', '.join(media_ids)})."
+                ),
                 remediation_hint=(
                     "Check the accepted media in Flow before resubmitting. Use "
                     "`gflow data download <media_id>` for a finished, catalogued clip."

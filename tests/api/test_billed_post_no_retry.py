@@ -299,14 +299,9 @@ def _assert_accepted_submit_envelopes(
 @pytest.mark.parametrize(
     ("error_type", "message", "wrapper_type", "exit_code", "problem_type", "docs_topic"),
     [
-        (
-            PwError,
-            f"Target closed: {_PRIVATE_DETAIL}",
-            BrowserSessionClosedError,
-            15,
-            "https://gflow-cli.dev/errors/browser-session-closed",
-            "browser-modes",
-        ),
+        # Never BrowserSessionClosedError: library callers recreate the client and retry
+        # on that class (docs/DEBUGGING.md), which would resubmit an accepted video.
+        (PwError, f"Target closed: {_PRIVATE_DETAIL}", GFlowError, 1, "about:blank", "errors"),
         (RuntimeError, _PRIVATE_DETAIL, GFlowError, 1, "about:blank", "errors"),
     ],
     ids=["target-closed", "runtime"],
@@ -347,6 +342,7 @@ async def test_generate_video_preserves_accepted_ids_and_original_incident(
     wrapped = caught.value
     assert type(wrapped) is wrapper_type
     assert wrapped.__cause__ is error
+    assert "accepted-1, accepted-2" in str(wrapped.detail)  # the console prints detail, not ids
     assert wrapped.problem_type == problem_type
     assert error_payload(wrapped)["error"]["exit_code"] == exit_code
     _assert_accepted_submit_envelopes(wrapped, ids=ids, action="reconcile", docs_topic=docs_topic)
