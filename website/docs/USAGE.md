@@ -3116,7 +3116,7 @@ if [ "$rc" -ne 0 ]; then
     10)  echo "Flow refused the request — follow next_action in the error (wait, or reconcile a possible charge)"; exit 1 ;;
     11)  echo "Configuration error — fix the option or env var shown above"; exit 1 ;;
     13)  echo "Security guard blocked unsafe local state — follow the error guidance"; exit 1 ;;
-    14)  echo "Sign-in rejected the browser (navigator.webdriver) — run: gflow auth login"; exit 1 ;;
+    14)  echo "Sign-in rejected the browser (navigator.webdriver) — install Chrome, then: gflow auth login --browser chrome --profile <same>"; exit 1 ;;
     16)  echo "Database error — check permissions or upgrade gflow-cli"; exit 1 ;;
     130) echo "Cancelled with Ctrl-C"; exit 130 ;;
     *)   echo "Unknown failure (exit $rc)"; exit 1 ;;
