@@ -16,11 +16,16 @@ import pytest
 
 
 @pytest.fixture
-def registered_server(monkeypatch: pytest.MonkeyPatch):
+def registered_server(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory):
     # Ambient env must not pre-strip the tools during fixture setup — a shell
     # with GFLOW_MCP_NO_SPEND exported (the dogfooding the docs advertise)
-    # would otherwise break all three tests (post-merge review).
+    # would otherwise break all three tests (post-merge review). Since #1700 a
+    # .env is read too, so leave the developer's checkout and its .env behind.
     monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
+    monkeypatch.chdir(tmp_path_factory.mktemp("no_dotenv"))
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
     from gflow_cli.mcp import server as server_mod
 
     server_mod._register_surfaces()
@@ -188,6 +193,23 @@ def test_process_environment_wins_over_dotenv(
     assert registered_server.no_spend_active() is False
 
 
+def test_working_directory_dotenv_wins_over_the_home_one(
+    registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Pinned because it fails toward spending: a project .env can switch off the home guard."""
+    import os
+    from pathlib import Path
+
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.chdir(tmp_path)
+    _dotenv(Path(os.environ["GFLOW_CLI_HOME"]) / ".env", "GFLOW_MCP_NO_SPEND=1")
+    _dotenv(tmp_path / ".env", "GFLOW_MCP_NO_SPEND=0")
+    reset_settings()
+
+    assert registered_server.no_spend_active() is False
+
+
 def test_falsy_dotenv_value_does_not_gate(
     registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
@@ -216,3 +238,17 @@ def test_startup_line_states_no_spend_whatever_its_source(
     _activate_no_spend(False)
 
     assert ("no-spend mode" in capsys.readouterr().err) is announced
+
+
+def test_flag_after_a_warm_settings_cache_still_enables_no_spend(
+    registered_server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The root command caches settings before `--no-spend` writes the variable, which is
+    why the reader checks the process environment first (#1700)."""
+    from gflow_cli.cli import _activate_no_spend
+    from gflow_cli.config import get_settings
+
+    assert get_settings().mcp_no_spend == ""  # cached, without the flag's value
+    _activate_no_spend(True)
+
+    assert registered_server.no_spend_active() is True

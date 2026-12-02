@@ -52,6 +52,7 @@ def _serve(
     env = {k: v for k, v in os.environ.items() if k not in (*_TOKEN_VARS, "GFLOW_MCP_NO_SPEND")}
     env |= {"GFLOW_CLI_HOME": str(home), "PYTHONUTF8": "1"}
     if no_spend_from_dotenv:  # #1700: the server reads it from the home .env
+        (home / "cwd").mkdir()
         (home / ".env").write_text("GFLOW_MCP_NO_SPEND=1\n", encoding="utf-8")
     else:
         env["GFLOW_MCP_NO_SPEND"] = "1"
@@ -62,7 +63,9 @@ def _serve(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
-        cwd=home,  # a .env in the developer's checkout must not configure this daemon
+        # Not the checkout (its .env must not configure this daemon), and not home itself, so
+        # the .env case proves the $GFLOW_CLI_HOME route rather than the working directory.
+        cwd=home / "cwd" if (home / "cwd").is_dir() else home,
         text=True,
     )
     try:
