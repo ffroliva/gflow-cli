@@ -14,7 +14,7 @@ from click.testing import CliRunner
 from gflow_cli import config
 from gflow_cli.cli import main as cli_main
 from gflow_cli.composition import Character, ManifestCard, Scene, SceneInstructions, StyleSpec
-from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.errors import CreditCapExceededError, FlowApiError, UiSelectorDriftError
 from gflow_cli.movie_manifest import (
     CharacterState,
     MovieManifest,
@@ -785,6 +785,85 @@ class TestRunMovieOrchestrator:
         assert "billed, not downloaded" in out
         assert "m2" in out
 
+    async def test_billed_clip_is_fetched_even_when_a_later_scene_hits_the_cap_1717(
+        self, tmp_path: Path
+    ) -> None:
+        """#1717: a cap refusal on a new scene must not strand an earlier billed clip."""
+        from gflow_cli.api.transports.migrated_recover import RecoveredClip
+        from gflow_cli.cli_movie import _run_movie
+
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")))
+        state = MovieState(title="T", project="p")
+        state.scenes["s1"] = SceneState(
+            media_id="m1", flow_operation_id=None, local_path=None, status="completed"
+        )
+        fetched = tmp_path / "m1.mp4"
+        fetched.write_bytes(b"clip")
+        clip = RecoveredClip(media_id="m1", workflow_id="w1", path=fetched, bytes=4)
+
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._sync_scene_instructions", new=AsyncMock()),
+            patch(
+                "gflow_cli.cli_movie._generate_scene",
+                new=AsyncMock(side_effect=CreditCapExceededError(quoted=8, max_credits=2)),
+            ),
+            patch("gflow_cli.cli_movie.recover_clip", new=AsyncMock(return_value=clip)),
+            pytest.raises(CreditCapExceededError),
+        ):
+            rec.open.return_value = MagicMock()
+            await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
+
+        assert state.scenes["s1"].local_path == str(fetched)
+
+    async def test_nothing_delivered_error_carries_the_billed_ids_1717(
+        self, tmp_path: Path
+    ) -> None:
+        """#1717: the raised first error still reports what this run billed."""
+        from gflow_cli.cli_movie import _run_movie
+
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")))
+        unbilled = UiSelectorDriftError(detail="composer drift", charged="no")
+        billed = UiSelectorDriftError(detail="download failed", charged="no")
+        billed.completed_media_ids = ["m2"]
+
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._sync_scene_instructions", new=AsyncMock()),
+            patch(
+                "gflow_cli.cli_movie._generate_scene",
+                new=AsyncMock(side_effect=[unbilled, billed]),
+            ),
+            patch("asyncio.sleep", new=AsyncMock()),
+            pytest.raises(UiSelectorDriftError) as info,
+        ):
+            rec.open.return_value = MagicMock()
+            await _run_movie(
+                manifest=manifest,
+                state=MovieState(title="T", project="p"),
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
+
+        assert info.value is unbilled
+        assert info.value.completed_media_ids == ["m2"]
+        assert info.value.charged == "yes"
+
     async def test_run_with_nothing_delivered_raises_the_scene_error_1717(
         self, tmp_path: Path
     ) -> None:
@@ -1033,7 +1112,7 @@ class TestGenerateScene:
         call_kwargs = mock_client.generate_video.call_args.kwargs
         assert call_kwargs["req"].mode.value == "t2v"
 
-    async def test_failed_video_raises_runtime_error(self, tmp_path: Path) -> None:
+    async def test_failed_video_raises_a_typed_reconcile_error(self, tmp_path: Path) -> None:
         from gflow_cli.cli_movie import _generate_scene
 
         scene = Scene(id="s", action="x")
@@ -1044,7 +1123,7 @@ class TestGenerateScene:
 
         with (
             patch("gflow_cli.cli_movie.cloud_info_from_path", return_value=None),
-            pytest.raises(RuntimeError, match="quota exceeded"),
+            pytest.raises(FlowApiError, match="quota exceeded") as info,
         ):
             await _generate_scene(
                 client=mock_client,
@@ -1055,6 +1134,8 @@ class TestGenerateScene:
                 profile_dir=tmp_path / "profile",
                 out_dir=tmp_path / "out",
             )
+        # #1717: typed, so a single failed scene is not reported as an unexpected crash.
+        assert info.value.next_action == "reconcile"
 
     async def test_on_started_datastore_error_is_silent(self, tmp_path: Path) -> None:
         from gflow_cli.cli_movie import _generate_scene

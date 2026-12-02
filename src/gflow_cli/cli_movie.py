@@ -45,6 +45,7 @@ from gflow_cli._cli_helpers import (
     video_client_visibility,
     video_route,
 )
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.character import CharacterImageRequest
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
@@ -57,7 +58,14 @@ from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import PARTIAL_RESULT_EXIT_CODE, AgentInstruction
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.migrated_recover import recover_clip
-from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel, VideoStarted
+from gflow_cli.api.video import (
+    Aspect,
+    GenerateVideoRequest,
+    Mode,
+    VideoModel,
+    VideoStarted,
+    raise_if_video_failed,
+)
 from gflow_cli.composition import (
     Character,
     ManifestCard,
@@ -278,7 +286,7 @@ def run(
         config_value=manifest.output_dir,
         output_root=settings.output_dir,
         kind="videos",
-    )
+    ).resolve()
 
     state_path = MovieState.state_path_for(manifest_path)
     state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
@@ -525,6 +533,8 @@ class MovieRunContext:
     budget: CreditBudget
     # Errors a continue-on-error run swallowed; the first is raised when nothing was delivered.
     errors: list[BaseException] = field(default_factory=list[BaseException])
+    # Media ids Flow accepted in this run, attached to that raised error.
+    run_media_ids: list[str] = field(default_factory=list[str])
 
 
 def _needs_fetch(scene_state: SceneState) -> bool:
@@ -546,8 +556,6 @@ async def _fetch_billed_clip(
     shortcut: writes to the local output dir even under a cloud ``storage_uri``, like
     ``gflow data download``; route it through the storage layer if a user needs cloud here.
     """
-    from gflow_cli.api._engine import retryable_engine_errors  # noqa: PLC0415 - cycle
-
     console.print(
         f"  Scene {scene.id!r} — billed, not downloaded; fetching {scene_state.media_id}…"
     )
@@ -558,7 +566,7 @@ async def _fetch_billed_clip(
             media_id=scene_state.media_id,
             out_dir=context.out_dir,
         )
-    except (GFlowError, TimeoutError, *retryable_engine_errors()) as exc:
+    except (GFlowError, TimeoutError, ValueError, *retryable_engine_errors()) as exc:
         log.warning(
             "movie.refetch_failed",
             scene_id=scene.id,
@@ -763,6 +771,7 @@ async def _run_movie(
     include_prompts = getattr(settings, "history_prompts", "store") == "store"
     budget = CreditBudget(max_credits)
     errors: list[BaseException] = []
+    run_media_ids: list[str] = []
 
     try:
         # A run with any UI scene launches headed for the whole run (SCENARIO.md row 34),
@@ -809,6 +818,7 @@ async def _run_movie(
                 brief_cache=_BriefSyncCache(),
                 budget=budget,
                 errors=errors,
+                run_media_ids=run_media_ids,
             )
             await _run_scenes(client, recorder, context, continue_on_error=continue_on_error)
 
@@ -829,17 +839,27 @@ async def _run_movie(
         else:
             console.print("  [dim]stitch skipped — need ≥2 completed clips.[/dim]")
 
-    return _is_partial(delivered, manifest, errors)
+    return _is_partial(delivered, manifest, errors, run_media_ids)
 
 
 def _is_partial(
-    delivered: list[SceneState], manifest: MovieManifest, errors: list[BaseException]
+    delivered: list[SceneState],
+    manifest: MovieManifest,
+    errors: list[BaseException],
+    run_media_ids: list[str],
 ) -> bool:
-    """#1717: False when every scene is on disk, True when some are; none raises the first error."""
+    """#1717: False when every scene is on disk, True when some are; none raises the first error.
+
+    The raised error carries every media id this run billed, like the fail-fast path.
+    """
     if len(delivered) == len(manifest.scenes):
         return False
     if not delivered and errors:
-        raise errors[0]
+        error = errors[0]
+        if run_media_ids and isinstance(error, GFlowError):
+            error.completed_media_ids = list(run_media_ids)
+            mark_prior_work_billed(error, True)
+        raise error
     return True
 
 
@@ -851,12 +871,35 @@ async def _run_scenes(
     continue_on_error: bool,
 ) -> None:
     """Scenes — one scene = one clip = one generation; then fetch billed clips not on disk."""
-    manifest, state = context.manifest, context.state
     console.print("\n[bold]Scenes[/bold]")
-    generated_any = False
-    run_media_ids: list[str] = []
     to_fetch: list[tuple[Scene, SceneState]] = []
 
+    try:
+        await _generate_scenes(client, recorder, context, to_fetch, continue_on_error)
+    except Exception:
+        await _fetch_billed_clips(client, to_fetch, context)
+        raise
+    await _fetch_billed_clips(client, to_fetch, context)
+
+
+async def _fetch_billed_clips(
+    client: FlowApiClient, to_fetch: list[tuple[Scene, SceneState]], context: MovieRunContext
+) -> None:
+    # After the generations: a clip's route replaces the page (migrated_recover).
+    for scene, scene_state in to_fetch:
+        await _fetch_billed_clip(client, scene, scene_state, context)
+
+
+async def _generate_scenes(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    context: MovieRunContext,
+    to_fetch: list[tuple[Scene, SceneState]],
+    continue_on_error: bool,
+) -> None:
+    """Generate each pending scene in order; queue billed scenes with no clip for a fetch."""
+    manifest, state = context.manifest, context.state
+    generated_any = False
     for scene in manifest.scenes:
         scene_state = state.scenes.get(scene.id)
         if scene_state is not None and scene_state.status == "completed":
@@ -866,9 +909,10 @@ async def _run_scenes(
                     f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating."
                 )
             else:
-                console.print(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
                 if _needs_fetch(scene_state):
                     to_fetch.append((scene, scene_state))
+                else:
+                    console.print(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
                 generated_any = True
                 continue
 
@@ -879,14 +923,10 @@ async def _run_scenes(
             scene=scene,
             context=context,
             generated_any=generated_any,
-            run_media_ids=run_media_ids,
+            run_media_ids=context.run_media_ids,
             continue_on_error=continue_on_error,
         )
         generated_any = True
-
-    # After the generations: a clip's route replaces the page (migrated_recover).
-    for scene, scene_state in to_fetch:
-        await _fetch_billed_clip(client, scene, scene_state, context)
 
 
 # ---------------------------------------------------------------------------
@@ -1190,15 +1230,7 @@ async def _generate_scene(
     except DataStoreError as exc:
         log.warning("movie.persistence_failed_on_complete", error=str(exc))
 
-    if not result.status.succeeded:
-        reasons = (
-            ", ".join(result.status.failure_reasons)
-            or result.status.error_message
-            or "unknown reason"
-        )
-        msg = f"Video generation failed: {reasons}"
-        raise RuntimeError(msg)
-
+    raise_if_video_failed(result, result.status.media_id)
     return result
 
 

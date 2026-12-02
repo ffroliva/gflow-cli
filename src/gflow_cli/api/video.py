@@ -690,6 +690,31 @@ class VideoResult:
         return "direct" if self.transport == "direct_http" else "ui"
 
 
+def raise_if_video_failed(result: VideoResult, flow_media_id: str | None) -> None:
+    """Raise a reconcile-marked FlowApiError when Flow accepted then failed the job."""
+    if result.status.succeeded:
+        return
+    from gflow_cli.errors import FlowApiError  # noqa: PLC0415 - keep the api layer light
+
+    reasons = (
+        ", ".join(result.status.failure_reasons)
+        if result.status.failure_reasons
+        else result.status.error_message or "Unknown reason"
+    )
+    raise FlowApiError(
+        f"Video generation failed: {reasons}",
+        # #1201: Flow took the submit; same answer as CLI video_result.
+        next_action="reconcile",
+        operation_id=flow_media_id or None,
+        # Not the class's "retry the API call": Flow may have billed it.
+        remediation_hint=(
+            "Flow took this job and then reported it failed, so it may "
+            "have charged for it. Check the project on Flow before "
+            "running it again."
+        ),
+    )
+
+
 # Callback type: invoked by the transport the moment a media_id becomes known,
 # before polling completes. May be sync or async.
 VideoStartedCallback = Callable[[VideoStarted], Awaitable[None] | None]

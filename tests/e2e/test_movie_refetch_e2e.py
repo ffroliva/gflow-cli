@@ -79,5 +79,9 @@ def test_rerun_fetches_a_billed_scene_without_submitting_1717(
     finally:
         # The run wrote a local_files row into the user's real catalog for a tmp file.
         with DataStore.open(get_settings().resolved_db_path()) as store:
-            store.conn.execute("DELETE FROM local_files WHERE path = ?", (str(fetched),))
+            deleted = store.conn.execute(
+                "DELETE FROM local_files WHERE path = ?", (str(fetched),)
+            ).rowcount
             store.conn.commit()
+    # The run recorded the fetched clip in the catalog, as `gflow data download` does.
+    assert deleted == 1, "no local_files row was written for the fetched clip"
