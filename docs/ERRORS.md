@@ -304,8 +304,9 @@ Two video model errors stop a request before submission.
   model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
 - `video-model-selection` (exit 18) means gflow could not select the requested
   model in Flow's picker. Nothing was submitted. The detail lists the models Flow offered:
-  pass one of them with `--model`. If the picker itself was missing, or the model is
-  listed, Flow's model picker may have changed.
+  pass the `--model` value of one of them (`gflow models list`). An empty list means the
+  menu did not open, so run the command again. If the picker itself was missing, or the
+  model is listed, Flow's model picker may have changed.
 - `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
   this Google account has no Flow entitlement. Nothing expired and nothing was charged, and
   signing in again cannot change it. Flow needs an age-verified account (18 or older) in a

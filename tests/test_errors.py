@@ -999,6 +999,7 @@ def test_auth_browser_rejected_remediation_names_the_chrome_login() -> None:
     assert "Install Google Chrome" in hint
     assert "gflow auth login --browser chrome" in hint
     assert "--profile" in hint
+    assert "--browser internal" in hint
     assert "retries automatically" not in hint
 
 
@@ -1012,6 +1013,7 @@ def test_video_model_selection_remediation_agrees_with_fix_input() -> None:
     assert "retry the command" not in hint
     assert "Flow offered" in hint
     assert "--model" in hint
+    assert "menu did not open" in hint  # the one case a re-run fixes
     assert "#125" in hint
 
 

@@ -797,9 +797,9 @@ class VideoModelSelectionError(ConfigurationError):
 
     Distinct exit code 18 so scripted callers can branch on "the model UI could
     not select it" versus exit 17 "I picked an incompatible model" (a request
-    mistake). The transport already clicks the picker twice before raising, and
-    the usual cause is a model the account's picker does not list, so the fix
-    is a model Flow offered (``next_action = fix_input``, #1702).
+    mistake). The transport already clicks the picker twice before raising. When
+    the menu opened, the detail lists what Flow offered, and the fix is one of
+    those models (``next_action = fix_input``, #1702).
     """
 
     problem_type = "https://gflow-cli.dev/errors/video-model-selection"
@@ -808,10 +808,11 @@ class VideoModelSelectionError(ConfigurationError):
     title = "Could not select the requested video model"
     _default_remediation = (
         "gflow could not select the requested model in Flow's editor, so nothing "
-        "was submitted. The detail lists the models Flow offered: pass one of them "
-        "with --model. If the model picker itself was not found, or the model you "
-        "asked for is listed, Flow's model-picker UI may have changed; please "
-        "report it referencing issue #125."
+        "was submitted. The detail lists the models Flow offered: pass the --model "
+        "value of one of them (`gflow models list`). If that list is empty, the "
+        "menu did not open; run the command again. If the picker itself was not "
+        "found, or the model you asked for is listed, Flow's model-picker UI may "
+        "have changed; please report it referencing issue #125."
     )
 
 
@@ -1515,7 +1516,8 @@ class AuthBrowserRejectedError(GFlowError):
     _default_remediation = (
         "Google's sign-in rejected this browser for advertising automation "
         "(navigator.webdriver), not for being Chromium. This happens in the internal "
-        "browser, which `gflow auth login` uses when Google Chrome is not installed, "
+        "browser, which `gflow auth login` uses when Google Chrome is not installed "
+        "or with `--browser internal`, "
         "so a plain re-run repeats it. Install Google Chrome, then run "
         "`gflow auth login --browser chrome` with the same `--profile`: if Google "
         "rejects that window too, gflow signs in again in a Chrome it does not "
