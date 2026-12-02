@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
 from gflow_cli.api.video import VideoResult, VideoStatus
@@ -53,9 +54,16 @@ class _FakeClient:
     async def __aexit__(self, *exc: object) -> bool:
         return False
 
-    async def generate_video(self, *, req: Any, out_dir: Path, **kwargs: Any) -> VideoResult:
+    async def generate_video(
+        self, *, req: Any, out_dir: Path, on_checkpoint: Any = None, **kwargs: Any
+    ) -> VideoResult:
         sid = next(s for s, action in _SCENES.items() if action in req.prompt)
+        if sid in self.world.get("cancel_before", set()):
+            self.world["cancel"]()
+        if on_checkpoint is not None:  # the queue's submit gate, as the transport calls it
+            on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
         self.world["submits"].append(sid)
+        self.world.setdefault("caps", []).append(req.max_credits)
         if sid in self.world["fail"]:
             raise UiSelectorDriftError(detail=f"{sid} drift", charged="no")
         path = out_dir / f"m-{sid}.mp4"
@@ -152,7 +160,7 @@ def given_flow_google_com(monkeypatch: pytest.MonkeyPatch) -> None:
 def given_run_held(world: dict[str, Any], run_id: str, request: pytest.FixtureRequest) -> None:
     from gflow_cli.services.movie_run import run_lock
 
-    held = run_lock(world["out"] / "movies" / run_id, "task-running")
+    held = run_lock(world["out"] / "movies" / run_id / "movie.toml", "task-running")
     held.__enter__()
     request.addfinalizer(lambda: held.__exit__(None, None, None))
 

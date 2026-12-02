@@ -116,7 +116,8 @@ local file; with a media UUID they are refused (exit 11, not ported yet).
 Run a multi-scene movie manifest (`gflow://docs/movie`): one billed generation per scene.
 - **Input:** exactly one of `manifest_path` (under the output directory) or `manifest_toml`
   with a `run_id`; the same manifest or `run_id` resumes without re-billing finished scenes
-- **Credit cap:** `max_credits` (or `GFLOW_CLI_MAX_CREDITS`) is required for the whole run
+- **Credit cap:** `max_credits` (or `GFLOW_CLI_MAX_CREDITS`) is required; it caps one call,
+  and a resumed call starts a new cap
 - **Result:** `completed` with `partial` and each scene's status; a `billed_not_downloaded`
   scene is fetched by calling again, or with `gflow_download_media`
 

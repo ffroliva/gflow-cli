@@ -104,7 +104,6 @@ class MovieTaskRequest:
     out_dir: Path
     max_credits: int
     fail_fast: bool
-    run_id: str
 
 
 @dataclass(frozen=True)
@@ -219,7 +218,6 @@ def build_movie_request(fields: dict[str, Any]) -> MovieTaskRequest:
         out_dir=out_dir,
         max_credits=max_credits,
         fail_fast=bool(fields.get("fail_fast", False)),
-        run_id=str(fields.get("run_id") or manifest_path.stem),
     )
 
 
@@ -363,7 +361,9 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
     if task.task_type in _MOVIE_TASK_TYPES:
         from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
 
-        return {"status": "completed"} | movie_task_reply(task.payload, finished=True)
+        return {"status": "completed"} | movie_task_reply(
+            task.payload, finished=True, task_id=task.task_id
+        )
     checkpoint: object = task.checkpoint
     requested: object = task.payload.get("count", 1)
     # isinstance: a hand-edited row; the reply must still go out

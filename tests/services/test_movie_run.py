@@ -42,7 +42,10 @@ class _Client:
     async def __aexit__(self, *exc: object) -> bool:
         return False
 
-    async def generate_video(self, *, out_dir: Path, on_started: Any, **kwargs: Any) -> VideoResult:
+    async def generate_video(
+        self, *, out_dir: Path, on_started: Any, on_checkpoint: Any = None, **kwargs: Any
+    ) -> VideoResult:
+        assert on_checkpoint is None  # the CLI run has no queue checkpoint
         self.submits += 1
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):

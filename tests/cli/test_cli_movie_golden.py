@@ -171,6 +171,7 @@ def _run(tmp_path: Path, outcomes: list[str | Exception]) -> dict[str, Any]:
     for doc in (state, handoff):
         doc.pop("updated_at", None)
         doc.pop("generated_at", None)
+    handoff.get("generator", {}).pop("version", None)  # moves with every release
     return {
         "exit_code": result.exit_code,
         "stdout": _normalize(result.stdout, tmp_path),

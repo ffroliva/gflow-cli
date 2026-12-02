@@ -39,9 +39,10 @@ _DESCRIPTION = (
     "scenes already delivered are skipped, and a scene Flow billed whose clip is not on disk "
     "is downloaded without a new generation. A scene whose prompt changed is generated (and "
     "billed) again and listed in `regenerated`. max_credits (or GFLOW_CLI_MAX_CREDITS) is "
-    "required and caps the whole run. Instruction cards replace the project's card set. On "
-    "an account served flow.google.com, gflow cannot drive instruction cards or face-prompt "
-    "characters yet, so those manifests are refused. A finished run is `completed`, with "
+    "required and caps what this call spends; a resumed call starts a new cap. Instruction "
+    "cards replace the project's card set. While GFLOW_CLI_FLOW_HOST is not labs.google, "
+    "manifests with instruction cards or face-prompt characters are refused: gflow cannot "
+    "drive them on flow.google.com yet. A finished run is `completed`, with "
     "`partial` true when some scenes are not on disk, "
     "and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or "
     "call again), failed or not_started. One run holds the profile until it ends. "
@@ -110,10 +111,15 @@ def _load(
     problem. An inline manifest replaces the stored one only once every check passes, so a
     refused call never changes what a queued run of the same run id will read."""
     try:
-        with run_lock(path.parent, "check"):
-            pass
+        with run_lock(path, "gflow_movie_run (checking the manifest)"):
+            return _checked_and_stored(path, manifest_toml, clips_dir, flow_host)
     except ConfigurationError as exc:
         raise ValueError(exc.detail) from None
+
+
+def _checked_and_stored(
+    path: Path, manifest_toml: str | None, clips_dir: Path | None, flow_host: str
+) -> tuple[MovieManifest, Path | None]:
     source = path
     if manifest_toml is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -229,7 +235,7 @@ async def gflow_movie_run(  # noqa: PLR0913 - the CLI's options, one parameter e
         "out_dir": str(clips_dir.resolve()),
         "max_credits": cap,
         "fail_fast": fail_fast,
-        "run_id": run_id or path.stem,
+        "run_id": run_id,
         "browser_visibility": browser_visibility,
     }
     return await common._run_generation_task(  # pyright: ignore[reportPrivateUsage]

@@ -142,6 +142,12 @@ scenes are still skipped and cost no credits. State files written by older
 gflow-cli versions fall back to comparing the stored prompt text; scenes with
 no stored prompt are never re-run automatically.
 
+A scene is saved as `submitted` the moment Flow accepts it. If the run stops before the
+clip arrives (a crash, a closed window, a cancel), the next run downloads that clip by its
+media id and never submits the scene again, even if its prompt changed since
+([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). If Flow failed the render, the
+clip cannot be fetched: give the scene a new `id` in the manifest to generate it again.
+
 > **Consistency is best-effort, not pixel-exact.** gflow guarantees the *right
 > entity rides the wire* (`consistency_method = entity`); the final on-screen
 > fidelity is Flow's Veo R2V model, which may reinterpret minimalist or

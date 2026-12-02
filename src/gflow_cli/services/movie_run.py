@@ -352,41 +352,24 @@ def monotonic_observer(
 
 def result_to_dict(result: MovieRunResult) -> dict[str, Any]:
     """The JSON shape an MCP caller receives."""
-    return {
-        "status": result.status,
-        "scenes": [
-            {
-                "id": s.id,
-                "status": s.status,
-                "media_id": s.media_id,
-                "downloaded": s.downloaded,
-                "path": s.path,
-            }
-            for s in result.scenes
-        ],
-        "completed_media_ids": [
-            s.media_id
-            for s in result.scenes
-            if s.media_id and s.status in ("ok", "billed_not_downloaded")
-        ],
+    return _outcome_dict(result.scenes) | {
         "regenerated": list(result.regenerated),
         "state_path": str(result.state_path),
         "handoff_path": str(result.handoff_path),
     }
 
 
-_LOCK_NAME = ".movie.lock"
-
-
 @contextmanager
-def run_lock(run_dir: Path, owner: str) -> Generator[None]:
-    """One run per run directory, across processes (#1459).
+def run_lock(manifest_path: Path, owner: str) -> Generator[None]:
+    """One run of a manifest at a time, across processes (#1459).
 
-    The kernel lock on byte 0 is released when its holder exits, so a crashed run never
+    The lock is a file beside the manifest (two manifests in one folder run independently).
+    Its kernel lock on byte 0 is released when its holder exits, so a crashed run never
     blocks a resume; the owner (a task id) is written after it for the refusal message.
     """
-    run_dir.mkdir(parents=True, exist_ok=True)
-    fd = os.open(run_dir / _LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = manifest_path.with_name(f".{manifest_path.stem}.lock")
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
             _lock_nonblocking(fd)
@@ -394,7 +377,10 @@ def run_lock(run_dir: Path, owner: str) -> Generator[None]:
             os.lseek(fd, 1, os.SEEK_SET)
             holder = os.read(fd, 128).decode("utf-8", "replace").strip() or "unknown"
             raise ConfigurationError(
-                detail=f"Movie run {run_dir.name!r} is already running (task {holder}).",
+                detail=(
+                    f"Movie run {manifest_path.parent.name}/{manifest_path.name} is already "
+                    f"running (task {holder})."
+                ),
                 remediation_hint="Wait for that task to finish, or cancel it, then call again.",
             ) from None
         os.lseek(fd, 1, os.SEEK_SET)
@@ -407,12 +393,16 @@ def run_lock(run_dir: Path, owner: str) -> Generator[None]:
         os.close(fd)
 
 
-def result_path_for(state_path: Path) -> Path:
-    """Where a finished queued run leaves its result, beside the state file."""
-    return state_path.with_name(state_path.stem.replace("-state", "") + "-result.json")
+def result_path_for(state_path: Path, task_id: str) -> Path:
+    """Where a finished queued run leaves its result: beside the state file, per task, so
+    a later run of the same manifest never changes an earlier task's reply."""
+    stem = state_path.stem.replace("-state", "")
+    return state_path.with_name(f"{stem}-result-{task_id}.json")
 
 
-def movie_task_reply(payload: dict[str, Any], *, finished: bool) -> dict[str, Any]:
+def movie_task_reply(
+    payload: dict[str, Any], *, finished: bool, task_id: str = ""
+) -> dict[str, Any]:
     """#1459: a movie task's reply members.
 
     A finished run's come from the result file it left; a run that failed, was cancelled
@@ -425,7 +415,7 @@ def movie_task_reply(payload: dict[str, Any], *, finished: bool) -> dict[str, An
     result: dict[str, Any] | None = None
     if finished:
         try:
-            result = json.loads(result_path_for(state_path).read_text("utf-8"))
+            result = json.loads(result_path_for(state_path, task_id).read_text("utf-8"))
         except (OSError, ValueError):
             result = None
     if result is None:
@@ -458,13 +448,12 @@ async def run_manifest(
     settings: Settings | None = None,
     on_checkpoint: GenerationCheckpointObserver | None = None,
 ) -> MovieRunResult:
-    """Run a manifest file as one queued task (#1459): lock its directory, resume from its
-    state file, and leave the result beside it for ``tasks/get``."""
-    manifest = MovieManifest.from_toml_path(manifest_path)
+    """Run a manifest file as one queued task (#1459): lock it, resume from its state
+    file, and leave the result beside it for ``tasks/get``. The manifest is read under the
+    lock, so a write by the tool is never read half done."""
     state_path = MovieState.state_path_for(manifest_path)
-    result_file = result_path_for(state_path)
-    with run_lock(manifest_path.parent, owner):
-        result_file.unlink(missing_ok=True)
+    with run_lock(manifest_path, owner):
+        manifest = MovieManifest.from_toml_path(manifest_path)
         state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
         result = await run_movie(
             manifest=manifest,
@@ -478,7 +467,9 @@ async def run_manifest(
             settings=settings,
             on_checkpoint=on_checkpoint,
         )
-        result_file.write_text(json.dumps(result_to_dict(result), indent=2), encoding="utf-8")
+        result_path_for(state_path, owner).write_text(
+            json.dumps(result_to_dict(result), indent=2), encoding="utf-8"
+        )
     return result
 
 
@@ -1210,12 +1201,12 @@ def mcp_refusal(manifest: MovieManifest, flow_host: str) -> str | None:
             "served flow.google.com, gflow cannot drive instruction cards or face-prompt "
             "characters yet (#639, #1587). Remove them, or describe characters in text."
         )
-    plain = not (manifest.characters or any(s.characters for s in manifest.scenes))
-    if not plain and not has_display():
+    if not _plain_movie(manifest) and not has_display():
         return (
-            "This manifest names characters, which needs a headed browser, and this server "
-            "has no display; browser_visibility cannot make that surface headless. Run a "
-            "plain manifest (no characters) here, or run this one where a display is available."
+            "This manifest has characters or instruction cards, which need a headed browser, "
+            "and this server has no display; browser_visibility cannot make that surface "
+            "headless. Run a plain manifest (neither) here, or this one where a display is "
+            "available."
         )
     return None
 

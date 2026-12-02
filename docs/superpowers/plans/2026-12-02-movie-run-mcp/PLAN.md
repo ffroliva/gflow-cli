@@ -88,7 +88,7 @@ src/gflow_cli/movie_manifest.py      SceneState "submitted"
 src/gflow_cli/worker/codec.py        "movie" task type + MovieTaskRequest DTO
 src/gflow_cli/worker/daemon.py       dispatch-dict entry for "movie"
 src/gflow_cli/mcp/server.py          gflow_movie_run in _SPEND_TOOLS; register movie_tools
-src/gflow_cli/mcp/tools.py           task_payload reads a movie task's result from its state file
+src/gflow_cli/worker/codec.py        task_partial / task_warnings carry a movie task's reply
 src/gflow_cli/mcp/instructions.py    no-spend list
 tests/mcp/test_cli_parity.py         movie run mapped; aliases and exemptions
 docs/MCP.md, docs/USAGE.md, docs/MOVIE.md, docs/CONFIGURATION.md, README*.md, llms.txt,
@@ -180,7 +180,7 @@ handling unchanged.
 
 **Tests:**
 - [x] second concurrent call refused before any browser (4)
-- [x] stale lock from a dead pid taken over (18)
+- [x] a holder process that exits releases the lock (kernel lock, no pid takeover) (18)
 
 ---
 
@@ -225,9 +225,10 @@ gflow_movie_run(
 ## Task 7 — Worker and queue
 
 **What:** `"movie"` in `codec._KNOWN_TASK_TYPES` with a `MovieTaskRequest` DTO (manifest path,
-run_id, out_dir, max_credits, fail_fast); a module-level dispatch dict in `daemon.py` (`extend`,
-`edit`, `movie`) replaces the extend/edit branch; the movie handler calls the service, writes the
-checkpoint on the first accepted scene, and stores the state path for `task_payload`.
+out_dir, max_credits, fail_fast); `movie` joins the extend/edit dispatch dict in `daemon.py`;
+the movie handler re-checks the manifest, calls `run_manifest` with the task's checkpoint
+observer (wrapped so spend never goes back), and the reply is read through
+`codec.task_partial` / `task_warnings` from the per-task result file or the state file.
 
 **Tests:**
 - [x] every payload key round-trips encode → decode → handler (27)
@@ -328,3 +329,7 @@ checkpoint on the first accepted scene, and stores the state path for `task_payl
 | 2026-12-02 | The queue checkpoint is wrapped so spend never goes back | The worker's observer resets the row to `claimed` on an unbilled refusal; in a movie an earlier scene may have billed | One checkpoint per scene: a second ledger |
 | 2026-12-02 | The movie reply comes through `codec.task_partial` / `task_warnings` | `mcp/tools.py` is over its size baseline and may only shrink | A branch in `task_payload` |
 | 2026-12-02 | Inline manifests are written to disk before parsing; no `from_toml_text` | One parse path for both inputs, and state and handoff land beside the file | A second parser entry point |
+| 2026-12-02 | One lock file per manifest (`.<stem>.lock`), held while the tool stores an inline manifest and while the worker reads it | Two manifests in one folder run independently; the worker never reads a half-written manifest | A lock per folder |
+| 2026-12-02 | Each task's result file is named by its task id | A later run of the same manifest never changes an earlier task's reply | One result file per manifest |
+| 2026-12-02 | `MovieState.save` replaces the file in one step | A torn state file loads as empty and would re-bill every scene | Failing the load on bad JSON (changes CLI behaviour on old state files) |
+| 2026-12-02 | The cap is per call | `CreditBudget` is built per run; a resumed call starts a new cap, as the docs now state | A cap persisted across calls in the state |

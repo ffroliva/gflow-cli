@@ -208,7 +208,6 @@ def test_movie_payload_round_trips_through_the_codec(tmp_path: Path) -> None:
         out_dir=Path(payload["out_dir"]),
         max_credits=40,
         fail_fast=True,
-        run_id="r1",
     )
     assert codec.encode_payload("movie", decoded) == payload
 
@@ -227,6 +226,90 @@ def test_a_malformed_movie_payload_is_refused_before_a_browser(
 
     with pytest.raises(QueueSchemaError):
         codec.decode_payload("movie", payload)
+
+
+# --- scenario 16: a cancel reaches the queued run through the real submit gate -------------
+
+
+def test_a_cancel_between_scenes_stops_the_run_at_the_submit_gate(world: dict[str, Any]) -> None:
+    """`tasks/cancel` (abort_task) while scene 1 is done: scene 2 stops at the worker's gate
+    before anything is sent, and scene 3 never starts."""
+    from gflow_cli.config import get_settings
+    from gflow_cli.data.store import DataStore
+    from gflow_cli.worker.queue import QueueRepository, abort_task
+
+    def cancel() -> None:
+        with DataStore.open(get_settings().resolved_db_path()) as store:
+            (task_id,) = store.conn.execute(
+                "SELECT task_id FROM generation_queue WHERE status = 'processing'"
+            ).fetchone()
+            abort_task(QueueRepository(store), task_id)
+
+    world["cancel"] = cancel
+    world["cancel_before"] = {"s2"}
+    result = _call(
+        world, manifest_toml=_manifest(("s1", "s2", "s3")), run_id="cancel", max_credits=100
+    )
+
+    assert world["submits"] == ["s1"], result
+    assert result["status"] == "failed", result
+    by_id = {s["id"]: s["status"] for s in result["scenes"]}
+    # s2 was attempted and stopped at the gate (nothing sent); s3 never started.
+    assert by_id == {"s1": "ok", "s2": "failed", "s3": "not_started"}
+
+
+def test_the_call_cap_is_the_one_each_scene_is_checked_against(world: dict[str, Any]) -> None:
+    """max_credits on the call wins over GFLOW_CLI_MAX_CREDITS (100 in this world), and it
+    caps the run: scene 2 may spend only what scene 1 (quoted 10) left."""
+    _call(world, manifest_toml=_manifest(), run_id="cap", max_credits=40)
+
+    assert world["caps"] == [40, 30]
+
+
+# --- the run lock and the state file -------------------------------------------------------
+
+
+def test_a_dead_holder_releases_the_run_lock(world: dict[str, Any]) -> None:
+    """A run that crashed holding the lock never blocks a resume: the OS frees it."""
+    import subprocess
+    import sys
+
+    from gflow_cli.services.movie_run import run_lock
+
+    manifest = world["out"] / "movies" / "crash" / "movie.toml"
+    holder = (
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "from gflow_cli.services.movie_run import run_lock\n"
+        "with run_lock(Path(sys.argv[1]), 'task-crashed'):\n"
+        "    os._exit(0)\n"
+    )
+    subprocess.run([sys.executable, "-c", holder, str(manifest)], check=True, timeout=60)
+
+    with run_lock(manifest, "task-resume"):
+        pass
+
+
+def test_two_manifests_in_one_folder_run_independently(world: dict[str, Any]) -> None:
+    from gflow_cli.services.movie_run import run_lock
+
+    folder = world["out"] / "films"
+    with run_lock(folder / "a.toml", "task-a"), run_lock(folder / "b.toml", "task-b"):
+        pass
+
+
+def test_the_state_file_is_replaced_in_one_step(tmp_path: Path) -> None:
+    from gflow_cli.movie_manifest import MovieState, SceneState
+
+    path = tmp_path / "m-state.json"
+    state = MovieState(title="T", project="p")
+    state.scenes["s"] = SceneState(
+        media_id="m", flow_operation_id=None, local_path=None, status="submitted"
+    )
+    state.save(path)
+
+    assert MovieState.load(path, title="T", project="p").scenes["s"].status == "submitted"
+    assert not path.with_name(path.name + ".tmp").exists()
 
 
 # --- scenario 18: the queue checkpoint never goes back to "nothing spent" -----------------

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `movie run` saves a scene as `submitted` the moment Flow accepts it, and a later run
+  downloads that clip by its media id instead of submitting the scene again, even if its
+  prompt changed since. Before, a run stopped mid-scene left no record and the next run
+  generated (and billed) the scene again
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
 - `movie run` exits **80** when some scenes' clips are on disk and others are not, and
   with the first scene's error code when no scene was delivered. Before, a run with
   failed scenes exited 0 under the default `--continue-on-error`. Exit 0 now means every
@@ -22,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   output directory, or the manifest as text with a `run_id`; a repeated call with the same
   manifest or `run_id` resumes without billing finished scenes again. It requires a credit
   cap (`max_credits` or `GFLOW_CLI_MAX_CREDITS`), confines every path to the output directory,
-  refuses instruction cards and face-prompt characters on an account served flow.google.com,
+  refuses instruction cards and face-prompt characters while `GFLOW_CLI_FLOW_HOST` is not
+  `labs.google`,
   and reports each scene's status. A scene is recorded as submitted the moment Flow accepts
   it, so a run stopped mid-scene, from the CLI too, is fetched rather than billed again.
 - MCP clients can read one `##` section of a documentation topic with

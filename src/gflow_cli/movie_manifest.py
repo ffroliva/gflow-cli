@@ -14,6 +14,8 @@ crashed or interrupted run can resume without re-spending credits.
 from __future__ import annotations
 
 import json
+import os
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -855,6 +857,25 @@ class SceneState:
         )
 
 
+def _write_atomically(path: Path, text: str) -> None:
+    """Replace *path* in one step, so a crash mid-write leaves the old state, never a torn
+    one that would load as empty and re-bill every scene (#1459).
+
+    shortcut: on Windows a reader holding the file open makes the rename fail; after a few
+    short retries the state is written in place, as it was before.
+    """
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for _ in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    path.write_text(text, encoding="utf-8")
+    tmp.unlink(missing_ok=True)
+
+
 class MovieState:
     """Crash-recoverable run state for a movie project.
 
@@ -911,4 +932,4 @@ class MovieState:
             "characters": {n: c.to_dict() for n, c in self.characters.items()},
             "scenes": {t: s.to_dict() for t, s in self.scenes.items()},
         }
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        _write_atomically(path, json.dumps(payload, indent=2))
