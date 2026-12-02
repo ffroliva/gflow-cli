@@ -1,0 +1,55 @@
+{
+  "runs": {
+    "all_ok": {
+      "exit_code": 0,
+      "stdout": "gflowmovierun\u00b7Goldenproject:proj-goldenoutput_dir:<TMP>/outcharacters:0scenes:2ScenesGeneratingscene's1'\u2026saved:<TMP>/out/m1.mp4Generatingscene's2'\u2026saved:<TMP>/out/m2.mp4handoff:<TMP>/movie-handoff.jsonMovieruncomplete:2/2scenesCompletedclips:<TMP>/out/m1.mp4<TMP>/out/m2.mp4",
+      "state": "{\"characters\":{},\"project\":\"proj-golden\",\"scenes\":{\"s1\":{\"consistency_method\":\"text\",\"flow_operation_id\":\"op-m1\",\"local_path\":\"<TMP>/out/m1.mp4\",\"media_id\":\"m1\",\"prompt\":\"Alighthouseatdusk.\",\"status\":\"completed\",\"style_hash\":\"ac8cb6f9b4e1d900ea994678ff82935a1b69116a6e5d0907d143278d858c4bdb\"},\"s2\":{\"consistency_method\":\"text\",\"flow_operation_id\":\"op-m2\",\"local_path\":\"<TMP>/out/m2.mp4\",\"media_id\":\"m2\",\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"completed\",\"style_hash\":\"7c82e204e5ece257da1143d84c98de7b4e1c1562eb2a303dd9a947ff57a09c9b\"}},\"title\":\"Golden\",\"version\":2}",
+      "handoff": "{\"characters\":[],\"clips\":[{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":\"m1.mp4\",\"framing\":null,\"id\":\"s1\",\"index\":0,\"prompt\":\"Alighthouseatdusk.\",\"status\":\"completed\",\"style_applied\":{},\"x_gflow\":{\"media_id\":\"m1\",\"operation_id\":\"op-m1\",\"project_id\":\"proj-golden\"}},{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":\"m2.mp4\",\"framing\":null,\"id\":\"s2\",\"index\":1,\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"completed\",\"style_applied\":{},\"x_gflow\":{\"media_id\":\"m2\",\"operation_id\":\"op-m2\",\"project_id\":\"proj-golden\"}}],\"generator\":{\"name\":\"gflow-cli\",\"version\":\"0.111.0\"},\"movie\":{\"output_dir\":\".\",\"title\":\"Golden\",\"total_duration_seconds\":0.0},\"schema_version\":1,\"stitch\":{\"output\":null,\"performed\":false},\"style\":{}}"
+    },
+    "partial": {
+      "exit_code": 80,
+      "stdout": "gflowmovierun\u00b7Goldenproject:proj-goldenoutput_dir:<TMP>/outcharacters:0scenes:2ScenesGeneratingscene's1'\u2026saved:<TMP>/out/m1.mp4Generatingscene's2'\u2026Scenefailed:FlowUIselectordrift:composerdrifthandoff:<TMP>/movie-handoff.jsonMovieruncomplete:1/2scenes1scene(s)failed\u2014re-runtoretry.Completedclips:<TMP>/out/m1.mp4",
+      "state": "{\"characters\":{},\"project\":\"proj-golden\",\"scenes\":{\"s1\":{\"consistency_method\":\"text\",\"flow_operation_id\":\"op-m1\",\"local_path\":\"<TMP>/out/m1.mp4\",\"media_id\":\"m1\",\"prompt\":\"Alighthouseatdusk.\",\"status\":\"completed\",\"style_hash\":\"ac8cb6f9b4e1d900ea994678ff82935a1b69116a6e5d0907d143278d858c4bdb\"},\"s2\":{\"consistency_method\":\"text\",\"flow_operation_id\":null,\"local_path\":null,\"media_id\":\"\",\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"failed\",\"style_hash\":\"7c82e204e5ece257da1143d84c98de7b4e1c1562eb2a303dd9a947ff57a09c9b\"}},\"title\":\"Golden\",\"version\":2}",
+      "handoff": "{\"characters\":[],\"clips\":[{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":\"m1.mp4\",\"framing\":null,\"id\":\"s1\",\"index\":0,\"prompt\":\"Alighthouseatdusk.\",\"status\":\"completed\",\"style_applied\":{},\"x_gflow\":{\"media_id\":\"m1\",\"operation_id\":\"op-m1\",\"project_id\":\"proj-golden\"}},{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":null,\"framing\":null,\"id\":\"s2\",\"index\":1,\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"failed\",\"style_applied\":{},\"x_gflow\":{\"project_id\":\"proj-golden\"}}],\"generator\":{\"name\":\"gflow-cli\",\"version\":\"0.111.0\"},\"movie\":{\"output_dir\":\".\",\"title\":\"Golden\",\"total_duration_seconds\":0.0},\"schema_version\":1,\"stitch\":{\"output\":null,\"performed\":false},\"style\":{}}"
+    },
+    "none_delivered": {
+      "exit_code": 23,
+      "stdout": "gflowmovierun\u00b7Goldenproject:proj-goldenoutput_dir:<TMP>/outcharacters:0scenes:2ScenesGeneratingscene's1'\u2026Scenefailed:FlowUIselectordrift:composerdriftGeneratingscene's2'\u2026Scenefailed:FlowUIselectordrift:composerdrifthandoff:<TMP>/movie-handoff.jsonMovieruncomplete:0/2scenes2scene(s)failed\u2014re-runtoretry.FlowUIselectordrift:composerdrift->AFloweditorUIelementcouldnotbelocated\u2014Googlemayhaveupdatedtheirfrontend.Checkforanewergflow-clirelease,thenfileabugathttps://github.com/ffroliva/gflow-cli/issuesreferencingtheprobenameandattachingthediagnosticsJSONand/ordebugscreenshotreferencedinthismessage,plustheincidentbundle'sreport.mdwhenonewaswritten(reviewartifactsbeforesharing\u2014screenshotsmayshowyouraccountname/avatar;doNOTincludetokensorsignedURLs).Docs:gflowdocsdebugging",
+      "state": "{\"characters\":{},\"project\":\"proj-golden\",\"scenes\":{\"s1\":{\"consistency_method\":\"text\",\"flow_operation_id\":null,\"local_path\":null,\"media_id\":\"\",\"prompt\":\"Alighthouseatdusk.\",\"status\":\"failed\",\"style_hash\":\"ac8cb6f9b4e1d900ea994678ff82935a1b69116a6e5d0907d143278d858c4bdb\"},\"s2\":{\"consistency_method\":\"text\",\"flow_operation_id\":null,\"local_path\":null,\"media_id\":\"\",\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"failed\",\"style_hash\":\"7c82e204e5ece257da1143d84c98de7b4e1c1562eb2a303dd9a947ff57a09c9b\"}},\"title\":\"Golden\",\"version\":2}",
+      "handoff": "{\"characters\":[],\"clips\":[{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":null,\"framing\":null,\"id\":\"s1\",\"index\":0,\"prompt\":\"Alighthouseatdusk.\",\"status\":\"failed\",\"style_applied\":{},\"x_gflow\":{\"project_id\":\"proj-golden\"}},{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":null,\"framing\":null,\"id\":\"s2\",\"index\":1,\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"failed\",\"style_applied\":{},\"x_gflow\":{\"project_id\":\"proj-golden\"}}],\"generator\":{\"name\":\"gflow-cli\",\"version\":\"0.111.0\"},\"movie\":{\"output_dir\":\".\",\"title\":\"Golden\",\"total_duration_seconds\":0.0},\"schema_version\":1,\"stitch\":{\"output\":null,\"performed\":false},\"style\":{}}"
+    },
+    "resume_fetch": {
+      "exit_code": 0,
+      "stdout": "gflowmovierun\u00b7Goldenproject:proj-goldenoutput_dir:<TMP>/outcharacters:0scenes:2ScenesScene's1'\u2014alreadygenerated,skipping.Scene's2'\u2014billed,notdownloaded;fetchingm-billed\u2026saved:<TMP>/out/m-billed.mp4handoff:<TMP>/movie-handoff.jsonMovieruncomplete:2/2scenesCompletedclips:<TMP>/out/m-disk.mp4<TMP>/out/m-billed.mp4",
+      "state": "{\"characters\":{},\"project\":\"proj-golden\",\"scenes\":{\"s1\":{\"consistency_method\":\"text\",\"flow_operation_id\":null,\"local_path\":\"<TMP>/out/m-disk.mp4\",\"media_id\":\"m-disk\",\"prompt\":\"Alighthouseatdusk.\",\"status\":\"completed\",\"style_hash\":\"ac8cb6f9b4e1d900ea994678ff82935a1b69116a6e5d0907d143278d858c4bdb\"},\"s2\":{\"consistency_method\":\"text\",\"flow_operation_id\":\"wf\",\"local_path\":\"<TMP>/out/m-billed.mp4\",\"media_id\":\"m-billed\",\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"completed\",\"style_hash\":\"7c82e204e5ece257da1143d84c98de7b4e1c1562eb2a303dd9a947ff57a09c9b\"}},\"title\":\"Golden\",\"version\":2}",
+      "handoff": "{\"characters\":[],\"clips\":[{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":\"m-disk.mp4\",\"framing\":null,\"id\":\"s1\",\"index\":0,\"prompt\":\"Alighthouseatdusk.\",\"status\":\"completed\",\"style_applied\":{},\"x_gflow\":{\"media_id\":\"m-disk\",\"project_id\":\"proj-golden\"}},{\"characters\":[],\"consistency_method\":\"text\",\"dialogue\":[],\"duration_seconds\":null,\"file\":\"m-billed.mp4\",\"framing\":null,\"id\":\"s2\",\"index\":1,\"prompt\":\"Wavesagainsttherocks.\",\"status\":\"completed\",\"style_applied\":{},\"x_gflow\":{\"media_id\":\"m-billed\",\"operation_id\":\"wf\",\"project_id\":\"proj-golden\"}}],\"generator\":{\"name\":\"gflow-cli\",\"version\":\"0.111.0\"},\"movie\":{\"output_dir\":\".\",\"title\":\"Golden\",\"total_duration_seconds\":0.0},\"schema_version\":1,\"stitch\":{\"output\":null,\"performed\":false},\"style\":{}}"
+    }
+  },
+  "sources": {
+    "_sync_scene_instructions": "8324ffe89fa51851",
+    "_preserve_movie_cap_partials": "0e214e03a0cd1f19",
+    "_on_disk": "1b0448e26b1b6932",
+    "_needs_fetch": "b87fba7d274df1dc",
+    "_fetch_billed_clip": "9b515c5b97bf4d0f",
+    "_typed_fetch_error": "1ff226477e91e8ff",
+    "_record_scene_success": "2980a21133176a6f",
+    "_handle_scene_failure": "573752a02905382b",
+    "_run_one_scene": "20a6f265a06b1709",
+    "_write_handoff": "ab5405d8b11b8521",
+    "_run_movie": "e3a7121b6ffe01a1",
+    "_is_partial": "622619f453a6d1ba",
+    "_run_scenes": "7708b9f96f062549",
+    "_fetch_billed_clips": "34e1a87c04189847",
+    "_generate_scenes": "cc7204870e05885b",
+    "_create_movie_characters": "4954c0d62c649e45",
+    "_create_character": "46dc9353a6d95521",
+    "_resolve_entities": "e1bcf32d62ec991a",
+    "_resolve_entity_names": "c04ecc3564646806",
+    "_scene_request": "8fb3f18966a78e4e",
+    "_plain_movie": "5401aea7311b0774",
+    "_planned_routes": "0a6337aa3ddda266",
+    "_planned_scene_route": "66e2fa3b0af5eeb7",
+    "_generate_scene": "0aa3b3d257c2a6cf",
+    "_ffmpeg_concat": "a2f423af77e54f5b"
+  }
+}
