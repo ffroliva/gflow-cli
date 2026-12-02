@@ -40,6 +40,18 @@ Either can include an offer for gflow-cli users. Placements are labelled as spon
 change what gflow-cli does: it works with Google Flow only. For rates, audience numbers and an
 invoice, get in touch through the maintainer's GitHub profile.
 
+### Production support
+
+[🏭 $150 a month](https://github.com/sponsors/ffroliva/sponsorships?frequency=monthly&amount=150)
+is for teams that run gflow-cli in a production pipeline:
+
+- Your issues are triaged first, within two working days.
+- A Flow change that breaks your pipeline is worked on before other work.
+- Your logo goes in the sponsors table here and in the README.
+
+This is priority on the open-source project, not a contract: there is no SLA and no private build.
+Every fix ships in the public release, for everyone.
+
 ## Hall of fame
 
 Refreshed daily from GitHub Sponsors by `.github/workflows/sponsors.yml`. Only sponsors who chose
