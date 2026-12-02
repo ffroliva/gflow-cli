@@ -810,7 +810,9 @@ class SceneState:
     media_id: str
     flow_operation_id: str | None
     local_path: str | None
-    status: str  # "completed" | "failed" | "submitted" (accepted by Flow, not yet finished)
+    # "completed" | "failed" | "submitted" (accepted by Flow, not yet finished) |
+    # "submitting" (sent, no answer from Flow yet)
+    status: str
     prompt: str | None = None  # composed Veo prompt (for handoff projection)
     consistency_method: str = "text"  # "text" | "entity" | "degraded" (P2)
     style_hash: str | None = None  # SHA-256 of composed prompt for resume detection
@@ -898,16 +900,26 @@ class MovieState:
 
     @classmethod
     def load(cls, path: Path, *, title: str, project: str) -> MovieState:
-        """Load existing state or return a fresh empty state on any error."""
+        """Load existing state, or a fresh one when there is no file.
+
+        A file that exists but cannot be read is refused: read as empty, every scene of the
+        run would be generated, and billed, again (#1459).
+        """
         state = cls(title=title, project=project)
         if not path.exists():
             return state
         try:
             raw: object = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return state
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ConfigurationError(
+                detail=f"The movie state file {path} cannot be read ({type(exc).__name__}).",
+                remediation_hint=(
+                    "Restore it, or delete it to start the run over: every scene is then "
+                    "generated (and billed) again."
+                ),
+            ) from exc
         if not isinstance(raw, dict):
-            return state
+            raise ConfigurationError(detail=f"The movie state file {path} is not a JSON object.")
         data = cast(_TomlObj, raw)
 
         chars_raw = data.get("characters")

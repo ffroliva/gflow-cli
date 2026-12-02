@@ -45,7 +45,10 @@ _DESCRIPTION = (
     "drive them on flow.google.com yet. A finished run is `completed`, with "
     "`partial` true when some scenes are not on disk, "
     "and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or "
-    "call again), failed or not_started. One run holds the profile until it ends. "
+    "call again), unconfirmed (sent by a run that stopped before Flow answered; never "
+    "sent again automatically), failed or not_started. One run holds the profile until "
+    "it ends and takes minutes per scene: prefer wait=false and read it back with "
+    "tasks/get. "
     "manifest_path, out_dir and the manifest's output_dir must be inside the configured "
     "output directory."
 )

@@ -336,6 +336,39 @@ def test_an_unbilled_refusal_after_a_billed_scene_keeps_the_spend_recorded() -> 
     assert seen[-1].media_ids == ("m1", "m2")
 
 
+def test_an_unanswered_submit_then_a_refusal_keeps_the_spend_recorded() -> None:
+    """Scene 1 passed the gate and timed out before Flow answered (maybe billed); scene 2 is
+    refused unbilled. The row must not go back to "nothing spent"."""
+    from gflow_cli.services.movie_run import monotonic_observer
+
+    seen: list[GenerationCheckpoint] = []
+    observe = monotonic_observer(seen.append)
+    observe(GenerationCheckpoint(phase="submit_attempted"))
+    observe(GenerationCheckpoint(phase="submit_attempted"))
+    observe(GenerationCheckpoint(phase="submit_refused"))
+
+    assert [c.phase for c in seen] == ["submit_attempted", "submit_attempted"]
+
+
+def test_the_cli_refuses_a_manifest_another_run_holds(tmp_path: Path) -> None:
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main as cli_main
+    from gflow_cli.services.movie_run import run_lock
+
+    manifest = tmp_path / "movie.toml"
+    manifest.write_text(_manifest(), encoding="utf-8")
+    with (
+        run_lock(manifest, "task-mcp"),
+        patch("gflow_cli.cli_movie._resolve_profile", return_value="p"),
+        patch("gflow_cli.cli_movie._make_provider_dir", return_value=tmp_path / "profile"),
+    ):
+        result = CliRunner().invoke(cli_main, ["movie", "run", str(manifest)])
+
+    assert result.exit_code == 11, result.output
+    assert "task-mcp" in result.output
+
+
 def test_a_refusal_before_anything_billed_still_resets_the_row() -> None:
     from gflow_cli.services.movie_run import monotonic_observer
 

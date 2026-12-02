@@ -17,7 +17,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
-from gflow_cli.api.video import VideoResult, VideoStatus
+from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
 from gflow_cli.composition import compose_prompt, resume_hash
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import UiSelectorDriftError
@@ -55,7 +55,13 @@ class _FakeClient:
         return False
 
     async def generate_video(
-        self, *, req: Any, out_dir: Path, on_checkpoint: Any = None, **kwargs: Any
+        self,
+        *,
+        req: Any,
+        out_dir: Path,
+        on_checkpoint: Any = None,
+        on_started: Any = None,
+        **kwargs: Any,
     ) -> VideoResult:
         sid = next(s for s, action in _SCENES.items() if action in req.prompt)
         if sid in self.world.get("cancel_before", set()):
@@ -66,6 +72,8 @@ class _FakeClient:
         self.world.setdefault("caps", []).append(req.max_credits)
         if sid in self.world["fail"]:
             raise UiSelectorDriftError(detail=f"{sid} drift", charged="no")
+        if on_started is not None:
+            on_started(VideoStarted(media_id=f"m-{sid}"))
         path = out_dir / f"m-{sid}.mp4"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"clip")

@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `movie run` saves a scene as `submitted` the moment Flow accepts it, and a later run
   downloads that clip by its media id instead of submitting the scene again, even if its
   prompt changed since. Before, a run stopped mid-scene left no record and the next run
-  generated (and billed) the scene again
+  generated (and billed) the scene again. A scene sent but not answered before a run
+  stopped is reported `unconfirmed` and not sent again. A state file that cannot be read
+  now stops the run with exit 11 instead of starting over and billing every scene again,
+  and a run holds a lock on its manifest, so two runs of one manifest cannot overlap
   ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
 - `movie run` exits **80** when some scenes' clips are on disk and others are not, and
   with the first scene's error code when no scene was delivered. Before, a run with

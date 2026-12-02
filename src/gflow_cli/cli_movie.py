@@ -51,7 +51,9 @@ from gflow_cli.movie_manifest import (
 )
 from gflow_cli.paths import resolve_batch_output_dir
 from gflow_cli.services.movie_run import (
+    MovieRunResult,
     needs_fetch,
+    run_lock,
     run_movie,
 )
 
@@ -243,7 +245,11 @@ def run(
     ).resolve()
 
     state_path = MovieState.state_path_for(manifest_path)
-    state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+    try:
+        state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+    except ConfigurationError as exc:
+        console.print(f"[red]State error:[/red] {escape(str(exc))}")
+        sys.exit(11)
 
     _print_header(manifest, out_dir=out_dir, dry_run=dry_run)
 
@@ -255,7 +261,14 @@ def run(
     pdir = _make_provider_dir(profile_name)
 
     async def _run_cli() -> None:
-        result = await run_movie(
+        with run_lock(manifest_path, "gflow movie run"):
+            result = await _run_locked()
+        if result.partial:
+            # #1717: some scenes delivered, not all — the same contract as a partial image run.
+            raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
+
+    async def _run_locked() -> MovieRunResult:
+        return await run_movie(
             manifest=manifest,
             state=state,
             state_path=state_path,
@@ -267,9 +280,6 @@ def run(
             max_credits=effective_max_credits,
             progress=console.print,
         )
-        if result.partial:
-            # #1717: some scenes delivered, not all — the same contract as a partial image run.
-            raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
     run_with_handlers(_run_cli, cli_command="movie run")
 
@@ -340,8 +350,8 @@ def _print_plan(
         done_state = state.scenes.get(s.id)
         done = False
         stale = False
-        if done_state is not None and done_state.status == "submitted":
-            done = True  # accepted by Flow in a stopped run: fetched, never re-submitted
+        if done_state is not None and done_state.status in ("submitted", "submitting"):
+            done = True  # sent in a stopped run: fetched or reported, never re-submitted
         elif done_state is not None and done_state.status == "completed":
             stale = done_state.is_stale_for(compose_prompt(manifest.style, s, manifest.characters))
             done = not stale

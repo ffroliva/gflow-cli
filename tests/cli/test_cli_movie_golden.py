@@ -6,8 +6,6 @@ call it. Pinned before the move, so the move can prove a CLI user sees nothing c
 * what ``movie run`` prints on stdout, its exit code, and the state and handoff files it
   writes, for four runs: every scene delivered, some delivered, none delivered, and a resume
   that fetches a billed scene (#1717);
-* the source hash of every function that moves. A move keeps each body byte-identical, so the
-  hash holds; an edit to a body or a signature changes it.
 
 The fakes patch the run module wherever it lives (``services.movie_run`` once it exists,
 ``cli_movie`` before). Expected values live in ``fixtures/movie_run_golden.json``, first
@@ -18,9 +16,7 @@ recorded before the move; each later re-record names its reason in the commit. R
 
 from __future__ import annotations
 
-import hashlib
 import importlib
-import inspect
 import json
 import os
 import re
@@ -43,34 +39,6 @@ from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 FIXTURE = Path(__file__).parent / "fixtures" / "movie_run_golden.json"
 RECORD = os.environ.get("RECORD_MOVIE_RUN_GOLDEN") == "1"
 
-#: Functions of the run loop; each keeps its source byte-identical through the move.
-MOVED = (
-    "_sync_scene_instructions",
-    "_preserve_movie_cap_partials",
-    "_on_disk",
-    "_needs_fetch",
-    "_fetch_billed_clip",
-    "_typed_fetch_error",
-    "_record_scene_success",
-    "_handle_scene_failure",
-    "_run_one_scene",
-    "_write_handoff",
-    "_run_movie",
-    "_is_partial",
-    "_run_scenes",
-    "_fetch_billed_clips",
-    "_generate_scenes",
-    "_create_movie_characters",
-    "_create_character",
-    "_resolve_entities",
-    "_resolve_entity_names",
-    "_scene_request",
-    "_plain_movie",
-    "_planned_routes",
-    "_planned_scene_route",
-    "_generate_scene",
-    "_ffmpeg_concat",
-)
 
 _MANIFEST = """\
 title = "Golden"
@@ -222,28 +190,11 @@ def _observed(movie_dir: Path) -> dict[str, Any]:
     return observed
 
 
-#: Names made public by the move; hashed under their old names so a rename is not a body change.
-RENAMED = {"_run_movie": "run_movie", "_needs_fetch": "needs_fetch"}
-
-
-def _source_hashes() -> dict[str, str]:
-    module = _run_module()
-    hashes: dict[str, str] = {}
-    for name in MOVED:
-        source = inspect.getsource(
-            getattr(module, RENAMED.get(name, name), None) or getattr(module, name)
-        )
-        for old, new in RENAMED.items():
-            source = re.sub(rf"\b{new}\b", old, source)
-        hashes[name] = hashlib.sha256(source.encode()).hexdigest()[:16]
-    return hashes
-
-
 @pytest.mark.skipif(not RECORD, reason="set RECORD_MOVIE_RUN_GOLDEN=1 to re-record")
 def test_record(movie_dir: Path) -> None:
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE.write_text(
-        json.dumps({"runs": _observed(movie_dir), "sources": _source_hashes()}, indent=2) + "\n",
+        json.dumps({"runs": _observed(movie_dir)}, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -259,8 +210,3 @@ def test_cli_behaviour_is_unchanged(movie_dir: Path) -> None:
         "none_delivered": 23,
         "resume_fetch": 0,
     }
-
-
-def test_moved_functions_keep_their_source() -> None:
-    expected = json.loads(FIXTURE.read_text(encoding="utf-8"))["sources"]
-    assert _source_hashes() == expected

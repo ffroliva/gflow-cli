@@ -51,7 +51,6 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
-    ConfigurationError,
     DataIntegrityError,
     DataStoreError,
     FlowApiError,
@@ -846,12 +845,7 @@ class FlowWorker:
         req = task.decoded.request if task.decoded is not None else None
         if not isinstance(req, codec.MovieTaskRequest):
             req = codec.build_movie_request(task.payload)
-        manifest = MovieManifest.from_toml_path(req.manifest_path)
-        # The tool checked this manifest; the file may have changed since it was queued.
-        refusal = mcp_refusal(manifest, settings.flow_host)
-        if refusal is not None:
-            raise ConfigurationError(detail=refusal)
-        checkpoint_project_id[0] = manifest.project
+        checkpoint_project_id[0] = MovieManifest.from_toml_path(req.manifest_path).project
         result = await run_manifest(
             req.manifest_path,
             out_dir=out_dir,
@@ -862,6 +856,8 @@ class FlowWorker:
             owner=task.task_id,
             settings=settings,
             on_checkpoint=monotonic_observer(observe_checkpoint),
+            # The tool checked this manifest; the file may have changed since it was queued.
+            check=lambda manifest: mcp_refusal(manifest, settings.flow_host),
         )
         started_media_ids.extend(s.media_id for s in result.scenes if s.media_id)
         return started_media_ids[0] if started_media_ids else None

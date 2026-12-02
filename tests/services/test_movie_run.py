@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import structlog
 
+from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
 from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
 from gflow_cli.composition import Scene, StyleSpec, compose_prompt
@@ -45,11 +46,11 @@ class _Client:
     async def generate_video(
         self, *, out_dir: Path, on_started: Any, on_checkpoint: Any = None, **kwargs: Any
     ) -> VideoResult:
-        assert on_checkpoint is None  # the CLI run has no queue checkpoint
         self.submits += 1
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome  # refused before Flow accepted it: nothing billed
+        on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
         on_started(VideoStarted(media_id=outcome))
         path = out_dir / f"{outcome}.mp4"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,7 +152,7 @@ async def test_accepted_scene_is_saved_submitted_before_it_finishes(tmp_path: Pa
     with patch.object(MovieState, "save", spy):
         await _run(tmp_path, _manifest("s1"), state, _Client(["m1"]))
 
-    assert seen["first_status"] == "submitted"
+    assert seen["first_status"] == "submitting"  # then "submitted" once Flow accepts it
     assert state.scenes["s1"].status == "completed"
 
 
@@ -187,6 +188,110 @@ async def test_a_cancel_at_the_submit_gate_stops_the_run_even_continuing_on_erro
     assert client.submits == 2
     assert "s3" not in state.scenes
     assert state.scenes["s1"].status == "completed"
+
+
+async def test_a_failed_fetch_after_a_stop_keeps_the_stopping_error(tmp_path: Path) -> None:
+    """A cap stop must surface as the cap error (exit 45), even when the follow-up fetch of
+    an earlier billed scene fails with something untyped."""
+    from gflow_cli.errors import CreditCapExceededError
+
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m1", flow_operation_id=None, local_path=None, status="completed"
+    )
+    client = _Client([CreditCapExceededError(quoted=8, max_credits=2)])
+    manifest = _manifest("s1", "s2")
+    state.scenes["s1"] = SceneState(
+        media_id="m1",
+        flow_operation_id=None,
+        local_path=None,
+        status="completed",
+        prompt=compose_prompt(manifest.style, manifest.scenes[0], {}),
+    )
+
+    with (
+        patch.object(movie_run, "recover_clip", new=AsyncMock(side_effect=RuntimeError("bug"))),
+        pytest.raises(CreditCapExceededError),
+    ):
+        await _run_without_fetch_patch(tmp_path, manifest, state, client)
+
+
+async def _run_without_fetch_patch(
+    tmp_path: Path, manifest: MovieManifest, state: MovieState, client: _Client
+) -> movie_run.MovieRunResult:
+    with (
+        patch.object(movie_run, "OperationRecorder") as recorder,
+        patch.object(movie_run, "FlowApiClient", return_value=client),
+        patch.object(movie_run, "video_client_visibility", new=AsyncMock()),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        recorder.open.return_value = MagicMock()
+        return await movie_run.run_movie(
+            manifest=manifest,
+            state=state,
+            state_path=tmp_path / "m-state.json",
+            profile_name="p",
+            profile_dir=tmp_path / "profile",
+            out_dir=tmp_path / "out",
+            continue_on_error=True,
+        )
+
+
+async def test_a_scene_is_saved_submitting_once_it_passes_the_gate(tmp_path: Path) -> None:
+    """Between the submit and Flow's answer a crash leaves no media id; the state file still
+    says the scene was sent."""
+    seen: list[str] = []
+    original_save = MovieState.save
+
+    def spy(self: MovieState, path: Path) -> None:
+        if "s1" in self.scenes:
+            seen.append(self.scenes["s1"].status)
+        original_save(self, path)
+
+    with patch.object(MovieState, "save", spy):
+        await _run(tmp_path, _manifest("s1"), MovieState(title="T", project="p"), _Client(["m1"]))
+
+    assert seen[:3] == ["submitting", "submitted", "completed"]
+
+
+async def test_a_submitting_scene_is_never_sent_again_on_resume(tmp_path: Path) -> None:
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="", flow_operation_id=None, local_path=None, status="submitting"
+    )
+    client = _Client(["m2"])
+
+    result = await _run(tmp_path, _manifest("s1", "s2"), state, client, progress=None)
+
+    assert client.submits == 1  # only s2
+    assert {s.id: s.status for s in result.scenes}["s1"] == "unconfirmed"
+    assert result.partial
+
+
+async def test_an_unbilled_refusal_restores_the_scene_record(tmp_path: Path) -> None:
+    from gflow_cli.api.credit_cap import CreditBudget
+    from gflow_cli.services.movie_run import MovieRunContext, _BriefSyncCache, _scene_observer
+
+    state = MovieState(title="T", project="p")
+    before = SceneState(media_id="m0", flow_operation_id=None, local_path="x", status="completed")
+    state.scenes["s1"] = before
+    context = MovieRunContext(
+        _manifest("s1"),
+        state,
+        tmp_path / "s.json",
+        "p",
+        tmp_path,
+        tmp_path,
+        _BriefSyncCache(),
+        CreditBudget(None),
+    )
+    observe = _scene_observer(context, Scene(id="s1", action="a"), "prompt")
+
+    observe(GenerationCheckpoint(phase="submit_attempted"))
+    assert state.scenes["s1"].status == "submitting"
+    observe(GenerationCheckpoint(phase="submit_refused"))
+
+    assert state.scenes["s1"] == before
 
 
 async def test_a_changed_prompt_is_listed_as_regenerated(tmp_path: Path) -> None:

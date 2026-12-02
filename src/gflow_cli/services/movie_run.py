@@ -29,7 +29,6 @@ from gflow_cli._cli_helpers import (
     video_client_visibility,
     video_route,
 )
-from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.character import CharacterImageRequest
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
@@ -225,7 +224,7 @@ def _preserve_movie_cap_partials(
             state.scenes[scene.id].media_id
             for scene in manifest.scenes
             if scene.id in state.scenes
-            and state.scenes[scene.id].status == "completed"
+            and state.scenes[scene.id].status in ("completed", "submitted")
             and state.scenes[scene.id].media_id
             and state.scenes[scene.id].media_id in run_media_ids
         ]
@@ -255,7 +254,9 @@ class MovieRunContext:
 @dataclass(frozen=True)
 class SceneOutcome:
     """One scene at the end of a run: ``ok`` (clip on disk), ``billed_not_downloaded``
-    (Flow billed it, the clip is only in Flow), ``failed``, or ``not_started``."""
+    (Flow billed it, the clip is only in Flow), ``unconfirmed`` (sent to Flow by a run that
+    stopped before Flow answered; never sent again automatically), ``failed``, or
+    ``not_started``."""
 
     id: str
     status: str
@@ -293,6 +294,8 @@ def scene_outcomes(manifest: MovieManifest, state: MovieState) -> tuple[SceneOut
             outcomes.append(SceneOutcome(scene.id, "ok", st.media_id, st.local_path))
         elif st.status in ("completed", "submitted") and st.media_id:
             outcomes.append(SceneOutcome(scene.id, "billed_not_downloaded", st.media_id, None))
+        elif st.status == "submitting":
+            outcomes.append(SceneOutcome(scene.id, "unconfirmed", None, None))
         else:
             outcomes.append(SceneOutcome(scene.id, "failed", st.media_id or None, None))
     return tuple(outcomes)
@@ -340,10 +343,21 @@ def monotonic_observer(
     accepted scene a refusal is not written, and the accepted media ids accumulate.
     """
     accepted: list[str] = []
+    spent = False  # an earlier scene was accepted, or its submit was never refused
+    attempting = False
 
     def wrapped(cp: GenerationCheckpoint) -> None:
-        if cp.phase == "submit_refused" and accepted:
-            return
+        nonlocal spent, attempting
+        if cp.phase == "submit_attempted":
+            spent = spent or attempting
+            attempting = True
+        elif cp.phase == "submit_refused":
+            attempting = False
+            if spent:
+                return
+        else:
+            spent = True
+            attempting = False
         accepted.extend(m for m in cp.media_ids if m not in accepted)
         observe(replace(cp, media_ids=tuple(accepted)) if accepted else cp)
 
@@ -447,6 +461,7 @@ async def run_manifest(
     owner: str,
     settings: Settings | None = None,
     on_checkpoint: GenerationCheckpointObserver | None = None,
+    check: Callable[[MovieManifest], str | None] | None = None,
 ) -> MovieRunResult:
     """Run a manifest file as one queued task (#1459): lock it, resume from its state
     file, and leave the result beside it for ``tasks/get``. The manifest is read under the
@@ -454,6 +469,9 @@ async def run_manifest(
     state_path = MovieState.state_path_for(manifest_path)
     with run_lock(manifest_path, owner):
         manifest = MovieManifest.from_toml_path(manifest_path)
+        refusal = check(manifest) if check is not None else None
+        if refusal is not None:
+            raise ConfigurationError(detail=refusal)
         state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
         result = await run_movie(
             manifest=manifest,
@@ -499,21 +517,9 @@ async def _fetch_billed_clip(
     """
     media_id = scene_state.media_id
     _say(f"  Scene {scene.id!r} — billed, not downloaded; fetching {media_id}…")
-    try:  # the catalog row, as `gflow data download` uses it: its project id comes first
-        asset = resolve_asset(media_id, profile=context.profile_name, route="movie.run")
-    except DataStoreError:
-        asset = None
-    project_id = (asset.flow_project_id if asset else None) or context.manifest.project
     try:
-        clip = await recover_clip(
-            client.page, project_id=project_id, media_id=media_id, out_dir=context.out_dir
-        )
-    except (
-        GFlowError,
-        ValueError,
-        OSError,
-        *retryable_engine_errors(),
-    ) as exc:  # OSError: TimeoutError
+        await _fetch_one(client, scene, scene_state, context)
+    except Exception as exc:  # noqa: BLE001 - a fetch spends nothing; it must not end the run
         log.warning(
             "movie.refetch_failed",
             scene_id=scene.id,
@@ -522,7 +528,20 @@ async def _fetch_billed_clip(
         )
         context.errors.append(_typed_fetch_error(exc, media_id))
         _say(f"    [yellow]Fetch failed:[/yellow] {escape(str(exc))}")
-        return
+
+
+async def _fetch_one(
+    client: FlowApiClient, scene: Scene, scene_state: SceneState, context: MovieRunContext
+) -> None:
+    media_id = scene_state.media_id
+    try:  # the catalog row, as `gflow data download` uses it: its project id comes first
+        asset = resolve_asset(media_id, profile=context.profile_name, route="movie.run")
+    except DataStoreError:
+        asset = None
+    project_id = (asset.flow_project_id if asset else None) or context.manifest.project
+    clip = await recover_clip(
+        client.page, project_id=project_id, media_id=media_id, out_dir=context.out_dir
+    )
     context.state.scenes[scene.id] = replace(
         scene_state, local_path=str(clip.path), flow_operation_id=clip.workflow_id
     )
@@ -548,6 +567,40 @@ def _typed_fetch_error(exc: BaseException, media_id: str) -> GFlowError:
     )
     typed.__cause__ = exc
     return typed
+
+
+def _scene_observer(
+    context: MovieRunContext, scene: Scene, prompt: str
+) -> GenerationCheckpointObserver:
+    """#1459: record a scene as `submitting` the moment its submit passes the gate.
+
+    Between that moment and Flow's acceptance a crash leaves no media id; a resume must not
+    send the scene again, because Flow may have taken (and billed) it. A refusal Flow did not
+    charge restores the scene's previous record.
+    """
+    previous = context.state.scenes.get(scene.id)
+
+    def observe(cp: GenerationCheckpoint) -> None:
+        if context.on_checkpoint is not None:
+            context.on_checkpoint(cp)  # the queue's gate first: a cancel stops before the record
+        if cp.phase == "submit_attempted":
+            context.state.scenes[scene.id] = SceneState(
+                media_id="",
+                flow_operation_id=None,
+                local_path=None,
+                status="submitting",
+                prompt=prompt,
+                style_hash=resume_hash(prompt),
+            )
+            context.state.save(context.state_path)
+        elif cp.phase == "submit_refused":
+            if previous is None:
+                context.state.scenes.pop(scene.id, None)
+            else:
+                context.state.scenes[scene.id] = previous
+            context.state.save(context.state_path)
+
+    return observe
 
 
 def _record_submitted(context: MovieRunContext, scene: Scene, prompt: str, media_id: str) -> None:
@@ -687,7 +740,7 @@ async def _run_one_scene(
             project_id=context.manifest.project,
             max_credits=context.budget.max_credits,
             on_accepted=lambda media_id: _record_submitted(context, scene, prompt, media_id),
-            on_checkpoint=context.on_checkpoint,
+            on_checkpoint=_scene_observer(context, scene, prompt),
         )
         _record_scene_success(
             video_result, scene, prompt, reference_entities, context, run_media_ids
@@ -909,7 +962,10 @@ async def _run_scenes(
     try:
         await _generate_scenes(client, recorder, context, continue_on_error)
     except Exception:
-        await _fetch_billed_clips(client, to_fetch, context)
+        try:
+            await _fetch_billed_clips(client, to_fetch, context)
+        except Exception as fetch_exc:  # noqa: BLE001 - the run's own error is the one to report
+            log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
         raise
     await _fetch_billed_clips(client, to_fetch, context)
 
@@ -957,6 +1013,14 @@ async def _generate_scenes(
         scene_state = state.scenes.get(scene.id)
         if scene_state is not None and scene_state.status == "submitted":
             # Flow accepted it in an earlier run that stopped: fetched, never re-submitted.
+            generated_any = True
+            continue
+        if scene_state is not None and scene_state.status == "submitting":
+            _say(
+                f"  [yellow]Scene {scene.id!r} — sent to Flow in a run that stopped before Flow "
+                "answered; not sent again.[/yellow] Check the Flow project; give the scene a "
+                "new id to generate it again."
+            )
             generated_any = True
             continue
         if scene_state is not None and scene_state.status == "completed":
@@ -1401,6 +1465,7 @@ def _print_summary(*, manifest: MovieManifest, state: MovieState) -> list[SceneS
     delivered = [state.scenes[o.id] for o in outcomes if o.status == "ok"]
     billed = [o.media_id or "" for o in outcomes if o.status == "billed_not_downloaded"]
     failed = sum(o.status in ("failed", "not_started") for o in outcomes)
+    unconfirmed = [o.id for o in outcomes if o.status == "unconfirmed"]
 
     total = len(manifest.scenes)
     _say(f"\n[bold green]Movie run complete:[/bold green] {len(delivered)}/{total} scenes")
@@ -1409,6 +1474,12 @@ def _print_summary(*, manifest: MovieManifest, state: MovieState) -> list[SceneS
             f"  [yellow]{len(billed)} scene(s) billed, not downloaded[/yellow] "
             f"({', '.join(billed)}) — re-run to fetch them, no new generation; "
             "if a fetch keeps failing, check the clip in the Flow project."
+        )
+    if unconfirmed:
+        _say(
+            f"  [yellow]{len(unconfirmed)} scene(s) sent but not confirmed[/yellow] "
+            f"({', '.join(unconfirmed)}) — check the Flow project; give a scene a new id to "
+            "generate it again."
         )
     if failed:
         _say(f"  [yellow]{failed} scene(s) failed[/yellow] — re-run to retry.")

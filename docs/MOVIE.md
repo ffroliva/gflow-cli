@@ -147,6 +147,12 @@ clip arrives (a crash, a closed window, a cancel), the next run downloads that c
 media id and never submits the scene again, even if its prompt changed since
 ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). If Flow failed the render, the
 clip cannot be fetched: give the scene a new `id` in the manifest to generate it again.
+A scene whose submit was sent but not answered before the run stopped is reported
+`unconfirmed` and is not sent again automatically, because Flow may have taken it: check
+the Flow project, and give the scene a new `id` to generate it again. A state file that
+exists but cannot be read stops the run (exit 11) rather than starting over and billing
+every scene again. One run of a manifest holds a lock beside it, so `gflow movie run` and
+`gflow_movie_run` never run the same manifest at once.
 
 > **Consistency is best-effort, not pixel-exact.** gflow guarantees the *right
 > entity rides the wire* (`consistency_method = entity`); the final on-screen
@@ -183,7 +189,8 @@ end.
 
 A scene Flow generated and billed whose clip is not on disk (its download failed, or
 the file was deleted) is **billed, not downloaded**. A re-run downloads it by its media
-id from the manifest's project: it submits nothing and spends no credits
+id, from the project the local catalog records for that clip (else the manifest's
+project): it submits nothing and spends no credits
 ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)). `--dry-run` marks such a
 scene `fetch (billed, not downloaded)`, and the run summary lists its media id.
 
