@@ -12,9 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Internal: `gflow_cli.errors` is split by responsibility ([#1715](https://github.com/ffroliva/gflow-cli/issues/1715)).**
   The error classes move into the private `gflow_cli._errors` package (base, Flow wire,
   configuration, Flow app and UI, sign-in, local processing); `gflow_cli.errors` keeps
-  `EXIT_CODE_MAP`, the exit-code helpers and `is_retryable`, and still exports every class.
-  Every import from `gflow_cli.errors` keeps working, and each moved class and function
-  still reports `gflow_cli.errors` as its module. One tooling difference: `inspect.getsource()`
+  `EXIT_CODE_MAP`, the exit-code helpers and `is_retryable`, and re-exports every class it moved.
+  Every error class, helper and constant imported from `gflow_cli.errors` keeps working, and
+  each moved class and function still reports `gflow_cli.errors` as its module. Names the
+  module only held through its own imports (`Path`, `json`, `cli_docs_pointer` and similar)
+  are no longer attributes of it. One tooling difference: `inspect.getsource()`
   on a moved class can no longer find its source (it raises `OSError` or returns unrelated
   lines). Nothing else changes.
 - `movie run` exits **80** when some scenes' clips are on disk and others are not, and
