@@ -77,6 +77,12 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 # MCP twin: resource capabilities://self (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
 gflow capabilities [--json]
 
+# Catalog aliases
+gflow generations list images --json                      # gflow data list images (also videos)
+gflow generations show MEDIA_ID                           # gflow data media
+gflow download MEDIA_ID --out DIR                         # gflow data download (video)
+gflow generations purge --dry-run                          # preview gflow data prune
+
 # Image generation (Imagen / Nano Banana)
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|image4}] \

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [Unreleased]
+
 ### Changed
 
 - **Internal: `gflow_cli.errors` is split by responsibility ([#1715](https://github.com/ffroliva/gflow-cli/issues/1715)).**
@@ -27,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gflow download MEDIA_ID` aliases `gflow data download`. Use `gflow generations list`,
+  `show`, and `purge` for `gflow data list`, `media`, and `prune` with the same flags and
+  output ([#1195](https://github.com/ffroliva/gflow-cli/issues/1195)).
 - MCP clients can read one `##` section of a documentation topic with
   `gflow://docs/{topic}/{section}`, and a topic cut at 64 KB lists the section URIs it
   did not show, so an agent can reach every part of a long page such as USAGE.md

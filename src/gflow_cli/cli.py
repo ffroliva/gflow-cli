@@ -34,6 +34,7 @@ from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
 from gflow_cli.cli_credits import credits as _credits_group
 from gflow_cli.cli_data import data as _data_group
+from gflow_cli.cli_data import register_catalog_aliases
 from gflow_cli.cli_docs import docs as _docs_command
 from gflow_cli.cli_doctor import doctor as _doctor_command
 from gflow_cli.cli_gen import image_gen as _image_gen_command
@@ -721,6 +722,7 @@ main.add_command(_capabilities_command)
 main.add_command(_character_group)
 main.add_command(_credits_group)
 main.add_command(_data_group)
+register_catalog_aliases(main)
 main.add_command(_doctor_command)
 main.add_command(_docs_command)
 main.add_command(_update_command)

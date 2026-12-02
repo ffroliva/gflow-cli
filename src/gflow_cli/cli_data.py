@@ -7,6 +7,7 @@ import json
 import os
 import re
 import sys
+from copy import copy
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,7 @@ from gflow_cli.observability import resolves_to_json
 # ``gflow_cli.cli_data.run_sync`` (same pattern as ``cli_doctor.run_all``).
 from gflow_cli.services.catalog_sync import ensure_prompts_stored, run_sync
 from gflow_cli.services.media_recovery import download_media, resolve_asset
+from gflow_cli.telemetry import CANONICAL_PATH_ATTR
 
 console = Console()
 
@@ -301,6 +303,31 @@ _FORMAT_OPT = output_format_option(help="Output format (json|table|id).")
 @click.group()
 def data() -> None:
     """Read and reconcile local gflow media history."""
+
+
+def _catalog_alias(command: click.Command, name: str, canonical: str) -> click.Command:
+    """Give an existing command its own name and help while sharing its callback."""
+    alias = copy(command)
+    alias.name = name
+    # Click temporarily appends its generated --help option to this list.
+    alias.params = command.params.copy()
+    alias.epilog = f"Alias for `gflow {canonical}`."
+    setattr(alias, CANONICAL_PATH_ATTR, canonical)
+    if isinstance(alias, click.Group):
+        alias.commands = {
+            child: _catalog_alias(cmd, child, f"{canonical} {child}")
+            for child, cmd in alias.commands.items()
+        }
+    return alias
+
+
+def register_catalog_aliases(root: click.Group) -> None:
+    generations = click.Group("generations", help="Aliases for the gflow data catalog commands.")
+    generations.add_command(_catalog_alias(list_group, "list", "data list"))
+    generations.add_command(_catalog_alias(media, "show", "data media"))
+    generations.add_command(_catalog_alias(prune_cmd, "purge", "data prune"))
+    root.add_command(generations)
+    root.add_command(_catalog_alias(download, "download", "data download"))
 
 
 @spends_credits(False)

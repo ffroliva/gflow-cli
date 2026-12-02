@@ -24,6 +24,8 @@ Inspect capabilities, schemas, and active models offline before building prompts
 | Search all bundled docs by line | `gflow docs --search "<terms>"` | *(CLI-only; reads wheel-bundled `docs/`)* |
 | Known issues index / section | `gflow docs known-issues` | `gflow://docs/known-issues` / `.../{slug}` |
 
+Use `gflow generations list images` or `videos` to find a media ID, `generations show` to inspect it, and `generations purge --dry-run` to preview stale file records. These alias `data list`, `data media`, and `data prune`. For video recovery, `gflow download MEDIA_ID` aliases `gflow data download MEDIA_ID` (MCP `gflow_download_media`).
+
 **Preflight auth without spending credits:** call `gflow auth status --json` / `gflow_auth_status` before paid work. Authentication itself (`gflow auth login --browser chrome`) is interactive CLI-only.
 
 **Model deprecation check:** inspect `retires_on` in `gflow models list --json` or `gflow_list_models` and prefer models where `retires_on` is `null` (such as `veo-lite` or `omni-1.2-flash` when listed).
