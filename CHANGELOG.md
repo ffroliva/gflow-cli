@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MCP no-spend mode now refuses 4K image upscales before profile lookup or browser launch. The 2K upscale stays available and spends zero Flow credits. ([#1688](https://github.com/ffroliva/gflow-cli/issues/1688))
+
 ## [0.111.0] — 2026-12-01
 
 ### Added

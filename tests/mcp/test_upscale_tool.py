@@ -63,7 +63,25 @@ async def test_upscale_missing_project_not_in_catalog(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_upscale_happy_path(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("no_spend", "scale", "expected"),
+    [
+        ("1", "2k", TargetResolution.RES_2K),
+        (None, "4k", TargetResolution.RES_4K),
+        ("Off", "4k", TargetResolution.RES_4K),
+    ],
+)
+async def test_upscale_happy_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_spend: str | None,
+    scale: str,
+    expected: TargetResolution,
+) -> None:
+    if no_spend is None:
+        monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
+    else:
+        monkeypatch.setenv("GFLOW_MCP_NO_SPEND", no_spend)
     out_file = tmp_path / "upscaled.png"
     out_file.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
 
@@ -89,7 +107,7 @@ async def test_upscale_happy_path(tmp_path: Path, monkeypatch) -> None:
 
     res = await gflow_upscale_image(
         media_id=_VALID_MEDIA_ID,
-        scale="2k",
+        scale=scale,
         project=_VALID_PROJECT_ID,
         out_dir=str(tmp_path),
     )
@@ -97,13 +115,11 @@ async def test_upscale_happy_path(tmp_path: Path, monkeypatch) -> None:
     assert res["status"] == "ok"
     assert res["media_id"] == _VALID_MEDIA_ID
     assert res["project_id"] == _VALID_PROJECT_ID
-    assert res["scale"] == "2k"
+    assert res["scale"] == scale
     assert res["path"] == str(out_file)
     assert res["bytes"] == out_file.stat().st_size
     mock_client.upsample_image.assert_awaited_once()
-    assert (
-        mock_client.upsample_image.call_args.kwargs["target_resolution"] == TargetResolution.RES_2K
-    )
+    assert mock_client.upsample_image.call_args.kwargs["target_resolution"] == expected
 
 
 @pytest.mark.asyncio
@@ -222,6 +238,7 @@ async def test_image_upscale_launches_at_the_planned_visibility(
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.submit_policy import BrowserVisibility
 
+    monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
     for key in ("GFLOW_CLI_TRANSPORT", "GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_FLOW_HOST"):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():

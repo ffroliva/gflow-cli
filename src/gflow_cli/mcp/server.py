@@ -198,7 +198,7 @@ def _configure_utf8_pipes() -> None:
 
 # Credit-spending tools gated by --no-spend (#496). Anything not contractually
 # free is in: image generation is only *empirically* free, and video upscale
-# spends credits for 4K Ultra exports.
+# spends credits for 4K Ultra exports. Image upscale enforces its 2K-only policy at call time.
 _SPEND_TOOLS = (
     "gflow_generate_image",
     "gflow_generate_video",
