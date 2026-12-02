@@ -26,7 +26,6 @@ from gflow_cli.mcp.resources import MCP_DOC_SLUGS
 from tests._error_classes import all_error_classes
 
 _REPO = Path(__file__).resolve().parents[1]
-_SRC = _REPO / "src" / "gflow_cli"
 _ERRORS_MD = _REPO / "docs" / "ERRORS.md"
 _OVERVIEW_MD = _REPO / "docs" / "OVERVIEW.md"
 _MCP_DOC_CAP_BYTES = 64 * 1024

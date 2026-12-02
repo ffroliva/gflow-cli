@@ -98,6 +98,7 @@ from gflow_cli._errors.local import (
 
 # The classes live in gflow_cli._errors but keep gflow_cli.errors as their public
 # identity: reprs, tracebacks, pickling and the client facade contract name it (#1715).
+# Limit: inspect.getsource() on such a class now looks in this file and raises OSError.
 def _keep_public_identity() -> None:
     for obj in list(globals().values()):
         if isinstance(obj, type) and obj.__module__.startswith("gflow_cli._errors."):

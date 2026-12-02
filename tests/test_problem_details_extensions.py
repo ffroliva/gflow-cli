@@ -37,9 +37,6 @@ from tests._error_classes import all_error_classes
 _DOC = Path(__file__).resolve().parents[1] / "docs" / "ERRORS.md"
 
 
-_SRC = Path(__file__).resolve().parents[1] / "src" / "gflow_cli"
-
-
 def _bare(cls: type[GFlowError], retryable: bool | None) -> GFlowError:
     """An instance of *cls* built through the base constructor, so classes with their own
     required arguments (``BatchPartialError``…) can be checked the same way."""

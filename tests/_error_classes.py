@@ -10,7 +10,6 @@ import gflow_cli.errors as errors_module
 from gflow_cli.errors import GFlowError
 
 _SRC = Path(__file__).resolve().parents[1] / "src" / "gflow_cli"
-_ERRORS_PKG = _SRC / "_errors"
 
 
 def import_error_modules() -> None:
@@ -23,9 +22,7 @@ def import_error_modules() -> None:
     assert names, "no error classes found: the walk below would check nothing"
     base = re.compile(r"^class \w+\((?:\w+\.)?(\w+)\)", re.M)
     for path in _SRC.rglob("*.py"):
-        if path.name == "errors.py" or _ERRORS_PKG in path.parents:
-            continue
-        if names & set(base.findall(path.read_text("utf-8"))):
+        if path.name != "errors.py" and names & set(base.findall(path.read_text("utf-8"))):
             parts = path.relative_to(_SRC).with_suffix("").parts
             importlib.import_module(".".join(("gflow_cli", *parts)).removesuffix(".__init__"))
 

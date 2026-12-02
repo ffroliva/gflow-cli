@@ -109,7 +109,7 @@ CONTENT_SAFETY_REASONS: frozenset[str] = frozenset(
 """Flow's content-safety ``details[].reason`` values on an HTTP 400.
 
 Lives here, next to :class:`ContentPolicyError` whose docstring documents the
-wire shape, because ``errors`` is a leaf module: ``api.client``,
+wire shape, because the error modules are leaves: ``api.client``,
 ``api.transports.*`` and ``diagnostics`` can all import it, and none of them can
 import each other (``client`` imports ``transports``; ``diagnostics`` must stay
 leaf-level because ``FlowApiClient`` owns the ``IncidentRecorder``). Before #528

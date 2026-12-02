@@ -243,7 +243,7 @@ class SyncPartialError(GFlowError):
     Mirrors ``ChainPartialError``/``BatchPartialError``: the writes for the
     projects that succeeded are already committed; ``summary`` carries the
     :class:`gflow_cli.services.catalog_sync.SyncSummary` (typed loosely here to
-    keep errors.py dependency-light) including the per-project failure records.
+    keep the error modules dependency-light) including the per-project failure records.
     Retryable — sync is idempotent, so a re-run continues where it left off.
     """
 
