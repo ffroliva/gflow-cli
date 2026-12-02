@@ -125,8 +125,8 @@ When the project converges on the hexagonal target above, modules graduate to la
 > `src/gflow_cli/{_errors/, api/, auth/, data/, flow_selectors/, mcp/, services/, tools/,
 > ui/, worker/}` packages plus flat modules — the `cli*.py` adapters, `_cli_helpers.py`,
 > `browser_manager.py`, `chain*.py`, `composition.py`, `config.py`, `diagnostics.py`,
-> `errors.py` (the public home of every error class, `EXIT_CODE_MAP` and the exit-code
-> helpers; the classes themselves live in the private `_errors/` package, #1715), `exceptions.py`, `file_integrity.py`, `image_batch.py`, `json_output.py`,
+> `errors.py` (the public import path of the shared error classes, which live in the private
+> `_errors/` package since #1715, plus `EXIT_CODE_MAP` and the exit-code helpers), `exceptions.py`, `file_integrity.py`, `image_batch.py`, `json_output.py`,
 > `media.py`, `movie_manifest.py`, `observability.py`, `paths.py`, `profile_lease.py`,
 > `profile_store.py`, `redaction.py`, `storage.py`, `update_check.py` (the once-a-day
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and

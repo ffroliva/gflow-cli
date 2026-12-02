@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from types import FunctionType
 
 from gflow_cli._errors.auth import (
     AuthBrowserRejectedError as AuthBrowserRejectedError,
@@ -96,12 +97,13 @@ from gflow_cli._errors.local import (
 )
 
 
-# The classes live in gflow_cli._errors but keep gflow_cli.errors as their public
-# identity: reprs, tracebacks, pickling and the client facade contract name it (#1715).
-# Limit: inspect.getsource() on such a class now looks in this file and raises OSError.
+# The classes and functions live in gflow_cli._errors but keep gflow_cli.errors as their
+# public identity: reprs, tracebacks, pickling and the client facade contract name it
+# (#1715). Limit: inspect.getsource() on a moved class looks in this file, so it raises
+# OSError or returns unrelated lines; functions are unaffected (their code names the file).
 def _keep_public_identity() -> None:
     for obj in list(globals().values()):
-        if isinstance(obj, type) and obj.__module__.startswith("gflow_cli._errors."):
+        if isinstance(obj, type | FunctionType) and obj.__module__.startswith("gflow_cli._errors."):
             obj.__module__ = __name__
 
 
