@@ -258,6 +258,7 @@ async def test_chain_preserves_partial_result_after_raw_accepted_failure(
     assert partial.incident_ref is not None
     assert partial.incident_ref is getattr(error, "incident_ref", None)
     assert "synthetic-private-chain-sentinel" not in partial.detail
+    assert "m1" in partial.detail  # the console prints detail, never completed_media_ids
     envelope = partial.to_problem_details()
     assert envelope["completed_media_ids"] == ["m0", "m1"]
     assert "synthetic-private-chain-sentinel" not in repr(envelope)

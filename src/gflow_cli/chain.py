@@ -379,7 +379,8 @@ async def _generate_link(
             completed=len(completed_paths),
         )
         detail = (
-            f"Flow accepted link {index} before result collection failed."
+            f"Flow accepted link {index} before result collection failed "
+            f"(media ids: {', '.join(getattr(accepted, 'completed_media_ids', []))})."
             if accepted is not None
             else f"chain aborted at link {index}: {exc}"
         )
