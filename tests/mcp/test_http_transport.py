@@ -17,6 +17,7 @@ import os
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from mcp import ClientSession
@@ -39,12 +40,16 @@ def _free_port() -> int:
 
 
 @pytest.mark.asyncio
-async def test_serve_speaks_streamable_http(tmp_path) -> None:
+@pytest.mark.parametrize("no_spend_dotenv", [False, True])
+async def test_serve_speaks_streamable_http(tmp_path: Path, no_spend_dotenv: bool) -> None:
+    if no_spend_dotenv:
+        (tmp_path / ".env").write_text("GFLOW_MCP_NO_SPEND=1\n", encoding="utf-8")
     host, port = "127.0.0.1", _free_port()
     proc = subprocess.Popen(
         [sys.executable, "-m", "gflow_cli", "serve", "--host", host, "--port", str(port)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        cwd=tmp_path,
         # Point HOME at an empty dir: the smoke must not depend on any profile
         # existing (CI has none) — boot and protocol only.
         env={
@@ -87,7 +92,8 @@ async def test_serve_speaks_streamable_http(tmp_path) -> None:
                 tools = await asyncio.wait_for(session.list_tools(), timeout=30)
                 tool_names = {t.name for t in tools.tools}
                 assert "gflow_list_projects" in tool_names, tool_names
-                assert "gflow_generate_image" in tool_names, tool_names
+                assert ("gflow_generate_image" in tool_names) is not no_spend_dotenv, tool_names
+                assert ("gflow_generate_video" in tool_names) is not no_spend_dotenv, tool_names
 
                 # #883: the models catalog over the live wire is the CLI's, verbatim.
                 from gflow_cli.cli_models import build_catalog

@@ -820,6 +820,11 @@ class Settings(BaseSettings):
     log_format: LogFormat = LogFormat.AUTO
 
     # --- daemon -----------------------------------------------------------
+    mcp_no_spend: str = Field(
+        default="",
+        validation_alias="GFLOW_MCP_NO_SPEND",
+        description="Disable credit-spending tools on the MCP server.",
+    )
     daemon_token: SecretStr | None = Field(
         default=None,
         validation_alias=AliasChoices("GFLOW_CLI_DAEMON_TOKEN", "GFLOW_DAEMON_TOKEN"),

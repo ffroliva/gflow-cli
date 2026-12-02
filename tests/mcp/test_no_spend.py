@@ -10,6 +10,7 @@ and no-spend must be a hard guarantee.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -38,6 +39,44 @@ def registered_server(monkeypatch: pytest.MonkeyPatch):
 
 def _tool_names(server_mod) -> set[str]:
     return set(server_mod.server._tool_manager._tools.keys())
+
+
+@pytest.mark.parametrize(
+    ("home_value", "cwd_value", "env_value", "expected"),
+    [
+        ("1", None, None, True),
+        ("off", "1", None, True),
+        ("1", "Off", None, False),
+        ("1", "1", "", False),
+        ("1", "1", "0", False),
+        ("0", "0", "1", True),
+    ],
+)
+def test_no_spend_uses_dotenv_precedence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    home_value: str,
+    cwd_value: str | None,
+    env_value: str | None,
+    expected: bool,
+) -> None:
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp.server import no_spend_active
+
+    home = tmp_path / "gflow-home"
+    home.mkdir()
+    (home / ".env").write_text(f"GFLOW_MCP_NO_SPEND={home_value}\n", encoding="utf-8")
+    if cwd_value is not None:
+        (tmp_path / ".env").write_text(f"GFLOW_MCP_NO_SPEND={cwd_value}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    if env_value is None:
+        monkeypatch.delenv("GFLOW_MCP_NO_SPEND", raising=False)
+    else:
+        monkeypatch.setenv("GFLOW_MCP_NO_SPEND", env_value)
+    reset_settings()
+
+    assert no_spend_active() is expected
 
 
 def test_default_mode_keeps_generate_tools(

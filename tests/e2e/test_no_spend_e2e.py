@@ -14,15 +14,26 @@ from mcp.client.stdio import stdio_client
 @pytest.mark.e2e
 @pytest.mark.e2e_auth
 @pytest.mark.asyncio
-async def test_stdio_no_spend_refuses_4k_without_a_profile(tmp_path: Path) -> None:
+@pytest.mark.parametrize("source", ["dotenv", "flag"])
+async def test_stdio_no_spend_refuses_4k_without_a_profile(tmp_path: Path, source: str) -> None:
+    (tmp_path / ".env").write_text(
+        f"GFLOW_MCP_NO_SPEND={int(source == 'dotenv')}\n", encoding="utf-8"
+    )
+    args = ["-m", "gflow_cli", "mcp", "run"]
+    if source == "flag":
+        args.append("--no-spend")
     params = StdioServerParameters(
         command=sys.executable,
-        args=["-m", "gflow_cli", "mcp", "run", "--no-spend"],
+        args=args,
         cwd=tmp_path,
         env={"GFLOW_CLI_HOME": str(tmp_path), "GFLOW_CLI_TELEMETRY": "0"},
     )
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
+        names = {tool.name for tool in (await session.list_tools()).tools}
+        assert "gflow_list_projects" in names
+        assert "gflow_generate_image" not in names
+        assert "gflow_generate_video" not in names
         result = await session.call_tool(
             "gflow_upscale_image",
             {"media_id": "3a56bb5e-92a2-44f4-9992-3c6a9bf0cd14", "scale": "4K"},
