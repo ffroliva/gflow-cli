@@ -127,6 +127,24 @@ async def test_docs_topic_caps_oversized_pages_and_closes_code_fences() -> None:
     assert "\n```\n\n[truncated at 64 KB." in fenced_capped
 
 
+@pytest.mark.asyncio
+async def test_docs_section_reads_omitted_sections_and_footer_lists_uris(
+    mcp_server: Any,
+) -> None:
+    from gflow_cli.mcp.resources import docs_topic
+
+    usage = await docs_topic("usage")
+    match = re.search(r"gflow://docs/usage/([a-z0-9-]+)", usage)
+    assert match is not None, "truncated usage page should name section URIs"
+    section_slug = match.group(1)
+
+    items = list(await mcp_server.read_resource(f"gflow://docs/usage/{section_slug}"))
+    assert items[0].content.startswith("## ")
+
+    with pytest.raises(ResourceNotFoundError):
+        await mcp_server.read_resource("gflow://docs/usage/nonexistent-section-xyz")
+
+
 def test_cap_doc_footer_lists_only_the_sections_that_were_cut() -> None:
     from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc
 
