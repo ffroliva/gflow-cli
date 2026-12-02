@@ -66,7 +66,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
@@ -229,10 +229,49 @@ def window_position_args(position: str) -> list[str]:
     return [f"--window-position={position}"] if position else []
 
 
+def disable_translate_offer(profile_dir: Path) -> None:
+    """Turn off Chrome's offer to translate pages in this profile (#1695).
+
+    The offer is a detached bubble: with the generation window off-screen, Windows
+    places it at (0, 0) over the user's desktop. ``--disable-features=Translate`` does
+    not stop it on Chrome 158, and ``--lang`` stops it only for English pages; the
+    profile pref does both (scripts/dev/spike_translate_bubble.py). Call it with the
+    profile lease held and before Chrome starts, since Chrome rewrites the file on
+    exit. It never aborts a launch, and it leaves a file it cannot read unchanged.
+    """
+    prefs_path = profile_dir / "Default" / "Preferences"
+    try:
+        raw: object = json.loads(prefs_path.read_text("utf-8")) if prefs_path.exists() else {}
+        prefs = cast("dict[str, object]", raw) if isinstance(raw, dict) else None
+        translate = prefs.setdefault("translate", {}) if prefs is not None else None
+        if prefs is None or not isinstance(translate, dict):
+            # Not a shape Chrome writes; leave it alone, but say why the bubble may stay.
+            log.warning("browser.translate_pref_not_written", error="unexpected_shape")
+            return
+        section = cast("dict[str, object]", translate)
+        if section.get("enabled") is False:
+            return
+        section["enabled"] = False
+        prefs_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = prefs_path.with_name("Preferences.gflow-tmp")  # same dir: replace stays atomic
+        tmp.unlink(missing_ok=True)  # O_EXCL below: created owner-only, never a leftover's mode
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # holds account data
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(json.dumps(prefs))
+            os.replace(tmp, prefs_path)
+        finally:
+            tmp.unlink(missing_ok=True)
+    except (OSError, ValueError) as exc:
+        # The class only: a JSON error message can quote the file, which holds account data.
+        log.warning("browser.translate_pref_not_written", error=type(exc).__name__)
+
+
 #: Chrome features gflow turns off on top of the driver's own list (#1140):
 #: CloudSyncedFolderChecker's startup task (a Windows cloud-files COM call) can never
 #: answer, and Chrome's shutdown, headed or headless, waits on it until the 30 s
-#: close timeout. Translate: Playwright 1.65 stopped disabling it, patchright 1.64 still does.
+#: close timeout. Translate: Playwright 1.65 stopped disabling it, patchright 1.64 still does;
+#: it no longer keeps Chrome 158's translate bubble closed, which disable_translate_offer does.
 _EXTRA_DISABLED_FEATURES = ("Translate", "CloudSyncedFolderChecker")
 
 # Where Playwright 1.65 builds its switch; the pin tests fail loudly if this moves.
