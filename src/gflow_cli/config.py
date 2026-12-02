@@ -421,8 +421,9 @@ class Settings(BaseSettings):
     history_prompts: Literal["store", "redacted"] = Field(
         default="store",
         description=(
-            "Controls prompt persistence in the local DB. 'store' stores prompt text; "
-            "'redacted' stores only prompt_hash and prompt_redacted=1."
+            "Controls prompt and failure-detail persistence in the local DB. 'store' saves "
+            "prompt text and scrubbed diagnostics; 'redacted' stores prompt_hash, "
+            "prompt_redacted=1, and SHA-256 digests of persisted free-text error_detail."
         ),
     )
 

@@ -10,16 +10,12 @@ contention proof.
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from gflow_cli.config import reset_settings
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import QueueSchemaError
-from gflow_cli.worker import codec
 from gflow_cli.worker.queue import QueueRepository, make_checkpoint_document
 
 
@@ -100,29 +96,6 @@ def test_unknown_task_type_fails_at_claim(store: DataStore) -> None:
     failed = repo.get_task("weird")
     assert failed is not None
     assert failed.status == "failed"
-
-
-@pytest.mark.parametrize("mode", ["store", "redacted"])
-def test_rejected_claim_persists_detail_in_history_mode(
-    store: DataStore, monkeypatch: pytest.MonkeyPatch, mode: str
-) -> None:
-    monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", mode)
-    reset_settings()
-    payload = {"prompt": "a scene", "model": "Étoile Finch"}
-    with pytest.raises(QueueSchemaError) as rejected:
-        codec.decode_payload("t2i", payload)
-    detail = rejected.value.detail
-    assert "Étoile Finch" in detail
-
-    repo = QueueRepository(store)
-    repo.enqueue_task("bad-model", "profile", "t2i", payload)
-    assert repo.claim_task("bad-model", "worker") is None
-    failed = repo.get_task("bad-model")
-    assert failed is not None and failed.error is not None
-    expected = (
-        "sha256:" + hashlib.sha256(detail.encode()).hexdigest() if mode == "redacted" else detail
-    )
-    assert failed.error["detail"] == expected
 
 
 def test_claim_task_by_id(store: DataStore) -> None:

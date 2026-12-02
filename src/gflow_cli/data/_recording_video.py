@@ -529,12 +529,15 @@ class VideoRecordingMixin(RecorderCore):
         """Map a VideoStatus to an operation terminal state and failure detail (#341)."""
         if status.succeeded:
             return (OperationStatus.SUCCEEDED, None, None)
-        reasons = ", ".join(status.failure_reasons) or status.error_message or "unknown reason"
-        return (
-            OperationStatus.FAILED,
-            "generation-failed",
-            redact_error_detail(reasons, mode=self.prompt_mode),
-        )
+        if status.failure_reasons:
+            # Flow enum reason codes (PUBLIC_ERROR_*) carry no user names; keep them
+            # readable so `gflow data list errors` can tell policy failures apart (#1680).
+            detail = redact_error_detail(", ".join(status.failure_reasons), mode="store")
+        else:
+            detail = redact_error_detail(
+                status.error_message or "unknown reason", mode=self.prompt_mode
+            )
+        return (OperationStatus.FAILED, "generation-failed", detail)
 
     def _build_completed_video_asset(
         self,

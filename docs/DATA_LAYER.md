@@ -227,7 +227,8 @@ async worker (which mirrors its `generation_queue.error_json` failure into
   `MediaDownloadError` and marks it the same way (#941; it was exit 7 and stayed `pending`).
 - A poll that COMPLETES with a Flow-reported failure (`succeeded=false`) is
   recorded as `failed` with `error_type=generation-failed` and the
-  failure reasons as detail, hashed in `redacted` mode.
+  `failure_reasons` enum codes as detail (the free-text `error_message`
+  fallback is hashed in `redacted` mode) — not as a success.
 - The write itself is best-effort: `record_failed_operation_safe` wraps it in
   a broad warn-only guard (`failure_record_skipped` structlog event) so a
   data-layer fault can never mask the generation error or change the exit code.
@@ -289,12 +290,14 @@ This means the recorder OWNS redaction — call sites cannot leak signed URLs in
 
 ### `error_detail` redaction (#341)
 
-With `GFLOW_CLI_HISTORY_PROMPTS=redacted`, a new failure row stores a nonempty
-error detail as `sha256:<digest>` of the entire detail. Identical details have the
-same digest. This covers names from the prompt, candidate lists from the catalog,
-and failure reasons returned by Flow. The error type remains available for filtering.
-The worker applies the same rule to exception details in `generation_queue.error_json`.
-The queue separately stores the request payload it needs to execute the job.
+With `GFLOW_CLI_HISTORY_PROMPTS=redacted`, a new failure row in operation history
+stores a nonempty free-text error detail as `sha256:<digest>` of the entire
+detail. Identical details have the same digest. This covers prompt-derived names
+and candidate listings from the catalog, as well as the free-text
+`error_message` fallback; Flow enum `failure_reasons` (`PUBLIC_ERROR_*`) and
+the error type remain readable for filtering (`gflow data list errors`). Live CLI
+and MCP error replies remain readable so callers can still act on remediation
+advice.
 
 In the default `store` mode, failure rows persist a scrubbed, readable copy of the
 exception's Problem Details `detail` through
@@ -508,7 +511,7 @@ The public read API is `DataRepository` ([`src/gflow_cli/data/repository.py`](..
 | Env var | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_DB_PATH` | `<GFLOW_CLI_HOME>/gflow.db` | Override the SQLite file location. Useful for tests or per-account isolation. Use a local disk: SQLite's WAL mode does not work over a network filesystem. |
-| `GFLOW_CLI_HISTORY_PROMPTS` | `store` | `store` keeps prompt text, `redacted` keeps only the SHA-256 hash. |
+| `GFLOW_CLI_HISTORY_PROMPTS` | `store` | `store` keeps prompt text and scrubbed diagnostics; `redacted` hashes prompts and persisted free-text failure `error_detail` (preserving `PUBLIC_ERROR_*` enum codes) with SHA-256. |
 | `GFLOW_CLI_STORAGE_URI` | unset | Optional S3/GCS output prefix; cloud-backed rows store `storage_provider` and `cloud_uri`. |
 
 The DB file is created on first run. A missing parent directory is created too. The file is owner-only; see [SECURITY.md](SECURITY.md#database-file-permissions).

@@ -46,7 +46,7 @@ from gflow_cli.data.recorder import (
     record_failed_operation_safe,
     record_undownloaded_images_safe,
 )
-from gflow_cli.data.redaction import PromptMode, redact_error_detail
+from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.error_docs import cli_docs_pointer
@@ -97,7 +97,7 @@ def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None)
     )
 
 
-def _error_payload_for(exc: Exception, *, mode: PromptMode) -> dict[str, Any]:
+def _error_payload_for(exc: Exception) -> dict[str, Any]:
     """Build the redacted problem-details error payload persisted on a failed queue row."""
     if isinstance(exc, GFlowError):
         error_payload = dict(exc.to_problem_details())
@@ -112,7 +112,7 @@ def _error_payload_for(exc: Exception, *, mode: PromptMode) -> dict[str, Any]:
         # #341: the queue row persists to the same DB as the redacted
         # operations row — scrub its detail with the same rules.
         if "detail" in error_payload:
-            error_payload["detail"] = redact_error_detail(str(error_payload["detail"]), mode=mode)
+            error_payload["detail"] = redact_error_detail(str(error_payload["detail"]))
         return error_payload
     unknown_type = "https://gflow-cli.dev/errors/unknown"
     return {
@@ -685,7 +685,7 @@ class FlowWorker:
                 exc_info=exc,
             )
 
-            error_payload = _error_payload_for(exc, mode=settings.history_prompts)
+            error_payload = _error_payload_for(exc)
             failed_req = next(reversed(built_requests), req)
 
             # #341: mirror the queue's failure record into the operations table

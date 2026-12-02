@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from gflow_cli.config import get_settings
-from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
@@ -233,9 +231,6 @@ class QueueRepository:
             decoded = codec.decode_payload(row["task_type"], json.loads(row["payload_json"]))
         except QueueSchemaError as exc:
             error_payload = dict(exc.to_problem_details())
-            error_payload["detail"] = redact_error_detail(
-                exc.detail, mode=get_settings().history_prompts
-            )
             error_payload.setdefault("status", 400)
             # §6.5: same shared retry classification as CLI --json / MCP.
             error_payload["retryable"] = is_retryable(exc)

@@ -428,9 +428,43 @@ def test_record_completed_video_records_failed_when_not_succeeded(
         (op,) = _fetch_operations(store)
         assert op["status"] == OperationStatus.FAILED.value
         assert op["error_type"] == "generation-failed"
-        reason = "PUBLIC_ERROR_UNSAFE_GENERATION"
+        # Flow enum reason codes stay readable in redacted mode for `gflow data list errors`.
+        assert op["error_detail"] == "PUBLIC_ERROR_UNSAFE_GENERATION"
+
+
+@pytest.mark.parametrize("mode", ["store", "redacted"])
+def test_record_completed_video_hashes_free_text_error_message_in_redacted(
+    tmp_path: Path, mode: PromptMode
+) -> None:
+    """When Flow omits failure_reasons, the free-text error_message fallback is hashed."""
+    from gflow_cli.api.video import VideoResult, VideoStatus
+
+    fallback_msg = "Failed mentioning '@Zephyrine' in prompt"
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode=mode)
+        req = _started_video(recorder, tmp_path)
+        result = VideoResult(
+            status=VideoStatus(
+                media_id="media-1",
+                status="MEDIA_GENERATION_STATUS_FAILED",
+                failure_reasons=(),
+                error_message=fallback_msg,
+            ),
+            local_path=None,
+            project_id="proj-1",
+            flow_operation_id="op-1",
+        )
+        recorder.record_completed_video(
+            profile_name="default",
+            _profile_dir=tmp_path / "p",
+            request=req,
+            result=result,
+        )
+        (op,) = _fetch_operations(store)
         expected = (
-            reason if mode == "store" else "sha256:" + hashlib.sha256(reason.encode()).hexdigest()
+            fallback_msg
+            if mode == "store"
+            else "sha256:" + hashlib.sha256(fallback_msg.encode()).hexdigest()
         )
         assert op["error_detail"] == expected
 

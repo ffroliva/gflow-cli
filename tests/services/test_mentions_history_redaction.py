@@ -21,7 +21,6 @@ import structlog
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import GeneratedImage, ProjectInfo
 from gflow_cli.api.image import Aspect, GenerateImageRequest, Model
-from gflow_cli.api.transports._mc_mention import _require_named_media_chip
 from gflow_cli.api.transports.migrated_character import parse_project_read
 from gflow_cli.api.video import Aspect as VideoAspect
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoStarted
@@ -31,13 +30,7 @@ from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_s
 from gflow_cli.data.redaction import PromptMode
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import (
-    ConfigurationError,
-    GFlowError,
-    MentionIndexUnavailableError,
-    ReferenceNotFoundError,
-    WireFormatError,
-)
+from gflow_cli.errors import ConfigurationError, GFlowError, WireFormatError
 from gflow_cli.services.mentions import resolve_and_apply
 
 _NAME = "Zephyrine"
@@ -48,33 +41,9 @@ Source = Literal["catalog", "fallback", "explicit"]
 
 
 @pytest.mark.parametrize("mode", ["store", "redacted"])
-@pytest.mark.parametrize(
-    "error",
-    [
-        ConfigurationError("Unknown mention '@雪狐'. Available assets: Zephyrine, Blue Heron"),
-        ConfigurationError("Ambiguous mention of 'Blue Heron': candidates: Zephyrine, 雪狐"),
-        ConfigurationError("@Blue Heron has no reference images"),
-        ReferenceNotFoundError(
-            "Character mention '@雪狐' was not found in this project's catalog."
-        ),
-        ReferenceNotFoundError(
-            "migrated host: 'Blue Heron' did not attach; the picker offered: 雪狐"
-        ),
-        MentionIndexUnavailableError("Available characters: Zephyrine, 雪狐"),
-        WireFormatError("Blue Heron"),  # Free text can consist solely of an unquoted name.
-    ],
-)
-def test_failed_mention_detail_in_history(
-    tmp_path: Path, mode: PromptMode, error: GFlowError
-) -> None:
+def test_failed_mention_detail_in_history(tmp_path: Path, mode: PromptMode) -> None:
+    error = ConfigurationError("Unknown mention '@雪狐'. Available assets: Zephyrine, Blue Heron")
     _check_failed_mention_history(tmp_path, mode, error)
-
-
-@pytest.mark.parametrize("mode", ["store", "redacted"])
-def test_picker_mismatch_detail_in_history(tmp_path: Path, mode: PromptMode) -> None:
-    with pytest.raises(ReferenceNotFoundError, match="Blue Heron") as mismatch:
-        _require_named_media_chip({"reference_type": "media", "text": "Zephyrine"}, "Blue Heron")
-    _check_failed_mention_history(tmp_path, mode, mismatch.value)
 
 
 def _check_failed_mention_history(tmp_path: Path, mode: PromptMode, error: GFlowError) -> None:

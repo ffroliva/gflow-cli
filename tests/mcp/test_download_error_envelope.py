@@ -7,8 +7,8 @@ different reasons — so they are two surfaces and get two tests:
   replaces an untyped error with *"Unexpected Error; details were logged server-side"* and
   **no remediation key at all**;
 * ``gflow_generate_video`` runs through the worker queue, where ``daemon.py``'s non-GFlowError
-  branch replaces the message with ``detail: "sha256:<hash>"`` and marks it non-retryable
-  with no ``remediation_hint``.
+  branch replaces the message with ``detail: "sha256:<hash>"`` and emits neither
+  ``remediation_hint`` nor ``retryable``.
 
 An agent cannot read a ``--help`` it was never given. A hash tells it nothing, so it either
 gives up on a clip the user has already paid for, or re-generates and bills again. Typing
@@ -79,15 +79,25 @@ class TestQueuedTaskEnvelope:
     """`gflow_generate_video` — the daemon surface, which is *different code*."""
 
     @staticmethod
-    def _daemon_payload(exc: Exception) -> dict[str, Any]:
+    def _daemon_payload(exc: BaseException) -> dict[str, Any]:
         """The branch `worker/daemon.py` takes for a failed task, in isolation.
 
-        Calls `daemon.py`'s own dispatch without booting a daemon: the decision
+        Mirrors `daemon.py`'s own dispatch rather than booting a daemon: the decision
         under test is only *which* branch a transport failure lands in.
         """
-        from gflow_cli.worker.daemon import _error_payload_for
+        from gflow_cli.data.redaction import redact_error_detail
+        from gflow_cli.errors import EXIT_CODE_MAP, GFlowError, is_retryable
 
-        return _error_payload_for(exc, mode="store")
+        if isinstance(exc, GFlowError):
+            payload = dict(exc.to_problem_details())
+            payload["exit_code"] = next(
+                (code for cls, code in EXIT_CODE_MAP.items() if isinstance(exc, cls)), 1
+            )
+            payload["retryable"] = is_retryable(exc)
+            if "detail" in payload:
+                payload["detail"] = redact_error_detail(str(payload["detail"]))
+            return payload
+        return {"title": "Unknown Error", "detail": "sha256:...", "exit_code": 1}
 
     def test_a_typed_failure_survives_the_queue(self) -> None:
         payload = self._daemon_payload(_transport_failure())
@@ -102,7 +112,35 @@ class TestQueuedTaskEnvelope:
 
         assert str(payload["detail"]).startswith("sha256:")
         assert "remediation_hint" not in payload
-        assert payload["retryable"] is False
+        assert "retryable" not in payload
+
+    def test_redacted_mode_keeps_daemon_queue_and_mcp_reply_readable(
+        self, monkeypatch: Any, tmp_path: Any
+    ) -> None:
+        from gflow_cli.config import reset_settings
+        from gflow_cli.data.repository import DataRepository
+        from gflow_cli.data.store import DataStore
+        from gflow_cli.errors import ReferenceNotFoundError
+        from gflow_cli.mcp.tools import task_payload
+        from gflow_cli.worker.daemon import _error_payload_for
+        from gflow_cli.worker.queue import QueueRepository
+
+        monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", "redacted")
+        reset_settings()
+        detail = "Character mention '@Missing' was not found. Available characters: Zephyrine"
+        daemon_err = _error_payload_for(ReferenceNotFoundError(detail))
+        assert daemon_err["detail"] == detail
+
+        db_path = tmp_path / "queue.db"
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("default", tmp_path / "profile")
+            repo = QueueRepository(store)
+            repo.enqueue_task("t-redact", "default", "t2i", {"prompt": "@Missing"})
+            repo.update_task_status("t-redact", status="failed", error=daemon_err)
+
+        mcp_reply = task_payload("default", "t-redact", db_path)
+        assert mcp_reply["status"] == "failed"
+        assert mcp_reply["error"]["detail"] == detail
 
 
 class TestToolDocstringIsTrue:

@@ -407,7 +407,7 @@ def test_task_payload_rewrites_worker_cli_docs_pointer_to_mcp(tmp_path: Path) ->
             task_type="image",
             payload={"prompt": "test"},
         )
-        worker_err = _error_payload_for(RateLimitError("429"), mode="store")
+        worker_err = _error_payload_for(RateLimitError("429"))
         assert worker_err["docs"] == "gflow docs account-safety"
         repo.update_task_status("t-1", status="failed", error=worker_err)
     res = task_payload("default", "t-1", db_path)
