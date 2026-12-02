@@ -841,6 +841,58 @@ class TestRunMovieOrchestrator:
 
         assert state.scenes["s1"].local_path == str(fetched)
 
+    async def test_cap_on_an_earlier_scene_still_fetches_a_later_billed_one_1717(
+        self, tmp_path: Path
+    ) -> None:
+        """#1717: fetch candidates are collected before a cap stop can end the scan."""
+        from gflow_cli.api.transports.migrated_recover import RecoveredClip
+        from gflow_cli.cli_movie import _run_movie
+
+        manifest = _manifest(scenes=(Scene(id="s1", action="x"), Scene(id="s2", action="y")))
+        state = MovieState(title="T", project="p")
+        state.scenes["s2"] = SceneState(
+            media_id="m2", flow_operation_id=None, local_path=None, status="completed"
+        )
+        fetched = tmp_path / "m2.mp4"
+        fetched.write_bytes(b"clip")
+        clip = RecoveredClip(media_id="m2", workflow_id="w2", path=fetched, bytes=4)
+
+        with (
+            patch("gflow_cli.cli_movie.get_settings"),
+            patch("gflow_cli.cli_movie.OperationRecorder") as rec,
+            patch("gflow_cli.cli_movie.FlowApiClient", return_value=_mock_client_cm()),
+            patch("gflow_cli.cli_movie._sync_scene_instructions", new=AsyncMock()),
+            patch(
+                "gflow_cli.cli_movie._generate_scene",
+                new=AsyncMock(side_effect=CreditCapExceededError(quoted=8, max_credits=2)),
+            ),
+            patch("gflow_cli.cli_movie.recover_clip", new=AsyncMock(return_value=clip)),
+            pytest.raises(CreditCapExceededError),
+        ):
+            rec.open.return_value = MagicMock()
+            await _run_movie(
+                manifest=manifest,
+                state=state,
+                state_path=tmp_path / "m-state.json",
+                profile_name="default",
+                profile_dir=tmp_path / "profile",
+                out_dir=tmp_path / "out",
+                continue_on_error=True,
+            )
+
+        assert state.scenes["s2"].local_path == str(fetched)
+
+    def test_a_directory_is_not_a_delivered_clip_1717(self, tmp_path: Path) -> None:
+        from gflow_cli.cli_movie import _print_summary
+
+        manifest = _manifest(scenes=(Scene(id="s", action="x"),))
+        state = MovieState(title="T", project="p")
+        state.scenes["s"] = SceneState(
+            media_id="m", flow_operation_id=None, local_path=str(tmp_path), status="completed"
+        )
+
+        assert _print_summary(manifest=manifest, state=state) == []
+
     async def test_nothing_delivered_error_carries_the_billed_ids_1717(
         self, tmp_path: Path
     ) -> None:

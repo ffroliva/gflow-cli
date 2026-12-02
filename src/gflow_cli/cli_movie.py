@@ -545,7 +545,7 @@ def _on_disk(scene_state: SceneState) -> bool:
     """The scene's clip is stored. A cloud ``local_path`` is trusted as stored: checking it
     would re-download every run."""
     path = scene_state.local_path
-    return path is not None and (is_cloud_path(path) or Path(path).exists())
+    return bool(path) and (is_cloud_path(path) or Path(path).is_file())
 
 
 def _needs_fetch(scene_state: SceneState) -> bool:
@@ -906,14 +906,33 @@ async def _run_scenes(
 ) -> None:
     """Scenes — one scene = one clip = one generation; then fetch billed clips not on disk."""
     console.print("\n[bold]Scenes[/bold]")
-    to_fetch: list[tuple[Scene, SceneState]] = []
+    # Collected before any generation runs, so a cap or fail-fast stop on an earlier scene
+    # still fetches a later billed one.
+    to_fetch = _billed_clips_to_fetch(context)
 
     try:
-        await _generate_scenes(client, recorder, context, to_fetch, continue_on_error)
+        await _generate_scenes(client, recorder, context, continue_on_error)
     except Exception:
         await _fetch_billed_clips(client, to_fetch, context)
         raise
     await _fetch_billed_clips(client, to_fetch, context)
+
+
+def _billed_clips_to_fetch(context: MovieRunContext) -> list[tuple[Scene, SceneState]]:
+    """Unchanged scenes Flow billed whose clip is not on disk (#1717)."""
+    manifest, state = context.manifest, context.state
+    found: list[tuple[Scene, SceneState]] = []
+    for scene in manifest.scenes:
+        scene_state = state.scenes.get(scene.id)
+        if (
+            scene_state is not None
+            and _needs_fetch(scene_state)
+            and not scene_state.is_stale_for(
+                compose_prompt(manifest.style, scene, manifest.characters)
+            )
+        ):
+            found.append((scene, scene_state))
+    return found
 
 
 async def _fetch_billed_clips(
@@ -928,10 +947,9 @@ async def _generate_scenes(
     client: FlowApiClient,
     recorder: OperationRecorder,
     context: MovieRunContext,
-    to_fetch: list[tuple[Scene, SceneState]],
     continue_on_error: bool,
 ) -> None:
-    """Generate each pending scene in order; queue billed scenes with no clip for a fetch."""
+    """Generate each pending scene in order; completed scenes are skipped or fetched."""
     manifest, state = context.manifest, context.state
     generated_any = False
     for scene in manifest.scenes:
@@ -943,9 +961,7 @@ async def _generate_scenes(
                     f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating."
                 )
             else:
-                if _needs_fetch(scene_state):
-                    to_fetch.append((scene, scene_state))
-                else:
+                if not _needs_fetch(scene_state):
                     console.print(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
                 generated_any = True
                 continue
