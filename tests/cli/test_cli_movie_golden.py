@@ -221,12 +221,21 @@ def _observed(movie_dir: Path) -> dict[str, Any]:
     return observed
 
 
+#: Names made public by the move; hashed under their old names so a rename is not a body change.
+RENAMED = {"_run_movie": "run_movie", "_needs_fetch": "needs_fetch"}
+
+
 def _source_hashes() -> dict[str, str]:
     module = _run_module()
-    return {
-        name: hashlib.sha256(inspect.getsource(getattr(module, name)).encode()).hexdigest()[:16]
-        for name in MOVED
-    }
+    hashes: dict[str, str] = {}
+    for name in MOVED:
+        source = inspect.getsource(
+            getattr(module, RENAMED.get(name, name), None) or getattr(module, name)
+        )
+        for old, new in RENAMED.items():
+            source = re.sub(rf"\b{new}\b", old, source)
+        hashes[name] = hashlib.sha256(source.encode()).hexdigest()[:16]
+    return hashes
 
 
 @pytest.mark.skipif(not RECORD, reason="set RECORD_MOVIE_RUN_GOLDEN=1 to re-record")
