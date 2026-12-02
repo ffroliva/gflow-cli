@@ -28,6 +28,7 @@ from gflow_cli.services.movie_run import run_lock, uses_cards_or_face_prompts
 
 _TITLE = "Invalid Movie Run"
 _RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
+_WINDOWS_DEVICE = re.compile(r"(?i)CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]")
 #: An inline manifest above this is refused; a 100-scene manifest is about 20 KB.
 MAX_MANIFEST_BYTES = 64 * 1024
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"})
@@ -42,7 +43,8 @@ _DESCRIPTION = (
     "billed) again and listed in `regenerated`. max_credits (or GFLOW_CLI_MAX_CREDITS) is "
     "required and caps the whole run. Instruction cards replace the project's card set. On "
     "an account served flow.google.com, gflow cannot drive instruction cards or face-prompt "
-    "characters yet, so those manifests are refused. The result's `status` is ok or partial, "
+    "characters yet, so those manifests are refused. A finished run is `completed`, with "
+    "`partial` true when some scenes are not on disk, "
     "and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or "
     "call again), failed or not_started. One run holds the profile until it ends. "
     "manifest_path, out_dir and the manifest's output_dir must be inside the configured "
@@ -68,7 +70,7 @@ def _has_display() -> bool:
     )
 
 
-def _refusal(manifest: MovieManifest, flow_host: str, visibility: str | None) -> str | None:
+def _refusal(manifest: MovieManifest, flow_host: str) -> str | None:
     """Why this manifest cannot run over MCP here, or None."""
     for card in manifest.instructions + tuple(
         c for s in manifest.scenes if s.instructions for c in s.instructions.card
@@ -86,11 +88,11 @@ def _refusal(manifest: MovieManifest, flow_host: str, visibility: str | None) ->
             "characters yet (#639, #1587). Remove them, or describe characters in text."
         )
     plain = not (manifest.characters or any(s.characters for s in manifest.scenes))
-    if not plain and visibility != "headless" and not _has_display():
+    if not plain and not _has_display():
         return (
             "This manifest names characters, which needs a headed browser, and this server "
-            "has no display. Run a plain manifest (no characters) here, or run this one "
-            "where a display is available."
+            "has no display; browser_visibility cannot make that surface headless. Run a "
+            "plain manifest (no characters) here, or run this one where a display is available."
         )
     return None
 
@@ -106,8 +108,15 @@ def _input_problem(
             "manifest_toml needs a run_id: the run id is how a repeated call resumes the "
             "run instead of billing its scenes again."
         )
-    if run_id is not None and (not _RUN_ID.fullmatch(run_id) or run_id in {".", ".."}):
-        return "run_id must be 1-64 characters from A-Z, a-z, 0-9, '.', '_' and '-'."
+    if run_id is not None and (
+        not _RUN_ID.fullmatch(run_id)
+        or set(run_id) == {"."}
+        or _WINDOWS_DEVICE.fullmatch(run_id.split(".")[0])
+    ):
+        return (
+            "run_id must be 1-64 characters from A-Z, a-z, 0-9, '.', '_' and '-', not only "
+            "dots and not a Windows device name such as NUL."
+        )
     if manifest_toml is not None and len(manifest_toml.encode("utf-8")) > MAX_MANIFEST_BYTES:
         return f"manifest_toml is larger than {MAX_MANIFEST_BYTES} bytes."
     if cap is None:
@@ -157,12 +166,49 @@ def _load(
 @server.tool(name="gflow_movie_run", description=_DESCRIPTION)
 @common._guarded  # pyright: ignore[reportPrivateUsage]
 async def gflow_movie_run(  # noqa: PLR0913 - the CLI's options, one parameter each
-    manifest_path: str | None = None,
-    manifest_toml: str | None = None,
-    run_id: str | None = None,
-    max_credits: Annotated[int | None, Field(ge=0)] = None,
-    fail_fast: bool = False,
-    out_dir: str | None = None,
+    manifest_path: Annotated[
+        str | None,
+        Field(
+            description="A movie.toml under the configured output directory (relative to it). "
+            "Its state and handoff files are written beside it. Exclusive with manifest_toml."
+        ),
+    ] = None,
+    manifest_toml: Annotated[
+        str | None,
+        Field(
+            description="The manifest as TOML text (at most 64 KiB), stored at "
+            "<output dir>/movies/<run_id>/movie.toml. Needs run_id. Exclusive with manifest_path."
+        ),
+    ] = None,
+    run_id: Annotated[
+        str | None,
+        Field(
+            description="1-64 characters from A-Z a-z 0-9 . _ -. The same run_id resumes the "
+            "run: finished scenes are not billed again. Required with manifest_toml."
+        ),
+    ] = None,
+    max_credits: Annotated[
+        int | None,
+        Field(
+            ge=0,
+            description="Credit cap for the whole run, checked against Flow's quote before "
+            "each scene. Omitted: GFLOW_CLI_MAX_CREDITS; with neither, the call is refused.",
+        ),
+    ] = None,
+    fail_fast: Annotated[
+        bool,
+        Field(
+            description="Stop at the first failed scene (CLI --fail-fast). Default false: the "
+            "remaining scenes still run (CLI --continue-on-error)."
+        ),
+    ] = False,
+    out_dir: Annotated[
+        str | None,
+        Field(
+            description="Where the clips go, inside the configured output directory. Omitted: "
+            "the manifest's output_dir (also confined), else the run's folder or videos/<date>."
+        ),
+    ] = None,
     profile: str = common._DEFAULT_PROFILE,  # pyright: ignore[reportPrivateUsage]
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
     browser_visibility: BrowserVisibilityParam = None,
@@ -178,7 +224,7 @@ async def gflow_movie_run(  # noqa: PLR0913 - the CLI's options, one parameter e
         manifest, clips_dir = _load(path, manifest_toml, clips_dir)
     except ValueError as exc:
         return _bad(str(exc))
-    refusal = _refusal(manifest, settings.flow_host, browser_visibility)
+    refusal = _refusal(manifest, settings.flow_host)
     if refusal is not None:
         return _bad(refusal)
     if clips_dir is None:

@@ -1,32 +1,149 @@
-"""gflow_movie_run (#1459): stdout stays protocol-only, and the queued payload round-trips."""
+"""gflow_movie_run (#1459): boundary refusals, stdout, payload, replies and checkpoints."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import structlog
 
+from gflow_cli.api.dto import GenerationCheckpoint
+from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.observability import configure_logging
 from gflow_cli.worker import codec
+from tests.features.test_movie_run_mcp_steps import _call, _FakeClient, _manifest
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The same world the BDD steps use: an output directory and a run-wide cap."""
+    from gflow_cli.config import reset_settings
+
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out))
+    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "100")
+    reset_settings()
+    return {"out": out, "submits": [], "fail": set(), "fetched": [], "results": []}
+
+
+def _refused(result: dict[str, Any], *words: str) -> None:
+    assert result["status"] == "error", result
+    assert result["error"]["next_action"] == "fix_input", result
+    for word in words:
+        assert word in result["error"]["detail"], result["error"]["detail"]
+
+
+# --- scenario 6: run id shape, size cap ------------------------------------------------
+
+
+@pytest.mark.parametrize("run_id", ["../x", "a/b", "C:x", "x" * 65, ".", "...", "NUL", "com1.x"])
+def test_a_bad_run_id_is_refused(world: dict[str, Any], run_id: str) -> None:
+    _refused(_call(world, manifest_toml=_manifest(), run_id=run_id, max_credits=10), "run_id")
+    assert world["submits"] == []
+
+
+def test_an_oversized_inline_manifest_is_refused(world: dict[str, Any]) -> None:
+    big = _manifest() + "#" * (64 * 1024)
+    _refused(_call(world, manifest_toml=big, run_id="big", max_credits=10), "larger than")
+
+
+# --- scenarios 7-9: confinement ---------------------------------------------------------
+
+
+def test_a_manifest_output_dir_outside_the_output_directory_is_refused(
+    world: dict[str, Any], tmp_path: Path
+) -> None:
+    toml = 'output_dir = "../elsewhere"\n' + _manifest()
+    _refused(_call(world, manifest_toml=toml, run_id="esc", max_credits=10), "output_dir")
+    assert world["submits"] == []
+
+
+def test_an_instruction_card_file_reference_is_refused(world: dict[str, Any]) -> None:
+    toml = _manifest() + '\n[[instructions.card]]\ntitle = "Look"\ntext = "x"\nref = ["hero.png"]\n'
+    with patch("gflow_cli.mcp.movie_tools.get_settings") as settings:
+        settings.return_value.flow_host = "labs.google"
+        settings.return_value.max_credits = 10
+        result = _call(world, manifest_toml=toml, run_id="card", max_credits=10)
+    _refused(result, "hero.png")
+
+
+@pytest.mark.parametrize("path", ["\\\\host\\share\\movie.toml", "//host/share/movie.toml"])
+def test_a_network_path_is_refused_before_any_filesystem_call(
+    world: dict[str, Any], path: str
+) -> None:
+    with patch(
+        "gflow_cli.mcp.tools._confine_to_output_dir",
+        side_effect=AssertionError("the filesystem was touched"),
+    ):
+        _refused(_call(world, manifest_path=path, max_credits=10), "network path")
+
+
+# --- scenario 11: no display -------------------------------------------------------------
+
+
+def test_characters_without_a_display_are_refused_even_when_headless_is_asked(
+    world: dict[str, Any],
+) -> None:
+    toml = _manifest() + '\n[[characters]]\nname = "Ada"\nappearance = "red coat"\n'
+    with patch("gflow_cli.mcp.movie_tools._has_display", return_value=False):
+        result = _call(
+            world, manifest_toml=toml, run_id="ada", max_credits=10, browser_visibility="headless"
+        )
+    _refused(result, "no display", "browser_visibility")
+
+
+# --- scenario 19: stdout -----------------------------------------------------------------
 
 
 def test_a_movie_run_writes_nothing_to_stdout(
     world: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Scenario 19: the whole MCP -> queue -> worker -> service path is silent on stdout, which
-    the stdio transport reserves for JSON-RPC, once logging is set up as the server sets it."""
-    from tests.features.test_movie_run_mcp_steps import _call, _manifest
-
+    """The whole MCP -> queue -> worker -> service path is silent on stdout, which the stdio
+    transport reserves for JSON-RPC, once logging is set up as the server sets it."""
     configure_logging()
     try:
         result = _call(world, manifest_toml=_manifest(), run_id="quiet", max_credits=100)
     finally:
         structlog.reset_defaults()
 
-    assert result["status"] == "ok", result
+    assert (result["status"], result["partial"]) == ("completed", False), result
     assert capsys.readouterr().out == ""
+
+
+# --- scenarios 15, 16, 27: replies ------------------------------------------------------
+
+
+def test_a_failed_run_reply_reports_every_scene(world: dict[str, Any]) -> None:
+    world["fail"].add("s2")
+    manifest = _manifest(("s1", "s2", "s3"))
+    result = _call(world, manifest_toml=manifest, run_id="ff", max_credits=100, fail_fast=True)
+
+    assert result["status"] == "failed", result
+    by_id = {s["id"]: s["status"] for s in result["scenes"]}
+    assert by_id == {"s1": "ok", "s2": "failed", "s3": "not_started"}
+    assert result["completed_media_ids"] == ["m-s1"]
+
+
+def test_tasks_get_reports_scene_progress_while_a_movie_runs(world: dict[str, Any]) -> None:
+    from gflow_cli.movie_manifest import MovieState, SceneState
+    from gflow_cli.services.movie_run import movie_progress_message
+
+    path = world["out"] / "movies" / "live" / "movie.toml"
+    path.parent.mkdir(parents=True)
+    path.write_text(_manifest(), encoding="utf-8")
+    state = MovieState(title="BDD", project="proj-bdd")
+    state.scenes["s1"] = SceneState(
+        media_id="m1", flow_operation_id=None, local_path=None, status="submitted"
+    )
+    state.save(MovieState.state_path_for(path))
+
+    message = movie_progress_message({"manifest_path": str(path), "run_id": "live"})
+
+    assert message == "Movie run: 0/2 scenes on disk; s1 billed_not_downloaded, s2 not_started"
 
 
 def test_movie_payload_round_trips_through_the_codec(tmp_path: Path) -> None:
@@ -69,14 +186,94 @@ def test_a_malformed_movie_payload_is_refused_before_a_browser(
         codec.decode_payload("movie", payload)
 
 
-@pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The same world the BDD steps use: an output directory and a run-wide cap."""
-    from gflow_cli.config import reset_settings
+# --- scenario 18: the queue checkpoint never goes back to "nothing spent" -----------------
 
-    out = tmp_path / "out"
-    out.mkdir()
-    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out))
-    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "100")
-    reset_settings()
-    return {"out": out, "submits": [], "fail": set(), "fetched": [], "results": []}
+
+def test_an_unbilled_refusal_after_a_billed_scene_keeps_the_spend_recorded() -> None:
+    from gflow_cli.services.movie_run import monotonic_observer
+
+    seen: list[GenerationCheckpoint] = []
+    observe = monotonic_observer(seen.append)
+
+    observe(GenerationCheckpoint(phase="submit_attempted"))
+    observe(GenerationCheckpoint(phase="remote_started", media_ids=("m1",)))
+    observe(GenerationCheckpoint(phase="submit_attempted"))
+    observe(GenerationCheckpoint(phase="submit_refused"))
+    observe(GenerationCheckpoint(phase="remote_started", media_ids=("m2",)))
+
+    assert [c.phase for c in seen] == [
+        "submit_attempted",
+        "remote_started",
+        "submit_attempted",
+        "remote_started",
+    ]
+    assert seen[-1].media_ids == ("m1", "m2")
+
+
+def test_a_refusal_before_anything_billed_still_resets_the_row() -> None:
+    from gflow_cli.services.movie_run import monotonic_observer
+
+    seen: list[GenerationCheckpoint] = []
+    observe = monotonic_observer(seen.append)
+    observe(GenerationCheckpoint(phase="submit_attempted"))
+    observe(GenerationCheckpoint(phase="submit_refused"))
+
+    assert [c.phase for c in seen] == ["submit_attempted", "submit_refused"]
+
+
+# --- the per-call browser_visibility reaches the Flow client ------------------------------
+
+
+def test_browser_visibility_reaches_the_flow_client(world: dict[str, Any]) -> None:
+    from gflow_cli.mcp import movie_tools
+    from gflow_cli.services import movie_run
+
+    client = MagicMock(side_effect=lambda **kw: _FakeClient(world))
+    with (
+        patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="bdd"),
+        patch.object(movie_run, "FlowApiClient", client),
+        patch.object(movie_run, "OperationRecorder") as recorder,
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        recorder.open.return_value = MagicMock()
+        import asyncio
+
+        result = asyncio.run(
+            movie_tools.gflow_movie_run(
+                manifest_toml=_manifest(("s1",)),
+                run_id="vis",
+                max_credits=100,
+                browser_visibility="headed",
+            )
+        )
+
+    assert result["status"] == "completed", result
+    assert client.call_args.kwargs["visibility"] is BrowserVisibility.HEADED
+
+
+# --- the real recorder: the service's catalog writes beside the worker's queue writes -----
+
+
+def test_a_run_with_the_real_recorder_completes(world: dict[str, Any]) -> None:
+    from gflow_cli.mcp import movie_tools
+    from gflow_cli.services import movie_run
+
+    with (
+        patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="bdd"),
+        patch.object(movie_run, "FlowApiClient", return_value=_FakeClient(world)),
+        patch.object(
+            movie_run,
+            "video_client_visibility",
+            new=AsyncMock(return_value=BrowserVisibility.HEADLESS),
+        ),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        import asyncio
+
+        result = asyncio.run(
+            movie_tools.gflow_movie_run(manifest_toml=_manifest(), run_id="db", max_credits=100)
+        )
+
+    assert (result["status"], result["partial"]) == ("completed", False), result
+    saved = json.loads(Path(result["state_path"]).read_text(encoding="utf-8"))
+    assert {s["status"] for s in saved["scenes"].values()} == {"completed"}

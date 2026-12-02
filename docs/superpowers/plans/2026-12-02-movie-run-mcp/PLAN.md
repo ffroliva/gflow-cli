@@ -29,7 +29,7 @@ cases in `SCENARIO.md` (this directory) resolved as listed below.
 | Critical | Stdout writes corrupt the stdio JSON-RPC stream | Service never prints; CLI adapter owns the console; stdio subprocess test (Task 9) |
 | Critical | Two calls with one `run_id` race on one state file | Exclusive lock file in the run directory with the owning task id; a live holder refuses the second call, a dead one is taken over (Task 5) |
 | High | One task holds the profile for 10-40 minutes | Documented limit (scenario 17); other calls get the existing `ProfileLockedError` after the MCP lease wait |
-| High | Cancel mid-scene leaves the scene billed with no record | `CancelledError` lands at the next `await`; the scene's `submitted` state survives; the result reports it `abandoned` (Task 7) |
+| High | Cancel mid-scene leaves the scene billed with no record | `CancelledError` lands at the next `await`; the scene's `submitted` state survives; the reply reports it `billed_not_downloaded` (Task 7) |
 | High | Surfaces flow.google.com cannot drive yet (cards, face-prompt characters) bill a broken run | Refused before any browser starts (Task 6) |
 
 ---
@@ -47,8 +47,7 @@ cases in `SCENARIO.md` (this directory) resolved as listed below.
    with the same `run_id`.
 3. **Scene states.** `SceneState.status` gains `submitted` (accepted by Flow, not yet finished).
    `_needs_fetch` treats `submitted` like completed-without-file: fetch by media id, never
-   re-submit. Result status per scene: `ok`, `billed_not_downloaded`, `failed`, `not_started`,
-   `abandoned`. Run status: `ok` (every scene `ok`), `partial`, `failed` (none `ok`).
+   re-submit. Result status per scene: `ok`, `billed_not_downloaded`, `failed`, `not_started` (a scene a cancel stopped mid-render stays `billed_not_downloaded`). Run status: `ok` (every scene `ok`), `partial`, `failed` (none `ok`).
 4. **Inputs.** Exactly one of `manifest_path` / `manifest_toml`.
    - `manifest_path`: relative to the output directory, through `_confine_to_output_dir`; state and
      handoff stay beside it (the CLI layout).
@@ -85,7 +84,7 @@ tests/e2e/test_movie_run_mcp_bdd.py (+ .feature)
 ### Modified files
 ```
 src/gflow_cli/cli_movie.py           thin adapter: parse, print header/plan/summary, call the service
-src/gflow_cli/movie_manifest.py      SceneState "submitted"; MovieManifest.from_toml_text
+src/gflow_cli/movie_manifest.py      SceneState "submitted"
 src/gflow_cli/worker/codec.py        "movie" task type + MovieTaskRequest DTO
 src/gflow_cli/worker/daemon.py       dispatch-dict entry for "movie"
 src/gflow_cli/mcp/server.py          gflow_movie_run in _SPEND_TOOLS; register movie_tools
@@ -105,16 +104,16 @@ index.html, lhm.plugin.json, website mirror, CHANGELOG.md
 **Files:** `tests/cli/test_cli_movie.py` (existing), `tests/services/test_movie_run.py` (new, red)
 
 **Steps:**
-- [ ] Record on develop: `movie run` output lines for a two-scene mocked run (header, per-scene
+- [x] Record on develop: `movie run` output lines for a two-scene mocked run (header, per-scene
   lines, summary), the state file JSON, the handoff JSON, and the exit code for all-ok / partial /
   none-delivered
-- [ ] Prove it can fail: change one summary string, watch it go red, revert
-- [ ] Red service tests: `run_movie` exists, returns `MovieRunResult`, writes nothing to stdout
+- [x] Prove it can fail: change one summary string, watch it go red, revert
+- [x] Red service tests: `run_movie` exists, returns `MovieRunResult`, writes nothing to stdout
   (`capsys.readouterr().out == ""`)
 
 **Tests created (red):**
-- [ ] `test_service_never_writes_stdout` — scenario 19 at unit level
-- [ ] `test_result_per_scene_status` — ok / billed_not_downloaded / failed / not_started
+- [x] `test_service_never_writes_stdout` — scenario 19 at unit level
+- [x] `test_result_per_scene_status` — ok / billed_not_downloaded / failed / not_started
 
 ---
 
@@ -125,15 +124,15 @@ index.html, lhm.plugin.json, website mirror, CHANGELOG.md
 **Files:** `tests/features/movie_run_mcp.feature`, `tests/features/test_movie_run_mcp_steps.py`
 
 **Tests created (red):**
-- [ ] billed scene fetched on re-run without a submit (1)
-- [ ] inline manifest without `run_id` refused before any submit (5)
-- [ ] manifest path outside the output directory refused before the file is read (7)
-- [ ] instruction cards refused on flow.google.com (10)
-- [ ] same `run_id` twice: completed scenes skipped, nothing billed twice (2)
-- [ ] concurrent same `run_id`: second call refused naming the running task (4)
-- [ ] no cap anywhere: refused (12)
-- [ ] `fail_fast=false` with one failed scene: `partial` with per-scene status (14)
-- [ ] `fail_fast=true`: later scenes `not_started`, completed ids returned (15)
+- [x] billed scene fetched on re-run without a submit (1)
+- [x] inline manifest without `run_id` refused before any submit (5)
+- [x] manifest path outside the output directory refused before the file is read (7)
+- [x] instruction cards refused on flow.google.com (10)
+- [x] same `run_id` twice: completed scenes skipped, nothing billed twice (2)
+- [x] concurrent same `run_id`: second call refused naming the running task (4)
+- [x] no cap anywhere: refused (12)
+- [x] `fail_fast=false` with one failed scene: `partial` with per-scene status (14)
+- [x] `fail_fast=true`: later scenes `not_started`, completed ids returned (15)
 
 ---
 
@@ -145,9 +144,9 @@ index.html, lhm.plugin.json, website mirror, CHANGELOG.md
 handling unchanged.
 
 **Steps:**
-- [ ] Rebase onto `develop` with #1717
-- [ ] Move by `git mv`-style cut/paste; update `patch("gflow_cli.cli_movie.X")` targets in tests
-- [ ] Golden master from Task 1 green; `check_size` baseline not raised
+- [x] Rebase onto `develop` with #1717
+- [x] Move by `git mv`-style cut/paste; update `patch("gflow_cli.cli_movie.X")` targets in tests
+- [x] Golden master from Task 1 green; `check_size` baseline not raised
 
 ---
 
@@ -159,31 +158,29 @@ handling unchanged.
 **Files:** `services/movie_run.py`, `movie_manifest.py`, `cli_movie.py` (console reporter)
 
 **Steps:**
-- [ ] `MovieProgress = Callable[[str, Mapping[str, object]], None]`; CLI passes a reporter that
+- [x] `MovieProgress = Callable[[str], None]` (one Rich-markup line); CLI passes a reporter that
   prints the exact Task 1 strings; MCP passes a structlog reporter
-- [ ] `on_started` writes `SceneState(status="submitted", media_id=...)` and saves the state
-- [ ] `_needs_fetch` covers `submitted`; `is_stale_for` never regenerates a `submitted` scene
-- [ ] `MovieRunResult(status, scenes, completed_media_ids, regenerated, state_path, handoff_path)`;
+- [x] `on_started` writes `SceneState(status="submitted", media_id=...)` and saves the state
+- [x] `_needs_fetch` covers `submitted`; `is_stale_for` never regenerates a `submitted` scene
+- [x] `MovieRunResult(status, scenes, completed_media_ids, regenerated, state_path, handoff_path)`;
   `regenerated` lists scenes re-billed because their prompt changed (scenario 3)
-- [ ] `ffmpeg` in `--stitch` runs with `stdout=DEVNULL` (no fd-1 writes)
+- [x] `ffmpeg` in `--stitch` runs with `stdout=DEVNULL` (no fd-1 writes)
 
 **Tests:**
-- [ ] Golden master green (CLI output unchanged)
-- [ ] `submitted` scene on resume is fetched, generate not called (scenarios 1, 18)
-- [ ] changed prompt under an existing state: scene in `regenerated` (3)
-- [ ] cap reached at scene k: raises exit 45 class with ids of 1..k-1 (13)
+- [x] Golden master green (CLI output unchanged)
+- [x] `submitted` scene on resume is fetched, generate not called (scenarios 1, 18)
+- [x] changed prompt under an existing state: scene in `regenerated` (3)
+- [x] cap reached at scene k: raises exit 45 class with ids of 1..k-1 (13)
 
 ---
 
 ## Task 5 — Run lock
 
-**What:** exclusive `<run dir>/.movie.lock` holding `{pid, task_id}`, created with `O_EXCL`; a live
-pid refuses with `ConfigurationError` (exit 11, `fix_input`) naming the task id; a dead pid is taken
-over; removed in `finally`.
+**What:** a kernel lock on byte 0 of `<run dir>/.movie.lock` (the `profile_lease` mechanism), owner task id written after it. A live holder refuses with `ConfigurationError` naming the task; the OS releases the lock when its holder exits, so a crashed run never blocks a resume.
 
 **Tests:**
-- [ ] second concurrent call refused before any browser (4)
-- [ ] stale lock from a dead pid taken over (18)
+- [x] second concurrent call refused before any browser (4)
+- [x] stale lock from a dead pid taken over (18)
 
 ---
 
@@ -206,18 +203,18 @@ gflow_movie_run(
 ```
 
 **Steps (refusals, all before any browser or file read beyond the manifest):**
-- [ ] exactly one of `manifest_path` / `manifest_toml` (scenario 5); `run_id` shape (6); size cap
-- [ ] `manifest_path` via `_confine_to_output_dir` (7); parse via `MovieManifest.from_toml_text`
+- [x] exactly one of `manifest_path` / `manifest_toml` (scenario 5); `run_id` shape (6); size cap
+- [x] `manifest_path` via `_confine_to_output_dir` (7); parse via `MovieManifest.from_toml_path` on the stored file
   for inline input
-- [ ] manifest `output_dir` and every card `ref` confined; UNC / device paths refused before
+- [x] manifest `output_dir` and every card `ref` confined; UNC / device paths refused before
   `Path.resolve()` touches them (8, 9)
-- [ ] host Flow serves flow.google.com and the manifest has instruction cards or face-prompt
+- [x] host Flow serves flow.google.com and the manifest has instruction cards or face-prompt
   characters: refused, "on an account served flow.google.com, gflow cannot drive instruction cards
   / face-prompt characters yet" (#639, #1587) (10)
-- [ ] a non-plain manifest (needs a headed browser) with no display: refused with a remediation
+- [x] a non-plain manifest (needs a headed browser) with no display: refused with a remediation
   naming `browser_visibility` and the plain-manifest alternative (11)
-- [ ] cap resolution (12); in `_SPEND_TOOLS` (25); registered in `server.py`
-- [ ] `description=` states: spends credits per scene; same `run_id` resumes; cards replace the
+- [x] cap resolution (12); in `_SPEND_TOOLS` (25); registered in `server.py`
+- [x] `description=` states: spends credits per scene; same `run_id` resumes; cards replace the
   project's card set; what flow.google.com cannot drive yet; `billed_not_downloaded` means fetch
   with `gflow_download_media` or re-run (28)
 
@@ -233,41 +230,46 @@ run_id, out_dir, max_credits, fail_fast); a module-level dispatch dict in `daemo
 checkpoint on the first accepted scene, and stores the state path for `task_payload`.
 
 **Tests:**
-- [ ] every payload key round-trips encode → decode → handler (27)
-- [ ] `tasks/get` while running reports per-scene status read from the state file (27)
-- [ ] `tasks/cancel` during scene k: later scenes never start, scene k `abandoned`, earlier ids kept
+- [x] every payload key round-trips encode → decode → handler (27)
+- [x] `tasks/get` while running reports per-scene status read from the state file (27)
+- [x] a cancel at scene k's submit gate stops the run even under continue-on-error, so later
+  scenes never start (`TaskCancelledError` is re-raised like a cap); scene k reports
+  `billed_not_downloaded` when Flow had accepted it
   (16)
-- [ ] restart with an accepted scene: row `indeterminate`; same `run_id` resumes without re-billing
+- [x] restart with an accepted scene: the row stays past submit (monotonic observer test),
+  and a `submitted` scene resumes by fetch, never a new submit (service test)
   (18)
-- [ ] a failed movie task writes its failure status (24, Medium: operation row optional)
+- [x] a failed movie task writes its failure status (24, Medium: operation row optional)
 
 ---
 
 ## Task 8 — CLI ↔ MCP parity
 
 **Steps:**
-- [ ] `CLI_TO_MCP["movie run"] = "gflow_movie_run"`; remove its `_MCP_EXEMPT` row
-- [ ] `_LEAF_PARAM_ALIASES`: `movie run:continue_on_error → fail_fast` (inverted, stated in the
+- [x] `CLI_TO_MCP["movie run"] = "gflow_movie_run"`; remove its `_MCP_EXEMPT` row
+- [x] `_LEAF_PARAM_ALIASES`: `movie run:continue_on_error → fail_fast` (inverted, stated in the
   description), `movie run:out_dir_override → out_dir`, `movie run:manifest_path → manifest_path`
-- [ ] `_OPTION_EXEMPT`: `dry_run` (prints a plan to the terminal; an MCP caller reads the manifest
+- [x] `_OPTION_EXEMPT`: `dry_run` (prints a plan to the terminal; an MCP caller reads the manifest
   itself), `stitch` (local ffmpeg preview, not a deliverable), `no_max_credits` (MCP requires a
   cap)
-- [ ] `movie template` stays exempt, reason pointing to `gflow://docs/movie`
-- [ ] `/gflow:check` step 1b, six mirror axes
+- [x] `movie template` stays exempt, reason pointing to `gflow://docs/movie`
+- [x] `/gflow:check` step 1b, six mirror axes
 
 ---
 
 ## Task 9 — Stdio and serve integration
 
 **Tests:**
-- [ ] stdio subprocess: `gflow_movie_run` with a mocked transport writes only JSON-RPC to stdout (19)
-- [ ] dropped HTTP connection then retry with the same `run_id`: resumes (2)
+- [x] in-process, with the server's logging setup: a full `gflow_movie_run` writes nothing
+  to stdout (19); the stdio subprocess test still covers the transport itself
+- [x] a repeated call with the same `run_id` resumes and bills nothing twice (BDD, 2); a
+  real dropped connection is not simulated
 
 ---
 
 ## Task 10 — Docs
 
-- [ ] `docs/MCP.md` (tool section, resume, refusals, limits incl. the held profile lease),
+- [x] `docs/MCP.md` (tool section, resume, refusals, limits incl. the held profile lease),
   `docs/MOVIE.md` (MCP section), `docs/USAGE.md`, `docs/CONFIGURATION.md` (`GFLOW_CLI_MAX_CREDITS`
   required for MCP movie runs), `mcp/instructions.py`, `lhm.plugin.json`, README tool counts (all
   files `test_readme_counts.py` checks), website mirror, CHANGELOG
@@ -320,3 +322,9 @@ checkpoint on the first accepted scene, and stores the state path for `task_payl
 | 2026-12-02 | `submitted` scene state written on Flow's acceptance | Restart or cancel mid-scene must never re-bill on resume | Relying on the queue checkpoint alone: it does not survive into a new call's run |
 | 2026-12-02 | Inline manifest stored at `<out>/movies/<run_id>/movie.toml` | State and handoff then follow the CLI's beside-the-manifest layout | A separate state root for inline runs: two layouts to document |
 | 2026-12-02 | CLI exit 0 / 80 / first error | Shipped in #1717; same as a partial image run | A new exit code for movies |
+| 2026-12-02 | Run lock is a kernel file lock, not a pid file with `O_EXCL` | The OS releases it when the holder dies, so no liveness check or stale-lock takeover is needed; same mechanism as `profile_lease` | `O_EXCL` + pid: Windows has no safe `kill(pid, 0)` |
+| 2026-12-02 | The MCP reply is `status: completed` with `partial` | `tasks/get` marks any other status `isError`; a partial image result already uses this shape | `ok` / `partial` statuses: a successful queued movie would read as an error |
+| 2026-12-02 | No `abandoned` scene status | A cancelled mid-render scene is `billed_not_downloaded`: Flow may still render and bill it, and the next call fetches it | A separate status the caller would treat the same way |
+| 2026-12-02 | The queue checkpoint is wrapped so spend never goes back | The worker's observer resets the row to `claimed` on an unbilled refusal; in a movie an earlier scene may have billed | One checkpoint per scene: a second ledger |
+| 2026-12-02 | The movie reply comes through `codec.task_partial` / `task_warnings` | `mcp/tools.py` is over its size baseline and may only shrink | A branch in `task_payload` |
+| 2026-12-02 | Inline manifests are written to disk before parsing; no `from_toml_text` | One parse path for both inputs, and state and handoff land beside the file | A second parser entry point |

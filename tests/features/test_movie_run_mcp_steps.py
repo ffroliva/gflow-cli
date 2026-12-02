@@ -241,12 +241,18 @@ def then_no_submit(world: dict[str, Any]) -> None:
 
 @then(parsers.parse('the result status is "{status}"'))
 def then_status(world: dict[str, Any], status: str) -> None:
-    assert world["results"][-1]["status"] == status, world["results"][-1]
+    _assert_run(world["results"][-1], status)
+
+
+def _assert_run(result: dict[str, Any], status: str) -> None:
+    """A run's outcome on the wire: `completed` (so tasks/get is not isError) + `partial`."""
+    assert result["status"] == "completed", result
+    assert result["partial"] is (status == "partial"), result
 
 
 @then(parsers.parse('the second result status is "{status}"'))
 def then_second_status(world: dict[str, Any], status: str) -> None:
-    assert world["results"][1]["status"] == status, world["results"][1]
+    _assert_run(world["results"][1], status)
 
 
 @then("the call fails with a fix_input problem")

@@ -168,6 +168,24 @@ async def test_submitted_scene_is_fetched_on_resume_never_resubmitted(tmp_path: 
     assert state.scenes["s1"].local_path is not None
 
 
+async def test_a_cancel_at_the_submit_gate_stops_the_run_even_continuing_on_error(
+    tmp_path: Path,
+) -> None:
+    """Scenario 16: `tasks/cancel` stops scene k at its submit gate; the scenes after it never
+    start, though the run continues on ordinary scene errors."""
+    from gflow_cli.errors import TaskCancelledError
+
+    client = _Client(["m1", TaskCancelledError(detail="cancelled"), "m3"])
+    state = MovieState(title="T", project="p")
+
+    with pytest.raises(TaskCancelledError):
+        await _run(tmp_path, _manifest("s1", "s2", "s3"), state, client)
+
+    assert client.submits == 2
+    assert "s3" not in state.scenes
+    assert state.scenes["s1"].status == "completed"
+
+
 async def test_a_changed_prompt_is_listed_as_regenerated(tmp_path: Path) -> None:
     """Scenario 3: a scene re-billed because its prompt changed is named in the result."""
     manifest = _manifest("s1")

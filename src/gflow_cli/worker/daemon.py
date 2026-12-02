@@ -836,7 +836,10 @@ class FlowWorker:
         """#1459: a whole movie manifest as one task. Its state file is the resume point;
         every scene's submit goes through this task's gate and checkpoint."""
         del recorder, transport  # the run opens its own recorder and Flow client
-        from gflow_cli.services.movie_run import run_manifest  # noqa: PLC0415 - cycle
+        from gflow_cli.services.movie_run import (  # noqa: PLC0415 - cycle
+            monotonic_observer,
+            run_manifest,
+        )
 
         req = task.decoded.request if task.decoded is not None else None
         if not isinstance(req, codec.MovieTaskRequest):
@@ -852,7 +855,7 @@ class FlowWorker:
             fail_fast=req.fail_fast,
             owner=task.task_id,
             settings=settings,
-            on_checkpoint=observe_checkpoint,
+            on_checkpoint=monotonic_observer(observe_checkpoint),
         )
         started_media_ids.extend(s.media_id for s in result.scenes if s.media_id)
         return started_media_ids[0] if started_media_ids else None

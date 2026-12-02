@@ -37,7 +37,7 @@ from gflow_cli.api.credit_cap import (
     merged_media_ids,
     preserve_credit_cap_partials,
 )
-from gflow_cli.api.dto import GenerationCheckpointObserver
+from gflow_cli.api.dto import GenerationCheckpoint, GenerationCheckpointObserver
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.submit_policy import BrowserVisibility
@@ -296,6 +296,58 @@ def scene_outcomes(manifest: MovieManifest, state: MovieState) -> tuple[SceneOut
     return tuple(outcomes)
 
 
+def _outcome_dict(outcomes: tuple[SceneOutcome, ...]) -> dict[str, Any]:
+    return {
+        "status": "ok" if all(s.status == "ok" for s in outcomes) else "partial",
+        "scenes": [
+            {
+                "id": s.id,
+                "status": s.status,
+                "media_id": s.media_id,
+                "downloaded": s.downloaded,
+                "path": s.path,
+            }
+            for s in outcomes
+        ],
+        "completed_media_ids": [
+            s.media_id
+            for s in outcomes
+            if s.media_id and s.status in ("ok", "billed_not_downloaded")
+        ],
+    }
+
+
+def movie_progress_message(payload: dict[str, Any]) -> str | None:
+    """#1459: one line for ``tasks/get`` while a movie task runs, from its state file."""
+    scenes = movie_task_reply(payload, finished=False).get("scenes")
+    if not scenes:
+        return None
+    done = sum(s["status"] == "ok" for s in scenes)
+    return f"Movie run: {done}/{len(scenes)} scenes on disk; " + ", ".join(
+        f"{s['id']} {s['status']}" for s in scenes
+    )
+
+
+def monotonic_observer(
+    observe: GenerationCheckpointObserver,
+) -> GenerationCheckpointObserver:
+    """#1459: the queue checkpoint across scenes never goes back to "nothing spent".
+
+    The worker's observer is written for one generation: an unbilled refusal resets the
+    row to ``claimed``. In a movie, an earlier scene may already have billed, so after any
+    accepted scene a refusal is not written, and the accepted media ids accumulate.
+    """
+    accepted: list[str] = []
+
+    def wrapped(cp: GenerationCheckpoint) -> None:
+        if cp.phase == "submit_refused" and accepted:
+            return
+        accepted.extend(m for m in cp.media_ids if m not in accepted)
+        observe(replace(cp, media_ids=tuple(accepted)) if accepted else cp)
+
+    return wrapped
+
+
 def result_to_dict(result: MovieRunResult) -> dict[str, Any]:
     """The JSON shape an MCP caller receives."""
     return {
@@ -358,16 +410,35 @@ def result_path_for(state_path: Path) -> Path:
     return state_path.with_name(state_path.stem.replace("-state", "") + "-result.json")
 
 
-def movie_task_reply(payload: dict[str, Any]) -> dict[str, Any]:
-    """#1459: a finished movie task's reply members, from the result file its run left."""
-    state_path = MovieState.state_path_for(Path(str(payload["manifest_path"])))
-    try:
-        result: dict[str, Any] = json.loads(result_path_for(state_path).read_text("utf-8"))
-    except (OSError, ValueError):
-        result = {"status": "partial", "scenes": [], "state_path": str(state_path)}
+def movie_task_reply(payload: dict[str, Any], *, finished: bool) -> dict[str, Any]:
+    """#1459: a movie task's reply members.
+
+    A finished run's come from the result file it left; a run that failed, was cancelled
+    or is still running reports each scene from its state file, so the caller always sees
+    which scenes Flow billed. ``status`` is set by the caller (``completed`` / ``failed``),
+    and ``partial`` says whether some scenes are not on disk.
+    """
+    manifest_path = Path(str(payload["manifest_path"]))
+    state_path = MovieState.state_path_for(manifest_path)
+    result: dict[str, Any] | None = None
+    if finished:
+        try:
+            result = json.loads(result_path_for(state_path).read_text("utf-8"))
+        except (OSError, ValueError):
+            result = None
+    if result is None:
+        try:
+            manifest = MovieManifest.from_toml_path(manifest_path)
+            state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+        except (ConfigurationError, OSError, ValueError):
+            return {"run_id": payload.get("run_id"), "state_path": str(state_path)}
+        result = _outcome_dict(scene_outcomes(manifest, state))
+        result["state_path"] = str(state_path)
+    status = result.pop("status", "partial")
     scenes: list[dict[str, Any]] = result.get("scenes", [])
     return {
         **result,
+        "partial": status != "ok",
         "run_id": payload.get("run_id"),
         "files": [str(s["path"]) for s in scenes if s.get("path")],
     }

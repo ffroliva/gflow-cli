@@ -337,7 +337,15 @@ def build_image_request(payload: dict[str, Any]) -> GenerateImageRequest:
 
 
 def task_warnings(task: QueueTask) -> dict[str, Any]:
-    """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``."""
+    """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``.
+
+    A movie task that did not complete adds its scenes (#1459): which were billed, which
+    are on disk, which never started.
+    """
+    if task.task_type in _MOVIE_TASK_TYPES and task.status != "completed":
+        from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
+
+        return movie_task_reply(task.payload, finished=False)
     warnings = [
         *_retirement_warnings(task),
         *_missing_image_warnings(task),
@@ -355,7 +363,7 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
     if task.task_type in _MOVIE_TASK_TYPES:
         from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
 
-        return movie_task_reply(task.payload)
+        return {"status": "completed"} | movie_task_reply(task.payload, finished=True)
     checkpoint: object = task.checkpoint
     requested: object = task.payload.get("count", 1)
     # isinstance: a hand-edited row; the reply must still go out
