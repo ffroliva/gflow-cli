@@ -82,6 +82,49 @@ def test_a_network_path_is_refused_before_any_filesystem_call(
         _refused(_call(world, manifest_path=path, max_credits=10), "network path")
 
 
+@pytest.mark.parametrize("ref", ["secret", "notes.tiff", "Ada"])
+def test_a_card_reference_that_is_not_a_media_id_is_refused(
+    world: dict[str, Any], ref: str
+) -> None:
+    """A bare name would be resolved against the server's working directory and uploaded."""
+    toml = _manifest() + _card(ref)
+    with patch("gflow_cli.mcp.movie_tools.get_settings") as settings:
+        settings.return_value.flow_host = "labs.google"
+        settings.return_value.max_credits = 10
+        result = _call(world, manifest_toml=toml, run_id="refs", max_credits=10)
+    _refused(result, "media ids")
+
+
+def _card(ref: str) -> str:
+    return f'\n[[instructions.card]]\ntitle = "Look"\ntext = "x"\nref = ["{ref}"]\n'
+
+
+def test_a_refused_inline_manifest_never_replaces_the_stored_one(world: dict[str, Any]) -> None:
+    """A refused call for a run id must not change what a queued run of that id will read."""
+    good = _manifest()
+    _call(world, manifest_toml=good, run_id="keep", max_credits=100)
+    stored = world["out"] / "movies" / "keep" / "movie.toml"
+    bad = 'output_dir = "../elsewhere"\n' + good
+
+    _refused(_call(world, manifest_toml=bad, run_id="keep", max_credits=100), "output_dir")
+
+    assert stored.read_text(encoding="utf-8") == good
+    assert not stored.with_name("movie.toml.pending").exists()
+
+
+def test_the_worker_rechecks_a_manifest_changed_after_it_was_queued(world: dict[str, Any]) -> None:
+    """Defence in depth: a manifest edited on disk after the tool checked it is refused when
+    the worker starts, before any browser."""
+    from gflow_cli.services.movie_run import mcp_refusal
+
+    toml = _manifest() + _card("a.png")
+    path = world["out"] / "m.toml"
+    path.write_text(toml, encoding="utf-8")
+    from gflow_cli.movie_manifest import MovieManifest
+
+    assert "media ids" in (mcp_refusal(MovieManifest.from_toml_path(path), "labs.google") or "")
+
+
 # --- scenario 11: no display -------------------------------------------------------------
 
 
@@ -89,7 +132,7 @@ def test_characters_without_a_display_are_refused_even_when_headless_is_asked(
     world: dict[str, Any],
 ) -> None:
     toml = _manifest() + '\n[[characters]]\nname = "Ada"\nappearance = "red coat"\n'
-    with patch("gflow_cli.mcp.movie_tools._has_display", return_value=False):
+    with patch("gflow_cli.services.movie_run.has_display", return_value=False):
         result = _call(
             world, manifest_toml=toml, run_id="ada", max_credits=10, browser_visibility="headless"
         )

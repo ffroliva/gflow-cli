@@ -9,9 +9,7 @@ directory; what flow.google.com cannot drive yet is refused before any browser s
 
 from __future__ import annotations
 
-import os
 import re
-import sys
 from pathlib import Path, PureWindowsPath
 from typing import Annotated, Any
 
@@ -24,7 +22,7 @@ from gflow_cli.mcp.generation_params import BrowserVisibilityParam
 from gflow_cli.mcp.server import server
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.paths import resolve_batch_output_dir
-from gflow_cli.services.movie_run import run_lock, uses_cards_or_face_prompts
+from gflow_cli.services.movie_run import mcp_refusal, run_lock
 
 _TITLE = "Invalid Movie Run"
 _RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -62,39 +60,6 @@ def _confine(value: str) -> Path:
     if value.startswith(("\\\\", "//")) or PureWindowsPath(value).drive.startswith("\\\\"):
         raise ValueError(f"{value!r} is a network path; use a path under the output directory.")
     return common._confine_to_output_dir(value)  # pyright: ignore[reportPrivateUsage]
-
-
-def _has_display() -> bool:
-    return sys.platform in ("win32", "darwin") or bool(
-        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    )
-
-
-def _refusal(manifest: MovieManifest, flow_host: str) -> str | None:
-    """Why this manifest cannot run over MCP here, or None."""
-    for card in manifest.instructions + tuple(
-        c for s in manifest.scenes if s.instructions for c in s.instructions.card
-    ):
-        for ref in card.ref:
-            if Path(ref).suffix.lower() in _IMAGE_SUFFIXES or any(ch in ref for ch in "/\\:"):
-                return (
-                    f"Instruction card {card.title!r} references the file {ref!r}. Over MCP, "
-                    "card references must be Flow media ids or character names."
-                )
-    if flow_host != "labs.google" and uses_cards_or_face_prompts(manifest):
-        return (
-            "This manifest has instruction cards or face-prompt characters. On an account "
-            "served flow.google.com, gflow cannot drive instruction cards or face-prompt "
-            "characters yet (#639, #1587). Remove them, or describe characters in text."
-        )
-    plain = not (manifest.characters or any(s.characters for s in manifest.scenes))
-    if not plain and not _has_display():
-        return (
-            "This manifest names characters, which needs a headed browser, and this server "
-            "has no display; browser_visibility cannot make that surface headless. Run a "
-            "plain manifest (no characters) here, or run this one where a display is available."
-        )
-    return None
 
 
 def _input_problem(
@@ -139,28 +104,48 @@ def _paths(
 
 
 def _load(
-    path: Path, manifest_toml: str | None, clips_dir: Path | None
+    path: Path, manifest_toml: str | None, clips_dir: Path | None, flow_host: str
 ) -> tuple[MovieManifest, Path | None]:
-    """Refuse a running run id, write an inline manifest, and parse it; ``ValueError`` names
-    the problem."""
+    """Refuse a running run id, then parse and check the manifest; ``ValueError`` names the
+    problem. An inline manifest replaces the stored one only once every check passes, so a
+    refused call never changes what a queued run of the same run id will read."""
     try:
         with run_lock(path.parent, "check"):
             pass
     except ConfigurationError as exc:
         raise ValueError(exc.detail) from None
+    source = path
     if manifest_toml is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(manifest_toml, encoding="utf-8")
+        source = path.with_name(path.name + ".pending")
+        source.write_text(manifest_toml, encoding="utf-8")
+    try:
+        manifest = _checked(source, flow_host)
+        if clips_dir is None and manifest.output_dir:
+            clips_dir = _confine(manifest.output_dir)
+    except ValueError:
+        if source != path:
+            source.unlink(missing_ok=True)
+        raise
+    if source != path:
+        source.replace(path)
+    return manifest, clips_dir
+
+
+def _checked(path: Path, flow_host: str) -> MovieManifest:
     try:
         manifest = MovieManifest.from_toml_path(path)
     except ConfigurationError as exc:
         raise ValueError(f"Manifest error: {exc.detail}") from None
-    if clips_dir is None and manifest.output_dir:
+    refusal = mcp_refusal(manifest, flow_host)
+    if refusal is not None:
+        raise ValueError(refusal)
+    if manifest.output_dir:
         try:
-            clips_dir = _confine(manifest.output_dir)
+            _confine(manifest.output_dir)
         except ValueError as exc:
             raise ValueError(f"output_dir: {exc}") from None
-    return manifest, clips_dir
+    return manifest
 
 
 @server.tool(name="gflow_movie_run", description=_DESCRIPTION)
@@ -221,12 +206,9 @@ async def gflow_movie_run(  # noqa: PLR0913 - the CLI's options, one parameter e
         return _bad(problem)
     try:
         path, clips_dir = _paths(manifest_path, manifest_toml, run_id, out_dir)
-        manifest, clips_dir = _load(path, manifest_toml, clips_dir)
+        _, clips_dir = _load(path, manifest_toml, clips_dir, settings.flow_host)
     except ValueError as exc:
         return _bad(str(exc))
-    refusal = _refusal(manifest, settings.flow_host)
-    if refusal is not None:
-        return _bad(refusal)
     if clips_dir is None:
         clips_dir = (
             path.parent

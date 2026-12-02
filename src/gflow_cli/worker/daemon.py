@@ -51,6 +51,7 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
+    ConfigurationError,
     DataIntegrityError,
     DataStoreError,
     FlowApiError,
@@ -837,6 +838,7 @@ class FlowWorker:
         every scene's submit goes through this task's gate and checkpoint."""
         del recorder, transport  # the run opens its own recorder and Flow client
         from gflow_cli.services.movie_run import (  # noqa: PLC0415 - cycle
+            mcp_refusal,
             monotonic_observer,
             run_manifest,
         )
@@ -845,6 +847,10 @@ class FlowWorker:
         if not isinstance(req, codec.MovieTaskRequest):
             req = codec.build_movie_request(task.payload)
         manifest = MovieManifest.from_toml_path(req.manifest_path)
+        # The tool checked this manifest; the file may have changed since it was queued.
+        refusal = mcp_refusal(manifest, settings.flow_host)
+        if refusal is not None:
+            raise ConfigurationError(detail=refusal)
         checkpoint_project_id[0] = manifest.project
         result = await run_manifest(
             req.manifest_path,

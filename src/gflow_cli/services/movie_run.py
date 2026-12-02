@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -49,6 +50,7 @@ from gflow_cli.api.video import (
     Mode,
     VideoModel,
     VideoStarted,
+    is_media_uuid,
     raise_if_video_failed,
 )
 from gflow_cli.composition import (
@@ -1176,6 +1178,46 @@ def _scene_request(
         reference_entity_names=reference_entity_names,
         max_credits=max_credits,
     )
+
+
+def has_display() -> bool:
+    """A headed browser can open here: always on Windows and macOS, else when X11 or
+    Wayland is reachable."""
+    return sys.platform in ("win32", "darwin") or bool(
+        os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    )
+
+
+def mcp_refusal(manifest: MovieManifest, flow_host: str) -> str | None:
+    """Why this manifest cannot run for an MCP caller here, or None (#1459).
+
+    Checked by the tool before anything is stored, and again by the worker before the run,
+    so a manifest changed on disk after it was queued cannot skip it.
+    """
+    for card in manifest.instructions + tuple(
+        c for s in manifest.scenes if s.instructions for c in s.instructions.card
+    ):
+        for ref in card.ref:
+            if not is_media_uuid(ref):
+                return (
+                    f"Instruction card {card.title!r} references {ref!r}. Over MCP, card "
+                    "references must be Flow media ids: a name or a path would be looked up "
+                    "on the server's disk."
+                )
+    if flow_host != "labs.google" and uses_cards_or_face_prompts(manifest):
+        return (
+            "This manifest has instruction cards or face-prompt characters. On an account "
+            "served flow.google.com, gflow cannot drive instruction cards or face-prompt "
+            "characters yet (#639, #1587). Remove them, or describe characters in text."
+        )
+    plain = not (manifest.characters or any(s.characters for s in manifest.scenes))
+    if not plain and not has_display():
+        return (
+            "This manifest names characters, which needs a headed browser, and this server "
+            "has no display; browser_visibility cannot make that surface headless. Run a "
+            "plain manifest (no characters) here, or run this one where a display is available."
+        )
+    return None
 
 
 def uses_cards_or_face_prompts(manifest: MovieManifest) -> bool:
