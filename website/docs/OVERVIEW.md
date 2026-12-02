@@ -116,7 +116,8 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `22`, `35`, `36`, `39` | `22`, `35`, `36`, `39` | Tier/capability gate (`upscale-unavailable`, `extend-unavailable`, `flow-host-migrated`, `flow-access-unavailable`) | Terminal for this call |
 | `22` | `22` | `ServerCancelUnavailableError` (`server-cancel-unavailable`: the job was already submitted, so Flow may still charge it) | `reconcile` |
 | `23`, `25`, `28`, `31` | `23`, `25`, `28`, `31` | UI selector drift (23), Agent UI (25), UI mode unavailable (28), Flow app error (31) | Check [BROWSER_MODES.md](BROWSER_MODES.md) / [DEBUGGING.md](DEBUGGING.md) |
-| `24`, `26`, `27` | `24`, `26`, `27` | Engine unavailable (24), media attribution (26), upload rejected (27) | Check [ERRORS.md](ERRORS.md) |
+| `24` | `24` | Browser engine unavailable | Check [CONFIGURATION.md](CONFIGURATION.md) |
+| `26`, `27` | `26`, `27` | Media attribution (26), upload rejected (27) | Check [ERRORS.md](ERRORS.md) |
 | `32` | `32` | Reference not found | Check [MEDIA_LIBRARY.md](MEDIA_LIBRARY.md) |
 | `33` | `33` | `gflow doctor` findings present (diagnostic status, not an error class) | Read findings |
 | `37` | `37` | `InsufficientCreditsError` (account credits too low for selected model) | `wait` / cheaper model |
