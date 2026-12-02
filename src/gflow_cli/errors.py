@@ -95,6 +95,17 @@ from gflow_cli._errors.local import (
     VideoProcessingError as VideoProcessingError,
 )
 
+
+# The classes live in gflow_cli._errors but keep gflow_cli.errors as their public
+# identity: reprs, tracebacks, pickling and the client facade contract name it (#1715).
+def _keep_public_identity() -> None:
+    for obj in list(globals().values()):
+        if isinstance(obj, type) and obj.__module__.startswith("gflow_cli._errors."):
+            obj.__module__ = __name__
+
+
+_keep_public_identity()
+
 __all__ = [
     "CHARGED_VALUES",
     "CONTENT_SAFETY_REASONS",
