@@ -45,10 +45,16 @@ def _wait_for_port(proc: subprocess.Popen[str], port: int) -> None:
 
 
 @contextmanager
-def _serve(home: Path, token: str | None = None) -> Iterator[httpx.Client]:
+def _serve(
+    home: Path, token: str | None = None, *, no_spend_from_dotenv: bool = False
+) -> Iterator[httpx.Client]:
     port = _free_port()
-    env = {k: v for k, v in os.environ.items() if k not in _TOKEN_VARS}
-    env |= {"GFLOW_CLI_HOME": str(home), "GFLOW_MCP_NO_SPEND": "1", "PYTHONUTF8": "1"}
+    env = {k: v for k, v in os.environ.items() if k not in (*_TOKEN_VARS, "GFLOW_MCP_NO_SPEND")}
+    env |= {"GFLOW_CLI_HOME": str(home), "PYTHONUTF8": "1"}
+    if no_spend_from_dotenv:  # #1700: the server reads it from the home .env
+        (home / ".env").write_text("GFLOW_MCP_NO_SPEND=1\n", encoding="utf-8")
+    else:
+        env["GFLOW_MCP_NO_SPEND"] = "1"
     if token is not None:
         env["GFLOW_DAEMON_TOKEN"] = token
     proc = subprocess.Popen(
@@ -91,6 +97,15 @@ def test_route_is_mounted_refuses_spend_and_cross_site_posts(tmp_path: Path) -> 
     assert cross_site.status_code == 415, cross_site.text
     assert foreign_origin.status_code == 403
     assert foreign_origin.json()["error"]["code"] == "invalid_origin"
+
+
+def test_no_spend_from_a_dotenv_file_refuses_spend(tmp_path: Path) -> None:
+    """#1700: GFLOW_MCP_NO_SPEND in $GFLOW_CLI_HOME/.env, absent from the environment."""
+    with _serve(tmp_path, no_spend_from_dotenv=True) as client:
+        refused = client.post(PATH, json={"prompt": "a paper boat"})
+
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "no_spend"
 
 
 def test_daemon_token_is_enforced_in_openai_shape(tmp_path: Path) -> None:

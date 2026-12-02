@@ -144,3 +144,57 @@ async def test_list_models_returns_the_cli_catalog() -> None:
     from gflow_cli.mcp.tools import gflow_list_models
 
     assert await gflow_list_models() == build_catalog()
+
+
+# --- #1700: a .env file enables no-spend like the process environment -------------------
+
+
+def _dotenv(path, line: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(line + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("where", ["cwd", "home"])
+def test_dotenv_enables_no_spend(
+    registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path, where: str
+) -> None:
+    import os
+    from pathlib import Path
+
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.chdir(tmp_path)
+    home = Path(os.environ["GFLOW_CLI_HOME"])
+    _dotenv((tmp_path if where == "cwd" else home) / ".env", "GFLOW_MCP_NO_SPEND=1")
+    reset_settings()
+
+    assert registered_server.no_spend_active() is True
+    registered_server._apply_no_spend_policy()
+    assert "gflow_generate_video" not in _tool_names(registered_server)
+
+
+@pytest.mark.parametrize("env", ["0", ""])
+def test_process_environment_wins_over_dotenv(
+    registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path, env: str
+) -> None:
+    """As for every setting, a set variable wins over .env, and empty is in the falsy set."""
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.chdir(tmp_path)
+    _dotenv(tmp_path / ".env", "GFLOW_MCP_NO_SPEND=1")
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", env)
+    reset_settings()
+
+    assert registered_server.no_spend_active() is False
+
+
+def test_falsy_dotenv_value_does_not_gate(
+    registered_server, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.chdir(tmp_path)
+    _dotenv(tmp_path / ".env", "GFLOW_MCP_NO_SPEND=Off")
+    reset_settings()
+
+    assert registered_server.no_spend_active() is False

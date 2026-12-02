@@ -233,13 +233,18 @@ def _apply_mcp_lease_wait_default() -> None:
 def no_spend_active() -> bool:
     """True when no-spend mode is requested (#496).
 
-    ``gflow mcp run --no-spend`` sets ``GFLOW_MCP_NO_SPEND=1``; the env var
-    alone also works (and covers ``gflow serve``). The falsy set matches
-    Click's boolean vocabulary so 'off'/'no'/'n'/'f' cannot mean False to the
-    CLI flag and True to this policy (post-merge review of #496).
+    ``gflow mcp run --no-spend`` sets ``GFLOW_MCP_NO_SPEND=1``; the variable
+    alone also works (and covers ``gflow serve``), from the process environment
+    or a ``.env`` file (#1700). The process environment wins, even when empty, as for
+    every setting; it is read first because the flag writes it after the settings may
+    already be cached. The falsy set matches Click's
+    boolean vocabulary so 'off'/'no'/'n'/'f' cannot mean False to the CLI flag
+    and True to this policy (post-merge review of #496).
     """
-    value = os.environ.get("GFLOW_MCP_NO_SPEND", "").strip().lower()
-    return value not in ("", "0", "false", "off", "no", "n", "f")
+    value = os.environ.get("GFLOW_MCP_NO_SPEND")
+    if value is None:
+        value = get_settings().mcp_no_spend
+    return value.strip().lower() not in ("", "0", "false", "off", "no", "n", "f")
 
 
 def _sync_instructions() -> None:
