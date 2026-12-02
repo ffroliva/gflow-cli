@@ -145,6 +145,17 @@ async def test_docs_section_reads_omitted_sections_and_footer_lists_uris(
         await mcp_server.read_resource("gflow://docs/usage/nonexistent-section-xyz")
 
 
+def test_doc_section_parser_tracks_tilde_fences_and_longer_closers() -> None:
+    from gflow_cli.mcp.resources import _iter_doc_sections
+
+    sections = _iter_doc_sections(
+        "## First\n~~~md\n## not-a-section\n~~~~\n## Second\nvisible\n"
+    )
+
+    assert [section[1] for section in sections] == ["First", "Second"]
+    assert "## not-a-section" in sections[0][2]
+
+
 def test_cap_doc_footer_lists_only_the_sections_that_were_cut() -> None:
     from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc
 
@@ -162,6 +173,21 @@ def test_cap_doc_footer_lists_only_the_sections_that_were_cut() -> None:
     omitted = 100 - first_missing
     assert footer.rstrip().endswith("in a terminal if an omitted section is needed.]")
     assert f"and {omitted - 25} more." in footer
+
+
+def test_cap_doc_footer_includes_a_section_split_by_the_cut(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.mcp import resources
+
+    monkeypatch.setattr(resources, "_DOC_CAP_BYTES", 4096)
+    text = "## Split section\n" + "body content\n" * 5000 + "## Later section\nbody\n"
+    capped = resources._cap_doc(text, "synthetic")
+    footer = capped[capped.rindex("[truncated at 64 KB.") :]
+
+    assert "## Split section" in capped[: capped.rindex("[truncated at 64 KB.")]
+    assert "Split section" in footer
+    assert "gflow://docs/synthetic/split-section" in footer
 
 
 def test_cap_doc_closes_the_fence_left_open_after_the_recut(
