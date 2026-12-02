@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import json
 import time
 import uuid
 import weakref
@@ -534,24 +533,6 @@ def _completed_outputs(
     return asset.flow_project_id, asset.flow_workflow_id, asset.seed, files, _path_fields(asset)
 
 
-def _movie_task_payload(task_id: str, task: QueueTask) -> dict[str, Any]:
-    """#1459: a finished movie task's reply, from the result file its run left."""
-    from gflow_cli.movie_manifest import MovieState  # noqa: PLC0415 - keep import light
-    from gflow_cli.services.movie_run import result_path_for  # noqa: PLC0415 - cycle
-
-    state_path = MovieState.state_path_for(Path(str(task.payload["manifest_path"])))
-    try:
-        result: dict[str, Any] = json.loads(result_path_for(state_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        result = {"status": "partial", "scenes": [], "state_path": str(state_path)}
-    return {
-        "status": result.pop("status"),
-        "task_id": task_id,
-        "run_id": task.payload.get("run_id"),
-        **result,
-    }
-
-
 def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
     """The tool reply for a finished task: what ``wait=true`` returns and ``tasks/get`` carries."""
     with DataStore.open(db_path) as store:
@@ -600,8 +581,6 @@ def task_payload(profile: str, task_id: str, db_path: Path) -> dict[str, Any]:
                 failed["task_status"] = completed_task.status
             return failed | codec.task_warnings(completed_task)
 
-        if completed_task.task_type == "movie":
-            return _movie_task_payload(task_id, completed_task)
         flow_project_id, flow_workflow_id, seed, file_paths, path_fields = _completed_outputs(
             store, profile, completed_task
         )

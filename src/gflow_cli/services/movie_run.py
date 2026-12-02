@@ -358,6 +358,21 @@ def result_path_for(state_path: Path) -> Path:
     return state_path.with_name(state_path.stem.replace("-state", "") + "-result.json")
 
 
+def movie_task_reply(payload: dict[str, Any]) -> dict[str, Any]:
+    """#1459: a finished movie task's reply members, from the result file its run left."""
+    state_path = MovieState.state_path_for(Path(str(payload["manifest_path"])))
+    try:
+        result: dict[str, Any] = json.loads(result_path_for(state_path).read_text("utf-8"))
+    except (OSError, ValueError):
+        result = {"status": "partial", "scenes": [], "state_path": str(state_path)}
+    scenes: list[dict[str, Any]] = result.get("scenes", [])
+    return {
+        **result,
+        "run_id": payload.get("run_id"),
+        "files": [str(s["path"]) for s in scenes if s.get("path")],
+    }
+
+
 async def run_manifest(
     manifest_path: Path,
     *,

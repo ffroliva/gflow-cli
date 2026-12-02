@@ -44,7 +44,9 @@ _DESCRIPTION = (
     "an account served flow.google.com, gflow cannot drive instruction cards or face-prompt "
     "characters yet, so those manifests are refused. The result's `status` is ok or partial, "
     "and each scene reports ok, billed_not_downloaded (fetch it with gflow_download_media or "
-    "call again), failed or not_started. One run holds the profile until it ends."
+    "call again), failed or not_started. One run holds the profile until it ends. "
+    "manifest_path, out_dir and the manifest's output_dir must be inside the configured "
+    "output directory."
 )
 
 
@@ -93,9 +95,68 @@ def _refusal(manifest: MovieManifest, flow_host: str, visibility: str | None) ->
     return None
 
 
+def _input_problem(
+    manifest_path: str | None, manifest_toml: str | None, run_id: str | None, cap: int | None
+) -> str | None:
+    """The first input rule the call breaks, or None."""
+    if (manifest_path is None) == (manifest_toml is None):
+        return "Pass exactly one of manifest_path or manifest_toml."
+    if manifest_toml is not None and run_id is None:
+        return (
+            "manifest_toml needs a run_id: the run id is how a repeated call resumes the "
+            "run instead of billing its scenes again."
+        )
+    if run_id is not None and (not _RUN_ID.fullmatch(run_id) or run_id in {".", ".."}):
+        return "run_id must be 1-64 characters from A-Z, a-z, 0-9, '.', '_' and '-'."
+    if manifest_toml is not None and len(manifest_toml.encode("utf-8")) > MAX_MANIFEST_BYTES:
+        return f"manifest_toml is larger than {MAX_MANIFEST_BYTES} bytes."
+    if cap is None:
+        return (
+            "gflow_movie_run needs a credit cap for the whole run: pass max_credits or set "
+            "GFLOW_CLI_MAX_CREDITS."
+        )
+    return None
+
+
+def _paths(
+    manifest_path: str | None, manifest_toml: str | None, run_id: str | None, out_dir: str | None
+) -> tuple[Path, Path | None]:
+    """The confined manifest path and clips directory; ``ValueError`` names an escape."""
+    if manifest_toml is not None:
+        path = _confine(f"movies/{run_id}") / "movie.toml"
+    else:
+        path = _confine(str(manifest_path))
+    return path, (_confine(out_dir) if out_dir else None)
+
+
+def _load(
+    path: Path, manifest_toml: str | None, clips_dir: Path | None
+) -> tuple[MovieManifest, Path | None]:
+    """Refuse a running run id, write an inline manifest, and parse it; ``ValueError`` names
+    the problem."""
+    try:
+        with run_lock(path.parent, "check"):
+            pass
+    except ConfigurationError as exc:
+        raise ValueError(exc.detail) from None
+    if manifest_toml is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(manifest_toml, encoding="utf-8")
+    try:
+        manifest = MovieManifest.from_toml_path(path)
+    except ConfigurationError as exc:
+        raise ValueError(f"Manifest error: {exc.detail}") from None
+    if clips_dir is None and manifest.output_dir:
+        try:
+            clips_dir = _confine(manifest.output_dir)
+        except ValueError as exc:
+            raise ValueError(f"output_dir: {exc}") from None
+    return manifest, clips_dir
+
+
 @server.tool(name="gflow_movie_run", description=_DESCRIPTION)
 @common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_movie_run(  # noqa: PLR0911, PLR0913 - each refusal is one boundary rule
+async def gflow_movie_run(  # noqa: PLR0913 - the CLI's options, one parameter each
     manifest_path: str | None = None,
     manifest_toml: str | None = None,
     run_id: str | None = None,
@@ -107,50 +168,16 @@ async def gflow_movie_run(  # noqa: PLR0911, PLR0913 - each refusal is one bound
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Run a movie manifest; see the tool description."""
-    if (manifest_path is None) == (manifest_toml is None):
-        return _bad("Pass exactly one of manifest_path or manifest_toml.")
-    if manifest_toml is not None and run_id is None:
-        return _bad(
-            "manifest_toml needs a run_id: the run id is how a repeated call resumes the "
-            "run instead of billing its scenes again."
-        )
-    if run_id is not None and (not _RUN_ID.fullmatch(run_id) or run_id in {".", ".."}):
-        return _bad("run_id must be 1-64 characters from A-Z, a-z, 0-9, '.', '_' and '-'.")
     settings = get_settings()
     cap = max_credits if max_credits is not None else settings.max_credits
-    if cap is None:
-        return _bad(
-            "gflow_movie_run needs a credit cap for the whole run: pass max_credits or set "
-            "GFLOW_CLI_MAX_CREDITS."
-        )
-
+    problem = _input_problem(manifest_path, manifest_toml, run_id, cap)
+    if problem is not None:
+        return _bad(problem)
     try:
-        if manifest_toml is not None:
-            if len(manifest_toml.encode("utf-8")) > MAX_MANIFEST_BYTES:
-                return _bad(f"manifest_toml is larger than {MAX_MANIFEST_BYTES} bytes.")
-            path = _confine(f"movies/{run_id}") / "movie.toml"
-        else:
-            path = _confine(str(manifest_path))
-        clips_dir = _confine(out_dir) if out_dir else None
+        path, clips_dir = _paths(manifest_path, manifest_toml, run_id, out_dir)
+        manifest, clips_dir = _load(path, manifest_toml, clips_dir)
     except ValueError as exc:
         return _bad(str(exc))
-
-    try:
-        with run_lock(path.parent, "check"):
-            pass
-    except ConfigurationError as exc:
-        return _bad(str(exc.detail))
-    if manifest_toml is not None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(manifest_toml, encoding="utf-8")
-    try:
-        manifest = MovieManifest.from_toml_path(path)
-        if clips_dir is None and manifest.output_dir:
-            clips_dir = _confine(manifest.output_dir)
-    except ConfigurationError as exc:
-        return _bad(f"Manifest error: {exc.detail}")
-    except ValueError as exc:
-        return _bad(f"output_dir: {exc}")
     refusal = _refusal(manifest, settings.flow_host, browser_visibility)
     if refusal is not None:
         return _bad(refusal)

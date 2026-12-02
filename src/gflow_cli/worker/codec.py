@@ -350,8 +350,12 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
     """#1477: the partial-result members of a completed image task, else ``{}``.
 
     Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
-    ``tasks/get`` say the same thing.
+    ``tasks/get`` say the same thing. A movie task's members are its run's result (#1459).
     """
+    if task.task_type in _MOVIE_TASK_TYPES:
+        from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
+
+        return movie_task_reply(task.payload)
     checkpoint: object = task.checkpoint
     requested: object = task.payload.get("count", 1)
     # isinstance: a hand-edited row; the reply must still go out
