@@ -1864,7 +1864,8 @@ async def gflow_upscale_image(
             "MCP no-spend mode allows only 2k image upscales.",
             status=403,
             remediation_hint=(
-                "A 4k upscale needs an MCP server started without --no-spend; "
+                "A 4k upscale needs an MCP server started without --no-spend "
+                "(and without GFLOW_MCP_NO_SPEND); "
                 "scale='2k' stays available here and draws from the image quota."
             ),
         )
