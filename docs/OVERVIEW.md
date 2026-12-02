@@ -19,7 +19,8 @@ Inspect capabilities, schemas, and active models offline before building prompts
 | Feature support matrix (`yes`/`no`/`partial`/`unknown`) | `gflow capabilities --json` | resource `capabilities://self` |
 | Active models, aliases, caps, durations, `retires_on` | `gflow models list --json` | `gflow_list_models` |
 | Prompt-rewriting tools (`creative-director`) | `gflow tools list --json` | `gflow_list_tools` |
-| Topic index / read one doc page / one `##` section | `gflow docs` / `gflow docs <topic>` | `gflow://docs` / `gflow://docs/{topic}` / `gflow://docs/{topic}/{section}` |
+| Topic index / read one doc page | `gflow docs` / `gflow docs <topic>` | `gflow://docs` / `gflow://docs/{topic}` |
+| Read one `##` section of a long page | *(MCP-only; `gflow docs <topic>` prints the whole page)* | `gflow://docs/{topic}/{section}` |
 | Search all bundled docs by line | `gflow docs --search "<terms>"` | *(CLI-only; reads wheel-bundled `docs/`)* |
 | Known issues index / section | `gflow docs known-issues` | `gflow://docs/known-issues` / `.../{slug}` |
 

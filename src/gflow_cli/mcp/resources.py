@@ -588,7 +588,10 @@ async def docs_topic_section(topic: str, section: str) -> str:
         hint = f" Did you mean {', '.join(near)}?" if near else ""
         if slugs:
             uris = [f"gflow://docs/{entry.slug}/{s}" for s in slugs]
-            avail = f" Available sections: {_pack_section_uris(uris)}."
+            packed = _pack_section_uris(uris)
+            avail = f" Available sections: {packed}."
+            if not packed.endswith(uris[-1]):  # the list was clipped
+                avail += f" gflow://docs/{entry.slug} and its footer name every section."
         else:
             avail = f" This topic has no `##` sections; read gflow://docs/{entry.slug}."
         raise ResourceNotFoundError(

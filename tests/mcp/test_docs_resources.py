@@ -228,6 +228,9 @@ async def test_docs_topic_section_errors_and_security(
         await mcp_server.read_resource("gflow://docs/usage/exit-codez")
     assert "exit-codes" in str(typo_exc.value)
     assert "Available sections:" in str(typo_exc.value)
+    # usage has more sections than the list holds; the error must say where the rest are.
+    assert "more" in str(typo_exc.value)
+    assert "gflow://docs/usage and its footer name every section" in str(typo_exc.value)
 
     for bad_section in ("../../../../etc/passwd", "..", ""):
         with pytest.raises(ResourceNotFoundError):
