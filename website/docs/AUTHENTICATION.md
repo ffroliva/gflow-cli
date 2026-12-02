@@ -255,8 +255,8 @@ anyway, `gflow auth login` falls back to the earlier **Passive Capture** flow: C
 launched as a plain process with no automation flags and no debugging port, where you close
 the window once the Flow editor has loaded and `gflow` extracts the verified session from the
 profile. There is no flag and no prompt for this — the fallback simply happens.
-If Google rejects the login browser (`AuthBrowserRejectedError`), run `gflow auth login`
-again; with Google Chrome installed, the `chrome` strategy retries automatically on a path
+If Google rejects the internal login browser (`AuthBrowserRejectedError`), install Google
+Chrome and run `gflow auth login --browser chrome`; the `chrome` strategy signs in on a path
 with no automation surface.
 
 **Behind a proxy.** Set [`GFLOW_CLI_BROWSER_PROXY`](CONFIGURATION.md#gflow_cli_browser_proxy)
