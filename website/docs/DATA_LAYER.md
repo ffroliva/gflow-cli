@@ -86,6 +86,9 @@ All four are written via single-statement atomic `json_set` updates that
 preserve unrelated metadata keys. See
 [USAGE § `gflow data sync`](USAGE.md#gflow-data-sync).
 
+If `gflow data sync --names` reports `SyncPartialError` (exit 34), it has already
+saved the successful projects. Rerun the command to sync the remaining names.
+
 Two caveats: an in-flight generation's recorder completion can overwrite
 `metadata_json` written concurrently by a sync sweep — self-healing, since the
 row simply re-enters the next sweep. And the nested `sync.*` stamps rely on
