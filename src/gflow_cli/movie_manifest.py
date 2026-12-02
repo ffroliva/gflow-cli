@@ -910,7 +910,7 @@ class MovieState:
             return state
         try:
             raw: object = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:  # ValueError: bad JSON or bad UTF-8
             raise ConfigurationError(
                 detail=f"The movie state file {path} cannot be read ({type(exc).__name__}).",
                 remediation_hint=(

@@ -22,7 +22,7 @@ from gflow_cli.mcp.generation_params import BrowserVisibilityParam
 from gflow_cli.mcp.server import server
 from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.paths import resolve_batch_output_dir
-from gflow_cli.services.movie_run import mcp_refusal, run_lock
+from gflow_cli.services.movie_run import has_display, mcp_refusal, run_lock
 
 _TITLE = "Invalid Movie Run"
 _RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
@@ -212,6 +212,8 @@ async def gflow_movie_run(  # noqa: PLR0913
     settings = get_settings()
     cap = max_credits if max_credits is not None else settings.max_credits
     problem = _input_problem(manifest_path, manifest_toml, run_id, cap)
+    if problem is None and browser_visibility == "headed" and not has_display():
+        problem = "browser_visibility='headed' needs a display, and this server has none."
     if problem is not None:
         return _bad(problem)
     try:
@@ -230,6 +232,10 @@ async def gflow_movie_run(  # noqa: PLR0913
                 kind="videos",
             )
         )
+        try:
+            clips_dir = _confine(str(clips_dir))
+        except ValueError as exc:
+            return _bad(str(exc))
 
     resolved = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
     if isinstance(resolved, dict):

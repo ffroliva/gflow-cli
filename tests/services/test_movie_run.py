@@ -13,7 +13,7 @@ from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
 from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
 from gflow_cli.composition import Scene, StyleSpec, compose_prompt
-from gflow_cli.errors import UiSelectorDriftError
+from gflow_cli.errors import CreditCapExceededError, UiSelectorDriftError
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.observability import configure_logging
 from gflow_cli.services import movie_run
@@ -32,9 +32,10 @@ def _manifest(*scene_ids: str) -> MovieManifest:
 class _Client:
     """Flow client double: each submit takes the next outcome; reports acceptance first."""
 
-    def __init__(self, outcomes: list[str | Exception]) -> None:
+    def __init__(self, outcomes: list[Any]) -> None:
         self.outcomes = outcomes
         self.submits = 0
+        self.caps: list[int | None] = []
         self.page = MagicMock()
 
     async def __aenter__(self) -> _Client:
@@ -47,10 +48,13 @@ class _Client:
         self, *, out_dir: Path, on_started: Any, on_checkpoint: Any = None, **kwargs: Any
     ) -> VideoResult:
         self.submits += 1
+        self.caps.append(getattr(kwargs.get("req"), "max_credits", None))
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome  # refused before Flow accepted it: nothing billed
         on_checkpoint(GenerationCheckpoint(phase="submit_attempted"))
+        if isinstance(outcome, tuple):
+            return self._sent(outcome, on_started, on_checkpoint)
         on_started(VideoStarted(media_id=outcome))
         path = out_dir / f"{outcome}.mp4"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,6 +65,22 @@ class _Client:
             flow_operation_id=f"op-{outcome}",
         )
 
+    @staticmethod
+    def _sent(outcome: tuple[str, Any], on_started: Any, on_checkpoint: Any) -> VideoResult:
+        """Sent, then: no answer (raise), a refusal Flow did not charge, or a render Flow
+        accepted and failed."""
+        kind, value = outcome
+        if kind == "refused":
+            on_checkpoint(GenerationCheckpoint(phase="submit_refused"))
+        if kind in ("unanswered", "refused"):
+            raise value
+        on_started(VideoStarted(media_id=value))
+        return VideoResult(
+            status=VideoStatus(media_id=value, status="MEDIA_GENERATION_STATUS_FAILED"),
+            local_path=None,
+            quoted_credits=5,
+        )
+
 
 async def _run(
     tmp_path: Path,
@@ -69,6 +89,7 @@ async def _run(
     client: _Client,
     *,
     progress: Any = None,
+    max_credits: int | None = None,
 ) -> movie_run.MovieRunResult:
     async def recover(page: object, **kw: Any) -> RecoveredClip:
         path = Path(kw["out_dir"]) / f"{kw['media_id']}.mp4"
@@ -93,6 +114,7 @@ async def _run(
             out_dir=tmp_path / "out",
             continue_on_error=True,
             progress=progress,
+            max_credits=max_credits,
         )
 
 
@@ -170,6 +192,7 @@ async def test_submitted_scene_is_fetched_on_resume_never_resubmitted(tmp_path: 
     assert result.status == "ok"
     assert result.scenes[0].media_id == "m-left"
     assert state.scenes["s1"].local_path is not None
+    assert state.scenes["s1"].status == "completed"  # a later prompt change regenerates it
 
 
 async def test_a_cancel_at_the_submit_gate_stops_the_run_even_continuing_on_error(
@@ -313,3 +336,71 @@ async def test_a_changed_prompt_is_listed_as_regenerated(tmp_path: Path) -> None
 
     assert result.regenerated == ("s1",)
     assert result.scenes[0].media_id == "m-new"
+
+
+async def test_a_submit_flow_never_answered_is_not_sent_again(tmp_path: Path) -> None:
+    """Sent, then a timeout with no media id: Flow may have taken and billed it, so the scene
+    stays `submitting` and the next run sends nothing."""
+    state = MovieState(title="T", project="p")
+    with pytest.raises(TimeoutError):  # a run that delivered nothing raises its error
+        await _run(
+            tmp_path, _manifest("s1"), state, _Client([("unanswered", TimeoutError("late"))])
+        )
+    assert state.scenes["s1"].status == "submitting"
+
+    again = _Client(["m-twice"])
+    await _run(tmp_path, _manifest("s1"), state, again)
+
+    assert again.submits == 0
+
+
+async def test_a_submit_flow_provably_did_not_take_stays_retryable(tmp_path: Path) -> None:
+    """An error that proves nothing was charged leaves the scene to be generated again."""
+    state = MovieState(title="T", project="p")
+    refusal = UiSelectorDriftError(detail="drift", charged="no")
+    with pytest.raises(UiSelectorDriftError):
+        await _run(tmp_path, _manifest("s1"), state, _Client([("unanswered", refusal)]))
+    assert state.scenes["s1"].status == "failed"
+
+    again = _Client(["m1"])
+    await _run(tmp_path, _manifest("s1"), state, again)
+
+    assert again.submits == 1
+
+
+async def test_a_refused_regeneration_keeps_the_delivered_clip_record(tmp_path: Path) -> None:
+    """A changed prompt is refused without charge: the old clip's record survives, so
+    reverting the prompt finds it."""
+    state = MovieState(title="T", project="p")
+    old = tmp_path / "old.mp4"
+    old.write_bytes(b"clip")
+    before = SceneState(
+        media_id="m0",
+        flow_operation_id=None,
+        local_path=str(old),
+        status="completed",
+        prompt="an older prompt",
+    )
+    state.scenes["s1"] = before
+    refusal = UiSelectorDriftError(detail="waf", charged="no")
+
+    await _run(tmp_path, _manifest("s1"), state, _Client([("refused", refusal)]))
+
+    assert state.scenes["s1"] == before
+
+
+async def test_a_render_flow_failed_counts_against_the_cap(tmp_path: Path) -> None:
+    """Flow took scene 1 and failed it: its quote is spent from the run's cap before
+    scene 2 is sent."""
+    client = _Client([("render_failed", "m1"), "m2"])
+
+    with pytest.raises(CreditCapExceededError):  # the double charges s2 regardless of its cap
+        await _run(
+            tmp_path,
+            _manifest("s1", "s2"),
+            MovieState(title="T", project="p"),
+            client,
+            max_credits=5,
+        )
+
+    assert client.caps == [5, 0]

@@ -262,12 +262,14 @@ def run(
 
     async def _run_cli() -> None:
         with run_lock(manifest_path, "gflow movie run"):
-            result = await _run_locked()
+            # Read again under the lock: a queued run of this manifest may have just ended.
+            fresh = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+            result = await _run_locked(fresh)
         if result.partial:
             # #1717: some scenes delivered, not all — the same contract as a partial image run.
             raise SystemExit(PARTIAL_RESULT_EXIT_CODE)
 
-    async def _run_locked() -> MovieRunResult:
+    async def _run_locked(state: MovieState) -> MovieRunResult:
         return await run_movie(
             manifest=manifest,
             state=state,

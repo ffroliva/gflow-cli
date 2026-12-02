@@ -2932,7 +2932,7 @@ billed whose clip is not on disk, without a new generation. The command exits 0 
 scene's clip is on disk, 80 when only some are, and with the first scene's error when none
 is ([MOVIE.md](MOVIE.md), [#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 A run stopped by `--fail-fast` or by the credit cap exits with that error's code, as before.
-The MCP twin is `gflow_movie_run`, which requires a credit cap and confines every path to the output directory ([MCP](MCP.md), [#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
+The MCP twin is `gflow_movie_run`, which requires a credit cap and confines every path the call names, and every clip it writes, to the output directory ([MCP](MCP.md), [#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
 
 ### Manifest structure (movie.toml)
 

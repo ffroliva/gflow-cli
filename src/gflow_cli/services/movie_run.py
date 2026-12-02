@@ -69,6 +69,7 @@ from gflow_cli.errors import (
     ContentPolicyError,
     CreditCapExceededError,
     DataStoreError,
+    FlowApiError,
     GFlowError,
     MediaDownloadError,
     TaskCancelledError,
@@ -408,8 +409,9 @@ def run_lock(manifest_path: Path, owner: str) -> Generator[None]:
 
 
 def result_path_for(state_path: Path, task_id: str) -> Path:
-    """Where a finished queued run leaves its result: beside the state file, per task, so
-    a later run of the same manifest never changes an earlier task's reply."""
+    """Where a completed queued run leaves its result: beside the state file, per task, so
+    a later run of the same manifest never changes that task's reply. A failed or cancelled
+    task has no file; its reply reads the manifest's current state."""
     stem = state_path.stem.replace("-state", "")
     return state_path.with_name(f"{stem}-result-{task_id}.json")
 
@@ -543,7 +545,10 @@ async def _fetch_one(
         client.page, project_id=project_id, media_id=media_id, out_dir=context.out_dir
     )
     context.state.scenes[scene.id] = replace(
-        scene_state, local_path=str(clip.path), flow_operation_id=clip.workflow_id
+        scene_state,
+        local_path=str(clip.path),
+        flow_operation_id=clip.workflow_id,
+        status="completed",
     )
     context.state.save(context.state_path)
     if asset is not None:
@@ -654,6 +659,8 @@ def _handle_scene_failure(
 ) -> None:
     scene_media_ids = getattr(exc, "completed_media_ids", [])
     billed_quote = getattr(exc, "quoted_credits", None)
+    # This submit's own outcome, read before the run-wide marking below rewrites it.
+    scene_charged = getattr(exc, "charged", "maybe")
     prior_work_billed = bool(set(run_media_ids or []) - set(scene_media_ids)) or (
         bool(scene_media_ids) and not isinstance(exc, CreditCapExceededError)
     )
@@ -674,10 +681,30 @@ def _handle_scene_failure(
         error=str(exc),
         exc_info=True,
     )
+    if not scene_media_ids and _keeps_record(
+        context.state.scenes.get(scene.id), exc, scene_charged
+    ):
+        return
     context.state.scenes[scene.id] = _failed_scene_state(
         exc, prompt, scene_media_ids, degraded=bool(reference_entities)
     )
     context.state.save(context.state_path)
+
+
+def _keeps_record(current: SceneState | None, exc: Exception, charged: str) -> bool:
+    """A failure that carries no media id keeps the record the submit observer left: a
+    delivered clip stays on record (a refused regeneration must not erase it), and a scene
+    sent without an answer stays ``submitting``, so a resume never sends it twice, unless
+    the error proves Flow took nothing."""
+    if current is None:
+        return False
+    if current.status == "completed":
+        return True
+    return (
+        current.status == "submitting"
+        and charged != "no"
+        and not isinstance(exc, ContentPolicyError)
+    )
 
 
 def _failed_scene_state(
@@ -1408,7 +1435,12 @@ async def _generate_scene(
     except DataStoreError as exc:
         log.warning("movie.persistence_failed_on_complete", error=str(exc))
 
-    raise_if_video_failed(result, result.status.media_id)
+    try:
+        raise_if_video_failed(result, result.status.media_id)
+    except FlowApiError as exc:
+        # Flow took the job, so its quote counts against the run's cap.
+        setattr(exc, "quoted_credits", result.quoted_credits)  # noqa: B010 - read by getattr
+        raise
     return result
 
 
