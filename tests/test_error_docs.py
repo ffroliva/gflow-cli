@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import re
+from collections import defaultdict
 from pathlib import Path
 
 from gflow_cli import docs_catalog
@@ -21,7 +22,7 @@ from gflow_cli.error_docs import (
     topic_for_type,
     with_mcp_docs,
 )
-from gflow_cli.errors import EXIT_CODE_MAP, GFlowError
+from gflow_cli.errors import _CORE_V2_EXIT_CODES, EXIT_CODE_MAP, GFlowError, legacy_exit_code_for
 from gflow_cli.mcp.resources import MCP_DOC_SLUGS
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -83,6 +84,30 @@ def test_every_mapped_topic_exists_and_fits_mcp_cap() -> None:
             f"{uri} points to {slug!r} ({size} bytes > {_MCP_DOC_CAP_BYTES}); "
             "an error-linked topic must not truncate over MCP"
         )
+
+
+def test_every_mapped_topic_mentions_its_error() -> None:
+    names: dict[str, set[str]] = defaultdict(set)
+    types_by_code: dict[int, set[str]] = defaultdict(set)
+    for cls in _all_error_classes():
+        names[cls.problem_type].add(cls.__name__)
+        legacy = legacy_exit_code_for(cls.__new__(cls))
+        for code in (legacy, _CORE_V2_EXIT_CODES.get(legacy, legacy)):
+            types_by_code[code].add(cls.problem_type)
+
+    missing: list[str] = []
+    for uri, topic in ERROR_TYPE_TO_TOPIC.items():
+        body = docs_catalog.read(docs_catalog.resolve(topic))
+        slug = uri.rsplit("/", 1)[1]
+        # Single-word types such as "unknown" can also be ordinary prose or status values.
+        identifiers = set(re.findall(r"[\w-]+", body))
+        if f"`{uri}`" in body or names[uri] & identifiers or ("-" in slug and slug in identifiers):
+            continue
+        # Plain numbers (e.g. "24 hours") and codes shared by siblings cannot identify a type.
+        exits = re.findall(r"\bexits?(?: codes?)?\s+`?(\d+)\b", body, re.I)
+        if not any(types_by_code[int(code)] == {uri} for code in exits):
+            missing.append(f"{slug} -> {topic}")
+    assert not missing, "Docs targets missing an error identifier: " + ", ".join(missing)
 
 
 def test_unknown_type_falls_back_to_errors_topic() -> None:

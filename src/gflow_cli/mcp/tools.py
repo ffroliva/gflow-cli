@@ -53,7 +53,13 @@ from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
 from gflow_cli.error_docs import mcp_docs_pointer, with_mcp_docs
-from gflow_cli.errors import GFlowError, exit_code_for, is_retryable, outcome_members
+from gflow_cli.errors import (
+    ConfigurationError,
+    GFlowError,
+    exit_code_for,
+    is_retryable,
+    outcome_members,
+)
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam, VideoPayloadInputs
@@ -69,7 +75,7 @@ from gflow_cli.mcp.generation_params import (
 from gflow_cli.mcp.generation_params import visibility_setting as _visibility_setting
 from gflow_cli.mcp.out_file import OutFileParam
 from gflow_cli.mcp.rate_limit import _TokenBucket  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.mcp.server import server
+from gflow_cli.mcp.server import no_spend_active, server
 from gflow_cli.mcp.tasks_extension import detach
 from gflow_cli.profile_store import (
     NoDefaultProfileError,
@@ -1824,7 +1830,7 @@ async def gflow_download_media(
         "profile selects the auth profile (defaults to the active profile). "
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
-        "2K spends no credits; whether 4K does has not been measured. "
+        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. "
         "Under auto, it opens a headed browser."
     ),
 )
@@ -1848,14 +1854,25 @@ async def gflow_upscale_image(
     Returns:
         Dict with status, media_id, project_id, scale, path, and size bytes.
     """
-    resolved = _resolve_and_validate_profile(profile)
-    if isinstance(resolved, dict):
-        return resolved
-
     try:
         resolution = TargetResolution.from_cli(scale)
     except ValueError as exc:
         return _bad_param("Invalid Scale", str(exc))
+
+    if no_spend_active() and resolution is not TargetResolution.RES_2K:
+        raise ConfigurationError(
+            "MCP no-spend mode allows only 2k image upscales.",
+            status=403,
+            remediation_hint=(
+                "A 4k upscale needs an MCP server started without --no-spend "
+                "(and without GFLOW_MCP_NO_SPEND); "
+                "scale='2k' stays available here and draws from the image quota."
+            ),
+        )
+
+    resolved = _resolve_and_validate_profile(profile)
+    if isinstance(resolved, dict):
+        return resolved
 
     return await _run_upscale_tool(
         kind="image",

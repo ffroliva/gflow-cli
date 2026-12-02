@@ -65,7 +65,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
   - **Images (`t2i`, `i2i`, `2k` upscale):** draw from a per-model daily image quota, not Veo credits.
   - **Free utilities:** `auth status|renew`, `credits user|list`, `models`, `capabilities`, `docs`, `data list|stats|download`, `media trash|restore`, `scene create --out-file`, `instructions`, `character create --image`, `video upscale` (`720p`/`1080p`/`270p`), `video assemble`, `video captions`, `video transcribe`, `audio narrate`.
 - **Pre-submit credit cap:** pass `--max-credits N` (`max_credits` on MCP, or env `GFLOW_CLI_MAX_CREDITS`) on billed video commands to inspect Flow's quote before submit. Unreadable or over-cap quotes abort pre-submit with exit `45` (`CreditCapExceededError`, `charged: no`).
-- **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`). `gflow_upscale_image` stays registered: its `2k` scale draws from the image quota, but the cost of `4k` has not been measured, so do not request `4k` in no-spend mode.
+- **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`). `gflow_upscale_image` stays registered for `2k`, which uses the image quota and spends zero Flow credits. It refuses `4k` before opening a browser because the credit cost is unknown.
 - **Golden rule on failures — NEVER auto-resend ambiguous writes:**
   Every error envelope carries `charged` (`no` | `maybe` | `yes`) and `next_action`. A billed video or image submit carries a single-use reCAPTCHA token and is sent at most once (`reconcile`). If `charged` is `maybe` or `yes`, inspect the project (`gflow data list` / Flow UI / `operation_id`) before regenerating to avoid double-billing.
 
@@ -109,13 +109,16 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `12`, `14`, `38` | `12`, `14`, `38` | Interactive login timeout / browser rejected / account chooser | `reauth` (`--browser chrome`) |
 | `13` | `13` | `SecurityError` (path escapes `GFLOW_CLI_HOME` or `GFLOW_CLI_OUTPUT_DIR`) | Fix path |
 | `15` | `15` | `BrowserSessionClosedError` / `RelaunchFailed` | `retry` |
-| `16`, `29`, `30`, `34` | `16`, `29`, `30`, `34` | `DataStoreError`, `MentionIndexUnavailableError`, `QueueSchemaError`, `SyncPartialError` | Check [DATA_LAYER.md](DATA_LAYER.md) |
+| `16`, `34` | `16`, `34` | `DataStoreError`, `SyncPartialError` | Check [DATA_LAYER.md](DATA_LAYER.md) |
+| `29`, `30` | `29`, `30` | `MentionIndexUnavailableError`, `QueueSchemaError` | Check [ERRORS.md](ERRORS.md) |
 | `17`–`20` | `17`–`20` | Model/mode mismatch (17), model picker failed (18), concat/frame processing (19–20) | Check input/codecs |
 | `21` | `21` | `ChainPartialError` (earlier links billed & saved) | Resume with `--resume-from` |
 | `22`, `35`, `36`, `39` | `22`, `35`, `36`, `39` | Tier/capability gate (`upscale-unavailable`, `extend-unavailable`, `flow-host-migrated`, `flow-access-unavailable`) | Terminal for this call |
 | `22` | `22` | `ServerCancelUnavailableError` (`server-cancel-unavailable`: the job was already submitted, so Flow may still charge it) | `reconcile` |
 | `23`, `25`, `28`, `31` | `23`, `25`, `28`, `31` | UI selector drift (23), Agent UI (25), UI mode unavailable (28), Flow app error (31) | Check [BROWSER_MODES.md](BROWSER_MODES.md) / [DEBUGGING.md](DEBUGGING.md) |
-| `24`, `26`, `27`, `32` | `24`, `26`, `27`, `32` | Engine unavailable (24), media attribution (26), upload rejected (27), ref not found (32) | Check [MEDIA_LIBRARY.md](MEDIA_LIBRARY.md) |
+| `24` | `24` | Browser engine unavailable | Check [CONFIGURATION.md](CONFIGURATION.md) |
+| `26`, `27` | `26`, `27` | Media attribution (26), upload rejected (27) | Check [ERRORS.md](ERRORS.md) |
+| `32` | `32` | Reference not found | Check [MEDIA_LIBRARY.md](MEDIA_LIBRARY.md) |
 | `33` | `33` | `gflow doctor` findings present (diagnostic status, not an error class) | Read findings |
 | `37` | `37` | `InsufficientCreditsError` (account credits too low for selected model) | `wait` / cheaper model |
 | `45` | `45` | `CreditCapExceededError` (quote unreadable or above `--max-credits`) | Ask user before raising cap, or pick cheaper model |

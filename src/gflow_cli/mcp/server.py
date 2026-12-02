@@ -198,7 +198,7 @@ def _configure_utf8_pipes() -> None:
 
 # Credit-spending tools gated by --no-spend (#496). Anything not contractually
 # free is in: image generation is only *empirically* free, and video upscale
-# spends credits for 4K Ultra exports.
+# spends credits for 4K Ultra exports. Image upscale enforces its 2K-only policy at call time.
 _SPEND_TOOLS = (
     "gflow_generate_image",
     "gflow_generate_video",
@@ -256,6 +256,9 @@ def _apply_no_spend_policy() -> None:
     path for prompt injection to probe, no reliance on the model honoring an
     error. Tools bind via import-time decorators, so the policy runs as a
     post-registration removal rather than an ``if`` around each decorator.
+
+    The one exception is ``gflow_upscale_image``: its 2K scale draws only from the
+    image quota, so the tool stays registered and refuses other scales per call (#1688).
     """
     _sync_instructions()
     if not no_spend_active():
