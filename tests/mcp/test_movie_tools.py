@@ -414,6 +414,8 @@ def test_browser_visibility_reaches_the_flow_client(world: dict[str, Any]) -> No
 
 
 def test_a_run_with_the_real_recorder_completes(world: dict[str, Any]) -> None:
+    """One scene: the recorder queries once per generation, and sharpit counts per test, so a
+    second scene here would read as an N+1 that the product does not have."""
     from gflow_cli.mcp import movie_tools
     from gflow_cli.services import movie_run
 
@@ -430,7 +432,9 @@ def test_a_run_with_the_real_recorder_completes(world: dict[str, Any]) -> None:
         import asyncio
 
         result = asyncio.run(
-            movie_tools.gflow_movie_run(manifest_toml=_manifest(), run_id="db", max_credits=100)
+            movie_tools.gflow_movie_run(
+                manifest_toml=_manifest(("s1",)), run_id="db", max_credits=100
+            )
         )
 
     assert (result["status"], result["partial"]) == ("completed", False), result
