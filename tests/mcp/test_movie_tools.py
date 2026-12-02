@@ -393,6 +393,7 @@ def test_browser_visibility_reaches_the_flow_client(world: dict[str, Any]) -> No
         patch.object(movie_run, "FlowApiClient", client),
         patch.object(movie_run, "OperationRecorder") as recorder,
         patch("asyncio.sleep", new=AsyncMock()),
+        patch.object(movie_tools, "has_display", return_value=True),  # CI runners have none
     ):
         recorder.open.return_value = MagicMock()
         import asyncio
@@ -440,3 +441,20 @@ def test_a_run_with_the_real_recorder_completes(world: dict[str, Any]) -> None:
     assert (result["status"], result["partial"]) == ("completed", False), result
     saved = json.loads(Path(result["state_path"]).read_text(encoding="utf-8"))
     assert {s["status"] for s in saved["scenes"].values()} == {"completed"}
+
+
+def test_an_explicit_headed_run_without_a_display_is_refused(world: dict[str, Any]) -> None:
+    """A headed browser cannot open on a server with no display: refused before queueing."""
+    from gflow_cli.mcp import movie_tools
+
+    with patch.object(movie_tools, "has_display", return_value=False):
+        result = _call(
+            world,
+            manifest_toml=_manifest(("s1",)),
+            run_id="nodisplay",
+            max_credits=100,
+            browser_visibility="headed",
+        )
+
+    _refused(result, "display")
+    assert world["submits"] == []
