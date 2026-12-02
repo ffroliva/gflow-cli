@@ -4,9 +4,9 @@ Three shapes, all read-only, all offline: list the topics, print one, or search 
 line that answers a question. No network, no account, no credits, no database.
 
 Documentation is not a tool call: MCP exposes the published pages as the resources
-``gflow://docs`` and ``gflow://docs/{topic}`` over ``gflow_cli.docs_catalog`` (#1604),
-while ``gflow docs --search`` remains CLI-only (recorded in
-``tests/mcp/test_cli_parity.py``). Every resolution and search rule lives in
+``gflow://docs``, ``gflow://docs/{topic}``, and ``gflow://docs/{topic}/{section}`` over
+``gflow_cli.docs_catalog`` (#1604, #1685), while ``gflow docs --search`` remains CLI-only
+(recorded in ``tests/mcp/test_cli_parity.py``). Every resolution and search rule lives in
 ``gflow_cli.docs_catalog``, Click-free and returning data. This file renders.
 """
 

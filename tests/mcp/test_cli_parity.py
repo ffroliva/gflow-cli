@@ -139,12 +139,13 @@ _MCP_EXEMPT: dict[str, str] = {
         "project character removal is CLI-only. The labs route is irreversible, "
         "and the interactive CLI confirmation has no MCP equivalent"
     ),
-    # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604).
-    # `gflow://docs` lists the topic index and `gflow://docs/{topic}` serves each page
-    # over `gflow_cli.docs_catalog`; `gflow docs --search` stays CLI-only.
+    # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604, #1685).
+    # `gflow://docs` lists the topic index, `gflow://docs/{topic}` serves each page, and
+    # `gflow://docs/{topic}/{section}` serves one `##` section over `gflow_cli.docs_catalog`;
+    # `gflow docs --search` stays CLI-only.
     "docs": (
-        "twin is the MCP resources gflow://docs and gflow://docs/{topic} over docs_catalog "
-        "(--search stays CLI-only, #1604)"
+        "twin is the MCP resources gflow://docs, gflow://docs/{topic}, and "
+        "gflow://docs/{topic}/{section} over docs_catalog (--search stays CLI-only, #1604, #1685)"
     ),
     "data errors export": "local catalog maintenance — deliberately CLI-only (#345)",
     "data errors prune": "destructive local retention — deliberately CLI-only (#345)",

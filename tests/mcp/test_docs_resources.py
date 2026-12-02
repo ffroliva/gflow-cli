@@ -113,6 +113,9 @@ async def test_docs_topic_caps_oversized_pages_and_closes_code_fences() -> None:
     assert "## " in content
     assert "operator" in content.lower()
     assert "gflow docs --search" in content
+    assert "gflow://docs/usage/exit-codes" in content
+    assert "gflow://docs/usage/gflow-cancel" in content
+    assert "gflow://docs/usage/json-output-json" in content
 
     long_headings = "\n".join(f"## {'LongSection_' * 20}{i}\nbody" for i in range(30))
     synthetic = long_headings + "\n" + ("x" * (_DOC_CAP_BYTES + 10_000))
@@ -128,22 +131,216 @@ async def test_docs_topic_caps_oversized_pages_and_closes_code_fences() -> None:
 
 
 def test_cap_doc_footer_lists_only_the_sections_that_were_cut() -> None:
-    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _cap_doc
+    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, _MAX_HEADINGS_IN_FOOTER, _cap_doc
 
     kept = "".join(f"## Kept_{i}\n{'k' * 1000}\n" for i in range(10))
-    cut = "".join(f"## Cut_{i}\n{'c' * 1000}\n" for i in range(100))
+    cut = "".join(f"## Cut_{i}\n{'c' * 1000}\n" for i in range(120))
     capped = _cap_doc(kept + cut, "synthetic")
 
     assert len(capped.encode("utf-8")) <= _DOC_CAP_BYTES
     footer = capped[capped.rindex("[truncated at 64 KB.") :]
-    assert "Kept_" not in footer
-    first_missing = next(i for i in range(100) if f"## Cut_{i}\n" not in capped)
-    assert f"Cut_{first_missing}," in footer
-    assert f"Cut_{first_missing - 1}," not in footer
-    # More sections were cut than the footer names: it says how many it left out.
-    omitted = 100 - first_missing
-    assert footer.rstrip().endswith("in a terminal if an omitted section is needed.]")
-    assert f"and {omitted - 25} more." in footer
+    assert "kept-" not in footer
+    first_missing = next(i for i in range(120) if f"## Cut_{i}\n" not in capped)
+    assert f"Current section continues at gflow://docs/synthetic/cut-{first_missing - 1}." in footer
+    assert f"gflow://docs/synthetic/cut-{first_missing - 2}" not in footer
+    assert f"Read omitted sections: gflow://docs/synthetic/cut-{first_missing}," in footer
+    # More sections were cut than the footer names: it packs whole URIs and reports overflow.
+    omitted = 120 - first_missing
+    listed_omitted = re.findall(
+        r"gflow://docs/synthetic/cut-\d+", footer.split("Read omitted sections:", 1)[1]
+    )
+    assert 0 < len(listed_omitted) <= _MAX_HEADINGS_IN_FOOTER
+    assert f"and {omitted - len(listed_omitted)} more." in footer
+    assert footer.rstrip().endswith("in a terminal.]")
+
+
+@pytest.mark.asyncio
+async def test_docs_topic_section_reads_omitted_sections_from_large_docs(
+    mcp_server: Any,
+) -> None:
+    from gflow_cli.mcp.resources import _DOC_CAP_BYTES, docs_topic_section
+
+    for topic, expected_slugs in (
+        (
+            "mcp",
+            (
+                "4-setup-instructions",
+                "5-security-anti-bot-mitigations",
+                "6-troubleshooting-a-failed-tool-call",
+            ),
+        ),
+        (
+            "usage",
+            (
+                "gflow-cancel",
+                "json-output-json",
+                "exit-codes",
+            ),
+        ),
+    ):
+        page_items = list(await mcp_server.read_resource(f"gflow://docs/{topic}"))
+        page = page_items[0].content
+        footer = page[page.rindex("[truncated at 64 KB.") :]
+        footer_uris = re.findall(rf"gflow://docs/{topic}/[a-z0-9-]+", footer)
+        assert footer_uris, f"expected section URIs in truncated {topic} footer"
+        for slug in expected_slugs:
+            assert f"gflow://docs/{topic}/{slug}" in footer_uris
+
+        for uri in footer_uris:
+            sec_items = list(await mcp_server.read_resource(uri))
+            sec_text = sec_items[0].content
+            assert sec_text.startswith("## "), uri
+            assert len(sec_text.encode("utf-8")) <= _DOC_CAP_BYTES, uri
+
+    # Filename topic alias and case-insensitive section lookup match canonical reads.
+    canonical = await docs_topic_section("usage", "exit-codes")
+    by_filename = await docs_topic_section("USAGE.md", "EXIT-CODES")
+    assert by_filename == canonical
+    assert "Exit codes" in canonical
+
+
+@pytest.mark.asyncio
+async def test_docs_topic_section_does_not_intercept_known_issues(mcp_server: Any) -> None:
+    from gflow_cli.mcp.resources import _iter_issue_sections, _known_issues_text
+
+    ki_text = _known_issues_text()
+    assert ki_text is not None
+    slug = _iter_issue_sections(ki_text)[0][0]
+    known_item = list(await mcp_server.read_resource(f"gflow://docs/known-issues/{slug}"))
+    assert known_item[0].content.startswith("### ")
+
+    unknown_known = list(await mcp_server.read_resource("gflow://docs/known-issues/no-such-issue"))
+    assert "Unknown section slug" in unknown_known[0].content
+
+
+@pytest.mark.asyncio
+async def test_docs_topic_section_errors_and_security(
+    mcp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import docs_catalog
+    from gflow_cli.mcp.resources import docs_topic_section
+
+    for bad_topic in ("nonexistent", "reference-strategies", "../../../../etc/passwd"):
+        with pytest.raises(ResourceNotFoundError):
+            await docs_topic_section(bad_topic, "exit-codes")
+
+    with pytest.raises(ResourceNotFoundError) as typo_exc:
+        await mcp_server.read_resource("gflow://docs/usage/exit-codez")
+    assert "exit-codes" in str(typo_exc.value)
+    assert "Available sections:" in str(typo_exc.value)
+
+    for bad_section in ("../../../../etc/passwd", "..", ""):
+        with pytest.raises(ResourceNotFoundError):
+            await docs_topic_section("usage", bad_section)
+
+    with pytest.raises(ResourceNotFoundError) as long_exc:
+        await docs_topic_section("usage", "z" * 500)
+    assert "z" * 101 not in str(long_exc.value)
+
+    # Topic with no ## sections returns a clean not-found error pointing to the page itself.
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "OVERVIEW.md").write_text("# Overview\n\nJust a single intro.\n", encoding="utf-8")
+    monkeypatch.setattr(docs_catalog, "_docs_dir", lambda: docs_dir)
+    docs_catalog.clear_cache()
+    try:
+        with pytest.raises(ResourceNotFoundError) as no_sec_exc:
+            await docs_topic_section("overview", "anything")
+        assert "has no `##` sections" in str(no_sec_exc.value)
+        assert "gflow://docs/overview" in str(no_sec_exc.value)
+    finally:
+        docs_catalog.clear_cache()
+
+
+def test_parse_doc_sections_ignores_fences_and_disambiguates_duplicates() -> None:
+    from gflow_cli.mcp.resources import (
+        _DOC_CAP_BYTES,
+        _cap_doc,
+        _cap_doc_section,
+        _parse_doc_sections,
+        _unclosed_fence,
+    )
+
+    doc = (
+        "# Sample\n\n"
+        "## Intro\n\n"
+        "```markdown\n"
+        "## Not a real heading\n"
+        "```\n\n"
+        "~~~\n"
+        "## Also inside tilde fence\n"
+        "~~~\n\n"
+        "## ---\n\n"
+        "Skipped empty slug heading.\n\n"
+        "## Examples\n\nFirst example body.\n\n"
+        "## Examples\n\nSecond example body.\n"
+    )
+    sections = _parse_doc_sections(doc)
+    assert [s.slug for s in sections] == ["intro", "examples", "examples-2"]
+    assert "Skipped empty slug heading" not in doc[sections[0].start : sections[0].end]
+    assert "First example body." in doc[sections[1].start : sections[1].end]
+    assert "Second example body." in doc[sections[2].start : sections[2].end]
+
+    # Single section exceeding 64 KB is fence-safe capped.
+    huge_section = "## Big\n\n```json\n" + ('{"a": 1}\n' * 10_000) + "```\n"
+    capped_sec = _cap_doc_section(huge_section, "synthetic")
+    assert len(capped_sec.encode("utf-8")) <= _DOC_CAP_BYTES
+    assert _unclosed_fence(capped_sec) == ""
+    assert "[truncated at 64 KB." in capped_sec
+
+    # Fenced ## headings past the 64 KB cut are never leaked into the truncation footer.
+    fenced_after_cut = (
+        "## Real First\n\n"
+        + ("a\n" * 35_000)
+        + "```md\n## Fake Inside Fence\n```\n"
+        + "## Real Second\n\nbody\n"
+    )
+    capped_doc = _cap_doc(fenced_after_cut, "synthetic")
+    footer = capped_doc[capped_doc.rindex("[truncated at 64 KB.") :]
+    assert "fake-inside-fence" not in footer
+    assert "gflow://docs/synthetic/real-second" in footer
+
+
+def test_fence_indentation_and_oversized_slug_cap_bounds() -> None:
+    from gflow_cli.mcp.resources import (
+        _DOC_CAP_BYTES,
+        _cap_doc,
+        _cap_doc_section,
+        _parse_doc_sections,
+        _unclosed_fence,
+    )
+
+    # Four-space-indented fence markers are indented code, not CommonMark fences.
+    indented_non_opener = "## A\n\n    ```\n\n## B\nbody\n"
+    assert [s.slug for s in _parse_doc_sections(indented_non_opener)] == ["a", "b"]
+
+    indented_non_closer = (
+        "## Real\n```md\n    ```\n## Fake Inside Real Fence\nstill code\n```\n## After\nbody\n"
+    )
+    assert [s.slug for s in _parse_doc_sections(indented_non_closer)] == ["real", "after"]
+
+    large_indented_non_closer = (
+        "## Real\n\n"
+        + ("a\n" * 35_000)
+        + "```md\n    ```\n## Fake Inside Real Fence\nstill code\n```\n## After\nbody\n"
+    )
+    capped_large = _cap_doc(large_indented_non_closer, "synthetic")
+    footer = capped_large[capped_large.rindex("[truncated at 64 KB.") :]
+    assert "fake-inside-real-fence" not in footer
+    assert "gflow://docs/synthetic/after" in footer
+
+    # Adversarial oversized ASCII and multibyte slugs never push capped output past 64 KB.
+    big_body = "## A\n" + ("x\n" * 40_000)
+    for huge_slug in ("z" * 70_000, "界" * 22_000):
+        capped_page = _cap_doc(big_body, huge_slug)
+        assert len(capped_page.encode("utf-8")) <= _DOC_CAP_BYTES
+        assert _unclosed_fence(capped_page) == ""
+        assert "[truncated at 64 KB." in capped_page
+
+        capped_sec = _cap_doc_section(big_body, huge_slug)
+        assert len(capped_sec.encode("utf-8")) <= _DOC_CAP_BYTES
+        assert _unclosed_fence(capped_sec) == ""
+        assert "[truncated at 64 KB." in capped_sec
 
 
 def test_cap_doc_closes_the_fence_left_open_after_the_recut(
