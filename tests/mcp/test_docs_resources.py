@@ -263,6 +263,8 @@ def test_parse_doc_sections_ignores_fences_and_disambiguates_duplicates() -> Non
 
     doc = (
         "# Sample\n\n"
+        "## ***\n\n"
+        "Preamble heading without slug.\n\n"
         "## Intro\n\n"
         "```markdown\n"
         "## Not a real heading\n"
@@ -277,9 +279,26 @@ def test_parse_doc_sections_ignores_fences_and_disambiguates_duplicates() -> Non
     )
     sections = _parse_doc_sections(doc)
     assert [s.slug for s in sections] == ["intro", "examples", "examples-2"]
-    assert "Skipped empty slug heading" not in doc[sections[0].start : sections[0].end]
+    assert "Preamble heading without slug." not in doc[sections[0].start : sections[0].end]
+    assert "Skipped empty slug heading." in doc[sections[0].start : sections[0].end]
     assert "First example body." in doc[sections[1].start : sections[1].end]
     assert "Second example body." in doc[sections[2].start : sections[2].end]
+
+    # Unsluggable heading after the 64 KB cut stays reachable via the preceding section.
+    unsluggable_after_cut = (
+        "## Real First\n\n"
+        + ("a\n" * 35_000)
+        + "## ---\n\nBody under unsluggable heading.\n\n"
+        + "## Real Second\n\nsecond body\n"
+    )
+    unsluggable_sections = _parse_doc_sections(unsluggable_after_cut)
+    assert [s.slug for s in unsluggable_sections] == ["real-first", "real-second"]
+    first_slice = unsluggable_after_cut[unsluggable_sections[0].start : unsluggable_sections[0].end]
+    assert "Body under unsluggable heading." in first_slice
+    capped_unsluggable = _cap_doc(unsluggable_after_cut, "synthetic")
+    unsluggable_footer = capped_unsluggable[capped_unsluggable.rindex("[truncated at 64 KB.") :]
+    assert "Current section continues at gflow://docs/synthetic/real-first." in unsluggable_footer
+    assert "gflow://docs/synthetic/real-second" in unsluggable_footer
 
     # Single section exceeding 64 KB is fence-safe capped.
     huge_section = "## Big\n\n```json\n" + ('{"a": 1}\n' * 10_000) + "```\n"

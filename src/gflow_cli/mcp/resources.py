@@ -376,11 +376,9 @@ def _parse_doc_sections(text: str) -> list[_DocSection]:
         pos += len(line)
     sections: list[_DocSection] = []
     seen: set[str] = set()
-    for idx, (start, title) in enumerate(raw_headings):
-        base = _slugify(title)
-        if not base:
-            continue
-        end = raw_headings[idx + 1][0] if idx + 1 < len(raw_headings) else len(text)
+    slugged = [(start, title, base) for start, title in raw_headings if (base := _slugify(title))]
+    for idx, (start, title, base) in enumerate(slugged):
+        end = slugged[idx + 1][0] if idx + 1 < len(slugged) else len(text)
         sections.append(
             _DocSection(
                 slug=_unique_section_slug(base, seen),
