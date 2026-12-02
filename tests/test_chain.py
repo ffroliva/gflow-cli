@@ -272,6 +272,9 @@ async def test_chain_preserves_partial_result_after_raw_accepted_failure(
     )
     assert result["partial"] is True
     assert result["completed_paths"] == [str(clip)]
+    assert result["charged"] == "maybe"
+    assert result["next_action"] == "reconcile"
+    assert result["completed_media_ids"] == ["m0", "m1"]
     completed, pending = [call.args[0] for call in recorder.record_chain_link.call_args_list]
     assert completed.local_path == clip
     assert pending.media_id == "m1" and not pending.local_path.exists()

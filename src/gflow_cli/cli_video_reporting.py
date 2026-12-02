@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import click
 import structlog
@@ -504,11 +504,15 @@ def _chain_json(
     error: GFlowError | None = None,
 ) -> dict[str, Any]:
     """Machine-readable chain result payload."""
-    members = (
-        {"charged": error.charged, "next_action": error.resolved_next_action()}
-        if error is not None
-        else {}
-    )
+    members: dict[str, Any] = {}
+    if error is not None:
+        members["charged"] = error.charged
+        members["next_action"] = error.resolved_next_action()
+        ids: object = getattr(error, "completed_media_ids", None)
+        if isinstance(ids, (list, tuple)) and ids:
+            members["completed_media_ids"] = [
+                str(media_id) for media_id in cast("list[object]", ids)
+            ]
     return {
         **members,
         "status": "fail" if partial else "ok",
