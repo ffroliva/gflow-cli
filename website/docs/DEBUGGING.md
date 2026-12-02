@@ -81,6 +81,11 @@ The human error output prints the bundle path; `--json` carries it as the
 `error.incident` object; remote surfaces (MCP/HTTP/worker) receive only an
 opaque `{id, capture_status}`.
 
+An error of type `https://gflow-cli.dev/errors/unknown` means gflow could not
+classify the exception. If the error includes an incident ID, use it to find
+the matching local bundle. Check the project in Flow before repeating a generation
+whose billing status is uncertain.
+
 ### Layout
 
 The directory name embeds the **incident id** (`<correlation-id>-<fingerprint>`,

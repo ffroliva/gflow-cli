@@ -157,6 +157,8 @@ gflow auth login --browser chrome  # force the chrome strategy (real Chrome + it
 
 Re-running this command refreshes an expired session: it reuses the existing profile dir,
 so you typically just have to click "Continue as <you>" on the Google account chooser.
+For `AuthMissingError`, complete the Flow sign-in in that profile, then use
+`gflow auth status --profile <name>` to verify the saved session.
 
 #### First-run auto-naming
 
@@ -243,6 +245,9 @@ that request cannot complete, reads Flow's own signed-in workspace.
 promise the sign-in banner makes, and it now holds on every path. A sign-in that completed
 while the detector was blind is reported as the success it is; one that really did not
 happen keeps the timeout's own wording, which is the message that explains the wait.
+If login returns `AuthLoginTimeoutError`, run it again and finish signing in
+before the window closes. For `IdentityRecheckPendingError` (also exit 12),
+complete Google's identity check until the Flow app opens.
 
 **Automatic fallback, with nothing to choose.** If Playwright can't resolve a Chrome channel
 on this machine (a Chromium-only Linux box, for instance), or Google rejects the browser
@@ -250,6 +255,8 @@ anyway, `gflow auth login` falls back to the earlier **Passive Capture** flow: C
 launched as a plain process with no automation flags and no debugging port, where you close
 the window once the Flow editor has loaded and `gflow` extracts the verified session from the
 profile. There is no flag and no prompt for this — the fallback simply happens.
+If the internal browser reports `AuthBrowserRejectedError`, run
+`gflow auth login --browser chrome`.
 
 **Behind a proxy.** Set [`GFLOW_CLI_BROWSER_PROXY`](CONFIGURATION.md#gflow_cli_browser_proxy)
 before `gflow auth login`, so you sign in from the same IP you will generate from. Both
@@ -283,7 +290,22 @@ Probing Flow session (may take up to ~2 min on a slow network)...
 Flow session verified as you@example.com.
 ```
 
-> Note: `cookies_present: True` only confirms the file exists. The final verdict line is the live probe result, and it has five failing shapes — all exit 1, each with a different hint. A **dead session** prints a `gflow auth login` remediation hint. A probe that **cannot reach the endpoint** (offline, 5xx) suggests checking connectivity instead of re-logging in. And a profile **missing its `.gflow_browser_strategy` marker** — the state a failed *first* login leaves behind, since that rolls the marker back — says so and points at `gflow auth login --browser chrome --profile <name>`; it is local profile state, not a network fault, and "check connectivity" would send you to the wrong place ([#796](https://github.com/ffroliva/gflow-cli/issues/796), 0.73.2). A **corrupt or unreadable cookie store** says so and tells you to close any Chrome window using that profile, then run `gflow auth login --profile <name>` again; if that login reports the same, its hint names the last resort: delete the profile's `Default/Network/Cookies` file (this signs the profile out) and log in again ([#796](https://github.com/ffroliva/gflow-cli/issues/796), 0.90.0). A profile whose **headless cookie read could not run** (a Playwright error while launching Chrome or reading its cookies) says so, names the error class, and tells you to close any Chrome window using that profile, then retry; a login that ends this way keeps the profile's Chrome marker ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)). A profile **another gflow process or a Chrome window holds** gets no verdict: it is reported as the profile lock (exit 11), with that holder's own remediation (for another gflow process, its owner and `GFLOW_CLI_LEASE_WAIT_SECONDS`). The MCP twin `gflow_auth_status` reports the five as HTTP 401, 503 (`retryable: true`), 409 (`retryable: false`), 409 (`cookie_store_unreadable`, `retryable: false`) and 409 (`profile_unavailable`, `retryable: true`) — see [MCP.md](MCP.md).
+`cookies_present: True` confirms that the cookie file exists. Use the final probe
+result to decide what to do. These five failures return CLI exit 1. The MCP twin
+`gflow_auth_status` identifies each by its error type.
+
+| Error type | MCP status | What to do |
+|---|---|---|
+| `auth-expired` | 401 | The session is dead. Run `gflow auth login --profile <name>`. |
+| `verification-error` | 503, retryable | The probe could not reach the endpoint. Check connectivity and retry. |
+| `profile-marker-missing` | 409 | A failed first login can leave the profile without its `.gflow_browser_strategy` marker. Run `gflow auth login --browser chrome --profile <name>` to recreate it ([#796](https://github.com/ffroliva/gflow-cli/issues/796)). |
+| `cookie-store-unreadable` | 409 | Close Chrome windows using the profile and run `gflow auth login --profile <name>`. If login also reports an unreadable store, follow its recovery hint. Deleting `Default/Network/Cookies` signs the profile out ([#796](https://github.com/ffroliva/gflow-cli/issues/796)). |
+| `profile-unavailable` | 409, retryable | The local Chrome launch or cookie read failed. See the exception class in `detail`, close Chrome windows using the profile, and retry. Login preserves the Chrome marker in this case ([#1400](https://github.com/ffroliva/gflow-cli/issues/1400)). |
+
+If another gflow process or Chrome window holds the profile, the probe reports
+`ProfileLockedError` (exit 11). Follow its hint for that holder. For another
+gflow process, the hint identifies the owner and the `GFLOW_CLI_LEASE_WAIT_SECONDS` setting.
+See [MCP.md](MCP.md) for the MCP response.
 
 ### `gflow auth renew`
 
@@ -367,7 +389,10 @@ Precedence (highest first):
 2. **Env var** `GFLOW_CLI_PROFILE`
 3. **`config.toml`** `default_profile` (set by `gflow auth use`)
 4. **Auto** — if exactly one profile exists, it becomes the de-facto default.
-5. **Fail** with a friendly error listing the available profiles, if 2+ profiles exist and none of (1)-(3) is set.
+5. **Fail** with `no-default-profile` if several profiles exist and none of (1)–(3) is set. Choose one with `--profile <name>` or set the default with `gflow auth use <name>`.
+
+For `no-profile`, run `gflow auth list` to check the name. If the profile is
+missing, create it with `gflow auth login --profile <name>`.
 
 The first successful `gflow auth login` automatically sets the new profile as default (so a single-account user never sees "no default" friction).
 
@@ -507,7 +532,7 @@ Every bundled-Chromium open of a persisted profile (the generation client, the
 UI-automation transport, the experimental transports, and the headless
 verification probe) first compares the profile's `Last Version` file against
 the active engine's bundled Chromium (`playwright`, or `patchright` when
-selected) and **refuses to open on a major-version downgrade** (exit 11) with
+selected) and **refuses to open on a major-version downgrade** (`ProfileEngineDowngradeError`, exit 11) with
 an error naming both versions:
 
 ```text

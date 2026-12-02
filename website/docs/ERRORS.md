@@ -289,6 +289,17 @@ uses it for "findings present". Exit 80 is not an error either: see
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 
+Two video model errors stop a request before submission.
+
+- `model-mode-incompatibility` (exit 17) means gflow does not accept the selected
+  model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
+- `video-model-selection` (exit 18) means gflow could not select the requested
+  model in Flow's picker. Check that the editor offers that model.
+
+`media-attribution` (exit 26) means gflow could not establish which project
+assets the request produced. Inspect the project's recent results before
+submitting again, since the generation may already have been billed.
+
 ### Envelopes built without an error class
 
 These are built by hand in the MCP server or the worker queue, and carry the same
