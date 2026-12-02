@@ -1242,8 +1242,8 @@ class FlowAccessUnavailableError(GFlowError):
 
     The remediation cites Google's eligibility page rather than paraphrasing all of it:
     Flow wants an age-verified account in a supported country, and a Google AI plan
-    only for some features (#1702), and only a missing plan was measured here. Asserting which one failed would be the confident guess this
-    class exists to stop.
+    only for some features (#1702), and only a missing plan was measured here.
+    Asserting which one failed would be the confident guess this class exists to stop.
     """
 
     problem_type = "https://gflow-cli.dev/errors/flow-access-unavailable"
