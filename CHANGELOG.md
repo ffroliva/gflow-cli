@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `movie run` saves a scene as `submitted` the moment Flow accepts it, and a later run
+  downloads that clip by its media id instead of submitting the scene again, even if its
+  prompt changed since. Before, a run stopped mid-scene left no record and the next run
+  generated (and billed) the scene again. A scene sent but not answered before a run
+  stopped is reported `unconfirmed` and not sent again. A state file that cannot be read
+  now stops the run with exit 11 instead of starting over and billing every scene again,
+  and a run holds a lock on its manifest, so two runs of one manifest cannot overlap
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
 - **Internal: `gflow_cli.errors` is split by responsibility ([#1715](https://github.com/ffroliva/gflow-cli/issues/1715)).**
   The error classes move into the private `gflow_cli._errors` package (base, Flow wire,
   configuration, Flow app and UI, sign-in, local processing); `gflow_cli.errors` keeps
@@ -27,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gflow_movie_run` runs a multi-scene movie manifest over MCP, the twin of `gflow movie run`
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). It takes a manifest under the
+  output directory, or the manifest as text with a `run_id`; a repeated call with the same
+  manifest or `run_id` resumes without billing finished scenes again. It requires a credit
+  cap (`max_credits` or `GFLOW_CLI_MAX_CREDITS`), confines every path to the output directory,
+  refuses instruction cards and face-prompt characters while `GFLOW_CLI_FLOW_HOST` is not
+  `labs.google`,
+  and reports each scene's status. A scene is recorded as submitted the moment Flow accepts
+  it, so a run stopped mid-scene, from the CLI too, is fetched rather than billed again.
 - MCP clients can read one `##` section of a documentation topic with
   `gflow://docs/{topic}/{section}`, and a topic cut at 64 KB lists the section URIs it
   did not show, so an agent can reach every part of a long page such as USAGE.md
