@@ -987,3 +987,42 @@ def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
     assert "60" in err.remediation_hint
     assert "minute" in err.remediation_hint.lower()
     assert "nothing" in err.remediation_hint.lower() and "charged" in err.remediation_hint.lower()
+
+
+# --- #1702: each remediation names the step that works on the path that raises it ---
+
+
+def test_auth_browser_rejected_remediation_names_the_chrome_login() -> None:
+    """Exit 14 surfaces only from the internal browser (internal_chromium.py), which
+    `auto` picks when Chrome is absent; the chrome strategy absorbs the rejection."""
+    hint = AuthBrowserRejectedError().remediation_hint or ""
+    assert "Install Google Chrome" in hint
+    assert "gflow auth login --browser chrome" in hint
+    assert "--profile" in hint
+    assert "retries automatically" not in hint
+
+
+def test_video_model_selection_remediation_agrees_with_fix_input() -> None:
+    from gflow_cli.errors import VideoModelSelectionError
+
+    err = VideoModelSelectionError()
+    hint = err.remediation_hint or ""
+    assert err.next_action == "fix_input"
+    assert "transient" not in hint
+    assert "retry the command" not in hint
+    assert "Flow offered" in hint
+    assert "--model" in hint
+    assert "#125" in hint
+
+
+def test_flow_access_unavailable_remediation_matches_googles_eligibility() -> None:
+    """support.google.com/flow/answer/16353333: 18 or older, a supported country, a
+    Google AI plan only for some features."""
+    from gflow_cli.errors import FlowAccessUnavailableError
+
+    hint = FlowAccessUnavailableError().remediation_hint or ""
+    assert "18 or older" in hint
+    assert "supported country" in hint
+    assert "only for some features" in hint
+    assert "Plus, Pro or Ultra subscription" not in hint
+    assert "https://support.google.com/flow/answer/16353333" in hint

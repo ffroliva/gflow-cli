@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The remediation for three errors now names the step that works where they are raised
+  ([#1702](https://github.com/ffroliva/gflow-cli/issues/1702)): exit 14 (login browser
+  rejected) says to install Google Chrome and sign in with `--browser chrome`, since only
+  the internal browser raises it; exit 18 (video model not selectable) points to the
+  models Flow offered instead of calling the failure transient; and exit 39 (no Flow
+  access) states Google's eligibility rules: an age-verified account (18 or older) in a
+  supported country, with a Google AI plan needed only for some features.
 - Error messages from the CLI, worker, and MCP now point to a guide that explains the
   error or to its entry in the error reference. The account safety guide also gives
   the correct rate-limit exit codes ([#1686](https://github.com/ffroliva/gflow-cli/issues/1686)).
