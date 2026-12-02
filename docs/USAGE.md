@@ -153,10 +153,11 @@ gflow docs configuration | grep GFLOW_CLI_STORAGE_URI
 gflow docs --search "exit code" --json | jq -r '.matches[].path'
 ```
 
-Over MCP, `gflow://docs` serves the published topic index and `gflow://docs/{topic}` reads
-published pages (fence-safe 64 KB cap); `--search` stays CLI-only (`src/gflow_cli/cli_docs.py`). Every
-RFC 9457 error envelope carries a `docs` pointer (`gflow docs <topic>` on CLI,
-`gflow://docs/<topic>` on MCP).
+Over MCP, `gflow://docs` serves the published topic index, `gflow://docs/{topic}` reads
+published pages (fence-safe 64 KB cap with omitted section URIs in the footer), and
+`gflow://docs/{topic}/{section}` reads a single `##` section by heading slug; `--search` stays
+CLI-only (`src/gflow_cli/cli_docs.py`). Every RFC 9457 error envelope carries a `docs` pointer
+(`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
 
 ## `gflow auth`
 

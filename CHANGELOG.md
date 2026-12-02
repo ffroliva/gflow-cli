@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- MCP clients can read one `##` section of a documentation topic with
+  `gflow://docs/{topic}/{section}`, and a topic cut at 64 KB lists the section URIs it
+  did not show, so an agent can reach every part of a long page such as USAGE.md
+  ([#1685](https://github.com/ffroliva/gflow-cli/issues/1685)).
+
 ### Fixed
 
 - Error messages from the CLI, worker, and MCP now point to a guide that explains the

@@ -49,7 +49,8 @@ generation or work around the policy; ask the operator to restart without `--no-
   `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image`. The image upscale tool accepts
   `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
-  for a single topic, and `gflow://docs/known-issues` for known issues.
+  for a single topic, `gflow://docs/{topic}/{section}` for one `##` section of a topic, and
+  `gflow://docs/known-issues` for known issues.
 
 ## Errors, `charged`, `next_action`, and `docs`
 Every application failure returns an RFC 9457 error envelope (a call that fails the tool's
