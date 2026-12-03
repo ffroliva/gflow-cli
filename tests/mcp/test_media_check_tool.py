@@ -1,77 +1,95 @@
-"""Local media status checks through MCP (#897)."""
+"""`gflow_check_media`: the MCP twin of `gflow data media --check` (#897)."""
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from gflow_cli.config import reset_settings
-from gflow_cli.data.models import AssetKind, AssetRecord, ProjectRecord
-from gflow_cli.data.repository import DataRepository
-from gflow_cli.data.store import DataStore
 from gflow_cli.mcp.media_check_tools import gflow_check_media
 from gflow_cli.mcp.server import server
+from gflow_cli.services.media_recovery import MediaCheck
+from tests.fixtures.seeded_catalog import build_seeded_catalog
 
 
 @pytest.fixture
-def media_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    db_path = tmp_path / "catalog.db"
-    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    db = tmp_path / "catalog.db"
+    store, _ = build_seeded_catalog(db)
+    store.close()
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db))
     reset_settings()
-    with DataStore.open(db_path) as store:
-        repo = DataRepository(store)
-        repo.upsert_profile("default", tmp_path / "profile_default")
-        repo.upsert_project(
-            ProjectRecord(
-                id="project-record-1",
-                profile_name="default",
-                flow_project_id="project-1",
-                title=None,
-                source="cli",
-            )
-        )
-        repo.upsert_asset(
-            AssetRecord(
-                id="asset-1",
-                profile_name="default",
-                flow_project_id="project-1",
-                flow_media_id="media-1",
-                flow_workflow_id=None,
-                flow_media_generation_id=None,
-                kind=AssetKind.VIDEO,
-                status="pending",
-                model=None,
-                aspect_ratio=None,
-                width=None,
-                height=None,
-                duration_seconds=None,
-                seed=None,
-                metadata_json={},
-            )
-        )
+    return db
 
 
 def test_media_check_tool_is_registered() -> None:
     assert "gflow_check_media" in server._tool_manager._tools  # pyright: ignore[reportPrivateUsage]
 
 
-@pytest.mark.asyncio
-async def test_media_check_tool_reports_running_and_missing(media_db: None) -> None:
-    running = await gflow_check_media(media_id="media-1", check=True)
-    missing = await gflow_check_media(media_id="unknown", check=True)
+def test_the_tool_always_checks_and_has_no_check_flag_897() -> None:
+    """Finding 5: for a tool named check_media the flag added nothing."""
+    assert list(inspect.signature(gflow_check_media).parameters) == ["media_id", "profile"]
 
-    assert running == {
-        "media_id": "media-1",
-        "status": "still_running",
-        "profile": "default",
-        "project_id": "project-1",
-        "catalog_status": "pending",
-    }
-    assert missing == {
-        "media_id": "unknown",
-        "status": "no_record",
-        "profile": None,
-        "project_id": None,
-        "catalog_status": None,
-    }
+
+@pytest.mark.asyncio
+async def test_status_is_the_envelope_and_state_is_flows_answer_897(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finding 5: `status` is the MCP envelope ("ok"), `state` the answer, and the rest
+    matches the CLI's `--check -o json` keys exactly."""
+    check = MediaCheck(
+        media_id="vid-1",
+        profile_name="alice",
+        project_id="proj-1",
+        state="still_running",
+        flow_status=2,
+        workflow_id="wf-1",
+        failure_message=None,
+        local_state="pending",
+        catalog_status="pending",
+        local_files=(),
+    )
+    seen: list[dict[str, Any]] = []
+
+    async def _fake(**kwargs: Any) -> MediaCheck:
+        seen.append(kwargs)
+        return check
+
+    monkeypatch.setattr("gflow_cli.mcp.media_check_tools.check_media", _fake)
+
+    result = await gflow_check_media(media_id="vid-1", profile="alice")
+
+    assert result == {"status": "ok", **check.as_dict()}
+    assert result["state"] == "still_running"
+    assert seen == [{"media_id": "vid-1", "profile": "alice"}]
+
+
+@pytest.mark.asyncio
+async def test_an_id_under_two_profiles_is_an_error_envelope_897(catalog: Path) -> None:
+    """Finding 7: the shared ambiguity error survives `_guarded` with its reason."""
+    from gflow_cli.data.store import DataStore
+
+    with DataStore.open(catalog) as store:
+        store.conn.execute(
+            "INSERT INTO assets (id, profile_name, flow_project_id, flow_media_id, kind,"
+            " status, created_at)"
+            " VALUES ('dup', 'bob', 'flow-proj-bob-000', 'vid-media-alice-0', 'video',"
+            " 'ready', '2026-09-17T00:00:00Z')"
+        )
+        store.conn.commit()
+
+    result = await gflow_check_media(media_id="vid-media-alice-0")
+
+    assert result["status"] == "error", result
+    assert "multiple profiles" in str(result)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_id_is_an_error_envelope_not_a_state_897(catalog: Path) -> None:
+    result = await gflow_check_media(media_id="unknown-media")
+
+    assert result["status"] == "error", result
+    assert "No local media record found" in str(result)

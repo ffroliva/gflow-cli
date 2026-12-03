@@ -52,13 +52,17 @@ from gflow_cli.observability import resolves_to_json
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
 # ``gflow_cli.cli_data.run_sync`` (same pattern as ``cli_doctor.run_all``).
 from gflow_cli.services.catalog_sync import ensure_prompts_stored, run_sync
-from gflow_cli.services.media_recovery import download_media, inspect_media, resolve_asset
+from gflow_cli.services.media_recovery import (
+    _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
+)
+from gflow_cli.services.media_recovery import (
+    check_media,
+    download_media,
+    resolve_asset,
+)
 from gflow_cli.telemetry import CANONICAL_PATH_ATTR
 
 console = Console()
-
-# DataStoreError ``route`` tag for `gflow data media` lookups (dedupe S1192).
-_ROUTE_DATA_MEDIA = "data.media"
 
 __all__ = [
     "_db_path",
@@ -338,10 +342,8 @@ def register_catalog_aliases(root: click.Group) -> None:
     default=None,
     help="Scope the lookup to a specific profile. Default: search all profiles.",
 )
-@click.option("--check", is_flag=True, help="Report local generation status without downloading.")
-@click.option(
-    "--json", "as_json", is_flag=True, help="Emit a stable JSON status object (requires --check)."
-)
+@click.option("--check", is_flag=True, help="Read Flow's generation status without downloading.")
+@output_format_option(allow_id=False, help="Output format (json|table); JSON requires --check.")
 def media(media_id: str, profile: str | None, check: bool, as_json: bool) -> None:
     """Show local metadata for a media asset by its Flow media ID.
 
@@ -350,6 +352,8 @@ def media(media_id: str, profile: str | None, check: bool, as_json: bool) -> Non
     ``--profile NAME`` to disambiguate the rare case where the same Flow
     media ID exists under multiple profiles.
     """
+    if as_json and not check:
+        raise click.UsageError("--json requires --check")
     run_with_handlers(
         lambda: _run_media(profile=profile, media_id=media_id, check=check, as_json=as_json),
         cli_command="data media",
@@ -371,19 +375,19 @@ async def _run_media(
     import asyncio
 
     if check:
-        result = await asyncio.to_thread(inspect_media, media_id, profile=profile)
+        result = await check_media(media_id=media_id, profile=profile)
         if as_json:
-            click.echo(json.dumps(result))
+            click.echo(json.dumps(result.as_dict()))
         else:
             table = Table(title="gflow data media check")
             table.add_column("field")
             table.add_column("value", overflow="fold")
-            for key, value in result.items():
-                table.add_row(key, value or "")
+            for key, value in result.as_dict().items():
+                table.add_row(
+                    key, json.dumps(value) if isinstance(value, list) else str(value or "")
+                )
             console.print(table)
         return
-    if as_json:
-        raise click.UsageError("--json requires --check")
     asset = await asyncio.to_thread(
         resolve_asset, media_id, profile=profile, route=_ROUTE_DATA_MEDIA
     )

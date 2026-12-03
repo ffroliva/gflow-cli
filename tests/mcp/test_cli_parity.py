@@ -352,6 +352,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
+    "data media:check": "gflow_check_media always performs the check, so it needs no flag",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
     "image t2i:continue_on_error": "batch-only semantics — see `image t2i:prompts`",

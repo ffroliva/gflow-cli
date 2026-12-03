@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report the locally cataloged generation state without contacting Flow, opening a browser, or downloading media ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
+- `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report Flow's own generation state and the local copy state without downloading media or spending credits ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
 - `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
   files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
   secrets, and the origin of each value on request

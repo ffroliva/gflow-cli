@@ -6,32 +6,21 @@ from typing import Any
 
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
-from gflow_cli.services.media_recovery import inspect_media, resolve_asset
+from gflow_cli.services.media_recovery import check_media
 
 
 @server.tool(
     name="gflow_check_media",
     description=(
-        "Read a media ID from the local catalog without contacting Flow or downloading. "
-        "With check=true, reports generated_and_stored, still_running, failed, or no_record. "
-        "With check=false, returns the recorded media metadata."
+        "Check a catalogued video media ID against Flow's own generation record without "
+        "downloading the clip. Reports Flow's state and any existing local files."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
 async def gflow_check_media(
     media_id: str,
     profile: str | None = None,
-    check: bool = False,
 ) -> dict[str, Any]:
-    """Inspect local media metadata or report its cataloged generation status."""
-    if check:
-        return inspect_media(media_id, profile=profile)
-    asset = resolve_asset(media_id, profile=profile, route="data.media")
-    return {
-        "status": "ok",
-        "media_id": asset.flow_media_id,
-        "profile": asset.profile_name,
-        "project_id": asset.flow_project_id,
-        "kind": asset.kind.value,
-        "catalog_status": asset.status,
-    }
+    """Check Flow's status record and return the shared CLI result shape."""
+    result = await check_media(media_id=media_id, profile=profile)
+    return {"status": "ok", **result.as_dict()}

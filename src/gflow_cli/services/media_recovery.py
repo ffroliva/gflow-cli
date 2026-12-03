@@ -14,11 +14,12 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import structlog
 
 from gflow_cli.config import get_settings
-from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord
+from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord, OperationStatus
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import ConfigurationError, DataStoreError
@@ -26,6 +27,9 @@ from gflow_cli.errors import ConfigurationError, DataStoreError
 log = structlog.get_logger(__name__)
 
 _ROUTE = "data.download"
+_ROUTE_DATA_MEDIA = "data.media"
+
+__all__ = ["MediaCheck", "_ROUTE_DATA_MEDIA", "check_media", "download_media", "resolve_asset"]
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,37 @@ class DownloadedMedia:
     project_id: str
     path: Path
     bytes: int
+
+
+@dataclass(frozen=True)
+class MediaCheck:
+    """Flow's generation status and the local copy state for one catalogued clip."""
+
+    media_id: str
+    profile_name: str
+    project_id: str
+    state: str
+    flow_status: int | None
+    workflow_id: str | None
+    failure_message: str | None
+    local_state: str
+    catalog_status: str
+    local_files: tuple[str, ...]
+
+    def as_dict(self) -> dict[str, Any]:
+        """JSON shape shared by the CLI and MCP tool."""
+        return {
+            "media_id": self.media_id,
+            "state": self.state,
+            "profile": self.profile_name,
+            "project_id": self.project_id,
+            "workflow_id": self.workflow_id,
+            "flow_status": self.flow_status,
+            "failure_message": self.failure_message,
+            "local_state": self.local_state,
+            "catalog_status": self.catalog_status,
+            "local_files": list(self.local_files),
+        }
 
 
 def resolve_asset(media_id: str, *, profile: str | None, route: str) -> AssetLookup:
@@ -75,41 +110,85 @@ def find_asset_matches(media_id: str, *, profile: str | None) -> list[AssetLooku
         return repo.find_assets_by_flow_media_id(media_id)
 
 
-def inspect_media(media_id: str, *, profile: str | None) -> dict[str, str | None]:
-    """Describe a media ID from the local catalog without contacting Flow."""
-    matches = find_asset_matches(media_id, profile=profile)
-    if profile is None and len(matches) > 1:
-        candidates = sorted({f"{m.profile_name} ({m.kind.value})" for m in matches})
+async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
+    """Check a catalogued clip against Flow's route record, without downloading it."""
+    from gflow_cli._cli_helpers import _make_provider_dir  # noqa: PLC0415 - import cycle
+    from gflow_cli.api.client import FlowApiClient  # noqa: PLC0415 - import cycle
+    from gflow_cli.api.transports.migrated_recover import read_clip_record  # noqa: PLC0415
+
+    asset = resolve_asset(media_id, profile=profile, route=_ROUTE_DATA_MEDIA)
+    if asset.kind is not AssetKind.VIDEO:
+        raise ConfigurationError(
+            detail=(
+                f"Media {media_id!r} is {asset.kind.value}, and `gflow data media --check` "
+                "checks video clips only. The signed status record comes from the clip's "
+                "own route; image routes do not carry one. See issue #877."
+            ),
+            route=_ROUTE_DATA_MEDIA,
+        )
+    if not asset.flow_project_id:
         raise DataStoreError(
             detail=(
-                f"Media {media_id!r} exists under multiple profiles: {candidates}. "
-                "Pass --profile NAME to disambiguate."
+                f"Media {media_id!r} has no project id in the catalog, so its clip route "
+                "cannot be built. Re-run `gflow data sync` for the owning project."
             ),
-            route="data.media",
+            route=_ROUTE_DATA_MEDIA,
         )
-    if not matches:
-        return {
-            "media_id": media_id,
-            "status": "no_record",
-            "profile": None,
-            "project_id": None,
-            "catalog_status": None,
-        }
-    asset = matches[0]
-    raw_status = asset.status
-    if raw_status in {"pending", "MEDIA_GENERATION_STATUS_ACTIVE"}:
-        state = "still_running"
-    elif raw_status.endswith("_FAILED"):
-        state = "failed"
+
+    settings = get_settings()
+    profile_dir = _make_provider_dir(asset.profile_name)
+    async with FlowApiClient(profile_dir=profile_dir) as client:
+        record = await read_clip_record(
+            client.page, project_id=asset.flow_project_id, media_id=media_id
+        )
+
+    if record is None:
+        state, failure_message = "not_found_on_flow", None
+        flow_status, workflow_id = None, asset.flow_workflow_id
+    elif record.is_done:
+        state, failure_message = "generated", None
+        flow_status, workflow_id = record.status, record.workflow_id
+    elif record.is_running:
+        state, failure_message = "still_running", None
+        flow_status, workflow_id = record.status, record.workflow_id
     else:
-        state = "generated_and_stored"
-    return {
-        "media_id": media_id,
-        "status": state,
-        "profile": asset.profile_name,
-        "project_id": asset.flow_project_id,
-        "catalog_status": raw_status,
-    }
+        state = "failed"
+        failure_message = record.failure_message
+        flow_status, workflow_id = record.status, record.workflow_id
+
+    with DataStore.open(settings.resolved_db_path()) as store:
+        operation = DataRepository(store).get_operation_for_output_asset(
+            asset.profile_name, media_id, None
+        )
+
+    existing_files = tuple(
+        str(local.path)
+        for local in asset.local_files
+        if local.path is not None and local.path.is_file()
+    )
+    if (
+        operation is not None and operation.status is OperationStatus.FAILED
+    ) or asset.status.endswith("_FAILED"):
+        local_state = "failed"
+    elif asset.status in {"pending", "MEDIA_GENERATION_STATUS_ACTIVE"}:
+        local_state = "pending"
+    elif existing_files:
+        local_state = "stored"
+    else:
+        local_state = "generated_not_stored"
+
+    return MediaCheck(
+        media_id=media_id,
+        profile_name=asset.profile_name,
+        project_id=asset.flow_project_id,
+        state=state,
+        flow_status=flow_status,
+        workflow_id=workflow_id,
+        failure_message=failure_message,
+        local_state=local_state,
+        catalog_status=asset.status,
+        local_files=existing_files,
+    )
 
 
 def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:

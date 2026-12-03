@@ -15,10 +15,12 @@ from typing import Any
 
 import pytest
 
+from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.transports.migrated_recover import (
     MIGRATED_CLIP_URL,
     RecoveredClip,
     _verify,
+    read_clip_record,
     recover_clip,
 )
 from gflow_cli.exceptions import WireFormatError
@@ -40,18 +42,21 @@ _XSSI = ")]}'\n\n"
 def _as29s_frame(
     *,
     media_id: str = MEDIA_ID,
-    url: str = SIGNED,
+    url: str | None = SIGNED,
     size: int = len(MP4),
     rpcid: str = "as29s",
     marker: str | None = "CAE",
+    status: int = 3,
+    error: tuple[int, str] | None = None,
 ) -> str:
     """One `batchexecute` envelope shaped like the status reply the app receives.
 
     Slots mirror `generation_record`: [0] workflow, [1] project, [2] media, a marker at [3]
-    ('CAE', null since #948), status at [5][8][0], size at [5][13], url at [7][0][8].
+    ('CAE', null since #948), status at [5][8][0] (Flow's error pair at [5][8][1], #1111),
+    size at [5][13], url at [7][0][8].
     """
     details: list[Any] = [None] * 14
-    details[8] = [3]
+    details[8] = [status] if error is None else [status, list(error), [error[1]]]
     details[13] = size
     generation = [None] * 9
     generation[8] = url
@@ -141,6 +146,75 @@ class FakePage:
 
     async def wait_for_timeout(self, _ms: float) -> None:
         await asyncio.sleep(0)
+
+
+async def _read_record(page: FakePage, **kw: Any) -> GenerationRecord | None:
+    kw.setdefault("wait_s", 1.0)
+    return await read_clip_record(
+        page,  # pyright: ignore[reportArgumentType] - structural fake
+        project_id=PROJECT_ID,
+        media_id=MEDIA_ID,
+        **kw,
+    )
+
+
+class TestReadClipRecord:
+    """#897: the download's own `as29s` oracle, answered without fetching any bytes."""
+
+    @pytest.mark.asyncio
+    async def test_a_running_clip_is_returned_as_running_not_as_no_url_897(self) -> None:
+        """The download filter dropped URL-less records, so a running clip read as absent."""
+        page = FakePage(frames=[_as29s_frame(status=2, url=None)])
+
+        record = await _read_record(page)
+
+        assert record is not None and record.is_running
+        assert record.workflow_id == WORKFLOW_ID
+        assert page.fetched == []
+
+    @pytest.mark.asyncio
+    async def test_a_failed_clip_carries_flows_failure_message_897(self) -> None:
+        page = FakePage(
+            frames=[_as29s_frame(status=4, url=None, error=(13, "Generation job failed"))]
+        )
+
+        record = await _read_record(page)
+
+        assert record is not None and record.is_failed
+        assert record.failure_message == (
+            "Flow failed the generation (code 13): Generation job failed"
+        )
+        assert page.fetched == []
+
+    @pytest.mark.asyncio
+    async def test_a_done_clip_is_reported_without_downloading_it_897(self) -> None:
+        page = FakePage()
+
+        record = await _read_record(page)
+
+        assert record is not None and record.is_done
+        assert record.size_bytes == len(MP4)
+        assert page.fetched == [], "the check must not GET the signed URL"
+        assert page.gotos == [MIGRATED_CLIP_URL.format(project_id=PROJECT_ID, media_id=MEDIA_ID)]
+
+    @pytest.mark.asyncio
+    async def test_no_record_for_the_clip_is_none_not_an_error_897(self) -> None:
+        page = FakePage(frames=[_as29s_frame(media_id="00000000-0000-0000-0000-000000000000")])
+
+        assert await _read_record(page, wait_s=0.05) is None
+
+    @pytest.mark.asyncio
+    async def test_the_download_still_waits_for_a_record_with_a_url_897(
+        self, tmp_path: Path
+    ) -> None:
+        """Sharing the watch with the check must not let the download stop at a running
+        record: it still needs the signed URL a later reply carries."""
+        page = FakePage(frames=[_as29s_frame(status=2, url=None), _as29s_frame()])
+
+        clip = await _recover(page, tmp_path)
+
+        assert page.fetched == [SIGNED]
+        assert clip.bytes == len(MP4)
 
 
 async def _recover(page: FakePage, tmp_path: Path, **kw: Any) -> RecoveredClip:
