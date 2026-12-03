@@ -47,7 +47,7 @@ import structlog
 
 # _cli_helpers is imported as a module (not `from ... import safe_path_text`)
 # so tests patching gflow_cli._cli_helpers.safe_path_text reach this layer.
-from gflow_cli import _cli_helpers, browser_manager, profile_store
+from gflow_cli import _cli_helpers, browser_manager, paths, profile_store
 from gflow_cli.api import flow_wire, model_catalog
 from gflow_cli.data.store import DataStore, inspect_schema
 from gflow_cli.errors import (
@@ -458,12 +458,8 @@ def _check_deprecated_vars(settings: Settings) -> list[Finding]:
                     remediation,
                 )
             )
-    env_db = os.environ.get("GFLOW_CLI_DB_PATH")
-    if (
-        env_db
-        and env_db.strip()
-        and Path(env_db).expanduser().resolve() != settings.resolved_db_path().resolve()
-    ):
+    env_db = paths.env_db_path()
+    if env_db and env_db.expanduser().resolve() != settings.resolved_db_path().resolve():
         findings.append(
             _finding(
                 "env.deprecated_vars",

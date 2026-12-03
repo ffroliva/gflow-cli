@@ -4,7 +4,6 @@ import asyncio
 import dataclasses
 import functools
 import json
-import os
 import re
 import sys
 from copy import copy
@@ -19,7 +18,7 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from gflow_cli import json_output, profile_store
+from gflow_cli import json_output, paths, profile_store
 from gflow_cli._cli_helpers import (
     OutputFormat,
     out_file_option,
@@ -85,8 +84,8 @@ def _db_path() -> Path:
     (``AppData\\Local\\gflow-cli\\gflow-cli\\data.db`` vs the real
     ``AppData\\Local\\ffroliva\\gflow-cli\\gflow.db``).
     """
-    if env := os.environ.get("GFLOW_CLI_DB_PATH"):
-        return Path(env)
+    if env := paths.env_db_path():
+        return env
     return get_settings().resolved_db_path()
 
 

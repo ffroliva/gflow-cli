@@ -816,3 +816,19 @@ class TestGeminiTtsKey:
         monkeypatch.setenv("GFLOW_CLI_LLM_API_KEY", "unrelated-secret")
         settings = Settings()
         assert settings.gemini_tts_api_key is None
+
+
+@pytest.mark.parametrize("module", ["cli_data", "telemetry"])
+def test_blank_db_path_env_is_unset_for_direct_env_readers(
+    module: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1746: the readers that look at the environment directly follow Settings' rule."""
+    from gflow_cli import cli_data, telemetry
+
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", "  ")
+    reset_settings()
+    read = {"cli_data": cli_data._db_path, "telemetry": telemetry._catalog_db_path}[module]
+
+    assert read() == tmp_path / "gflow.db"
+    reset_settings()
