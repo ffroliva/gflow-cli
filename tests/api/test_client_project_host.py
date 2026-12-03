@@ -112,6 +112,46 @@ async def test_standalone_rename_browser_close_is_safe_to_retry(
     rename.assert_awaited_once_with(client.page, PID, "new title")
 
 
+def _unconfirmed_rename(readback_error: Exception) -> RpcResponseUnavailableError:
+    """The error ``migrated_composer.rename_project`` raises when the rename was sent, the
+    reply was lost and the title readback failed with ``readback_error``."""
+    try:
+        try:
+            raise readback_error
+        except Exception:
+            raise RpcResponseUnavailableError(detail="rename not confirmed") from None
+    except RpcResponseUnavailableError as unknown:
+        unknown.__context__ = readback_error
+        return unknown
+
+
+async def test_standalone_rename_close_during_readback_is_safe_to_retry(
+    tmp_path: Path, migrated: Any, browser_close_error: Exception
+) -> None:
+    client = _client(tmp_path, "flow.google.com", LABS_OK)
+    migrated[1].side_effect = _unconfirmed_rename(browser_close_error)
+
+    with pytest.raises(BrowserSessionClosedError) as caught:
+        await client.rename_project(PID, "new title")
+
+    assert caught.value.charged == "no"
+    assert caught.value.resolved_next_action() == "retry"
+    assert is_retryable(caught.value)
+
+
+async def test_standalone_rename_keeps_unknown_when_the_readback_failed_otherwise(
+    tmp_path: Path, migrated: Any
+) -> None:
+    client = _client(tmp_path, "flow.google.com", LABS_OK)
+    unknown = _unconfirmed_rename(PlaywrightError("Navigation interrupted"))
+    migrated[1].side_effect = unknown
+
+    with pytest.raises(RpcResponseUnavailableError) as caught:
+        await client.rename_project(PID, "new title")
+
+    assert caught.value is unknown
+
+
 async def test_standalone_rename_preserves_other_playwright_errors(
     tmp_path: Path, migrated: Any
 ) -> None:

@@ -31,6 +31,7 @@ from gflow_cli.api.video import (
 from gflow_cli.errors import (
     AuthExpiredError,
     BrowserSessionClosedError,
+    RpcResponseUnavailableError,
     SceneConcatError,
     TransportTimeoutError,
     WireFormatError,
@@ -305,8 +306,10 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             await migrated_composer.rename_project(page, project_id, new_title)
-        except retryable_engine_errors() as exc:
-            if not _is_target_closed(exc):
+        except (RpcResponseUnavailableError, *retryable_engine_errors()) as exc:
+            # An unconfirmed rename whose title readback hit the closed page is the same close.
+            closing = exc.__context__ if isinstance(exc, RpcResponseUnavailableError) else exc
+            if closing is None or not _is_target_closed(closing):
                 raise
             # Replaying a standalone rename sets the same title on the same project.
             closed = BrowserSessionClosedError(
