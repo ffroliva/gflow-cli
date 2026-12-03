@@ -183,12 +183,6 @@ requires_live = pytest.mark.skipif(
     ),
 )
 
-_LOCAL_WORKER_SKIP_REASON = local_worker_skip_reason()
-requires_local_worker = pytest.mark.skipif(
-    _LOCAL_WORKER_SKIP_REASON is not None,
-    reason=_LOCAL_WORKER_SKIP_REASON or "",
-)
-
 
 @pytest.fixture(scope="module")
 def installed_gflow(installed_gflow: InstalledGFlow) -> InstalledGFlow:
@@ -519,30 +513,27 @@ def exact_d1_cleanup(week: str, home: Path) -> Iterator[None]:
 @pytest.fixture(scope="module", autouse=True)
 def d1_cleanup() -> Iterator[None]:
     """Module-level cleanup: delete test rows from seen and record final counts."""
+    yield
+    if not LIVE_ENABLED:
+        return
     try:
-        yield
-    finally:
-        if LIVE_ENABLED:
-            try:
-                report_ids: set[str] = set()
-                for home in _USED_HOMES:
-                    db_path = home / "telemetry.db"
-                    if db_path.exists():
-                        with sqlite3.connect(db_path) as con:
-                            report_ids.update(
-                                row[0]
-                                for row in con.execute("SELECT report_id FROM reports")
-                                if row[0]
-                            )
-                for report_id in report_ids:
-                    escaped_id = report_id.replace("'", "''")
-                    run_d1_sql(f"DELETE FROM seen WHERE report_id = '{escaped_id}'")
+        report_ids: set[str] = set()
+        for home in _USED_HOMES:
+            db_path = home / "telemetry.db"
+            if db_path.exists():
+                with sqlite3.connect(db_path) as con:
+                    report_ids.update(
+                        row[0] for row in con.execute("SELECT report_id FROM reports") if row[0]
+                    )
+        for report_id in report_ids:
+            escaped_id = report_id.replace("'", "''")
+            run_d1_sql(f"DELETE FROM seen WHERE report_id = '{escaped_id}'")
 
-                t_cnt = run_d1_sql("SELECT count(*) AS count FROM totals")
-                s_cnt = run_d1_sql("SELECT count(*) AS count FROM seen")
-                print(f"\n[D1_CLEANUP] Final totals count: {t_cnt}, seen count: {s_cnt}")
-            except Exception as exc:
-                print(f"\n[D1_CLEANUP] Cleanup error: {exc}", file=sys.stderr)
+        t_cnt = run_d1_sql("SELECT count(*) AS count FROM totals")
+        s_cnt = run_d1_sql("SELECT count(*) AS count FROM seen")
+        print(f"\n[D1_CLEANUP] Final totals count: {t_cnt}, seen count: {s_cnt}")
+    except Exception as exc:
+        print(f"\n[D1_CLEANUP] Cleanup error: {exc}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------
@@ -884,13 +875,15 @@ def test_do_not_track_stops_the_upload(
         )
 
 
-@requires_local_worker
 def test_410_stops_the_client_for_good(
     installed_gflow: InstalledGFlow,
     clean_home: tuple[Path, dict[str, str]],
     tmp_path: Path,
 ) -> None:
     """A local stopped Worker disables upload and the client sends no later week."""
+    skip_reason = local_worker_skip_reason()
+    if skip_reason is not None:
+        pytest.skip(skip_reason)
     home, env = clean_home
     week1, _ = seed_telemetry_db(installed_gflow, home, env, with_notice=True, weeks_ago=48)
     with stopped_local_worker(tmp_path) as (endpoint, log_path):
