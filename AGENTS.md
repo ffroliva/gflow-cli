@@ -55,7 +55,7 @@ by construction, so Codex / Cursor / Aider / `agy` read exactly what Claude Code
 ## Browser use (architectural reality)
 
 gflow-cli exists for automation, so the browser is used only where it is strictly necessary.
-In v0.111.0:
+In v0.112.0:
 
 - **Measured request shapes go over direct HTTP.** Chrome starts headless only to mint the
   reCAPTCHA token (text-to-image, image-to-image with one in-project reference or one

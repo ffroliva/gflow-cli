@@ -47,7 +47,7 @@ cases in `SCENARIO.md` (this directory) resolved as listed below.
    with the same `run_id`.
 3. **Scene states.** `SceneState.status` gains `submitted` (accepted by Flow, not yet finished).
    `_needs_fetch` treats `submitted` like completed-without-file: fetch by media id, never
-   re-submit. Result status per scene: `ok`, `billed_not_downloaded`, `failed`, `not_started` (a scene a cancel stopped mid-render stays `billed_not_downloaded`). Run status: `ok` (every scene `ok`), `partial`, `failed` (none `ok`).
+   re-submit. Result status per scene: `ok`, `billed_not_downloaded`, `unconfirmed`, `failed`, `not_started` (a scene a cancel stopped mid-render stays `billed_not_downloaded`). Run status: `ok` (every scene `ok`), `partial`, `failed` (none `ok`).
 4. **Inputs.** Exactly one of `manifest_path` / `manifest_toml`.
    - `manifest_path`: relative to the output directory, through `_confine_to_output_dir`; state and
      handoff stay beside it (the CLI layout).
@@ -293,15 +293,15 @@ observer (wrapped so spend never goes back), and the reply is read through
 
 ## Definition of done
 
-- [ ] All task steps checked off
-- [ ] `/gflow:check` green (ruff / format / pyright / pytest ≥ 80% coverage)
-- [ ] `CHANGELOG.md` `[Unreleased]` updated
-- [ ] Docs updated (Task 10)
-- [ ] BDD covers all 23 Critical + High scenarios (1-16, 18-21, 25-27 and 3)
-- [ ] No `# TODO` in the diff without an issue link
-- [ ] Task 1 golden master seen failing on a deliberate mutation and passing on develop
-- [ ] Live e2e result in the PR
-- [ ] Worktree clean
+- [x] All task steps checked off
+- [x] `/gflow:check` green (ruff / format / pyright / pytest ≥ 80% coverage)
+- [x] `CHANGELOG.md` `[Unreleased]` updated
+- [x] Docs updated (Task 10)
+- [x] BDD covers all 23 Critical + High scenarios (1-16, 18-21, 25-27 and 3)
+- [x] No `# TODO` in the diff without an issue link
+- [x] Task 1 golden master seen failing on a deliberate mutation and passing on develop
+- [x] Live e2e result in the PR
+- [x] Worktree clean
 
 ## Scenario coverage map
 

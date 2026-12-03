@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.112.0] — 2026-12-03
+
 ### Changed
 
 - `movie run` saves a scene as `submitted` the moment Flow accepts it, and a later run
@@ -80,7 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Keep accepted video IDs when classic video generation or `video edit` fails to collect
   a result on flow.google.com.** CLI errors, structured logs, MCP errors, and worker failures
   include `completed_media_ids` and direct callers to reconcile before resubmitting.
-  If a later chain link fails this way, `video chain` still reports earlier clips as partial results.
+  If a later chain link fails this way, `video chain` still reports earlier clips as partial results
+  ([#1698](https://github.com/ffroliva/gflow-cli/pull/1698)).
 
 ## [0.111.0] — 2026-12-01
 
@@ -7878,7 +7881,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0
