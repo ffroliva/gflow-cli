@@ -187,6 +187,7 @@ def _isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     strips all ``GFLOW_CLI_*`` vars and already covers this case.
     """
     from gflow_cli.config import reset_settings
+    from gflow_cli.telemetry import killed
 
     monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "gflow_home"))
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "test_gflow.db"))
@@ -206,8 +207,12 @@ def _isolate_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
     monkeypatch.setenv("GFLOW_CLI_LEASE_WAIT_SECONDS", "0")
     monkeypatch.delenv("GFLOW_CLI_LEASE_WAIT_SECONDS")
     reset_settings()
+    # `killed()` is process-cached: a test that ran with telemetry on would leave every
+    # later test on the same worker counting, which adds thread hops to MCP tool calls.
+    killed.cache_clear()
     yield
     reset_settings()
+    killed.cache_clear()
 
 
 @pytest.fixture(autouse=True)

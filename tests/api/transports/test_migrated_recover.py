@@ -15,10 +15,12 @@ from typing import Any
 
 import pytest
 
+from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.transports.migrated_recover import (
     MIGRATED_CLIP_URL,
     RecoveredClip,
     _verify,
+    read_clip_record,
     recover_clip,
 )
 from gflow_cli.exceptions import WireFormatError
@@ -40,18 +42,21 @@ _XSSI = ")]}'\n\n"
 def _as29s_frame(
     *,
     media_id: str = MEDIA_ID,
-    url: str = SIGNED,
+    url: str | None = SIGNED,
     size: int = len(MP4),
     rpcid: str = "as29s",
     marker: str | None = "CAE",
+    status: int = 3,
+    error: tuple[int, str] | None = None,
 ) -> str:
     """One `batchexecute` envelope shaped like the status reply the app receives.
 
     Slots mirror `generation_record`: [0] workflow, [1] project, [2] media, a marker at [3]
-    ('CAE', null since #948), status at [5][8][0], size at [5][13], url at [7][0][8].
+    ('CAE', null since #948), status at [5][8][0] (Flow's error pair at [5][8][1], #1111),
+    size at [5][13], url at [7][0][8].
     """
     details: list[Any] = [None] * 14
-    details[8] = [3]
+    details[8] = [status] if error is None else [status, list(error), [error[1]]]
     details[13] = size
     generation = [None] * 9
     generation[8] = url
@@ -141,6 +146,84 @@ class FakePage:
 
     async def wait_for_timeout(self, _ms: float) -> None:
         await asyncio.sleep(0)
+
+
+async def _read_record(page: FakePage, **kw: Any) -> GenerationRecord | None:
+    kw.setdefault("wait_s", 1.0)
+    return await read_clip_record(
+        page,  # pyright: ignore[reportArgumentType] - structural fake
+        project_id=PROJECT_ID,
+        media_id=MEDIA_ID,
+        **kw,
+    )
+
+
+class TestReadClipRecord:
+    """#897: the download's own `as29s` oracle, answered without fetching any bytes."""
+
+    @pytest.mark.asyncio
+    async def test_a_running_clip_is_returned_as_running_not_as_no_url_897(self) -> None:
+        """The download filter dropped URL-less records, so a running clip read as absent."""
+        page = FakePage(frames=[_as29s_frame(status=2, url=None)])
+
+        record = await _read_record(page)
+
+        assert record is not None and record.is_running
+        assert record.workflow_id == WORKFLOW_ID
+        assert page.fetched == []
+
+    @pytest.mark.asyncio
+    async def test_a_failed_clip_carries_flows_failure_message_897(self) -> None:
+        page = FakePage(
+            frames=[_as29s_frame(status=4, url=None, error=(13, "Generation job failed"))]
+        )
+
+        record = await _read_record(page)
+
+        assert record is not None and record.is_failed
+        assert record.failure_message == (
+            "Flow failed the generation (code 13): Generation job failed"
+        )
+        assert page.fetched == []
+
+    @pytest.mark.asyncio
+    async def test_a_done_clip_is_reported_without_downloading_it_897(self) -> None:
+        page = FakePage()
+
+        record = await _read_record(page)
+
+        assert record is not None and record.is_done
+        assert record.size_bytes == len(MP4)
+        assert page.fetched == [], "the check must not GET the signed URL"
+        assert page.gotos == [MIGRATED_CLIP_URL.format(project_id=PROJECT_ID, media_id=MEDIA_ID)]
+
+    @pytest.mark.asyncio
+    async def test_no_record_for_the_clip_is_none_not_an_error_897(self) -> None:
+        page = FakePage(frames=[_as29s_frame(media_id="00000000-0000-0000-0000-000000000000")])
+
+        assert await _read_record(page, wait_s=0.05) is None
+
+    @pytest.mark.asyncio
+    async def test_an_error_reply_is_not_reported_as_not_found_897(self) -> None:
+        """A null-payload `as29s` frame says the lookup failed, not that the clip is gone."""
+        refusal = ["wrb.fr", "as29s", None, None, None, [13]]
+        page = FakePage(frames=[_XSSI + json.dumps([refusal])])
+
+        with pytest.raises(WireFormatError, match=r"error \(code 13\)"):
+            await _read_record(page, wait_s=0.05)
+
+    @pytest.mark.asyncio
+    async def test_the_download_still_waits_for_a_record_with_a_url_897(
+        self, tmp_path: Path
+    ) -> None:
+        """Sharing the watch with the check must not let the download stop at a running
+        record: it still needs the signed URL a later reply carries."""
+        page = FakePage(frames=[_as29s_frame(status=2, url=None), _as29s_frame()])
+
+        clip = await _recover(page, tmp_path)
+
+        assert page.fetched == [SIGNED]
+        assert clip.bytes == len(MP4)
 
 
 async def _recover(page: FakePage, tmp_path: Path, **kw: Any) -> RecoveredClip:
@@ -472,6 +555,71 @@ async def test_a_reload_that_times_out_is_the_typed_no_url_error_1484(tmp_path: 
         await _recover(page, tmp_path, wait_s=0.3)
     # The reload spends only what is left of the wait, never a fresh navigation timeout.
     assert len(page.reload_timeouts_ms) == 1 and 0 < page.reload_timeouts_ms[0] <= 300
+
+
+@pytest.mark.asyncio
+async def test_a_status_check_does_not_report_a_lost_reply_as_absent_1484() -> None:
+    class _AlwaysUnreadable(FakePage):
+        def __init__(self) -> None:
+            super().__init__()
+            self._request_handlers: list[Any] = []
+
+        def on(self, event: str, handler: Any) -> None:
+            if event == "request":
+                self._request_handlers.append(handler)
+            else:
+                super().on(event, handler)
+
+        def remove_listener(self, event: str, handler: Any) -> None:
+            if event == "request" and handler in self._request_handlers:
+                self._request_handlers.remove(handler)
+            else:
+                super().remove_listener(event, handler)
+
+        async def goto(self, url: str, **_: Any) -> None:
+            self.gotos.append(url)
+            request = type("Req", (), {"url": _Unreadable.url})()
+            for handler in list(self._request_handlers):
+                handler(request)
+            response = _UnreadableFor(MEDIA_ID)
+            response.request = request  # type: ignore[attr-defined]
+            for handler in list(self._handlers):
+                await handler(response)
+
+    with pytest.raises(WireFormatError, match=r"unreadable .* 3 load\(s\)") as exc:
+        await _read_record(_AlwaysUnreadable(), wait_s=0.01)
+    assert "re-run once" in (exc.value.remediation_hint or "")
+
+
+@pytest.mark.asyncio
+async def test_a_status_check_whose_reload_times_out_after_a_lost_reply_is_not_absent_897() -> None:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    class _LostThenReloadTimesOut(_SlowPage):
+        async def goto(self, url: str, **kw: Any) -> None:
+            if self.gotos:
+                self.gotos.append(url)
+                raise PlaywrightTimeoutError("page.goto: Timeout 12ms exceeded")
+            await super().goto(url, **kw)
+            for handler in list(self._handlers):
+                await handler(_UnreadableFor(MEDIA_ID))
+
+    with pytest.raises(WireFormatError, match=r"unreadable .* 2 load\(s\)"):
+        await _read_record(_LostThenReloadTimesOut(reply_after_s=None), wait_s=0.3)
+
+
+@pytest.mark.asyncio
+async def test_a_status_check_keeps_a_record_read_on_the_load_that_lost_a_reply_897() -> None:
+    class _LostThenFound(FakePage):
+        async def goto(self, url: str, **_: Any) -> None:
+            self.gotos.append(url)
+            for handler in list(self._handlers):
+                await handler(_UnreadableFor(MEDIA_ID))
+            for text in self.frames:
+                for handler in list(self._handlers):
+                    await handler(_Frame(text))
+
+    assert await _read_record(_LostThenFound()) is not None
 
 
 @pytest.mark.asyncio

@@ -20,6 +20,10 @@ pass an ``ftyp`` magic-byte test and are *not* the asset the user paid for. Savi
 silently is the failure class of #281, so a mismatch is a hard error here, never a
 warning.
 
+The same ``as29s`` read answers ``gflow data media --check`` (#897) through
+:func:`read_clip_record`: it returns the decoded record whether the clip is done, running
+or failed, and stops before any transfer.
+
 This module deliberately touches no DOM: no selector, no menu, no tile. Flow's grid is
 virtualized (~13 rendered tiles against 183 records on the measured project), so a
 tile-based approach cannot reach an older clip at all, and every text label it would
@@ -38,7 +42,12 @@ import structlog
 
 from gflow_cli.api import _engine
 from gflow_cli.api.transports._common import get_signed_media, retry_the_recovery_hint
-from gflow_cli.api.transports.batchexecute import generation_record, parse_frames
+from gflow_cli.api.transports.batchexecute import (
+    GenerationRecord,
+    generation_record,
+    parse_frames,
+    rpc_errors,
+)
 from gflow_cli.exceptions import WireFormatError
 from gflow_cli.paths import validate_job_id
 
@@ -84,9 +93,15 @@ class _As29sWatch:
     """Collects this clip's ``as29s`` record and notes which load lost its body."""
 
     media_id: str
+    #: The download needs a signed URL; the status check (#897) takes any record.
+    require_url: bool = True
     found: dict[str, Any] = field(default_factory=dict[str, Any])
     attempt: int = 0
     unreadable_on: int = 0
+    #: Status codes of the ``as29s`` error replies read: a failed lookup, not absence.
+    error_codes: list[int | None] = field(default_factory=list[int | None])
+    #: Seconds spent, navigation included, once :func:`_watch_clip_route` returns.
+    elapsed_s: float = 0.0
     #: The load each as29s request was sent on; a loss belongs to that load.
     sent_on: dict[Any, int] = field(default_factory=dict[Any, int])
 
@@ -111,7 +126,8 @@ class _As29sWatch:
             if "as29s" in url and load == self.attempt:
                 self.unreadable_on = load
             return
-        _collect(text, media_id=self.media_id, into=self.found)
+        self.error_codes += [e.code for e in rpc_errors(text) if e.rpcid == "as29s"]
+        _collect(text, media_id=self.media_id, into=self.found, require_url=self.require_url)
 
     async def wait_out(self, page: Page, deadline: float) -> None:
         """Wait while this load can still bring the record, or until ``deadline``."""
@@ -135,16 +151,17 @@ async def _open_route(
     return True
 
 
-async def _await_signed_record(
-    page: Page, *, media_id: str, project_id: str, wait_s: float
-) -> dict[str, Any]:
-    """Open the clip's route and return the first status record Flow reports for it.
+async def _watch_clip_route(
+    page: Page, *, media_id: str, project_id: str, wait_s: float, require_url: bool
+) -> _As29sWatch:
+    """Open the clip's route and collect the first status record Flow reports for it.
 
-    The app fetches the clip's status on ``as29s`` as the route loads; that reply is the
-    only source of a freshly signed URL, because signed URLs expire and are therefore
-    never persisted in the catalog.
+    The one read behind both the download and the status check (#897): the app fetches
+    the clip's status on ``as29s`` as the route loads. With ``require_url`` only a record
+    carrying a signed URL counts (signed URLs expire, so they are never persisted in the
+    catalog); without it, a running or failed record is the answer.
     """
-    watch = _As29sWatch(media_id)
+    watch = _As29sWatch(media_id, require_url=require_url)
     loop = asyncio.get_running_loop()
     started = loop.time()
     deadline: float | None = None
@@ -181,7 +198,17 @@ async def _await_signed_record(
     finally:
         page.remove_listener("request", watch.on_request)
         page.remove_listener("response", watch.on_response)
+        watch.elapsed_s = loop.time() - started
+    return watch
 
+
+async def _await_signed_record(
+    page: Page, *, media_id: str, project_id: str, wait_s: float
+) -> dict[str, Any]:
+    """The first status record for this clip that carries a signed URL; raises if none."""
+    watch = await _watch_clip_route(
+        page, media_id=media_id, project_id=project_id, wait_s=wait_s, require_url=True
+    )
     if not watch.found:
         # #877: the class-default remediation on WireFormatError is written for
         # generation payloads — "check request payload parameters or retry with a
@@ -191,7 +218,7 @@ async def _await_signed_record(
         raise WireFormatError(
             detail=(
                 f"migrated host: no signed media URL for {media_id} after {watch.attempt} "
-                f"load(s) of its clip route ({loop.time() - started:.0f}s including "
+                f"load(s) of its clip route ({watch.elapsed_s:.0f}s including "
                 f"navigation; {wait_s:.0f}s wait once the route loaded)."
             ),
             remediation_hint=(
@@ -206,8 +233,53 @@ async def _await_signed_record(
     return watch.found
 
 
-def _collect(text: str, *, media_id: str, into: dict[str, Any]) -> None:
-    """Record the first frame that is a status record for *media_id* with a URL."""
+async def read_clip_record(
+    page: Page, *, project_id: str, media_id: str, wait_s: float = SIGNED_URL_WAIT_S
+) -> GenerationRecord | None:
+    """Flow's own record for a clip, whatever its state, or ``None`` when none arrives.
+
+    An ``as29s`` error reply with no record raises :class:`WireFormatError`.
+
+    The same route load and ``as29s`` read as the download (#897), stopped before the
+    transfer: no bytes are fetched and no other request is made. ``None`` means Flow sent
+    no record for this media id in this project within the wait (trashed, another
+    project's id, or a reply the browser lost on every load).
+    """
+    watch = await _watch_clip_route(
+        page, media_id=media_id, project_id=project_id, wait_s=wait_s, require_url=False
+    )
+    if not watch.found and watch.unreadable_on:  # a lost reply is not "no record" (#1484)
+        raise WireFormatError(
+            detail=(
+                f"migrated host: unreadable status reply for {media_id} after "
+                f"{watch.attempt} load(s) ({watch.elapsed_s:.0f}s including navigation)."
+            ),
+            remediation_hint=(
+                "Flow's status reply could not be read. If the clip is visible and "
+                "playable, re-run once: the record is fetched as the route loads and "
+                "a slow load can miss the window."
+            ),
+            route=_ROUTE,
+        )
+    if not watch.found and watch.error_codes:
+        raise WireFormatError(
+            detail=(
+                f"migrated host: Flow answered the status lookup for {media_id} with an "
+                f"error (code {watch.error_codes[-1]})."
+            ),
+            remediation_hint=(
+                "This does not show whether the clip exists. Open the project in Flow "
+                "to check it, or run the check again later. No credits are spent."
+            ),
+            route=_ROUTE,
+        )
+    record = watch.found.get("record")
+    return record if isinstance(record, GenerationRecord) else None
+
+
+def _collect(text: str, *, media_id: str, into: dict[str, Any], require_url: bool = True) -> None:
+    """Record the first frame that is a status record for *media_id* (with a URL, unless
+    ``require_url`` is off)."""
     for rpcid, payload in parse_frames(text):
         # Only the clip route's own status reply: the project load's `Zzl0ze` listing
         # carries this clip's record too, with an unsigned lh3 URL that answers 302
@@ -220,13 +292,14 @@ def _collect(text: str, *, media_id: str, into: dict[str, Any]) -> None:
             # Most frames on a project load are not generation records. A frame that
             # does not decode is not evidence about THIS media id.
             continue
-        if not record.video_url:
+        if require_url and not record.video_url:
             continue
         into.update(
             url=record.video_url,
             size=record.size_bytes,
             workflow_id=record.workflow_id,
             rpcid=rpcid,
+            record=record,
         )
         return
 
