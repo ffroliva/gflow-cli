@@ -96,6 +96,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An image `@Name` mention of a character the project does not hold ends in `reference-not-found`
+  (exit 32, nothing submitted) on the direct route too. When the character catalog could not be
+  read, the run reached the direct route, whose own project read found no match and handed the
+  name to the browser's `@` picker; on the CLI that ended in a `Locator.click` timeout. The
+  direct route's `direct.frame_built` log event now reports the media and character ids read
+  back from the request body it sends, as the UI route's submit guard does (#1682).
 - A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
   whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
   and tabs are tidied now (#1757).
