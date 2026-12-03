@@ -19,7 +19,7 @@ gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --st
 
 - Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
 - `set` refuses *environment-only* keys: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
-- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` (`env.unknown_keys`, exit `33`).
+- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` and a `GFLOW_CLI_HOME` line in `<home>/.env` (`env.unknown_keys`, exit `33`).
 
 ## Reference
 
@@ -397,7 +397,7 @@ Until the #1041 fix this setting was ignored and every command logged at `INFO` 
 ### `GFLOW_CLI_DB_PATH`
 
 **What:** Override the path to the local SQLite operations database.
-**Default:** `<GFLOW_CLI_HOME>/gflow.db`
+**Default:** `<GFLOW_CLI_HOME>/gflow.db` (an empty value, `GFLOW_CLI_DB_PATH=`, means unset and uses this default, never the working directory; the same rule applies to `GFLOW_CLI_HOME`, `GFLOW_CLI_OUTPUT_DIR`, and `GFLOW_CLI_HAR_PATH`).
 **Override examples:**
 ```bash
 export GFLOW_CLI_DB_PATH=/secure-volume/gflow.db       # POSIX
@@ -736,7 +736,9 @@ For images, `--out DIR` writes flat as `<DIR>/<media_name>_<n>.png` — file pat
 
 `gflow-cli` (via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)) loads **two** `.env` files at startup: `$GFLOW_CLI_HOME/.env` (machine-wide defaults — useful for processes whose working directory is arbitrary, like the MCP server or a worker service) and a `.env` in the **current working directory** (project-local overrides). On conflicting keys the CWD file wins, for the same spelling of a key; where a key has an alias, the canonical spelling wins over the alias in either file.
 
-The home used for the first file is resolved from the `GFLOW_CLI_HOME` env var, else a `GFLOW_CLI_HOME` entry in the CWD `.env`, else the platform default — the same home `Settings.home` reports. (By construction the home `.env` cannot relocate home itself; set the env var or the CWD `.env` instead.)
+The home used for the first file is resolved from the `GFLOW_CLI_HOME` env var, else a `GFLOW_CLI_HOME` entry in the CWD `.env`, else the platform default — the same home `Settings.home` reports for profiles, `config.toml`, the database, locks, incidents, and telemetry. A `GFLOW_CLI_HOME` line inside `<home>/.env` is ignored by every component and reported as having no effect by `gflow config get GFLOW_CLI_HOME` and `gflow doctor` (`env.unknown_keys`, exit 33); set the env var or the CWD `.env` (`--local`) instead.
+
+An empty or blank path setting (`GFLOW_CLI_HOME=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_HAR_PATH=`) means unset (its built-in default, or none for `GFLOW_CLI_HAR_PATH`), never the current working directory.
 
 Variables already set in the actual environment always beat both `.env` files. Anything explicitly passed on the CLI beats everything else.
 

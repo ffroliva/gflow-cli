@@ -459,7 +459,11 @@ def _check_deprecated_vars(settings: Settings) -> list[Finding]:
                 )
             )
     env_db = os.environ.get("GFLOW_CLI_DB_PATH")
-    if env_db and Path(env_db).expanduser().resolve() != settings.resolved_db_path().resolve():
+    if (
+        env_db
+        and env_db.strip()
+        and Path(env_db).expanduser().resolve() != settings.resolved_db_path().resolve()
+    ):
         findings.append(
             _finding(
                 "env.deprecated_vars",
@@ -502,9 +506,10 @@ def _check_browser_proxy(settings: Settings) -> list[Finding]:
 
 
 def _check_unknown_keys() -> list[Finding]:
-    """Flag gflow-looking keys in either .env file that nothing reads (#1726); names only."""
+    """Flag gflow-looking keys in either .env file that nothing reads (#1726), plus
+    ``GFLOW_CLI_HOME`` in ``<home>/.env`` (#1746); names only."""
     local = config_store.env_paths()[1]
-    return [
+    findings = [
         _finding(
             _UNKNOWN_KEYS,
             "warn",
@@ -514,6 +519,19 @@ def _check_unknown_keys() -> list[Finding]:
         )
         for key, path in config_store.unknown_keys()
     ]
+    home_env = config_store.ineffective_home_env_path()
+    if home_env is not None:
+        findings.append(
+            _finding(
+                _UNKNOWN_KEYS,
+                "warn",
+                f"GFLOW_CLI_HOME in {_cli_helpers.safe_path_text(home_env)} has no effect"
+                " (the home is resolved before that file is read)",
+                "remove it with `gflow config unset GFLOW_CLI_HOME`; set GFLOW_CLI_HOME"
+                " in the environment or ./.env (--local) instead",
+            )
+        )
+    return findings
 
 
 def _check_auth_files_present() -> list[Finding]:

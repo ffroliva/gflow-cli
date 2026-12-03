@@ -68,6 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
+- `GFLOW_CLI_HOME` set inside `<home>/.env` is now ignored by `Settings` as well as
+  `config._resolve_home()`, so profiles, `config.toml`, the database, the `.env` files, and
+  telemetry always resolve under one home (`env` > `./.env` > platform default), and
+  `gflow doctor` (`env.unknown_keys`) flags an ineffective `GFLOW_CLI_HOME` line in
+  `<home>/.env` alongside `gflow config get GFLOW_CLI_HOME`. An empty or blank path setting
+  (`GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_HAR_PATH=`, `GFLOW_CLI_HOME=`)
+  now means unset (its default, or none for `GFLOW_CLI_HAR_PATH`) instead of resolving to
+  the working directory ([#1746](https://github.com/ffroliva/gflow-cli/issues/1746)).
 
 ### Documentation
 
