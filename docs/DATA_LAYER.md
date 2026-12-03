@@ -297,7 +297,10 @@ and candidate listings from the catalog, as well as the free-text
 `error_message` fallback; Flow enum `failure_reasons` (`PUBLIC_ERROR_*`) and
 the error type remain readable for filtering (`gflow data list errors`). Live CLI
 and MCP error replies remain readable so callers can still act on remediation
-advice.
+advice; in the local database, `generation_queue.error_json` also stores
+secret-scrubbed `GFlowError` details (which may quote lookup names or catalog
+listings) while non-`GFlowError` queue failures store a SHA-256 hash, so avoid
+sharing the raw SQLite file if failed queue payloads must stay confidential.
 
 In the default `store` mode, failure rows persist a scrubbed, readable copy of the
 exception's Problem Details `detail` through
