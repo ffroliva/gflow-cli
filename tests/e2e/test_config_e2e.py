@@ -101,8 +101,7 @@ def test_telemetry_is_switched_through_its_own_store(sandbox: Sandbox) -> None:
 @pytest.mark.asyncio
 async def test_mcp_resource_matches_config_list(sandbox: Sandbox) -> None:
     """The ``gflow://config`` resource of the installed server is the CLI's JSON document."""
-    # `mcp run` defaults the lease wait in its own environment; both sides get the same one.
-    sandbox.env.update(GFLOW_CLI_TELEMETRY="0", GFLOW_CLI_LEASE_WAIT_SECONDS="180")
+    sandbox.env.update(GFLOW_CLI_TELEMETRY="0")
     sandbox.config("set", PLAIN, "5")
     sandbox.config("set", SECRET_KEY, "--stdin", stdin=SECRET)
     listed = json.loads(sandbox.config("list", "--json", "--show-origin").stdout)
@@ -117,5 +116,10 @@ async def test_mcp_resource_matches_config_list(sandbox: Sandbox) -> None:
     text = getattr(result.contents[0], "text", "")
     assert SECRET not in text
     served = json.loads(text)
+    # `mcp run` defaults the lease wait in its own environment, which the CLI does not.
+    lease = "GFLOW_CLI_LEASE_WAIT_SECONDS"
+    added = [(r["value"], r["origin"]) for r in served["settings"] if r["key"] == lease]
+    assert added == [("180", "env")]
+    served["settings"] = [r for r in served["settings"] if r["key"] != lease]
     assert served == listed
     assert {r["key"]: r["value"] for r in served["settings"]}[SECRET_KEY] == "••••abcd"
