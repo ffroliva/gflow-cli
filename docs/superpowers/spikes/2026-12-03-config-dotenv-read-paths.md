@@ -27,7 +27,7 @@ process environment (`os.environ[KEY]`) and, for `GFLOW_CLI_TELEMETRY`, telemetr
 The read sites of each key come from a static sweep of `os.getenv`, `os.environ` and Click
 `envvar=` in `src/`, cited below by line.
 
-Two further arms measure precedence for one `Settings` field (`GFLOW_CLI_MAX_CREDITS`) and the
+Further arms measure `resolve_profile` directly, an invalid value at start-up, precedence for one `Settings` field (`GFLOW_CLI_MAX_CREDITS`) and the
 `GFLOW_CLI_HOME` special case. Each arm runs in a separate process. The pre-registered reading
 is in the script's docstring.
 
@@ -66,6 +66,16 @@ them as file settings although a file value has no effect.
 read (the relocated file's `GFLOW_CLI_MAX_CREDITS=9` took effect). Set in `<home>/.env`, it does
 not move `<home>`, as `config.py::_resolve_home` documents.
 
+**`GFLOW_CLI_PROFILE`, measured directly:** `profile_store.resolve_profile(None)` with
+`GFLOW_CLI_PROFILE=spikeprofile` in `./.env` only raised `NoProfilesError`; with the same value
+in the process environment it returned `spikeprofile`. The second run is the positive control
+for the method: the reader works, and the file value does not reach it.
+
+**An invalid value in `./.env` stops every command:** with `GFLOW_CLI_MAX_CREDITS=-1` in
+`./.env`, `gflow --version` and `gflow --help` exit 0, while `gflow docs` and
+`gflow capabilities --json` exit 11. The root group validates `Settings` before it dispatches
+any subcommand (`cli.py`, the `get_settings()` call in `main`).
+
 ## Reading
 
 - A key read through `Settings`, or through a direct read that falls back to `Settings`, is safe
@@ -78,6 +88,9 @@ not move `<home>`, as `config.py::_resolve_home` documents.
   `Settings` field accepts it. #1726 delegates writes of this key to `gflow auth use`, so
   `gflow config` never writes it to a file, but a hand-written `.env` line still has no effect.
 - `gflow doctor`'s deprecated-variable check misses a deprecated key set only in a `.env` file.
+- A command that repairs configuration must not depend on the configuration being valid: with
+  the current start-up order, `gflow config unset` could not remove the very value that breaks
+  every other command.
 
 Not measured: a `<home>/.env` that sets `GFLOW_CLI_HOME` while the process environment does not
 (the `home` field could then disagree with `_resolve_home()`); every arm here set

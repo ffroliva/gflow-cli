@@ -252,12 +252,61 @@ def _run(code: str, cwd: Path, env: dict[str, str]) -> object:
     return {"error": proc.stderr[-400:]}
 
 
+def arm_profile(root: Path) -> None:
+    """``resolve_profile(None)`` with the key in ``./.env`` only, then in the environment."""
+    probe = textwrap.dedent(
+        """
+        import json
+        from gflow_cli.profile_store import resolve_profile
+        try:
+            got = resolve_profile(None)
+        except Exception as exc:
+            got = type(exc).__name__
+        print("PROBE " + json.dumps({"resolve_profile": got}))
+        """
+    )
+    home = root / "profile" / "home"
+    cwd = root / "profile" / "cwd"
+    home.mkdir(parents=True)
+    cwd.mkdir()
+    (cwd / ".env").write_text("GFLOW_CLI_PROFILE=spikeprofile\n", encoding="utf-8")
+    env = _clean_env(home)
+    dotenv_only = _run(probe, cwd, env)
+    env["GFLOW_CLI_PROFILE"] = "spikeprofile"
+    environment = _run(probe, cwd, env)
+    print(json.dumps({"arm": "PROFILE", "dotenv_only": dotenv_only, "environment": environment}))
+
+
+def arm_boot(root: Path) -> None:
+    """Does an invalid value in ``./.env`` stop every command before it runs?"""
+    home = root / "boot" / "home"
+    cwd = root / "boot" / "cwd"
+    home.mkdir(parents=True)
+    cwd.mkdir()
+    (cwd / ".env").write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+    gflow = Path(sys.executable).with_name("gflow" + (".exe" if os.name == "nt" else ""))
+    codes = {}
+    for args in (["--version"], ["--help"], ["docs"], ["capabilities", "--json"]):
+        proc = subprocess.run(  # noqa: S603 — this checkout's console script
+            [str(gflow), *args],
+            cwd=cwd,
+            env=_clean_env(home),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        codes[" ".join(args)] = proc.returncode
+    print(json.dumps({"arm": "BOOT", "invalid ./.env value -> exit code": codes}))
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="gflow-spike-1726-") as tmp:
         root = Path(tmp)
         arm_keys(root)
         arm_precedence(root)
         arm_home(root)
+        arm_profile(root)
+        arm_boot(root)
 
 
 if __name__ == "__main__":
