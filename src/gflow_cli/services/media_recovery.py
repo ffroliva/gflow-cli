@@ -110,6 +110,35 @@ def find_asset_matches(media_id: str, *, profile: str | None) -> list[AssetLooku
         return repo.find_assets_by_flow_media_id(media_id)
 
 
+def _require_video_project(asset: AssetLookup, *, route: str, command: str) -> str:
+    """Validate the catalog facts required by both media check and recovery."""
+    if asset.kind is not AssetKind.VIDEO:
+        raise ConfigurationError(
+            detail=(
+                f"Media {asset.flow_media_id!r} is {asset.kind.value}, and `{command}` "
+                "supports video only. The signed status record comes from the "
+                "clip's own route; image routes do not carry one. See issue #877."
+            ),
+            remediation_hint=(
+                "Nothing to retry — this is a capability gap, not a fault. Open the "
+                "image in Flow and save it from there, or pass a video media id. "
+                "`gflow data list images` shows which rows are images."
+            )
+            if command == "gflow data download"
+            else None,
+            route=route,
+        )
+    if not asset.flow_project_id:
+        raise DataStoreError(
+            detail=(
+                f"Media {asset.flow_media_id!r} has no project id in the catalog, so its "
+                "clip route cannot be built. Re-run `gflow data sync` for the owning project."
+            ),
+            route=route,
+        )
+    return asset.flow_project_id
+
+
 async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     """Check a catalogued clip against Flow's route record, without downloading it."""
     from gflow_cli._cli_helpers import _make_provider_dir  # noqa: PLC0415 - import cycle
@@ -117,30 +146,14 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     from gflow_cli.api.transports.migrated_recover import read_clip_record  # noqa: PLC0415
 
     asset = resolve_asset(media_id, profile=profile, route=_ROUTE_DATA_MEDIA)
-    if asset.kind is not AssetKind.VIDEO:
-        raise ConfigurationError(
-            detail=(
-                f"Media {media_id!r} is {asset.kind.value}, and `gflow data media --check` "
-                "checks video clips only. The signed status record comes from the clip's "
-                "own route; image routes do not carry one. See issue #877."
-            ),
-            route=_ROUTE_DATA_MEDIA,
-        )
-    if not asset.flow_project_id:
-        raise DataStoreError(
-            detail=(
-                f"Media {media_id!r} has no project id in the catalog, so its clip route "
-                "cannot be built. Re-run `gflow data sync` for the owning project."
-            ),
-            route=_ROUTE_DATA_MEDIA,
-        )
+    project_id = _require_video_project(
+        asset, route=_ROUTE_DATA_MEDIA, command="gflow data media --check"
+    )
 
     settings = get_settings()
     profile_dir = _make_provider_dir(asset.profile_name)
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        record = await read_clip_record(
-            client.page, project_id=asset.flow_project_id, media_id=media_id
-        )
+        record = await read_clip_record(client.page, project_id=project_id, media_id=media_id)
 
     if record is None:
         state, failure_message = "not_found_on_flow", None
@@ -151,6 +164,9 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     elif record.is_running:
         state, failure_message = "still_running", None
         flow_status, workflow_id = record.status, record.workflow_id
+    elif record.status is None:
+        state, failure_message = "unknown", None
+        flow_status, workflow_id = None, record.workflow_id
     else:
         state = "failed"
         failure_message = record.failure_message
@@ -166,21 +182,23 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
         for local in asset.local_files
         if local.path is not None and local.path.is_file()
     )
-    if (
+    if existing_files:
+        local_state = "stored"
+    elif asset.status.endswith("_SUCCESSFUL"):
+        local_state = "generated_not_stored"
+    elif (
         operation is not None and operation.status is OperationStatus.FAILED
     ) or asset.status.endswith("_FAILED"):
         local_state = "failed"
     elif asset.status in {"pending", "MEDIA_GENERATION_STATUS_ACTIVE"}:
         local_state = "pending"
-    elif existing_files:
-        local_state = "stored"
     else:
         local_state = "generated_not_stored"
 
     return MediaCheck(
         media_id=media_id,
         profile_name=asset.profile_name,
-        project_id=asset.flow_project_id,
+        project_id=project_id,
         state=state,
         flow_status=flow_status,
         workflow_id=workflow_id,
@@ -229,34 +247,7 @@ async def download_media(
     from gflow_cli.api.transports.migrated_recover import recover_clip  # noqa: PLC0415
 
     asset = resolve_asset(media_id, profile=profile, route=_ROUTE)
-    if asset.kind is not AssetKind.VIDEO:
-        # #877: the signed URL comes from the `as29s` record a clip route emits, which
-        # is a video mechanism — an image's route never emits one. Accepting the id
-        # anyway cost 45 s in a browser and then produced three guesses (wrong project,
-        # trashed clip, "retry with a simpler prompt") for a condition this row states
-        # outright. Refuse here, on what the catalog already knows.
-        raise ConfigurationError(
-            detail=(
-                f"Media {media_id!r} is {asset.kind.value}, and `gflow data download` "
-                "recovers video only. The signed URL it needs comes from the record "
-                "Flow emits when a clip's own route loads, and an image's route does "
-                "not carry one. Tracking the image path in issue #877."
-            ),
-            remediation_hint=(
-                "Nothing to retry — this is a capability gap, not a fault. Open the "
-                "image in Flow and save it from there, or pass a video media id. "
-                "`gflow data list images` shows which rows are images."
-            ),
-            route=_ROUTE,
-        )
-    if not asset.flow_project_id:
-        raise DataStoreError(
-            detail=(
-                f"Media {media_id!r} has no project id in the catalog, so its clip route "
-                "cannot be built. Re-run `gflow data sync` for the owning project."
-            ),
-            route=_ROUTE,
-        )
+    project_id = _require_video_project(asset, route=_ROUTE, command="gflow data download")
 
     settings = get_settings()
     target_dir = out_dir or settings.output_dir
@@ -265,7 +256,7 @@ async def download_media(
     async with FlowApiClient(profile_dir=profile_dir) as client:
         clip = await recover_clip(
             client.page,
-            project_id=asset.flow_project_id,
+            project_id=project_id,
             media_id=media_id,
             out_dir=target_dir,
         )
@@ -282,7 +273,7 @@ async def download_media(
         media_id=media_id,
         workflow_id=clip.workflow_id,
         profile_name=asset.profile_name,
-        project_id=asset.flow_project_id,
+        project_id=project_id,
         path=clip.path,
         bytes=clip.bytes,
     )

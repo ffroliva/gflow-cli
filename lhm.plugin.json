@@ -863,7 +863,7 @@
     },
     {
       "name": "gflow_check_media",
-      "description": "Check a catalogued video media ID against Flow's own generation record without downloading the clip or spending credits. Returns Flow's state and the local operation and file state.",
+      "description": "Check a catalogued video media ID against Flow's own generation record without downloading the clip. Reports Flow's state and any existing local files.",
       "inputSchema": {
         "properties": {
           "media_id": {

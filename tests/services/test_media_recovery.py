@@ -16,7 +16,7 @@ import pytest
 
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError, DataStoreError
+from gflow_cli.errors import ConfigurationError, DataStoreError, WireFormatError
 from gflow_cli.services.media_recovery import (
     DownloadedMedia,
     check_media,
@@ -289,7 +289,10 @@ def flow_answers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Any]:
 
     async def _read(_page: Any, **kwargs: Any) -> Any:
         assert kwargs["project_id"] == "flow-proj-alice-000"
-        return answers.pop(0)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     async def _never(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
         raise AssertionError("the check downloaded the clip")
@@ -376,6 +379,56 @@ class TestCheckMedia:
 
         assert result.local_state == "failed"
         assert result.catalog_status == "pending"
+
+    @pytest.mark.parametrize("has_local_file", [False, True])
+    @pytest.mark.asyncio
+    async def test_successful_clip_wins_over_failed_download_operation_896(
+        self,
+        catalog: Path,
+        flow_answers: list[Any],
+        tmp_path: Path,
+        has_local_file: bool,
+    ) -> None:
+        _set_asset_status(catalog, "MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        _set_operation_status(catalog, "failed")
+        if has_local_file:
+            asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+            written = tmp_path / "recovered.mp4"
+            written.write_bytes(MP4)
+            record_local_file(asset, written, len(MP4))
+        flow_answers.append(_flow_record(3))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == ("stored" if has_local_file else "generated_not_stored")
+
+    @pytest.mark.asyncio
+    async def test_unknown_flow_status_is_not_reported_as_failed_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(_flow_record(None))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.state == "unknown"
+        assert result.failure_message is None
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_flow_reply_is_not_reported_as_not_found_1484(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(
+            WireFormatError(
+                detail="unreadable status reply after 3 loads",
+                remediation_hint="If playable, re-run once.",
+                route="batchexecute:as29s",
+            )
+        )
+
+        with pytest.raises(WireFormatError, match="unreadable status reply") as exc:
+            await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert "re-run once" in (exc.value.remediation_hint or "")
 
     @pytest.mark.parametrize("raw", ["pending", "MEDIA_GENERATION_STATUS_ACTIVE"])
     @pytest.mark.asyncio

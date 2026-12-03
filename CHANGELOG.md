@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `gflow data media --check` reports an unknown Flow state when a record has no status and no longer treats a successful clip as failed because its download operation failed. Repeated unreadable status replies raise the typed wire-format error with a one-time rerun hint (#897).
 - `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
   a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
 - `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key

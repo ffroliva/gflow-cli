@@ -242,6 +242,19 @@ async def read_clip_record(
     watch = await _watch_clip_route(
         page, media_id=media_id, project_id=project_id, wait_s=wait_s, require_url=False
     )
+    if watch.unreadable_on == watch.attempt:
+        raise WireFormatError(
+            detail=(
+                f"migrated host: unreadable status reply for {media_id} after "
+                f"{watch.attempt} load(s) ({watch.elapsed_s:.0f}s including navigation)."
+            ),
+            remediation_hint=(
+                "Flow's status reply could not be read. If the clip is visible and "
+                "playable, re-run once: the record is fetched as the route loads and "
+                "a slow load can miss the window."
+            ),
+            route=_ROUTE,
+        )
     record = watch.found.get("record")
     return record if isinstance(record, GenerationRecord) else None
 

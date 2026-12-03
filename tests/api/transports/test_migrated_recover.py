@@ -549,6 +549,40 @@ async def test_a_reload_that_times_out_is_the_typed_no_url_error_1484(tmp_path: 
 
 
 @pytest.mark.asyncio
+async def test_a_status_check_does_not_report_a_lost_reply_as_absent_1484() -> None:
+    class _AlwaysUnreadable(FakePage):
+        def __init__(self) -> None:
+            super().__init__()
+            self._request_handlers: list[Any] = []
+
+        def on(self, event: str, handler: Any) -> None:
+            if event == "request":
+                self._request_handlers.append(handler)
+            else:
+                super().on(event, handler)
+
+        def remove_listener(self, event: str, handler: Any) -> None:
+            if event == "request" and handler in self._request_handlers:
+                self._request_handlers.remove(handler)
+            else:
+                super().remove_listener(event, handler)
+
+        async def goto(self, url: str, **_: Any) -> None:
+            self.gotos.append(url)
+            request = type("Req", (), {"url": _Unreadable.url})()
+            for handler in list(self._request_handlers):
+                handler(request)
+            response = _UnreadableFor(MEDIA_ID)
+            response.request = request  # type: ignore[attr-defined]
+            for handler in list(self._handlers):
+                await handler(response)
+
+    with pytest.raises(WireFormatError, match=r"unreadable .* 3 load\(s\)") as exc:
+        await _read_record(_AlwaysUnreadable(), wait_s=0.01)
+    assert "re-run once" in (exc.value.remediation_hint or "")
+
+
+@pytest.mark.asyncio
 async def test_a_reply_requested_by_the_previous_load_is_charged_to_that_load_1484() -> None:
     """The loss belongs to the load that SENT the request, even when its response handler
     only starts after the next load began."""

@@ -2155,7 +2155,7 @@ See [#865](https://github.com/ffroliva/gflow-cli/issues/865) and
 
 ## `gflow data media`
 
-Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), and any local paths or cloud URIs. Use `--check` to load the clip's Flow route and read the same generation record used by `gflow data download`; this opens the profile browser but does not download the clip or spend credits. The result distinguishes `generated`, `still_running`, `failed`, and `not_found_on_flow`, and reports the catalog status plus existing local files. A media ID must already be in the local catalog so gflow can resolve its profile and project.
+Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), and any local paths or cloud URIs. Use `--check` to load the clip's Flow route and read the same generation record used by `gflow data download`; this opens the profile browser but does not download the clip or spend credits. The result distinguishes `generated`, `still_running`, `failed`, `unknown` (Flow returned a record without a recognized status), and `not_found_on_flow` (no record arrived). If every load loses an unreadable reply, the command raises the same typed wire-format error as download recovery, with a one-time rerun hint. It also reports the catalog status plus existing local files. A media ID must already be in the local catalog so gflow can resolve its profile and project.
 
 Without `--profile` the lookup spans **every profile** in the catalog — matching the cross-profile default of `gflow data list`. Pass `--profile NAME` to scope to a specific profile (this is the way to disambiguate the rare case where two profiles share the same Flow `media_id`; the command refuses to guess and lists the candidates annotated with `kind`). See [#87](https://github.com/ffroliva/gflow-cli/issues/87).
 
@@ -2173,7 +2173,7 @@ Options:
   --json                Alias for -o json.
 ```
 
-The JSON object has `media_id`, `state`, `profile`, `project_id`, `workflow_id`, `flow_status`, `failure_message`, `local_state`, `catalog_status`, and `local_files`. `state` is Flow's answer: `generated`, `still_running`, `failed`, or `not_found_on_flow`. `local_state` reports the catalog's operation state (`failed` or `pending`) or whether a generated clip has an existing local file (`stored` / `generated_not_stored`). The check refuses an ID absent from the local catalog because it cannot determine the owning profile and project.
+The JSON object has `media_id`, `state`, `profile`, `project_id`, `workflow_id`, `flow_status`, `failure_message`, `local_state`, `catalog_status`, and `local_files`. `state` is Flow's answer: `generated`, `still_running`, `failed`, `unknown`, or `not_found_on_flow`. `local_state` is `stored` when a recorded local file exists, `generated_not_stored` when the asset status is successful but no local file exists, `failed` when the operation or asset failed, or `pending` for an unfinished asset. A successful asset status takes precedence over a failed download operation. The check refuses an ID absent from the local catalog because it cannot determine the owning profile and project.
 
 **Example output:**
 
