@@ -272,6 +272,7 @@ markers = [
     "e2e: real Flow API tests; require GFLOW_CLI_E2E_PROFILE env var; opt-in via -m e2e",
     # Cost sub-markers (each test carries 'e2e' PLUS one or more of these):
     "e2e_auth: auth/session/health tests — zero credits, needs browser only",
+    "canary: the $0 image probe the unattended nightly canary runs; pinned by tests/scripts/test_canary_selection.py",
     "e2e_image: image generation (Imagen) — ZERO credits; subject to a daily cap",
     "e2e_video: spends Veo credits (text-to-video or image-to-video) — slowest",
     "e2e_batch: batch image generation — ZERO credits; consumes more of the daily image cap",

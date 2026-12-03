@@ -327,9 +327,18 @@ profile paths, which the sanitization contract keeps off the public issue.
 
 ### Scope
 
-`-m e2e_auth` only ($0, no reCAPTCHA); fast-follow adds `e2e_scene` ($0). Credit
-tiers (`e2e_image` / `e2e_video` / `smoke`) stay **strictly manual** via
-`/gflow:live-verify` — no unattended credit spend on a personal account.
+`-m "e2e_auth or canary"`, $0. `e2e_auth` never mints a reCAPTCHA token, so the
+`canary` marker adds a pinned **image probe**: one plain `image t2i`, one
+`image generate --ref <local file>` (image-to-image), and one MCP
+`gflow_generate_image`. That is three images a night against the account's daily image
+cap and zero credits, and it exercises the headless reCAPTCHA mint and the direct
+request that every generation depends on. A probe failure is a `RED` like any other.
+`tests/scripts/test_canary_selection.py` pins the list and fails if `canary` is put on
+anything that spends credits. The tier is capped at 100 minutes (the scheduled task's
+limit is two hours, so a capped run still publishes); a run that reaches the cap is a
+`RED` whose **Reason:** says so, not a run with zero failures. The whole generation tiers (`e2e_image` / `e2e_video` /
+`smoke`) stay **strictly manual** via `/gflow:live-verify` — no unattended credit spend
+on a personal account.
 
 ### Run it
 
@@ -339,10 +348,11 @@ uv run python scripts/canary/run_canary.py --profile <name> --dry-run
 ```
 
 Generation markers (`e2e_image`, `e2e_video`, `e2e_batch`, `e2e_character`,
-`smoke`) are **refused outright** — the canary never drives a real generation
-unattended. (Only `e2e_video` spends credits; the image tiers are refused because
-they drive a live browser and draw on the daily image cap, not because they bill.)
-Run those manually via `/gflow:live-verify`.
+`smoke`) are **refused outright** in `--markers` — the canary never runs a whole
+generation tier unattended. (Only `e2e_video` spends credits; the image tiers are
+refused because 100+ tests would exhaust the daily image cap, not because they bill.)
+The three-image `canary` probe above is the only generation it runs. Run the rest
+manually via `/gflow:live-verify`.
 
 ### Schedule it
 

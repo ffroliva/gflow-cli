@@ -33,7 +33,7 @@ param(
     [string]$RepoRoot = (Resolve-Path "$PSScriptRoot\..\.."),
     [string]$Time = '03:00',
     [string]$TaskName = 'gflow-canary',
-    [string]$Markers = 'e2e_auth',
+    [string]$Markers = 'e2e_auth or canary',
     # A project the profile owns: the migrated selector-drift e2e skips without it (#1083).
     [string]$Project = ''
 )
@@ -69,7 +69,7 @@ $trigger   = New-ScheduledTaskTrigger -Daily -At $Time
 # StartWhenAvailable catches up after a missed night rather than skipping it.
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -Priority 5 `
     -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries `
-    -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+    -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
     -Settings $settings -Description 'Nightly gflow live-e2e canary (#502)' -Force | Out-Null

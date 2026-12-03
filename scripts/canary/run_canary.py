@@ -28,8 +28,10 @@ the run's state or title. A ``MODEL-DRIFT`` section follows (#1550): ``gflow doc
 ``models.catalog_drift`` check for the canary's profile, which compares Flow's model catalog
 with gflow's model list. It gates nothing either.
 
-Scope: ``-m e2e_auth`` only ($0, no reCAPTCHA). Generation tiers are refused outright
-(see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring is not enforcement.
+Scope: ``-m "e2e_auth or canary"`` ($0). ``e2e_auth`` mints no reCAPTCHA token; ``canary``
+is a pinned three-image probe that does (see ``DEFAULT_MARKERS``). Whole generation tiers
+are refused outright (see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring is not
+enforcement.
 
 Publishing is sanitized for a public repo: SHA, counts, duration, failure class,
 and failing test *base* names. Never raw logs, profile paths, prompts, signed
@@ -76,18 +78,27 @@ GREEN, RED, AUTH_EXPIRED, DEFERRED = "GREEN", "RED", "AUTH-EXPIRED", "DEFERRED"
 #: honest — a separator that could appear in a name would collide sets.
 NUL_SEP = chr(0)
 
-# Wall-clock cap on the tier. Task Scheduler's own limit is an hour, but hitting
-# THAT kills the process before it can publish — a hung browser would produce
-# silence, which reads identically to "the machine was off". Cap here instead so
-# a hang still reports.
-_TIER_TIMEOUT_S = 45 * 60
+# Wall-clock cap on the tier. Task Scheduler's own limit (register_task.ps1, two hours)
+# kills the process before it can publish — a hung browser would produce silence, which
+# reads identically to "the machine was off". Cap here instead so a hang still reports.
+# Measured 2026-12-03: the 205-test e2e_auth tier was still moving at the old 45-minute
+# cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
+_TIER_TIMEOUT_S = 100 * 60
+_TIMEOUT_MARK = "CanaryTimeout"
 
 # Tiers that drive a REAL generation against the live account. #502 is explicit that
 # they stay manual; relying on the default value of --markers is not enforcement.
 # Note the reason is not uniformly "credits": e2e_video spends Veo credits, while the
 # image tiers cost nothing and instead draw on the daily image cap and exercise
-# reCAPTCHA. Either way they are not safe to run unattended.
+# reCAPTCHA. Either way the WHOLE tier is not safe to run unattended.
 _MANUAL_ONLY_MARKERS = ("e2e_image", "e2e_video", "e2e_batch", "e2e_character", "smoke")
+
+# The one exception is the `canary` marker: three named $0 image tests (one plain t2i, one
+# i2i from a local reference, one MCP generation), so the nightly exercises the headless
+# reCAPTCHA mint, which no e2e_auth test reaches. Three images a night against the daily
+# cap, zero credits. tests/scripts/test_canary_selection.py pins the list and forbids the
+# marker on anything that spends credits.
+DEFAULT_MARKERS = "e2e_auth or canary"
 
 # Profile-state preconditions: they fail closed BEFORE any browser starts, so
 # nothing was exercised and the run says nothing about Flow.
@@ -281,8 +292,24 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
         proc = _run(argv, env=_child_env(profile, project), timeout=_TIER_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # Report the hang rather than letting Task Scheduler kill us silently.
-        return 1, "E   CanaryTimeout: tier exceeded the wall-clock cap", time.monotonic() - started
+        return (
+            1,
+            f"E   {_TIMEOUT_MARK}: tier exceeded the wall-clock cap",
+            time.monotonic() - started,
+        )
     return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
+
+
+def run_note(state: str, rc: int, output: str) -> str:
+    """The **Reason:** line for a run whose counts alone would mislead."""
+    if state == DEFERRED and rc == 0:
+        return "every selected test skipped — nothing exercised Flow"
+    if _TIMEOUT_MARK in output:
+        return (
+            f"the tier ran past its {_TIER_TIMEOUT_S // 60}-minute cap and was stopped, so no "
+            "test result was recorded; the zero counts are not zero failures"
+        )
+    return ""
 
 
 def parse_junit(path: Path) -> tuple[int, int, int, tuple[str, ...]]:
@@ -506,7 +533,9 @@ def main() -> int:
     )
     p.add_argument("--profile", default=os.environ.get("GFLOW_CLI_E2E_PROFILE", ""))
     p.add_argument("--issue", type=int, default=int(os.environ.get("GFLOW_CANARY_ISSUE", 0)))
-    p.add_argument("--markers", default="e2e_auth", help="pytest -m expression ($0 tiers only)")
+    p.add_argument(
+        "--markers", default=DEFAULT_MARKERS, help="pytest -m expression ($0 tiers only)"
+    )
     p.add_argument(
         "--project",
         default=os.environ.get("GFLOW_CLI_E2E_PROJECT", ""),
@@ -552,11 +581,7 @@ def main() -> int:
         if rc != 0 and not is_precondition_failure(output):
             after = probe_auth(args.profile)
         state = classify(True, rc, output, after, passed)
-        note = (
-            "every selected test skipped — nothing exercised Flow"
-            if state == DEFERRED and rc == 0
-            else ""
-        )
+        note = run_note(state, rc, output)
         result = Result(state, passed, failed, skipped, secs, failing, note)
     else:
         result = Result(state=classify(False, None, ""))
