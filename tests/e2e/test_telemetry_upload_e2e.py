@@ -15,7 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,18 @@ from tests.e2e.conftest import InstalledGFlow
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_telemetry]
 
-WRANGLER_DIR = Path(r"C:\development\github\gflow-telemetry-endpoint")
+ENDPOINT_DIR_ENV = "GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR"
+DEFAULT_WRANGLER_DIR = Path(r"C:\development\github\gflow-telemetry-endpoint")
+
+
+def resolve_wrangler_dir(env: Mapping[str, str] | None = None) -> Path:
+    """Resolve the telemetry endpoint checkout directory from env or the default path."""
+    source = os.environ if env is None else env
+    raw = source.get(ENDPOINT_DIR_ENV, "").strip()
+    return Path(raw) if raw else DEFAULT_WRANGLER_DIR
+
+
+WRANGLER_DIR = resolve_wrangler_dir()
 CLOUDFLARE_ACCOUNT_ID = "6e84ee0d4c899e5b5fa648302e0bfba9"
 
 # Spec allow-listed fields + edge country + crosses + reports
@@ -79,15 +90,13 @@ CI_VARS = {
 }
 
 
-def is_live_enabled() -> bool:
-    """Whether live Cloudflare endpoint testing is opted in and wrangler is available."""
-    if os.environ.get("GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD") != "1":
-        return False
-    if not os.environ.get("CLOUDFLARE_ACCOUNT_ID"):
-        return False
+def _has_wrangler(cwd: Path | None = None) -> bool:
+    """Whether `npx wrangler --version` succeeds."""
     try:
         res = subprocess.run(
             ["npx", "wrangler", "--version"],
+            cwd=str(cwd) if cwd is not None and cwd.is_dir() else None,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=15,
@@ -98,12 +107,51 @@ def is_live_enabled() -> bool:
         return False
 
 
+def is_live_enabled() -> bool:
+    """Whether live Cloudflare endpoint testing is opted in and wrangler is available."""
+    if os.environ.get("GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD") != "1":
+        return False
+    if not os.environ.get("CLOUDFLARE_ACCOUNT_ID"):
+        return False
+    if not WRANGLER_DIR.is_dir():
+        return False
+    return _has_wrangler(WRANGLER_DIR)
+
+
+def local_worker_skip_reason(
+    wrangler_dir: Path | None = None,
+    *,
+    wrangler_check: Callable[[Path], bool] = _has_wrangler,
+) -> str | None:
+    """Return a skip reason when the local Worker prerequisites are missing, else None."""
+    endpoint_dir = WRANGLER_DIR if wrangler_dir is None else wrangler_dir
+    if not endpoint_dir.is_dir():
+        return (
+            f"Local Worker test requires an endpoint checkout at {endpoint_dir} "
+            f"(set {ENDPOINT_DIR_ENV} to the gflow-telemetry-endpoint checkout) "
+            "and functional npx wrangler"
+        )
+    if not wrangler_check(endpoint_dir):
+        return (
+            f"Local Worker test requires functional npx wrangler in {endpoint_dir} "
+            f"(override checkout path via {ENDPOINT_DIR_ENV})"
+        )
+    return None
+
+
 requires_live = pytest.mark.skipif(
     not is_live_enabled(),
     reason=(
         "Live upload requires GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD=1, "
-        "CLOUDFLARE_ACCOUNT_ID, and functional npx wrangler"
+        "CLOUDFLARE_ACCOUNT_ID, an endpoint checkout "
+        f"({ENDPOINT_DIR_ENV}), and functional npx wrangler"
     ),
+)
+
+_LOCAL_WORKER_SKIP_REASON = local_worker_skip_reason()
+requires_local_worker = pytest.mark.skipif(
+    _LOCAL_WORKER_SKIP_REASON is not None,
+    reason=_LOCAL_WORKER_SKIP_REASON or "",
 )
 
 
@@ -799,6 +847,7 @@ def test_do_not_track_stops_the_upload(
         )
 
 
+@requires_local_worker
 def test_410_stops_the_client_for_good(
     installed_gflow: InstalledGFlow,
     clean_home: tuple[Path, dict[str, str]],
