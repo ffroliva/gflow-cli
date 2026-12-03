@@ -237,7 +237,10 @@ def describe_invalid(exc: ValidationError) -> InvalidValue:
         return InvalidValue(_reason(spec, None, message), spec)
     origin, path, key, raw = hit
     shown = _safe(spec, raw)
-    return InvalidValue(_reason(spec, raw, message), spec, key, shown, origin, path)
+    # Redact the input Settings refused: the file may hold another value by now.
+    rejected = errors[0].get("input")
+    reason = _reason(spec, rejected if isinstance(rejected, str) else None, message)
+    return InvalidValue(reason, spec, key, shown, origin, path)
 
 
 def _spec_for_field(name: str) -> KeySpec | None:

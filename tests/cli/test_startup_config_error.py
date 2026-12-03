@@ -192,6 +192,26 @@ def test_json_from_the_environment_names_env_as_the_origin(
     assert error["remediation_hint"] == "unset GFLOW_CLI_MAX_CREDITS in your shell environment"
 
 
+@pytest.mark.parametrize(
+    ("args", "as_json"),
+    [
+        (("models", "--json", "show", "narwhal"), True),
+        (("models", "-o", "json", "show", "narwhal"), True),
+        (("models", "--json", "show", "narwhal", "-o", "id"), False),
+    ],
+)
+def test_a_format_inherited_from_the_group_selects_the_json_error(
+    files: tuple[Path, Path], args: tuple[str, ...], as_json: bool
+) -> None:
+    """`models show` inherits its group's format; a leaf's own choice still wins."""
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+
+    result = _run(*args)
+
+    assert result.exit_code == 11
+    assert (result.stdout != "") is as_json, result.stdout
+
+
 def test_json_on_a_command_without_json_output_prints_text(files: tuple[Path, Path]) -> None:
     """Only a command that offers ``--json`` gets the JSON error; Click's parser decides."""
     files[1].write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")

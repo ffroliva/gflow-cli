@@ -810,8 +810,9 @@ def test_effective_of_an_empty_value_matches_settings(files: tuple[Path, Path], 
     effective = _effective_beside_an_invalid_value(files[1], f"{key}=", key)
     try:
         applied = _applied(key)
-    except ValueError:
-        return  # Settings refuses an empty value for this field: nothing applies to compare
+    except ValueError:  # Settings refuses an empty value for this field: nothing applies
+        assert effective is None
+        return
     assert effective == applied
 
 
@@ -972,6 +973,20 @@ def test_a_short_url_user_keeps_the_validator_reason(files: tuple[Path, Path]) -
     assert "u@" not in str(info.value)
 
 
+def test_the_rejected_url_is_redacted_even_when_the_file_changes_afterwards(
+    files: tuple[Path, Path],
+) -> None:
+    """Redact the input Settings refused, not whatever the file holds when the error is shown."""
+    from pydantic import ValidationError
+
+    files[1].write_text("GFLOW_CLI_STORAGE_URI=ftp://u:hunter2@host\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as info:
+        Settings()
+    files[1].write_text("GFLOW_CLI_STORAGE_URI=ftp://host\n", encoding="utf-8")
+
+    assert "hunter2" not in config_store.describe_invalid(info.value).reason
+
+
 def test_json_rows_name_the_deprecated_key_that_sets_them(files: tuple[Path, Path]) -> None:
     files[1].write_text("GFLOW_CLI_HEADLESS=true\n", encoding="utf-8")
 
@@ -1023,6 +1038,24 @@ def test_an_empty_home_in_the_environment_beats_the_local_file(
     assert profile_store.get_default_profile() == "bob"
     assert config_store.get("GFLOW_CLI_PROFILE").effective == "bob"
     assert config_store.get("GFLOW_CLI_DB_PATH").effective == str(default / "gflow.db")
+
+
+def test_a_home_that_is_a_regular_file_still_lists_every_setting(
+    tmp_path: Path, files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """<home>/.env moves Settings' home (#1746); a file there must not stop `config list`."""
+    from gflow_cli import paths
+
+    home_env, _ = files
+    not_a_dir = tmp_path / "not-a-dir"
+    not_a_dir.write_text("", encoding="utf-8")
+    home_env.write_text(f"GFLOW_CLI_HOME={not_a_dir}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: home_env.parent)
+
+    rows = {e.key: e for e in config_store.entries(include_unset=True)}
+
+    assert rows["GFLOW_CLI_PROFILE"].effective is None
 
 
 def test_a_promoted_name_is_dropped_once_the_shell_no_longer_holds_it(

@@ -91,7 +91,7 @@ def config_path(root: Path | None = None) -> Path:
 
 def _profile_names(root: Path) -> list[str]:
     """Names of the `profile_*` directories under *root*, sorted."""
-    if not root.exists():
+    if not root.is_dir():
         return []
     return [
         entry.name[len(PROFILE_DIR_PREFIX) :]

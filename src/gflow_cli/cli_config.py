@@ -124,7 +124,10 @@ def list_cmd(show_origin: bool, include_unset: bool, as_json: bool, output_forma
 @click.option("--show-origin", is_flag=True, help="Prefix the value with where it comes from.")
 @output_format_option(allow_id=False)
 def get_cmd(key: str, show_origin: bool, as_json: bool, output_format: str) -> None:
-    """Print the value gflow uses for KEY; exit 1, printing nothing, when no value applies."""
+    """Print the value gflow uses for KEY; exit 1, printing nothing, when no value applies.
+
+    With --json, exit 0 and report `effective: null` instead.
+    """
     with _errors("get", as_json=as_json):
         e = config_store.get(key)
     if as_json:  # always the same fields, so a reader never guesses which are missing

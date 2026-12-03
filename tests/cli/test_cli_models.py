@@ -159,22 +159,26 @@ def test_bare_models_is_an_alias_of_models_list(extra: list[str]) -> None:
     assert bare.output == listed.output
 
 
-def _mcp_entries() -> list[dict[str, Any]]:
-    from gflow_cli.mcp.tools import gflow_list_models
-
-    catalog = asyncio.run(gflow_list_models())
+def _entries(catalog: dict[str, Any]) -> list[dict[str, Any]]:
     return [m for kind in ("image", "video") for m in catalog[kind]["models"]]
 
 
+def _mcp_entries() -> list[dict[str, Any]]:
+    from gflow_cli.mcp.tools import gflow_list_models
+
+    return _entries(asyncio.run(gflow_list_models()))
+
+
+# Ids come from the pure catalog: the MCP tool records telemetry, so it runs only inside a
+# test, after the autouse fixtures have isolated the home and switched telemetry off.
 @pytest.mark.parametrize(
-    ("model_id", "entry"),
-    [(i, e) for e in _mcp_entries() for i in (e["name"], *e["aliases"])],
-    ids=lambda v: v if isinstance(v, str) else "",
+    ("model_id", "name"),
+    [(i, e["name"]) for e in _entries(build_catalog()) for i in (e["name"], *e["aliases"])],
+    ids=lambda v: str(v),
 )
-def test_models_show_json_is_the_mcp_entry_for_that_model(
-    model_id: str, entry: dict[str, Any]
-) -> None:
+def test_models_show_json_is_the_mcp_entry_for_that_model(model_id: str, name: str) -> None:
     """One serializer: `show --json` emits exactly what gflow_list_models carries."""
+    [entry] = [e for e in _mcp_entries() if e["name"] == name]
     result = _invoke("show", model_id, "--json")
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == entry, model_id

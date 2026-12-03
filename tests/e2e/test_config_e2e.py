@@ -63,7 +63,9 @@ def sandbox(installed_gflow: InstalledGFlow, tmp_path: Path) -> Sandbox:
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.upper().startswith("GFLOW") and k.upper() not in ("DO_NOT_TRACK", "PYTHONPATH")
+        # FLOW_CLI_* too: gflow promotes a legacy name to its GFLOW_CLI_* key at start-up.
+        if not k.upper().startswith(("GFLOW", "FLOW_CLI_"))
+        and k.upper() not in ("DO_NOT_TRACK", "PYTHONPATH")
     }
     env.update(GFLOW_CLI_HOME=str(home), GFLOW_CLI_UPDATE_CHECK="0", PYTHONUTF8="1")
     return Sandbox(installed_gflow.gflow, home, work, env)

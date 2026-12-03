@@ -581,14 +581,23 @@ def wants_json_output(root: click.Group, args: list[str]) -> bool:
     """Whether *args* ask the command they name for JSON (``--json`` or ``-o json``).
 
     For a failure raised before the command runs: Click's own parser decides, as for
-    ``--help --json``, so a ``--json`` that is another option's value does not count.
+    ``--help --json``, so a ``--json`` that is another option's value does not count. A
+    level that picks no format other than ``table`` inherits its group's, as ``models``
+    subcommands do.
     """
-    *_, (cmd, _, opts, _) = _parsed_levels(root, args)
-    if not any(p.name == "json_alias" for p in cmd.params):
+    levels = list(_parsed_levels(root, args))
+    if not any(p.name == "json_alias" for p in levels[-1][0].params):
         return False
-    formats = (p.name for p in cmd.params if isinstance(p, OutputFormatOption) and p.name)
-    chosen = (str(opts.get(name, "")).lower() for name in formats)
-    return "help_json" in opts or "json" in chosen
+    chosen = ""
+    for cmd, _, opts, _ in levels:
+        if not any(p.name == "json_alias" for p in cmd.params):
+            continue
+        formats = (p.name for p in cmd.params if isinstance(p, OutputFormatOption) and p.name)
+        picked = [str(opts.get(n, "")).lower() for n in formats]
+        if "help_json" in opts:
+            picked = ["json"]
+        chosen = next((f for f in picked if f and f != "table"), chosen)
+    return chosen == "json"
 
 
 def _parsed_levels(

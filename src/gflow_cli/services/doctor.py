@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shlex
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -509,7 +510,7 @@ def _check_unknown_keys() -> list[Finding]:
             "warn",
             f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
             f"correct its spelling (`gflow config list --all` lists the keys) or remove it: "
-            f"gflow config unset {key}{' --local' if Path(path) == local else ''}",
+            f"gflow config unset {shlex.quote(key)}{' --local' if Path(path) == local else ''}",
         )
         for key, path in config_store.unknown_keys()
     ]
