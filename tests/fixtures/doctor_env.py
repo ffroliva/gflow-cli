@@ -32,6 +32,7 @@ CHECK_IDS = (
     "env.deprecated_vars",
     "env.browsers_missing",
     "env.browser_proxy",
+    "env.unknown_keys",
     "auth.files_present",
     "auth.wire_read",
     "models.catalog_drift",
@@ -39,10 +40,12 @@ CHECK_IDS = (
 
 
 @pytest.fixture
-def healthy_doctor_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def healthy_doctor_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Make the env-shaped checks pass: browsers installed, auth present."""
     for var in ("GFLOW_CLI_PREFER_CLASSIC", "GFLOW_CLI_FORCE_AGENT_UI", "GEMINI_API_KEY"):
         monkeypatch.delenv(var, raising=False)
+    # env.unknown_keys (#1726) reads ./.env: never the developer's own.
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "gflow_cli.browser_manager.installed_chromium_version",
         lambda: "139.0.7258.5",

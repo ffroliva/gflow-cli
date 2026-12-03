@@ -11,9 +11,8 @@ import av
 import numpy as np
 import pytest
 
-from tests.e2e.test_telemetry_local_e2e import InstalledGFlow
+from tests.e2e.conftest import InstalledGFlow
 from tests.e2e.test_telemetry_local_e2e import clean_home as _clean_home_fixture  # noqa: F401
-from tests.e2e.test_telemetry_local_e2e import installed_gflow as _installed_gflow_fixture  # noqa: F401
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_media]
 
@@ -56,7 +55,7 @@ def _audio(path: Path, *, frequency: float) -> None:
 @pytest.fixture
 def installed_chain_gflow(request: pytest.FixtureRequest) -> InstalledGFlow:
     """Add the optional media dependencies to the already-installed wheel's venv."""
-    installed_gflow = request.getfixturevalue("_installed_gflow_fixture")
+    installed_gflow = request.getfixturevalue("installed_gflow")
     assert isinstance(installed_gflow, InstalledGFlow)
     result = subprocess.run(
         [

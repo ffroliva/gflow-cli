@@ -16,16 +16,15 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pytest_bdd import given, scenarios, then, when
 
-from tests.e2e.test_telemetry_local_e2e import InstalledGFlow
+from tests.e2e.conftest import InstalledGFlow
 from tests.e2e.test_telemetry_local_e2e import clean_home as _clean_home_fixture  # noqa: F401
-from tests.e2e.test_telemetry_local_e2e import installed_gflow as _installed_gflow_fixture  # noqa: F401
 
 scenarios("../features/audio_narrate_e2e.feature")
 
 
 @pytest.fixture
 def installed_tts_gflow(request: pytest.FixtureRequest) -> InstalledGFlow:
-    installed = request.getfixturevalue("_installed_gflow_fixture")
+    installed = request.getfixturevalue("installed_gflow")
     assert isinstance(installed, InstalledGFlow)
     result = subprocess.run(
         [
@@ -188,7 +187,7 @@ def test_gemini_narration_e2e_skips_without_dedicated_key(
     key = os.environ.get("GFLOW_CLI_GEMINI_TTS_API_KEY", "").strip()
     if not key:
         pytest.skip("GFLOW_CLI_GEMINI_TTS_API_KEY is unset; Gemini TTS e2e was not requested")
-    installed = request.getfixturevalue("_installed_gflow_fixture")
+    installed = request.getfixturevalue("installed_gflow")
     clean = request.getfixturevalue("_clean_home_fixture")
     assert isinstance(installed, InstalledGFlow)
     assert isinstance(clean, tuple)

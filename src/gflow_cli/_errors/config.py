@@ -15,8 +15,8 @@ class ConfigurationError(GFlowError):
     next_action = "fix_input"
     title = "Configuration error"
     _default_remediation = (
-        "Check that the transport name is registered via make_transport(). "
-        "Run `gflow config list-transports` to see available strategies."
+        "Check the setting named in the detail. "
+        "`gflow config list --show-origin` shows each setting's value and where it comes from."
     )
 
 
