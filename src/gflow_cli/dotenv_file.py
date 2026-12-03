@@ -71,7 +71,20 @@ def write(path: Path, names: Collection[str], key: str, value: str | None) -> bo
         raise _refusal(path, "is a symbolic link")
     _check_owner(path)
     text = _read_text(path) or ""
-    wanted = {name.upper() for name in names}
+    kept, matched = _rewrite(text, {name.upper() for name in names}, line)
+    if line is None and not matched:
+        return False
+    if line is not None and not matched:
+        ending = _dominant_ending(text)
+        if kept and not kept[-1].endswith(("\n", "\r")):
+            kept[-1] += ending
+        kept.append(line + ending)
+    _replace(path, "".join(kept))
+    return True
+
+
+def _rewrite(text: str, wanted: set[str], line: str | None) -> tuple[list[str], bool]:
+    """Return *text*'s lines with the *wanted* keys removed, the first replaced by *line*."""
     kept: list[str] = []
     matched = False
     for binding in parse_stream(io.StringIO(text)):
@@ -85,15 +98,7 @@ def write(path: Path, names: Collection[str], key: str, value: str | None) -> bo
         if line is not None and not matched:
             kept.append(line + original[len(original.rstrip("\r\n")) :])
         matched = True
-    if line is None and not matched:
-        return False
-    if line is not None and not matched:
-        ending = _dominant_ending(text)
-        if kept and not kept[-1].endswith(("\n", "\r")):
-            kept[-1] += ending
-        kept.append(line + ending)
-    _replace(path, "".join(kept))
-    return True
+    return kept, matched
 
 
 def _read_text(path: Path) -> str | None:
