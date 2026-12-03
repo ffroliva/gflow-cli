@@ -16,7 +16,12 @@ import pytest
 
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError, DataStoreError, WireFormatError
+from gflow_cli.errors import (
+    AuthMissingError,
+    ConfigurationError,
+    DataStoreError,
+    WireFormatError,
+)
 from gflow_cli.services.media_recovery import (
     DownloadedMedia,
     check_media,
@@ -132,7 +137,7 @@ class TestDownloadMedia:
         def _boom(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
             raise AssertionError("a browser was launched for an unroutable row")
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", _boom)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", _boom)
 
         with pytest.raises(DataStoreError, match="no project id"):
             await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
@@ -152,7 +157,7 @@ class TestDownloadMedia:
         def _boom(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
             raise AssertionError("a browser was launched for an image media id")
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", _boom)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", _boom)
 
         with pytest.raises(ConfigurationError, match="video") as excinfo:
             await download_media(media_id="img-media-alice-0-0", profile="alice", out_dir=None)
@@ -189,7 +194,7 @@ class TestDownloadMedia:
         def _boom(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
             raise AssertionError("the MCP twin launched a browser for an image")
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", _boom)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", _boom)
 
         result = await mcp_tools.gflow_download_media(
             media_id="img-media-alice-0-0", profile="alice"
@@ -232,7 +237,7 @@ class TestDownloadMedia:
                 bytes=len(MP4),
             )
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", lambda _n: tmp_path)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
         monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", lambda **_k: _Client())
         monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _fake_recover)
 
@@ -290,6 +295,8 @@ def flow_answers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Any]:
     async def _read(_page: Any, **kwargs: Any) -> Any:
         assert kwargs["project_id"] == "flow-proj-alice-000"
         answer = answers.pop(0)
+        if callable(answer):
+            answer = answer()
         if isinstance(answer, Exception):
             raise answer
         return answer
@@ -298,7 +305,7 @@ def flow_answers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Any]:
         raise AssertionError("the check downloaded the clip")
 
     _Client.opened = 0
-    monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", lambda _n: tmp_path)
+    monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
     monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
     monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.read_clip_record", _read)
     monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _never)
@@ -401,6 +408,41 @@ class TestCheckMedia:
         result = await check_media(media_id="vid-media-alice-0", profile="alice")
 
         assert result.local_state == ("stored" if has_local_file else "generated_not_stored")
+
+    @pytest.mark.asyncio
+    async def test_a_file_recorded_during_the_flow_read_is_reported_897(
+        self, catalog: Path, flow_answers: list[Any], tmp_path: Path
+    ) -> None:
+        def _recovered_meanwhile() -> Any:
+            asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+            written = tmp_path / "meanwhile.mp4"
+            written.write_bytes(MP4)
+            record_local_file(asset, written, len(MP4))
+            return _flow_record(3)
+
+        flow_answers.append(_recovered_meanwhile)
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == "stored"
+        assert str(tmp_path / "meanwhile.mp4") in result.local_files
+
+    @pytest.mark.parametrize("call", ["check", "download"])
+    @pytest.mark.asyncio
+    async def test_a_profile_without_a_session_is_a_typed_error_not_an_exit_897(
+        self, catalog: Path, monkeypatch: pytest.MonkeyPatch, call: str
+    ) -> None:
+        """`sys.exit` is not an `Exception`: under MCP it escapes the error funnel."""
+        monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
+        _Client.opened = 0
+
+        with pytest.raises(AuthMissingError, match="No session for profile 'alice'"):
+            if call == "check":
+                await check_media(media_id="vid-media-alice-0", profile="alice")
+            else:
+                await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
+
+        assert _Client.opened == 0
 
     @pytest.mark.asyncio
     async def test_unknown_flow_status_is_not_reported_as_failed_897(

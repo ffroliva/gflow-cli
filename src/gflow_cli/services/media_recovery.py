@@ -22,7 +22,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord, OperationStatus
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError, DataStoreError
+from gflow_cli.errors import AuthMissingError, ConfigurationError, DataStoreError
 
 log = structlog.get_logger(__name__)
 
@@ -86,16 +86,15 @@ def resolve_asset(media_id: str, *, profile: str | None, route: str) -> AssetLoo
     if not matches:
         suffix = f" (profile={profile!r})" if profile is not None else ""
         raise DataStoreError(detail=f"No local media record found: {media_id}{suffix}", route=route)
-    if profile is None:
-        if len(matches) > 1:
-            candidates = sorted({f"{m.profile_name} ({m.kind.value})" for m in matches})
-            raise DataStoreError(
-                detail=(
-                    f"Media {media_id!r} exists under multiple profiles: "
-                    f"{candidates}. Pass --profile NAME to disambiguate."
-                ),
-                route=route,
-            )
+    if profile is None and len(matches) > 1:
+        candidates = sorted({f"{m.profile_name} ({m.kind.value})" for m in matches})
+        raise DataStoreError(
+            detail=(
+                f"Media {media_id!r} exists under multiple profiles: "
+                f"{candidates}. Pass --profile NAME to disambiguate."
+            ),
+            route=route,
+        )
     return matches[0]
 
 
@@ -137,9 +136,19 @@ def _require_video_project(asset: AssetLookup, *, route: str, command: str) -> s
     return asset.flow_project_id
 
 
+def _session_dir(profile_name: str) -> Path:
+    """The profile's session directory; a typed error, never a process exit, when absent."""
+    path = get_settings().profile_subdir(profile_name)
+    if not path.exists():
+        raise AuthMissingError(
+            f"No session for profile '{profile_name}'.",
+            remediation_hint=f"Run `gflow auth login --profile {profile_name}` first.",
+        )
+    return path
+
+
 async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     """Check a catalogued clip against Flow's route record, without downloading it."""
-    from gflow_cli._cli_helpers import _make_provider_dir  # noqa: PLC0415 - import cycle
     from gflow_cli.api.client import FlowApiClient  # noqa: PLC0415 - import cycle
     from gflow_cli.api.transports.migrated_recover import read_clip_record  # noqa: PLC0415
 
@@ -149,7 +158,7 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
     )
 
     settings = get_settings()
-    profile_dir = _make_provider_dir(asset.profile_name)
+    profile_dir = _session_dir(asset.profile_name)
     async with FlowApiClient(profile_dir=profile_dir) as client:
         record = await read_clip_record(client.page, project_id=project_id, media_id=media_id)
 
@@ -175,6 +184,8 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
             asset.profile_name, media_id, None
         )
 
+    # Read the row again: a recovery may have committed a file during the Flow read.
+    asset = resolve_asset(media_id, profile=asset.profile_name, route=_ROUTE_DATA_MEDIA)
     existing_files = tuple(
         str(local.path)
         for local in asset.local_files
@@ -240,7 +251,6 @@ async def download_media(
     is ambiguous across profiles), and the transport's own typed errors when Flow does
     not serve the asset.
     """
-    from gflow_cli._cli_helpers import _make_provider_dir  # noqa: PLC0415 - import cycle
     from gflow_cli.api.client import FlowApiClient  # noqa: PLC0415 - import cycle
     from gflow_cli.api.transports.migrated_recover import recover_clip  # noqa: PLC0415
 
@@ -249,7 +259,7 @@ async def download_media(
 
     settings = get_settings()
     target_dir = out_dir or settings.output_dir
-    profile_dir = _make_provider_dir(asset.profile_name)
+    profile_dir = _session_dir(asset.profile_name)
 
     async with FlowApiClient(profile_dir=profile_dir) as client:
         clip = await recover_clip(
