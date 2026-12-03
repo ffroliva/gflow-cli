@@ -8,9 +8,22 @@ CLI flag (highest)  >  environment variable  >  .env file  >  built-in default (
 
 Every setting validates at startup via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/). Bad values fail loudly with the offending key + the rule it violated, never silently.
 
+## Changing settings with `gflow config`
+
+`gflow config` edits the two [`.env` files](#env-loading); see [USAGE § `gflow config`](USAGE.md#gflow-config-list-get-set-unset-path).
+
+```bash
+gflow config set GFLOW_CLI_MAX_CREDITS 50        # --local writes ./.env
+gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --stdin
+```
+
+- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Files are owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
+- *Environment-only* keys (never read from a file) are refused by `set`: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`. So are deprecated keys.
+- `gflow doctor` flags an unknown `GFLOW_*` key in a `.env` (`env.unknown_keys`, exit `33`).
+
 ## Reference
 
-Each variable in `.env.template` documented here:
+Each variable in `.env.template` documented here.
 
 ### `GFLOW_CLI_HOME`
 
@@ -643,7 +656,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 **What:** BCP-47 locale tag passed to Playwright's `launch_persistent_context(locale=...)` — controls the `Accept-Language` HTTP header only.
 **Values:** any BCP-47 tag (e.g. `en-US`, `pt-BR`, `es-ES`, `ja-JP`)
 **Default:** `en-US`
-**Shipped in:** post-v0.8.1 develop (PR #51).
+**Read from:** environment and `.env` files.
 **When to set it:** capturing locale-invariant DOM via `scripts/dev/capture_locale_invariants.py`, or live-verifying a generation under a non-EN account language.
 **Important:** Chrome's *UI* language is independently forced to `en-US` via the `--lang=en-US` launch arg (so Flow keeps serving `/fx/tools/flow/` and the editor's localized text selectors keep working). This env var only affects request headers — not the editor UI you see. See [KNOWN_ISSUES § issue #24](KNOWN_ISSUES.md) for the path to dropping `--lang=en-US`.
 

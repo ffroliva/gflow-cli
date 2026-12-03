@@ -2319,13 +2319,22 @@ gflow config unset KEY [--local]
 gflow config path [--local]
 ```
 
-- **`gflow config list`** — Prints `KEY=value` for each setting given a value, then any unknown `GFLOW_*` key by name and file (never its value). `--all` adds the keys left at their default; `--show-origin` prefixes each line with its source (`env`, `default`, or the absolute file path). Secrets are masked.
-- **`gflow config get KEY`** — Prints the value gflow uses for `KEY`, alone on stdout; nothing when it is unset with no default. Notes go to stderr.
-- **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or `./.env` with `--local`, after validating the value. A secret (`GFLOW_CLI_LLM_API_KEY`, ...) is refused as an argument: omit `VALUE` for a hidden prompt, or pipe it in with `--stdin`. A source that still takes precedence is named on stderr. `GFLOW_CLI_PROFILE` is stored by `gflow auth use` and `GFLOW_CLI_TELEMETRY` (`on` or `off`) by `gflow telemetry on|off`, with the same output.
-- **`gflow config unset KEY`** — Removes every spelling of `KEY` from the file. Unsetting `GFLOW_CLI_PROFILE` clears the default profile in `config.toml`; unsetting `GFLOW_CLI_TELEMETRY` is refused, since telemetry has no unset state: run `gflow config set GFLOW_CLI_TELEMETRY on|off`.
-- **`gflow config path`** — Prints the file `set` writes.
+- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` key by name and file (never its value). `--all` adds the keys left at their default. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json` each row carries `origin` (`env`, `./.env`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix.
+- **`gflow config get KEY`** — Prints the value gflow uses for `KEY`, alone on stdout; nothing when it is unset with no default. Notes and errors go to stderr.
+- **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or `./.env` with `--local`, after validating the value with the rules startup applies. It prints nothing on success; when another source still takes precedence over the written value (the environment, or `./.env` over `<home>/.env`), a warning on stderr names it. The written value is the string typed. Refusals exit 2:
+  - A secret (`GFLOW_CLI_LLM_API_KEY`, ...) given on the command line is refused with advice to rotate it, since it is now in shell history. Omit `VALUE` for a hidden prompt, or pipe it in with `--stdin`. An empty `--stdin` is refused: use `unset` to remove a key.
+  - A value that starts with `-` needs `--` before it (`gflow config set KEY -- -value`).
+  - A `${NAME}` reference is refused, because the dotenv reader would expand it.
+  - *Environment-only* keys (`GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`) are refused; `list` and `get` show them from the environment only.
+  - Deprecated keys (`GFLOW_CLI_HEADLESS`, `GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`) are refused, naming the successor.
+  - `GFLOW_CLI_HOME` is writable only with `--local`.
+  - `GFLOW_CLI_PROFILE` is stored by `gflow auth use` and `GFLOW_CLI_TELEMETRY` (`on` or `off`) by `gflow telemetry on|off`, with the same output; neither accepts `--local`.
+- **`gflow config unset KEY`** — Removes every spelling of `KEY` from the file, whether or not the key is deprecated, so it is also the repair path for a stale line. Unsetting `GFLOW_CLI_PROFILE` clears the default profile in `config.toml`; unsetting `GFLOW_CLI_TELEMETRY` is refused, since removing the opt-out would mean "on" and consent is an explicit act: run `gflow config set GFLOW_CLI_TELEMETRY on|off`.
+- **`gflow config path`** — Prints the file `set` writes (`./.env` with `--local`).
 
-`config` runs even when a bad value stops every other command (exit 11), so it can show and repair that value. The exception is `set` and `unset` of `GFLOW_CLI_PROFILE`: the profile store reads those files too, so they still exit 11, with a hint to find the value with `gflow config list --show-origin`. These commands spend no credits and make no network requests. Its MCP twin is the read-only resource `gflow://config`; writes are CLI-only.
+Every file `gflow config` writes is owner-only (mode `0600` on POSIX, a user-only ACL on Windows) and is replaced atomically.
+
+`config` runs even when an invalid value in a `.env` stops every other command (exit 11), so it can show and repair that value. The exception is `set` and `unset` of `GFLOW_CLI_PROFILE`: the profile store reads those files too, so they still exit 11, with a hint to find the value with `gflow config list --show-origin`. These commands spend no credits and make no network requests. Its MCP twin is the read-only resource `gflow://config`; writes are CLI-only ([MCP](MCP.md#resources-context-feeds)). Background and the full rules: [CONFIGURATION § Changing settings with `gflow config`](CONFIGURATION.md#changing-settings-with-gflow-config).
 
 ## `gflow telemetry status | show | on | off`
 
@@ -2368,7 +2377,7 @@ Options:
   --profile NAME          Profile for --composer (default: the default profile).
 ```
 
-Thirteen checks run on every invocation:
+Fourteen checks run on every invocation:
 
 | Check id | Detects | Suggested remediation |
 |---|---|---|
@@ -2380,6 +2389,7 @@ Thirteen checks run on every invocation:
 | `operations.stuck_started` | Operations in `started` for over 24h with no completion | `gflow data errors prune` |
 | `queue.stuck_processing` | Queue tasks claimed as `processing` for over 24h | `gflow data prune --dry-run` |
 | `env.deprecated_vars` | Deprecated env vars still set (`GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`, `GEMINI_API_KEY`, `GFLOW_CLI_HEADLESS` — its successor is `GFLOW_CLI_BROWSER_VISIBILITY`, and `false` now maps to `auto`), or `GFLOW_CLI_DB_PATH` disagreeing with the resolved settings path | Unset the variable / switch to its successor |
+| `env.unknown_keys` | A `GFLOW_*` or `FLOW_CLI_*` key in `<home>/.env` or `./.env` that nothing reads (a misspelling, or a removed setting); the finding names the key and file, never the value, and exits `33` | Correct or remove the key in that file; `gflow config list --all` lists the keys gflow reads |
 | `env.browsers_missing` | Playwright Chromium is not installed | `playwright install chromium` |
 | `auth.files_present` | No auth profiles, or profiles without saved cookies | `gflow auth login` |
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |

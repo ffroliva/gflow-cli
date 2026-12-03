@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
+  files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
+  secrets, and the origin of each value on request
+  ([#1726](https://github.com/ffroliva/gflow-cli/issues/1726)). A secret is read from a hidden
+  prompt or `--stdin`, never from the command line. `GFLOW_CLI_PROFILE` and
+  `GFLOW_CLI_TELEMETRY` are delegated to `gflow auth use` and `gflow telemetry on|off`.
+  `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS` and
+  `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS` stay environment-only. Every file the command writes
+  is owner-only (`0600`, or a user-only ACL on Windows) and replaced atomically. The MCP
+  twin is the read-only resource `gflow://config`; writes are CLI-only. New e2e marker
+  `e2e_config`.
+
+### Changed
+
+- `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
+  a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
+- `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
+  in `<home>/.env` or `./.env` that nothing reads is a warning (names only, never values),
+  so `gflow doctor` exits `33` where it exited `0` before.
+
+### Fixed
+
+- The default remediation of `ConfigurationError` named a command that never existed; it
+  now names `gflow config list --show-origin`.
+
 ## [0.112.0] — 2026-12-03
 
 ### Changed
