@@ -92,6 +92,25 @@ any subcommand (`cli.py`, the `get_settings()` call in `main`).
   the current start-up order, `gflow config unset` could not remove the very value that breaks
   every other command.
 
+## Writing a dotenv file: python-dotenv's `set_key` / `unset_key`
+
+Measured with python-dotenv 1.2.4 on Windows:
+
+- `set_key` and `unset_key` rewrite through `dotenv.main.rewrite`: a temporary file in the same
+  directory, then `os.replace`. The write is atomic.
+- The rewrite reads and writes in text mode, so it normalizes line endings to the platform's.
+  On Windows an LF file `# c\nA=1\nB=2\n` came back as `# c\r\nA='9'\r\nB=2\r\n`: every line
+  changed, not only the edited one. On POSIX a CRLF file would lose its `\r`.
+- The edited line loses an `export ` prefix and an inline comment, and the value is single-quoted
+  by default (`quote_mode="always"`).
+- The temporary file is created with the directory's default permissions; on POSIX the original
+  file's mode is copied onto it before the replace.
+
+`dotenv.parser.parse_stream` over the text read with `newline=""` returns, for each line, its
+key, value and original text including its own line ending (`'export B="x" # note\r\n'`). An
+editor built on it can replace or drop exactly the lines of one key and leave every other byte
+of the file untouched.
+
 Not measured: a `<home>/.env` that sets `GFLOW_CLI_HOME` while the process environment does not
 (the `home` field could then disagree with `_resolve_home()`); every arm here set
 `GFLOW_CLI_HOME` in the environment or in `./.env`.
