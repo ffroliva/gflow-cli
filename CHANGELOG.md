@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
+  which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
+  at its declared floor on Python 3.11
+  ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
 
