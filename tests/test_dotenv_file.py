@@ -151,6 +151,15 @@ def test_read_returns_keys_and_raw_values(tmp_path: Path) -> None:
     }
 
 
+def test_read_expands_references_as_settings_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOME_ENV", "from-env")
+    env = _write(tmp_path / ".env", b"A=x\nB=${A}y\nC=${SOME_ENV}\n")
+    assert dotenv_file.read(env) == dotenv_values(env)
+    assert dotenv_file.read(env)["B"] == "xy"
+
+
 # S14 — a crash before the replace leaves the original intact and no temp file.
 def test_failed_replace_keeps_original_and_removes_temp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -342,3 +351,35 @@ def test_unset_absent_key_leaves_file_untouched(tmp_path: Path) -> None:
     assert dotenv_file.write(env, ["NOPE"], "NOPE", None) is False
     assert env.read_bytes() == CRLF_FILE
     assert env.stat().st_mtime_ns == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX writes through the creating fd")
+def test_temp_file_is_written_through_its_descriptor_not_reopened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _write(tmp_path / ".env", CRLF_FILE)
+
+    def guarded(file: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(file).endswith(".tmp"):
+            raise AssertionError("the temp file was reopened by path")
+        return open(file, *args, **kwargs)
+
+    monkeypatch.setattr(dotenv_file, "open", guarded, raising=False)
+    assert dotenv_file.write(env, ["GFLOW_CLI_MAX_CREDITS"], "GFLOW_CLI_MAX_CREDITS", "9")
+    assert b"GFLOW_CLI_MAX_CREDITS=9\r\n" in env.read_bytes()
+
+
+def test_failed_temp_cleanup_does_not_mask_the_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = _write(tmp_path / ".env", CRLF_FILE)
+
+    def denied(*_args: Any, **_kwargs: Any) -> None:
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(dotenv_file.os, "replace", denied)
+    monkeypatch.setattr(dotenv_file.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(Path, "unlink", denied)
+    with pytest.raises(ConfigurationError) as info:
+        dotenv_file.write(env, ["GFLOW_CLI_MAX_CREDITS"], "GFLOW_CLI_MAX_CREDITS", "9")
+    assert legacy_exit_code_for(info.value) == 11

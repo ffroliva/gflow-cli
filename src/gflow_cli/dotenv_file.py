@@ -8,6 +8,7 @@ from the instant it exists.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 import re
@@ -51,11 +52,11 @@ def quote(value: str) -> str:
 
 
 def read(path: Path) -> dict[str, str | None]:
-    """Return the file's keys and raw values; ``{}`` when the file does not exist."""
+    """Return the file's keys and values as Settings reads them; ``{}`` when it does not exist."""
     text = _read_text(path)
     if text is None:
         return {}
-    return dict(dotenv_values(stream=io.StringIO(text), interpolate=False))
+    return dict(dotenv_values(stream=io.StringIO(text)))
 
 
 def write(path: Path, names: Collection[str], key: str, value: str | None) -> bool:
@@ -133,12 +134,14 @@ def _replace(path: Path, text: str) -> None:
     except OSError as exc:
         raise _refusal(path, f"has no usable directory ({type(exc).__name__})") from None
     try:
-        _create_owner_only(temp)
+        fd = _create_owner_only(temp)
     except OSError as exc:
         reason = f"owner-only permissions could not be applied ({type(exc).__name__})"
         raise _refusal(path, reason) from None
     try:
-        with open(temp, "w", encoding="utf-8", newline="") as handle:
+        # Windows has no handle back from winsec; its DACL survives a reopen by path.
+        target = temp if fd is None else fd
+        with open(target, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
         try:
             os.replace(temp, path)
@@ -151,15 +154,16 @@ def _replace(path: Path, text: str) -> None:
             path, f"could not be written ({exc.strerror or type(exc).__name__})"
         ) from None
     finally:
-        temp.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            temp.unlink(missing_ok=True)
 
 
-def _create_owner_only(path: Path) -> None:
+def _create_owner_only(path: Path) -> int | None:
+    """Create *path* owner-only; return its open descriptor on POSIX, None on Windows."""
     if sys.platform == "win32":
         winsec.create_owner_only_file(str(path))
-        return
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    os.close(os.open(path, flags, 0o600))
+        return None
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
 
 
 def _refusal(path: Path, reason: str) -> ConfigurationError:
