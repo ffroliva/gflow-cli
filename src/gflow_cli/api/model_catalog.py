@@ -7,8 +7,10 @@ the date. Each family there is ``[display_name, usages, enabled, family_key, ali
 menu captions as leaving). Usage entries carry more (cost per tier, duration, limits), but only
 the family fields are relied on: the usage slots were read from one capture.
 
-gflow carries the dates statically (:data:`RETIRES_ON`) and checks them, offline, against a
-recorded catalog (``tests/fixtures/flow_htrjv_model_families.json``). Nothing here reads the
+gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
+(:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
+provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
+read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
 network, and nothing here refuses a request: a retiring model is warned about, and Flow's live
 menu decides whether it is still offered (the pre-submit "not offered" refusal, exit 11).
 
@@ -22,7 +24,7 @@ selects a video model by family, so only the image keys gflow sends on the wire 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
@@ -36,6 +38,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 log = structlog.get_logger(__name__)
+
+SNAPSHOT_SCHEMA = 1
+SNAPSHOT_TTL = timedelta(hours=24)
+_FUTURE_SKEW = timedelta(minutes=5)
 
 #: When Flow retires a video model family, as its catalog and menu said on 2026-11-19.
 RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
@@ -108,6 +114,156 @@ class ModelFamily:
     usages: tuple[str, ...] = ()
 
 
+class CatalogSource(StrEnum):
+    """Where a model's retirement date came from (#1375 slice 2)."""
+
+    LIVE = "live"
+    STATIC = "static"
+
+
+def format_utc(moment: datetime) -> str:
+    """UTC ISO-8601 timestamp with ``Z`` suffix and whole-second precision."""
+    return moment.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_utc(raw: object) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    text = f"{raw[:-1]}+00:00" if raw.endswith("Z") else raw
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(UTC)
+
+
+@dataclass(frozen=True)
+class FamilySnapshot:
+    """Parsed family-level fields stored in a local snapshot (never display names or usages)."""
+
+    key: str
+    enabled: bool
+    retires_on: date | None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "key": self.key,
+            "enabled": self.enabled,
+            "retires_on": self.retires_on.isoformat() if self.retires_on else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> FamilySnapshot | None:
+        if not isinstance(data, dict):
+            return None
+        row = cast("dict[str, object]", data)
+        key, enabled, raw_date = row.get("key"), row.get("enabled"), row.get("retires_on")
+        if not isinstance(key, str) or not key or not isinstance(enabled, bool):
+            return None
+        parsed_date: date | None = None
+        if raw_date is not None:
+            if not isinstance(raw_date, str):
+                return None
+            try:
+                parsed_date = date.fromisoformat(raw_date)
+            except ValueError:
+                return None
+        return cls(key=key, enabled=enabled, retires_on=parsed_date)
+
+
+@dataclass(frozen=True)
+class CatalogSnapshot:
+    """One parsed ``HTrJv`` observation for a profile (parsed family fields only)."""
+
+    observed_at: datetime
+    families: tuple[FamilySnapshot, ...]
+
+    def is_fresh(self, *, now: datetime, ttl: timedelta = SNAPSHOT_TTL) -> bool:
+        age = now.astimezone(UTC) - self.observed_at.astimezone(UTC)
+        return -_FUTURE_SKEW <= age <= ttl
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema": SNAPSHOT_SCHEMA,
+            "observed_at": format_utc(self.observed_at),
+            "families": [family.to_dict() for family in self.families],
+        }
+
+    @classmethod
+    def from_families(
+        cls, families: Sequence[ModelFamily], *, observed_at: datetime
+    ) -> CatalogSnapshot:
+        return cls(
+            observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
+            families=tuple(
+                FamilySnapshot(key=f.key, enabled=f.enabled, retires_on=f.retires_on)
+                for f in families
+            ),
+        )
+
+    @classmethod
+    def from_dict(cls, data: object) -> CatalogSnapshot | None:
+        if not isinstance(data, dict):
+            return None
+        doc = cast("dict[str, object]", data)
+        if doc.get("schema") != SNAPSHOT_SCHEMA:
+            return None
+        observed = _parse_utc(doc.get("observed_at"))
+        raw_families = doc.get("families")
+        if observed is None or not isinstance(raw_families, list) or not raw_families:
+            return None
+        parsed: list[FamilySnapshot] = []
+        for item in cast("list[object]", raw_families):
+            family = FamilySnapshot.from_dict(item)
+            if family is None:
+                return None
+            parsed.append(family)
+        return cls(observed_at=observed, families=tuple(parsed))
+
+
+@dataclass(frozen=True)
+class CatalogResolution:
+    """Resolved retirement dates plus their provenance (live/snapshot vs static)."""
+
+    source: CatalogSource
+    observed_at: datetime | None
+    snapshot: CatalogSnapshot | None = None
+
+    @classmethod
+    def static(cls) -> CatalogResolution:
+        return cls(source=CatalogSource.STATIC, observed_at=None, snapshot=None)
+
+    def _family_for(self, model: VideoModel) -> FamilySnapshot | None:
+        if self.snapshot is None:
+            return None
+        family_key = FAMILY_KEY.get(model)
+        if family_key is None:
+            return None
+        for family in self.snapshot.families:
+            if family.key == family_key:
+                return family
+        return None
+
+    def retires_on(self, model: VideoModel) -> date | None:
+        family = self._family_for(model)
+        if family is not None:
+            return family.retires_on
+        return RETIRES_ON.get(model)
+
+    def model_provenance(self, model: VideoModel) -> tuple[CatalogSource, str | None]:
+        if self._family_for(model) is not None and self.observed_at is not None:
+            return (self.source, format_utc(self.observed_at))
+        return (CatalogSource.STATIC, None)
+
+    def provenance_dict(self) -> dict[str, str | None]:
+        return {
+            "source": self.source.value,
+            "observed_at": format_utc(self.observed_at) if self.observed_at else None,
+        }
+
+
 @dataclass(frozen=True)
 class RetirementNotice:
     """A selected model Flow has said it will retire. ``past``: the day has come."""
@@ -117,13 +273,18 @@ class RetirementNotice:
     past: bool
 
 
-def warn_if_retiring(model: VideoModel, *, today: date) -> RetirementNotice | None:
+def warn_if_retiring(
+    model: VideoModel,
+    *,
+    today: date,
+    resolution: CatalogResolution | None = None,
+) -> RetirementNotice | None:
     """Log ``model.retiring`` for a retiring model and return the notice. Never raises.
 
     The date only warns. It carries no time zone and Flow may move it, so whether the model
     still runs is left to Flow's menu, read before submit.
     """
-    when = retires_on(model)
+    when = resolution.retires_on(model) if resolution is not None else retires_on(model)
     if when is None:
         return None
     notice = RetirementNotice(model=model, retires_on=when, past=today >= when)

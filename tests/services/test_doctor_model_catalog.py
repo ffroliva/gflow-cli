@@ -245,3 +245,17 @@ def test_no_default_profile_is_info(monkeypatch: pytest.MonkeyPatch) -> None:
     [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
 
     assert (finding.severity, "gflow auth login" in finding.remediation) == ("info", True)
+
+
+def test_successful_catalog_check_updates_local_snapshot(read: _Read) -> None:
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+
+    [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+
+    assert finding.severity == "pass"
+    snap = svc.load_snapshot(pdir)
+    assert snap is not None
+    assert len(snap.families) == 15

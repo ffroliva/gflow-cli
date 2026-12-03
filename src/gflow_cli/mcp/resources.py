@@ -69,8 +69,10 @@ Browse the local project catalog.
 List available gflow prompt tools (name, title, description, category).
 
 ### gflow_list_models
-List the models `model` accepts, with aliases, reference caps, durations and `retires_on`
-(the date Flow retires a video model, or null). Prefer a model whose `retires_on` is null.
+List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
+(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+`HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
+live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
 ### gflow_upscale_image
 Use `2k` within the image quota. No-spend mode refuses `4k` before opening a browser.
@@ -133,8 +135,10 @@ Browse the local project catalog.
 List available gflow prompt tools (name, title, description, category).
 
 ### gflow_list_models
-List the models `model` accepts, with aliases, reference caps, durations and `retires_on`
-(the date Flow retires a video model, or null). Prefer a model whose `retires_on` is null.
+List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
+(the date Flow retires a video model, or null) and `provenance` (`live` from Flow's
+`HTrJv` catalog / 24 h snapshot, or `static`). Pass `profile` / `refresh=true` to read
+live dates (no browser, no spend). Prefer a model whose `retires_on` is null.
 
 ## Important Rules
 1. **Use tools, not shell commands.** Do NOT run `gflow image t2i ...` via the terminal.

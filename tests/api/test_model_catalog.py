@@ -263,3 +263,83 @@ def test_the_retirement_day_has_one_day_of_grace_for_the_local_clock() -> None:
     families = [f for f in _baseline() if f.key not in gone]
     assert {k for k, _ in _classify(families, today=date(2026, 12, 4))} == {"retired"}
     assert {k for k, _ in _classify(families, today=date(2026, 12, 3))} == {"break"}
+
+
+# --- #1375 slice 2: snapshot and resolution value objects --------------------
+
+
+def test_catalog_snapshot_round_trips_and_resolves_per_model_dates() -> None:
+    from datetime import UTC, datetime
+
+    from gflow_cli.api.model_catalog import (
+        CatalogResolution,
+        CatalogSnapshot,
+        CatalogSource,
+        FamilySnapshot,
+        parse_htrjv_families,
+    )
+
+    observed = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
+    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=observed)
+    reloaded = CatalogSnapshot.from_dict(snap.to_dict())
+    assert reloaded == snap
+
+    # Custom snapshot: moved date, withdrawn date, new date, and an absent family (abra).
+    custom = CatalogSnapshot(
+        observed_at=observed,
+        families=(
+            FamilySnapshot("veo_3_1_fast", True, date(2026, 12, 19)),
+            FamilySnapshot("veo_3_1_quality", True, None),
+            FamilySnapshot("veo_3_1_lite", True, date(2027, 2, 1)),
+        ),
+    )
+    res = CatalogResolution(source=CatalogSource.LIVE, observed_at=observed, snapshot=custom)
+    assert res.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert res.retires_on(VideoModel.VEO_3_1_QUALITY) is None
+    assert res.retires_on(VideoModel.VEO_3_1_LITE) == date(2027, 2, 1)
+    # Absent family falls back to static table and reports static provenance for that model.
+    assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)
+    assert res.model_provenance(VideoModel.VEO_3_1_FAST) == (
+        CatalogSource.LIVE,
+        "2026-12-03T21:00:00Z",
+    )
+    assert res.model_provenance(VideoModel.OMNI_FLASH) == (CatalogSource.STATIC, None)
+    assert res.provenance_dict() == {"source": "live", "observed_at": "2026-12-03T21:00:00Z"}
+
+
+def test_catalog_snapshot_from_dict_rejects_malformed_shapes() -> None:
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+
+    assert CatalogSnapshot.from_dict("not-a-dict") is None
+    assert (
+        CatalogSnapshot.from_dict(
+            {"schema": 2, "observed_at": "2026-12-03T21:00:00Z", "families": []}
+        )
+        is None
+    )
+    assert (
+        CatalogSnapshot.from_dict(
+            {
+                "schema": 1,
+                "observed_at": "bad-ts",
+                "families": [{"key": "abra", "enabled": True, "retires_on": None}],
+            }
+        )
+        is None
+    )
+    assert (
+        CatalogSnapshot.from_dict(
+            {"schema": 1, "observed_at": "2026-12-03T21:00:00Z", "families": []}
+        )
+        is None
+    )
+    assert (
+        CatalogSnapshot.from_dict(
+            {
+                "schema": 1,
+                "observed_at": "2026-12-03T21:00:00Z",
+                "families": [{"key": "abra", "enabled": True, "retires_on": "not-a-date"}],
+            }
+        )
+        is None
+    )

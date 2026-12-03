@@ -52,6 +52,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.paths import adjust_key_extension, looks_like_video
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, storage_path, write_asset_async
 
 if TYPE_CHECKING:
@@ -910,7 +911,9 @@ class GenerationSurface(WorkspaceSurface):
         if req.model is not None:
             # #1375: every video route passes here, so this is the one place a model Flow is
             # retiring gets its warning. It never refuses: Flow's menu decides (exit 11).
-            warn_if_retiring(req.model, today=_today())
+            warn_if_retiring(
+                req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
+            )
 
         if project_id is None:
             # #864: as generate_image does. Leaving it to the transport meant the labs
@@ -1055,7 +1058,9 @@ class GenerationSurface(WorkspaceSurface):
             msg = f"transport {type(self.transport).__name__} does not support video editing"
             raise RuntimeError(msg)
         await validate_edit_inputs(req)
-        warn_if_retiring(req.model, today=_today())
+        warn_if_retiring(
+            req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
+        )
         try:
             return await self.transport.edit_video(
                 request=req,

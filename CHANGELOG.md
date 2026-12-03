@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gflow models [list|show]` and MCP `gflow_list_models` now read video model retirement
+  dates from Flow's live `HTrJv` model catalog (family index 6) without starting a browser,
+  caching parsed family fields (`key`, `enabled`, `retires_on`) per profile under
+  `GFLOW_CLI_HOME` for 24 hours with owner-only permissions and atomic writes, and falling
+  back to the static table when unavailable ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
+  Both CLI (`--profile`, `--refresh`) and MCP (`profile`, `refresh`) record provenance
+  (`provenance: {"source": "live" | "static", "observed_at": ...}` and per-video
+  `retires_on_source` / `retires_on_observed_at`) in JSON output. Generation paths consult
+  at most the local per-profile snapshot and never hit the network or launch a browser for
+  catalog reads. `gflow doctor`'s `models.catalog_drift` check refreshes the local snapshot
+  when its live read succeeds.
 - `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
   files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
   secrets, and the origin of each value on request
