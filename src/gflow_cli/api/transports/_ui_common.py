@@ -53,7 +53,8 @@ _PROJECT_URL_FRAGMENT = "/project/"
 # / ARIA) before Tier 2 (text).  The product names "Nano Banana 2", "Nano Banana
 # Pro", and "Imagen 4" are Google-branded model identifiers that Flow does not
 # localise across locales — the has-text() entries are therefore locale-stable.
-# Primary locale control is ``locale=locale_env`` in launch_persistent_context
+# Primary locale control is the ``locale=`` kwarg (``GFLOW_CLI_LOCALE``) in
+# launch_persistent_context
 # (Playwright kwarg — persists across all in-session navigations including
 # /project/<uuid> deep-links that drop the ?hl= param).  FLOW_URL's ``?hl=en``
 # reinforces English on the initial load.  'Nano Banana 2' is not a substring of

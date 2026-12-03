@@ -987,3 +987,71 @@ def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
     assert "60" in err.remediation_hint
     assert "minute" in err.remediation_hint.lower()
     assert "nothing" in err.remediation_hint.lower() and "charged" in err.remediation_hint.lower()
+
+
+# --- #1702: each remediation names the step that works on the path that raises it ---
+
+
+def test_auth_browser_rejected_remediation_names_the_chrome_login() -> None:
+    """Exit 14 surfaces only from the internal browser (internal_chromium.py), which
+    `auto` picks when Chrome is absent; the chrome strategy absorbs the rejection."""
+    hint = AuthBrowserRejectedError().remediation_hint or ""
+    assert "Install Google Chrome" in hint
+    assert "gflow auth login --browser chrome" in hint
+    assert "--profile" in hint
+    assert "--browser internal" in hint
+    assert "retries automatically" not in hint
+
+
+def test_video_model_selection_remediation_agrees_with_fix_input() -> None:
+    from gflow_cli.errors import VideoModelSelectionError
+
+    err = VideoModelSelectionError()
+    hint = err.remediation_hint or ""
+    assert err.next_action == "fix_input"
+    assert "transient" not in hint
+    assert "retry the command" not in hint
+    assert "Flow offered" in hint
+    assert "--model" in hint
+    assert "menu did not open" in hint  # the one case a re-run fixes
+    assert "#125" in hint
+
+
+def test_flow_access_unavailable_remediation_matches_googles_eligibility() -> None:
+    """support.google.com/flow/answer/16353333: 18 or older, a supported country, a
+    Google AI plan only for some features."""
+    from gflow_cli.errors import FlowAccessUnavailableError
+
+    hint = FlowAccessUnavailableError().remediation_hint or ""
+    assert "18 or older" in hint
+    assert "supported country" in hint
+    assert "only for some features" in hint
+    assert "Plus, Pro or Ultra subscription" not in hint
+    assert "https://support.google.com/flow/answer/16353333" in hint
+
+
+def test_every_split_name_is_exported_under_its_public_identity() -> None:
+    """#1715: the error classes and helpers live in ``gflow_cli._errors`` but are
+    reached, repr'd, pickled and recorded as ``gflow_cli.errors``. A name added there
+    without a re-export would silently keep its private path."""
+    import importlib
+    import pkgutil
+
+    import gflow_cli._errors as pkg
+    import gflow_cli.errors as errors
+
+    checked = 0
+    for info in pkgutil.iter_modules(pkg.__path__):
+        mod = importlib.import_module(f"{pkg.__name__}.{info.name}")
+        tree = ast.parse(Path(mod.__file__ or "").read_text(encoding="utf-8"))
+        defined = [
+            n.name
+            for n in tree.body
+            if isinstance(n, ast.ClassDef | ast.FunctionDef) and not n.name.startswith("_")
+        ]
+        for name in defined:
+            obj = getattr(mod, name)
+            assert getattr(errors, name, None) is obj, f"{info.name}.{name} is not re-exported"
+            assert obj.__module__ == "gflow_cli.errors", f"{name}: {obj.__module__}"
+            checked += 1
+    assert checked > 50, checked

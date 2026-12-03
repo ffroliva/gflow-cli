@@ -211,10 +211,19 @@ place today:
   the run naming the run's clip or images. A request that left without the guard's
   judgment outranks any refusal and reads `maybe` / `reconcile`. Every submit frame of a
   batched request is checked. A refusal of a request that is not a submit waits up to
-  1 s for the run's own submit before it reads `no`. A video failure after Flow accepted
-  the submit reads `maybe` / `reconcile` and names the accepted clip in
-  `completed_media_ids`; a `reauth` or `fix_input` action is kept. Any other failure at or after the click keeps
-  the class default. On the labs (`labs.google`) composer, a selector drift found while
+  1 s for the run's own submit before it reads `no`. If collection fails after Flow accepted
+  a video on the classic composer or through `video edit`, the error reads `maybe` /
+  `reconcile` and names the accepted clip in `completed_media_ids`. A `reauth` or
+  `fix_input` action is kept. Unexpected failures with accepted media report
+  `retryable: false` in CLI, MCP, and worker errors, with the media ids in `detail`. A
+  closed browser page in that window also reads exit 1, not `BrowserSessionClosedError`
+  (exit 15), whose class means "recreate the client and retry".
+  After a later link fails this way, `video chain` reports the clips already saved to disk
+  as a partial result (exit 21). The chain records the accepted link at
+  `.gflow-pending-<media_id>.mp4` in its output directory, and `--resume-from` refuses to
+  continue until that file exists: download the accepted clip to that path, then resume.
+  Any other failure at or after the click keeps the class default. On the labs
+  (`labs.google`) composer, a selector drift found while
   configuring settings, the prompt, navigation, video settings, the video editor mode or
   a character reads `no` as well
   ([#1336](https://github.com/ffroliva/gflow-cli/issues/1336)); a drift after the labs
@@ -289,6 +298,26 @@ uses it for "findings present". Exit 80 is not an error either: see
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
 
+Two video model errors stop a request before submission.
+
+- `model-mode-incompatibility` (exit 17) means gflow does not accept the selected
+  model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
+- `video-model-selection` (exit 18) means gflow could not select the requested
+  model in Flow's picker. Nothing was submitted. The detail lists the models Flow offered:
+  pass the `--model` value of one of them (`gflow models list`). An empty list means the
+  menu did not open, so run the command again. If the picker itself was missing, or the
+  model is listed, Flow's model picker may have changed.
+- `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
+  this Google account cannot open Flow. Nothing expired and nothing was charged, and
+  signing in again cannot change it. Flow needs an age-verified account (18 or older) in a
+  supported country; a Google AI or qualifying Workspace plan is needed only for some
+  features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
+  and open https://flow.google.com on this account to confirm.
+
+`media-attribution` (exit 26) means gflow could not establish which project
+assets the request produced. Inspect the project's recent results before
+submitting again, since the generation may already have been billed.
+
 ### Envelopes built without an error class
 
 These are built by hand in the MCP server or the worker queue, and carry the same
@@ -348,6 +377,13 @@ no local file. When no image was saved the run stays a failure, and its stderr h
 every media id. Over MCP the same run is a `completed` task carrying the same members
 (see [MCP.md](MCP.md)). A script that accepts partial results can test for it:
 `gflow image t2i ... --count 2 || [ $? -eq 80 ]`.
+
+`movie run` uses the same exit 80 when some scenes' clips are on disk and others are not
+(a failed scene, or a scene billed and not downloaded). A run that delivered no scene
+exits with its first scene's error. A run stopped by `--fail-fast` or by the credit cap
+exits with that error's code, as before. A clip stored in cloud storage (`GFLOW_CLI_STORAGE_URI`) counts as on disk
+without a check. See [MOVIE.md](MOVIE.md)
+([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 
 ## Exit codes: the stable core (opt-in in this release)
 

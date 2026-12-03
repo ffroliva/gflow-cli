@@ -11,11 +11,13 @@ would see, not a mock of the method.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+import structlog
 from playwright.async_api import Error as PwError
 from playwright.async_api import TimeoutError as PwTimeout
 
@@ -23,20 +25,33 @@ import gflow_cli.api._flow_session as session_mod
 from gflow_cli.api import routes
 from gflow_cli.api._retry import MAX_ATTEMPTS, _make_retrying  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.credit_cap import CreditBudget, account_failed_spend
 from gflow_cli.api.image_upscale import TargetResolution
+from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
+from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoResult
+from gflow_cli.config import Settings
+from gflow_cli.diagnostics import IncidentRecorder
 from gflow_cli.errors import (
     EXIT_CODE_MAP,
     AuthExpiredError,
+    BrowserSessionClosedError,
     ContentPolicyError,
+    GFlowError,
     NetworkError,
     RateLimitError,
     RpcResponseUnavailableError,
 )
+from gflow_cli.json_output import error_payload
+from gflow_cli.mcp.tools import _gflow_error_dict  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.observability import emit_error_event
+from gflow_cli.telemetry import crash_key
+from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
 
 _M = "3f4272fd-2897-4621-b0cd-0fb9576758d3"
 _P = "0b6d3c1e-5a4f-4c2b-9e7d-1a2b3c4d5e6f"
 _S = "9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
 _LISTING = Path(__file__).parent / "fixtures" / "project_initial_data_extend_models.json"
+_PRIVATE_DETAIL = "synthetic-private-submit-sentinel"
 
 
 class _Resp:
@@ -260,18 +275,173 @@ async def test_upsample_closed_browser_stays_a_reconcile_not_a_retryable_close(
     c._capture_incident.assert_awaited_once()  # the incident is still staged
 
 
+def _assert_accepted_submit_envelopes(
+    error: GFlowError, *, ids: list[str], action: str, docs_topic: str
+) -> None:
+    cli, mcp, worker = (
+        error_payload(error)["error"],
+        _gflow_error_dict(error),
+        _error_payload_for(error),
+    )
+    for envelope in (cli, mcp, worker):
+        assert envelope["type"] == error.problem_type
+        assert envelope["completed_media_ids"] == ids
+        assert (envelope["charged"], envelope["retryable"], envelope["next_action"]) == (
+            "maybe",
+            False,
+            action,
+        )
+        assert _PRIVATE_DETAIL not in repr(envelope)
+    assert cli["docs"] == worker["docs"] == f"gflow docs {docs_topic}"
+    assert mcp["docs"] == f"gflow://docs/{docs_topic}"
+
+
 @pytest.mark.parametrize(
-    ("error_type", "action"), [(AuthExpiredError, "reauth"), (ContentPolicyError, "fix_input")]
+    ("error_type", "message", "wrapper_type", "exit_code", "problem_type", "docs_topic"),
+    [
+        # Never BrowserSessionClosedError: library callers recreate the client and retry
+        # on that class (docs/DEBUGGING.md), which would resubmit an accepted video.
+        (PwError, f"Target closed: {_PRIVATE_DETAIL}", GFlowError, 1, "about:blank", "errors"),
+        (RuntimeError, _PRIVATE_DETAIL, GFlowError, 1, "about:blank", "errors"),
+    ],
+    ids=["target-closed", "runtime"],
+)
+async def test_generate_video_preserves_accepted_ids_and_original_incident(
+    tmp_path: Path,
+    error_type: type[Exception],
+    message: str,
+    wrapper_type: type[GFlowError],
+    exit_code: int,
+    problem_type: str,
+    docs_topic: str,
+) -> None:
+    error = error_type(message)
+    ids = ["accepted-1", "accepted-2"]
+
+    class FailingTransport:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def generate_video(self, **_: Any) -> VideoResult:
+            self.calls += 1
+            attach_submit_evidence(error, quoted_credits=3, started_ids=ids)
+            raise error
+
+    transport = FailingTransport()
+    settings = Settings(home=tmp_path, incident_capture=True)
+    recorder = IncidentRecorder(settings)
+    client = FlowApiClient(profile_dir=tmp_path / "profile", settings=settings)
+    client.transport = transport  # type: ignore[assignment]
+    client._recorder = recorder
+    assert recorder.should_capture(error)
+    with pytest.raises(wrapper_type) as caught:
+        await client.generate_video(
+            req=GenerateVideoRequest(prompt="a wave recedes", mode=Mode.T2V), project_id=_P
+        )
+    assert transport.calls == 1
+    wrapped = caught.value
+    assert type(wrapped) is wrapper_type
+    assert wrapped.__cause__ is error
+    assert "accepted-1, accepted-2" in str(wrapped.detail)  # the console prints detail, not ids
+    assert wrapped.problem_type == problem_type
+    assert error_payload(wrapped)["error"]["exit_code"] == exit_code
+    _assert_accepted_submit_envelopes(wrapped, ids=ids, action="reconcile", docs_topic=docs_topic)
+
+    ref = wrapped.incident_ref
+    assert ref is not None and ref.path is not None
+    assert ref is getattr(error, "incident_ref", None)
+    await recorder.finalize_all(close_ok=True)
+    manifest = json.loads((ref.path / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["error"]["class"] == error_type.__name__
+    assert manifest["fingerprint"] == crash_key(error)
+    assert manifest["fingerprint"].startswith(f"{error_type.__name__} <- ")
+    assert "api._flow_generation:" in manifest["fingerprint"]
+    assert _PRIVATE_DETAIL not in repr(manifest)
+
+    budget = CreditBudget(10)
+    assert account_failed_spend(budget, wrapped) == ids
+    assert budget.remaining == 7
+
+    with structlog.testing.capture_logs() as events:
+        emit_error_event(structlog.get_logger(), wrapped, cli_command="video t2v")
+    (event,) = events
+    assert event["event"] == "error_raised"
+    assert event["problem"]["completed_media_ids"] == ids
+    assert event["problem"]["next_action"] == "reconcile"
+    assert _PRIVATE_DETAIL not in repr(event)
+
+
+async def test_accepted_submit_ids_keep_only_nonblank_strings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _ = _client(tmp_path, monkeypatch)
+    error = RuntimeError(_PRIVATE_DETAIL)
+    error.completed_media_ids = (  # type: ignore[attr-defined]
+        "accepted-1",
+        42,
+        "",
+        " \t",
+        "has space",
+        "accepted-2",
+    )
+
+    with pytest.raises(GFlowError) as caught:
+        await client._raise_with_incident(error, phase="poll")
+
+    assert caught.value.completed_media_ids == ["accepted-1", "accepted-2"]
+
+
+@pytest.mark.parametrize(
+    "ids",
+    ["accepted", {"media_id": "accepted"}, {"accepted"}, [None, 42, "", " \t", "has space"]],
+    ids=["string", "mapping", "set", "invalid-members"],
+)
+async def test_target_closed_with_unusable_ids_is_never_reported_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: object
+) -> None:
+    # #1274/#1658: any truthy completed_media_ids is evidence of a possible charge, even
+    # when no id survives the filter, so the close must not read as a retryable one.
+    client, _ = _client(tmp_path, monkeypatch)
+    error = PwError("Target closed")
+    error.completed_media_ids = ids  # type: ignore[attr-defined]
+
+    with pytest.raises(PwError) as caught:
+        await client._raise_with_incident(error, phase="poll")
+
+    assert caught.value is error
+
+
+@pytest.mark.parametrize("ids", [None, []], ids=["absent", "empty"])
+async def test_target_closed_without_valid_submit_evidence_stays_retryable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ids: object
+) -> None:
+    client, _ = _client(tmp_path, monkeypatch)
+    error = PwError("Target closed")
+    if ids is not None:
+        error.completed_media_ids = ids  # type: ignore[attr-defined]
+
+    with pytest.raises(BrowserSessionClosedError) as caught:
+        await client._raise_with_incident(error, phase="poll")
+
+    envelope = error_payload(caught.value)["error"]
+    assert (envelope["retryable"], envelope["next_action"]) == (True, "retry")
+    assert "completed_media_ids" not in envelope
+
+
+@pytest.mark.parametrize(
+    ("error_type", "action", "docs_topic"),
+    [
+        (AuthExpiredError, "reauth", "authentication"),
+        (ContentPolicyError, "fix_input", "user-guide"),
+    ],
 )
 async def test_closed_target_keeps_accepted_submit_evidence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     error_type: type[AuthExpiredError | ContentPolicyError],
     action: str,
+    docs_topic: str,
 ) -> None:
-    from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
-    from gflow_cli.json_output import error_payload
-
     client, _ = _client(tmp_path, monkeypatch)
     client._capture_incident = AsyncMock()
     error = error_type("Target closed")
@@ -279,14 +449,24 @@ async def test_closed_target_keeps_accepted_submit_evidence(
     with pytest.raises(error_type) as caught:
         await client._raise_with_incident(error, phase="poll")
     assert caught.value is error
-    envelope = error_payload(error)["error"]
-    assert envelope["completed_media_ids"] == ["accepted"]
-    assert (envelope["charged"], envelope["retryable"], envelope["next_action"]) == (
-        "maybe",
-        False,
-        action,
+    _assert_accepted_submit_envelopes(
+        caught.value, ids=["accepted"], action=action, docs_topic=docs_topic
     )
     client._capture_incident.assert_awaited_once_with(error, phase="poll")
+
+
+@pytest.mark.parametrize("error_type", [AuthExpiredError, ContentPolicyError])
+async def test_typed_target_closed_keeps_existing_submit_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error_type: type[GFlowError],
+) -> None:
+    client, _ = _client(tmp_path, monkeypatch)
+    error = error_type("Target closed")
+    error.completed_media_ids = ["accepted\n"]
+    with pytest.raises(error_type) as caught:
+        await client._raise_with_incident(error, phase="poll")
+    assert caught.value is error
 
 
 async def test_closed_target_keeps_a_reconcile_by_class_error(

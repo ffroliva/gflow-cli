@@ -43,10 +43,10 @@ def test_movie_no_max_credits_clears_environment_default(tmp_path: Path) -> None
 async def test_movie_second_character_failure_stays_uncharged(
     tmp_path: Path,
 ) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.composition import Character, StyleSpec
     from gflow_cli.errors import FlowAgentUiError, is_retryable
     from gflow_cli.movie_manifest import CharacterState, MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     manifest = MovieManifest(
         title="T",
@@ -72,14 +72,17 @@ async def test_movie_second_character_failure_stays_uncharged(
         raise drift
 
     with (
-        patch("gflow_cli.cli_movie.get_settings"),
-        patch("gflow_cli.cli_movie.OperationRecorder") as recorder,
-        patch("gflow_cli.cli_movie.FlowApiClient", return_value=client_cm),
-        patch("gflow_cli.cli_movie._create_character", new=AsyncMock(side_effect=create_character)),
+        patch("gflow_cli.services.movie_run.get_settings"),
+        patch("gflow_cli.services.movie_run.OperationRecorder") as recorder,
+        patch("gflow_cli.services.movie_run.FlowApiClient", return_value=client_cm),
+        patch(
+            "gflow_cli.services.movie_run._create_character",
+            new=AsyncMock(side_effect=create_character),
+        ),
     ):
         recorder.open.return_value = MagicMock()
         with pytest.raises(FlowAgentUiError) as caught:
-            await cli_movie._run_movie(
+            await movie_run.run_movie(
                 manifest=manifest,
                 state=state,
                 state_path=tmp_path / "movie-state.json",
@@ -96,10 +99,10 @@ async def test_movie_second_character_failure_stays_uncharged(
 
 @pytest.mark.asyncio
 async def test_movie_scene_drift_after_character_keeps_unbilled_status(tmp_path: Path) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.composition import Character, Scene, StyleSpec
     from gflow_cli.errors import UiSelectorDriftError
     from gflow_cli.movie_manifest import CharacterState, MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     manifest = MovieManifest(
         title="T",
@@ -118,19 +121,22 @@ async def test_movie_scene_drift_after_character_keeps_unbilled_status(tmp_path:
         return True
 
     with (
-        patch("gflow_cli.cli_movie.get_settings"),
-        patch("gflow_cli.cli_movie.OperationRecorder") as recorder,
-        patch("gflow_cli.cli_movie.FlowApiClient", return_value=client_cm),
-        patch("gflow_cli.cli_movie._create_character", new=AsyncMock(side_effect=create_character)),
-        patch("gflow_cli.cli_movie._sync_scene_instructions", new=AsyncMock()),
+        patch("gflow_cli.services.movie_run.get_settings"),
+        patch("gflow_cli.services.movie_run.OperationRecorder") as recorder,
+        patch("gflow_cli.services.movie_run.FlowApiClient", return_value=client_cm),
         patch(
-            "gflow_cli.cli_movie._generate_scene",
+            "gflow_cli.services.movie_run._create_character",
+            new=AsyncMock(side_effect=create_character),
+        ),
+        patch("gflow_cli.services.movie_run._sync_scene_instructions", new=AsyncMock()),
+        patch(
+            "gflow_cli.services.movie_run._generate_scene",
             new=AsyncMock(side_effect=UiSelectorDriftError("scene selector drift", charged="no")),
         ),
     ):
         recorder.open.return_value = MagicMock()
         with pytest.raises(UiSelectorDriftError) as caught:
-            await cli_movie._run_movie(
+            await movie_run.run_movie(
                 manifest=manifest,
                 state=state,
                 state_path=tmp_path / "movie-state.json",
@@ -146,7 +152,7 @@ async def test_movie_scene_drift_after_character_keeps_unbilled_status(tmp_path:
 
 @pytest.mark.asyncio
 async def test_movie_scene_builder_passes_remaining_cap(tmp_path: Path) -> None:
-    from gflow_cli import cli_movie
+    from gflow_cli.services import movie_run
 
     captured = {}
     client = MagicMock()
@@ -161,7 +167,7 @@ async def test_movie_scene_builder_passes_remaining_cap(tmp_path: Path) -> None:
         return result
 
     client.generate_video = AsyncMock(side_effect=generate)
-    await cli_movie._generate_scene(
+    await movie_run._generate_scene(
         client=client,
         recorder=MagicMock(),
         scene=Scene(id="one", action="A"),
@@ -179,20 +185,20 @@ async def test_movie_scene_builder_passes_remaining_cap(tmp_path: Path) -> None:
 async def test_movie_cap_refusal_stops_even_with_continue_on_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.api.credit_cap import CreditBudget
     from gflow_cli.errors import CreditCapExceededError
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     async def no_instructions(**_: object) -> None:
         return None
 
-    monkeypatch.setattr(cli_movie, "_sync_scene_instructions", no_instructions)
+    monkeypatch.setattr(movie_run, "_sync_scene_instructions", no_instructions)
     client = MagicMock()
     client.generate_video = AsyncMock(side_effect=CreditCapExceededError(quoted=4, max_credits=2))
     manifest = MovieManifest.from_toml_path(_manifest_file(tmp_path))
     state = MovieState(title="T", project="project")
-    context = cli_movie.MovieRunContext(
+    context = movie_run.MovieRunContext(
         manifest=manifest,
         state=state,
         state_path=tmp_path / "movie-state.json",
@@ -203,7 +209,7 @@ async def test_movie_cap_refusal_stops_even_with_continue_on_error(
         budget=CreditBudget(2),
     )
     with pytest.raises(CreditCapExceededError):
-        await cli_movie._run_one_scene(
+        await movie_run._run_one_scene(
             client=client,
             recorder=MagicMock(),
             scene=manifest.scenes[0],
@@ -218,16 +224,16 @@ async def test_movie_cap_refusal_stops_even_with_continue_on_error(
 async def test_movie_deducts_quote_and_refuses_later_scene(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.api.credit_cap import CreditBudget
     from gflow_cli.api.video import VideoResult, VideoStatus
     from gflow_cli.errors import CreditCapExceededError
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     async def no_instructions(**_: object) -> None:
         return None
 
-    monkeypatch.setattr(cli_movie, "_sync_scene_instructions", no_instructions)
+    monkeypatch.setattr(movie_run, "_sync_scene_instructions", no_instructions)
     manifest_path = _manifest_file(tmp_path)
     manifest_path.write_text(
         'title = "T"\nproject = "project"\n'
@@ -254,7 +260,7 @@ async def test_movie_deducts_quote_and_refuses_later_scene(
         )
 
     client.generate_video = AsyncMock(side_effect=generate)
-    context = cli_movie.MovieRunContext(
+    context = movie_run.MovieRunContext(
         manifest=manifest,
         state=state,
         state_path=tmp_path / "movie-state.json",
@@ -264,7 +270,7 @@ async def test_movie_deducts_quote_and_refuses_later_scene(
         brief_cache=MagicMock(),
         budget=budget,
     )
-    await cli_movie._run_one_scene(
+    await movie_run._run_one_scene(
         client=client,
         recorder=MagicMock(),
         scene=manifest.scenes[0],
@@ -274,7 +280,7 @@ async def test_movie_deducts_quote_and_refuses_later_scene(
         continue_on_error=True,
     )
     with pytest.raises(CreditCapExceededError) as caught:
-        await cli_movie._run_one_scene(
+        await movie_run._run_one_scene(
             client=client,
             recorder=MagicMock(),
             scene=manifest.scenes[1],
@@ -294,9 +300,9 @@ async def test_movie_deducts_quote_and_refuses_later_scene(
 def test_resumed_movie_cap_refusal_does_not_claim_old_media_was_billed_this_run(
     tmp_path: Path,
 ) -> None:
-    from gflow_cli.cli_movie import _preserve_movie_cap_partials
     from gflow_cli.errors import CreditCapExceededError
     from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
+    from gflow_cli.services.movie_run import _preserve_movie_cap_partials
 
     manifest = MovieManifest.from_toml_path(_manifest_file(tmp_path))
     state = MovieState(title="T", project="project")
@@ -313,15 +319,15 @@ def test_resumed_movie_cap_refusal_does_not_claim_old_media_was_billed_this_run(
 async def test_continue_on_error_deducts_quote_from_a_post_submit_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.api.credit_cap import CreditBudget
     from gflow_cli.errors import CreditCapExceededError, TransportTimeoutError
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     async def no_instructions(**_: object) -> None:
         return None
 
-    monkeypatch.setattr(cli_movie, "_sync_scene_instructions", no_instructions)
+    monkeypatch.setattr(movie_run, "_sync_scene_instructions", no_instructions)
     path = _manifest_file(tmp_path)
     path.write_text(
         'title = "T"\nproject = "project"\n'
@@ -343,7 +349,7 @@ async def test_continue_on_error_deducts_quote_from_a_post_submit_failure(
         raise error
 
     client.generate_video = AsyncMock(side_effect=generate)
-    context = cli_movie.MovieRunContext(
+    context = movie_run.MovieRunContext(
         manifest=manifest,
         state=state,
         state_path=tmp_path / "state.json",
@@ -354,7 +360,7 @@ async def test_continue_on_error_deducts_quote_from_a_post_submit_failure(
         budget=budget,
     )
     for index, scene in enumerate(manifest.scenes):
-        call = cli_movie._run_one_scene(
+        call = movie_run._run_one_scene(
             client=client,
             recorder=MagicMock(),
             context=context,
@@ -375,15 +381,15 @@ async def test_continue_on_error_deducts_quote_from_a_post_submit_failure(
 async def test_movie_persists_media_id_when_cap_gate_appears_after_submit(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.api.credit_cap import CreditBudget
     from gflow_cli.errors import CreditCapExceededError
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     async def no_instructions(**_: object) -> None:
         return None
 
-    monkeypatch.setattr(cli_movie, "_sync_scene_instructions", no_instructions)
+    monkeypatch.setattr(movie_run, "_sync_scene_instructions", no_instructions)
     manifest = MovieManifest.from_toml_path(_manifest_file(tmp_path))
     state, client = MovieState(title="T", project="project"), MagicMock()
     error = CreditCapExceededError(
@@ -391,7 +397,7 @@ async def test_movie_persists_media_id_when_cap_gate_appears_after_submit(
     )
     error.charged, error.next_action = "maybe", "reconcile"
     client.generate_video = AsyncMock(side_effect=error)
-    context = cli_movie.MovieRunContext(
+    context = movie_run.MovieRunContext(
         manifest=manifest,
         state=state,
         state_path=tmp_path / "state.json",
@@ -402,7 +408,7 @@ async def test_movie_persists_media_id_when_cap_gate_appears_after_submit(
         budget=CreditBudget(10),
     )
     with pytest.raises(CreditCapExceededError) as caught:
-        await cli_movie._run_one_scene(
+        await movie_run._run_one_scene(
             client=client,
             recorder=MagicMock(),
             scene=manifest.scenes[0],
@@ -421,16 +427,16 @@ async def test_movie_persists_media_id_when_cap_gate_appears_after_submit(
 async def test_movie_records_completed_scene_when_billed_submit_returns_no_quote(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from gflow_cli import cli_movie
     from gflow_cli.api.credit_cap import CreditBudget
     from gflow_cli.api.video import VideoResult, VideoStatus
     from gflow_cli.errors import CreditCapExceededError
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     async def no_instructions(**_: object) -> None:
         return None
 
-    monkeypatch.setattr(cli_movie, "_sync_scene_instructions", no_instructions)
+    monkeypatch.setattr(movie_run, "_sync_scene_instructions", no_instructions)
     manifest = MovieManifest.from_toml_path(_manifest_file(tmp_path))
     state, client = MovieState(title="T", project="project"), MagicMock()
     client.generate_video = AsyncMock(
@@ -442,7 +448,7 @@ async def test_movie_records_completed_scene_when_billed_submit_returns_no_quote
             quoted_credits=None,
         )
     )
-    context2 = cli_movie.MovieRunContext(
+    context2 = movie_run.MovieRunContext(
         manifest=manifest,
         state=state,
         state_path=tmp_path / "state.json",
@@ -453,7 +459,7 @@ async def test_movie_records_completed_scene_when_billed_submit_returns_no_quote
         budget=CreditBudget(10),
     )
     with pytest.raises(CreditCapExceededError) as caught:
-        await cli_movie._run_one_scene(
+        await movie_run._run_one_scene(
             client=client,
             recorder=MagicMock(),
             scene=manifest.scenes[0],

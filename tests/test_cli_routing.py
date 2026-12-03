@@ -340,7 +340,6 @@ async def test_movie_run_visibility(
     and the client keeps a UI fallback in that browser (#1554)."""
     from dataclasses import replace
 
-    from gflow_cli import cli_movie
     from gflow_cli.composition import (
         Character,
         ManifestCard,
@@ -349,6 +348,7 @@ async def test_movie_run_visibility(
         StyleSpec,
     )
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -369,11 +369,11 @@ async def test_movie_run_visibility(
         manifest = replace(manifest, scenes=(replace(scene, instructions=scene_cards),))
     factory = _recording_client()
     with (
-        patch.object(cli_movie, "FlowApiClient", factory),
-        patch.object(cli_movie, "OperationRecorder"),
+        patch.object(movie_run, "FlowApiClient", factory),
+        patch.object(movie_run, "OperationRecorder"),
         pytest.raises(_StopError),
     ):
-        await cli_movie._run_movie(  # pyright: ignore[reportPrivateUsage]
+        await movie_run.run_movie(  # pyright: ignore[reportPrivateUsage]
             manifest=manifest,
             state=MovieState(title="T", project="p"),
             state_path=tmp_path / "state.json",
@@ -547,9 +547,9 @@ def test_batch_row_count4_harbor_seal_plans_ui() -> None:
 async def test_movie_run_all_direct_clips_launches_headless(tmp_path: Path) -> None:
     """No movie scene reaches a measured key today (a scene carries no resolution), so the
     planner is pinned to direct: the run must launch headless from the planned routes."""
-    from gflow_cli import cli_movie
     from gflow_cli.composition import Scene, StyleSpec
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     manifest = MovieManifest(
         title="T",
@@ -560,12 +560,12 @@ async def test_movie_run_all_direct_clips_launches_headless(tmp_path: Path) -> N
     )
     factory = _recording_client()
     with (
-        patch.object(cli_movie, "FlowApiClient", factory),
-        patch.object(cli_movie, "OperationRecorder"),
-        patch.object(cli_movie, "_planned_scene_route", return_value=Route.DIRECT),
+        patch.object(movie_run, "FlowApiClient", factory),
+        patch.object(movie_run, "OperationRecorder"),
+        patch.object(movie_run, "_planned_scene_route", return_value=Route.DIRECT),
         pytest.raises(_StopError),
     ):
-        await cli_movie._run_movie(  # pyright: ignore[reportPrivateUsage]
+        await movie_run.run_movie(  # pyright: ignore[reportPrivateUsage]
             manifest=manifest,
             state=MovieState(title="T", project="p"),
             state_path=tmp_path / "state.json",

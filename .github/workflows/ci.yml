@@ -362,6 +362,9 @@ jobs:
       # excluded by pyproject's addopts and no job overrode it, they ran nowhere:
       # a regression of any of those fixes would have gone green. They are the
       # only e2e tests that CAN run here; the other 42 need a logged-in profile.
+      # A sixth, test_no_spend_e2e.py, starts `gflow mcp run` over stdio in no-spend
+      # mode (by --no-spend, #1688, and by a .env file, #1700) with an empty
+      # GFLOW_CLI_HOME: no browser, no profile, no network.
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -371,6 +374,7 @@ jobs:
           tests/e2e/test_click_attribution_bdd.py
           tests/e2e/test_frame_picker_binding_bdd.py
           tests/e2e/test_landing_state_diagnosis_bdd.py
+          tests/e2e/test_no_spend_e2e.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

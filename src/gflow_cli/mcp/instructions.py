@@ -30,10 +30,10 @@ _NO_SPEND_INSTRUCTIONS = """\
 # gflow-cli MCP Agent Brief (NO-SPEND mode)
 
 This server runs in **NO-SPEND mode**: all credit-spending tools (`gflow_generate_image`,
-`gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`)
-are NOT registered and any call to them fails as an unknown tool. Do not attempt paid
-generation or work around the policy; ask the operator to restart without `--no-spend` /
-`GFLOW_MCP_NO_SPEND` if generation is needed.
+`gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`,
+`gflow_movie_run`) are NOT registered and any call to them fails as an unknown tool. Do not
+attempt paid generation or work around the policy; ask the operator to restart without
+`--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is needed.
 
 ## Available Surfaces
 - **Discovery & status (0 credits):** `gflow_auth_status`, `gflow_get_credits`,
@@ -46,10 +46,11 @@ generation or work around the policy; ask the operator to restart without `--no-
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image` (`2k` draws from the image
-  quota; the cost of `4k` has not been measured, so do not request `4k` in this mode).
+  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image`. The image upscale tool accepts
+  `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
-  for a single topic, and `gflow://docs/known-issues` for known issues.
+  for a single topic, `gflow://docs/{topic}/{section}` for one `##` section of a topic, and
+  `gflow://docs/known-issues` for known issues.
 
 ## Errors, `charged`, `next_action`, and `docs`
 Every application failure returns an RFC 9457 error envelope (a call that fails the tool's

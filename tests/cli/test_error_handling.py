@@ -620,17 +620,20 @@ class TestAuthLoginErrors:
         Chrome *without* them was rejected at /v3/signin/rejected in 17.5 s. The
         discriminator is `navigator.webdriver`, not the browser.
 
-        So the old assertions were pinning advice that would send a user to swap
-        browsers over a setting — a test protecting a defect. They are inverted here
-        deliberately: the disproved advice must NOT come back.
+        The message keeps naming that discriminator. It does name `--browser chrome`
+        again since #1702, for a different reason: the chrome strategy catches the
+        rejection and signs in again in a Chrome with no automation surface
+        (auth/real_chrome.py), so exit 14 reaches the user only from the internal
+        browser (auth/internal_chromium.py), where a plain re-run repeats it.
         """
         result = self._invoke_auth_login(AuthBrowserRejectedError())
         assert result.exit_code == 14, result.output
         assert "Login browser rejected" in result.output
         assert "navigator.webdriver" in result.output
-        assert "retries automatically" in result.output
-        # The disproved guidance must stay gone.
-        assert "--browser chrome" not in result.output
+        assert "not for being Chromium" in result.output
+        assert "--browser chrome" in result.output
+        # The claim that a plain re-run recovers on its own must stay gone.
+        assert "retries automatically" not in result.output
         assert "GFLOW_CLI_AUTH_BROWSER=chrome" not in result.output
         assert "Session saved" not in result.output
 

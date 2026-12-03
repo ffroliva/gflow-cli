@@ -7,6 +7,84 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.112.0] — 2026-12-03
+
+### Changed
+
+- `movie run` saves a scene as `submitted` the moment Flow accepts it, and a later run
+  downloads that clip by its media id instead of submitting the scene again, even if its
+  prompt changed since. Before, a run stopped mid-scene left no record and the next run
+  generated (and billed) the scene again. A scene sent but not answered before a run
+  stopped is reported `unconfirmed` and not sent again. A state file that cannot be read
+  now stops the run with exit 11 instead of starting over and billing every scene again,
+  and a run holds a lock on its manifest, so two runs of one manifest cannot overlap
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
+- **Internal: `gflow_cli.errors` is split by responsibility ([#1715](https://github.com/ffroliva/gflow-cli/issues/1715)).**
+  The error classes move into the private `gflow_cli._errors` package (base, Flow wire,
+  configuration, Flow app and UI, sign-in, local processing); `gflow_cli.errors` keeps
+  `EXIT_CODE_MAP`, the exit-code helpers and `is_retryable`, and re-exports every class it moved.
+  Every error class, helper and constant imported from `gflow_cli.errors` keeps working, and
+  each moved class and function still reports `gflow_cli.errors` as its module. Names the
+  module only held through its own imports (`Path`, `json`, `cli_docs_pointer` and similar)
+  are no longer attributes of it. One tooling difference: `inspect.getsource()`
+  on a moved class can no longer find its source (it raises `OSError` or returns unrelated
+  lines). Nothing else changes.
+- `movie run` exits **80** when some scenes' clips are on disk and others are not, and
+  with the first scene's error code when no scene was delivered. Before, a run with
+  failed scenes exited 0 under the default `--continue-on-error`. Exit 0 now means every
+  scene's clip is on disk; a run stopped by `--fail-fast` or the credit cap still exits
+  with that error's code ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+
+### Added
+
+- `gflow_movie_run` runs a multi-scene movie manifest over MCP, the twin of `gflow movie run`
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). It takes a manifest under the
+  output directory, or the manifest as text with a `run_id`; a repeated call with the same
+  manifest or `run_id` resumes without billing finished scenes again. It requires a credit
+  cap (`max_credits` or `GFLOW_CLI_MAX_CREDITS`), confines every path to the output directory,
+  refuses instruction cards and face-prompt characters while `GFLOW_CLI_FLOW_HOST` is not
+  `labs.google`,
+  and reports each scene's status. A scene is recorded as submitted the moment Flow accepts
+  it, so a run stopped mid-scene, from the CLI too, is fetched rather than billed again.
+- MCP clients can read one `##` section of a documentation topic with
+  `gflow://docs/{topic}/{section}`, and a topic cut at 64 KB lists the section URIs it
+  did not show, so an agent can reach every part of a long page such as USAGE.md
+  ([#1685](https://github.com/ffroliva/gflow-cli/issues/1685)).
+
+### Fixed
+
+- `movie run` now downloads the clip of a scene Flow billed but that never reached disk
+  (its download failed, or the file was deleted) when the run is repeated. It fetches the
+  clip by its media id, submits nothing and spends no credits. Before, the scene was
+  skipped as completed, so the clip stayed only in Flow and `--stitch` left it out. The
+  run summary lists such scenes as "billed, not downloaded"
+  ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
+- `GFLOW_MCP_NO_SPEND` set in a `.env` file now enables no-spend mode for `gflow mcp run`
+  and `gflow serve`, as `.env.template` documents. Before, only the process environment
+  or `--no-spend` did, so the credit-spending tools stayed listed
+  ([#1700](https://github.com/ffroliva/gflow-cli/issues/1700)).
+- The remediation for three errors now names the step that works where they are raised
+  ([#1702](https://github.com/ffroliva/gflow-cli/issues/1702)): exit 14 (login browser
+  rejected) says to install Google Chrome and sign in with `--browser chrome`, since only
+  the internal browser raises it; exit 18 (video model not selectable) points to the
+  models Flow offered instead of calling the failure transient; and exit 39 (no Flow
+  access) states Google's eligibility rules: an age-verified account (18 or older) in a
+  supported country, with a Google AI plan needed only for some features.
+- Chrome's "Translate this page?" bubble no longer opens at the top-left of the desktop
+  during off-screen generation runs when Chrome's language differs from the page, for
+  example on a Chinese-language Windows. gflow now turns off the profile's translate
+  offer before each generation launch, because the `--disable-features=Translate`
+  switch does not stop it on Chrome 158 ([#1695](https://github.com/ffroliva/gflow-cli/issues/1695)).
+- Error messages from the CLI, worker, and MCP now point to a guide that explains the
+  error or to its entry in the error reference. The account safety guide also gives
+  the correct rate-limit exit codes ([#1686](https://github.com/ffroliva/gflow-cli/issues/1686)).
+- MCP no-spend mode now refuses 4K image upscales before profile lookup or browser launch. The 2K upscale stays available and draws from the image quota. ([#1688](https://github.com/ffroliva/gflow-cli/issues/1688))
+- **Keep accepted video IDs when classic video generation or `video edit` fails to collect
+  a result on flow.google.com.** CLI errors, structured logs, MCP errors, and worker failures
+  include `completed_media_ids` and direct callers to reconcile before resubmitting.
+  If a later chain link fails this way, `video chain` still reports earlier clips as partial results
+  ([#1698](https://github.com/ffroliva/gflow-cli/pull/1698)).
+
 ## [0.111.0] — 2026-12-01
 
 ### Added
@@ -7803,7 +7881,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0

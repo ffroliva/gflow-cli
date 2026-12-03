@@ -6,10 +6,30 @@
 
 ## Current release
 
+**v0.112.0 — beta.** A movie manifest runs over MCP, and a resumed movie run never bills an unchanged scene twice.
+
+**Added.**
+- **`gflow_movie_run` (#1459).** The MCP twin of `gflow movie run`: a manifest by path or inline text with a `run_id`, a required credit cap, every path confined to the output directory, per-scene status in the reply, and resume by the same manifest or `run_id`.
+- **Documentation sections over MCP (#1685).** `gflow://docs/{topic}/{section}` serves one `##` section; truncation footers link to them.
+
+**Changed.**
+- **`movie run` exits 80 on a partial run (#1717).** Some scenes on disk and others not is a partial result, as for images.
+- **A movie scene is recorded the moment it is sent and when Flow accepts it (#1459).** A resumed run fetches an accepted scene by media id and never re-sends a scene Flow may have taken; an unreadable state file stops the run (exit 11).
+- **`gflow_cli.errors` is split by responsibility (#1715);** every import keeps working.
+
+**Fixed.**
+- **A billed movie scene whose clip never reached disk is downloaded on the next run (#1717),** with no new submission.
+- **`GFLOW_MCP_NO_SPEND` in a `.env` file enables no-spend mode (#1700);** no-spend mode refuses 4K image upscales before a browser starts (#1688).
+- **Chrome's translate offer stays closed in generation profiles (#1695),** remediation text for exits 14, 18 and 39 matches where they are raised (#1702), accepted video ids survive an unexpected collection error (#1698), and error pointers name the page that explains them (#1686).
+
+Full ledger: [LIVE_VERIFICATION_v0.112.0](LIVE_VERIFICATION_v0.112.0.md).
+
+<details><summary>v0.111.0 — agent guidance, @Name on flow.google.com, accepted-submit failures name the clip</summary>
+
 **v0.111.0 — beta.** Agents get a session overview and a documentation pointer on every error, `@Name` characters resolve on flow.google.com, and a failure after an accepted submit names the clip.
 
 **Added.**
-- **Agent guidance (#1604).** `docs/OVERVIEW.md` is sent as the MCP server instructions, `gflow://docs` and `gflow://docs/{topic}` serve the published guidance, and every RFC 9457 error carries `docs`: `gflow docs <topic>` on the CLI, `gflow://docs/<topic>` on MCP.
+- **Agent guidance (#1604).** `docs/OVERVIEW.md` is sent as the MCP server instructions, `gflow://docs`, `gflow://docs/{topic}` and `gflow://docs/{topic}/{section}` (#1685) serve the published guidance, and every RFC 9457 error carries `docs`: `gflow docs <topic>` on the CLI, `gflow://docs/<topic>` on MCP.
 - **`gflow image upload` on flow.google.com (#1200).**
 - **`video r2v` with only a saved character (#1213).**
 
@@ -22,6 +42,8 @@
 - **TEXT-format exception logging no longer crashes (#1675)**, plus `character rm` to Trash (#1445) and its handling of Flow replies about other characters (#1663), queue recovery for a job another process is running (#1687), the held-profile auth status (#1640), the late promo dialog (#1641) and the drift probe's model picker (#1643).
 
 Full ledger: [LIVE_VERIFICATION_v0.111.0](LIVE_VERIFICATION_v0.111.0.md).
+
+</details>
 
 <details><summary>v0.110.0 — zero balance, requested-only local references, model picker drift check</summary>
 
@@ -1212,6 +1234,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| `gflow_movie_run` over MCP (manifest path or inline text with `run_id`, required cap, confined paths, per-scene status, resume without re-billing); movie scenes recorded when sent and when accepted; billed-but-undownloaded clips fetched on re-run and exit 80 on a partial movie run; no-spend from `.env`; documentation sections over MCP | ✅ done (v0.112.0) |
 | Agent guidance (session overview as MCP instructions, `gflow://docs` resources, a `docs` pointer on every error); `@Name` through the active character catalog on flow.google.com; image upload on flow.google.com; entity-only reference-to-video; accepted media ids in failure envelopes; upload-rights dialog fail-fast | ✅ done (v0.111.0) |
 | Zero Veo balance read as 0 with an exit-37 refusal before a direct video send; extend, reference-to-video and image-to-image commit only the requested local reference; the nightly drift check grades the video model picker; quieter flow.google.com auth success; film image recipe (#1632 #1626 #622 #1400 #1624 #1627 #1533 #1511) | ✅ done (v0.110.0) |
 | Partial image results and saved-image checks on CLI and MCP; default video upscale to the best free scale; read-only composer report in `gflow doctor`; truthful stray-verdict ordering and prompt-safe start+end guard on flow.google.com; owner-only Windows SQLite sidecars; Playwright 1.65; more UI surfaces headless under `auto` | ✅ done (v0.109.0) |

@@ -62,7 +62,9 @@ __all__ = [
     "CURRENT_SCHEMA_VERSION",
     "DecodedPayload",
     "browser_visibility",
+    "MovieTaskRequest",
     "build_image_request",
+    "build_movie_request",
     "build_video_edit_request",
     "build_video_extend_request",
     "build_video_request",
@@ -76,8 +78,13 @@ _IMAGE_TASK_TYPES = frozenset({"t2i", "i2i"})
 _VIDEO_TASK_TYPES = frozenset({"t2v", "i2v", "r2v"})
 _VIDEO_EXTEND_TASK_TYPES = frozenset({"extend"})
 _VIDEO_EDIT_TASK_TYPES = frozenset({"edit"})
+_MOVIE_TASK_TYPES = frozenset({"movie"})
 _KNOWN_TASK_TYPES = (
-    _IMAGE_TASK_TYPES | _VIDEO_TASK_TYPES | _VIDEO_EXTEND_TASK_TYPES | _VIDEO_EDIT_TASK_TYPES
+    _IMAGE_TASK_TYPES
+    | _VIDEO_TASK_TYPES
+    | _VIDEO_EXTEND_TASK_TYPES
+    | _VIDEO_EDIT_TASK_TYPES
+    | _MOVIE_TASK_TYPES
 )
 
 # The only version this codec writes. 0 (an absent key) is read-only legacy
@@ -87,6 +94,17 @@ _KNOWN_SCHEMA_VERSIONS = (0, CURRENT_SCHEMA_VERSION)
 
 # RFC 9457 `route` stamped on every QueueSchemaError raised from this codec.
 _CODEC_ROUTE = "worker.queue.codec"
+_BAD_MAX_CREDITS = "max_credits must be a non-negative integer"
+
+
+@dataclass(frozen=True)
+class MovieTaskRequest:
+    """A queued ``gflow_movie_run`` (#1459): paths are absolute, already confined by the tool."""
+
+    manifest_path: Path
+    out_dir: Path
+    max_credits: int
+    fail_fast: bool
 
 
 @dataclass(frozen=True)
@@ -103,7 +121,13 @@ class DecodedPayload:
 
     schema_version: int
     task_type: str
-    request: GenerateImageRequest | GenerateVideoRequest | MigratedExtendRequest | EditVideoRequest
+    request: (
+        GenerateImageRequest
+        | GenerateVideoRequest
+        | MigratedExtendRequest
+        | EditVideoRequest
+        | MovieTaskRequest
+    )
     fields: dict[str, Any]
     #: The MCP twin of ``--browser-visibility``; ``None`` keeps the configured setting.
     browser_visibility: VisibilitySetting | None = None
@@ -135,9 +159,15 @@ def decode_payload(task_type: str, payload: dict[str, Any]) -> DecodedPayload:
 
     try:
         request: (
-            GenerateImageRequest | GenerateVideoRequest | MigratedExtendRequest | EditVideoRequest
+            GenerateImageRequest
+            | GenerateVideoRequest
+            | MigratedExtendRequest
+            | EditVideoRequest
+            | MovieTaskRequest
         )
-        if task_type in _IMAGE_TASK_TYPES:
+        if task_type in _MOVIE_TASK_TYPES:
+            request = build_movie_request(fields)
+        elif task_type in _IMAGE_TASK_TYPES:
             request = build_image_request(fields)
         elif task_type in _VIDEO_EXTEND_TASK_TYPES:
             request = build_video_extend_request(fields)
@@ -173,6 +203,23 @@ def browser_visibility(payload: dict[str, Any]) -> VisibilitySetting | None:
         raise QueueSchemaError(
             f"browser_visibility must be one of {expected}", route=_CODEC_ROUTE
         ) from exc
+
+
+def build_movie_request(fields: dict[str, Any]) -> MovieTaskRequest:
+    """Map a ``movie`` payload onto its request; raises ``ValueError`` on a bad field."""
+    manifest_path = Path(str(fields["manifest_path"]))
+    out_dir = Path(str(fields["out_dir"]))
+    if not (manifest_path.is_absolute() and out_dir.is_absolute()):
+        raise ValueError("manifest_path and out_dir must be absolute")
+    max_credits = fields["max_credits"]
+    if isinstance(max_credits, bool) or not isinstance(max_credits, int) or max_credits < 0:
+        raise ValueError(_BAD_MAX_CREDITS)
+    return MovieTaskRequest(
+        manifest_path=manifest_path,
+        out_dir=out_dir,
+        max_credits=max_credits,
+        fail_fast=bool(fields.get("fail_fast", False)),
+    )
 
 
 def encode_payload(task_type: str, decoded: DecodedPayload) -> dict[str, Any]:
@@ -289,7 +336,15 @@ def build_image_request(payload: dict[str, Any]) -> GenerateImageRequest:
 
 
 def task_warnings(task: QueueTask) -> dict[str, Any]:
-    """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``."""
+    """``{"warnings": [...]}`` for the MCP reply of ``task``, else ``{}``.
+
+    A movie task that did not complete adds its scenes (#1459): which were billed, which
+    are on disk, which never started.
+    """
+    if task.task_type in _MOVIE_TASK_TYPES and task.status != "completed":
+        from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
+
+        return movie_task_reply(task.payload, finished=False)
     warnings = [
         *_retirement_warnings(task),
         *_missing_image_warnings(task),
@@ -302,8 +357,14 @@ def task_partial(task: QueueTask) -> dict[str, Any]:
     """#1477: the partial-result members of a completed image task, else ``{}``.
 
     Read from the checkpoint the worker wrote at completion, so ``wait=true`` and
-    ``tasks/get`` say the same thing.
+    ``tasks/get`` say the same thing. A movie task's members are its run's result (#1459).
     """
+    if task.task_type in _MOVIE_TASK_TYPES:
+        from gflow_cli.services.movie_run import movie_task_reply  # noqa: PLC0415 - cycle
+
+        return {"status": "completed"} | movie_task_reply(
+            task.payload, finished=True, task_id=task.task_id
+        )
     checkpoint: object = task.checkpoint
     requested: object = task.payload.get("count", 1)
     # isinstance: a hand-edited row; the reply must still go out
@@ -413,7 +474,7 @@ def build_video_request(payload: dict[str, Any]) -> GenerateVideoRequest:
         or not isinstance(raw_max_credits, int)
         or raw_max_credits < 0
     ):
-        raise ValueError("max_credits must be a non-negative integer")
+        raise ValueError(_BAD_MAX_CREDITS)
     max_credits = raw_max_credits
 
     start_image = Path(payload["start_image"]) if payload.get("start_image") else None
@@ -547,7 +608,7 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
     model_val = _optional_str(payload, "model")
     raw_max_credits = _optional_int(payload, "max_credits")
     if raw_max_credits is not None and raw_max_credits < 0:
-        raise ValueError("max_credits must be a non-negative integer")
+        raise ValueError(_BAD_MAX_CREDITS)
     raw_refs = payload.get("reference_images", [])
     if not isinstance(raw_refs, list) or not all(
         isinstance(p, str) for p in cast("list[Any]", raw_refs)

@@ -768,6 +768,10 @@ _no_spend_option = click.option(
 def _activate_no_spend(no_spend: bool) -> None:
     if no_spend:
         os.environ["GFLOW_MCP_NO_SPEND"] = "1"
+    from gflow_cli.mcp.server import no_spend_active  # noqa: PLC0415 - the server's own reader
+
+    # Stated whatever the source (flag, environment or .env), so a .env setting shows (#1700).
+    if no_spend_active():
         sys.stderr.write("[gflow] no-spend mode: generate tools not registered\n")
 
 

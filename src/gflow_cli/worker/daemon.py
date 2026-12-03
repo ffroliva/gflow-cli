@@ -29,7 +29,13 @@ from gflow_cli.api.image import (
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.api.transports._common import migrated_route
-from gflow_cli.api.video import EditVideoRequest, GenerateVideoRequest, VideoResult, VideoStarted
+from gflow_cli.api.video import (
+    EditVideoRequest,
+    GenerateVideoRequest,
+    VideoResult,
+    VideoStarted,
+    raise_if_video_failed,
+)
 from gflow_cli.api.video_extend import ExtendStarted, MigratedExtendRequest
 from gflow_cli.cli_video_extend import make_migrated_extend_on_started
 from gflow_cli.config import get_settings
@@ -52,6 +58,7 @@ from gflow_cli.errors import (
     TaskCancelledError,
     outcome_members,
 )
+from gflow_cli.movie_manifest import MovieManifest
 from gflow_cli.observability import exception_message_hash
 from gflow_cli.paths import extend_output_path, image_output_path, numbered_path
 from gflow_cli.services.reference_uploads import generate_reusing_uploads
@@ -139,29 +146,6 @@ def _relocate_video_output_file(result: VideoResult, output_file_val: str | None
             shutil.move(result.local_path, output_file)
             return replace(result, local_path=output_file)
     return result
-
-
-def _assert_video_succeeded(result: VideoResult, flow_media_id: str | None) -> None:
-    """Raise a reconcile-marked FlowApiError when Flow accepted then failed a video job."""
-    if result.status.succeeded:
-        return
-    reasons = (
-        ", ".join(result.status.failure_reasons)
-        if result.status.failure_reasons
-        else result.status.error_message or "Unknown reason"
-    )
-    raise FlowApiError(
-        f"Video generation failed: {reasons}",
-        # #1201: Flow took the submit; same answer as CLI video_result.
-        next_action="reconcile",
-        operation_id=flow_media_id or None,
-        # Not the class's "retry the API call": Flow may have billed it.
-        remediation_hint=(
-            "Flow took this job and then reported it failed, so it may "
-            "have charged for it. Check the project on Flow before "
-            "running it again."
-        ),
-    )
 
 
 async def run_counted(job: Awaitable[None]) -> None:
@@ -342,6 +326,7 @@ class FlowWorker:
             | GenerateVideoRequest
             | MigratedExtendRequest
             | EditVideoRequest
+            | codec.MovieTaskRequest
             | None
         ) = None
         recorder: OperationRecorder | None = None
@@ -622,7 +607,7 @@ class FlowWorker:
                         # data-store contract, on_started recorder safety).
                         logger.warning("Failed to record completed video", exc_info=exc)
 
-                    _assert_video_succeeded(result, flow_media_id)
+                    raise_if_video_failed(result, flow_media_id)
                 except Exception as exc:
                     logger.warning("Failed during video generation or recording", exc_info=exc)
                     raise
@@ -636,12 +621,13 @@ class FlowWorker:
                     "Task completed successfully", task_id=task.task_id, flow_media_id=flow_media_id
                 )
 
-            elif task.task_type in ("extend", "edit"):
+            elif task.task_type in ("extend", "edit", "movie"):
                 # Kept for the failure record below: the edit's prompt and model.
                 req = task.decoded.request if task.decoded is not None else None
                 run_clip_task = {
                     "extend": self._run_video_extend_task,
                     "edit": partial(self._run_video_edit_task, built_requests=built_requests),
+                    "movie": self._run_movie_task,
                 }[task.task_type]
                 recorder = OperationRecorder(
                     DataRepository(self.db), prompt_mode=settings.history_prompts
@@ -833,6 +819,48 @@ class FlowWorker:
     def _build_video_request(self, payload: dict[str, Any]) -> GenerateVideoRequest:
         # Delegates to the codec (Task C2) — see _build_image_request.
         return codec.build_video_request(payload)
+
+    async def _run_movie_task(  # noqa: PLR0913
+        self,
+        *,
+        task: QueueTask,
+        recorder: OperationRecorder,
+        profile_dir: Path,
+        transport: str,
+        out_dir: Path,
+        settings: Any,
+        checkpoint_project_id: list[str | None],
+        started_media_ids: list[str],
+        observe_checkpoint: Callable[[GenerationCheckpoint], None],
+    ) -> str | None:
+        """#1459: a whole movie manifest as one task. Its state file is the resume point;
+        every scene's submit goes through this task's gate and checkpoint."""
+        del recorder, transport  # the run opens its own recorder and Flow client
+        from gflow_cli.services.movie_run import (  # noqa: PLC0415 - cycle
+            mcp_refusal,
+            monotonic_observer,
+            run_manifest,
+        )
+
+        req = task.decoded.request if task.decoded is not None else None
+        if not isinstance(req, codec.MovieTaskRequest):
+            req = codec.build_movie_request(task.payload)
+        checkpoint_project_id[0] = MovieManifest.from_toml_path(req.manifest_path).project
+        result = await run_manifest(
+            req.manifest_path,
+            out_dir=out_dir,
+            profile_name=task.profile_name,
+            profile_dir=profile_dir,
+            max_credits=req.max_credits,
+            fail_fast=req.fail_fast,
+            owner=task.task_id,
+            settings=settings,
+            on_checkpoint=monotonic_observer(observe_checkpoint),
+            # The tool checked this manifest; the file may have changed since it was queued.
+            check=lambda manifest: mcp_refusal(manifest, settings.flow_host),
+        )
+        started_media_ids.extend(s.media_id for s in result.scenes if s.media_id)
+        return started_media_ids[0] if started_media_ids else None
 
     async def _run_video_extend_task(  # noqa: PLR0913
         self,
@@ -1039,5 +1067,5 @@ class FlowWorker:
             )
         except DataStoreError as exc:  # the catalog never fails a paid run
             logger.warning("Failed to record completed video edit", exc_info=exc)
-        _assert_video_succeeded(result, flow_media_id)
+        raise_if_video_failed(result, flow_media_id)
         return flow_media_id
