@@ -13,7 +13,12 @@ import structlog
 
 from gflow_cli.config import get_settings
 from gflow_cli.tools.banned import strip_banned_keywords
-from gflow_cli.tools.expander import ExpansionResult, PromptExpander, resolve_model
+from gflow_cli.tools.expander import (
+    FRAME_FAILURE,
+    ExpansionResult,
+    PromptExpander,
+    resolve_model,
+)
 
 if TYPE_CHECKING:
     from gflow_cli.tools.spec import DomainCategory, ToolConfig, ToolSpec
@@ -132,6 +137,9 @@ def _apply_multimodal_reverse_engineering(
     """Attempt multimodal reverse engineering; return result or None to fall through."""
     log.info("multimodal_reverse_engineering_detected", prompt=prompt)
     log.info("engine_inspired_by_claude_video_watch_skill")
+    if not expander.is_configured:
+        # Report it before spending time on frame extraction.
+        return expander.expand_multimodal(prompt, [])
     try:
         if _is_image_file(prompt):
             image_paths: list[str] = [str(Path(prompt).resolve())]
@@ -143,7 +151,7 @@ def _apply_multimodal_reverse_engineering(
 
         result = expander.expand_multimodal(prompt, image_paths)
         if not result.was_expanded:
-            return None
+            return result  # carries why, so an unconfigured LLM stays distinguishable
 
         cleaned, removed = strip_banned_keywords(result.expanded, spec.config.banned_keywords)
         if removed:
@@ -178,6 +186,8 @@ def _apply_tool(
             # is what stopped a non-Google gateway from working at all.
             model=resolve_model(spec.config.model, settings.llm_model, settings.llm_base_url),
             system_instruction=instruction,
+            timeout=spec.config.timeout or settings.llm_timeout,
+            max_total_seconds=settings.llm_max_total_seconds,
             max_input_chars=spec.config.max_input_chars,
             max_output_chars=spec.config.max_output_chars,
         )
@@ -194,7 +204,9 @@ def _apply_tool(
         # string and return a confident, useless prompt that still bills a
         # full generation. Degrade to the original instead.
         log.warning("multimodal_reverse_engineering_unavailable", prompt=prompt)
-        return ExpansionResult(original=prompt, expanded=prompt, was_expanded=False)
+        return ExpansionResult(
+            original=prompt, expanded=prompt, was_expanded=False, failure_reason=FRAME_FAILURE
+        )
 
     # 2. Fall back to standard text-only expansion
     result = expander.expand(prompt)

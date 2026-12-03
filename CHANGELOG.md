@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Prompt-tool timeouts are configurable with `GFLOW_CLI_LLM_TIMEOUT` and
+  `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. `gflow tools run`
+  renders failures as Problem Details in JSON and a concise text error; missing LLM configuration
+  exits 11 with settings remediation, while request failures exit 6 with `charged: no` and a
+  `next_action` of `fix_input` (the endpoint refused the request) or `retry` (timeout, 5xx).
+  `gflow config set` accepts both timeout keys. Generation `--tool` fallbacks distinguish missing
+  configuration from failed requests in stderr and MCP task replies, including replies of a task
+  that fails before submit and of `gflow_edit_video` (#1721).
+
 - The `creative-director` and `storyboard` prompt tools now require camera position and
   camera movement per shot
   ([#1720](https://github.com/ffroliva/gflow-cli/issues/1720)). `creative-director` adds a

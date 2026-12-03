@@ -454,6 +454,7 @@ async def resolve_and_apply(
     project_id: str | None,
     tool_specs: tuple[str, ...],
     quiet: bool = False,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> _ReqT:
     """Resolve ``@``-mentions in ``req.prompt`` and expand ``--tool`` specs.
 
@@ -520,6 +521,7 @@ async def resolve_and_apply(
             tool_specs,
             category=path,
             quiet=quiet,
+            warning_sink=warning_sink,
         )
         r = dataclasses.replace(
             r,
