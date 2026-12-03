@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
+  whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
+  and tabs are tidied now (#1757).
 - The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
   which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
   at its declared floor on Python 3.11
