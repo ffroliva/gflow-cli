@@ -205,7 +205,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 5 — Config service
 
-**Depends on:** 1, 2.
+**Depends on:** Tasks 1 and 2
 
 **What:** `services/config_store.py` per the interface.
 
@@ -224,7 +224,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 6 — `gflow config` Click group
 
-**Depends on:** 5.
+**Depends on:** Task 5
 
 **What:** `cli_config.py` with `list`, `get`, `set`, `unset`, `path`; registered in `cli.py`.
 
@@ -244,7 +244,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 7 — MCP resource `gflow://config`
 
-**Depends on:** 5 (6 for the comparison test).
+**Depends on:** Tasks 5 and 6
 
 **What:** `@server.resource(uri="gflow://config", mime_type="application/json")` returning `json_output.dumps(config_store.as_json(show_origin=True, include_unset=False))`, read fresh on every call. Its description says: read-only; secrets masked; `./.env` is the server process's working directory; changes made with `gflow config set` reach a running server only after it restarts; writing is CLI-only by design.
 
@@ -254,7 +254,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 8 — `gflow doctor` finding for unknown keys
 
-**Depends on:** 5.
+**Depends on:** Task 5
 
 **What:** `env.unknown_keys` (severity `warn`) listing each unknown key and its file, never the value; added to `CHECK_IDS` and `tests/fixtures/doctor_env.py`.
 
@@ -264,7 +264,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 9 — BDD scenarios
 
-**Depends on:** 6.
+**Depends on:** Task 6
 
 **What:** `tests/features/config.feature` (the three scenarios in SCENARIO.md, untagged) bound once from `tests/features/test_config_steps.py`.
 
@@ -272,7 +272,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 10 — Installed-wheel e2e and CI wiring
 
-**Depends on:** 6.
+**Depends on:** Task 6
 
 **What:** move the `installed_gflow` fixture from `tests/e2e/test_telemetry_local_e2e.py` into `tests/e2e/conftest.py` (unchanged); `tests/e2e/test_config_e2e.py` with `pytestmark = [pytest.mark.e2e, pytest.mark.e2e_config]` running the installed `gflow` with a temporary `GFLOW_CLI_HOME`, an empty working directory and a scrubbed environment: `set` (plain key and a secret through `--stdin`) → `get` → `list --show-origin --json` (secret masked, origin `<home>/.env`) → `unset` → `get` empty; plus the delegated telemetry round trip. Marker `e2e_config` in `pyproject.toml`; the file added to the hermetic e2e step in `.github/workflows/ci.yml`, with `check_test_count.py`'s minimum raised by the new test count.
 
@@ -282,7 +282,7 @@ delegated key (the CLI handles those before calling the service); `deprecated_by
 
 ## Task 11 — Documentation
 
-**Depends on:** 6, 7, 8.
+**Depends on:** Tasks 6, 7 and 8
 
 **Files:** `docs/CONFIGURATION.md` (new first section "Changing settings with `gflow config`"; environment-only keys marked; `GFLOW_CLI_LOCALE` now read from files), `docs/USAGE.md`, `docs/MCP.md` (the resource and the write exemption, stating that the exemption is not a boundary for an agent with a shell), `skills/gflow-cli/SKILL.md` + `uv run python scripts/ci/generate_plugin_skills.py`, `.env.template` (environment-only notes on `GFLOW_CLI_PROJECT_NAME`), `website/docs` via `generate_website_docs.py`, `CHANGELOG.md` `[Unreleased]` (new command; `GFLOW_CLI_LOCALE` now honoured in files; doctor's new finding; owner-only files written by `gflow config`).
 
