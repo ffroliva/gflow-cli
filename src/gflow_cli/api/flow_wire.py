@@ -459,18 +459,19 @@ async def read_credits(profile_dir: Path, *, settings: Settings | None = None) -
     return info
 
 
-async def read_model_catalog(profile_dir: Path) -> object:
+async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = None) -> object:
     """Flow's model catalog (``HTrJv``, sent with empty arguments as each project load does).
 
     The raw payload, for ``api.model_catalog.parse_htrjv_families``; it holds model names,
     usage keys and limits, no account data. Same rules and failures as :func:`read_credits`.
     """
-    response, _ = await _execute_direct_rpc(profile_dir, "HTrJv")
+    response, elapsed = await _execute_direct_rpc(profile_dir, "HTrJv", settings=settings)
     frames = [payload for rpcid, payload in parse_frames(response.text) if rpcid == "HTrJv"]
     if not frames or frames[0] is None:  # no frame, or its inner JSON did not decode
         _tokens.pop(profile_dir, None)
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
-    _record_wire_host(profile_dir)
+    _record_wire_host(profile_dir, settings)
+    log.info("model_catalog.wire_read", ms=round(elapsed * 1000))
     return frames[0]
 
 

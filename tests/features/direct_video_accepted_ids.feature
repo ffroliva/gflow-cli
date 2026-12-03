@@ -21,3 +21,9 @@ Feature: An accepted direct video that fails before it is saved names the accept
     Then the error names one accepted media id, charged "maybe" and next_action "reconcile"
     And exactly one video submit was accepted
     And "gflow data download" of that media id saves an mp4
+
+  Scenario: The CLI names the accepted media when Flow's composer fails to save the clip
+    Given a profile with a credit cap that routes the video to Flow's composer
+    When "gflow video t2v" at the measured key with a credit cap fails with an untyped error while the composer saves it
+    Then the error names one accepted media id, charged "maybe" and next_action "reconcile"
+    And "gflow data download" of that media id saves an mp4

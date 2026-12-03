@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report Flow's own generation state and the local copy state without downloading media or spending credits. A clip on disk reads `stored` even when its download first failed; a record with no status reads `unknown`; a reply the browser could not read on any load, or an error reply in place of a record, is an error, never "not found". A clip in Flow's Trash still reads `generated`, since Trash keeps it restorable. `gflow data download` and `gflow_download_media` on a profile with no saved session now report a typed `auth-missing` error (CLI exit `8`, previously `2`) instead of ending the MCP server process ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
+- `gflow models [list|show]` and MCP `gflow_list_models` now read video model retirement
+  dates from Flow's live `HTrJv` model catalog (family index 6) without starting a browser,
+  caching parsed family fields (`key`, `retires_on`) per profile under
+  `GFLOW_CLI_HOME` for 24 hours with owner-only permissions and atomic writes, and falling
+  back to the static table when unavailable ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
+  Both CLI (`--profile`, `--refresh`) and MCP (`profile`, `refresh`) record provenance
+  (`provenance: {"source": "live" | "static", "observed_at": ...}` and per-video
+  `retires_on_source` / `retires_on_observed_at`) in JSON output. Generation paths consult
+  at most the local per-profile snapshot and never hit the network or launch a browser for
+  catalog reads. `gflow doctor`'s `models.catalog_drift` check refreshes the local snapshot
+  when its live read succeeds.
 - `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
   files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
   secrets, and the origin of each value on request
@@ -36,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Model retirement dates read from Flow's catalog can now differ from the built-in table: a date
+  Flow reports replaces the static one, and a slot Flow sends as null removes it. A missing or
+  unreadable slot keeps the static date. Scripts that branch on `retires_on` in `gflow models`
+  or `gflow_list_models` output should expect either (#1375).
 - Prompt-tool timeouts are configurable with `GFLOW_CLI_LLM_TIMEOUT` and
   `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. `gflow tools run`
   renders failures as Problem Details in JSON and a concise text error; missing LLM configuration
@@ -101,6 +116,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
+- `GFLOW_CLI_HOME` set inside `<home>/.env` is now ignored by `Settings` as well as
+  `config._resolve_home()`, so profiles, `config.toml`, the database, the `.env` files, and
+  telemetry always resolve under one home (`env` > `./.env` > platform default), and
+  `gflow doctor` (`env.unknown_keys`) flags an ineffective `GFLOW_CLI_HOME` line in
+  `<home>/.env` alongside `gflow config get GFLOW_CLI_HOME`. An empty or blank path setting
+  (`GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_HAR_PATH=`, `GFLOW_CLI_HOME=`)
+  now means unset (its default, or none for `GFLOW_CLI_HAR_PATH`) instead of resolving to
+  the working directory ([#1746](https://github.com/ffroliva/gflow-cli/issues/1746)).
+  **Migration:** an installation whose `<home>/.env` sets `GFLOW_CLI_HOME=B`, with profiles
+  logged in under `B`, no longer finds them: move that setting to the environment or `./.env`,
+  or move the contents of `B` into the home.
 
 ### Documentation
 
