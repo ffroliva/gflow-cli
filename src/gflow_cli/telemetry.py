@@ -51,6 +51,7 @@ _RETAIN_WEEKS = 53
 _TRANSITION_WINDOW_S = 30 * 60
 DB_FILE = "telemetry.db"
 CANONICAL_PATH_ATTR = "gflow_canonical_path"
+ARGV_META = "telemetry_argv"  # ctx.meta key: the root's argv, kept by CountingGroup
 OFF_FILE = "telemetry.off"
 CONSENT_FILE = "telemetry.consent"
 SCHEMA = 1
@@ -714,11 +715,11 @@ class CountingGroup(click.Group):
     """Click root group that records command names and registered flag names."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        ctx.meta["telemetry_argv"] = list(args)
+        ctx.meta[ARGV_META] = list(args)
         return super().parse_args(ctx, args)
 
     def invoke(self, ctx: click.Context) -> object:
-        argv = ctx.meta.get("telemetry_argv", [])
+        argv = ctx.meta.get(ARGV_META, [])
         command, flags = leaf_and_flags(self, argv)
         started = time.monotonic()
         outcome = "0"

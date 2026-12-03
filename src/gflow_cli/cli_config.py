@@ -311,14 +311,15 @@ def exit_on_invalid_settings(exc: ValidationError, *, as_json: bool, command: st
     bad = config_store.describe_invalid(exc)
     fix, restore = _repairs(bad)
     where = "the environment" if bad.path is None else str(bad.path)
-    head = f"{bad.key}={bad.shown} in {where}: " if bad.origin else ""
+    key = bad.key or (bad.spec.name if bad.spec else None)  # no source: the canonical name
+    head = f"{key}={bad.shown} in {where}: " if bad.origin else f"{key}: " if key else ""
     error = ConfigurationError(f"{head}{bad.reason}", remediation_hint=restore)
     configure_logging()  # defaults: the settings that would configure it are the broken ones
     emit_error_event(structlog.get_logger(__name__), error, cli_command=command)
     if as_json:
         payload = json_output.error_payload(error)
         origin = None if bad.origin is None else str(bad.path or "env")
-        payload["error"].update(key=bad.key, origin=origin)
+        payload["error"].update(key=key, origin=origin)
         json_output.emit(payload)
     else:
         for line in (*_headline(bad), *fix, f"Docs: {cli_docs_pointer(error.problem_type)}"):

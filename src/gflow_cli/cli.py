@@ -153,7 +153,6 @@ class _RootGroup(telemetry.CountingGroup):
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
-        ctx.meta[_ARGS_META] = list(args)
         path = None if ctx.resilient_parsing else help_json_path(self, args)
         if path is not None:
             tree = command_tree(self, path)
@@ -163,14 +162,11 @@ class _RootGroup(telemetry.CountingGroup):
         return super().parse_args(ctx, args)
 
 
-_ARGS_META = "gflow.args"
-
-
 def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
     """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback."""
     from gflow_cli.cli_config import exit_on_invalid_settings
 
-    args = ctx.meta.get(_ARGS_META, [])
+    args = ctx.meta.get(telemetry.ARGV_META, [])
     exit_on_invalid_settings(
         exc, as_json=wants_json_output(main, args), command=telemetry.command_name(main, args)
     )

@@ -327,3 +327,24 @@ def test_error_event_carries_a_fresh_correlation_id(files: tuple[Path, Path]) ->
         ids.append(event.split("correlation_id", 1)[1][:44])
 
     assert ids[0] != ids[1]
+
+
+def test_json_for_a_field_no_source_holds_names_the_key_as_the_text_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = _field_error("max_credits")
+
+    def refuse() -> Settings:
+        raise error
+
+    monkeypatch.setattr(cli, "get_settings", refuse)
+
+    result = _run("capabilities", "--json")
+
+    assert result.exit_code == 11
+    payload = json.loads(result.stdout)["error"]
+    assert payload["key"] == "GFLOW_CLI_MAX_CREDITS"
+    assert payload["origin"] is None
+    assert payload["detail"] == (
+        "GFLOW_CLI_MAX_CREDITS: Input should be greater than or equal to 0"
+    )

@@ -946,14 +946,17 @@ def test_a_promoted_legacy_variable_is_named_as_the_shell_holds_it(
 
 
 def test_the_legacy_shim_records_what_it_promotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
     import warnings
+    from unittest import mock
 
     from gflow_cli import config
 
     monkeypatch.setattr(config, "PROMOTED_LEGACY", {})
     monkeypatch.setenv("FLOW_CLI_MAX_CREDITS", "7")
     monkeypatch.delenv("GFLOW_CLI_MAX_CREDITS", raising=False)
-    with warnings.catch_warnings():
+    # The shim writes os.environ itself, which monkeypatch would not undo.
+    with mock.patch.dict(os.environ), warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
         config._migrate_legacy_env()  # pyright: ignore[reportPrivateUsage]
 
