@@ -62,3 +62,77 @@ def test_tool_descriptions_name_the_retirement_fields() -> None:
     tools = server._tool_manager._tools  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
     assert "retires_on" in (tools["gflow_list_models"].description or "")
     assert "model_retiring" in (tools["gflow_generate_video"].description or "")
+
+
+@pytest.mark.asyncio
+async def test_gflow_list_models_reads_live_catalog_and_records_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+    from datetime import UTC, datetime
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings, reset_settings
+    from gflow_cli.mcp.tools import gflow_list_models
+    from gflow_cli.services import model_catalog as svc
+
+    fixture = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
+    families = json.loads(fixture.read_text(encoding="utf-8"))["families"]
+    for entry in families:
+        if entry[3] == "veo_3_1_fast":
+            entry[6] = [2026, 12, 22]
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
+
+    async def fake_read(_profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        return [families]
+
+    observed = datetime(2026, 12, 3, 21, 45, 0, tzinfo=UTC)
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+    monkeypatch.setattr(svc, "_utc_now", lambda: observed)
+
+    result = await gflow_list_models(profile="denon", refresh=True)
+    assert result["provenance"] == {"source": "live", "observed_at": "2026-12-03T21:45:00Z"}
+    by_vid = {m["name"]: m for m in result["video"]["models"]}
+    assert by_vid["veo_3_1_fast"]["retires_on"] == "2026-12-22"
+    assert by_vid["veo_3_1_fast"]["retires_on_source"] == "live"
+
+
+def test_task_payload_uses_local_snapshot_without_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, date, datetime
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.api.model_catalog import CatalogSnapshot, FamilySnapshot
+    from gflow_cli.config import get_settings
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("p")
+    pdir.mkdir(parents=True, exist_ok=True)
+    observed = datetime.now(UTC).replace(microsecond=0)
+    snap = CatalogSnapshot(
+        observed_at=observed,
+        families=(
+            FamilySnapshot("veo_3_1_fast", date(2026, 12, 20)),
+            FamilySnapshot("veo_3_1_quality", None),
+        ),
+    )
+    svc.save_snapshot(pdir, snap)
+
+    async def boom(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("task_payload must never touch the network")
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", boom)
+
+    moved_store = _store(tmp_path / "m", "veo-fast")
+    assert task_payload("p", "t1", moved_store.path)["warnings"] == [
+        {"type": "model_retiring", "model": "veo_3_1_fast", "retires_on": "2026-12-20"}
+    ]
+
+    withdrawn_store = _store(tmp_path / "w", "veo-quality")
+    assert "warnings" not in task_payload("p", "t1", withdrawn_store.path)

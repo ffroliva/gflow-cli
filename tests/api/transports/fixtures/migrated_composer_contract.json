@@ -30,7 +30,7 @@
     "_select": "function (self, page: 'Page', pane: 'Any', *, axis: 'str', lig: 'str | None' = None, text: 'str | None' = None) -> 'None' sha=95d9ffbc598b1403",
     "_select_image_model": "function (self, page: 'Page', pane: 'Any', model: 'ImageModel') -> 'None' sha=ab39c531a26170ea",
     "_select_image_thinking_level": "function (self, page: 'Page', pane: 'Any', thinking_level: 'ThinkingLevel') -> 'None' sha=edf13347feaab03d",
-    "_select_model": "function (self, page: 'Page', pane: 'Any', model: 'VideoModel') -> 'None' sha=ed631f9d08676f42",
+    "_select_model": "function (self, page: 'Page', pane: 'Any', model: 'VideoModel') -> 'None' sha=a285c9681219f495",
     "_select_omni12_duration": "function (self, page: 'Page', pane: 'Any', seconds: 'int') -> 'None' sha=042db2293fea092d",
     "_ui_failure_detail": "function (self, page: 'Page', *, phase: 'str', selector: 'str', detail: 'str', error: 'BaseException | str') -> 'str' sha=56793bc6adb262a8",
     "_upload_via_toolbar": "function (self, page: 'Page', project_id: 'str', image_path: 'Path') -> 'tuple[str, str]' sha=b38222b0a449ccdc",

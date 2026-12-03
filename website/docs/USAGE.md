@@ -2672,8 +2672,8 @@ Print the image and video model catalog — the source of truth for what
 `--json` for a single machine-readable object.
 
 ```text
-gflow models [list] [--json]
-gflow models show MODEL_ID [--json]
+gflow models [list] [--profile NAME] [--refresh] [--json]
+gflow models show MODEL_ID [--profile NAME] [--refresh] [--json]
 ```
 
 Bare `gflow models` is an alias of `gflow models list`: same options, same output.
@@ -2696,6 +2696,9 @@ gflow models
 # Machine-readable catalog for a worker / model picker
 gflow models --json
 
+# Read retirement dates directly from Flow's live model catalog for one profile (no browser, no spend)
+gflow models list -o json --profile myprofile --refresh
+
 # One model's limits: aliases, ref cap, durations (video) or Flow name (image), aspects
 gflow models show omni-1.2
 
@@ -2708,12 +2711,27 @@ resolves (`omni-flash`, `Omni Flash`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
 the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
-adds 10), next to `max_duration`, and `retires_on`, the ISO date Flow retires the
-model or `null` (the table shows it as the `retires on` column, #1375). The table view adds the model's section aspects
-for context. An unknown id exits 2 and names up to three closest models. That is
-a Click usage error: the message goes to stderr and stdout stays empty, even with
-`--json`. The catalog does not carry per-model generation modes or host
-availability, so `show` does not report them.
+adds 10), next to `max_duration`, `retires_on` (the ISO date Flow retires the
+model or `null`; the table shows it as the `retires on` column), and per-model
+retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
+`retires_on_observed_at`: UTC ISO-8601 timestamp or `null`). The top-level JSON
+object carries `provenance: {"source": "live" | "static", "observed_at": ...}`
+([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
+
+When a profile is available and direct reads are enabled (`GFLOW_CLI_WIRE_READS`),
+`gflow models` reads Flow's `HTrJv` model catalog directly without starting a
+browser and caches parsed family-level fields (`key`, `enabled`, `retires_on`) per
+profile under `GFLOW_CLI_HOME` (mode `0600` / owner-only ACL, atomic write) for
+24 hours. Pass `--refresh` to bypass a fresh snapshot and fetch live dates again;
+any wire failure, disabled direct read, or missing profile falls back to a fresh
+snapshot (if present) and then to the built-in static table, never launching a
+browser. Generation commands never hit the network for retirement dates — they
+consult at most the profile's local snapshot (falling back to static). The table
+view adds the model's section aspects and retirement provenance for context. An
+unknown id exits 2 and names up to three closest models. That is a Click usage
+error: the message goes to stderr and stdout stays empty, even with `--json`. The
+catalog does not carry per-model generation modes or host availability, so `show`
+does not report them.
 
 ## `gflow capabilities`
 

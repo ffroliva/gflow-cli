@@ -61,3 +61,50 @@ async def test_a_model_flow_is_not_retiring_keeps_the_plain_refusal(
     assert legacy_exit_code_for(err) == 11
     assert "leaving" not in err.detail
     assert "Veo 3.1 - Lite" in err.detail
+
+
+def _snapshot_for(monkeypatch: pytest.MonkeyPatch, *families: Any) -> None:
+    """A fresh local snapshot on the default profile, which the refusal reads."""
+    from datetime import UTC, datetime
+
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+    from gflow_cli.config import get_settings
+    from gflow_cli.services import model_catalog as svc
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "denon")
+    snapshot = CatalogSnapshot(
+        observed_at=datetime.now(UTC).replace(microsecond=0), families=families
+    )
+    assert svc.save_snapshot(pdir, snapshot)
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_reads_the_date_from_the_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import date
+
+    from gflow_cli.api.model_catalog import FamilySnapshot
+
+    _snapshot_for(monkeypatch, FamilySnapshot("veo_3_1_fast", date(2026, 12, 19)))
+
+    err = await _refusal(monkeypatch, VideoModel.VEO_3_1_FAST, _OFFERED)
+
+    assert "2026-12-19" in err.detail
+    assert "2026-12-05" not in err.detail
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_names_no_date_when_the_snapshot_says_withdrawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.api.model_catalog import FamilySnapshot
+
+    _snapshot_for(monkeypatch, FamilySnapshot("veo_3_1_quality", None))
+
+    err = await _refusal(monkeypatch, VideoModel.VEO_3_1_QUALITY, _OFFERED)
+
+    assert "leaving" not in err.detail
+    assert "2026-12-05" not in err.detail

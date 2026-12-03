@@ -59,6 +59,7 @@ from gflow_cli.errors import (
 )
 from gflow_cli.redaction import redact_sensitive_text
 from gflow_cli.services import config_store
+from gflow_cli.services import model_catalog as model_catalog_svc
 
 if TYPE_CHECKING:
     import sqlite3
@@ -614,8 +615,9 @@ def check_model_catalog(
     name, hint = _default_profile(profile)
     if name is None:
         return [_finding(_MODEL_CATALOG, "info", "skipped: no profile to read with", hint)]
+    profile_dir = settings.profile_subdir(name)
     try:
-        payload = asyncio.run(flow_wire.read_model_catalog(settings.profile_subdir(name)))
+        payload = asyncio.run(flow_wire.read_model_catalog(profile_dir))
     except flow_wire.WireReadUnavailable as exc:
         hint = _CATALOG_HINTS.get(exc.reason.value, "")
         return [_finding(_MODEL_CATALOG, "info", f"skipped: catalog read {exc.reason}", hint)]
@@ -628,6 +630,7 @@ def check_model_catalog(
         log.warning("doctor.catalog_read_unexpected", error_type=type(exc).__name__)
         return [_finding(_MODEL_CATALOG, "info", "skipped: catalog read unexpected")]
     families = model_catalog.parse_htrjv_families(payload)
+    model_catalog_svc.record_families(profile_dir, families)
     diffs = model_catalog.classify_catalog(families, today=today or date.today())
     if not diffs:
         return [_finding(_MODEL_CATALOG, "pass", f"{len(families)} families, all mapped")]

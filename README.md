@@ -94,7 +94,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `telemetry status` | none | Local settings and one weekly upload (every `telemetry` subcommand) |
 | `update` | none | Runs the installer |
-| `models list` | none | Static model catalog (also `models show`) |
+| `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |
 | `capabilities` | none | Static capability report |
 | `cancel` | none | Local job queue |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
@@ -185,7 +185,7 @@ gflow auth login --browser chrome
 gflow auth status
 gflow credits user          # Veo credit balance (no browser when the direct read is on and the saved session is accepted; spends nothing)
 gflow capabilities          # what gflow can drive here: yes/no/partial per capability (no call to Flow)
-gflow models list           # image and video models, aliases, durations (no call to Flow)
+gflow models list           # image and video models, aliases, durations, live or static retirement dates (no browser, no spend)
 gflow doctor                # read-only pre-flight check; exit 33 means it found something to fix, not a crash
 # Every error says whether Flow may have charged you and what to do next: docs/ERRORS.md
 
@@ -220,7 +220,7 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 
 ## Which Google Flow models does gflow-cli support?
 
-`gflow models list` prints the full list from the installed version (including `veo-lite-lp`, a lower-priority Veo 3.1 Lite), with no call to Flow. Its `retires on` column shows the models Flow has said it will retire.
+`gflow models list` prints the full list from the installed version (including `veo-lite-lp`, a lower-priority Veo 3.1 Lite). Its `retires on` column reads retirement dates from Flow's live model catalog (page-free, cached 24 h per profile; pass `--refresh` to re-read) when a saved session is available, falling back to the built-in static dates with no browser and no spend.
 
 | Kind | Model | Alias | Max length / refs |
 |---|---|---|---|

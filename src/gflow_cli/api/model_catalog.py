@@ -7,8 +7,10 @@ the date. Each family there is ``[display_name, usages, enabled, family_key, ali
 menu captions as leaving). Usage entries carry more (cost per tier, duration, limits), but only
 the family fields are relied on: the usage slots were read from one capture.
 
-gflow carries the dates statically (:data:`RETIRES_ON`) and checks them, offline, against a
-recorded catalog (``tests/fixtures/flow_htrjv_model_families.json``). Nothing here reads the
+gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
+(:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
+provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
+read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
 network, and nothing here refuses a request: a retiring model is warned about, and Flow's live
 menu decides whether it is still offered (the pre-submit "not offered" refusal, exit 11).
 
@@ -22,7 +24,7 @@ selects a video model by family, so only the image keys gflow sends on the wire 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
@@ -36,6 +38,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 log = structlog.get_logger(__name__)
+
+SNAPSHOT_SCHEMA = 1
+SNAPSHOT_TTL = timedelta(hours=24)
+_FUTURE_SKEW = timedelta(minutes=5)
 
 #: When Flow retires a video model family, as its catalog and menu said on 2026-11-19.
 RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
@@ -106,6 +112,162 @@ class ModelFamily:
     enabled: bool
     retires_on: date | None
     usages: tuple[str, ...] = ()
+    #: ``False`` when the date slot is missing or unparseable, so ``retires_on=None`` there
+    #: means "unknown", not "Flow withdrew the date" (only a present, literally null slot does).
+    date_readable: bool = True
+
+
+class CatalogSource(StrEnum):
+    """Where a model's retirement date came from (#1375 slice 2)."""
+
+    LIVE = "live"
+    STATIC = "static"
+
+
+def format_utc(moment: datetime) -> str:
+    """UTC ISO-8601 timestamp with ``Z`` suffix and whole-second precision."""
+    return moment.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_utc(raw: object) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    text = f"{raw[:-1]}+00:00" if raw.endswith("Z") else raw
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:  # e.g. 0001-01-01T00:00:00+01:00 falls before year 1 in UTC
+        return None
+
+
+@dataclass(frozen=True)
+class FamilySnapshot:
+    """Parsed family-level fields stored in a local snapshot (never display names or usages)."""
+
+    key: str
+    retires_on: date | None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "key": self.key,
+            "retires_on": self.retires_on.isoformat() if self.retires_on else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> FamilySnapshot | None:
+        if not isinstance(data, dict):
+            return None
+        row = cast("dict[str, object]", data)
+        key, raw_date = row.get("key"), row.get("retires_on")
+        if not isinstance(key, str) or not key or "retires_on" not in row:
+            return None  # an absent key is unknown, not a withdrawn date; null is explicit
+        parsed_date: date | None = None
+        if raw_date is not None:
+            if not isinstance(raw_date, str):
+                return None
+            try:
+                parsed_date = date.fromisoformat(raw_date)
+            except ValueError:
+                return None
+        return cls(key=key, retires_on=parsed_date)
+
+
+@dataclass(frozen=True)
+class CatalogSnapshot:
+    """One parsed ``HTrJv`` observation for a profile (parsed family fields only)."""
+
+    observed_at: datetime
+    families: tuple[FamilySnapshot, ...]
+
+    def is_fresh(self, *, now: datetime, ttl: timedelta = SNAPSHOT_TTL) -> bool:
+        age = now.astimezone(UTC) - self.observed_at.astimezone(UTC)
+        return -_FUTURE_SKEW <= age <= ttl
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema": SNAPSHOT_SCHEMA,
+            "observed_at": format_utc(self.observed_at),
+            "families": [family.to_dict() for family in self.families],
+        }
+
+    @classmethod
+    def from_families(
+        cls, families: Sequence[ModelFamily], *, observed_at: datetime
+    ) -> CatalogSnapshot:
+        """Keep the families whose date slot was readable; the rest fall back to static."""
+        return cls(
+            observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
+            families=tuple(
+                FamilySnapshot(key=f.key, retires_on=f.retires_on)
+                for f in families
+                if f.date_readable
+            ),
+        )
+
+    @classmethod
+    def from_dict(cls, data: object) -> CatalogSnapshot | None:
+        if not isinstance(data, dict):
+            return None
+        doc = cast("dict[str, object]", data)
+        if doc.get("schema") != SNAPSHOT_SCHEMA:
+            return None
+        observed = _parse_utc(doc.get("observed_at"))
+        raw_families = doc.get("families")
+        if observed is None or not isinstance(raw_families, list) or not raw_families:
+            return None
+        parsed: list[FamilySnapshot] = []
+        for item in cast("list[object]", raw_families):
+            family = FamilySnapshot.from_dict(item)
+            if family is None:
+                return None
+            parsed.append(family)
+        return cls(observed_at=observed, families=tuple(parsed))
+
+
+@dataclass(frozen=True)
+class CatalogResolution:
+    """Resolved retirement dates plus their provenance (live/snapshot vs static)."""
+
+    source: CatalogSource
+    observed_at: datetime | None
+    snapshot: CatalogSnapshot | None = None
+
+    @classmethod
+    def static(cls) -> CatalogResolution:
+        return cls(source=CatalogSource.STATIC, observed_at=None, snapshot=None)
+
+    def _family_for(self, model: VideoModel) -> FamilySnapshot | None:
+        if self.snapshot is None:
+            return None
+        family_key = FAMILY_KEY.get(model)
+        if family_key is None:
+            return None
+        for family in self.snapshot.families:
+            if family.key == family_key:
+                return family
+        return None
+
+    def retires_on(self, model: VideoModel) -> date | None:
+        family = self._family_for(model)
+        if family is not None:
+            return family.retires_on
+        return RETIRES_ON.get(model)
+
+    def model_provenance(self, model: VideoModel) -> tuple[CatalogSource, str | None]:
+        if self._family_for(model) is not None and self.observed_at is not None:
+            return (self.source, format_utc(self.observed_at))
+        return (CatalogSource.STATIC, None)
+
+    def provenance_dict(self) -> dict[str, str | None]:
+        return {
+            "source": self.source.value,
+            "observed_at": format_utc(self.observed_at) if self.observed_at else None,
+        }
 
 
 @dataclass(frozen=True)
@@ -117,13 +279,18 @@ class RetirementNotice:
     past: bool
 
 
-def warn_if_retiring(model: VideoModel, *, today: date) -> RetirementNotice | None:
+def warn_if_retiring(
+    model: VideoModel,
+    *,
+    today: date,
+    resolution: CatalogResolution | None = None,
+) -> RetirementNotice | None:
     """Log ``model.retiring`` for a retiring model and return the notice. Never raises.
 
     The date only warns. It carries no time zone and Flow may move it, so whether the model
     still runs is left to Flow's menu, read before submit.
     """
-    when = retires_on(model)
+    when = resolution.retires_on(model) if resolution is not None else retires_on(model)
     if when is None:
         return None
     notice = RetirementNotice(model=model, retires_on=when, past=today >= when)
@@ -148,17 +315,26 @@ def _is_family(node: list[object]) -> bool:
     return bool(first) and isinstance(first[0], str) if first else False
 
 
-def _family_date(node: list[object]) -> date | None:
-    slot = _as_list(node[_DATE_SLOT]) if len(node) > _DATE_SLOT else None
+def _family_date(node: list[object]) -> tuple[date | None, bool]:
+    """The family's retirement date and whether its slot was readable.
+
+    A present, literally null slot is readable (no date). A missing or malformed slot is
+    not: the date is unknown, which must not read as a withdrawn one.
+    """
+    if len(node) <= _DATE_SLOT:
+        return None, False
+    if node[_DATE_SLOT] is None:
+        return None, True
+    slot = _as_list(node[_DATE_SLOT])
     if slot is None or len(slot) != 3:
-        return None
+        return None, False
     parts = [part for part in slot if type(part) is int]  # bool is an int subclass: excluded
     if len(parts) != 3:
-        return None
+        return None, False
     try:
-        return date(*parts)
+        return date(*parts), True
     except ValueError:
-        return None
+        return None, False
 
 
 def _usage_keys(node: list[object]) -> tuple[str, ...]:
@@ -179,13 +355,15 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
         if node is None:
             return
         if _is_family(node):
+            when, readable = _family_date(node)
             found.append(
                 ModelFamily(
                     key=str(node[3]),
                     display_name=str(node[0]),
                     enabled=node[2] is True,
-                    retires_on=_family_date(node),
+                    retires_on=when,
                     usages=_usage_keys(node),
+                    date_readable=readable,
                 )
             )
             return
