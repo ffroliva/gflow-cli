@@ -410,7 +410,7 @@ gflow restricts the database file to your user, so do not share one database bet
 
 ### `GFLOW_CLI_HISTORY_PROMPTS`
 
-**What:** Controls how prompt text is persisted in the local database.
+**What:** Controls how prompt text and failure details are persisted in the local database.
 **Values:**
 - `store` (default) — the full prompt text is saved to the database alongside the operation record.
 - `redacted` — stores SHA-256 hashes of prompts and persisted free-text failure details in operation history (Flow `PUBLIC_ERROR_*` codes stay readable). See [DATA_LAYER.md](DATA_LAYER.md).

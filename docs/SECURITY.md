@@ -125,7 +125,7 @@ Not used by v0.4.0a2's reverse-engineered Flow provider. Documented here in adva
 
 ### Privacy controls
 
-- **`GFLOW_CLI_HISTORY_PROMPTS=redacted`** — operation history keeps SHA-256 hashes of prompts and failure details. A failed lookup can list an entire catalog. Hashing its detail keeps those names out of failure history.
+- **`GFLOW_CLI_HISTORY_PROMPTS=redacted`** — operation history keeps SHA-256 hashes of prompts and free-text failure details; Flow `PUBLIC_ERROR_*` codes and the job queue's own `error_json` copy stay readable (see [DATA_LAYER.md](DATA_LAYER.md)). A failed lookup can list an entire catalog. Hashing its detail keeps those names out of failure history.
 - Usage counters are stored locally and weekly totals with no identifier can be uploaded after the notice and, in the EU/EEA, explicit consent. Turn uploads off with `gflow telemetry off`, `GFLOW_CLI_TELEMETRY=0`, or `DO_NOT_TRACK=1`; see the [full notice](TELEMETRY.md). The daily PyPI update check is separate and can be disabled with `GFLOW_CLI_UPDATE_CHECK=0`.
 - `GFLOW_CLI_DB_PATH` lets you redirect the database to any path (e.g. an encrypted volume). A fresh path creates an empty database automatically.
 
