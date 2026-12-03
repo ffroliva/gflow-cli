@@ -297,6 +297,7 @@ def test_cli_capabilities_profile_reports_observed_host_or_null() -> None:
     assert doc_obs["host_observed"]["age_seconds"] >= 0
 
     # Unobserved profile never claims a host
+    ps.profile_dir("other").mkdir(parents=True)
     res_unobs = CliRunner().invoke(main, ["capabilities", "--profile", "other", "--json"])
     assert res_unobs.exit_code == 0, res_unobs.output
     doc_unobs = json.loads(res_unobs.stdout)
@@ -307,6 +308,21 @@ def test_cli_capabilities_profile_reports_observed_host_or_null() -> None:
 def test_cli_capabilities_rejects_invalid_profile_name() -> None:
     result = CliRunner().invoke(main, ["capabilities", "--profile", "../evil", "--json"])
     assert result.exit_code != 0
+
+
+@pytest.mark.parametrize("extra", [["--json"], []], ids=["json", "table"])
+def test_cli_capabilities_refuses_a_profile_that_does_not_exist(extra: list[str]) -> None:
+    """Same refusal as every other profile command: exit 2, no document (not exit 0 + null)."""
+    result = CliRunner().invoke(main, ["capabilities", "--profile", "nope", *extra])
+    assert result.exit_code == 2, result.output
+    if extra:
+        payload = json.loads(result.stdout)
+        assert payload["status"] == "fail"
+        assert payload["error"]["class"] == "ProfileDirectoryNotFound"
+        assert "nope" in payload["error"]["detail"]
+        assert "capabilities" not in payload
+    else:
+        assert "No session for profile 'nope'" in result.output
 
 
 def test_cli_table_shows_observed_host_when_recorded() -> None:
@@ -368,6 +384,7 @@ async def test_cli_and_mcp_profile_capabilities_match_with_observation(
     }
 
     # Unobserved named profile: host_observed is null on both surfaces
+    ps.profile_dir("fresh").mkdir(parents=True)
     cli_other = CliRunner().invoke(main, ["capabilities", "--profile", "fresh", "--json"])
     assert cli_other.exit_code == 0, cli_other.output
     mcp_other = await _read_resource(mcp_server, "capabilities://self/fresh")
@@ -391,6 +408,18 @@ async def test_mcp_capabilities_profile_rejects_invalid_name(mcp_server: Any) ->
     async with Client(mcp_server, mode="2026-07-28") as client:
         with pytest.raises(MCPError):
             await client.read_resource("capabilities://self/..bad")
+
+
+@pytest.mark.asyncio
+async def test_mcp_capabilities_profile_refuses_a_profile_that_does_not_exist(
+    mcp_server: Any,
+) -> None:
+    from mcp import Client
+    from mcp.shared.exceptions import MCPError
+
+    async with Client(mcp_server, mode="2026-07-28") as client:
+        with pytest.raises(MCPError):
+            await client.read_resource("capabilities://self/nope")
 
 
 @pytest.mark.asyncio

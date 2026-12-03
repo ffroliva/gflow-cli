@@ -93,9 +93,15 @@ command such as generation, `credits`, `auth renew`, `auth status`, `doctor`, or
 `media trash`/`restore` observes Flow serving `flow.google.com` or `labs.google`,
 [#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). An offline run never claims an
 unobserved host (`host_observed` is `null`), keeps `host` equal to the setting, and does
-not infer capability values from `host_observed`. Pass `--profile NAME` (or read
-`capabilities://self/{profile}` over MCP) to inspect a specific profile; omitting it uses
-the active/default profile when one resolves, else `host_observed` is `null`.
+not infer capability values from `host_observed`. The value is the host of the **last
+successful observation**: a browser landing on a Flow app page, or a read over the direct
+wire, which always requests `flow.google.com` and follows no redirect. Under
+`GFLOW_CLI_FLOW_HOST=labs.google` the wire records nothing, so it never overwrites what the
+browser saw. Pass `--profile NAME` (or read `capabilities://self/{profile}` over MCP) to
+inspect a specific profile; a name with no profile directory is refused like any other
+profile command (CLI exit 2, MCP resource not found) rather than reported as unobserved.
+Omitting it uses the active/default profile when one resolves, else `host_observed` is
+`null`.
 
 ## Keeping it true
 

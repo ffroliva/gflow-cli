@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 """`gflow capabilities --json` on the real binary path agrees with `capabilities://self`.
 
-Zero credits, no browser, no Flow call: the command reads only GFLOW_CLI_FLOW_HOST. The
+Zero credits, no browser, no Flow call: the command reads GFLOW_CLI_FLOW_HOST and any
+host observation recorded on disk for the profile (``host_observed``, ``--profile``, #1212;
+an unobserved profile reports ``null``). The
 subprocess pass proves stdout carries one JSON document and nothing else (no Rich or log
 leak), and that it is the same document the MCP resource serves (#1197).
 """

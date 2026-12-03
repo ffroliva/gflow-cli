@@ -26,7 +26,12 @@ from rich.markup import escape
 from rich.table import Table
 
 from gflow_cli import json_output, profile_store
-from gflow_cli._cli_helpers import OutputFormat, output_format_option, spends_credits
+from gflow_cli._cli_helpers import (
+    OutputFormat,
+    _make_provider_dir,
+    output_format_option,
+    spends_credits,
+)
 from gflow_cli.config import get_settings
 
 console = Console()
@@ -279,6 +284,8 @@ def capabilities(
             "Use only letters, digits, hyphens, and underscores (max 128 chars)."
         )
         raise click.BadParameter(msg, param_hint="'--profile'")
+    if profile is not None:
+        _make_provider_dir(profile)  # exit 2 when the profile has no directory
     doc = current_capabilities(profile=profile)
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(doc)

@@ -427,12 +427,7 @@ def observed_host_for(profile_name: str) -> ObservedHost | None:
     """Last observed Flow host for a named profile, or ``None`` if unobserved/invalid (#1212)."""
     if not is_valid_profile_name(profile_name):
         return None
-    pdir = profile_dir(profile_name)
-    try:
-        pdir.resolve(strict=False).relative_to(default_profile_root().resolve())
-    except (ValueError, OSError):
-        return None
-    return read_observed_host(pdir)
+    return read_observed_host(profile_dir(profile_name))
 
 
 def read_account_file(profile_path: Path) -> str | None:

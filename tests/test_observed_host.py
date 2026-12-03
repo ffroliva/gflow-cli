@@ -28,7 +28,7 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.auth import renew, verification
 from gflow_cli.auth.verification import FlowSessionOutcome, FlowSessionStatus
-from gflow_cli.config import get_settings
+from gflow_cli.config import Settings, get_settings
 
 # --- profile_store storage ------------------------------------------------------------
 
@@ -307,6 +307,35 @@ async def test_flow_wire_trash_media_records_flow_host(
     obs = ps.read_observed_host(pdir)
     assert obs is not None
     assert obs.host == "flow.google.com"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("op", ["credits", "catalog", "trash"])
+async def test_flow_wire_never_overwrites_a_browser_observation_under_labs(
+    fresh_wire: None, monkeypatch: pytest.MonkeyPatch, op: str
+) -> None:
+    """The wire requests flow.google.com and follows no redirect; under
+    GFLOW_CLI_FLOW_HOST=labs.google the browser's observation stays the record."""
+    pdir = _wire_profile(monkeypatch, f"wire_labs_{op}")
+    earlier = datetime(2026, 12, 1, 9, 0, 0, tzinfo=UTC)
+    ps.write_observed_host(pdir, "labs.google", observed_at=earlier)
+    labs = Settings(home=get_settings().home, flow_host="labs.google")
+    monkeypatch.setattr(flow_wire, "get_settings", lambda: labs)
+    replies = {"credits": _CREDITS_REPLY, "catalog": _CATALOG_REPLY, "trash": _TRASH_REPLY}
+    _patch_wire_http(monkeypatch, rpc_text=replies[op])
+    monkeypatch.setattr(
+        "gflow_cli.api.transports._media_trash_wire.parse_mutation_response",
+        lambda _frame, *, expected_media_id, archived: {"archived": archived},
+    )
+
+    if op == "credits":
+        await flow_wire.read_credits(pdir, settings=labs)
+    elif op == "catalog":
+        await flow_wire.read_model_catalog(pdir)
+    else:
+        await flow_wire.direct_trash_media(pdir, "media-1", "proj-1")
+
+    assert ps.read_observed_host(pdir) == ps.ObservedHost(host="labs.google", observed_at=earlier)
 
 
 # --- observing path: auth renew ------------------------------------------------------
