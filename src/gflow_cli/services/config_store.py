@@ -134,7 +134,8 @@ def canonical_count() -> int:
 
 
 def entries(*, include_unset: bool) -> list[Entry]:
-    """One entry per canonical key; without *include_unset*, only keys given a value."""
+    """One entry per canonical key; without *include_unset*, only keys given a value, plus
+    ``GFLOW_CLI_HOME`` when its ``<home>/.env`` line has no effect (#1746)."""
     return _entries(_sources(), include_unset=include_unset)
 
 
@@ -151,7 +152,7 @@ def ineffective_home_env_path() -> Path | None:
 
 def _entries(src: _Sources, *, include_unset: bool) -> list[Entry]:
     found = [_entry(spec, src) for spec in _canonical_specs()]
-    return [e for e in found if include_unset or e.origin != "default"]
+    return [e for e in found if include_unset or e.origin != "default" or e.note == _HOME_NOTE]
 
 
 def _unknown_keys(src: _Sources) -> list[tuple[str, str]]:

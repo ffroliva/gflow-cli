@@ -776,3 +776,19 @@ def test_get_empty_har_path_exits_1_with_no_value_not_cwd(files: tuple[Path, Pat
 
     assert (result.exit_code, result.stdout) == (1, "")
     assert "empty; no value applies" in result.stderr
+
+
+def test_list_without_all_shows_the_ineffective_home_line(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import paths
+
+    files[0].write_text(f"GFLOW_CLI_HOME={tmp_path / 'moved'}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: files[0].parent)
+
+    result = _run("list")
+
+    assert result.exit_code == 0, result.output
+    assert f"GFLOW_CLI_HOME={files[0].parent}\n" in result.stdout
+    assert "GFLOW_CLI_HOME: no effect from <home>/.env" in result.stderr
