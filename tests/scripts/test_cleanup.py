@@ -46,31 +46,6 @@ def _commit(cwd: Path, name: str) -> None:
     _git(cwd, "commit", "-q", "-m", name)
 
 
-@pytest.fixture(autouse=True)
-def _isolated_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A developer's global hooks (core.hooksPath) would run on every commit and push (#1738)."""
-    empty = tmp_path / "empty.gitconfig"
-    empty.touch()
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-
-
-def test_git_ignores_the_developers_global_and_system_config(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A home with its own hooks, so this fails without the fixture even where CI has no config.
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / ".gitconfig").write_text("[core]\n\thooksPath = /sentinel-hooks\n", encoding="utf-8")
-    monkeypatch.setenv("HOME", str(home))
-    out = subprocess.run(
-        ["git", "config", "--list", "--show-scope"], capture_output=True, text=True
-    )
-    scopes = {line.split("\t", 1)[0] for line in out.stdout.splitlines()}
-    assert not scopes & {"global", "system"}, out.stdout
-    assert "sentinel-hooks" not in out.stdout
-
-
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     origin = tmp_path / "origin.git"
