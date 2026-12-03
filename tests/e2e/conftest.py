@@ -22,8 +22,9 @@ so you can run only what you can afford:
 | e2e_data   | same as above *  | +0 s              |
 | e2e_tts    | 0 Flow credits; provider network use may apply | 1–5 min |
 
-``e2e_data`` is always combined with ``e2e_image`` or ``e2e_video`` because
-data-layer assertions depend on a real generation having run.
+``e2e_data`` is combined with ``e2e_image`` or ``e2e_video`` when its
+data-layer assertions depend on a real generation having run. Alone, it marks a $0
+test that seeds the catalog itself.
 
 See docs/E2E_TESTING.md for the full layer reference.
 """

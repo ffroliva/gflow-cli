@@ -70,10 +70,11 @@ exactly the cost tier you can afford:
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
 | `e2e_batch` | **0** (daily cap) | 2–10 min | batch image generation |
 | `e2e_video` | ~1 Veo | 1–10 min | text-to-video or image-to-video |
-| `e2e_data` | (same as above) | +0 s | DB persistence check — combined with image/video |
+| `e2e_data` | (same as above), or 0 alone | +0 s | DB persistence check — combined with image/video, or alone against a seeded catalog |
 
-`e2e_data` is always combined with `e2e_image` or `e2e_video` because
-data-layer assertions depend on a real generation having run first.
+`e2e_data` is combined with `e2e_image` or `e2e_video` when its
+data-layer assertions depend on a real generation having run first. Alone, it marks
+a $0 test that seeds the catalog itself (`test_catalog_aliases_e2e.py`).
 
 ### Marker inheritance diagram
 
