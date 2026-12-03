@@ -591,6 +591,12 @@ def wants_json_output(root: click.Group, args: list[str]) -> bool:
     return "help_json" in opts or "json" in chosen
 
 
+def command_path(root: click.Group, args: list[str]) -> str:
+    """The command *args* name, as ``gflow`` logs it (``image t2i``), for a pre-run failure."""
+    *_, (_, _, _, path) = _parsed_levels(root, args)
+    return " ".join(path) or "gflow"
+
+
 def _parsed_levels(
     root: click.Group, args: list[str]
 ) -> Iterator[tuple[click.Command, click.Context, dict[str, Any], tuple[str, ...]]]:

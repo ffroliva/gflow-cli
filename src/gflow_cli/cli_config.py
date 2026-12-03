@@ -314,7 +314,7 @@ def exit_on_invalid_settings(exc: ValidationError, *, as_json: bool, command: st
     emit_error_event(structlog.get_logger(__name__), error, cli_command=command)
     if as_json:
         payload = json_output.error_payload(error)
-        origin = None if bad.origin is None else "env" if bad.path is None else str(bad.path)
+        origin = None if bad.origin is None else str(bad.path or "env")
         payload["error"].update(key=bad.key, origin=origin)
         json_output.emit(payload)
     else:

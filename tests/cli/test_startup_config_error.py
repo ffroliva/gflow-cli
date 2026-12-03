@@ -275,3 +275,31 @@ def test_a_field_no_source_holds_names_the_key_and_points_at_list(
         "-> Find it with `gflow config list --show-origin`, then fix or unset it.",
         DOCS,
     ]
+
+
+URL_SECRET = "tokTOK99"
+URL = f"https://bob:{URL_SECRET}@api.example.com/v1"
+
+
+@pytest.mark.parametrize("args", [("docs",), ("capabilities", "--json")])
+def test_url_credentials_in_a_key_not_marked_sensitive_are_removed(
+    files: tuple[Path, Path], args: tuple[str, ...]
+) -> None:
+    """Review finding: a ``user:pass@`` URL is a credential in any key."""
+    files[0].write_text(f"GFLOW_CLI_LLM_BASE_URL={URL}\n", encoding="utf-8")
+
+    result = _run(*args)
+
+    assert result.exit_code == 11
+    assert URL_SECRET not in result.stdout + result.stderr
+    shown = "GFLOW_CLI_LLM_BASE_URL=https://••••@api.example.com/v1"
+    assert shown in (json.loads(result.stdout)["error"]["detail"] if args[1:] else result.stderr)
+
+
+def test_error_event_names_the_whole_command(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+
+    result = _run("mcp", "run")
+
+    [event] = [line for line in result.stderr.splitlines() if "error_raised" in line]
+    assert "mcp run" in event

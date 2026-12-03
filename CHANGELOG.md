@@ -37,9 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `state`, `value` and `effective`, and `list --json` rows carry them too, as does
   `gflow://config`. A deprecated key prints its stored value and a note naming what it
   applies as; a key set only by a deprecated key is listed as
-  `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. `list` ends with a
-  count line, and `unset` removes an unknown `GFLOW_*` or `FLOW_CLI_*` key that `list`
-  reports.
+  `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. A stored value the key
+  refuses applies nowhere: `get` exits `1` and its note names the value and the reason. `list`
+  ends with a count line, and `unset` removes an unknown `GFLOW_*` or `FLOW_CLI_*` key that
+  `list` reports. The `user:password@` part of a URL is hidden in every key.
 - An invalid value in a `.env` file or the environment now stops a command with the key as
   written, its value (masked for a secret), the file or environment holding it, and the
   exact `gflow config set` / `unset` command that repairs it, on stderr; `--json` prints one

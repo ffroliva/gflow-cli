@@ -602,7 +602,9 @@ def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     listed = _gflow("config", "list", "--show-origin", cwd=local_env.parent)
     assert listed.returncode == 0, listed.stderr
     assert f"{local_env}\tGFLOW_CLI_MAX_CREDITS=-1" in listed.stdout
-    assert _run("get", "GFLOW_CLI_MAX_CREDITS").stdout == "-1\n"
+    got = _run("get", "GFLOW_CLI_MAX_CREDITS")  # #1735: an invalid value applies nowhere
+    assert (got.exit_code, got.stdout) == (1, "")
+    assert got.stderr.startswith("note: '-1' is invalid, so other commands stop with exit 11: ")
     unset = _run("unset", "GFLOW_CLI_MAX_CREDITS", "--local")
     assert unset.exit_code == 0, unset.output
     assert CliRunner().invoke(main, ["docs"]).exit_code == 0
@@ -619,3 +621,59 @@ def test_unset_removes_an_unknown_key_that_list_reports(files: tuple[Path, Path]
         f"removed GFLOW_CLI_OLD_THING from {files[1]}\n",
     )
     assert files[1].read_text(encoding="utf-8") == "OTHER=2\n"
+
+
+def test_get_of_a_refused_value_applies_nothing_and_says_why(files: tuple[Path, Path]) -> None:
+    """Review finding: a value its field refuses stops every other command; nothing applies."""
+    files[0].write_text("GFLOW_CLI_BROWSER_VISIBILITY=bogus\n", encoding="utf-8")
+
+    text = _run("get", "GFLOW_CLI_BROWSER_VISIBILITY")
+    doc = json.loads(_run("get", "GFLOW_CLI_BROWSER_VISIBILITY", "--json").stdout)
+
+    assert (text.exit_code, text.stdout) == (1, "")
+    assert text.stderr.startswith("note: 'bogus' is invalid, so other commands stop with exit 11: ")
+    assert (doc["state"], doc["value"], doc["effective"]) == ("set", "bogus", None)
+
+
+def test_url_credentials_never_show_in_get_or_list(files: tuple[Path, Path]) -> None:
+    files[0].write_text(
+        "GFLOW_CLI_LLM_BASE_URL=https://bob:tokTOK99@api.example.com/v1\n", encoding="utf-8"
+    )
+
+    outputs = [
+        _run("get", "GFLOW_CLI_LLM_BASE_URL"),
+        _run("get", "GFLOW_CLI_LLM_BASE_URL", "--json"),
+        _run("list"),
+        _run("list", "--json", "--show-origin"),
+    ]
+
+    for result in outputs:
+        assert "tokTOK99" not in result.stdout + result.stderr
+    assert "https://••••@api.example.com/v1" in outputs[2].stdout
+
+
+def test_unset_of_an_unknown_key_in_the_other_file_names_the_flag(
+    files: tuple[Path, Path],
+) -> None:
+    """Review finding: the key is in ./.env and --local was left out."""
+    files[1].write_text("GFLOW_CLI_OLD_THING=1\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_OLD_THING")
+
+    assert result.exit_code == 2
+    assert "GFLOW_CLI_OLD_THING is in ./.env" in result.stderr
+    assert "add --local" in result.stderr
+    assert "did you mean" not in result.stderr
+
+
+def test_unset_of_an_unknown_key_when_the_working_directory_is_the_home(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review finding: one file, read once by the store, still holds the key."""
+    monkeypatch.chdir(files[0].parent)
+    files[0].write_text("GFLOW_CLI_OLD_THING=1\nOTHER=2\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_OLD_THING")
+
+    assert result.exit_code == 0, result.stderr
+    assert files[0].read_text(encoding="utf-8") == "OTHER=2\n"

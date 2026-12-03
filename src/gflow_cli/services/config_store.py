@@ -8,6 +8,7 @@ Returns data and raises; the inbound adapters own the output.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -36,6 +37,8 @@ Origin = Literal["env", "./.env", "<home>/.env", "config.toml", "telemetry", "de
 Source = Mapping[str, str | None]
 
 _DOTS = "•" * 4
+# The user:pass@ of a URL, in any key: a credential even where the key is not marked sensitive.
+_USERINFO = re.compile(r"(?<=://)[^/\s@]+@")
 _PROFILE_NOTE = "no effect: profile resolution reads the environment and config.toml"
 _FILE_ONLY_NOTE = "no effect from a file: environment-only"
 _HOME_KEY = "GFLOW_CLI_HOME"
@@ -161,7 +164,7 @@ def validate(spec: KeySpec, raw: str) -> None:
 
 def _reason(spec: KeySpec, raw: str | None, message: str) -> str:
     """A validator's message, never repeating a sensitive value (``None``: value unknown)."""
-    message = message.removeprefix("Value error, ")
+    message = _scrub(message.removeprefix("Value error, "))
     # A validator may echo the value plainly or as its repr (backslashes doubled).
     if spec.sensitive and (raw is None or raw in message or repr(raw)[1:-1] in message):
         return "invalid value"
@@ -203,7 +206,7 @@ def describe_invalid(exc: ValidationError) -> InvalidValue:
     if hit is None:
         return InvalidValue(_reason(spec, None, message), spec)
     origin, path, key, raw = hit
-    shown = mask(spec, raw) if spec.sensitive and raw else raw
+    shown = _safe(spec, raw)
     return InvalidValue(_reason(spec, raw, message), spec, key, shown, origin, path)
 
 
@@ -258,15 +261,24 @@ def unset_unknown(name: str, *, local: bool) -> tuple[str, Path]:
     Only a key that is in that file goes; anything else is refused before the file is touched.
     """
     src = _sources()
-    target, data = (src.local_path, src.local) if local else (src.home_path, src.home)
-    present = [key for key in data if is_gflow_key(key) and lookup(key) is None]
+    # Read the target itself: when it is also ./.env, _sources holds it once, as local.
+    target, other = (src.local_path, src.home) if local else (src.home_path, src.local)
+    present = _unknown_in(dotenv_file.read(target))
     hit = next((key for key in present if key.upper() == name.upper()), None)
-    if hit is None or not is_gflow_key(name):
-        hint = suggest(name, tuple(present))
-        tail = f"; did you mean {hint}?" if hint else ""
-        raise ConfigUsageError(f"unknown key {name.upper()}{tail}")
-    dotenv_file.write(target, (hit,), hit, None)
-    return hit, target
+    if hit is not None:
+        dotenv_file.write(target, (hit,), hit, None)
+        return hit, target
+    if any(key.upper() == name.upper() for key in _unknown_in(other)):
+        fix = "drop --local" if local else "add --local"
+        where = "<home>/.env" if local else "./.env"
+        raise ConfigUsageError(f"{name.upper()} is in {where}, not in {target}: {fix}")
+    hint = suggest(name, tuple(present))
+    tail = f"; did you mean {hint}?" if hint else ""
+    raise ConfigUsageError(f"unknown key {name.upper()}{tail}")
+
+
+def _unknown_in(data: Mapping[str, str | None]) -> list[str]:
+    return [key for key in data if is_gflow_key(key) and lookup(key) is None]
 
 
 def as_json(*, show_origin: bool, include_unset: bool) -> dict[str, object]:
@@ -404,8 +416,10 @@ def _entry(spec: KeySpec, src: _Sources) -> Entry:
             return driven[1]
         return _shown(spec, spec.name, None, "default", None, note, effective=_default(spec))
     origin, path, key, value = hit
-    effective = _applied(spec, value)
-    if value == "" and effective != "":
+    effective, refusal = _applied(spec, value)
+    if refusal is not None:
+        note = f"{_safe(spec, value)!r} is invalid, so other commands stop with exit 11: {refusal}"
+    elif value == "" and effective != "":
         note = _empty_note(spec, effective)
     if spec.deprecated_by is not None:
         note = _deprecated_note(spec, src)
@@ -449,27 +463,38 @@ def _shown(
     effective: str | None,
     via: str | None = None,
 ) -> Entry:
-    def shown(text: str | None) -> str | None:
-        return mask(spec, text) if spec.sensitive and text else text
-
     where = None if path is None else str(path)
-    return Entry(key, shown(value), origin, where, spec.sensitive, note, shown(effective), via)
+    shown_value, shown_effective = _safe(spec, value), _safe(spec, effective)
+    return Entry(key, shown_value, origin, where, spec.sensitive, note, shown_effective, via)
 
 
-def _applied(spec: KeySpec, raw: str) -> str | None:
-    """*raw* as the key's own field validators read it (``""`` may mean the default or ``.``).
+def _safe(spec: KeySpec, text: str | None) -> str | None:
+    """*text* as gflow may print it: masked for a sensitive key, URL credentials removed."""
+    if text and spec.sensitive:
+        return mask(spec, text)
+    return None if text is None else _scrub(text)
+
+
+def _scrub(text: str) -> str:
+    return _USERINFO.sub(_DOTS + "@", text)
+
+
+def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
+    """``(effective, refusal)``: *raw* as the key's own field validators read it.
 
     One field in isolation, as ``validate`` checks it, so another invalid value cannot stop it.
-    A deprecated key, or a value the field refuses, stays as written.
+    ``""`` may read as the default or ``.``. A value the field refuses applies nowhere, since
+    every other command stops on it: no effective value, only the refusal. A deprecated key
+    stays as written.
     """
     if spec.field is None or spec.deprecated_by is not None:
-        return raw
+        return raw, None
     model = Settings.model_construct()
     try:
         Settings.__pydantic_validator__.validate_assignment(model, spec.field, raw)
-    except ValidationError:
-        return raw
-    return _text(getattr(model, spec.field))
+    except ValidationError as exc:
+        return None, _reason(spec, raw, str(exc.errors()[0]["msg"]))
+    return _text(getattr(model, spec.field)), None
 
 
 def _empty_note(spec: KeySpec, effective: str | None) -> str:

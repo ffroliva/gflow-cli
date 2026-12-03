@@ -23,6 +23,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli._cli_helpers import (
     OutputFormat,
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
+    command_path,
     command_tree,
     help_json_path,
     output_format_option,
@@ -170,8 +171,10 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
     """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback."""
     from gflow_cli.cli_config import exit_on_invalid_settings
 
-    as_json = wants_json_output(main, ctx.meta.get(_ARGS_META, []))
-    exit_on_invalid_settings(exc, as_json=as_json, command=ctx.invoked_subcommand or "gflow")
+    args = ctx.meta.get(_ARGS_META, [])
+    exit_on_invalid_settings(
+        exc, as_json=wants_json_output(main, args), command=command_path(main, args)
+    )
 
 
 @click.group(cls=_RootGroup)

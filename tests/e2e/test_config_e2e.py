@@ -219,15 +219,25 @@ def test_startup_error_names_the_repair_in_text_and_json(sandbox: Sandbox) -> No
 
 
 @pytest.mark.parametrize("args", [("docs",), ("capabilities", "--json"), ("mcp", "run")])
-def test_startup_error_never_prints_proxy_credentials(
-    sandbox: Sandbox, args: tuple[str, ...]
+@pytest.mark.parametrize(
+    "line",
+    [
+        "GFLOW_CLI_BROWSER_PROXY=http://user:hunter2secret@127.0.0.1:9",
+        # Not marked sensitive: the URL's credentials are hidden all the same.
+        "GFLOW_CLI_LLM_BASE_URL=https://bob:hunter2secret@api.example.com/v1",
+    ],
+)
+def test_startup_error_never_prints_url_credentials(
+    sandbox: Sandbox, args: tuple[str, ...], line: str
 ) -> None:
     """#1735: the adversarial case, including the structured ``error_raised`` log line."""
-    password = "hunter2secret"
-    proxy = f"http://user:{password}@127.0.0.1:9"
-    (sandbox.work / ".env").write_text(f"GFLOW_CLI_BROWSER_PROXY={proxy}\n", encoding="utf-8")
+    (sandbox.work / ".env").write_text(f"{line}\n", encoding="utf-8")
 
     result = sandbox.run(*args, expect=11)
 
-    assert password not in result.stdout + result.stderr
+    assert "hunter2secret" not in result.stdout + result.stderr
     assert "error_raised" in result.stderr
+    key = line.split("=", 1)[0]
+    listed = sandbox.config("list", "--json")  # `config` still runs, masked too
+    assert "hunter2secret" not in listed.stdout
+    assert key in listed.stdout
