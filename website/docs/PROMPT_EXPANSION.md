@@ -59,6 +59,11 @@ user's original intent and named subjects intact:
 3. **Location / Context** — environment, time of day, atmospheric conditions.
 4. **Composition** — camera perspective, framing, spatial relationship (e.g. "intimate close-up
    from slightly below eye level, shallow depth of field").
+   **4b. Camera (video prompts only)** — a separate contract that must be stated in the prose:
+   camera position (where it stands or flies), angle, framing, lens, movement with its speed
+   and direction (or "locked off"), and focus. A video prompt never leaves the camera position
+   or movement unstated; Composition keeps the arrangement inside the frame. Camera is a
+   sub-section of component 4, so the formula stays five components.
 5. **Style (lighting included)** — visual register, medium, and lighting **combined**; references
    real cameras, film stock, photographers, publications, or art movements. Lighting is a
    sub-element of Style, **not** a sixth component.

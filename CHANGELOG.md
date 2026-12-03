@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The `creative-director` and `storyboard` prompt tools now require camera position and
+  camera movement per shot
+  ([#1720](https://github.com/ffroliva/gflow-cli/issues/1720)). `creative-director` adds a
+  Camera component for video prompts (position, angle, framing, lens, movement with speed
+  and direction or "locked off", focus) next to Composition. `storyboard` requires every
+  panel to state framing, camera position and angle, lens, movement and speed (or "locked
+  off"), duration in seconds, and emphasis, uses a shot-scale coverage ladder, requires
+  consecutive panels to contrast in scale or angle, and keeps screen direction. The output
+  format is unchanged.
 - `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
   a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
 - `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key

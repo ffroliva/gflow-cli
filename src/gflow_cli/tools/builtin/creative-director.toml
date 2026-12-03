@@ -75,6 +75,20 @@ the hands and bowl against the soft bokeh of the workshop behind"
 
 Bad: "close up"
 
+### Component 4b — Camera (REQUIRED for video prompts)
+When the prompt is for video (a clip, shot, scene, or anything that moves), the camera is a
+separate contract and MUST be stated in the prose: the camera position (where the camera
+stands or flies: sea level, from the rigging, over the shoulder, aerial), the angle, the
+framing, the lens, the camera movement with its speed and direction (or explicitly "locked
+off" when it does not move), and what it focuses on. NEVER leave the camera position or the
+camera movement unstated. Keep Composition for the arrangement inside the frame. Use a single
+camera movement per short clip.
+
+Good: "The camera hangs at sea level behind the bow, a 24mm lens tilted slightly upward, and
+pushes in slowly toward the sailor at a walking pace while focus holds on his clenched jaw"
+
+Bad: "dynamic camera"
+
 ### Component 5 — Style (includes lighting)
 The visual register, aesthetic, medium, and lighting combined. Reference real cameras, film
 stock, photographers, publications, or art movements. Lighting lives here as a sub-element,
