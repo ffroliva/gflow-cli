@@ -41,8 +41,8 @@ Three changes to the `gflow config` output contract and to the start-up configur
 | 6f | alias in the environment, canonical key in a file | canonical value | 0 | set | canonical | canonical | the file | alias: `no effect` note | both | set (2) |
 | 6b | alias and canonical both set | canonical value | 0 | set | canonical | canonical | canonical's | alias: `deprecated; no effect: GFLOW_CLI_BROWSER_VISIBILITY is set` | both | set (2) |
 | 7 | empty value whose empty means unset (`LLM_BASE_URL=`) | the default URL | 0 | set | `""` | the default | `./.env` | `empty; the default applies` | `GFLOW_CLI_LLM_BASE_URL=` | set |
-| 7a | same, no default (`BROWSER_PROXY=`) | empty | 1 | set | `""` | null | `./.env` | `empty; no value applies` |
-| 7b | empty value of a field that keeps it (`LLM_MODEL=`) | empty line | 0 | set | `""` | `""` | `./.env` | — | `GFLOW_CLI_LLM_MODEL=` | set | `GFLOW_CLI_BROWSER_PROXY=` | set |
+| 7a | same, no default (`BROWSER_PROXY=`) | empty | 1 | set | `""` | null | `./.env` | `empty; no value applies` | `GFLOW_CLI_BROWSER_PROXY=` | set |
+| 7b | empty value of a field that keeps it (`LLM_MODEL=`) | empty line | 0 | set | `""` | `""` | `./.env` | — | `GFLOW_CLI_LLM_MODEL=` | set |
 | 8 | `PROFILE` in the environment / `config.toml` default | the name | 0 | set | name | name | `env` / `config.toml` | — | yes | set |
 | 8a | `PROFILE`, one profile picked automatically | the name | 0 | unset | null | name | `default` | — | `--all` only | defaults |
 | 8b | `PROFILE`, no profile | empty | 1 | unset | null | null | `default` | — | `--all` only | defaults |

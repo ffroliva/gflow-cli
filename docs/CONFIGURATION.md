@@ -758,7 +758,7 @@ Recipes for common setups (another output drive, cloud storage, JSON logs in CI,
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `Configuration error: KEY=VALUE in ./.env (PATH):` (exit 11) on every command but `gflow config` | A value in a `.env` file or the environment fails validation | Run the `-> Fix it:` line: `gflow config set KEY <value>` (`--local` for `./.env`), `gflow config unset KEY` for the default, or `unset KEY` in the shell for the environment |
-| `gflow config get KEY` prints nothing and exits 1 | No value applies: the key is unset and has no default | `gflow config get KEY --json` reports `state`, `value` and `effective` |
+| `gflow config get KEY` prints nothing and exits 1 | No value applies: the key is unset and has no default, or a stored value is refused (the key's own, or a deprecated key's that sets it, such as `GFLOW_CLI_FORCE_AGENT_UI` for `GFLOW_CLI_UI_MODE`), which also stops other commands with exit 11 | `gflow config get KEY --show-origin` prints the note that names the case; `--json` reports `state`, `value`, `effective`, `origin` and `note` |
 | `FileNotFoundError: $GFLOW_CLI_HOME/profile_default not found` | First run, no auth yet | `gflow auth login` |
 | `AuthExpiredError` | Cookies expired or revoked | `gflow auth login --profile <name>` |
 | A run stops on an account chooser, consent or verification screen (`FlowAccountChooserError`, exit 38) | Google wants a person to answer that screen | `gflow auth login --profile <name>` and clear it there; the login window is always visible. Making the generation window visible does not help: the run gives up within 30 s. See [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](#gflow_cli_browser_window_position) |

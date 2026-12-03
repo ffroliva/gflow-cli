@@ -1630,7 +1630,9 @@ concatenate them server-side.** Chain does not auto-concat: see the
 
 The chain waits for each link in turn, so total wallclock is the sum of all link
 waits; `--jitter` pauses only between links, never before link 0. `--max-credits`
-refuses with exit 45 before anything is submitted. Chain links are recorded in the
+caps the quoted spend of the whole chain: each link is capped at what the earlier links
+left, and a link whose quote exceeds it exits 45 before that link is submitted, while
+earlier links stay submitted and charged. Chain links are recorded in the
 catalog (`GFLOW_CLI_DB_PATH`) for `--resume-from`. For predictable external storage
 keys, set the bucket prefix in `GFLOW_CLI_STORAGE_URI` and leave `--out-file` and
 `--out-dir` unset.
