@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MIT
+"""The MCP resource ``gflow://config`` (#1726): a read-only view of the resolved configuration."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gflow_cli.services import config_store
+
+SECRET = "sk-test-0123456789abcdefghij"
+
+
+@pytest.fixture
+def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.chdir(work)
+    for name in list(os.environ):
+        if name.upper().startswith(("GFLOW_", "FLOW_CLI_")) and name != "GFLOW_CLI_HOME":
+            monkeypatch.delenv(name)
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+    yield home
+    reset_settings()
+
+
+async def _read(mcp_server: Any) -> str:
+    from mcp import Client
+
+    async with Client(mcp_server, mode="2026-07-28") as client:
+        read = await client.read_resource("gflow://config")
+    return read.contents[0].text  # pyright: ignore[reportAttributeAccessIssue]
+
+
+@pytest.mark.asyncio
+async def test_resource_equals_the_store_document(mcp_server: Any, isolated_home: Path) -> None:
+    from gflow_cli import json_output
+
+    (isolated_home / ".env").write_text("GFLOW_CLI_MAX_CREDITS=40\n", encoding="utf-8")
+    text = await _read(mcp_server)
+    expected = json_output.dumps(config_store.as_json(show_origin=True, include_unset=False))
+    assert text == expected
+    assert {"home", "local"} <= set(json.loads(text)["paths"])
+
+
+@pytest.mark.asyncio
+async def test_resource_masks_sensitive_values(mcp_server: Any, isolated_home: Path) -> None:
+    (isolated_home / ".env").write_text(f"GFLOW_CLI_LLM_API_KEY={SECRET}\n", encoding="utf-8")
+    text = await _read(mcp_server)
+    assert SECRET not in text
+    assert any(s["sensitive"] for s in json.loads(text)["settings"])
+
+
+@pytest.mark.asyncio
+async def test_resource_lists_unknown_keys_by_name_only(
+    mcp_server: Any, isolated_home: Path
+) -> None:
+    (isolated_home / ".env").write_text("GFLOW_CLI_NOPE_XYZ=hunter2-value\n", encoding="utf-8")
+    text = await _read(mcp_server)
+    assert "hunter2-value" not in text
+    assert [u["key"] for u in json.loads(text)["unknown"]] == ["GFLOW_CLI_NOPE_XYZ"]
+
+
+@pytest.mark.asyncio
+async def test_resource_is_read_fresh_every_call(mcp_server: Any, isolated_home: Path) -> None:
+    first = await _read(mcp_server)
+    (isolated_home / ".env").write_text("GFLOW_CLI_MAX_CREDITS=41\n", encoding="utf-8")
+    assert await _read(mcp_server) != first

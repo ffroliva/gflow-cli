@@ -69,7 +69,7 @@
     "name": "str: 'ui_automation'",
     "park_deferred_page": "function (self) -> 'None' sha=8e003362035eef66",
     "refresh_auth": "function (self) -> 'None' sha=297acb70041a01d0",
-    "setup": "function (self, profile_dir: 'Path', *, page: 'Page | None' = None) -> 'None' sha=e1a5d48309c9913d",
+    "setup": "function (self, profile_dir: 'Path', *, page: 'Page | None' = None) -> 'None' sha=31883a1aac79c19b",
     "teardown": "function (self) -> 'None' sha=a531ba2425e881cd",
     "upload_reference": "function (self, *, project_id: 'str', path: 'Path') -> 'ImageRef | None' sha=41c0a5b93e10edaa",
     "uses_page_owned_image_recaptcha": "function (self) -> 'bool' sha=bec85e8e63d14947"

@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from gflow_cli._cli_helpers import safe_path_text
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.profile_store import ProfileMeta
+from gflow_cli.services.config_store import env_paths
 from gflow_cli.services.doctor import DoctorReport, Finding, run_all
 from tests.fixtures.doctor_env import CHECK_IDS
 
@@ -620,6 +622,45 @@ def test_browser_proxy_unset_is_a_pass(
     [row] = [f for f in report.findings if f.check == "env.browser_proxy"]
     assert row.severity == "pass"
     assert "GFLOW_CLI_BROWSER_PROXY" in row.summary
+
+
+# ---------------------------------------------------------------------------
+# env.unknown_keys (#1726)
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_keys_flag_each_key_and_file_never_the_value(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    local = Path.cwd() / ".env"
+    home = env_paths()[0]
+    home.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text("GFLOW_CLI_MAX_CREDIT=sk-local-secret\nOTHER=1\n", encoding="utf-8")
+    home.write_text("FLOW_CLI_TYPO=sk-home-secret\n", encoding="utf-8")
+    report = run_all(_clean_db(tmp_path), get_settings())
+    rows = [f for f in report.findings if f.check == "env.unknown_keys"]
+    assert [f.severity for f in rows] == ["warn", "warn"]
+    for row, key, path in zip(
+        rows, ("GFLOW_CLI_MAX_CREDIT", "FLOW_CLI_TYPO"), (local, home), strict=True
+    ):
+        assert key in row.summary
+        assert safe_path_text(path) in row.summary
+        assert key in row.remediation
+    assert "secret" not in repr(report)
+    assert report.overall_status == "issues"
+
+
+def test_unreadable_dotenv_file_is_a_fail_finding(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    settings = get_settings()  # cached before the file turns unreadable
+    (Path.cwd() / ".env").write_bytes(b"\xff\xfe\x00")
+    report = run_all(_clean_db(tmp_path), settings)
+    [row] = _flagged(report, "env.unknown_keys")
+    assert row.severity == "fail"
+    assert "ConfigurationError" in row.summary
 
 
 # ---------------------------------------------------------------------------
