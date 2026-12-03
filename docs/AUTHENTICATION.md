@@ -95,7 +95,7 @@ profile_alex/
 └── (lots of other Chromium files we don't care about)
 ```
 
-`.gflow_account` contains the plain email address (`alex@gmail.com`) and is
+`.gflow_account` contains the plain email address (`alex@example.com`) and is
 written by `gflow auth login` immediately after the session is verified. If no address can
 be read from a verified session, the login still succeeds and any old file is removed. It is the
 source of truth for "which Google account is this profile signed into?", surfaced by
@@ -176,7 +176,7 @@ If nothing usable remains, the profile keeps the name `default`.
 ```text
 $ gflow auth login
 Launching real Chrome...
-[OK] Flow session verified (alex@gmail.com).
+[OK] Flow session verified (alex@example.com).
 Session saved. Profile dir: …/profile_alex
 Renamed profile from default to alex (derived from Google account).
 Set alex as default profile.
@@ -352,7 +352,7 @@ $ gflow auth list
 Profiles in /home/you/.local/share/gflow-cli
 
   Default  Name       Google account          Session   Last used (UTC)        Profile dir
-    ●      alex       alex@gmail.com          present   2026-05-28 10:14:22    …/profile_alex
+    ●      alex       alex@example.com          present   2026-05-28 10:14:22    …/profile_alex
            work       alice@work.example.com  present   2026-05-27 08:30:01    …/profile_work
            old        unknown                 missing   -                      …/profile_old
 ```
@@ -366,7 +366,7 @@ writes the file.
 
 ```bash
 $ gflow auth list --json | jq '.[] | {name, google_account}'
-{"name": "alex", "google_account": "alex@gmail.com"}
+{"name": "alex", "google_account": "alex@example.com"}
 {"name": "work", "google_account": "alice@work.example.com"}
 {"name": "old",  "google_account": null}
 ```
@@ -459,8 +459,8 @@ from a sandbox one.
 
 ```
 Default  Name           Google account           Session
-  ●      alex           alex@gmail.com           present
-         sandbox        alex@gmail.com           present   ← same account, different dir
+  ●      alex           alex@example.com           present
+         sandbox        alex@example.com           present   ← same account, different dir
          work           alice@work.example.com   present
 ```
 
