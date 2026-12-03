@@ -57,6 +57,7 @@ from gflow_cli.errors import (
     SecurityError,
 )
 from gflow_cli.redaction import redact_sensitive_text
+from gflow_cli.services import config_store
 
 if TYPE_CHECKING:
     import sqlite3
@@ -83,6 +84,7 @@ CHECK_IDS: tuple[str, ...] = (
     "env.deprecated_vars",
     "env.browsers_missing",
     "env.browser_proxy",
+    "env.unknown_keys",
     "auth.files_present",
     _WIRE_READ,
     _MODEL_CATALOG,
@@ -497,6 +499,19 @@ def _check_browser_proxy(settings: Settings) -> list[Finding]:
     ]
 
 
+def _check_unknown_keys() -> list[Finding]:
+    """Flag gflow-looking keys in either .env file that nothing reads (#1726); names only."""
+    return [
+        _finding(
+            "env.unknown_keys",
+            "warn",
+            f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
+            f"correct or remove {key} in that file (`gflow config list --all` lists the keys)",
+        )
+        for key, path in config_store.unknown_keys()
+    ]
+
+
 def _check_auth_files_present() -> list[Finding]:
     profiles = profile_store.list_profiles()
     if not profiles:
@@ -759,6 +774,7 @@ def run_all(
             ("env.deprecated_vars", lambda: _check_deprecated_vars(settings)),
             ("env.browsers_missing", _check_browsers_missing),
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
+            ("env.unknown_keys", _check_unknown_keys),
             ("auth.files_present", _check_auth_files_present),
             (_WIRE_READ, lambda: _check_wire_read(settings)),
             (_MODEL_CATALOG, lambda: check_model_catalog(settings)),
