@@ -60,6 +60,14 @@ def _get_clean_name(prompt: str) -> str:
         return Path(prompt).stem
 
 
+# Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides
+# what to do with it (the camera tools key on it). No category (`gflow tools run`) adds nothing.
+_TARGET_LINES: dict[str, str] = {
+    "video": "Target medium: video.",
+    "image": "Target medium: image.",
+}
+
+
 def build_instruction(
     config: ToolConfig,
     style: str | None,
@@ -70,6 +78,8 @@ def build_instruction(
     # domain vocabulary — so the domain and no-domain branches never duplicate it.
     # ``category`` gates which same-named domain (image vs video) is selected.
     parts = [config.system_template.rstrip()]
+    if category in _TARGET_LINES:
+        parts.append(_TARGET_LINES[category])
     domain = config.domain(style, category)
     if style is not None and domain is None:
         log.warning("tool_unknown_style", style=style, category=category)

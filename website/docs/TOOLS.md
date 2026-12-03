@@ -91,6 +91,32 @@ The JSON shape is `{name, original, expanded, was_expanded}`. `was_expanded` is 
 tool left the prompt unchanged (e.g. no endpoint configured, network fault — tools are **never fatal**,
 see §6).
 
+### Camera position and movement per shot
+
+Two built-in tools instruct the model to state the camera explicitly, so the result can be
+blocked in a previs tool or handed to a video model as a shot contract:
+
+- **`creative-director`** — for a video target the rewrite names the camera position, angle,
+  framing, lens, movement with its speed and direction (or "locked off"), and focus. See
+  [PROMPT_EXPANSION.md §3](PROMPT_EXPANSION.md#3-the-five-component-formula).
+- **`storyboard`** — every panel names its framing, camera position and angle, lens, and what
+  the take emphasizes; for a video target it also names the movement and speed (or "locked
+  off") and the duration in seconds, and for an image target it leaves movement and duration
+  out. Consecutive panels differ in shot scale or angle so the cut reads as a cut, and screen
+  direction is kept across panels. The output is plain paragraphs separated by a blank line,
+  with no labels. The default is 4 panels; `--tool storyboard:panels=N` is accepted as an
+  option, but the value does not reach the model yet, so ask for the panel count in the
+  prompt.
+
+The target comes from the command: `gflow video …` sends `Target medium: video` and
+`gflow image …` sends `Target medium: image`. `gflow tools run` has no target, so the model
+applies a video camera contract only when the prompt itself is for a video clip or shot.
+
+The target line is a bare label added to every tool's instruction when the command has a target;
+it asks for nothing by itself. The camera rules, and what each target changes, are the
+`system_template` of each tool's TOML under `src/gflow_cli/tools/builtin/`;
+`tests/tools/test_builtin_camera_contract.py` pins them.
+
 ---
 
 ## 3. The `--tool` option on generation commands
@@ -203,7 +229,8 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 [`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
 
 1. **`build_instruction(config, style, category)`** — starts from `config.system_template`,
-   appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
+   appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
+   given, appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
    `"\n\nUser prompt: "` marker **exactly once**. An unknown style is ignored with a
    `tool_unknown_style` warning (never fatal).
 2. **`apply_tool(spec, prompt, options, *, category, expander)`** — builds the instruction, calls
