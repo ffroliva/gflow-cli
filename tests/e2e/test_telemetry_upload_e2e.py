@@ -78,16 +78,48 @@ ALLOWED_D1_FIELDS = {
 _USED_WEEKS: set[str] = set()
 _USED_HOMES: set[Path] = set()
 
-CI_VARS = {
-    "CI",
-    "GITHUB_ACTIONS",
-    "CONTINUOUS_INTEGRATION",
-    "TRAVIS",
-    "CIRCLECI",
-    "APPVEYOR",
-    "BUILDKITE",
-    "GITLAB_CI",
-}
+_CLEAN_ENV_ALLOWLIST = frozenset(
+    {
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "SYSTEMDRIVE",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "COMMONPROGRAMFILES",
+        "OS",
+        "PROCESSOR_ARCHITECTURE",
+        "NUMBER_OF_PROCESSORS",
+        "TERM",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+    }
+)
+
+_WIN_PTY_DRIVER = (
+    "import json, os, sys\n"
+    "from winpty import PtyProcess\n"
+    "cmd = json.loads(sys.argv[1])\n"
+    "cwd = sys.argv[2]\n"
+    "proc = PtyProcess.spawn(cmd, env=dict(os.environ), cwd=cwd)\n"
+    "proc.wait()\n"
+    "sys.stdout.write(proc.read())\n"
+)
 
 
 def _has_wrangler(cwd: Path | None = None) -> bool:
@@ -139,8 +171,11 @@ def local_worker_skip_reason(
     return None
 
 
+# Evaluate liveness once at collection so requires_live and D1 cleanup never diverge (#1743).
+LIVE_ENABLED = is_live_enabled()
+
 requires_live = pytest.mark.skipif(
-    not is_live_enabled(),
+    not LIVE_ENABLED,
     reason=(
         "Live upload requires GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD=1, "
         "CLOUDFLARE_ACCOUNT_ID, an endpoint checkout "
@@ -169,21 +204,23 @@ def installed_gflow(installed_gflow: InstalledGFlow) -> InstalledGFlow:
     return installed_gflow
 
 
-@pytest.fixture
-def clean_home(tmp_path: Path) -> tuple[Path, dict[str, str]]:
-    """Isolated home directory and scrubbed environment."""
-    home = tmp_path / "home"
-    home.mkdir(parents=True, exist_ok=True)
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith("GFLOW_CLI_") and k != "DO_NOT_TRACK" and k not in CI_VARS
-    }
+def build_clean_env(home: Path, base_env: Mapping[str, str] | None = None) -> RedactedEnv:
+    """Build a minimal RedactedEnv keeping only OS variables needed to run gflow."""
+    source = os.environ if base_env is None else base_env
+    env = RedactedEnv({k: v for k, v in source.items() if k.upper() in _CLEAN_ENV_ALLOWLIST})
     env["GFLOW_CLI_HOME"] = str(home)
     env["GFLOW_CLI_UPDATE_CHECK"] = "0"
     env["PYTHONUTF8"] = "1"
     env["TZ"] = "America/New_York"
-    return home, env
+    return env
+
+
+@pytest.fixture
+def clean_home(tmp_path: Path) -> tuple[Path, RedactedEnv]:
+    """Isolated home directory and minimal scrubbed environment."""
+    home = tmp_path / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    return home, build_clean_env(home)
 
 
 def run_d1_sql(sql: str) -> list[dict[str, Any]]:
@@ -217,7 +254,7 @@ def run_d1_sql(sql: str) -> list[dict[str, Any]]:
     return []
 
 
-def _endpoint_test_env(home: Path, env: dict[str, str], endpoint: str) -> dict[str, str]:
+def _endpoint_test_env(home: Path, env: dict[str, str], endpoint: str) -> RedactedEnv:
     """Inject the loopback URL in the test process that starts the detached sender."""
     hook = home / "test-endpoint-hook"
     hook.mkdir(parents=True, exist_ok=True)
@@ -237,7 +274,7 @@ def _endpoint_test_env(home: Path, env: dict[str, str], endpoint: str) -> dict[s
         "subprocess.Popen = _P\n",
         encoding="utf-8",
     )
-    child_env = dict(env)
+    child_env = RedactedEnv(env)
     child_env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(hook), env.get("PYTHONPATH", "")) if part
     )
@@ -311,17 +348,11 @@ def run_in_pty(
     installed_gflow: InstalledGFlow, cmd: list[str], env: dict[str, str], cwd: Path
 ) -> str:
     """Run command under a real pseudo-terminal and return combined output."""
+    safe_env = env if isinstance(env, RedactedEnv) else RedactedEnv(env)
     if sys.platform == "win32":
-        driver = f"""
-import sys
-from winpty import PtyProcess
-
-proc = PtyProcess.spawn({cmd!r}, env={env!r}, cwd={str(cwd)!r})
-proc.wait()
-sys.stdout.write(proc.read())
-"""
         res = subprocess.run(
-            [str(installed_gflow.python), "-c", driver],
+            [str(installed_gflow.python), "-c", _WIN_PTY_DRIVER, json.dumps(cmd), str(cwd)],
+            env=safe_env,
             capture_output=True,
             text=True,
             timeout=60,
@@ -339,7 +370,7 @@ sys.stdout.write(proc.read())
                 stdout=slave,
                 stderr=slave,
                 cwd=str(cwd),
-                env=env,
+                env=safe_env,
                 close_fds=True,
             )
             os.close(slave)
@@ -436,7 +467,7 @@ print(week)
 @contextmanager
 def exact_d1_cleanup(week: str, home: Path) -> Iterator[None]:
     """Snapshot totals for week before test, and subtract exact delta after test."""
-    if not is_live_enabled():
+    if not LIVE_ENABLED:
         yield
         return
     # Residual risk: a real client posting the same old week within the same seconds.
@@ -465,7 +496,10 @@ def exact_d1_cleanup(week: str, home: Path) -> Iterator[None]:
                     )
             if stmts:
                 run_d1_sql(" ".join(stmts))
+        except Exception as exc:
+            print(f"\n[D1_CLEANUP] Totals cleanup error for week {week}: {exc}", file=sys.stderr)
 
+        try:
             db_path = home / "telemetry.db"
             if db_path.exists():
                 with sqlite3.connect(db_path) as con:
@@ -479,33 +513,36 @@ def exact_d1_cleanup(week: str, home: Path) -> Iterator[None]:
                         seen_stmts.append(f"DELETE FROM seen WHERE report_id = '{escaped_r_id}';")
                     run_d1_sql(" ".join(seen_stmts))
         except Exception as exc:
-            print(f"\n[D1_CLEANUP] Cleanup error for week {week}: {exc}", file=sys.stderr)
+            print(f"\n[D1_CLEANUP] Seen cleanup error for week {week}: {exc}", file=sys.stderr)
 
 
 @pytest.fixture(scope="module", autouse=True)
 def d1_cleanup() -> Iterator[None]:
     """Module-level cleanup: delete test rows from seen and record final counts."""
-    yield
-    if not is_live_enabled():
-        return
     try:
-        report_ids: set[str] = set()
-        for home in _USED_HOMES:
-            db_path = home / "telemetry.db"
-            if db_path.exists():
-                with sqlite3.connect(db_path) as con:
-                    report_ids.update(
-                        row[0] for row in con.execute("SELECT report_id FROM reports") if row[0]
-                    )
-        for report_id in report_ids:
-            escaped_id = report_id.replace("'", "''")
-            run_d1_sql(f"DELETE FROM seen WHERE report_id = '{escaped_id}'")
+        yield
+    finally:
+        if LIVE_ENABLED:
+            try:
+                report_ids: set[str] = set()
+                for home in _USED_HOMES:
+                    db_path = home / "telemetry.db"
+                    if db_path.exists():
+                        with sqlite3.connect(db_path) as con:
+                            report_ids.update(
+                                row[0]
+                                for row in con.execute("SELECT report_id FROM reports")
+                                if row[0]
+                            )
+                for report_id in report_ids:
+                    escaped_id = report_id.replace("'", "''")
+                    run_d1_sql(f"DELETE FROM seen WHERE report_id = '{escaped_id}'")
 
-        t_cnt = run_d1_sql("SELECT count(*) AS count FROM totals")
-        s_cnt = run_d1_sql("SELECT count(*) AS count FROM seen")
-        print(f"\n[D1_CLEANUP] Final totals count: {t_cnt}, seen count: {s_cnt}")
-    except Exception as exc:
-        print(f"\n[D1_CLEANUP] Cleanup error: {exc}", file=sys.stderr)
+                t_cnt = run_d1_sql("SELECT count(*) AS count FROM totals")
+                s_cnt = run_d1_sql("SELECT count(*) AS count FROM seen")
+                print(f"\n[D1_CLEANUP] Final totals count: {t_cnt}, seen count: {s_cnt}")
+            except Exception as exc:
+                print(f"\n[D1_CLEANUP] Cleanup error: {exc}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------------------
@@ -540,7 +577,7 @@ def test_notice_prints_once_in_a_real_tty_and_nothing_is_sent(
         assert row is None or row[0] is None, f"Expected sent_at NULL, got {row}"
 
     # If live is enabled, assert D1 has no row for this marker after 20 s
-    if is_live_enabled():
+    if LIVE_ENABLED:
         time.sleep(20)
         d1_rows = run_d1_sql(
             f"SELECT count(*) AS count FROM totals WHERE week = '{week}' AND key = 'cli|{marker}'"
