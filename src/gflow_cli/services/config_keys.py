@@ -20,6 +20,8 @@ class KeySpec:
     field: str | None
     sensitive: bool = False
     mask_tail: bool = True
+    # Holds a URL, whose user:password@ is a credential though the key is not a secret.
+    url: bool = False
     file_effective: bool = True
     deprecated_by: str | None = None
     delegation: Delegation | None = None
@@ -31,6 +33,7 @@ def _s(
     *,
     sensitive: bool = False,
     mask_tail: bool = True,
+    url: bool = False,
     deprecated_by: str | None = None,
     delegation: Delegation | None = None,
 ) -> KeySpec:
@@ -39,6 +42,7 @@ def _s(
         field=field,
         sensitive=sensitive,
         mask_tail=mask_tail,
+        url=url,
         deprecated_by=deprecated_by,
         delegation=delegation,
     )
@@ -49,12 +53,12 @@ _SPECS: tuple[KeySpec, ...] = (
     _s("output_dir"),
     _s("exit_codes"),
     _s("max_credits"),
-    _s("storage_uri"),
+    _s("storage_uri", url=True),
     _s("db_path"),
     _s("history_prompts"),
     _s("profile", delegation="profile"),
     _s("provider"),
-    _s("llm_base_url"),
+    _s("llm_base_url", url=True),
     _s("llm_api_key", sensitive=True),
     _s("gemini_tts_api_key", sensitive=True),
     _s("llm_model"),

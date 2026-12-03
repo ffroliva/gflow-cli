@@ -40,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. A stored value the key
   refuses applies nowhere: `get` exits `1` and its note names the value and the reason. `list`
   ends with a count line, and `unset` removes an unknown `GFLOW_*` or `FLOW_CLI_*` key that
-  `list` reports. The `user:password@` part of a URL is hidden in every key.
+  `list` reports. In `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before
+  the last `@` of the URL is hidden (`https://••••@host`), so a `user:password@` never prints.
 - An invalid value in a `.env` file or the environment now stops a command with the key as
   written, its value (masked for a secret), the file or environment holding it, and the
   exact `gflow config set` / `unset` command that repairs it, on stderr; `--json` prints one

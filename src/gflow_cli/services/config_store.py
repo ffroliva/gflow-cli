@@ -37,10 +37,7 @@ Origin = Literal["env", "./.env", "<home>/.env", "config.toml", "telemetry", "de
 Source = Mapping[str, str | None]
 
 _DOTS = "•" * 4
-# The user:pass@ of a URL, in any key: a credential even where the key is not marked sensitive.
-# Userinfo runs to the LAST '@' of the authority (a password may hold '@'); a value with no
-# scheme counts too when it starts as user:password@.
-_USERINFO = re.compile(r"(?<=://)[^/?#\s]*@|^[^/?#\s:@]+:[^/?#\s]*@")
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _PROFILE_NOTE = "no effect: profile resolution reads the environment and config.toml"
 _FILE_ONLY_NOTE = "no effect from a file: environment-only"
 _HOME_KEY = "GFLOW_CLI_HOME"
@@ -165,15 +162,32 @@ def validate(spec: KeySpec, raw: str) -> None:
 
 
 def _reason(spec: KeySpec, raw: str | None, message: str) -> str:
-    """A validator's message, never repeating a sensitive value (``None``: value unknown)."""
+    """A validator's message, never repeating a secret (``None``: value unknown).
+
+    Fails closed: a message that still holds the secret after the rewrite becomes generic.
+    """
     message = message.removeprefix("Value error, ")
-    if raw:  # the echoed value sits mid-sentence, where _scrub's start anchor cannot reach it
-        message = message.replace(raw, _scrub(raw))
-    message = _scrub(message)
-    # A validator may echo the value plainly or as its repr (backslashes doubled).
-    if spec.sensitive and (raw is None or raw in message or repr(raw)[1:-1] in message):
-        return "invalid value"
-    return message
+    if spec.sensitive:
+        return "invalid value" if raw is None or _echoes(message, raw) else message
+    if not spec.url:
+        return message
+    if raw is None:
+        return "invalid value" if "@" in message else message
+    hidden = _userinfo(raw)
+    if not hidden:
+        return message
+    for echo in (raw, _escaped(raw)):
+        message = message.replace(echo, _hide_userinfo(raw))
+    return "invalid value" if _echoes(message, hidden) else message
+
+
+def _echoes(message: str, text: str) -> bool:
+    """A validator may quote *text* plainly or as its repr (backslashes doubled)."""
+    return text in message or _escaped(text) in message
+
+
+def _escaped(text: str) -> str:
+    return repr(text)[1:-1]
 
 
 @dataclass(frozen=True)
@@ -474,14 +488,31 @@ def _shown(
 
 
 def _safe(spec: KeySpec, text: str | None) -> str | None:
-    """*text* as gflow may print it: masked for a sensitive key, URL credentials removed."""
-    if text and spec.sensitive:
+    """*text* as gflow may print it: masked for a secret, a URL's credentials hidden."""
+    if not text:
+        return text
+    if spec.sensitive:
         return mask(spec, text)
-    return None if text is None else _scrub(text)
+    return _hide_userinfo(text) if spec.url else text
 
 
-def _scrub(text: str) -> str:
-    return _USERINFO.sub(_DOTS + "@", text)
+def _hide_userinfo(url: str) -> str:
+    """*url* with all before its last '@' hidden, the scheme kept: no separator to stop at.
+
+    shortcut: an '@' in the path or query hides the host too; fails closed on a credential.
+    """
+    start = _scheme_len(url)
+    return url[:start] + _DOTS + url[url.rfind("@") :] if _userinfo(url) else url
+
+
+def _userinfo(url: str) -> str:
+    """What precedes the last '@' of *url*, after its scheme; ``""`` without an '@'."""
+    return url[_scheme_len(url) : max(url.rfind("@"), 0)]
+
+
+def _scheme_len(url: str) -> int:
+    scheme = _SCHEME.match(url)
+    return scheme.end() if scheme else 0
 
 
 def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
