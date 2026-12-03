@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -266,6 +266,7 @@ class FlowWorker:
         # Mutable holder so the observer sees the project id once it is resolved —
         # an image task may auto-create its Flow project inside the client block.
         checkpoint_project_id: list[str | None] = [task.payload.get("project_id")]
+        tool_warnings: list[dict[str, str]] = []
 
         def save_checkpoint(
             phase: str,
@@ -294,7 +295,7 @@ class FlowWorker:
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
                     missing_media_ids=missing_media_ids,
-                    result_warnings=result_warnings or (),
+                    result_warnings=[*(result_warnings or ()), *tool_warnings],
                 )
             except Exception as exc:
                 logger.warning(
@@ -304,8 +305,18 @@ class FlowWorker:
                     exc_info=exc,
                 )
 
+        def _save_tool_warnings() -> None:
+            """Persist a prompt-tool fallback now: a task that fails before the submit
+            checkpoint (or between it and the next one) must still reply with it."""
+            if tool_warnings:
+                save_checkpoint("claimed", may_have_spent=False)
+
         observe_checkpoint = self._checkpoint_observer(
-            task.task_id, claimant, checkpoint_project_id, save_checkpoint
+            task.task_id,
+            claimant,
+            checkpoint_project_id,
+            save_checkpoint,
+            result_warnings=tool_warnings,
         )
 
         # Pre-submit checkpoint: nothing spent yet. A crash/cancel before the
@@ -386,7 +397,9 @@ class FlowWorker:
                             project_id=project_flow_id,
                             tool_specs=tuple(task.payload.get("tool_specs", ())),
                             quiet=True,
+                            warning_sink=tool_warnings,
                         )
+                        _save_tool_warnings()
 
                         async def _generate(request: GenerateImageRequest) -> list[GeneratedImage]:
                             if count == 1:
@@ -562,7 +575,9 @@ class FlowWorker:
                             project_id=project_id,
                             tool_specs=tuple(task.payload.get("tool_specs", ())),
                             quiet=True,
+                            warning_sink=tool_warnings,
                         )
+                        _save_tool_warnings()
 
                         def on_started(started: VideoStarted) -> None:
                             started_media_ids.append(started.media_id)
@@ -626,7 +641,12 @@ class FlowWorker:
                 req = task.decoded.request if task.decoded is not None else None
                 run_clip_task = {
                     "extend": self._run_video_extend_task,
-                    "edit": partial(self._run_video_edit_task, built_requests=built_requests),
+                    "edit": partial(
+                        self._run_video_edit_task,
+                        built_requests=built_requests,
+                        tool_warnings=tool_warnings,
+                        save_tool_warnings=_save_tool_warnings,
+                    ),
                     "movie": self._run_movie_task,
                 }[task.task_type]
                 recorder = OperationRecorder(
@@ -764,6 +784,8 @@ class FlowWorker:
         claimant: str,
         project_id: list[str | None],
         save_checkpoint: Callable[..., None],
+        *,
+        result_warnings: Sequence[dict[str, Any]] = (),
     ) -> Callable[[GenerationCheckpoint], None]:
         """The generation observer: the #1198 submit gate, then the checkpoint write."""
 
@@ -786,6 +808,7 @@ class FlowWorker:
                         phase=cp.phase,
                         may_have_spent=True,
                         project_id=project_id[0],
+                        result_warnings=result_warnings,
                     )
                 except Exception as exc:
                     logger.warning("submit_gate_failed", task_id=task_id, exc_info=exc)
@@ -987,6 +1010,8 @@ class FlowWorker:
         started_media_ids: list[str],
         observe_checkpoint: Callable[[GenerationCheckpoint], None],
         built_requests: list[Any],
+        tool_warnings: list[dict[str, str]],
+        save_tool_warnings: Callable[[], None],
     ) -> str:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
         from gflow_cli.api.transports.migrated_video_edit import (  # noqa: PLC0415
@@ -1013,9 +1038,15 @@ class FlowWorker:
         tool_specs = tuple(task.payload.get("tool_specs", ()))
         if tool_specs:
             prompt_to_send, orig, applied = await asyncio.to_thread(
-                apply_tool_option, req.prompt, tool_specs, category="video", quiet=True
+                apply_tool_option,
+                req.prompt,
+                tool_specs,
+                category="video",
+                quiet=True,
+                warning_sink=tool_warnings,
             )
             req = replace(req, prompt=prompt_to_send, original_prompt=orig, tool=applied)
+            save_tool_warnings()
         built_requests.append(req)
 
         def on_started(started: VideoStarted) -> None:

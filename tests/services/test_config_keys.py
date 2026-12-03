@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Literal, get_origin
 
+import pytest
 from pydantic import AliasChoices, SecretStr
 
 from gflow_cli.config import Settings
@@ -87,6 +89,29 @@ def test_sensitive_set_is_exactly_the_documented_one() -> None:
     assert lookup("GFLOW_DAEMON_TOKEN") is lookup("GFLOW_CLI_DAEMON_TOKEN")
 
 
+def test_every_key_that_can_hold_a_url_hides_its_credentials() -> None:
+    """A URL's user:password@ is a credential: a new URL-valued key must say how it is hidden.
+
+    Matched by name; a key holding a fixed set of choices (a ``Literal``) cannot hold one.
+    """
+    url_like = re.compile(r"(URL|URI|ENDPOINT|PROXY|HOST|SERVER|DSN|ADDR(ESS)?)$")
+
+    def fixed_choices(field: str | None) -> bool:
+        info = Settings.model_fields.get(field or "")
+        return info is not None and get_origin(info.annotation) is Literal
+
+    unhidden = {
+        s.name
+        for s in REGISTRY.values()
+        if url_like.search(s.name) and not (s.url or s.sensitive or fixed_choices(s.field))
+    }
+    assert unhidden == set()
+    assert {s.name for s in REGISTRY.values() if s.url} == {
+        "GFLOW_CLI_LLM_BASE_URL",
+        "GFLOW_CLI_STORAGE_URI",
+    }
+
+
 def test_keys_outside_settings_and_their_flags() -> None:
     outside = {s.name for s in REGISTRY.values() if s.field is None}
     assert outside == {
@@ -146,3 +171,10 @@ def test_suggest_returns_the_closest_canonical_name() -> None:
 def test_is_gflow_key() -> None:
     assert is_gflow_key("gflow_cli_x") and is_gflow_key("FLOW_CLI_X")
     assert not is_gflow_key("PATH")
+
+
+@pytest.mark.parametrize("name", ["GFLOW_CLI_LLM_TIMEOUT", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS"])
+def test_prompt_tool_timeout_keys_are_registered(name: str) -> None:
+    spec = REGISTRY.get(name)
+    assert spec is not None
+    assert not spec.sensitive

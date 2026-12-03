@@ -8,15 +8,24 @@ Returns data and raises; the inbound adapters own the output.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
-from gflow_cli import dotenv_file, profile_store, telemetry
-from gflow_cli.config import Settings, _resolve_home  # pyright: ignore[reportPrivateUsage]
+from gflow_cli import config as _config
+from gflow_cli import dotenv_file, paths, profile_store, telemetry
+from gflow_cli.config import (
+    Settings,
+    _resolve_home,  # pyright: ignore[reportPrivateUsage]
+    _truthy,  # pyright: ignore[reportPrivateUsage]
+    resolve_browser_visibility_alias,
+)
+from gflow_cli.errors import GFlowError
 from gflow_cli.services.config_keys import (
     REGISTRY,
     KeySpec,
@@ -30,20 +39,59 @@ Origin = Literal["env", "./.env", "<home>/.env", "config.toml", "telemetry", "de
 Source = Mapping[str, str | None]
 
 _DOTS = "•" * 4
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _PROFILE_NOTE = "no effect: profile resolution reads the environment and config.toml"
 _FILE_ONLY_NOTE = "no effect from a file: environment-only"
 _HOME_KEY = "GFLOW_CLI_HOME"
 _HOME_NOTE = "no effect from <home>/.env: the home is resolved before that file is read"
+#: What a key resolves to when nothing sets it and its Settings default is None.
+# Defaults gflow applies outside Settings, also behind an empty value (they read `or`).
+_APPLIED_DEFAULTS = {
+    "GFLOW_CLI_UI_MODE": "auto",  # config.resolve_ui_mode
+    "GFLOW_CLI_TRANSPORT": "direct_http",  # api.transports._DEFAULT_TRANSPORT
+    "GFLOW_CLI_JITTER_RANGE": "0.5-1.5",  # catalog_sync._DEFAULT_JITTER_RANGE
+}
+_DB_KEY = "GFLOW_CLI_DB_PATH"  # Settings.resolved_db_path: <home>/gflow.db
+
+
+@dataclass(frozen=True)
+class _Drive:
+    """A deprecated key that sets a canonical key when the canonical key itself is unset."""
+
+    alias: str
+    when_true: str
+    when_false: str | None  # None: a false value drives nothing
+
+
+#: In the order Settings and config.resolve_ui_mode apply them.
+_DRIVERS: dict[str, tuple[_Drive, ...]] = {
+    "GFLOW_CLI_BROWSER_VISIBILITY": (_Drive("GFLOW_CLI_HEADLESS", "headless", "auto"),),
+    "GFLOW_CLI_UI_MODE": (
+        _Drive("GFLOW_CLI_PREFER_CLASSIC", "classic", None),
+        _Drive("GFLOW_CLI_FORCE_AGENT_UI", "agentic", None),
+    ),
+}
 
 
 @dataclass(frozen=True)
 class Entry:
+    """One key as gflow sees it: what is stored (*value*) and what applies (*effective*).
+
+    Both are masked for a sensitive key. *via* names the deprecated key that sets it.
+    """
+
     key: str
     value: str | None
     origin: Origin
     path: str | None
     sensitive: bool
     note: str | None = None
+    effective: str | None = None
+    via: str | None = None
+
+    @property
+    def state(self) -> Literal["set", "unset"]:
+        return "unset" if self.origin == "default" else "set"
 
 
 class ConfigUsageError(Exception):
@@ -80,6 +128,11 @@ def get(name: str) -> Entry:
     return _entry(_spec(name), _sources())
 
 
+def canonical_count() -> int:
+    """How many keys ``list --all`` shows: one per canonical key."""
+    return len(_canonical_specs())
+
+
 def entries(*, include_unset: bool) -> list[Entry]:
     """One entry per canonical key; without *include_unset*, only keys given a value."""
     return _entries(_sources(), include_unset=include_unset)
@@ -113,11 +166,85 @@ def validate(spec: KeySpec, raw: str) -> None:
             Settings.model_construct(), spec.field, raw
         )
     except ValidationError as exc:
-        message = str(exc.errors()[0]["msg"]).removeprefix("Value error, ")
-        # A validator may echo the value plainly or as its repr (backslashes doubled).
-        if spec.sensitive and (raw in message or repr(raw)[1:-1] in message):
-            message = "invalid value"
-        raise ConfigUsageError(message) from None
+        raise ConfigUsageError(_reason(spec, raw, str(exc.errors()[0]["msg"]))) from None
+
+
+def _reason(spec: KeySpec, raw: str | None, message: str) -> str:
+    """A validator's message, never repeating a secret (``None``: value unknown).
+
+    Fails closed: a message that still holds the secret after the rewrite becomes generic.
+    """
+    message = message.removeprefix("Value error, ")
+    if spec.sensitive:
+        return "invalid value" if raw is None or _echoes(message, raw) else message
+    if not spec.url:
+        return message
+    if raw is None:
+        return "invalid value" if "@" in message else message
+    hidden = _userinfo(raw)
+    if not hidden:
+        return message
+    for echo in (raw, _escaped(raw)):
+        message = message.replace(echo, _hide_userinfo(raw))
+    # Fail closed where the user part would leak: right before the '@' it precedes.
+    return "invalid value" if _echoes(message, hidden + "@") else message
+
+
+def _echoes(message: str, text: str) -> bool:
+    """A validator may quote *text* plainly or as its repr (backslashes doubled)."""
+    return text in message or _escaped(text) in message
+
+
+def _escaped(text: str) -> str:
+    return repr(text)[1:-1]
+
+
+@dataclass(frozen=True)
+class InvalidValue:
+    """The value behind a ``ValidationError`` from Settings, as its source holds it.
+
+    *key* is the spelling in the source and *shown* the value, masked for a sensitive key.
+    Without *spec* the error named no key; without *origin* no source holds the key.
+    """
+
+    reason: str
+    spec: KeySpec | None = None
+    key: str | None = None
+    shown: str | None = None
+    origin: Origin | None = None
+    path: Path | None = None
+
+
+def describe_invalid(exc: ValidationError) -> InvalidValue:
+    """Name the key, value and source behind *exc* from the files, never from its ``input``.
+
+    pydantic's location only picks the field: it reports the first alias choice, not the
+    spelling the source holds.
+    """
+    errors = exc.errors()
+    loc = errors[0]["loc"] if errors else ()
+    spec = _spec_for_field(str(loc[0])) if loc else None
+    if spec is None:
+        reason = "a value in the environment or a .env file is invalid"
+        detail = str(errors[0]["msg"]).removeprefix("Value error, ") if errors else ""
+        return InvalidValue(f"{reason}: {detail}" if detail else reason)
+    message = str(errors[0]["msg"])
+    try:
+        hit = _resolve(spec, _sources())
+    except (GFlowError, OSError, UnicodeDecodeError):  # a file it cannot read: no source to name
+        hit = None
+    if hit is None:
+        return InvalidValue(_reason(spec, None, message), spec)
+    origin, path, key, raw = hit
+    shown = _safe(spec, raw)
+    # Redact the input Settings refused: the file may hold another value by now.
+    rejected = errors[0].get("input")
+    reason = _reason(spec, rejected if isinstance(rejected, str) else None, message)
+    return InvalidValue(reason, spec, key, shown, origin, path)
+
+
+def _spec_for_field(name: str) -> KeySpec | None:
+    return lookup(name) or next((s for s in _canonical_specs() if s.field == name), None)
 
 
 def check_settable(name: str, *, local: bool) -> KeySpec:
@@ -161,21 +288,59 @@ def unset_value(name: str, *, local: bool) -> list[str]:
     return _shadows(spec, target, removed=True)
 
 
+def unset_unknown(name: str, *, local: bool) -> tuple[str, Path]:
+    """Remove a ``GFLOW_*`` key gflow does not know from the chosen file: ``(key, path)``.
+
+    Only a key that is in that file goes; anything else is refused before the file is touched.
+    """
+    src = _sources()
+    # Read the target itself: when it is also ./.env, _sources holds it once, as local.
+    target, other = (src.local_path, src.home) if local else (src.home_path, src.local)
+    present = _unknown_in(dotenv_file.read(target))
+    hit = next((key for key in present if key.upper() == name.upper()), None)
+    if hit is not None:
+        dotenv_file.write(target, (hit,), hit, None)
+        return hit, target
+    if any(key.upper() == name.upper() for key in _unknown_in(other)):
+        fix = "drop --local" if local else "add --local"
+        where = "<home>/.env" if local else "./.env"
+        raise ConfigUsageError(f"{name.upper()} is in {where}, not in {target}: {fix}")
+    hint = suggest(name, tuple(present))
+    tail = f"; did you mean {hint}?" if hint else ""
+    raise ConfigUsageError(f"unknown key {name.upper()}{tail}")
+
+
+def _unknown_in(data: Mapping[str, str | None]) -> list[str]:
+    return [key for key in data if is_gflow_key(key) and lookup(key) is None]
+
+
 def as_json(*, show_origin: bool, include_unset: bool) -> dict[str, object]:
     # One read of the files, so paths, settings and unknown keys describe the same contents.
     src = _sources()
     settings: list[dict[str, object]] = []
     for e in _entries(src, include_unset=include_unset):
-        row: dict[str, object] = {"key": e.key, "value": e.value, "sensitive": e.sensitive}
-        if show_origin:
-            row.update(origin=e.origin, path=e.path, note=e.note)
-        settings.append(row)
+        settings.append(row(e, show_origin=show_origin))
     return {
         "schema": 1,
         "paths": {"home": str(src.home_path), "local": str(src.local_path)},
         "settings": settings,
         "unknown": [{"key": key, "path": path} for key, path in _unknown_keys(src)],
     }
+
+
+def row(e: Entry, *, show_origin: bool) -> dict[str, object]:
+    """An entry as JSON; *show_origin* adds where it comes from."""
+    out: dict[str, object] = {
+        "key": e.key,
+        "state": e.state,
+        "value": e.value,
+        "effective": e.effective,
+        "sensitive": e.sensitive,
+        "via": e.via,
+    }
+    if show_origin:
+        out.update(origin=e.origin, path=e.path, note=e.note)
+    return out
 
 
 # --- resolution ---------------------------------------------------------------------------
@@ -246,7 +411,12 @@ def _resolve(spec: KeySpec, src: _Sources) -> tuple[Origin, Path | None, str, st
     names = spellings(spec)
     hit = _match_any(src.env, names)
     if hit is not None:
-        return "env", None, *hit
+        key, value = hit
+        legacy = _config.PROMOTED_LEGACY.get(
+            key
+        )  # promoted at import; named while it still holds it
+        named = legacy if legacy is not None and src.env.get(legacy) == value else key
+        return "env", None, named, value
     for spelling in names:
         for origin, path, data in _effective_files(spec, src):
             hit = _match(data, spelling)
@@ -280,9 +450,62 @@ def _entry(spec: KeySpec, src: _Sources) -> Entry:
         note = _HOME_NOTE
     hit = _resolve(spec, src)
     if hit is None:
-        return _shown(spec, spec.name, _default(spec), "default", None, note)
+        driven = _driven(spec, src)
+        if driven is not None:
+            return driven[1]
+        return _shown(spec, spec.name, None, "default", None, note, effective=_default(spec, src))
+    return _stored_entry(spec, src, hit, note)
+
+
+def _stored_entry(
+    spec: KeySpec, src: _Sources, hit: tuple[Origin, Path | None, str, str], note: str | None
+) -> Entry:
+    """A key some source holds: what applies, and the note that explains it."""
     origin, path, key, value = hit
-    return _shown(spec, key, value, origin, path, note)
+    effective, refusal = _applied(spec, value)
+    if refusal is None and not effective and spec.name in _APPLIED_DEFAULTS:
+        effective = _APPLIED_DEFAULTS[spec.name]
+    if refusal is not None:
+        note = f"{_safe(spec, value)!r} is invalid, so other commands stop with exit 11: {refusal}"
+    elif spec.deprecated_by is not None:
+        note = _deprecated_note(spec, src)
+    elif value == "" and effective != "":
+        note = _empty_note(spec, effective, src)
+    return _shown(spec, key, value, origin, path, note, effective=effective)
+
+
+def _driven(spec: KeySpec, src: _Sources) -> tuple[KeySpec, Entry] | None:
+    """The canonical key's entry when a deprecated key sets it, with that key's spec.
+
+    A refused deprecated value stops every command, so then nothing applies to the key.
+    """
+    hits = [
+        (drive, alias, hit)
+        for drive in _DRIVERS.get(spec.name, ())
+        if (hit := _resolve(alias := _spec(drive.alias), src)) is not None
+    ]
+    for _, alias, (_, _, key, raw) in hits:
+        refusal = _applied(alias, raw)[1]
+        if refusal is not None:
+            note = f"{key}={raw!r} is invalid, so other commands stop with exit 11: {refusal}"
+            return alias, _shown(spec, spec.name, None, "default", None, note, effective=None)
+    for drive, alias, (origin, path, key, raw) in hits:
+        effective = drive.when_true if _truthy(raw) else drive.when_false
+        if effective is not None:
+            note = f"set by the deprecated {key}={raw}"
+            entry = _shown(spec, spec.name, None, origin, path, note, effective=effective, via=key)
+            return alias, entry
+    return None
+
+
+def _deprecated_note(spec: KeySpec, src: _Sources) -> str:
+    canonical = _spec(spec.deprecated_by or "")
+    if _resolve(canonical, src) is not None:
+        return f"deprecated; no effect: {canonical.name} is set"
+    driven = _driven(canonical, src)
+    if driven is not None and driven[0] is spec:
+        return f"deprecated; applies as {canonical.name}={driven[1].effective}"
+    return "deprecated; no effect"
 
 
 def _shown(
@@ -292,20 +515,96 @@ def _shown(
     origin: Origin,
     path: Path | None,
     note: str | None = None,
+    *,
+    effective: str | None,
+    via: str | None = None,
 ) -> Entry:
-    display = mask(spec, value) if spec.sensitive and value is not None else value
     where = None if path is None else str(path)
-    return Entry(key, display, origin, where, spec.sensitive, note)
+    shown_value, shown_effective = _safe(spec, value), _safe(spec, effective)
+    return Entry(key, shown_value, origin, where, spec.sensitive, note, shown_effective, via)
 
 
-def _default(spec: KeySpec) -> str | None:
+def _safe(spec: KeySpec, text: str | None) -> str | None:
+    """*text* as gflow may print it: masked for a secret, a URL's credentials hidden."""
+    if not text:
+        return text
+    if spec.sensitive:
+        return mask(spec, text)
+    return _hide_userinfo(text) if spec.url else text
+
+
+def _hide_userinfo(url: str) -> str:
+    """*url* with all before its last '@' hidden, the scheme kept: no separator to stop at.
+
+    shortcut: an '@' in the path or query hides the host too; fails closed on a credential.
+    """
+    start = _scheme_len(url)
+    return url[:start] + _DOTS + url[url.rfind("@") :] if _userinfo(url) else url
+
+
+def _userinfo(url: str) -> str:
+    """What precedes the last '@' of *url*, after its scheme; ``""`` without an '@'."""
+    return url[_scheme_len(url) : max(url.rfind("@"), 0)]
+
+
+def _scheme_len(url: str) -> int:
+    scheme = _SCHEME.match(url)
+    return scheme.end() if scheme else 0
+
+
+def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
+    """``(effective, refusal)``: *raw* as the key's own field validators read it.
+
+    One field in isolation, as ``validate`` checks it, so another invalid value cannot stop it.
+    ``""`` may read as the default or ``.``. A value the field refuses applies nowhere, since
+    every other command stops on it: no effective value, only the refusal. A deprecated key
+    stays as written once its field accepts it, after the model's own rewrite: Settings turns
+    ``HEADLESS`` into a boolean before the field reads it, and leaves ``FORCE_AGENT_UI`` strict.
+    Validating the whole model instead would report an unrelated invalid value.
+    """
+    if spec.field is None:
+        return raw, None
+    model = Settings.model_construct()
+    try:
+        if spec.deprecated_by is not None:
+            data = resolve_browser_visibility_alias({spec.field: raw})
+            Settings.__pydantic_validator__.validate_assignment(model, spec.field, data[spec.field])
+            return raw, None
+        Settings.__pydantic_validator__.validate_assignment(model, spec.field, raw)
+    except ValidationError as exc:
+        return None, _reason(spec, raw, str(exc.errors()[0]["msg"]))
+    return _text(getattr(model, spec.field)), None
+
+
+def _empty_note(spec: KeySpec, effective: str | None, src: _Sources) -> str:
+    if effective is None:
+        return "empty; no value applies"
+    if effective == _default(spec, src):
+        return "empty; the default applies"
+    shown = mask(spec, effective) if spec.sensitive else effective
+    return f"empty; applies as {shown}"
+
+
+def _default(spec: KeySpec, src: _Sources) -> str | None:
+    if spec.name in _APPLIED_DEFAULTS:
+        return _APPLIED_DEFAULTS[spec.name]
+    if spec.name == _DB_KEY:
+        return str(paths.database_path(_settings_home(src)))
     if spec.field is None:
         return None
-    value = Settings.model_fields[spec.field].get_default(call_default_factory=True)
+    return _text(Settings.model_fields[spec.field].get_default(call_default_factory=True))
+
+
+def _text(value: object) -> str | None:
+    """A Settings value as dotenv text."""
     if value is None:
         return None
+    if isinstance(value, SecretStr):
+        return value.get_secret_value()
     if isinstance(value, bool):
         return "true" if value else "false"
+    if isinstance(value, Enum):
+        return str(value.value)
     return str(value)
 
 
@@ -313,18 +612,30 @@ def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
     note = _PROFILE_NOTE if _in_a_file(spec, src) else None
     hit = _match(src.env, spec.name)
     if hit is not None and hit[1]:  # empty is unset, as in profile_store.resolve_profile
-        return _shown(spec, hit[0], hit[1], "env", None, note)
-    try:
-        explicit = profile_store._read_default_profile_name()  # pyright: ignore[reportPrivateUsage]
-        # Without an explicit default, the name, if any, is the only profile, picked automatically.
-        name = explicit or profile_store.get_default_profile()
-        config = profile_store.config_path()
-    except ValidationError:
-        # The profile store reads Settings, which an invalid file value stops.
-        return _shown(spec, spec.name, None, "default", None, note)
+        return _shown(spec, hit[0], hit[1], "env", None, note, effective=hit[1])
+    # The home Settings applies, from the files: an invalid file value stops Settings.
+    root = _settings_home(src)
+    explicit = profile_store._read_default_profile_name(root)  # pyright: ignore[reportPrivateUsage]
+    # Without an explicit default, the name, if any, is the only profile, picked automatically.
+    name = explicit or profile_store.get_default_profile(root)
+    config = profile_store.config_path(root)
     if explicit is None:
-        return _shown(spec, spec.name, name, "default", None, note)
-    return _shown(spec, spec.name, name, "config.toml", config, note)
+        return _shown(spec, spec.name, None, "default", None, note, effective=name)
+    return _shown(spec, spec.name, name, "config.toml", config, note, effective=name)
+
+
+def _settings_home(src: _Sources) -> Path:
+    """The home Settings uses for profiles and the database.
+
+    The first source holding ``GFLOW_CLI_HOME`` wins, even with an empty value, which
+    means the default home. Unlike ``_resolve_home``, Settings also reads it from
+    ``<home>/.env`` (#1746).
+    """
+    for data in (src.env, src.local, src.home):
+        hit = _match(data, _HOME_KEY)
+        if hit is not None:
+            return Path(hit[1]) if hit[1].strip() else paths.default_home()
+    return paths.default_home()
 
 
 def _telemetry_off(name: str, value: str) -> bool:
@@ -340,11 +651,11 @@ def _telemetry_entry(spec: KeySpec, src: _Sources) -> Entry:
         for origin, path, data in src.ordered():
             if any(_telemetry_off(switch, value) for _, value in _matches(data, switch)):
                 note = "switched off by DO_NOT_TRACK" if switch == "DO_NOT_TRACK" else None
-                return _shown(spec, spec.name, "off", origin, path, note)
+                return _shown(spec, spec.name, "off", origin, path, note, effective="off")
     if telemetry.opted_out():
         state = src.home_path.parent / telemetry.OFF_FILE
-        return _shown(spec, spec.name, "off", "telemetry", state)
-    return _shown(spec, spec.name, "on", "default", None)
+        return _shown(spec, spec.name, "off", "telemetry", state, effective="off")
+    return _shown(spec, spec.name, None, "default", None, effective="on")
 
 
 def _shadows(spec: KeySpec, target: Path, *, removed: bool) -> list[str]:

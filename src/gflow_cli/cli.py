@@ -27,6 +27,7 @@ from gflow_cli._cli_helpers import (
     help_json_path,
     output_format_option,
     spends_credits,
+    wants_json_output,
 )
 from gflow_cli.cli_audio import audio as _audio_group
 from gflow_cli.cli_cancel import cancel as _cancel_command
@@ -161,22 +162,14 @@ class _RootGroup(telemetry.CountingGroup):
         return super().parse_args(ctx, args)
 
 
-def _exit_on_invalid_settings(exc: PydanticValidationError) -> NoReturn:
-    """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback.
+def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
+    """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback."""
+    from gflow_cli.cli_config import exit_on_invalid_settings
 
-    Logging is not configured yet, so it renders directly.
-    """
-    from gflow_cli.errors import ConfigurationError
-
-    first = exc.errors()[0]
-    field = ".".join(str(p) for p in first.get("loc", ())) or "(unknown)"
-    console.print(
-        f"[red]{ConfigurationError.title}:[/red] "
-        f"GFLOW_CLI_{field.upper()} — "
-        f"{first.get('msg', 'invalid value').removeprefix('Value error, ')}"
+    args = ctx.meta.get(telemetry.ARGV_META, [])
+    exit_on_invalid_settings(
+        exc, as_json=wants_json_output(main, args), command=telemetry.command_name(main, args)
     )
-    console.print("[dim]Set a valid value, or unset it to use the default.[/dim]")
-    sys.exit(11)
 
 
 @click.group(cls=_RootGroup)
@@ -186,11 +179,17 @@ def _exit_on_invalid_settings(exc: PydanticValidationError) -> NoReturn:
 def main(ctx: click.Context, verbose: bool) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
-    # 1. configure_logging() installs structlog processors (TTY-aware renderer,
+    # 1. bind_contextvars() attaches process-scoped fields that flow through
+    #    every event emitted in this invocation, the start-up config error's
+    #    included, so it runs first. We bind these ONLY here — binding inside
+    #    async tasks risks cross-task leakage (spec C6).
+    # 2. configure_logging() installs structlog processors (TTY-aware renderer,
     #    exception formatters that omit frame locals, etc.).
-    # 2. bind_contextvars() attaches process-scoped fields that flow through
-    #    every event emitted in this invocation. We bind these ONLY here —
-    #    binding inside async tasks risks cross-task leakage (spec C6).
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(
+        cli_version=__version__,
+        correlation_id=str(uuid.uuid4()),
+    )
     try:
         settings = get_settings()
         configure_logging(settings.log_format, settings.log_level)
@@ -200,13 +199,8 @@ def main(ctx: click.Context, verbose: bool) -> None:
         if ctx.invoked_subcommand != "config":
             if isinstance(exc, UnicodeDecodeError):
                 raise
-            _exit_on_invalid_settings(exc)
+            _exit_on_invalid_settings(ctx, exc)
         configure_logging()
-    structlog.contextvars.clear_contextvars()
-    structlog.contextvars.bind_contextvars(
-        cli_version=__version__,
-        correlation_id=str(uuid.uuid4()),
-    )
     if verbose:
         # Lower the structlog filter to DEBUG. We DO NOT call
         # `logging.basicConfig` — structlog owns logging in v0.4+. The

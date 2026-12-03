@@ -646,9 +646,22 @@ def test_unknown_keys_flag_each_key_and_file_never_the_value(
     ):
         assert key in row.summary
         assert safe_path_text(path) in row.summary
-        assert key in row.remediation
+    # #1735: `gflow config unset` removes an unknown key from the file that holds it.
+    assert rows[0].remediation.endswith("gflow config unset GFLOW_CLI_MAX_CREDIT --local")
+    assert rows[1].remediation.endswith("gflow config unset FLOW_CLI_TYPO")
     assert "secret" not in repr(report)
     assert report.overall_status == "issues"
+
+
+def test_unknown_key_with_shell_syntax_is_quoted_in_the_repair_command(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    # The dotenv reader accepts any non-space key, so a copied command must not run `id`.
+    (Path.cwd() / ".env").write_text("GFLOW_CLI_OLD$(id)=x\n", encoding="utf-8")
+    report = run_all(_clean_db(tmp_path), get_settings())
+    [row] = _flagged(report, "env.unknown_keys")
+    assert row.remediation.endswith("gflow config unset 'GFLOW_CLI_OLD$(id)' --local")
 
 
 def test_unreadable_dotenv_file_is_a_fail_finding(

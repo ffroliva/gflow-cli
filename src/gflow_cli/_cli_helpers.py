@@ -570,6 +570,40 @@ def help_json_path(root: click.Group, args: list[str]) -> tuple[str, ...] | None
     ``click.shell_completion`` does, so option widths, option values and unknown commands
     are Click's, not a guess from the raw tokens.
     """
+    for cmd, ctx, opts, path in _parsed_levels(root, args):
+        help_option = cmd.get_help_option(ctx)
+        if help_option and help_option.name in opts and "help_json" in opts:
+            return path
+    return None
+
+
+def wants_json_output(root: click.Group, args: list[str]) -> bool:
+    """Whether *args* ask the command they name for JSON (``--json`` or ``-o json``).
+
+    For a failure raised before the command runs: Click's own parser decides, as for
+    ``--help --json``, so a ``--json`` that is another option's value does not count. A
+    level that picks no format other than ``table`` inherits its group's, as ``models``
+    subcommands do.
+    """
+    levels = list(_parsed_levels(root, args))
+    if not any(p.name == "json_alias" for p in levels[-1][0].params):
+        return False
+    chosen = ""
+    for cmd, _, opts, _ in levels:
+        if not any(p.name == "json_alias" for p in cmd.params):
+            continue
+        formats = (p.name for p in cmd.params if isinstance(p, OutputFormatOption) and p.name)
+        picked = [str(opts.get(n, "")).lower() for n in formats]
+        if "help_json" in opts:
+            picked = ["json"]
+        chosen = next((f for f in picked if f and f != "table"), chosen)
+    return chosen == "json"
+
+
+def _parsed_levels(
+    root: click.Group, args: list[str]
+) -> Iterator[tuple[click.Command, click.Context, dict[str, Any], tuple[str, ...]]]:
+    """Each command level *args* reach, with its options parsed leniently and its path."""
     cmd: click.Command = root
     ctx = click.Context(root, info_name="gflow", resilient_parsing=True)
     path: list[str] = []
@@ -577,14 +611,12 @@ def help_json_path(root: click.Group, args: list[str]) -> tuple[str, ...] | None
         parser = cmd.make_parser(ctx)
         _HELP_JSON_FLAG.add_to_parser(parser, ctx)
         opts, rest, _ = parser.parse_args(args=list(args))
-        help_option = cmd.get_help_option(ctx)
-        if help_option and help_option.name in opts and "help_json" in opts:
-            return tuple(path)
+        yield cmd, ctx, opts, tuple(path)
         if not isinstance(cmd, click.Group) or not rest:
-            return None
+            return
         name, sub, args = cmd.resolve_command(ctx, rest)
         if sub is None or name is None:
-            return None
+            return
         cmd = sub
         path.append(sub.name or name)  # an alias resolves to the leaf's own name
         ctx = click.Context(sub, parent=ctx, info_name=name, resilient_parsing=True)
@@ -606,10 +638,11 @@ def apply_tool_option(
     *,
     category: Literal["image", "video"],
     quiet: bool,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> tuple[str, str | None, AppliedTool | None]:
     """Apply ``--tool name[:k=v]`` specs in sequence. Returns ``(prompt_to_send,
     original_prompt|None, applied_tool|None)``. Unknown tool / wrong category →
-    UsageError (pre-network).
+    UsageError (pre-network). ``warning_sink`` collects failures for queued MCP replies.
 
     ``applied_tool`` is the provenance snapshot of the LAST tool that rewrote the
     prompt — recorded in ``operations.metadata_json.tool``. It is built from the
@@ -662,7 +695,10 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet)
+            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
+            _record_prompt_tool_warning(
+                warning_sink, spec.name, not_configured=result.not_configured
+            )
     return current, (original if changed else None), applied
 
 
@@ -670,7 +706,28 @@ def apply_tool_option(
 _tool_skip_notified = False
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
+def _record_prompt_tool_warning(
+    warning_sink: list[dict[str, str]] | None,
+    tool_name: str,
+    *,
+    not_configured: bool,
+) -> None:
+    if warning_sink is not None:
+        warning_sink.append(
+            {
+                "type": "prompt_tool_fallback",
+                "tool": tool_name,
+                "message": (
+                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+                    if not_configured
+                    else "Prompt tool expansion failed; the original prompt was used."
+                ),
+            }
+        )
+
+
+def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -683,8 +740,11 @@ def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    reason = (
+        "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
+    )
     click.secho(
-        f"{title} skipped — the prompt was sent unchanged. Check "
+        f"{title} skipped — {reason}; the prompt was sent unchanged. Check "
         "GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, or run "
         '`gflow tools run <tool> "test" --json` to see why.',
         err=True,

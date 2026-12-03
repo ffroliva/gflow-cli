@@ -73,7 +73,7 @@ def make_checkpoint_document(
         doc["catalog_operation_id"] = catalog_operation_id
     if missing_media_ids:  # #1477: images made but not saved (a partial result)
         doc["missing_media_ids"] = list(missing_media_ids)
-    if result_warnings:  # #1534: saved-file checks; type, media id and numbers only
+    if result_warnings:  # e.g. saved-file checks or prompt-tool fallback; redacted facts only
         doc["result_warnings"] = list(result_warnings)
     return doc
 
@@ -320,6 +320,7 @@ class QueueRepository:
         phase: str,
         may_have_spent: bool,
         project_id: str | None = None,
+        result_warnings: Sequence[dict[str, Any]] = (),
     ) -> bool:
         """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
 
@@ -330,7 +331,11 @@ class QueueRepository:
         job as not charged.
         """
         document = make_checkpoint_document(
-            claimant=claimant, phase=phase, may_have_spent=may_have_spent, project_id=project_id
+            claimant=claimant,
+            phase=phase,
+            may_have_spent=may_have_spent,
+            project_id=project_id,
+            result_warnings=result_warnings,
         )
         with self._store.transaction(immediate=True):
             row = self._store.conn.execute(

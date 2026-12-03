@@ -7,11 +7,20 @@ from rich.console import Console
 from rich.table import Table
 
 from gflow_cli import json_output
-from gflow_cli._cli_helpers import OutputFormat, output_format_option, spends_credits
+from gflow_cli._cli_helpers import (
+    OutputFormat,
+    output_format_option,
+    run_with_handlers,
+    spends_credits,
+)
 from gflow_cli.tools.registry import get_tool, iter_tools
 from gflow_cli.tools.runtime import apply_tool
 
 console = Console()
+
+#: HTTP 4xx the LLM endpoint will repeat on a re-run (a bad key, an unserved model);
+#: 408 and 429 are the transient 4xx.
+_REFUSED = frozenset(range(400, 500)) - {408, 429}
 
 
 @click.group()
@@ -89,9 +98,62 @@ def run_tool(
     output_format: str = "table",
 ) -> None:
     """Run a prompt tool on TEXT and print the rewritten prompt."""
+    run_with_handlers(
+        lambda: _run_tool(name, text, style, as_json, output_format),
+        cli_command="tools run",
+        as_json=as_json or output_format == OutputFormat.JSON.value,
+        output_format=output_format,
+    )
+
+
+async def _run_tool(
+    name: str,
+    text: str,
+    style: str | None,
+    as_json: bool,
+    output_format: str,
+) -> None:
+    """Run a tool inside the shared CLI error boundary."""
     spec = get_tool(name)
     options = {"style": style} if style else {}
     result = apply_tool(spec, text, options)
+    if not result.was_expanded:
+        from gflow_cli.errors import ConfigurationError, NetworkError
+        from gflow_cli.tools.expander import FRAME_FAILURE
+
+        if result.not_configured:
+            raise ConfigurationError(
+                detail="Prompt-tool LLM is not configured.",
+                remediation_hint=(
+                    "Set GFLOW_CLI_LLM_API_KEY with `gflow config set GFLOW_CLI_LLM_API_KEY`, "
+                    "or configure a keyless gateway with `gflow config set "
+                    "GFLOW_CLI_LLM_BASE_URL`."
+                ),
+            )
+        # No Flow call happens here, so nothing was charged. An endpoint that refused the
+        # request (bad key, unserved model) will refuse it again; a timeout or 5xx may not.
+        status = result.failure_status
+        refused = status in _REFUSED
+        # No status = never reached the endpoint (DNS, connection, non-JSON body); 3xx = redirected
+        # away. Both point at the base URL, unless the failure was local (frame extraction).
+        unreachable = result.failure_reason != FRAME_FAILURE and (
+            status is None or 300 <= status < 400
+        )
+        if refused:
+            hint = "Check GFLOW_CLI_LLM_API_KEY, GFLOW_CLI_LLM_BASE_URL and GFLOW_CLI_LLM_MODEL."
+        elif unreachable:
+            hint = (
+                "Nothing was sent to Flow. Check that GFLOW_CLI_LLM_BASE_URL points at a "
+                "reachable OpenAI-compatible endpoint, then run the tool again."
+            )
+        else:
+            hint = "Nothing was sent to Flow. Run the tool again."
+        raise NetworkError(
+            detail=f"Prompt expansion failed: {result.failure_reason or 'unknown LLM error'}.",
+            charged="no",
+            next_action="fix_input" if refused else "retry",
+            remediation_hint=hint,
+        )
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(
             {

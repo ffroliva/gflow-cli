@@ -32,11 +32,14 @@ def test_apply_tool_unwraps_secret_llm_api_key(monkeypatch: pytest.MonkeyPatch) 
     not the SecretStr wrapper (issue #474) — otherwise the gateway would get
     'Authorization: Bearer **********'."""
     monkeypatch.setenv("GFLOW_CLI_LLM_API_KEY", "sk-raw-unwrapped")
+    monkeypatch.setenv("GFLOW_CLI_LLM_TIMEOUT", "45")
+    monkeypatch.setenv("GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "120")
     reset_settings()
     captured: dict[str, object] = {}
 
     def fake_expander(api_key: object, **kwargs: object) -> MagicMock:
         captured["api_key"] = api_key
+        captured.update(kwargs)
         mock = MagicMock()
         mock.expand.return_value = ExpansionResult(
             original="cat", expanded="cat", was_expanded=False
@@ -47,6 +50,28 @@ def test_apply_tool_unwraps_secret_llm_api_key(monkeypatch: pytest.MonkeyPatch) 
         apply_tool(get_tool("creative-director"), "cat", {})
 
     assert captured["api_key"] == "sk-raw-unwrapped"
+    assert captured["timeout"] == 45.0
+    assert captured["max_total_seconds"] == 120.0
+
+
+def test_tool_timeout_overrides_global_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GFLOW_CLI_LLM_TIMEOUT", "45")
+    reset_settings()
+    spec = get_tool("creative-director").model_copy(
+        update={"config": get_tool("creative-director").config.model_copy(update={"timeout": 90})}
+    )
+    captured: dict[str, object] = {}
+
+    def fake_expander(_api_key: object, **kwargs: object) -> MagicMock:
+        captured.update(kwargs)
+        mock = MagicMock()
+        mock.expand.return_value = ExpansionResult("cat", "cat", False)
+        return mock
+
+    with patch("gflow_cli.tools.runtime.PromptExpander", side_effect=fake_expander):
+        apply_tool(spec, "cat", {})
+
+    assert captured["timeout"] == 90
 
 
 def test_apply_tool_strips_banned_from_output() -> None:
@@ -182,7 +207,7 @@ def test_apply_multimodal_image_path_success(tmp_path: object) -> None:
     assert "cinematic" in result.expanded
 
 
-def test_apply_multimodal_returns_none_when_expansion_fails(tmp_path: object) -> None:
+def test_apply_multimodal_reports_the_failure_when_expansion_fails(tmp_path: object) -> None:
     from pathlib import Path
 
     img = Path(str(tmp_path)) / "ref.jpg"
@@ -196,7 +221,9 @@ def test_apply_multimodal_returns_none_when_expansion_fails(tmp_path: object) ->
     expander = PromptExpander("key", transport=transport, sleep=lambda _: None)
     result = _apply_multimodal_reverse_engineering(spec, str(img), expander)  # type: ignore[arg-type]
 
-    assert result is None
+    assert result is not None
+    assert result.was_expanded is False
+    assert result.failure_reason == "prompt-tool LLM request failed"
 
 
 def test_apply_multimodal_returns_none_when_no_frames() -> None:
@@ -245,3 +272,40 @@ def test_apply_multimodal_exception_returns_none(tmp_path: object) -> None:
     result = _apply_multimodal_reverse_engineering(spec, str(img), expander)  # type: ignore[arg-type]
 
     assert result is None
+
+
+def test_reverse_engineer_frame_failure_says_frame_extraction_failed() -> None:
+    expander = PromptExpander("key", transport=MagicMock())
+
+    with patch("gflow_cli.tools.runtime.DEFAULT_CLAUDE_VIDEO_DIR", "/nonexistent"):
+        result = apply_tool(
+            get_tool("reverse-engineer"), "http://example.com/video.mp4", {}, expander=expander
+        )
+
+    assert result.was_expanded is False
+    assert "frame extraction failed" in (result.failure_reason or "")
+    assert result.not_configured is False
+
+
+def test_reverse_engineer_unconfigured_llm_is_reported_before_frame_extraction() -> None:
+    with patch("gflow_cli.tools.runtime.DEFAULT_CLAUDE_VIDEO_DIR", "/nonexistent"):
+        result = apply_tool(
+            get_tool("reverse-engineer"),
+            "http://example.com/video.mp4",
+            {},
+            expander=PromptExpander(None),
+        )
+
+    assert result.not_configured is True
+
+
+def test_reverse_engineer_image_reports_an_unconfigured_llm(tmp_path: object) -> None:
+    from pathlib import Path
+
+    img = Path(str(tmp_path)) / "shot.png"
+    img.write_bytes(b"PNG")
+
+    result = apply_tool(get_tool("reverse-engineer"), str(img), {}, expander=PromptExpander(None))
+
+    assert result.was_expanded is False
+    assert result.not_configured is True

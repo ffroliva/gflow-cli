@@ -78,7 +78,7 @@ async def test_tool_specs_rewrite_prompt(
     sentinel_tool = object()
 
     def _fake_apply(
-        text: str, specs: tuple[str, ...], *, category: str, quiet: bool
+        text: str, specs: tuple[str, ...], *, category: str, quiet: bool, **_: Any
     ) -> tuple[str, str, Any]:
         assert category == "image"
         return f"EXPANDED::{text}", text, sentinel_tool

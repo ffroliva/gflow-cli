@@ -171,7 +171,8 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_E2E_PROFILE` | *(unset)* | Master gate: name of a logged-in Chromium profile. **Required for Layers 3–4.** |
-| `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID` and `npx wrangler`). |
+| `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID`, an endpoint checkout, and `npx wrangler`). |
+| `GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR` | `C:\development\github\gflow-telemetry-endpoint` | Path to a local `gflow-telemetry-endpoint` checkout for `tests/e2e/test_telemetry_upload_e2e.py` (used by `test_410_stops_the_client_for_good` and live D1 queries). If the directory or `npx wrangler` is absent, `test_410_stops_the_client_for_good` skips. |
 | `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. |
 | `GFLOW_CLI_E2E_VIDEO_ASPECT` | `"landscape"` | Aspect ratio for video e2e: `landscape` or `portrait`. |
 | `GFLOW_CLI_E2E_VIDEO_MODEL` | `"veo-lite"` | Video model for the chain and transport i2v tests: a Veo 3.1 alias such as `veo-lite` (chains refuse Omni models). |
@@ -311,10 +312,19 @@ Two subtleties, both found by council review and both regression-tested:
   requires `passed > 0`.
 
 Because the issue carries a last-updated timestamp, a machine that was off is
-*visibly stale* — unlike a lingering green commit status, which lies.
+*visibly stale* — unlike a lingering green commit status, which lies. A stale title
+while `Get-ScheduledTaskInfo gflow-canary` shows recent runs with a non-zero
+`LastTaskResult` means the canary itself broke before publishing. A clone that lost
+its `.git` reports `DEFERRED` ("not a git checkout"), and the `gh` calls name the
+repository, so a broken checkout cannot silence the report. Re-cloning (then `uv sync`,
+since the task runs the clone's `.venv`) is the remedy, and it is safe: the canary's history
+(streak state, RED evidence, RPC archive) lives in `~/.gflow-canary/`, outside the checkout.
+A clone set up before this location existed keeps that history in its `tmp/`
+(`canary-state.json`, `canary-red-*.xml`, `rpc-inventory/`); move those into
+`~/.gflow-canary/` once, before re-cloning. A `--dry-run` writes nothing there.
 
 **A RED preserves its own evidence, logs included.** The run's JUnit is copied to
-`tmp/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
+`~/.gflow-canary/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
 with `-o junit_logging=all` so that copy carries the captured structlog output, not
 just a traceback. This is not optional detail: the canary's failures reproduce only
 unattended, so whatever the run does not record cannot be recovered afterwards. For
@@ -327,9 +337,21 @@ profile paths, which the sanitization contract keeps off the public issue.
 
 ### Scope
 
-`-m e2e_auth` only ($0, no reCAPTCHA); fast-follow adds `e2e_scene` ($0). Credit
-tiers (`e2e_image` / `e2e_video` / `smoke`) stay **strictly manual** via
-`/gflow:live-verify` — no unattended credit spend on a personal account.
+`-m "e2e_auth or canary"`, $0. `e2e_auth` never mints a reCAPTCHA token, so the
+`canary` marker adds a pinned **image probe**: one plain `image t2i`, one
+`image generate --ref <local file>` (image-to-image), and one MCP
+`gflow_generate_image`. That is three images a night against the account's daily image
+cap and zero credits, and it exercises the headless reCAPTCHA mint and the direct
+request that every generation depends on. A probe failure is a `RED` like any other.
+`tests/scripts/test_canary_selection.py` pins the list, so adding a test to it is a
+deliberate edit. Whatever `--markers` says, the runner appends
+`and not (e2e_video or e2e_batch or e2e_character or smoke)`, so a test tagged `e2e_auth`
+beside a credit tier is never selected, and it drops `GFLOW_CLI_E2E_RUN_VIDEO` from the
+run's environment. The tier is capped at 100 minutes (the scheduled task's limit is two
+hours, so a capped run still publishes). A run that reaches the cap reports no counts, and
+its **Reason:** says it was stopped. Every other generation test (`e2e_image`,
+`e2e_video`, `smoke`) stays **strictly manual** via `/gflow:live-verify`: no unattended
+credit spend on a personal account.
 
 ### Run it
 
@@ -339,10 +361,11 @@ uv run python scripts/canary/run_canary.py --profile <name> --dry-run
 ```
 
 Generation markers (`e2e_image`, `e2e_video`, `e2e_batch`, `e2e_character`,
-`smoke`) are **refused outright** — the canary never drives a real generation
-unattended. (Only `e2e_video` spends credits; the image tiers are refused because
-they drive a live browser and draw on the daily image cap, not because they bill.)
-Run those manually via `/gflow:live-verify`.
+`smoke`) are **refused outright** in `--markers` — the canary never runs a whole
+generation tier unattended. (Only `e2e_video` spends credits; the image tiers are
+refused because 100+ tests would exhaust the daily image cap, not because they bill.)
+The three-image `canary` probe above is the only generation it runs. Run the rest
+manually via `/gflow:live-verify`.
 
 ### Schedule it
 
@@ -386,9 +409,10 @@ four modules plus one unknown name with HTTP 404 for the whole bundle, not a bun
 with that module left out, so any module rename reads `MODULES-CHANGED`.
 
 **Per-build archive (S3, #1223).** On the first real nightly run that sees a build label,
-the check writes `tmp/rpc-inventory/<build>.json`: the build's full
+the check writes `~/.gflow-canary/rpc-inventory/<build>.json`: the build's full
 descriptor id list, the modules used, and the ids added and removed since the previous
-first-seen build. The comment carries the same diff. The archive is local and gitignored.
+first-seen build. The comment carries the same diff. The archive is local and lives
+outside the checkout, so re-cloning the canary never deletes it.
 Only `OK` and `ID-GONE` runs are archived and an existing build's file is never
 overwritten, so a module-rename night leaves no file and its date is in the canary
 comments. A failed write is named in the section's reason. A `--dry-run` and a standalone

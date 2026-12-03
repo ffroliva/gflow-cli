@@ -399,7 +399,7 @@ def _missing_image_warnings(task: QueueTask) -> list[dict[str, Any]]:
 
 
 def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
-    """#1534: the saved-file checks the worker wrote into the completion checkpoint."""
+    """Warnings the worker wrote into the completion checkpoint."""
     checkpoint: object = task.checkpoint
     found = (
         cast("dict[str, object]", checkpoint).get("result_warnings")
