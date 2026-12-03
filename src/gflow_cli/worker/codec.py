@@ -414,8 +414,9 @@ def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
     """#1375: the warning for a video task on a model Flow is retiring, else ``[]``.
 
-    Read from the queued payload's ``model``, the value the worker generated with, so the MCP
-    ``wait=true`` reply and ``tasks/get`` say the same thing.
+    Read from the queued payload's ``model``, the value the worker generated with. The date
+    comes from the local catalog snapshot when the reply is built, so ``wait=true`` and
+    ``tasks/get`` agree unless the snapshot expires or is refreshed between the two calls.
     """
     alias = (
         task.payload.get("model")

@@ -90,7 +90,7 @@ def test_save_and_load_snapshot_keeps_only_parsed_family_fields() -> None:
     assert raw["observed_at"] == "2026-12-03T21:00:00Z"
     # Parsed family fields only: never display_name, usages, or raw wire lists.
     for fam in raw["families"]:
-        assert set(fam) == {"key", "enabled", "retires_on"}
+        assert set(fam) == {"key", "retires_on"}
     assert "Omni 1.1 Flash" not in path.read_text(encoding="utf-8")
     assert "abra_t2v_4s" not in path.read_text(encoding="utf-8")
 
@@ -102,7 +102,7 @@ def test_save_snapshot_applies_owner_only_permissions(monkeypatch: pytest.Monkey
     pdir = _make_profile("denon")
     snap = CatalogSnapshot(
         observed_at=_T0,
-        families=(FamilySnapshot(key="abra", enabled=True, retires_on=date(2026, 12, 5)),),
+        families=(FamilySnapshot(key="abra", retires_on=date(2026, 12, 5)),),
     )
 
     if sys.platform == "win32":
@@ -156,7 +156,7 @@ def test_load_snapshot_rejects_corrupt_oversized_or_outside_home(tmp_path: Path)
             outside,
             CatalogSnapshot(
                 observed_at=_T0,
-                families=(FamilySnapshot("abra", True, date(2026, 12, 5)),),
+                families=(FamilySnapshot("abra", date(2026, 12, 5)),),
             ),
         )
 
@@ -165,7 +165,7 @@ def test_save_snapshot_does_not_create_missing_profile_dir() -> None:
     missing = get_settings().profile_subdir("ghost")
     snap = CatalogSnapshot(
         observed_at=_T0,
-        families=(FamilySnapshot("abra", True, date(2026, 12, 5)),),
+        families=(FamilySnapshot("abra", date(2026, 12, 5)),),
     )
     assert svc.save_snapshot(missing, snap) is False
     assert not missing.exists()
@@ -201,6 +201,44 @@ async def test_resolve_catalog_reads_live_maps_index_6_and_caches_snapshot(
     assert second.observed_at == _T0
     assert second.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
     assert fake.calls == [pdir]
+
+
+def _leaving_rows(*tails: list[object]) -> list[Any]:
+    """The three families Flow lists as leaving, each with the given row tail from index 4."""
+    keys = ("abra", "veo_3_1_fast", "veo_3_1_quality")
+    return [["Name", [["usage"]], True, key, *tail] for key, tail in zip(keys, tails, strict=True)]
+
+
+@pytest.mark.asyncio
+async def test_only_a_null_date_slot_withdraws_a_date_unreadable_ones_keep_the_static_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _make_profile("denon")
+    # string date, a short row (no slot 6), and an explicit null
+    rows = _leaving_rows([None, None, "2026-12-05"], [None], [None, None, None])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", _FakeRead([rows]))
+
+    for now in (_T0, _T0 + timedelta(hours=1)):  # the live read, then the snapshot
+        res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=now)
+        assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)  # "abra": string
+        assert res.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 5)  # short row
+        assert res.retires_on(VideoModel.VEO_3_1_QUALITY) is None  # withdrawn
+        assert res.model_provenance(VideoModel.OMNI_FLASH) == (CatalogSource.STATIC, None)
+
+
+@pytest.mark.asyncio
+async def test_a_payload_with_no_readable_date_slot_is_not_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    rows = _leaving_rows([None, None, "2026-12-05"], [None, None, [1]], [None])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", _FakeRead([rows]))
+
+    res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+
+    assert res.source is CatalogSource.STATIC
+    assert res.retires_on(VideoModel.VEO_3_1_QUALITY) == date(2026, 12, 5)
+    assert not (pdir / svc.SNAPSHOT_FILENAME).exists()
 
 
 @pytest.mark.asyncio

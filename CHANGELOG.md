@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `gflow models [list|show]` and MCP `gflow_list_models` now read video model retirement
   dates from Flow's live `HTrJv` model catalog (family index 6) without starting a browser,
-  caching parsed family fields (`key`, `enabled`, `retires_on`) per profile under
+  caching parsed family fields (`key`, `retires_on`) per profile under
   `GFLOW_CLI_HOME` for 24 hours with owner-only permissions and atomic writes, and falling
   back to the static table when unavailable ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
   Both CLI (`--profile`, `--refresh`) and MCP (`profile`, `refresh`) record provenance

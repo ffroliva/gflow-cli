@@ -11,7 +11,6 @@ only the local snapshot and static table — never the network and never a brows
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import os
@@ -126,12 +125,8 @@ def record_families(
     observed_at: datetime | None = None,
 ) -> bool:
     """Persist parsed *families* into *profile_dir*'s snapshot when non-empty."""
-    if not families:
-        return False
-    return save_snapshot(
-        profile_dir,
-        CatalogSnapshot.from_families(families, observed_at=observed_at or _utc_now()),
-    )
+    snapshot = CatalogSnapshot.from_families(families, observed_at=observed_at or _utc_now())
+    return bool(snapshot.families) and save_snapshot(profile_dir, snapshot)
 
 
 def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
@@ -139,10 +134,7 @@ def _profile_dir_for(profile: str | None, settings: Settings) -> Path | None:
         name = profile_store.resolve_profile(profile)
     except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError):
         return None
-    try:
-        return settings.profile_subdir(name)
-    except ValueError:
-        return None
+    return settings.profile_subdir(name)
 
 
 def resolve_local_catalog(
@@ -172,10 +164,7 @@ def retires_on_local(
     """Generation-path retirement lookup: local snapshot if fresh, else static (no network)."""
     resolved_dir = profile_dir
     if resolved_dir is None and profile_name:
-        try:
-            resolved_dir = get_settings().profile_subdir(profile_name)
-        except (ValueError, SecurityError):
-            resolved_dir = None
+        resolved_dir = get_settings().profile_subdir(profile_name)
     return resolve_local_catalog(resolved_dir, now=now).retires_on(model)
 
 
@@ -192,11 +181,10 @@ def _snapshot_resolution(snapshot: CatalogSnapshot | None) -> CatalogResolution:
 def _commit_live_payload(
     profile_dir: Path, payload: object, observed: datetime
 ) -> CatalogResolution | None:
-    families = parse_htrjv_families(payload)
-    if not families:
+    snapshot = CatalogSnapshot.from_families(parse_htrjv_families(payload), observed_at=observed)
+    if not snapshot.families:
         log.debug("model_catalog.wire_empty")
         return None
-    snapshot = CatalogSnapshot.from_families(families, observed_at=observed)
     save_snapshot(profile_dir, snapshot)
     return CatalogResolution(
         source=CatalogSource.LIVE,
@@ -256,24 +244,7 @@ async def resolve_catalog(
     return _snapshot_resolution(cached)
 
 
-def resolve_catalog_sync(
-    *,
-    profile: str | None = None,
-    refresh: bool = False,
-    settings: Settings | None = None,
-    now: datetime | None = None,
-) -> CatalogResolution:
-    """Synchronous entry point for CLI commands; skips event-loop startup when offline/cached."""
-    active = settings or get_settings()
-    clock_now = now or _utc_now()
-    profile_dir = _profile_dir_for(profile, active)
-    if profile_dir is None:
-        return CatalogResolution.static()
-    cached = load_snapshot(profile_dir, now=clock_now)
-    if not refresh and cached is not None:
-        log.debug("model_catalog.snapshot_hit")
-        return _snapshot_resolution(cached)
-    if not active.wire_reads:
-        return _snapshot_resolution(cached)
-    live = asyncio.run(_read_live(profile_dir, settings=active, observed=clock_now))
-    return live if live is not None else _snapshot_resolution(cached)
+def retires_on_default_profile(model: VideoModel) -> date | None:
+    """Snapshot-aware retirement date for the default profile, no network: for error text."""
+    profile_dir = _profile_dir_for(None, get_settings())
+    return resolve_local_catalog(profile_dir).retires_on(model)

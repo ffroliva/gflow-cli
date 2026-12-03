@@ -10,6 +10,7 @@ show <id>` prints one catalog entry, the same object `gflow_list_models` carries
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, cast
 
 import click
@@ -23,7 +24,7 @@ from gflow_cli.api import model_catalog
 from gflow_cli.api import video as video_api
 from gflow_cli.docs_catalog import closest_matches
 from gflow_cli.image_batch import ALLOWED_MODELS as _IMAGE_CLI_MODELS
-from gflow_cli.services.model_catalog import resolve_catalog_sync
+from gflow_cli.services.model_catalog import resolve_catalog
 
 console = Console()
 
@@ -161,9 +162,11 @@ def models_list(
     refresh: bool,
 ) -> None:
     """List the image + video models, their aliases, and reference caps."""
-    resolved = resolve_catalog_sync(
-        profile=_effective_profile(ctx, profile),
-        refresh=_effective_refresh(ctx, refresh),
+    resolved = asyncio.run(
+        resolve_catalog(
+            profile=_effective_profile(ctx, profile),
+            refresh=_effective_refresh(ctx, refresh),
+        )
     )
     catalog = build_catalog(resolved)
     fmt = output_format if output_format != "table" else (_group_format(ctx) or output_format)
@@ -196,9 +199,13 @@ def models_show(
     refresh: bool,
 ) -> None:
     """Show one model by name or any spelling `--model` accepts."""
-    resolved = resolve_catalog_sync(
-        profile=_effective_profile(ctx, profile),
-        refresh=_effective_refresh(ctx, refresh),
+    # A typo exits 2 before any catalog read (which can be a network call).
+    find_model(build_catalog(model_catalog.CatalogResolution.static()), model_id)
+    resolved = asyncio.run(
+        resolve_catalog(
+            profile=_effective_profile(ctx, profile),
+            refresh=_effective_refresh(ctx, refresh),
+        )
     )
     catalog = build_catalog(resolved)
     kind, entry = find_model(catalog, model_id)

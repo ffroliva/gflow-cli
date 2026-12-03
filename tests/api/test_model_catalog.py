@@ -79,6 +79,29 @@ def test_parser_tolerates_a_changed_date_slot(slot6: object) -> None:
     assert (family.key, family.retires_on) == ("veo_3_1_fast", None)
 
 
+@pytest.mark.parametrize(
+    ("row_tail", "readable"),
+    [
+        ([None, None, "2026-12-05"], False),
+        ([None, None, [2026, 12]], False),
+        ([None, None, [2026, 13, 40]], False),
+        ([None], False),  # a short row: the slot is missing
+        ([None, None, None], True),  # Flow sent the slot, and it is null: no date
+        ([None, None, [2026, 12, 5]], True),
+    ],
+    ids=["string", "two-ints", "impossible", "short-row", "explicit-null", "date"],
+)
+def test_parser_tells_an_unreadable_date_slot_from_a_null_one(
+    row_tail: list[object], readable: bool
+) -> None:
+    """Only a present, literally null slot says Flow withdrew a date (#1375)."""
+    from gflow_cli.api.model_catalog import parse_htrjv_families
+
+    entry = ["Veo 3.1 - Fast", [["veo_3_1_t2v_fast"]], True, "veo_3_1_fast", *row_tail]
+    (family,) = parse_htrjv_families([entry])
+    assert family.date_readable is readable
+
+
 def test_parser_ignores_payloads_with_no_families() -> None:
     from gflow_cli.api.model_catalog import parse_htrjv_families
 
@@ -288,9 +311,9 @@ def test_catalog_snapshot_round_trips_and_resolves_per_model_dates() -> None:
     custom = CatalogSnapshot(
         observed_at=observed,
         families=(
-            FamilySnapshot("veo_3_1_fast", True, date(2026, 12, 19)),
-            FamilySnapshot("veo_3_1_quality", True, None),
-            FamilySnapshot("veo_3_1_lite", True, date(2027, 2, 1)),
+            FamilySnapshot("veo_3_1_fast", date(2026, 12, 19)),
+            FamilySnapshot("veo_3_1_quality", None),
+            FamilySnapshot("veo_3_1_lite", date(2027, 2, 1)),
         ),
     )
     res = CatalogResolution(source=CatalogSource.LIVE, observed_at=observed, snapshot=custom)

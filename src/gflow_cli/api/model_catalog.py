@@ -112,6 +112,9 @@ class ModelFamily:
     enabled: bool
     retires_on: date | None
     usages: tuple[str, ...] = ()
+    #: ``False`` when the date slot is missing or unparseable, so ``retires_on=None`` there
+    #: means "unknown", not "Flow withdrew the date" (only a present, literally null slot does).
+    date_readable: bool = True
 
 
 class CatalogSource(StrEnum):
@@ -144,13 +147,11 @@ class FamilySnapshot:
     """Parsed family-level fields stored in a local snapshot (never display names or usages)."""
 
     key: str
-    enabled: bool
     retires_on: date | None
 
     def to_dict(self) -> dict[str, object]:
         return {
             "key": self.key,
-            "enabled": self.enabled,
             "retires_on": self.retires_on.isoformat() if self.retires_on else None,
         }
 
@@ -159,8 +160,8 @@ class FamilySnapshot:
         if not isinstance(data, dict):
             return None
         row = cast("dict[str, object]", data)
-        key, enabled, raw_date = row.get("key"), row.get("enabled"), row.get("retires_on")
-        if not isinstance(key, str) or not key or not isinstance(enabled, bool):
+        key, raw_date = row.get("key"), row.get("retires_on")
+        if not isinstance(key, str) or not key:
             return None
         parsed_date: date | None = None
         if raw_date is not None:
@@ -170,7 +171,7 @@ class FamilySnapshot:
                 parsed_date = date.fromisoformat(raw_date)
             except ValueError:
                 return None
-        return cls(key=key, enabled=enabled, retires_on=parsed_date)
+        return cls(key=key, retires_on=parsed_date)
 
 
 @dataclass(frozen=True)
@@ -195,11 +196,13 @@ class CatalogSnapshot:
     def from_families(
         cls, families: Sequence[ModelFamily], *, observed_at: datetime
     ) -> CatalogSnapshot:
+        """Keep the families whose date slot was readable; the rest fall back to static."""
         return cls(
             observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
             families=tuple(
-                FamilySnapshot(key=f.key, enabled=f.enabled, retires_on=f.retires_on)
+                FamilySnapshot(key=f.key, retires_on=f.retires_on)
                 for f in families
+                if f.date_readable
             ),
         )
 
@@ -309,17 +312,26 @@ def _is_family(node: list[object]) -> bool:
     return bool(first) and isinstance(first[0], str) if first else False
 
 
-def _family_date(node: list[object]) -> date | None:
-    slot = _as_list(node[_DATE_SLOT]) if len(node) > _DATE_SLOT else None
+def _family_date(node: list[object]) -> tuple[date | None, bool]:
+    """The family's retirement date and whether its slot was readable.
+
+    A present, literally null slot is readable (no date). A missing or malformed slot is
+    not: the date is unknown, which must not read as a withdrawn one.
+    """
+    if len(node) <= _DATE_SLOT:
+        return None, False
+    if node[_DATE_SLOT] is None:
+        return None, True
+    slot = _as_list(node[_DATE_SLOT])
     if slot is None or len(slot) != 3:
-        return None
+        return None, False
     parts = [part for part in slot if type(part) is int]  # bool is an int subclass: excluded
     if len(parts) != 3:
-        return None
+        return None, False
     try:
-        return date(*parts)
+        return date(*parts), True
     except ValueError:
-        return None
+        return None, False
 
 
 def _usage_keys(node: list[object]) -> tuple[str, ...]:
@@ -340,13 +352,15 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
         if node is None:
             return
         if _is_family(node):
+            when, readable = _family_date(node)
             found.append(
                 ModelFamily(
                     key=str(node[3]),
                     display_name=str(node[0]),
                     enabled=node[2] is True,
-                    retires_on=_family_date(node),
+                    retires_on=when,
                     usages=_usage_keys(node),
+                    date_readable=readable,
                 )
             )
             return

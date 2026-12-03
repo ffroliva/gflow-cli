@@ -118,8 +118,8 @@ def test_task_payload_uses_local_snapshot_without_network(
     snap = CatalogSnapshot(
         observed_at=observed,
         families=(
-            FamilySnapshot("veo_3_1_fast", True, date(2026, 12, 20)),
-            FamilySnapshot("veo_3_1_quality", True, None),
+            FamilySnapshot("veo_3_1_fast", date(2026, 12, 20)),
+            FamilySnapshot("veo_3_1_quality", None),
         ),
     )
     svc.save_snapshot(pdir, snap)

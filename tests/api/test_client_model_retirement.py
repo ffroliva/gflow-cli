@@ -99,8 +99,8 @@ async def test_generation_consults_local_snapshot_without_network(
     snap = CatalogSnapshot(
         observed_at=datetime.now(UTC).replace(microsecond=0),
         families=(
-            FamilySnapshot("veo_3_1_fast", True, date(2026, 12, 21)),
-            FamilySnapshot("veo_3_1_quality", True, None),
+            FamilySnapshot("veo_3_1_fast", date(2026, 12, 21)),
+            FamilySnapshot("veo_3_1_quality", None),
         ),
     )
     svc.save_snapshot(pdir, snap)

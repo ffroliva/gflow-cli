@@ -384,6 +384,30 @@ def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
     assert date.fromisoformat(refreshed_vid["veo_3_1_fast"]["retires_on"]) == date(2026, 12, 19)
 
 
+def test_show_validates_the_id_before_any_catalog_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings, reset_settings
+
+    get_settings().profile_subdir("denon").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
+    seen: list[Path] = []
+
+    async def fake_read(profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        seen.append(profile_dir)
+        return []
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+
+    result = _invoke("show", "nosuch", "--profile", "denon")
+
+    assert result.exit_code == 2, result.output
+    assert seen == []
+
+
 def test_models_table_shows_retirement_provenance() -> None:
     out = _invoke("list").output
     assert "retirement dates: static" in out
