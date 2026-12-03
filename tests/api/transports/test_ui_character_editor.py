@@ -1398,15 +1398,26 @@ def _make_format_page(
 class TestFormatCharacterPrompt:
     @pytest.fixture(autouse=True)
     def _fast_rewrite_budget(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Shrink the 30s production budget for the offline suite.
+        """Shrink the 30s production budget, and count it in reads, not wall time.
 
-        `page.wait_for_timeout` is a mock here, so the poll loop never sleeps — it
-        spins on `time.monotonic()` for the full wall-clock budget. Two
-        never-lands cases at 30s each is a minute added to every run. The VALUE is
-        not what these tests are about; the observe-or-report-failure behaviour is.
+        `page.wait_for_timeout` is a mock here, so the poll loop never sleeps. On the
+        real clock it spun for the whole budget in the never-lands cases, and a case
+        whose rewrite lands after a few polls failed whenever a loaded CI runner
+        stalled the test for longer than the budget. Each `time.monotonic()` read now
+        advances 1 ms, so the budget is a fixed number of polls on any machine. The
+        VALUE is not what these tests are about; the observe-or-report-failure
+        behaviour is.
         """
         from gflow_cli.api.transports import _ui_prompt as mod
 
+        class _TickingClock:
+            now = 0.0
+
+            def monotonic(self) -> float:
+                self.now += 0.001
+                return self.now
+
+        monkeypatch.setattr(mod, "time", _TickingClock())
         monkeypatch.setattr(mod, "_FORMAT_REWRITE_TIMEOUT_S", 0.3)
         monkeypatch.setattr(mod, "_FORMAT_REWRITE_POLL_MS", 1)
 

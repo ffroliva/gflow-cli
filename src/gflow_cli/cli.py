@@ -32,8 +32,10 @@ from gflow_cli.cli_audio import audio as _audio_group
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
+from gflow_cli.cli_config import config as _config_group
 from gflow_cli.cli_credits import credits as _credits_group
 from gflow_cli.cli_data import data as _data_group
+from gflow_cli.cli_data import register_catalog_aliases
 from gflow_cli.cli_docs import docs as _docs_command
 from gflow_cli.cli_doctor import doctor as _doctor_command
 from gflow_cli.cli_gen import image_gen as _image_gen_command
@@ -159,6 +161,24 @@ class _RootGroup(telemetry.CountingGroup):
         return super().parse_args(ctx, args)
 
 
+def _exit_on_invalid_settings(exc: PydanticValidationError) -> NoReturn:
+    """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback.
+
+    Logging is not configured yet, so it renders directly.
+    """
+    from gflow_cli.errors import ConfigurationError
+
+    first = exc.errors()[0]
+    field = ".".join(str(p) for p in first.get("loc", ())) or "(unknown)"
+    console.print(
+        f"[red]{ConfigurationError.title}:[/red] "
+        f"GFLOW_CLI_{field.upper()} — "
+        f"{first.get('msg', 'invalid value').removeprefix('Value error, ')}"
+    )
+    console.print("[dim]Set a valid value, or unset it to use the default.[/dim]")
+    sys.exit(11)
+
+
 @click.group(cls=_RootGroup)
 @click.version_option(__version__, "-V", "--version")
 @click.option("--verbose", "-v", is_flag=True, help="Verbose logging.")
@@ -173,22 +193,15 @@ def main(ctx: click.Context, verbose: bool) -> None:
     #    binding inside async tasks risks cross-task leakage (spec C6).
     try:
         settings = get_settings()
-    except PydanticValidationError as exc:
-        # A bad GFLOW_CLI_* value (e.g. an unknown browser_engine / provider /
-        # log_level) must fail with a clear config error (exit 11), not a raw
-        # pydantic traceback. Logging is not configured yet, so render directly.
-        from gflow_cli.errors import ConfigurationError
-
-        first = exc.errors()[0]
-        field = ".".join(str(p) for p in first.get("loc", ())) or "(unknown)"
-        console.print(
-            f"[red]{ConfigurationError.title}:[/red] "
-            f"GFLOW_CLI_{field.upper()} — "
-            f"{first.get('msg', 'invalid value').removeprefix('Value error, ')}"
-        )
-        console.print("[dim]Set a valid value, or unset it to use the default.[/dim]")
-        sys.exit(11)
-    configure_logging(settings.log_format, settings.log_level)
+        configure_logging(settings.log_format, settings.log_level)
+    except (PydanticValidationError, UnicodeDecodeError) as exc:
+        # `gflow config` reads the files itself, so it can show and repair the value
+        # that stops every other command; it runs with the default logging.
+        if ctx.invoked_subcommand != "config":
+            if isinstance(exc, UnicodeDecodeError):
+                raise
+            _exit_on_invalid_settings(exc)
+        configure_logging()
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(
         cli_version=__version__,
@@ -226,7 +239,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
         update_notice = maybe_notify_update()
         if update_notice:
             _print_update_notice(update_notice)
-    if ctx.invoked_subcommand and ctx.invoked_subcommand != "telemetry":
+    if ctx.invoked_subcommand and ctx.invoked_subcommand not in ("telemetry", "config"):
         notice_at_command = sys.argv[1:3]
         if notice_at_command not in (["auth", "login"], ["mcp", "setup"]):
             telemetry.maybe_show_notice()
@@ -719,8 +732,10 @@ main.add_command(_cancel_command)
 main.add_command(_audio_group)
 main.add_command(_capabilities_command)
 main.add_command(_character_group)
+main.add_command(_config_group)
 main.add_command(_credits_group)
 main.add_command(_data_group)
+register_catalog_aliases(main)
 main.add_command(_doctor_command)
 main.add_command(_docs_command)
 main.add_command(_update_command)

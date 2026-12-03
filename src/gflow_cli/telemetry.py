@@ -50,6 +50,7 @@ def _debug(event: str, **kw: str) -> None:
 _RETAIN_WEEKS = 53
 _TRANSITION_WINDOW_S = 30 * 60
 DB_FILE = "telemetry.db"
+CANONICAL_PATH_ATTR = "gflow_canonical_path"
 OFF_FILE = "telemetry.off"
 CONSENT_FILE = "telemetry.consent"
 SCHEMA = 1
@@ -674,7 +675,8 @@ def _command_path(root: click.Group, argv: Sequence[str]) -> tuple[str, click.Co
     if not path:
         command_name = "gflow" if root.name in (None, "main") else root.name
         return command_name, root
-    return " ".join(path), leaf
+    # A CLI alias can also live under a different parent (e.g. generations show).
+    return getattr(leaf, CANONICAL_PATH_ATTR, " ".join(path)), leaf
 
 
 def _option_aliases(leaf: click.Command) -> dict[str, str]:

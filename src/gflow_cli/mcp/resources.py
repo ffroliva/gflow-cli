@@ -266,6 +266,25 @@ async def capabilities_self() -> str:
 
 
 @server.resource(
+    uri="gflow://config",
+    name="Configuration",
+    description=(
+        "Resolved gflow configuration with the origin of each value: the files on disk, read "
+        "on each call; a running server keeps the values it started with until restarted. "
+        "Read-only; secrets are masked. `./.env` is the server process's working directory. "
+        "Writing is CLI-only by design."
+    ),
+    mime_type="application/json",
+)
+async def config_current() -> str:
+    """The MCP twin of ``gflow config list --json --show-origin`` (#1726), read on every call."""
+    from gflow_cli import json_output
+    from gflow_cli.services import config_store
+
+    return json_output.dumps(config_store.as_json(show_origin=True, include_unset=False))
+
+
+@server.resource(
     uri="gflow://db/schema",
     name="Database Schema",
     description="SQLite database schema for gflow.db — operations catalog.",

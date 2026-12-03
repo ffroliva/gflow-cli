@@ -368,6 +368,14 @@ def test_configuration_error_exit_code():
     assert _exit_code_for(err) == 11
 
 
+def test_configuration_error_default_remediation_names_a_real_command() -> None:
+    """#1726: the default hint named `gflow config list-transports`, which never existed."""
+    hint = ConfigurationError("bad").remediation_hint
+    assert "list-transports" not in hint, hint
+    assert "make_transport" not in hint, hint
+    assert "gflow config list --show-origin" in hint, hint
+
+
 def test_auth_missing_error_exit_code():
     err = AuthMissingError("SAPISID cookie missing in profile")
     assert _exit_code_for(err) == 8
