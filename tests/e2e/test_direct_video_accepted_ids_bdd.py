@@ -36,6 +36,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli.api.transports.direct_http import _video
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt
+from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.cli import main
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.mcp import tools as mcp_tools
@@ -55,6 +56,8 @@ _KEY_MCP: dict[str, Any] = {
     "aspect": "16:9",
 }
 _INJECTED = "injected after Flow accepted: saving the clip failed"
+#: Above the measured key's quote (4 credits), so the cap routes without refusing.
+_CAP = 10
 
 
 @pytest.fixture
@@ -127,6 +130,7 @@ def _cli_run(world: dict[str, Any]) -> None:
     )  # fmt: skip
     assert result.exit_code not in (0, 2), result.output
     world["problem"] = _problem_in(result.output)
+    world["marker"] = "RuntimeError"
 
 
 @when('"gflow_generate_video" at the measured direct key fails with an untyped error while saving')
@@ -142,6 +146,37 @@ def _mcp_run(world: dict[str, Any]) -> None:
     )
     assert result.get("status") in ("error", "failed"), result
     world["problem"] = result["error"]
+    world["marker"] = "RuntimeError"
+
+
+@given("a profile with a credit cap that routes the video to Flow's composer")
+def _composer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
+    reset_settings()
+
+
+@when(
+    '"gflow video t2v" at the measured key with a credit cap fails with an untyped error '
+    "while the composer saves it"
+)
+def _composer_run(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    async def failing_composer_download(*_: object, **__: object) -> Path:
+        raise RuntimeError(_INJECTED)
+
+    monkeypatch.setattr(MigratedComposer, "download", failing_composer_download)
+    result = CliRunner().invoke(
+        main,
+        [
+            "video", "t2v", _PROMPT, *_KEY_CLI, "--aspect", "16:9",
+            "--profile", world["profile"], "--max-credits", str(_CAP),
+            "--out-dir", str(world["tmp"] / "out"), "--json",
+        ],
+    )  # fmt: skip
+    assert result.exit_code == 1, result.output  # the accepted-submit wrapper (#1698)
+    assert world["submits"] == [], "a credit cap must take the composer, not the direct send"
+    world["problem"] = _problem_in(result.output)
+    world["marker"] = "accepted the video submission"
+    world["submits_before_recovery"] = 0
 
 
 @then(
@@ -156,7 +191,7 @@ def _evidence(world: dict[str, Any]) -> None:
     assert (problem["charged"], problem["next_action"]) == ("maybe", "reconcile"), problem
     assert problem.get("retryable") in (False, None), problem
     assert ids[0] in problem["detail"], problem
-    assert "RuntimeError" in problem["detail"], "the failure was not the injected one"
+    assert world["marker"] in problem["detail"], "the failure was not the injected one"
     world["media_id"] = ids[0]
 
 
