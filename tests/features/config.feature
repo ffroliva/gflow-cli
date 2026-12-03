@@ -17,6 +17,7 @@ Feature: gflow config
 
   Scenario: The configuration command repairs a broken file
     Given the current directory .env contains "GFLOW_CLI_MAX_CREDITS=-1"
+    And "gflow docs" exits 11
     When I run "gflow config unset GFLOW_CLI_MAX_CREDITS --local"
     Then the exit code is 0
     And "gflow docs" no longer exits 11

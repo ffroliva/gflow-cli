@@ -53,6 +53,12 @@ def local_env(case: dict[str, Any], line: str) -> None:
     reset_settings()
 
 
+@given(parsers.parse('"{command}" exits 11'))
+def command_blocked(case: dict[str, Any], command: str) -> None:
+    result = CliRunner().invoke(main, shlex.split(command)[1:])
+    assert result.exit_code == 11, result.output
+
+
 @when(parsers.parse('I run "{command}"'))
 def run_command(case: dict[str, Any], command: str) -> None:
     args = shlex.split(command)
