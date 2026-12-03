@@ -9,6 +9,7 @@ import pytest
 
 from gflow_cli.tools.registry import get_tool, reset_registry
 from gflow_cli.tools.runtime import build_instruction
+from gflow_cli.tools.spec import ToolConfig
 
 
 def setup_function() -> None:
@@ -57,10 +58,6 @@ def test_instruction_names_the_target_medium(tool: str) -> None:
     assert video != image
     assert "Target medium: video" in video
     assert "Target medium: image" in image
-    # The video target asks for movement; the image target forbids it and any duration.
-    assert "camera movement" in video.split("Target medium: video")[1]
-    assert "do not describe camera movement" in image
-    assert "do not describe camera movement" not in video
 
 
 @pytest.mark.parametrize("tool", ["creative-director", "storyboard"])
@@ -119,3 +116,12 @@ def test_storyboard_movement_and_duration_are_video_only() -> None:
     assert "Camera movement (video target only)" in template
     assert "Duration (video target only)" in template
     assert "image target" in template
+
+
+@pytest.mark.parametrize("category", ["image", "video"])
+def test_a_tool_without_camera_rules_gets_only_the_bare_target_label(category: str) -> None:
+    config = ToolConfig(system_template="Translate the prompt; change nothing else.")
+    instruction = build_instruction(config, None, category)  # type: ignore[arg-type]
+    assert instruction == (
+        f"Translate the prompt; change nothing else.\n\nTarget medium: {category}.\n\nUser prompt: "
+    )

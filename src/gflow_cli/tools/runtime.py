@@ -60,18 +60,11 @@ def _get_clean_name(prompt: str) -> str:
         return Path(prompt).stem
 
 
-# Tells the model which medium the rewritten prompt feeds, so a tool's camera rules can
-# key on it. Only "image" and "video" are named; no category (`gflow tools run`) adds nothing.
+# Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides
+# what to do with it (the camera tools key on it). No category (`gflow tools run`) adds nothing.
 _TARGET_LINES: dict[str, str] = {
-    "video": (
-        "Target medium: video. State the camera position, angle, framing, lens and camera "
-        "movement (speed and direction, or locked off) for every shot, and the duration "
-        "of each take where the tool asks for one."
-    ),
-    "image": (
-        "Target medium: image. A still has no motion: state the camera position, angle, "
-        "framing and lens only; do not describe camera movement, speed or duration."
-    ),
+    "video": "Target medium: video.",
+    "image": "Target medium: image.",
 }
 
 

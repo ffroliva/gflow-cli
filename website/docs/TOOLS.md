@@ -112,8 +112,10 @@ The target comes from the command: `gflow video …` sends `Target medium: video
 `gflow image …` sends `Target medium: image`. `gflow tools run` has no target, so the model
 applies a video camera contract only when the prompt itself is for a video clip or shot.
 
-The text of both contracts is the `system_template` of each tool's TOML under
-`src/gflow_cli/tools/builtin/`; `tests/tools/test_builtin_camera_contract.py` pins it.
+The target line is a bare label added to every tool's instruction when the command has a target;
+it asks for nothing by itself. The camera rules, and what each target changes, are the
+`system_template` of each tool's TOML under `src/gflow_cli/tools/builtin/`;
+`tests/tools/test_builtin_camera_contract.py` pins them.
 
 ---
 
@@ -227,7 +229,8 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 [`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
 
 1. **`build_instruction(config, style, category)`** — starts from `config.system_template`,
-   appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
+   appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
+   given, appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
    `"\n\nUser prompt: "` marker **exactly once**. An unknown style is ignored with a
    `tool_unknown_style` warning (never fatal).
 2. **`apply_tool(spec, prompt, options, *, category, expander)`** — builds the instruction, calls
