@@ -121,6 +121,7 @@ class TestExpanderNotConfigured:
             original="cat in space",
             expanded="cat in space",
             was_expanded=False,
+            failure_reason="prompt-tool LLM is not configured",
         )
         # No network call attempted when nothing is configured.
         assert transport.calls == []
@@ -320,6 +321,23 @@ class TestExpanderTimeBudget:
         expander.expand("cat")
 
         assert transport.calls[0]["timeout"] == 20.0
+
+    def test_configured_per_attempt_timeout_is_passed_to_transport(self) -> None:
+        transport = _RecordingTransport(returns=_choices("ok"))
+        expander = PromptExpander("key", transport=transport, timeout=45.0)
+
+        expander.expand("cat")
+
+        assert transport.calls[0]["timeout"] == 45.0
+
+    def test_timeout_failure_is_reported_in_expansion_result(self) -> None:
+        transport = _RecordingTransport(raises=TimeoutError("request timed out"))
+        expander = PromptExpander("key", transport=transport, timeout=0.01)
+
+        result = expander.expand("cat")
+
+        assert result.was_expanded is False
+        assert result.failure_reason == "prompt-tool LLM request failed"
 
     def test_attempt_timeout_clamped_to_remaining_budget(self) -> None:
         # When the total budget is smaller than the per-attempt timeout, the
@@ -683,3 +701,20 @@ class TestDefaultTransportRequest:
             assert decision is None, (
                 "redirect must be declined — urllib would re-send Authorization cross-host"
             )
+
+
+def test_expansion_failure_carries_the_gateway_status() -> None:
+    transport = _RecordingTransport(raises=LlmHttpError(401, "bad key"))
+    result = PromptExpander("key", transport=transport, sleep=lambda _: None).expand("cat")
+
+    assert result.was_expanded is False
+    assert result.failure_status == 401
+    assert result.not_configured is False
+
+
+def test_network_failure_carries_no_status() -> None:
+    transport = _RecordingTransport(raises=TimeoutError("slow"))
+    result = PromptExpander("key", transport=transport, sleep=lambda _: None).expand("cat")
+
+    assert result.failure_status is None
+    assert result.failure_reason == "prompt-tool LLM request failed"

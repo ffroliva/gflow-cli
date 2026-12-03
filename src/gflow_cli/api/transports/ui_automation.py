@@ -148,6 +148,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
     """
 
     _page: Page | None
+    _profile_dir: Path | None
     name = "ui_automation"
 
     # ------------------------------------------------------------------
@@ -171,6 +172,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
         if self._setup_done:
             return
 
+        self._profile_dir = profile_dir
         if page is not None:
             # Shared-page path: caller owns Playwright lifecycle.
             self._page = page

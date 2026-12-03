@@ -251,18 +251,47 @@ async def known_issues_section(slug: str) -> str:
     name="Capabilities",
     description=(
         "What gflow can drive, as yes/no/partial/unknown per capability, with notes for "
-        "partial. Same document as `gflow capabilities --json`, except on a no-spend "
-        "server, where generation is no. Makes no call to Flow."
+        "partial and any recorded host_observed for the active/default profile. Same "
+        "document as `gflow capabilities --json`, except on a no-spend server, where "
+        "generation is no. Makes no call to Flow."
     ),
     mime_type="application/json",
 )
 async def capabilities_self() -> str:
-    """The MCP twin of ``gflow capabilities --json`` (#1197)."""
+    """The MCP twin of ``gflow capabilities --json`` (#1197, #1212)."""
     from gflow_cli import json_output
     from gflow_cli.cli_capabilities import current_capabilities
     from gflow_cli.mcp.server import no_spend_active
 
     return json_output.dumps(current_capabilities(no_spend=no_spend_active()))
+
+
+@server.resource(
+    uri="capabilities://self/{profile}",
+    name="Profile Capabilities",
+    description=(
+        "Same document as `gflow capabilities --profile <name> --json`: includes any "
+        "recorded host_observed for that profile (or null if unobserved); a profile with "
+        "no directory is refused. Makes no call to Flow."
+    ),
+    mime_type="application/json",
+)
+async def capabilities_profile(profile: str) -> str:
+    """The MCP twin of ``gflow capabilities --profile NAME --json`` (#1212)."""
+    from gflow_cli import json_output, profile_store
+    from gflow_cli.cli_capabilities import current_capabilities
+    from gflow_cli.mcp.server import no_spend_active
+
+    if not profile_store.is_valid_profile_name(profile):
+        raise ResourceNotFoundError(
+            f"Invalid profile name {profile[:100]!r}. Use only letters, digits, hyphens, "
+            "and underscores."
+        )
+    if not profile_store.profile_dir(profile).is_dir():
+        raise ResourceNotFoundError(
+            f"No session for profile {profile!r}. Run `gflow auth login` first."
+        )
+    return json_output.dumps(current_capabilities(no_spend=no_spend_active(), profile=profile))
 
 
 @server.resource(

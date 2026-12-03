@@ -2719,15 +2719,25 @@ availability, so `show` does not report them.
 
 Declare what this gflow can drive: one value per capability (`yes`, `no`,
 `partial`, `unknown`), with a note on every `partial`. It makes no call to Flow and
-opens no browser; the only input is `GFLOW_CLI_FLOW_HOST`, and `host` reports that
-setting. MCP clients read the same document from the resource `capabilities://self`
-(except on a no-spend server, where generation is `no`)
-([#1197](https://github.com/ffroliva/gflow-cli/issues/1197)). Every key's meaning:
+opens no browser; its inputs are `GFLOW_CLI_FLOW_HOST` (`host` reports that setting) and
+the host an earlier command recorded Flow serving the profile (`host_observed`:
+`{"host", "observed_at", "age_seconds"}`, or `null` when nothing was recorded; a dated
+observation, never a basis for a capability). `--profile NAME` selects the profile and
+refuses one with no directory (exit 2). MCP clients read the same document from the
+resources `capabilities://self` and `capabilities://self/{profile}` (except on a no-spend
+server, where generation is `no`)
+([#1197](https://github.com/ffroliva/gflow-cli/issues/1197),
+[#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). Every key's meaning:
 [CAPABILITIES.md](CAPABILITIES.md).
 
 ```bash
-gflow capabilities          # table
-gflow capabilities --json   # {"schema": 1, "adapter": ..., "host": ..., "capabilities": {...}, "notes": {...}}
+gflow capabilities                       # table
+gflow capabilities --json                # {"schema": 1, "adapter": ..., "host": ..., "host_observed": ..., "capabilities": {...}, "notes": {...}}
+gflow capabilities --profile NAME --json # that profile's host_observed
+```
+
+```json
+"host_observed": {"host": "flow.google.com", "observed_at": "2026-12-03T19:00:00Z", "age_seconds": 42}
 ```
 
 ## JSON output (`--json`)

@@ -219,6 +219,108 @@ def test_apply_tool_option_no_tools_is_identity() -> None:
     assert applied is None
 
 
+def test_apply_tool_option_warns_and_falls_back_when_expansion_fails(monkeypatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(prompt, prompt, False),
+    )
+    warnings: list[dict[str, str]] = []
+    sent, original, applied = _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+
+    assert sent == "story premise"
+    assert original is None
+    assert applied is None
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+    assert "expansion failed" in warnings[0]["message"]
+
+
+def test_apply_tool_option_warns_when_llm_is_not_configured(monkeypatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM is not configured"
+        ),
+    )
+    warnings: list[dict[str, str]] = []
+    _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+
+    assert "not configured" in warnings[0]["message"]
+    assert "GFLOW_CLI_LLM_API_KEY" in warnings[0]["message"]
+
+
+_TAIL = (
+    "the prompt was sent unchanged. Check GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, "
+    'or run `gflow tools run <tool> "test" --json` to see why.'
+)
+
+
+@pytest.mark.parametrize(
+    ("failure_reason", "reason"),
+    [
+        ("prompt-tool LLM is not configured", "the prompt-tool LLM is not configured"),
+        ("prompt-tool LLM request failed", "prompt expansion failed"),
+    ],
+)
+def test_tool_skipped_warning_text(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure_reason: str,
+    reason: str,
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, failure_reason
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+    _cli_helpers.apply_tool_option("story", ("storyboard",), category="video", quiet=False)
+
+    err = capsys.readouterr().err
+    assert f"Storyboard Creator skipped — {reason}; {_TAIL}" in " ".join(err.split())
+    assert err.count("GFLOW_CLI_LLM_API_KEY") == 1
+    assert err.count("GFLOW_CLI_LLM_BASE_URL") == 1
+
+
+def test_not_configured_does_not_depend_on_the_reason_wording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools import expander
+
+    monkeypatch.setattr(expander, "NOT_CONFIGURED", "reworded: no LLM")
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", True)
+    for name in ("GFLOW_CLI_LLM_API_KEY", "GFLOW_CLI_LLM_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("gflow_cli.config._env_files", tuple)
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+    warnings: list[dict[str, str]] = []
+    _cli_helpers.apply_tool_option(
+        "story", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+    reset_settings()
+
+    assert "not configured" in warnings[0]["message"]
+
+
 def test_apply_tool_option_unknown_tool_raises_usage_error() -> None:
     import click
     import pytest

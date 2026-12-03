@@ -698,6 +698,15 @@ def test_unset_of_an_unknown_key_warns_when_the_other_file_still_holds_it(
     assert f"warning: GFLOW_CLI_FOOBAR is still in {files[1]}" in result.stderr
 
 
+def test_prompt_tool_timeout_keys_can_be_set_and_are_validated(files: tuple[Path, Path]) -> None:
+    ok = _run("set", "GFLOW_CLI_LLM_TIMEOUT", "45")
+    assert ok.exit_code == 0, ok.output
+    assert "GFLOW_CLI_LLM_TIMEOUT=45" in files[0].read_text(encoding="utf-8")
+
+    bad = _run("set", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "0")
+    assert bad.exit_code != 0
+
+
 # --- #1746: one home for every file; empty path settings mean unset --------------------------
 
 

@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Literal, get_origin
 
+import pytest
 from pydantic import AliasChoices, SecretStr
 
 from gflow_cli.config import Settings
@@ -170,3 +171,10 @@ def test_suggest_returns_the_closest_canonical_name() -> None:
 def test_is_gflow_key() -> None:
     assert is_gflow_key("gflow_cli_x") and is_gflow_key("FLOW_CLI_X")
     assert not is_gflow_key("PATH")
+
+
+@pytest.mark.parametrize("name", ["GFLOW_CLI_LLM_TIMEOUT", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS"])
+def test_prompt_tool_timeout_keys_are_registered(name: str) -> None:
+    spec = REGISTRY.get(name)
+    assert spec is not None
+    assert not spec.sensitive
