@@ -529,12 +529,15 @@ class VideoRecordingMixin(RecorderCore):
         """Map a VideoStatus to an operation terminal state and failure detail (#341)."""
         if status.succeeded:
             return (OperationStatus.SUCCEEDED, None, None)
-        reasons = ", ".join(status.failure_reasons) or status.error_message or "unknown reason"
-        return (
-            OperationStatus.FAILED,
-            "generation-failed",
-            redact_error_detail(reasons),
-        )
+        if status.failure_reasons:
+            # Flow enum reason codes (PUBLIC_ERROR_*) carry no user names; keep them
+            # readable so `gflow data list errors` can tell policy failures apart (#1680).
+            detail = redact_error_detail(", ".join(status.failure_reasons), mode="store")
+        else:
+            detail = redact_error_detail(
+                status.error_message or "unknown reason", mode=self.prompt_mode
+            )
+        return (OperationStatus.FAILED, "generation-failed", detail)
 
     def _build_completed_video_asset(
         self,
@@ -752,7 +755,7 @@ class VideoRecordingMixin(RecorderCore):
         :func:`record_failed_operation_safe` so a data-layer fault here can
         never mask the generation error.
         """
-        error_type, error_detail = _classify_failure(exc)
+        error_type, error_detail = _classify_failure(exc, mode=self.prompt_mode)
         completed_at = _now_utc_iso()
         repo = self.repository
         repo.upsert_profile(profile_name, profile_dir)

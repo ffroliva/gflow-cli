@@ -25,12 +25,15 @@ from typing import Any
 
 import pytest
 import structlog
+from click.testing import CliRunner
 
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode
-from gflow_cli.config import reset_settings
-from gflow_cli.errors import TransportTimeoutError
+from gflow_cli.cli import main
+from gflow_cli.config import Settings, reset_settings
+from gflow_cli.errors import BrowserSessionClosedError, TransportTimeoutError
+from gflow_cli.json_output import error_payload
 from gflow_cli.mcp import tools as mcp_tools
 
 pytestmark = pytest.mark.e2e
@@ -95,6 +98,72 @@ async def test_cli_project_create_and_rename_land_on_flow(
     _gflow(e2e_env, "project", "rename", project_id, renamed)
 
     assert await _read_title(e2e_profile_dir, project_id) == renamed
+
+
+@pytest.mark.e2e_auth
+async def test_create_project_browser_closes_before_click(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Close this test's live page on the project landing, before any create click."""
+    wait_anchor = migrated_composer._wait_anchor
+
+    async def close_at_anchor(page: Any, selector: str, **kwargs: Any) -> Any:
+        await page.close()
+        return await wait_anchor(page, selector, **kwargs)
+
+    monkeypatch.setattr(migrated_composer, "_wait_anchor", close_at_anchor)
+    settings = Settings(flow_host="flow.google.com", incident_capture=False)
+    async with FlowApiClient(
+        profile_dir=e2e_profile_dir, settings=settings, transport="ui_automation"
+    ) as client:
+        with pytest.raises(BrowserSessionClosedError) as caught:
+            await client.create_project(title="unused")
+
+    error = error_payload(caught.value)["error"]
+    assert (error["exit_code"], error["charged"], error["next_action"], error["retryable"]) == (
+        15,
+        "no",
+        "retry",
+        True,
+    )
+
+
+@pytest.mark.e2e_auth
+def test_cli_standalone_project_rename_on_closed_page(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Close the CLI's live Playwright page before it can issue a rename."""
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "flow.google.com")
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    monkeypatch.setenv("GFLOW_CLI_INCIDENT_CAPTURE", "0")
+    reset_settings()
+
+    checkout_page = FlowApiClient._checkout_page
+    closed = False
+
+    async def checkout_closed_page(client: FlowApiClient) -> Any:
+        nonlocal closed
+        page = await checkout_page(client)
+        await page.close()
+        closed = True
+        return page
+
+    monkeypatch.setattr(FlowApiClient, "_checkout_page", checkout_closed_page)
+    profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+    result = CliRunner().invoke(
+        main, ["project", "rename", str(uuid.uuid4()), "unused", "--profile", profile, "--json"]
+    )
+
+    assert closed
+    assert result.exit_code == 15, result.output
+    error = json.loads(result.stdout)["error"]
+    assert error["type"].endswith("/browser-session-closed")
+    assert (error["exit_code"], error["charged"], error["next_action"], error["retryable"]) == (
+        15,
+        "no",
+        "retry",
+        True,
+    )
 
 
 # --- image without a project ---------------------------------------------------------------
