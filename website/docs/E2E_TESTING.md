@@ -64,6 +64,7 @@ exactly the cost tier you can afford:
 | `e2e_auth` | 0 | < 30 s | auth/session/health-check — always safe to run |
 | `e2e_telemetry` | 0 | < 60 s | usage telemetry against an installed wheel — zero credits, no browser, no Flow account |
 | `e2e_update` | 0 | < 120 s | `gflow update` through real installers in tmp venvs (needs the network for index dependencies, keeps pip and uv caches under tmp) — zero credits, no browser, no Flow account |
+| `e2e_config` | 0 | < 60 s | `gflow config` against an installed wheel — zero credits, no browser, no Flow account |
 | `e2e_media` | 0 | < 120 s | Local media commands (`video assemble`, `video captions`) against an installed wheel on generated H264/AAC clips — zero credits, no browser, no Flow account |
 | `e2e_tts` | 0 Flow credits; provider network use may apply | 1–5 min | Edge or Gemini narration through installed CLI/MCP, followed by local voiceover assembly — no browser or Flow account |
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
@@ -80,6 +81,7 @@ data-layer assertions depend on a real generation having run first.
 e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
      ├─ e2e_telemetry (usage telemetry against an installed wheel — zero credits)
      ├─ e2e_update    (gflow update in tmp venvs — zero credits)
+     ├─ e2e_config    (gflow config in an installed wheel — zero credits)
      ├─ e2e_media     (local media commands — zero credits)
      ├─ e2e_tts       (network TTS providers; zero Flow credits)
      ├─ e2e_image     (t2i, i2i — ZERO credits, daily cap only)
