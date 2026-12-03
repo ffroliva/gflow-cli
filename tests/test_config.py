@@ -202,6 +202,12 @@ class TestLegacyEnvShim:
     `DeprecationWarning` per process listing the promoted keys.
     """
 
+    @pytest.fixture(autouse=True)
+    def _own_promoted_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from gflow_cli import config
+
+        monkeypatch.setattr(config, "PROMOTED_LEGACY", {})
+
     def test_legacy_var_promoted_when_new_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import warnings
 

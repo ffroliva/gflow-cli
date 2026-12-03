@@ -290,7 +290,8 @@ def test_origin_env_local_home_default(
     assert config_store.get("GFLOW_CLI_MAX_CREDITS") == config_store.Entry(
         "GFLOW_CLI_MAX_CREDITS", None, "default", None, False
     )
-    assert config_store.get("GFLOW_CLI_CONCURRENCY").value == "1"
+    concurrency = config_store.get("GFLOW_CLI_CONCURRENCY")
+    assert (concurrency.value, concurrency.effective, concurrency.state) == (None, "1", "unset")
 
     home_env.write_text("GFLOW_CLI_MAX_CREDITS=3\n", encoding="utf-8")
     entry = config_store.get("gflow_cli_max_credits")
@@ -308,13 +309,13 @@ def test_origin_env_local_home_default(
 
 
 def test_defaults_are_rendered_as_dotenv_text() -> None:
-    assert config_store.get("GFLOW_CLI_UPDATE_CHECK").value == "true"
-    assert config_store.get("GFLOW_CLI_LOG_LEVEL").value == "WARNING"
-    assert config_store.get("GFLOW_CLI_LEASE_WAIT_SECONDS").value == "0.0"
-    assert config_store.get("GFLOW_CLI_OUTPUT_DIR").value == str(
+    assert config_store.get("GFLOW_CLI_UPDATE_CHECK").effective == "true"
+    assert config_store.get("GFLOW_CLI_LOG_LEVEL").effective == "WARNING"
+    assert config_store.get("GFLOW_CLI_LEASE_WAIT_SECONDS").effective == "0.0"
+    assert config_store.get("GFLOW_CLI_OUTPUT_DIR").effective == str(
         Settings.model_fields["output_dir"].get_default(call_default_factory=True)
     )
-    assert config_store.get("GFLOW_CLI_PROJECT_NAME").value is None
+    assert config_store.get("GFLOW_CLI_PROJECT_NAME").effective is None
 
 
 def test_alias_precedence_follows_settings_across_files(files: tuple[Path, Path]) -> None:
@@ -388,7 +389,8 @@ def test_single_auto_picked_profile_reports_default() -> None:
     profile_store.profile_dir("solo").mkdir(parents=True)
     profile_store.config_path().write_text("", encoding="utf-8")
     entry = config_store.get("GFLOW_CLI_PROFILE")
-    assert (entry.value, entry.origin, entry.path) == ("solo", "default", None)
+    assert (entry.value, entry.effective) == (None, "solo")
+    assert (entry.origin, entry.path) == ("default", None)
 
 
 @pytest.mark.parametrize(
@@ -418,7 +420,8 @@ def test_telemetry_origin_names_the_source_that_switches_it_off(
     entry = config_store.get("GFLOW_CLI_TELEMETRY")
 
     assert entry.origin == origin
-    assert entry.value == ("on" if origin == "default" else "off")
+    assert entry.effective == ("on" if origin == "default" else "off")
+    assert entry.value == (None if origin == "default" else "off")
     if origin in ("./.env", "<home>/.env"):
         assert entry.path == str(local_env if where == "local" else home_env)
     assert (entry.note is None) if note is None else (note in (entry.note or ""))
@@ -470,11 +473,12 @@ def test_as_json_shape(files: tuple[Path, Path]) -> None:
 
     assert plain["schema"] == 1
     assert plain["paths"] == {"home": str(home_env), "local": str(local_env)}
-    assert {"key": "GFLOW_CLI_MAX_CREDITS", "value": "3", "sensitive": False} in plain["settings"]
+    row = {"key": "GFLOW_CLI_MAX_CREDITS", "state": "set", "value": "3", "effective": "3"}
+    assert {**row, "sensitive": False, "via": None} in plain["settings"]
     assert {
-        "key": "GFLOW_CLI_MAX_CREDITS",
-        "value": "3",
+        **row,
         "sensitive": False,
+        "via": None,
         "origin": "<home>/.env",
         "path": str(home_env),
         "note": None,
@@ -492,6 +496,26 @@ def test_an_invalid_file_value_does_not_stop_reading(files: tuple[Path, Path]) -
     assert entries["GFLOW_CLI_PROFILE"].value is None
     assert config_store.unset_value("GFLOW_CLI_MAX_CREDITS", local=True) == []
     assert local_env.read_text(encoding="utf-8") == ""
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_profile_keeps_its_value_and_origin_while_a_file_value_is_invalid(
+    files: tuple[Path, Path], explicit: bool
+) -> None:
+    _, local_env = files
+    profile_store.profile_dir("work").mkdir(parents=True)
+    config = profile_store.config_path()
+    if explicit:
+        profile_store.set_default_profile("work")
+    local_env.write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+    reset_settings()  # a cached valid Settings would hide the invalid value
+
+    entry = config_store.get("GFLOW_CLI_PROFILE")
+
+    if explicit:
+        assert (entry.value, entry.origin, entry.path) == ("work", "config.toml", str(config))
+    else:
+        assert (entry.value, entry.effective, entry.origin) == (None, "work", "default")
 
 
 def test_unreadable_file_is_a_configuration_error(files: tuple[Path, Path]) -> None:
@@ -718,3 +742,332 @@ def test_delegated_key_is_refused_by_the_service(name: str, files: tuple[Path, P
 
 def test_env_paths_are_absolute(files: tuple[Path, Path]) -> None:
     assert config_store.env_paths() == files
+
+
+# --- #1735: what applies, computed from the files, matches Settings ---------------------------
+
+_UNRELATED_INVALID = "GFLOW_CLI_MAX_CREDITS=-1"
+_DRIVEN_CASES = [
+    "GFLOW_CLI_HEADLESS=true",
+    "GFLOW_CLI_HEADLESS=false",
+    "GFLOW_CLI_PREFER_CLASSIC=true",
+    "GFLOW_CLI_PREFER_CLASSIC=false",
+    "GFLOW_CLI_FORCE_AGENT_UI=true",
+    "GFLOW_CLI_PREFER_CLASSIC=true\nGFLOW_CLI_FORCE_AGENT_UI=true",
+    "GFLOW_CLI_HEADLESS=true\nGFLOW_CLI_BROWSER_VISIBILITY=headed",
+]
+_PARITY_KEYS = sorted(k for k in WRITABLE if k != "GFLOW_CLI_MAX_CREDITS")
+
+
+def _applied(spec_name: str) -> str | None:
+    """What gflow applies for *spec_name*: Settings, or the runtime resolver that reads it."""
+    from gflow_cli.api.transports import resolve_transport_name
+    from gflow_cli.config import get_settings, resolve_ui_mode
+    from gflow_cli.services.catalog_sync import (
+        _DEFAULT_JITTER_RANGE,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    if spec_name == "GFLOW_CLI_UI_MODE":
+        return resolve_ui_mode().value
+    if spec_name == "GFLOW_CLI_TRANSPORT":
+        return resolve_transport_name()
+    if spec_name == "GFLOW_CLI_DB_PATH":
+        return str(get_settings().resolved_db_path())
+    if spec_name == "GFLOW_CLI_JITTER_RANGE":
+        jitter = get_settings().jitter_range
+        low, high = _DEFAULT_JITTER_RANGE
+        return jitter if jitter and jitter.strip() else f"{low}-{high}"
+    spec = lookup(spec_name)
+    assert spec is not None and spec.field is not None
+    value = _render(getattr(get_settings(), spec.field))
+    return config_store.mask(spec, value) if spec.sensitive and value else value
+
+
+def _effective_beside_an_invalid_value(local_env: Path, lines: str, key: str) -> str | None:
+    """``effective`` read while another file value stops Settings, then Settings without it."""
+    local_env.write_text(f"{lines}\n{_UNRELATED_INVALID}\n", encoding="utf-8")
+    reset_settings()
+    with pytest.raises(ValueError):  # pydantic's ValidationError is a ValueError
+        Settings()
+    effective = config_store.get(key).effective
+    local_env.write_text(f"{lines}\n", encoding="utf-8")
+    reset_settings()
+    return effective
+
+
+@pytest.mark.parametrize("key", _PARITY_KEYS)
+def test_effective_of_an_unset_key_matches_settings(files: tuple[Path, Path], key: str) -> None:
+    if key == "GFLOW_CLI_HOME":
+        pytest.skip("the fixture sets the home in the environment")
+    effective = _effective_beside_an_invalid_value(files[1], "", key)
+    assert effective == _applied(key)
+
+
+@pytest.mark.parametrize("key", _PARITY_KEYS)
+def test_effective_of_an_empty_value_matches_settings(files: tuple[Path, Path], key: str) -> None:
+    if key == "GFLOW_CLI_HOME":
+        pytest.skip("the fixture sets the home in the environment")
+    effective = _effective_beside_an_invalid_value(files[1], f"{key}=", key)
+    try:
+        applied = _applied(key)
+    except ValueError:  # Settings refuses an empty value for this field: nothing applies
+        assert effective is None
+        return
+    assert effective == applied
+
+
+@pytest.mark.parametrize("lines", _DRIVEN_CASES)
+@pytest.mark.parametrize("key", ["GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_UI_MODE"])
+def test_effective_of_an_alias_driven_key_matches_settings(
+    files: tuple[Path, Path], lines: str, key: str
+) -> None:
+    effective = _effective_beside_an_invalid_value(files[1], lines, key)
+    assert effective == _applied(key)
+
+
+def test_unset_unknown_removes_only_that_line(files: tuple[Path, Path]) -> None:
+    files[1].write_text("A=1\ngflow_cli_old_thing=2\nGFLOW_CLI_LOG_LEVEL=DEBUG\n", encoding="utf-8")
+
+    key, path = config_store.unset_unknown("GFLOW_CLI_OLD_THING", local=True)
+
+    assert (key, path) == ("gflow_cli_old_thing", files[1])
+    assert files[1].read_text(encoding="utf-8") == "A=1\nGFLOW_CLI_LOG_LEVEL=DEBUG\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("GFLOW_CLI_OLD_THINGG", "did you mean GFLOW_CLI_OLD_THING?"),
+        ("OTHER_TOOL_KEY", "unknown key OTHER_TOOL_KEY"),
+    ],
+)
+def test_unset_unknown_refuses_without_touching_the_file(
+    files: tuple[Path, Path], name: str, message: str
+) -> None:
+    before = b"OTHER_TOOL_KEY=1\r\nGFLOW_CLI_OLD_THING=2\r\n"
+    files[1].write_bytes(before)
+
+    with pytest.raises(ConfigUsageError, match=message):
+        config_store.unset_unknown(name, local=True)
+
+    assert files[1].read_bytes() == before
+
+
+def test_unset_unknown_reads_only_the_target_file(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_OLD_THING=2\n", encoding="utf-8")
+
+    with pytest.raises(ConfigUsageError):
+        config_store.unset_unknown("GFLOW_CLI_OLD_THING", local=False)
+
+    files[0].write_text("GFLOW_CLI_OLD_THING=2\n", encoding="utf-8")
+    assert config_store.unset_unknown("GFLOW_CLI_OLD_THING", local=False)[1] == files[0]
+    assert files[1].read_text(encoding="utf-8") == "GFLOW_CLI_OLD_THING=2\n"
+
+
+# --- code-review xhigh follow-ups (#1735) -------------------------------------------------
+
+
+def test_a_refused_alias_makes_nothing_apply_to_the_key_it_drives(
+    files: tuple[Path, Path],
+) -> None:
+    """GFLOW_CLI_FORCE_AGENT_UI=sure stops every command, so GFLOW_CLI_UI_MODE applies nothing."""
+    files[1].write_text("GFLOW_CLI_FORCE_AGENT_UI=sure\n", encoding="utf-8")
+
+    entry = config_store.get("GFLOW_CLI_UI_MODE")
+
+    assert entry.effective is None
+    assert entry.note is not None
+    assert entry.note.startswith("GFLOW_CLI_FORCE_AGENT_UI='sure' is invalid")
+
+
+def test_the_profile_follows_a_home_moved_by_the_home_env_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Settings reads GFLOW_CLI_HOME from <home>/.env; profiles live where Settings says."""
+    from gflow_cli import paths
+
+    default, moved = tmp_path / "default", tmp_path / "moved"
+    for root, name in ((default, "bob"), (moved, "alice")):
+        paths.profile_subdir(root, name).mkdir(parents=True)
+    (default / ".env").write_text(f"GFLOW_CLI_HOME={moved}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: default)
+    reset_settings()
+
+    entry = config_store.get("GFLOW_CLI_PROFILE")
+
+    assert profile_store.get_default_profile() == "alice"
+    assert entry.effective == "alice"
+    db = config_store.get("GFLOW_CLI_DB_PATH")
+    assert db.effective == str(moved / "gflow.db")
+
+
+@pytest.mark.parametrize("stored", [None, ""])
+def test_a_runtime_default_is_what_applies(files: tuple[Path, Path], stored: str | None) -> None:
+    """Defaults gflow applies outside Settings, also behind an empty value."""
+    from gflow_cli.api.transports import _DEFAULT_TRANSPORT  # pyright: ignore[reportPrivateUsage]
+    from gflow_cli.services.catalog_sync import (
+        _DEFAULT_JITTER_RANGE,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    if stored is not None:
+        files[1].write_text(
+            f"GFLOW_CLI_TRANSPORT={stored}\nGFLOW_CLI_JITTER_RANGE={stored}\n"
+            f"GFLOW_CLI_DB_PATH={stored}\n",
+            encoding="utf-8",
+        )
+    low, high = _DEFAULT_JITTER_RANGE
+
+    applied = {
+        k: config_store.get(k).effective
+        for k in ("GFLOW_CLI_TRANSPORT", "GFLOW_CLI_JITTER_RANGE", "GFLOW_CLI_DB_PATH")
+    }
+
+    assert applied == {
+        "GFLOW_CLI_TRANSPORT": _DEFAULT_TRANSPORT,
+        "GFLOW_CLI_JITTER_RANGE": f"{low}-{high}",
+        "GFLOW_CLI_DB_PATH": str(Settings().resolved_db_path()),
+    }
+
+
+def test_a_promoted_legacy_variable_is_named_as_the_shell_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import config
+
+    monkeypatch.setenv("FLOW_CLI_MAX_CREDITS", "7")
+    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "7")  # as config._migrate_legacy_env copies it
+    monkeypatch.setattr(
+        config, "PROMOTED_LEGACY", {"GFLOW_CLI_MAX_CREDITS": "FLOW_CLI_MAX_CREDITS"}
+    )
+
+    entry = config_store.get("GFLOW_CLI_MAX_CREDITS")
+
+    assert (entry.key, entry.origin, entry.effective) == ("FLOW_CLI_MAX_CREDITS", "env", "7")
+
+
+def test_the_legacy_shim_records_what_it_promotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import warnings
+    from unittest import mock
+
+    from gflow_cli import config
+
+    monkeypatch.setattr(config, "PROMOTED_LEGACY", {})
+    monkeypatch.setenv("FLOW_CLI_MAX_CREDITS", "7")
+    monkeypatch.delenv("GFLOW_CLI_MAX_CREDITS", raising=False)
+    # The shim writes os.environ itself, which monkeypatch would not undo.
+    with mock.patch.dict(os.environ), warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        config._migrate_legacy_env()  # pyright: ignore[reportPrivateUsage]
+
+    assert config.PROMOTED_LEGACY == {"GFLOW_CLI_MAX_CREDITS": "FLOW_CLI_MAX_CREDITS"}
+
+
+def test_a_short_url_user_keeps_the_validator_reason(files: tuple[Path, Path]) -> None:
+    """Fail closed only where the user part would leak (before '@'), not on any substring."""
+    with pytest.raises(ConfigUsageError) as info:
+        config_store.set_value("GFLOW_CLI_STORAGE_URI", "ftp://u@host", local=True)
+
+    assert "scheme not supported" in str(info.value)
+    assert "u@" not in str(info.value)
+
+
+def test_the_rejected_url_is_redacted_even_when_the_file_changes_afterwards(
+    files: tuple[Path, Path],
+) -> None:
+    """Redact the input Settings refused, not whatever the file holds when the error is shown."""
+    from pydantic import ValidationError
+
+    files[1].write_text("GFLOW_CLI_STORAGE_URI=ftp://u:hunter2@host\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as info:
+        Settings()
+    files[1].write_text("GFLOW_CLI_STORAGE_URI=ftp://host\n", encoding="utf-8")
+
+    assert "hunter2" not in config_store.describe_invalid(info.value).reason
+
+
+def test_json_rows_name_the_deprecated_key_that_sets_them(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_HEADLESS=true\n", encoding="utf-8")
+
+    for show_origin in (False, True):
+        doc = config_store.as_json(show_origin=show_origin, include_unset=False)
+        rows = {r["key"]: r for r in doc["settings"]}  # type: ignore[union-attr]
+        assert rows["GFLOW_CLI_BROWSER_VISIBILITY"]["via"] == "GFLOW_CLI_HEADLESS"
+
+
+def test_a_model_level_error_keeps_its_message() -> None:
+    from pydantic import ValidationError
+
+    exc = ValidationError.from_exception_data(
+        "Settings",
+        [{"type": "value_error", "loc": (), "input": {}, "ctx": {"error": ValueError("X vs Y")}}],
+    )
+
+    assert "X vs Y" in config_store.describe_invalid(exc).reason
+
+
+def test_a_valid_deprecated_value_beside_an_unrelated_invalid_one_is_not_refused(
+    files: tuple[Path, Path],
+) -> None:
+    """The check reads that one key: whole-model validation reported MAX_CREDITS's reason here."""
+    files[1].write_text(f"GFLOW_CLI_FORCE_AGENT_UI=true\n{_UNRELATED_INVALID}\n", encoding="utf-8")
+
+    entry = config_store.get("GFLOW_CLI_FORCE_AGENT_UI")
+
+    assert entry.effective == "true"
+    assert "invalid" not in (entry.note or "")
+
+
+def test_an_empty_home_in_the_environment_beats_the_local_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The environment wins even when empty, which Settings reads as the default home."""
+    from gflow_cli import paths
+
+    default, moved, work = tmp_path / "default", tmp_path / "moved", tmp_path / "work"
+    for root, name in ((default, "bob"), (moved, "alice")):
+        paths.profile_subdir(root, name).mkdir(parents=True)
+    work.mkdir(exist_ok=True)
+    (work / ".env").write_text(f"GFLOW_CLI_HOME={moved}\n", encoding="utf-8")
+    monkeypatch.chdir(work)
+    monkeypatch.setenv("GFLOW_CLI_HOME", "")
+    monkeypatch.setattr(paths, "default_home", lambda: default)
+    reset_settings()
+
+    assert profile_store.get_default_profile() == "bob"
+    assert config_store.get("GFLOW_CLI_PROFILE").effective == "bob"
+    assert config_store.get("GFLOW_CLI_DB_PATH").effective == str(default / "gflow.db")
+
+
+def test_a_home_that_is_a_regular_file_still_lists_every_setting(
+    tmp_path: Path, files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """<home>/.env moves Settings' home (#1746); a file there must not stop `config list`."""
+    from gflow_cli import paths
+
+    home_env, _ = files
+    not_a_dir = tmp_path / "not-a-dir"
+    not_a_dir.write_text("", encoding="utf-8")
+    home_env.write_text(f"GFLOW_CLI_HOME={not_a_dir}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: home_env.parent)
+
+    rows = {e.key: e for e in config_store.entries(include_unset=True)}
+
+    assert rows["GFLOW_CLI_PROFILE"].effective is None
+
+
+def test_a_promoted_name_is_dropped_once_the_shell_no_longer_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A long-lived process: the legacy variable is gone and the value changed since import."""
+    from gflow_cli import config
+
+    monkeypatch.delenv("FLOW_CLI_MAX_CREDITS", raising=False)
+    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "9")
+    monkeypatch.setattr(
+        config, "PROMOTED_LEGACY", {"GFLOW_CLI_MAX_CREDITS": "FLOW_CLI_MAX_CREDITS"}
+    )
+
+    assert config_store.get("GFLOW_CLI_MAX_CREDITS").key == "GFLOW_CLI_MAX_CREDITS"

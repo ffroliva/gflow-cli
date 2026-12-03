@@ -171,7 +171,8 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_E2E_PROFILE` | *(unset)* | Master gate: name of a logged-in Chromium profile. **Required for Layers 3–4.** |
-| `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID` and `npx wrangler`). |
+| `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID`, an endpoint checkout, and `npx wrangler`). |
+| `GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR` | `C:\development\github\gflow-telemetry-endpoint` | Path to a local `gflow-telemetry-endpoint` checkout for `tests/e2e/test_telemetry_upload_e2e.py` (used by `test_410_stops_the_client_for_good` and live D1 queries). If the directory or `npx wrangler` is absent, `test_410_stops_the_client_for_good` skips. |
 | `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. |
 | `GFLOW_CLI_E2E_VIDEO_ASPECT` | `"landscape"` | Aspect ratio for video e2e: `landscape` or `portrait`. |
 | `GFLOW_CLI_E2E_VIDEO_MODEL` | `"veo-lite"` | Video model for the chain and transport i2v tests: a Veo 3.1 alias such as `veo-lite` (chains refuse Omni models). |

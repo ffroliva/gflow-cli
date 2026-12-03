@@ -184,9 +184,9 @@ gflow telemetry show
 
 # Read and change settings in the .env files gflow loads (credit-free; MCP twin: resource gflow://config, read-only)
 gflow config list [--show-origin] [--all] [--json]       # secrets masked; unknown GFLOW_* keys listed by name
-gflow config get KEY [--show-origin] [--json]
+gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout when no value applies; --json: exit 0, state/value/effective (null)
 gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
-gflow config unset KEY [--local]
+gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
 gflow config path [--local]
 
 # Abort a queued job (local only; MCP twin: tasks/cancel). No --profile: task ids are global
