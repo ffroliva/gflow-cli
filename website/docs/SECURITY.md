@@ -270,7 +270,7 @@ secrets.json             # generic secrets file (commonly used by other tools)
 *.env                    # any .env file (the .env.template is committed; .env is not)
 ```
 
-These are belt-and-braces protection for the case where a user puts profiles inside the repo dir. **Default profile location is outside the repo** (`$LOCALAPPDATA/gflow-cli/...`, `~/.local/share/gflow-cli/...`). The `.gitignore` is the second line of defence.
+These are belt-and-braces protection for the case where a user puts profiles inside the repo dir. **Default profile location is outside the repo** (`$LOCALAPPDATA/ffroliva/gflow-cli/...`, `~/.local/share/gflow-cli/...`). The `.gitignore` is the second line of defence.
 
 ## TLS / network
 
