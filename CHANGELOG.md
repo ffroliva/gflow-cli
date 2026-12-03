@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
 
+### Documentation
+
+- `docs/ARCHITECTURE.md` now documents the UI driver (`FlowUiDriver`, `get_ui_driver`), mode-control (`mode_control`, `UiMode`, `ensure_media_mode`, `ensure_agent_mode`), and MCP `no_spend` / `auth_status` boundaries, and refreshes the top-level module inventory against `src/gflow_cli/` ([#531](https://github.com/ffroliva/gflow-cli/issues/531)). The remaining Windows profile paths in `docs/SECURITY.md` and `docs/medium_tutorial.md` include the `ffroliva` author segment, and worked profile examples in `docs/AUTHENTICATION.md` use consistent placeholder accounts across canonical and mirrored docs.
+
 ## [0.112.0] — 2026-12-03
 
 ### Changed

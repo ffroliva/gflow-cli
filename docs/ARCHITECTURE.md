@@ -124,14 +124,16 @@ When the project converges on the hexagonal target above, modules graduate to la
 > and [ADR #2](../PLAN.md#5-decision-log-adrs-in-miniature)) is the simpler
 > `src/gflow_cli/{_errors/, api/, auth/, data/, flow_selectors/, mcp/, services/, tools/,
 > ui/, worker/}` packages plus flat modules — the `cli*.py` adapters, `_cli_helpers.py`,
-> `browser_manager.py`, `chain*.py`, `composition.py`, `config.py`, `diagnostics.py`,
+> `_win_owner_only.py`, `browser_manager.py`, `chain*.py`, `composition.py`, `config.py`,
+> `diagnostics.py`, `docs_catalog.py`, `dotenv_file.py`, `error_docs.py`,
 > `errors.py` (the public import path of the shared error classes, which live in the private
-> `_errors/` package since #1715, plus `EXIT_CODE_MAP` and the exit-code helpers), `exceptions.py`, `file_integrity.py`, `image_batch.py`, `json_output.py`,
+> `_errors/` package since #1715, plus `EXIT_CODE_MAP` and the exit-code helpers), `exceptions.py`,
+> `file_integrity.py`, `image_batch.py`, `json_output.py`,
 > `media.py`, `movie_manifest.py`, `observability.py`, `paths.py`, `profile_lease.py`,
-> `profile_store.py`, `redaction.py`, `storage.py`, `update_check.py` (the once-a-day
+> `profile_store.py`, `redaction.py`, `refresh_resolver.py`, `storage.py`, `telemetry.py`,
+> `telemetry_upload.py`, `update_check.py` (the once-a-day
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and
-> `winsec.py` (inventory refreshed for v0.73.2 — it had drifted again since the v0.56.0
-> refresh in #507; `AGENTS.md` carries the same list and is the one to diff against).
+> `winsec.py` (refreshed against `src/gflow_cli/`; `AGENTS.md` carries the same list and is the one to diff against).
 > The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_video.py` (`video assemble`), `cli_media.py`
 > (`gflow media trash` / `restore`) and `cli_video_captions.py` (`video transcribe` / `video captions`);
 > their MCP twins are `mcp/audio_tools.py`, `mcp/media_trash_tools.py`, `mcp/video_assembly.py` and
@@ -360,6 +362,36 @@ DOM engine (`STRUCTURAL_DOM_JS` + `validate_structural_dom`) — there is one
 DOM/screenshot engine, not two artifact formats. See
 [DEBUGGING § Automatic incident bundles](DEBUGGING.md#automatic-incident-bundles)
 and [SECURITY § Automatic incident bundles](SECURITY.md#automatic-incident-bundles-gflow_cli_incident_capture-default-on).
+
+## UI driver and mode-control layer (shipped)
+
+Flow serves two composer layouts on `labs.google` via a server-side cohort that can change per page load — the **classic** media editor (inline `crop_*` settings, network-captured `batchGenerateImages` / `batchAsyncGenerateVideo*` responses) and the **agentic** chat composer (Slate input, `tune` settings panel, Web-Worker-delegated requests observed only by DOM scraping). Rather than mixing selector blocks in `UiAutomationTransport`, layout-specific interactions sit behind a strategy package (`src/gflow_cli/api/transports/drivers/`) and a leaf mode-control module (`src/gflow_cli/api/transports/mode_control.py`).
+
+**Driver strategy and factory (`src/gflow_cli/api/transports/drivers/`):**
+
+- `drivers/base.py` defines the runtime-checkable `FlowUiDriver` protocol (`switch_to_image_mode`, `switch_to_video_mode`, `configure_image_settings`, `configure_video_settings`, `send_prompt`) and the narrow `SupportsSendPrompt` protocol injected into the classic driver so `drivers/` never imports `ui_automation` at module load time. Image awaiting is intentionally off `FlowUiDriver`: classic image capture is transport-owned (`page.on("response")` listeners in `api/transports/_ui_image.py`), while the agentic driver owns its own `submit_images` / `await_images` DOM-scraping path, and `_ui_image.py` branches on `isinstance(ui_driver, AgenticFlowUiDriver)`.
+- `drivers/classic.py` (`ClassicFlowUiDriver`) delegates mode switching and settings configuration to `UiAutomationTransport` / `VideoGenerationMixin` static helpers via function-level late imports and delegates `send_prompt` to the injected `SupportsSendPrompt` transport.
+- `drivers/agentic.py` (`AgenticFlowUiDriver`) holds no per-request state so one instance can run across batch prompts. It encodes image count and aspect ratio into a conversational Slate directive (`keyboard.insert_text`), reconciles project-brief instruction cards via `PATCH /v1/projects/{projectId}/agentInfo`, best-effort enforces image count in the `tune` settings panel, and polls `<img>` nodes by distinct `name=<uuid>` (two-pass baseline settle, two-poll stability confirmation, and `MediaAttributionError` if more new UUIDs appear than requested). Video generation on the agentic arm is unvalidated and raises `FlowAgentUiError`.
+- `drivers/factory.py` is the universal bind path for both media types: `api/transports/_ui_image.py` (single and batch) and `api/transports/ui_automation_video.py` both call `get_ui_driver(page, ui_mode=..., transport=self)` per generation (never cached across navigations). `detect_ui_mode()` polls the live DOM — classic wins on `CROP_SELECTORS`, agentic wins on `AGENTIC_INDICATOR_SELECTORS` (`tune`, `apps_spark_2`, `article_spark`, `edit_square`), defaulting to classic on timeout — and re-checks `raise_if_migrated()` on every tick.
+
+**Mode control and `UiMode` policy (`src/gflow_cli/api/transports/mode_control.py`, `src/gflow_cli/config.py`):**
+
+- `config.py` defines `UiMode` (`auto` | `classic` | `agentic`), `resolve_ui_mode()` (precedence: `--ui-mode` > `GFLOW_CLI_UI_MODE` > deprecated `GFLOW_CLI_PREFER_CLASSIC` / `GFLOW_CLI_FORCE_AGENT_UI` > `auto`), and `infer_required_ui_mode()`. Ephemeral agent instructions (`-i`) require `agentic` and raise `ConfigurationError` when combined with explicit `classic`; without instructions, `auto` resolves to `classic` so a media request never silently binds an incompatible arm. Video has only a classic driver: `cli_video.py` rejects explicit `--ui-mode agentic` at the CLI edge (exit 2), while an env-sourced `agentic` clamps to `UiMode.CLASSIC` with a warning in `ui_automation_video.py`.
+- `mode_control.py` is a leaf module (no imports from `drivers/`) and the single source of truth for the six ratio-invariant `CROP_SELECTORS` (imported by `drivers/factory.py`; symmetry across `mode_control`, `drivers/factory.py`, `ui_automation.py`, and `ui_automation_video.py` is pinned by `tests/api/transports/test_selector_symmetry.py`). It reads and toggles Flow's `button[aria-pressed]:has(span.content)` Agent pill without relying on translated labels:
+  - `read_mode()` returns `"media"`, `"agent"`, or `"unknown"`.
+  - `ensure_media_mode(page, *, allow_reload=False)` closes any open chat sidebar, performs a real (actionability-checked) click to toggle the Agent pill off when `aria-pressed="true"` (falling back to a forced click only after re-reading `aria-pressed`), and optionally performs one bounded `page.reload()` when `allow_reload=True` and a real click did not mount `crop_*`. Only pre-bind `get_ui_driver` (via `VideoGenerationMixin._exit_agent_mode`) passes `allow_reload=True` because a reload can re-roll the cohort and must be followed by re-detection.
+  - `ensure_agent_mode(page)` toggles the Agent pill on with the same real-click-first guard and verifies via `aria-pressed="true"` or open sidebar (no reload).
+  - Every polling wait re-checks `raise_if_migrated()`. If the required arm still does not render after the switch attempt, `get_ui_driver` raises `UiModeUnavailableError` (exit 28) before submission, spending zero credits.
+
+**Interaction with `direct_http` and `flow.google.com`:**
+
+- Request routing runs before any labs UI driver binds. `src/gflow_cli/api/generation_route.py` (`choose_image_route`, `choose_video_route`, `choose_upscale_route`) sends measured shapes over `src/gflow_cli/api/transports/direct_http/` with a headless reCAPTCHA mint (skipping direct when `ui_mode` is `agentic`).
+- On accounts served `flow.google.com`, `migrated_route()` sends UI-driven runs to `src/gflow_cli/api/transports/migrated_composer.py` instead of the labs `drivers/` layer. Its `_mc_agent_mode.py` mixin handles Flow's migrated Agent toggle, open agent panel, and `#799` agent-only composer classification (`classify_composer`, shared with `gflow doctor --composer`), delegating agent-only text-to-image and text-to-video runs to `src/gflow_cli/api/transports/agent_only_composer.py`. If a labs driver path ever lands on `flow.google.com`, `raise_if_migrated()` fails fast with `FlowHostMigratedError` (exit 36) from `get_ui_driver`, `detect_ui_mode`, and `mode_control`.
+
+**MCP server safety and auth boundaries (`src/gflow_cli/mcp/`):**
+
+- **No-spend policy (`mcp/server.py`, `cli.py`):** `gflow mcp run --no-spend` and `gflow serve --no-spend` set `GFLOW_MCP_NO_SPEND=1` (also read from the environment or `.env` by `no_spend_active()`). At server boot, `_register_surfaces()` calls `_apply_no_spend_policy()`, which updates MCP initialization `instructions` and removes `_SPEND_TOOLS` (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) from the tool registry so they never appear in `tools/list`. `gflow_upscale_image` stays registered and enforces its 2K-only no-spend check per call in `src/gflow_cli/mcp/tools.py`.
+- **Auth status contract (`cli.py::auth_status`, `mcp/tools.py::gflow_auth_status`, `mcp/auth_status_errors.py`):** `gflow_auth_status` runs the same `auth.verification` probe as `gflow auth status` and maps non-expired failures (`PROFILE_MARKER_MISSING`, `COOKIE_STORE_UNREADABLE`, `PROFILE_UNAVAILABLE`, `VERIFICATION_ERROR`) through `auth_status_error()` to typed RFC 9457 envelopes (`409` or `503` with `next_action` and `charged="no"`), reserving the `401` `AuthExpiredError` envelope for dead sessions.
 
 ## Testing topology
 

@@ -83,7 +83,7 @@ Resulting profile dir becomes `$GFLOW_CLI_HOME/profile_<name>/`.
 A profile dir is a full Chromium user-data-dir. The interesting files for `gflow-cli`:
 
 ```
-profile_ffroliva/
+profile_alex/
 ├── Default/
 │   ├── Cookies              ← SQLite DB of cookies (incl. Google session)
 │   ├── IndexedDB/           ← Flow's per-account state
@@ -95,7 +95,7 @@ profile_ffroliva/
 └── (lots of other Chromium files we don't care about)
 ```
 
-`.gflow_account` contains the plain email address (`ffroliva@gmail.com`) and is
+`.gflow_account` contains the plain email address (`alex@gmail.com`) and is
 written by `gflow auth login` immediately after the session is verified. If no address can
 be read from a verified session, the login still succeeds and any old file is removed. It is the
 source of truth for "which Google account is this profile signed into?", surfaced by
@@ -165,21 +165,21 @@ For `AuthMissingError`, complete the Flow sign-in in that profile, then use
 When no `--profile` flag is given and no profiles exist yet, `gflow auth login`
 creates a profile with a temporary name of `default`. Once the session is verified
 and the signed-in email is known, it **automatically renames** the profile to the
-local-part of the email address (e.g. `profile_default` → `profile_ffroliva`) and
+local-part of the email address (e.g. `profile_default` → `profile_alex`) and
 updates `config.toml`'s `default_profile` pointer atomically.
 
 The local-part is sanitized to a filesystem-safe name: any character outside
-letters, digits, `-`, and `_` is replaced with `-`. So `flavio.oliva@gmail.com`
-becomes `profile_flavio-oliva` and `user+flow@gmail.com` becomes `profile_user-flow`.
+letters, digits, `-`, and `_` is replaced with `-`. So `alex.smith@gmail.com`
+becomes `profile_alex-smith` and `user+flow@gmail.com` becomes `profile_user-flow`.
 If nothing usable remains, the profile keeps the name `default`.
 
 ```text
 $ gflow auth login
 Launching real Chrome...
-[OK] Flow session verified (ffroliva@gmail.com).
-Session saved. Profile dir: …/profile_ffroliva
-Renamed profile from default to ffroliva (derived from Google account).
-Set ffroliva as default profile.
+[OK] Flow session verified (alex@gmail.com).
+Session saved. Profile dir: …/profile_alex
+Renamed profile from default to alex (derived from Google account).
+Set alex as default profile.
 ```
 
 If a profile named after the email local-part already exists, the rename is skipped
@@ -352,9 +352,9 @@ $ gflow auth list
 Profiles in /home/you/.local/share/gflow-cli
 
   Default  Name       Google account          Session   Last used (UTC)        Profile dir
-    ●      ffroliva   ffroliva@gmail.com       present   2026-05-28 10:14:22    …/profile_ffroliva
-           work       alice@work.example.com   present   2026-05-27 08:30:01    …/profile_work
-           old        unknown                  missing   -                      …/profile_old
+    ●      alex       alex@gmail.com          present   2026-05-28 10:14:22    …/profile_alex
+           work       alice@work.example.com  present   2026-05-27 08:30:01    …/profile_work
+           old        unknown                 missing   -                      …/profile_old
 ```
 
 The **Google account** column shows the email address from `.gflow_account`. Profiles
@@ -366,9 +366,9 @@ writes the file.
 
 ```bash
 $ gflow auth list --json | jq '.[] | {name, google_account}'
-{"name": "ffroliva", "google_account": "ffroliva@gmail.com"}
-{"name": "work",     "google_account": "alice@work.example.com"}
-{"name": "old",      "google_account": null}
+{"name": "alex", "google_account": "alex@gmail.com"}
+{"name": "work", "google_account": "alice@work.example.com"}
+{"name": "old",  "google_account": null}
 ```
 
 ### `gflow auth use <name>`
@@ -443,7 +443,7 @@ Or rename it manually:
 gflow auth list
 
 # Then re-login under a meaningful name
-gflow auth login --profile ffroliva
+gflow auth login --profile alex
 gflow auth logout --profile default --yes   # delete the old one
 ```
 
@@ -459,9 +459,9 @@ from a sandbox one.
 
 ```
 Default  Name           Google account           Session
-  ●      ffroliva       ffroliva@gmail.com        present
-         sandbox        ffroliva@gmail.com        present   ← same account, different dir
-         work           alice@work.example.com    present
+  ●      alex           alex@gmail.com           present
+         sandbox        alex@gmail.com           present   ← same account, different dir
+         work           alice@work.example.com   present
 ```
 
 gflow does **not** enforce uniqueness across profiles — two profiles pointing at the same
