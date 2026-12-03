@@ -67,11 +67,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_ISSUE_REPO = "ffroliva/gflow-cli"  # the rolling issue lives here, whatever the checkout says
 JUNIT_PATH = REPO_ROOT / "tmp" / "canary-junit.xml"
+#: The canary's history (streak state, RED evidence, rpc_drift's archive) lives OUTSIDE the
+#: checkout: the remedy for a broken clone is a re-clone (#1747), and on 2026-12-03 the
+#: re-clone deleted all three because they sat in ``tmp/``.
+CANARY_HOME = Path.home() / ".gflow-canary"
 #: Last run's failure fingerprint, so a report can say whether today's red is the same
-#: red. Local-only and disposable (``tmp/`` is gitignored): losing it costs one run's
-#: worth of continuity, which is why nothing here fails when it cannot be read.
-STATE_PATH = REPO_ROOT / "tmp" / "canary-state.json"
+#: red. Local-only and disposable: losing it costs one run's worth of continuity, which is
+#: why nothing here fails when it cannot be read.
+STATE_PATH = CANARY_HOME / "canary-state.json"
 
 GREEN, RED, AUTH_EXPIRED, DEFERRED = "GREEN", "RED", "AUTH-EXPIRED", "DEFERRED"
 #: Joining test ids on a character no test id can contain keeps the fingerprint
@@ -359,14 +364,20 @@ def preserve_evidence(stamp: str) -> Path | None:
 
     ``JUNIT_PATH`` is overwritten every run, so without this a Monday red is gone
     by Wednesday. Stays LOCAL and out of the issue — it carries raw tracebacks,
-    which the sanitization contract keeps off a public repo. ``tmp/`` is
-    gitignored.
+    which the sanitization contract keeps off a public repo. Kept in ``CANARY_HOME``,
+    so re-cloning the checkout does not delete it.
     """
     if not JUNIT_PATH.exists():
         return None
     slug = stamp.replace(":", "").replace(" ", "-")
-    kept = JUNIT_PATH.with_name(f"canary-red-{slug}.xml")
-    shutil.copyfile(JUNIT_PATH, kept)
+    kept = CANARY_HOME / f"canary-red-{slug}.xml"
+    try:
+        CANARY_HOME.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(JUNIT_PATH, kept)
+    except OSError as exc:
+        # Best-effort, like save_state: an unwritable home must not stop the publish.
+        print(f"evidence not preserved: {type(exc).__name__}")
+        return None
     print(f"evidence preserved: {kept}")
     return kept
 
@@ -457,10 +468,13 @@ def publish(issue: int, state: str, body: str, stamp: str, dry_run: bool) -> Non
         print(f"--- DRY RUN: would set title ---\n{title}\n--- would comment ---\n{body}\n")
         return
     # Never `gh issue create`: issue spam trains red-blindness (#502).
-    edit = _run(["gh", "issue", "edit", str(issue), "--title", title])
+    # --repo: gh must not resolve the repository from the checkout, or a broken
+    # checkout silences the very report that would say it is broken.
+    repo = ["--repo", _ISSUE_REPO]
+    edit = _run(["gh", "issue", "edit", str(issue), *repo, "--title", title])
     if edit.returncode != 0:
         raise SystemExit(f"gh issue edit failed: {edit.stderr.strip()}")
-    comment = _run(["gh", "issue", "comment", str(issue), "--body", body])
+    comment = _run(["gh", "issue", "comment", str(issue), *repo, "--body", body])
     if comment.returncode != 0:
         raise SystemExit(f"gh issue comment failed: {comment.stderr.strip()}")
     print(f"published {state} to issue #{issue}")
@@ -532,7 +546,11 @@ def sync_to_develop() -> str | None:
     Deps are re-synced too — pulling source without the lockfile's dependency
     tree turns a routine bump on develop into an import error, i.e. a false RED.
     """
-    if _run(["git", "status", "--porcelain"]).stdout.strip():
+    status = _run(["git", "status", "--porcelain"])
+    if status.returncode != 0:
+        # Empty stdout here is not "clean": a lost .git reads exactly like one.
+        return "not a git checkout (git status failed); re-clone the canary's RepoRoot"
+    if status.stdout.strip():
         return "checkout has local modifications; point the task at a dedicated clone"
     if _run(["git", "fetch", "origin", "develop"]).returncode != 0:
         return "git fetch origin develop failed"
@@ -602,7 +620,9 @@ def main() -> int:
     else:
         result = Result(state=classify(False, None, ""))
 
-    if result.state == RED:
+    # A dry run writes nothing to CANARY_HOME: it is shared by every checkout on the
+    # machine, so a developer's dry run would overwrite the nightly's streak and evidence.
+    if result.state == RED and not args.dry_run:
         preserve_evidence(stamp)
 
     # Continuity is only meaningful for runs that actually reached a verdict about
@@ -612,7 +632,8 @@ def main() -> int:
     streak_note = ""
     if result.state in (RED, GREEN):
         state, streak_note = continuity(load_state(), result.failing)
-        save_state(state)
+        if not args.dry_run:
+            save_state(state)
 
     report = render(result, sha, args.markers, stamp, streak_note)
     publish(

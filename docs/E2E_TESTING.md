@@ -311,10 +311,19 @@ Two subtleties, both found by council review and both regression-tested:
   requires `passed > 0`.
 
 Because the issue carries a last-updated timestamp, a machine that was off is
-*visibly stale* — unlike a lingering green commit status, which lies.
+*visibly stale* — unlike a lingering green commit status, which lies. A stale title
+while `Get-ScheduledTaskInfo gflow-canary` shows recent runs with a non-zero
+`LastTaskResult` means the canary itself broke before publishing. A clone that lost
+its `.git` reports `DEFERRED` ("not a git checkout"), and the `gh` calls name the
+repository, so a broken checkout cannot silence the report. Re-cloning (then `uv sync`,
+since the task runs the clone's `.venv`) is the remedy, and it is safe: the canary's history
+(streak state, RED evidence, RPC archive) lives in `~/.gflow-canary/`, outside the checkout.
+A clone set up before this location existed keeps that history in its `tmp/`
+(`canary-state.json`, `canary-red-*.xml`, `rpc-inventory/`); move those into
+`~/.gflow-canary/` once, before re-cloning. A `--dry-run` writes nothing there.
 
 **A RED preserves its own evidence, logs included.** The run's JUnit is copied to
-`tmp/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
+`~/.gflow-canary/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
 with `-o junit_logging=all` so that copy carries the captured structlog output, not
 just a traceback. This is not optional detail: the canary's failures reproduce only
 unattended, so whatever the run does not record cannot be recovered afterwards. For
@@ -399,9 +408,10 @@ four modules plus one unknown name with HTTP 404 for the whole bundle, not a bun
 with that module left out, so any module rename reads `MODULES-CHANGED`.
 
 **Per-build archive (S3, #1223).** On the first real nightly run that sees a build label,
-the check writes `tmp/rpc-inventory/<build>.json`: the build's full
+the check writes `~/.gflow-canary/rpc-inventory/<build>.json`: the build's full
 descriptor id list, the modules used, and the ids added and removed since the previous
-first-seen build. The comment carries the same diff. The archive is local and gitignored.
+first-seen build. The comment carries the same diff. The archive is local and lives
+outside the checkout, so re-cloning the canary never deletes it.
 Only `OK` and `ID-GONE` runs are archived and an existing build's file is never
 overwritten, so a module-rename night leaves no file and its date is in the canary
 comments. A failed write is named in the section's reason. A `--dry-run` and a standalone

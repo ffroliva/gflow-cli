@@ -53,8 +53,8 @@ characters.
 
 Output: ``--out`` (default: the MAIN checkout's ``scripts/dev/_spike_out/rpc_churn/``,
 gitignored) holds one ``<build>.json`` record and one ``<build>.js`` bundle per build. It never
-writes to ``tmp/rpc-inventory/``, which belongs to the nightly. Only build labels, ids, counts
-and minified names are printed; the JS is public and carries no account data.
+writes to ``~/.gflow-canary/rpc-inventory/``, which belongs to the nightly. Only build labels,
+ids, counts and minified names are printed; the JS is public and carries no account data.
 
 Usage: ``uv run python scripts/dev/spike_rpc_churn.py [--out DIR] [--captures DIR]``
 """
