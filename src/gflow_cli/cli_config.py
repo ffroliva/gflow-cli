@@ -15,7 +15,7 @@ from pathlib import Path
 import click
 from pydantic import ValidationError
 
-from gflow_cli import dotenv_file, json_output, profile_store
+from gflow_cli import dotenv_file, json_output
 from gflow_cli._cli_helpers import (
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
     output_format_option,
@@ -130,7 +130,20 @@ def _rotate_advice(key: str) -> str:
     )
 
 
-def _read_value(key: str, value: str | None, *, from_stdin: bool, sensitive: bool) -> str:
+_DEDICATED = {
+    "profile": ("GFLOW_CLI_PROFILE", "gflow auth use NAME", "config.toml"),
+    "telemetry": ("GFLOW_CLI_TELEMETRY", "gflow telemetry on|off", "the telemetry state files"),
+}
+
+
+def _read_value(
+    key: str,
+    value: str | None,
+    *,
+    from_stdin: bool,
+    sensitive: bool,
+    delegation: str | None = None,
+) -> str:
     if value is not None:
         if sensitive:  # checked before --stdin so the rotate advice is never lost
             raise click.UsageError(_rotate_advice(key))
@@ -144,9 +157,12 @@ def _read_value(key: str, value: str | None, *, from_stdin: bool, sensitive: boo
             raise click.UsageError("--stdin must be UTF-8 text") from None
         text = text.removesuffix("\r\n") if text.endswith("\r\n") else text.removesuffix("\n")
         if not text:
-            raise click.UsageError(
-                f"--stdin sent no value; to remove {key}, run `gflow config unset {key}`"
+            remedy = (
+                f"set it with `{_DEDICATED[delegation][1]}`"
+                if delegation
+                else f"to remove {key}, run `gflow config unset {key}`"
             )
+            raise click.UsageError(f"--stdin sent no value; {remedy}")
         return text
     if _stdin_is_a_terminal():
         return click.prompt(key, hide_input=True)
@@ -182,7 +198,13 @@ def set_cmd(ctx: click.Context, key: str, value: str | None, local: bool, from_s
         raise click.UsageError(message)
     if spec.delegation is not None:
         _refuse_local(spec.name, local)
-    raw = _read_value(name, value, from_stdin=from_stdin, sensitive=spec.sensitive)
+    raw = _read_value(
+        name,
+        value,
+        from_stdin=from_stdin,
+        sensitive=spec.sensitive,
+        delegation=spec.delegation,
+    )
     if spec.delegation is not None:
         if spec.delegation == "profile":
             from gflow_cli.cli import auth_use
@@ -219,15 +241,10 @@ def unset_cmd(key: str, local: bool) -> None:
     spec = lookup(key)
     if spec is not None and spec.delegation is not None:
         _refuse_local(spec.name, local)
-        if spec.delegation == "telemetry":
-            raise click.UsageError(
-                "telemetry has no unset state: run `gflow config set GFLOW_CLI_TELEMETRY on|off`"
-            )
-        with _errors("unset"), _profile_store():
-            profile_store.clear_default_profile()
-            path = profile_store.config_path()
-        click.echo(f"Default profile cleared.\nPersisted in {path}")
-        return
+        name, command, store = _DEDICATED[spec.delegation]
+        raise click.UsageError(
+            f"{name} is managed by `{command}`; it is stored in {store} and has no unset"
+        )
     with _errors("unset"):
         warnings = config_store.unset_value(key, local=local)
     for warning in warnings:
