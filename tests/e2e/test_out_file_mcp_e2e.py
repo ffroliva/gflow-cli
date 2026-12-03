@@ -24,6 +24,7 @@ pytestmark = [pytest.mark.e2e, pytest.mark.e2e_image]
 _PROMPT = "a single red origami bird against a plain white background, minimalist"
 
 
+@pytest.mark.canary
 async def test_mcp_generate_image_writes_to_out_file(
     e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
