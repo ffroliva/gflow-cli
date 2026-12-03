@@ -1619,11 +1619,21 @@ Each link is saved as its own mp4 (plus a `linkN_lastframe.jpg` seed frame
 between links) under `--out-dir` (or the default output dir). With
 `--out-file out/clip.mp4` link i's clip is written to `out/clip_<i>.mp4`
 instead (1-based over the whole manifest, so a `--resume-from` run keeps each
-link's number); the seed frames stay under `--out-dir`. **Stitching the
+link's number); the seed frames stay under `--out-dir`. An existing file or
+folder at a link's `--out-file` path is never replaced: that clip, like one whose
+move fails, stays where it downloaded, recorded there, with a warning. A FILE under
+an existing file is a usage error (exit 2) before anything runs. **Stitching the
 clips into a single video is a separate step — use `gflow scene` to
 concatenate them server-side.** Chain does not auto-concat: see the
 *deferred auto-concat* entry in
 [KNOWN_ISSUES](KNOWN_ISSUES.md) for why.
+
+The chain waits for each link in turn, so total wallclock is the sum of all link
+waits; `--jitter` pauses only between links, never before link 0. `--max-credits`
+refuses with exit 45 before anything is submitted. Chain links are recorded in the
+catalog (`GFLOW_CLI_DB_PATH`) for `--resume-from`. For predictable external storage
+keys, set the bucket prefix in `GFLOW_CLI_STORAGE_URI` and leave `--out-file` and
+`--out-dir` unset.
 
 **Examples:**
 
