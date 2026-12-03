@@ -132,7 +132,8 @@ def note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: s
     if media_ids:
         setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
         hint = f" ({recover_hint})" if recover_hint else ""
-        add_detail(verdict, f"media that may be billed: {', '.join(media_ids)}{hint}")
+        what = "billed media" if verdict.charged == "yes" else "media that may be billed"
+        add_detail(verdict, f"{what}: {', '.join(media_ids)}{hint}")
 
 
 def add_detail(err: GFlowError, note: str) -> None:

@@ -507,7 +507,7 @@ def attach_submit_evidence(
     """Mark a failed submit with its quote and the media ids Flow accepted (it may bill).
 
     Once Flow accepted the submit, a retry submits again and may bill again, so the
-    error stops being retryable whatever its class says, as ``_note_finished`` does; an
+    error stops being retryable whatever its class says, as ``submit_policy.note_finished`` does; an
     action only the user can take (``reauth``, ``fix_input``) is kept (#1416).
     """
     if quoted_credits is not None:

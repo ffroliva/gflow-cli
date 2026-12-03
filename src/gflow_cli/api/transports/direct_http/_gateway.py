@@ -84,7 +84,7 @@ class SubmitAttempt:
         self._profile_dir = profile_dir
         self._token_source = token_source
         self._on_before_submit = on_before_submit
-        self._accepted: list[str] = []
+        self._accepted: str | None = None
         self._recover_hint = ""
 
     async def __aenter__(self) -> SubmitAttempt:
@@ -117,15 +117,17 @@ class SubmitAttempt:
         raise ended from exc
 
     def note_accepted(self, media_id: str | None, *, recover_hint: str) -> None:
-        """Record the media Flow's reply says it accepted; call only after ``send`` returned."""
-        if media_id:
-            self._accepted.append(media_id)
-            self._recover_hint = recover_hint
+        """Record the clip Flow says it accepted; call only after ``send`` returned.
+
+        Only the first id is kept: one attempt is one submit, so one accepted clip.
+        """
+        if media_id and self._accepted is None:
+            self._accepted, self._recover_hint = media_id, recover_hint
 
     def _name_accepted(self, error: GFlowError | None) -> None:
         # Once per error: ``note_finished`` rewrites the detail each time it runs.
         if error is not None and self._accepted and not getattr(error, "completed_media_ids", None):
-            note_finished(error, self._accepted, self._recover_hint)
+            note_finished(error, [self._accepted], self._recover_hint)
 
     async def mint(self) -> str:
         """The reCAPTCHA token for this write's action, from the injected source."""

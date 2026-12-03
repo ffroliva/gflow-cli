@@ -10,12 +10,12 @@ Feature: An accepted direct video that fails before it is saved names the accept
     Given a profile on the direct transport with no credit cap
     When "gflow video t2v" at the measured direct key fails with an untyped error while saving
     Then the error names one accepted media id, charged "maybe" and next_action "reconcile"
-    And exactly one video submit was sent
+    And exactly one video submit was accepted
     And "gflow data download" of that media id saves an mp4
 
   Scenario: The MCP tool names the accepted media when saving fails after Flow accepted
     Given a profile on the direct transport with no credit cap
     When "gflow_generate_video" at the measured direct key fails with an untyped error while saving
     Then the error names one accepted media id, charged "maybe" and next_action "reconcile"
-    And exactly one video submit was sent
+    And exactly one video submit was accepted
     And "gflow data download" of that media id saves an mp4

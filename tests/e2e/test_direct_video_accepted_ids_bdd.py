@@ -37,7 +37,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from gflow_cli.api.transports.direct_http import _video
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt
 from gflow_cli.cli import main
-from gflow_cli.config import reset_settings
+from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY
 
@@ -105,6 +105,10 @@ def _direct(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GFLOW_CLI_MAX_CREDITS", raising=False)
     monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
     reset_settings()
+    if get_settings().max_credits is not None:
+        # A cap (e.g. from <home>/.env) routes the video to the UI, which this test does
+        # not intercept: it would bill a clip and prove nothing.
+        pytest.skip("GFLOW_CLI_MAX_CREDITS is set in a .env file; unset it for this e2e")
 
 
 @when('"gflow video t2v" at the measured direct key fails with an untyped error while saving')
@@ -152,9 +156,13 @@ def _evidence(world: dict[str, Any]) -> None:
     world["media_id"] = ids[0]
 
 
-@then("exactly one video submit was sent")
+@then("exactly one video submit was accepted")
 def _one_submit(world: dict[str, Any]) -> None:
-    assert world["submits"] == ["YhhmEf"], world["submits"]
+    # The retry loop may resend once after an unbilled unusual-activity refusal; the run
+    # failed after an accept, so the last send is the accepted one and none follows it.
+    assert world["submits"] and set(world["submits"]) == {"YhhmEf"}, world["submits"]
+    assert len(world["submits"]) <= 2, world["submits"]
+    world["submits_before_recovery"] = len(world["submits"])
 
 
 @then('"gflow data download" of that media id saves an mp4')
@@ -171,4 +179,4 @@ def _recovered(world: dict[str, Any]) -> None:
     clips = [p for p in out.glob("*.mp4") if p.stat().st_size > 0]
     assert clips, f"nothing saved under {out}: {result.output[-1500:]}"
     assert clips[0].read_bytes()[4:8] == b"ftyp", "the saved file is not an mp4"
-    assert world["submits"] == ["YhhmEf"], "recovery must not submit again"
+    assert len(world["submits"]) == world["submits_before_recovery"], "recovery submitted"

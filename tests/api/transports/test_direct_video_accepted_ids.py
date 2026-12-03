@@ -119,7 +119,8 @@ async def test_a_refused_submit_names_no_media(tmp_path: Path) -> None:
 
 
 async def test_an_accepted_reply_without_a_media_id_names_none(tmp_path: Path) -> None:
-    """A submit reply with no media id still ends as a reconcile, with no id invented."""
+    """A submit reply with no media id is unreadable (no generation record): it ends as a
+    reconcile that is never retried, with no id invented."""
     no_media = _frame("YhhmEf", [[_record(6, media=None)]])
     err = await _fails(tmp_path, _happy(YhhmEf=[no_media], jwpduf=[_STUB]), poll_timeout_s=0.0)
     assert "completed_media_ids" not in err.to_problem_details()
@@ -198,7 +199,7 @@ async def test_a_cancellation_passes_through_unchanged(tmp_path: Path) -> None:
             raise asyncio.CancelledError
 
 
-def test_a_known_charge_is_never_weakened_to_maybe() -> None:
+async def test_a_known_charge_is_never_weakened_to_maybe() -> None:
     """A finished, billed clip reads ``yes`` (#941); marking it possibly billed keeps it."""
     billed = MediaDownloadError(detail="HTTP 500", media_id=_MEDIA, retryable=False)
     note_finished(billed, [_MEDIA], "")

@@ -213,14 +213,17 @@ place today:
   batched request is checked. A refusal of a request that is not a submit waits up to
   1 s for the run's own submit before it reads `no`. If collection fails after Flow accepted
   a video on the classic composer or through `video edit`, the error reads `maybe` /
-  `reconcile` and names the accepted clip in `completed_media_ids`. The direct transport
-  does the same once Flow's submit reply names the accepted clip: a poll timeout, a
-  refusal frame on a later read, a failed download or any unexpected error before the clip
-  is saved names it, and `gflow data download <media_id>` saves it with no new submit
-  (#1701). A finished clip whose download failed keeps `charged: yes` there too. A `reauth` or `fix_input` action is kept. Unexpected failures with accepted media report
-  `retryable: false` in CLI, MCP, and worker errors, with the media ids in `detail`. A
-  closed browser page in that window also reads exit 1, not `BrowserSessionClosedError`
-  (exit 15), whose class means "recreate the client and retry".
+  `reconcile` (a finished clip whose download failed keeps `yes`) and names the accepted
+  clip in `completed_media_ids`. A `reauth` or `fix_input` action is kept. Unexpected
+  failures with accepted media report `retryable: false` in CLI, MCP, and worker errors,
+  with the media ids in `detail`. A closed browser page in that window also reads exit 1,
+  not `BrowserSessionClosedError` (exit 15), whose class means "recreate the client and
+  retry". The direct transport names the accepted clip the same way once Flow's submit
+  reply names it: a poll timeout, a refusal frame on a later
+  read, a failed download, or an unexpected error other than a named content refusal ends
+  with that error's own class and exit code (a closed page reads `NetworkError`, exit 6)
+  and the same `charged`, `next_action` and `completed_media_ids`;
+  `gflow data download <media_id>` saves the clip with no new submit (#1701).
   After a later link fails this way, `video chain` reports the clips already saved to disk
   as a partial result (exit 21). The chain records the accepted link at
   `.gflow-pending-<media_id>.mp4` in its output directory, and `--resume-from` refuses to
