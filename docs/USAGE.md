@@ -2322,10 +2322,10 @@ gflow config path [--local]
 - **`gflow config list`** — Prints `KEY=value` for each setting given a value, then any unknown `GFLOW_*` key by name and file (never its value). `--all` adds the keys left at their default; `--show-origin` prefixes each line with its source (`env`, `default`, or the absolute file path). Secrets are masked.
 - **`gflow config get KEY`** — Prints the value gflow uses for `KEY`, alone on stdout; nothing when it is unset with no default. Notes go to stderr.
 - **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or `./.env` with `--local`, after validating the value. A secret (`GFLOW_CLI_LLM_API_KEY`, ...) is refused as an argument: omit `VALUE` for a hidden prompt, or pipe it in with `--stdin`. A source that still takes precedence is named on stderr. `GFLOW_CLI_PROFILE` is stored by `gflow auth use` and `GFLOW_CLI_TELEMETRY` (`on` or `off`) by `gflow telemetry on|off`, with the same output.
-- **`gflow config unset KEY`** — Removes every spelling of `KEY` from the file.
+- **`gflow config unset KEY`** — Removes every spelling of `KEY` from the file. Unsetting `GFLOW_CLI_PROFILE` clears the default profile in `config.toml`; unsetting `GFLOW_CLI_TELEMETRY` is refused, since telemetry has no unset state: run `gflow config set GFLOW_CLI_TELEMETRY on|off`.
 - **`gflow config path`** — Prints the file `set` writes.
 
-`config` runs even when a bad value stops every other command (exit 11), so it can show and repair that value. These commands spend no credits and make no network requests. Its MCP twin is the read-only resource `gflow://config`; writes are CLI-only.
+`config` runs even when a bad value stops every other command (exit 11), so it can show and repair that value. The exception is `set` and `unset` of `GFLOW_CLI_PROFILE`: the profile store reads those files too, so they still exit 11, with a hint to find the value with `gflow config list --show-origin`. These commands spend no credits and make no network requests. Its MCP twin is the read-only resource `gflow://config`; writes are CLI-only.
 
 ## `gflow telemetry status | show | on | off`
 

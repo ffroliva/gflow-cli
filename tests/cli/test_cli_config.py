@@ -91,6 +91,30 @@ def test_stdin_drops_a_bom_and_one_trailing_crlf(files: tuple[Path, Path]) -> No
     assert SECRET not in result.output
 
 
+def test_secret_as_an_argument_with_stdin_still_gets_the_rotate_advice(
+    files: tuple[Path, Path],
+) -> None:
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY", SECRET, "--stdin", stdin="other\n")
+
+    assert result.exit_code == 2
+    assert "rotate" in result.output
+    assert SECRET not in result.output
+    assert not files[0].exists()
+
+
+@pytest.mark.parametrize("piped", ["", "\n"])
+def test_an_empty_value_from_stdin_is_refused_and_keeps_the_old_one(
+    files: tuple[Path, Path], piped: str
+) -> None:
+    files[0].write_text(f"GFLOW_CLI_LLM_API_KEY={SECRET}\n", encoding="utf-8")
+
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY", "--stdin", stdin=piped)
+
+    assert result.exit_code == 2
+    assert "gflow config unset GFLOW_CLI_LLM_API_KEY" in result.output
+    assert files[0].read_text(encoding="utf-8") == f"GFLOW_CLI_LLM_API_KEY={SECRET}\n"
+
+
 def test_value_and_stdin_together_are_a_usage_error(files: tuple[Path, Path]) -> None:
     """S6."""
     result = _run("set", "GFLOW_CLI_MAX_CREDITS", "5", "--stdin", stdin="6\n")
@@ -303,6 +327,10 @@ def test_config_neither_shows_the_notice_nor_uploads(monkeypatch: pytest.MonkeyP
     notice.assert_not_called()
     upload.assert_not_called()
     assert cli.telemetry is telemetry  # the patched module is the one main() calls
+    # positive control: the same mocks see another command
+    assert CliRunner().invoke(main, ["docs"]).exit_code == 0
+    notice.assert_called_once()
+    upload.assert_called_once()
 
 
 # --- list / get / path -----------------------------------------------------------------------
@@ -403,6 +431,18 @@ def test_set_of_an_unknown_key_is_refused_before_asking_for_a_value(
     prompt.assert_not_called()
 
 
+def test_a_typo_of_a_secret_key_with_a_value_gets_the_rotate_advice() -> None:
+    secret_typo = _run("set", "GFLOW_CLI_LLM_API_KY", SECRET)
+    plain_typo = _run("set", "GFLOW_CLI_MAX_CREDIT", "5")
+
+    assert secret_typo.exit_code == 2
+    assert "GFLOW_CLI_LLM_API_KEY" in secret_typo.output
+    assert "rotate" in secret_typo.output
+    assert SECRET not in secret_typo.output
+    assert plain_typo.exit_code == 2
+    assert "rotate" not in plain_typo.output
+
+
 def test_get_json_usage_error_is_one_json_document() -> None:
     result = _run("get", "GFLOW_CLI_MAX_CREDIT", "--json")
 
@@ -415,7 +455,10 @@ def test_not_utf8_local_file_is_exit_11_and_json_problem_details(
 ) -> None:
     files[1].write_bytes(b"GFLOW_CLI_MAX_CREDITS=\xff\n")
 
-    assert _run("list").exit_code == 11
+    text = _run("list")
+    assert text.exit_code == 11
+    assert text.stdout == ""
+    assert "Docs:" in text.stderr
     assert _run("path").exit_code == 11
     result = _run("list", "--json")
     assert result.exit_code == 11

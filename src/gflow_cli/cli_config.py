@@ -41,7 +41,7 @@ def _errors(command: str, *, as_json: bool = False) -> Generator[None]:
         if as_json:
             json_output.emit(json_output.error_payload(exc))
             sys.exit(json_output.exit_code_for(exc))
-        sys.exit(_handle_gflow_error(exc, cli_command=f"config {command}"))
+        sys.exit(_handle_gflow_error(exc, cli_command=f"config {command}", stderr=True))
 
 
 @contextlib.contextmanager
@@ -123,22 +123,31 @@ def get_cmd(key: str, show_origin: bool, as_json: bool, output_format: str) -> N
     _echo_notes([e])
 
 
+def _rotate_advice(key: str) -> str:
+    return (
+        "a secret on the command line is now in your shell history: rotate it, then use "
+        f"`gflow config set {key}` or `--stdin`"
+    )
+
+
 def _read_value(key: str, value: str | None, *, from_stdin: bool, sensitive: bool) -> str:
     if value is not None:
+        if sensitive:  # checked before --stdin so the rotate advice is never lost
+            raise click.UsageError(_rotate_advice(key))
         if from_stdin:
             raise click.UsageError("give VALUE or --stdin, not both")
-        if sensitive:
-            raise click.UsageError(
-                "a secret on the command line is now in your shell history: rotate it, then use "
-                f"`gflow config set {key}` or `--stdin`"
-            )
         return value
     if from_stdin:
         try:
             text = sys.stdin.buffer.read().decode("utf-8-sig")
         except UnicodeDecodeError:
             raise click.UsageError("--stdin must be UTF-8 text") from None
-        return text.removesuffix("\r\n") if text.endswith("\r\n") else text.removesuffix("\n")
+        text = text.removesuffix("\r\n") if text.endswith("\r\n") else text.removesuffix("\n")
+        if not text:
+            raise click.UsageError(
+                f"--stdin sent no value; to remove {key}, run `gflow config unset {key}`"
+            )
+        return text
     if _stdin_is_a_terminal():
         return click.prompt(key, hide_input=True)
     raise click.UsageError(f"no value for {key}: give VALUE, or pipe it in with --stdin")
@@ -166,7 +175,11 @@ def set_cmd(ctx: click.Context, key: str, value: str | None, local: bool, from_s
     name = key.upper()
     if spec is None:  # refused before any value is asked for, as config_store words it
         hint = suggest(key)
-        raise click.UsageError(f"unknown key {name}" + (f"; did you mean {hint}?" if hint else ""))
+        message = f"unknown key {name}" + (f"; did you mean {hint}?" if hint else "")
+        hinted = lookup(hint) if hint else None
+        if value is not None and hinted is not None and hinted.sensitive:
+            message += f" {_rotate_advice(hinted.name)}"
+        raise click.UsageError(message)
     if spec.delegation is not None:
         _refuse_local(spec.name, local)
     raw = _read_value(name, value, from_stdin=from_stdin, sensitive=spec.sensitive)
