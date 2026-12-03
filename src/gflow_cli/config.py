@@ -95,6 +95,11 @@ def reset_removed_gemini_key_notice() -> None:
     _removed_gemini_key_notified = False
 
 
+#: ``GFLOW_CLI_*`` name -> the legacy ``FLOW_CLI_*`` variable it was copied from, so a
+#: message can name the variable the shell actually holds.
+PROMOTED_LEGACY: dict[str, str] = {}
+
+
 def _migrate_legacy_env() -> None:
     """Promote legacy `FLOW_CLI_*` env vars to `GFLOW_CLI_*` when the new
     var is unset. Emits a single `DeprecationWarning` summarizing the
@@ -106,6 +111,7 @@ def _migrate_legacy_env() -> None:
         new_key = _NEW_ENV_PREFIX + key[len(_LEGACY_ENV_PREFIX) :]
         if new_key not in os.environ:
             os.environ[new_key] = os.environ[key]
+            PROMOTED_LEGACY[new_key] = key
             promoted.append(key)
     if promoted:
         warnings.warn(
@@ -150,6 +156,21 @@ def _resolve_home() -> Path:
     if from_cwd_env is not None:
         return from_cwd_env
     return paths.default_home()
+
+
+def resolve_browser_visibility_alias(data: dict[str, object]) -> dict[str, object]:
+    """Settings' raw values with the deprecated ``headless`` read as ``browser_visibility``.
+
+    Runs before field validation, so ``headless`` reaches its field as a boolean whatever
+    text it held; ``gflow config`` applies the same rewrite when it checks one value.
+    """
+    raw = dict(data)
+    if "browser_visibility" not in raw and "headless" in raw:
+        # false was the old .env.template default, so it keeps the auto default (#1371)
+        raw["browser_visibility"] = "headless" if _truthy(raw["headless"]) else "auto"
+    if "browser_visibility" in raw:
+        raw["headless"] = raw["browser_visibility"] == "headless"
+    return raw
 
 
 def _truthy(value: object) -> bool:
@@ -330,7 +351,9 @@ class Settings(BaseSettings):
         extra="ignore",
         # Applies to EVERY setting: no rejected value is echoed in ValidationError
         # text, because one can carry a secret (GFLOW_CLI_BROWSER_PROXY's password).
-        # The field name and message still say what is wrong.
+        # The field name and message still say what is wrong. gflow's own start-up
+        # error (config_store.describe_invalid) names the value from its source:
+        # masked for a secret, a URL's credentials hidden, other keys as written.
         hide_input_in_errors=True,
     )
 
@@ -682,13 +705,7 @@ class Settings(BaseSettings):
     def _resolve_browser_visibility_alias(cls, data: object) -> object:
         if not isinstance(data, dict):
             return data
-        raw = dict(cast("dict[str, object]", data))
-        if "browser_visibility" not in raw and "headless" in raw:
-            # false was the old .env.template default, so it keeps the auto default (#1371)
-            raw["browser_visibility"] = "headless" if _truthy(raw["headless"]) else "auto"
-        if "browser_visibility" in raw:
-            raw["headless"] = raw["browser_visibility"] == "headless"
-        return raw
+        return resolve_browser_visibility_alias(cast("dict[str, object]", data))
 
     browser_engine: BrowserEngine = Field(
         default=BrowserEngine.PLAYWRIGHT,

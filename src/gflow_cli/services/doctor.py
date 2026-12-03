@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shlex
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -502,12 +503,14 @@ def _check_browser_proxy(settings: Settings) -> list[Finding]:
 
 def _check_unknown_keys() -> list[Finding]:
     """Flag gflow-looking keys in either .env file that nothing reads (#1726); names only."""
+    local = config_store.env_paths()[1]
     return [
         _finding(
             _UNKNOWN_KEYS,
             "warn",
             f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
-            f"correct or remove {key} in that file (`gflow config list --all` lists the keys)",
+            f"correct its spelling (`gflow config list --all` lists the keys) or remove it: "
+            f"gflow config unset {shlex.quote(key)}{' --local' if Path(path) == local else ''}",
         )
         for key, path in config_store.unknown_keys()
     ]

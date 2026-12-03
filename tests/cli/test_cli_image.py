@@ -667,7 +667,7 @@ class TestImageI2I:
             name="creative-director", version="1", model="gemini-2.5-flash", config_hash="z" * 64
         )
 
-        def fake_apply(text, tool_specs, *, category, quiet):  # noqa: ANN001, ANN202
+        def fake_apply(text, tool_specs, *, category, quiet, **_):  # noqa: ANN001, ANN003, ANN202
             assert category == "image"
             return "EXPANDED CINEMATIC", text, sentinel
 

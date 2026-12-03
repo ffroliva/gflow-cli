@@ -35,11 +35,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configuration from failed requests in stderr and MCP task replies, including replies of a task
   that fails before submit and of `gflow_edit_video` (#1721).
 
+- The `creative-director` and `storyboard` prompt tools now require camera position and
+  camera movement per shot
+  ([#1720](https://github.com/ffroliva/gflow-cli/issues/1720)). `creative-director` adds a
+  Camera component for video prompts (position, angle, framing, lens, movement with speed
+  and direction or "locked off", focus) next to Composition. `storyboard` requires every
+  panel to state framing, camera position and angle, lens, movement and speed (or "locked
+  off"), duration in seconds, and emphasis, uses a shot-scale coverage ladder, requires
+  consecutive panels to contrast in scale or angle, and keeps screen direction. The output
+  format is unchanged. Generation commands tell the model the target medium (`Target medium:
+  video` or `image`), so movement and duration are required for a video target only and an
+  image target states camera position and framing only; `gflow tools run` has no target and
+  keeps the untargeted instruction.
 - `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
   a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
 - `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
   in `<home>/.env` or `./.env` that nothing reads is a warning (names only, never values),
   so `gflow doctor` exits `33` where it exited `0` before.
+- `gflow config` reports what applies as well as what is stored
+  ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)). `get KEY` prints the applied
+  value and exits `1` with empty stdout when no value applies; `get --json` exits `0` for a
+  known key with `state`, `value`, `effective` and `via`, and `list --json` rows carry them too, as does
+  `gflow://config`. A deprecated key prints its stored value and a note naming what it
+  applies as; a key set only by a deprecated key is listed as
+  `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. A stored value the key
+  refuses applies nowhere: `get` exits `1` and its note names the value and the reason. `list`
+  ends with a count line, and `unset` removes an unknown `GFLOW_*` or `FLOW_CLI_*` key that
+  `list` reports. In `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before
+  the last `@` of the URL is hidden (`https://••••@host`), so a `user:password@` never prints.
+- An invalid value in a `.env` file or the environment now stops a command with the key as
+  written, its value (masked for a secret), the file or environment holding it, and the
+  exact `gflow config set` / `unset` command that repairs it, on stderr; `--json` prints one
+  Problem Details object with `key` and `origin`. The exit code (`11`) and problem type are
+  unchanged ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)).
 
 ### Fixed
 
@@ -49,6 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
+
+### Documentation
+
+- `docs/ARCHITECTURE.md` now documents the UI driver (`FlowUiDriver`, `get_ui_driver`), mode-control (`mode_control`, `UiMode`, `ensure_media_mode`, `ensure_agent_mode`), and MCP `no_spend` / `auth_status` boundaries, and refreshes the top-level module inventory against `src/gflow_cli/` ([#531](https://github.com/ffroliva/gflow-cli/issues/531)). The remaining Windows profile paths in `docs/SECURITY.md` and `docs/medium_tutorial.md` include the `ffroliva` author segment, and worked profile examples in `docs/AUTHENTICATION.md` use consistent placeholder accounts across canonical and mirrored docs.
 
 ## [0.112.0] — 2026-12-03
 

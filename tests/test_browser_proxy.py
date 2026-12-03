@@ -88,7 +88,8 @@ def test_cli_names_the_setting_once_without_pydantic_noise(
     reset_settings()
     result = CliRunner().invoke(main, ["doctor"])
     assert result.exit_code == 11
-    assert "GFLOW_CLI_BROWSER_PROXY — invalid proxy:" in result.output
+    assert result.output.count("GFLOW_CLI_BROWSER_PROXY=••••") == 1  # #1735: named once, masked
+    assert "\n  invalid proxy:" in result.output
     assert "Value error" not in result.output
     assert "s3cretPW" not in result.output
 
