@@ -27,6 +27,7 @@ from gflow_cli._cli_helpers import (
     help_json_path,
     output_format_option,
     spends_credits,
+    wants_json_output,
 )
 from gflow_cli.cli_audio import audio as _audio_group
 from gflow_cli.cli_cancel import cancel as _cancel_command
@@ -152,6 +153,7 @@ class _RootGroup(telemetry.CountingGroup):
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         # Shell completion parses resiliently; like Click's own --help, stay out of it.
+        ctx.meta[_ARGS_META] = list(args)
         path = None if ctx.resilient_parsing else help_json_path(self, args)
         if path is not None:
             tree = command_tree(self, path)
@@ -161,25 +163,15 @@ class _RootGroup(telemetry.CountingGroup):
         return super().parse_args(ctx, args)
 
 
-def _exit_on_invalid_settings(exc: PydanticValidationError) -> NoReturn:
-    """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback.
+_ARGS_META = "gflow.args"
 
-    Logging is not configured yet, so it renders directly.
-    """
-    from gflow_cli.errors import ConfigurationError
-    from gflow_cli.services.config_keys import is_gflow_key
 
-    first = exc.errors()[0]
-    field = ".".join(str(p) for p in first.get("loc", ())) or "(unknown)"
-    # A field with an alias reports the alias, which already carries the prefix.
-    key = field.upper() if is_gflow_key(field) else f"GFLOW_CLI_{field.upper()}"
-    console.print(
-        f"[red]{ConfigurationError.title}:[/red] "
-        f"{key} — "
-        f"{first.get('msg', 'invalid value').removeprefix('Value error, ')}"
-    )
-    console.print("[dim]Set a valid value, or unset it to use the default.[/dim]")
-    sys.exit(11)
+def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
+    """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback."""
+    from gflow_cli.cli_config import exit_on_invalid_settings
+
+    as_json = wants_json_output(main, ctx.meta.get(_ARGS_META, []))
+    exit_on_invalid_settings(exc, as_json=as_json, command=ctx.invoked_subcommand or "gflow")
 
 
 @click.group(cls=_RootGroup)
@@ -203,7 +195,7 @@ def main(ctx: click.Context, verbose: bool) -> None:
         if ctx.invoked_subcommand != "config":
             if isinstance(exc, UnicodeDecodeError):
                 raise
-            _exit_on_invalid_settings(exc)
+            _exit_on_invalid_settings(ctx, exc)
         configure_logging()
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(

@@ -104,9 +104,10 @@ def lookup(name: str) -> KeySpec | None:
     return REGISTRY.get(name.upper())
 
 
-def suggest(name: str) -> str | None:
-    canonical = [spec.name for spec in _SPECS]
-    close = difflib.get_close_matches(name.upper(), canonical, n=1, cutoff=0.75)
+def suggest(name: str, extra: tuple[str, ...] = ()) -> str | None:
+    """The closest known key, or one of *extra* (keys found in a file), to a mistyped *name*."""
+    candidates = [spec.name for spec in _SPECS] + [key.upper() for key in extra]
+    close = difflib.get_close_matches(name.upper(), candidates, n=1, cutoff=0.75)
     return close[0] if close else None
 
 

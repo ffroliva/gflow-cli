@@ -76,3 +76,23 @@ async def test_resource_is_read_fresh_every_call(mcp_server: Any, isolated_home:
     first = await _read(mcp_server)
     (isolated_home / ".env").write_text("GFLOW_CLI_MAX_CREDITS=41\n", encoding="utf-8")
     assert await _read(mcp_server) != first
+
+
+@pytest.mark.asyncio
+async def test_resource_carries_state_effective_and_the_alias_driven_key(
+    mcp_server: Any, isolated_home: Path
+) -> None:
+    """#1735: a canonical key that a deprecated key sets is listed, with what applies."""
+    (isolated_home / ".env").write_text(
+        f"GFLOW_CLI_HEADLESS=true\nGFLOW_CLI_LLM_API_KEY={SECRET}\n", encoding="utf-8"
+    )
+    rows = {s["key"]: s for s in json.loads(await _read(mcp_server))["settings"]}
+
+    visibility = rows["GFLOW_CLI_BROWSER_VISIBILITY"]
+    assert (visibility["state"], visibility["value"], visibility["effective"]) == (
+        "set",
+        None,
+        "headless",
+    )
+    assert visibility["note"] == "set by the deprecated GFLOW_CLI_HEADLESS=true"
+    assert rows["GFLOW_CLI_LLM_API_KEY"]["effective"] == "••••ghij"

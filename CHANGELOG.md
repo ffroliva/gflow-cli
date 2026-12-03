@@ -31,6 +31,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
   in `<home>/.env` or `./.env` that nothing reads is a warning (names only, never values),
   so `gflow doctor` exits `33` where it exited `0` before.
+- `gflow config` reports what applies as well as what is stored
+  ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)). `get KEY` prints the applied
+  value and exits `1` with empty stdout when no value applies; `get --json` always exits `0`
+  with `state`, `value` and `effective`, and `list --json` rows carry them too, as does
+  `gflow://config`. A deprecated key prints its stored value and a note naming what it
+  applies as; a key set only by a deprecated key is listed as
+  `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. `list` ends with a
+  count line, and `unset` removes an unknown `GFLOW_*` or `FLOW_CLI_*` key that `list`
+  reports.
+- An invalid value in a `.env` file or the environment now stops a command with the key as
+  written, its value (masked for a secret), the file or environment holding it, and the
+  exact `gflow config set` / `unset` command that repairs it, on stderr; `--json` prints one
+  Problem Details object with `key` and `origin`. The exit code (`11`) and problem type are
+  unchanged ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)).
 
 ### Fixed
 

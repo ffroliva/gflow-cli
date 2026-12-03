@@ -477,7 +477,9 @@ def test_get_show_origin_and_json(files: tuple[Path, Path]) -> None:
     doc = json.loads(_run("get", "gflow_cli_max_credits", "--json", "--show-origin").stdout)
     assert doc == {
         "key": "GFLOW_CLI_MAX_CREDITS",
+        "state": "set",
         "value": "5",
+        "effective": "5",
         "sensitive": False,
         "origin": "<home>/.env",
         "path": str(files[0]),
@@ -485,11 +487,11 @@ def test_get_show_origin_and_json(files: tuple[Path, Path]) -> None:
     }
 
 
-def test_get_of_an_unset_key_without_default_is_empty() -> None:
-    """S43."""
+def test_get_of_an_unset_key_without_default_exits_1_with_nothing_on_stdout() -> None:
+    """S43, as #1735 item 4 changed it: exit 1 when no value applies, as `git config --get`."""
     result = _run("get", "GFLOW_CLI_MAX_CREDITS")
 
-    assert (result.exit_code, result.stdout) == (0, "")
+    assert (result.exit_code, result.stdout) == (1, "")
 
 
 def test_get_of_an_unknown_key_suggests_the_closest() -> None:
@@ -604,3 +606,16 @@ def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     unset = _run("unset", "GFLOW_CLI_MAX_CREDITS", "--local")
     assert unset.exit_code == 0, unset.output
     assert CliRunner().invoke(main, ["docs"]).exit_code == 0
+
+
+def test_unset_removes_an_unknown_key_that_list_reports(files: tuple[Path, Path]) -> None:
+    """#1735 item 4."""
+    files[1].write_text("GFLOW_CLI_OLD_THING=1\nOTHER=2\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_OLD_THING", "--local")
+
+    assert (result.exit_code, result.stdout) == (
+        0,
+        f"removed GFLOW_CLI_OLD_THING from {files[1]}\n",
+    )
+    assert files[1].read_text(encoding="utf-8") == "OTHER=2\n"

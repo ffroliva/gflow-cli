@@ -28,10 +28,18 @@ class Sandbox:
     work: Path
     env: dict[str, str]
 
-    def config(self, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-        """Run ``gflow config``, require exit 0 and no trace of the secret in either stream."""
+    def config(
+        self, *args: str, stdin: str | None = None, expect: int = 0
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ``gflow config``, require exit *expect* and no trace of the secret anywhere."""
+        return self.run("config", *args, stdin=stdin, expect=expect)
+
+    def run(
+        self, *args: str, stdin: str | None = None, expect: int = 0
+    ) -> subprocess.CompletedProcess[str]:
+        """Run ``gflow ARGS``, require exit *expect* and no trace of the secret in either stream."""
         result = subprocess.run(
-            [str(self.gflow), "config", *args],
+            [str(self.gflow), *args],
             cwd=self.work,
             env=self.env,
             input=stdin,
@@ -41,7 +49,7 @@ class Sandbox:
             timeout=120,
             check=False,
         )
-        assert result.returncode == 0, f"config {args} exited {result.returncode}:\n{result.stderr}"
+        assert result.returncode == expect, f"{args} exited {result.returncode}:\n{result.stderr}"
         assert SECRET not in result.stdout + result.stderr
         return result
 
@@ -80,7 +88,7 @@ def test_set_get_list_unset_round_trip(sandbox: Sandbox) -> None:
 
     for key in (PLAIN, SECRET_KEY):
         sandbox.config("unset", key)
-        assert sandbox.config("get", key).stdout == ""
+        assert sandbox.config("get", key, expect=1).stdout == ""  # #1735: nothing applies
     assert home_env.read_text(encoding="utf-8") == ""
     assert not list(sandbox.work.iterdir())
 
@@ -149,3 +157,77 @@ async def test_mcp_resource_matches_config_list(sandbox: Sandbox) -> None:
     served["settings"] = [r for r in served["settings"] if r["key"] != lease]
     assert served == listed
     assert {r["key"]: r["value"] for r in served["settings"]}[SECRET_KEY] == "••••abcd"
+
+
+def test_get_reports_state_and_list_counts(sandbox: Sandbox) -> None:
+    """#1735 items 1 and 4: what applies, from a deprecated key too, and how many keys are set."""
+    (sandbox.work / ".env").write_text("GFLOW_CLI_HEADLESS=true\n", encoding="utf-8")
+    key = "GFLOW_CLI_BROWSER_VISIBILITY"
+
+    got = json.loads(sandbox.config("get", key, "--json").stdout)
+    assert (got["state"], got["value"], got["effective"], got["origin"]) == (
+        "set",
+        None,
+        "headless",
+        "./.env",
+    )
+    text = sandbox.config("get", "GFLOW_CLI_HEADLESS")
+    assert text.stdout == "true\n"
+    assert text.stderr == f"note: deprecated; applies as {key}=headless\n"
+    assert sandbox.config("get", "GFLOW_CLI_BROWSER_PROXY", expect=1).stdout == ""
+
+    lines = sandbox.config("list").stdout.splitlines()
+    assert f"{key}=headless   (from GFLOW_CLI_HEADLESS)" in lines
+    # GFLOW_CLI_HOME and GFLOW_CLI_UPDATE_CHECK come from the sandbox's environment.
+    assert lines[-1].startswith("4 keys set, 0 unknown; ")
+    assert lines[-1].endswith(" keys use their defaults (gflow config list --all)")
+
+
+def test_unset_removes_an_unknown_key(sandbox: Sandbox) -> None:
+    """#1735 item 4: the key `list` reports under unknown can be removed by `unset`."""
+    local_env = sandbox.work / ".env"
+    local_env.write_text("GFLOW_CLI_OLD_THING=1\nOTHER=2\n", encoding="utf-8")
+
+    typo = sandbox.config("unset", "GFLOW_CLI_OLD_THINGG", "--local", expect=2)
+    assert "did you mean GFLOW_CLI_OLD_THING?" in typo.stderr
+    removed = sandbox.config("unset", "GFLOW_CLI_OLD_THING", "--local")
+
+    assert removed.stdout == f"removed GFLOW_CLI_OLD_THING from {local_env}\n"
+    assert local_env.read_text(encoding="utf-8") == "OTHER=2\n"
+    assert "unknown:" not in sandbox.config("list").stdout
+
+
+def test_startup_error_names_the_repair_in_text_and_json(sandbox: Sandbox) -> None:
+    """#1735 item 3, through the installed entry point and real streams."""
+    local_env = sandbox.work / ".env"
+    local_env.write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+
+    text = sandbox.run("docs", expect=11)
+    assert text.stdout == ""
+    assert f"Configuration error: GFLOW_CLI_MAX_CREDITS=-1 in ./.env ({local_env}):" in text.stderr
+    assert "-> Fix it: gflow config set GFLOW_CLI_MAX_CREDITS <value> --local" in text.stderr
+    assert "or use the default: gflow config unset GFLOW_CLI_MAX_CREDITS --local" in text.stderr
+    assert "Docs: gflow docs configuration" in text.stderr
+
+    error = json.loads(sandbox.run("capabilities", "--json", expect=11).stdout)["error"]
+    assert error["type"] == "https://gflow-cli.dev/errors/configuration"
+    assert (error["key"], error["origin"]) == ("GFLOW_CLI_MAX_CREDITS", str(local_env))
+    assert error["remediation_hint"] == "gflow config unset GFLOW_CLI_MAX_CREDITS --local"
+
+    sandbox.config("unset", "GFLOW_CLI_MAX_CREDITS", "--local")
+    sandbox.run("docs")
+
+
+@pytest.mark.parametrize("args", [("docs",), ("capabilities", "--json"), ("mcp", "run")])
+def test_startup_error_never_prints_proxy_credentials(
+    sandbox: Sandbox, args: tuple[str, ...]
+) -> None:
+    """#1735: the adversarial case, including the structured ``error_raised`` log line."""
+    password = "hunter2secret"
+    proxy = f"http://user:{password}@127.0.0.1:9"
+    (sandbox.work / ".env").write_text(f"GFLOW_CLI_BROWSER_PROXY={proxy}\n", encoding="utf-8")
+
+    result = sandbox.run(*args, expect=11)
+
+    assert password not in result.stdout + result.stderr
+    assert "error_raised" in result.stderr

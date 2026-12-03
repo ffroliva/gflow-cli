@@ -290,7 +290,8 @@ def test_origin_env_local_home_default(
     assert config_store.get("GFLOW_CLI_MAX_CREDITS") == config_store.Entry(
         "GFLOW_CLI_MAX_CREDITS", None, "default", None, False
     )
-    assert config_store.get("GFLOW_CLI_CONCURRENCY").value == "1"
+    concurrency = config_store.get("GFLOW_CLI_CONCURRENCY")
+    assert (concurrency.value, concurrency.effective, concurrency.state) == (None, "1", "unset")
 
     home_env.write_text("GFLOW_CLI_MAX_CREDITS=3\n", encoding="utf-8")
     entry = config_store.get("gflow_cli_max_credits")
@@ -308,13 +309,13 @@ def test_origin_env_local_home_default(
 
 
 def test_defaults_are_rendered_as_dotenv_text() -> None:
-    assert config_store.get("GFLOW_CLI_UPDATE_CHECK").value == "true"
-    assert config_store.get("GFLOW_CLI_LOG_LEVEL").value == "WARNING"
-    assert config_store.get("GFLOW_CLI_LEASE_WAIT_SECONDS").value == "0.0"
-    assert config_store.get("GFLOW_CLI_OUTPUT_DIR").value == str(
+    assert config_store.get("GFLOW_CLI_UPDATE_CHECK").effective == "true"
+    assert config_store.get("GFLOW_CLI_LOG_LEVEL").effective == "WARNING"
+    assert config_store.get("GFLOW_CLI_LEASE_WAIT_SECONDS").effective == "0.0"
+    assert config_store.get("GFLOW_CLI_OUTPUT_DIR").effective == str(
         Settings.model_fields["output_dir"].get_default(call_default_factory=True)
     )
-    assert config_store.get("GFLOW_CLI_PROJECT_NAME").value is None
+    assert config_store.get("GFLOW_CLI_PROJECT_NAME").effective is None
 
 
 def test_alias_precedence_follows_settings_across_files(files: tuple[Path, Path]) -> None:
@@ -388,7 +389,8 @@ def test_single_auto_picked_profile_reports_default() -> None:
     profile_store.profile_dir("solo").mkdir(parents=True)
     profile_store.config_path().write_text("", encoding="utf-8")
     entry = config_store.get("GFLOW_CLI_PROFILE")
-    assert (entry.value, entry.origin, entry.path) == ("solo", "default", None)
+    assert (entry.value, entry.effective) == (None, "solo")
+    assert (entry.origin, entry.path) == ("default", None)
 
 
 @pytest.mark.parametrize(
@@ -418,7 +420,8 @@ def test_telemetry_origin_names_the_source_that_switches_it_off(
     entry = config_store.get("GFLOW_CLI_TELEMETRY")
 
     assert entry.origin == origin
-    assert entry.value == ("on" if origin == "default" else "off")
+    assert entry.effective == ("on" if origin == "default" else "off")
+    assert entry.value == (None if origin == "default" else "off")
     if origin in ("./.env", "<home>/.env"):
         assert entry.path == str(local_env if where == "local" else home_env)
     assert (entry.note is None) if note is None else (note in (entry.note or ""))
@@ -470,10 +473,10 @@ def test_as_json_shape(files: tuple[Path, Path]) -> None:
 
     assert plain["schema"] == 1
     assert plain["paths"] == {"home": str(home_env), "local": str(local_env)}
-    assert {"key": "GFLOW_CLI_MAX_CREDITS", "value": "3", "sensitive": False} in plain["settings"]
+    row = {"key": "GFLOW_CLI_MAX_CREDITS", "state": "set", "value": "3", "effective": "3"}
+    assert {**row, "sensitive": False} in plain["settings"]
     assert {
-        "key": "GFLOW_CLI_MAX_CREDITS",
-        "value": "3",
+        **row,
         "sensitive": False,
         "origin": "<home>/.env",
         "path": str(home_env),
@@ -511,7 +514,7 @@ def test_profile_keeps_its_value_and_origin_while_a_file_value_is_invalid(
     if explicit:
         assert (entry.value, entry.origin, entry.path) == ("work", "config.toml", str(config))
     else:
-        assert (entry.value, entry.origin, entry.path) == ("work", "default", None)
+        assert (entry.value, entry.effective, entry.origin) == (None, "work", "default")
 
 
 def test_unreadable_file_is_a_configuration_error(files: tuple[Path, Path]) -> None:
@@ -738,3 +741,110 @@ def test_delegated_key_is_refused_by_the_service(name: str, files: tuple[Path, P
 
 def test_env_paths_are_absolute(files: tuple[Path, Path]) -> None:
     assert config_store.env_paths() == files
+
+
+# --- #1735: what applies, computed from the files, matches Settings ---------------------------
+
+_UNRELATED_INVALID = "GFLOW_CLI_MAX_CREDITS=-1"
+_DRIVEN_CASES = [
+    "GFLOW_CLI_HEADLESS=true",
+    "GFLOW_CLI_HEADLESS=false",
+    "GFLOW_CLI_PREFER_CLASSIC=true",
+    "GFLOW_CLI_PREFER_CLASSIC=false",
+    "GFLOW_CLI_FORCE_AGENT_UI=true",
+    "GFLOW_CLI_PREFER_CLASSIC=true\nGFLOW_CLI_FORCE_AGENT_UI=true",
+    "GFLOW_CLI_HEADLESS=true\nGFLOW_CLI_BROWSER_VISIBILITY=headed",
+]
+_PARITY_KEYS = sorted(k for k in WRITABLE if k != "GFLOW_CLI_MAX_CREDITS")
+
+
+def _applied(spec_name: str) -> str | None:
+    """What Settings (and resolve_ui_mode, for the UI mode) applies for *spec_name*."""
+    from gflow_cli.config import get_settings, resolve_ui_mode
+
+    if spec_name == "GFLOW_CLI_UI_MODE":
+        return resolve_ui_mode().value
+    spec = lookup(spec_name)
+    assert spec is not None and spec.field is not None
+    value = _render(getattr(get_settings(), spec.field))
+    return config_store.mask(spec, value) if spec.sensitive and value else value
+
+
+def _effective_beside_an_invalid_value(local_env: Path, lines: str, key: str) -> str | None:
+    """``effective`` read while another file value stops Settings, then Settings without it."""
+    local_env.write_text(f"{lines}\n{_UNRELATED_INVALID}\n", encoding="utf-8")
+    reset_settings()
+    with pytest.raises(ValueError):  # pydantic's ValidationError is a ValueError
+        Settings()
+    effective = config_store.get(key).effective
+    local_env.write_text(f"{lines}\n", encoding="utf-8")
+    reset_settings()
+    return effective
+
+
+@pytest.mark.parametrize("key", _PARITY_KEYS)
+def test_effective_of_an_unset_key_matches_settings(files: tuple[Path, Path], key: str) -> None:
+    if key == "GFLOW_CLI_HOME":
+        pytest.skip("the fixture sets the home in the environment")
+    effective = _effective_beside_an_invalid_value(files[1], "", key)
+    assert effective == _applied(key)
+
+
+@pytest.mark.parametrize("key", _PARITY_KEYS)
+def test_effective_of_an_empty_value_matches_settings(files: tuple[Path, Path], key: str) -> None:
+    if key == "GFLOW_CLI_HOME":
+        pytest.skip("the fixture sets the home in the environment")
+    effective = _effective_beside_an_invalid_value(files[1], f"{key}=", key)
+    try:
+        applied = _applied(key)
+    except ValueError:
+        return  # Settings refuses an empty value for this field: nothing applies to compare
+    assert effective == applied
+
+
+@pytest.mark.parametrize("lines", _DRIVEN_CASES)
+@pytest.mark.parametrize("key", ["GFLOW_CLI_BROWSER_VISIBILITY", "GFLOW_CLI_UI_MODE"])
+def test_effective_of_an_alias_driven_key_matches_settings(
+    files: tuple[Path, Path], lines: str, key: str
+) -> None:
+    effective = _effective_beside_an_invalid_value(files[1], lines, key)
+    assert effective == _applied(key)
+
+
+def test_unset_unknown_removes_only_that_line(files: tuple[Path, Path]) -> None:
+    files[1].write_text("A=1\ngflow_cli_old_thing=2\nGFLOW_CLI_LOG_LEVEL=DEBUG\n", encoding="utf-8")
+
+    key, path = config_store.unset_unknown("GFLOW_CLI_OLD_THING", local=True)
+
+    assert (key, path) == ("gflow_cli_old_thing", files[1])
+    assert files[1].read_text(encoding="utf-8") == "A=1\nGFLOW_CLI_LOG_LEVEL=DEBUG\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("GFLOW_CLI_OLD_THINGG", "did you mean GFLOW_CLI_OLD_THING?"),
+        ("OTHER_TOOL_KEY", "unknown key OTHER_TOOL_KEY"),
+    ],
+)
+def test_unset_unknown_refuses_without_touching_the_file(
+    files: tuple[Path, Path], name: str, message: str
+) -> None:
+    before = b"OTHER_TOOL_KEY=1\r\nGFLOW_CLI_OLD_THING=2\r\n"
+    files[1].write_bytes(before)
+
+    with pytest.raises(ConfigUsageError, match=message):
+        config_store.unset_unknown(name, local=True)
+
+    assert files[1].read_bytes() == before
+
+
+def test_unset_unknown_reads_only_the_target_file(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_OLD_THING=2\n", encoding="utf-8")
+
+    with pytest.raises(ConfigUsageError):
+        config_store.unset_unknown("GFLOW_CLI_OLD_THING", local=False)
+
+    files[0].write_text("GFLOW_CLI_OLD_THING=2\n", encoding="utf-8")
+    assert config_store.unset_unknown("GFLOW_CLI_OLD_THING", local=False)[1] == files[0]
+    assert files[1].read_text(encoding="utf-8") == "GFLOW_CLI_OLD_THING=2\n"

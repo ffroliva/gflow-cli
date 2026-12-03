@@ -740,7 +740,7 @@ The home used for the first file is resolved from the `GFLOW_CLI_HOME` env var, 
 
 Variables already set in the actual environment always beat both `.env` files. Anything explicitly passed on the CLI beats everything else.
 
-An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`). `gflow config` still runs so the value can be repaired: `gflow config list --show-origin` names the file each value comes from.
+An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), on stderr, naming the key as written, its value (masked for a secret), the file or the environment that holds it, and the command that repairs it; `--json` prints one Problem Details object with `key` and `origin`. `gflow config` still runs so the value can be repaired. See [Troubleshooting](#troubleshooting).
 
 Use [`.env.template`](../.env.template) as your starting point:
 
@@ -757,6 +757,8 @@ Recipes for common setups (another output drive, cloud storage, JSON logs in CI,
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| `Configuration error: KEY=VALUE in ./.env (PATH):` (exit 11) on every command but `gflow config` | A value in a `.env` file or the environment fails validation | Run the `-> Fix it:` line: `gflow config set KEY <value>` (`--local` for `./.env`), `gflow config unset KEY` for the default, or `unset KEY` in the shell for the environment |
+| `gflow config get KEY` prints nothing and exits 1 | No value applies: the key is unset and has no default | `gflow config get KEY --json` reports `state`, `value` and `effective` |
 | `FileNotFoundError: $GFLOW_CLI_HOME/profile_default not found` | First run, no auth yet | `gflow auth login` |
 | `AuthExpiredError` | Cookies expired or revoked | `gflow auth login --profile <name>` |
 | A run stops on an account chooser, consent or verification screen (`FlowAccountChooserError`, exit 38) | Google wants a person to answer that screen | `gflow auth login --profile <name>` and clear it there; the login window is always visible. Making the generation window visible does not help: the run gives up within 30 s. See [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](#gflow_cli_browser_window_position) |

@@ -570,6 +570,31 @@ def help_json_path(root: click.Group, args: list[str]) -> tuple[str, ...] | None
     ``click.shell_completion`` does, so option widths, option values and unknown commands
     are Click's, not a guess from the raw tokens.
     """
+    for cmd, ctx, opts, path in _parsed_levels(root, args):
+        help_option = cmd.get_help_option(ctx)
+        if help_option and help_option.name in opts and "help_json" in opts:
+            return path
+    return None
+
+
+def wants_json_output(root: click.Group, args: list[str]) -> bool:
+    """Whether *args* ask the command they name for JSON (``--json`` or ``-o json``).
+
+    For a failure raised before the command runs: Click's own parser decides, as for
+    ``--help --json``, so a ``--json`` that is another option's value does not count.
+    """
+    *_, (cmd, _, opts, _) = _parsed_levels(root, args)
+    if not any(p.name == "json_alias" for p in cmd.params):
+        return False
+    formats = (p.name for p in cmd.params if isinstance(p, OutputFormatOption) and p.name)
+    chosen = (str(opts.get(name, "")).lower() for name in formats)
+    return "help_json" in opts or "json" in chosen
+
+
+def _parsed_levels(
+    root: click.Group, args: list[str]
+) -> Iterator[tuple[click.Command, click.Context, dict[str, Any], tuple[str, ...]]]:
+    """Each command level *args* reach, with its options parsed leniently and its path."""
     cmd: click.Command = root
     ctx = click.Context(root, info_name="gflow", resilient_parsing=True)
     path: list[str] = []
@@ -577,14 +602,12 @@ def help_json_path(root: click.Group, args: list[str]) -> tuple[str, ...] | None
         parser = cmd.make_parser(ctx)
         _HELP_JSON_FLAG.add_to_parser(parser, ctx)
         opts, rest, _ = parser.parse_args(args=list(args))
-        help_option = cmd.get_help_option(ctx)
-        if help_option and help_option.name in opts and "help_json" in opts:
-            return tuple(path)
+        yield cmd, ctx, opts, tuple(path)
         if not isinstance(cmd, click.Group) or not rest:
-            return None
+            return
         name, sub, args = cmd.resolve_command(ctx, rest)
         if sub is None or name is None:
-            return None
+            return
         cmd = sub
         path.append(sub.name or name)  # an alias resolves to the leaf's own name
         ctx = click.Context(sub, parent=ctx, info_name=name, resilient_parsing=True)

@@ -646,7 +646,9 @@ def test_unknown_keys_flag_each_key_and_file_never_the_value(
     ):
         assert key in row.summary
         assert safe_path_text(path) in row.summary
-        assert key in row.remediation
+    # #1735: `gflow config unset` removes an unknown key from the file that holds it.
+    assert rows[0].remediation.endswith("gflow config unset GFLOW_CLI_MAX_CREDIT --local")
+    assert rows[1].remediation.endswith("gflow config unset FLOW_CLI_TYPO")
     assert "secret" not in repr(report)
     assert report.overall_status == "issues"
 
