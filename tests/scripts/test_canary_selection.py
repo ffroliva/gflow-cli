@@ -62,9 +62,11 @@ def _pytestmark(body: list[ast.stmt]) -> set[str]:
 
 def _param_cases(call: ast.Call) -> list[tuple[str, set[str]]]:
     """(id, marks) per case of one ``parametrize``; a ``pytest.param`` carries its own marks."""
-    values = call.args[1] if len(call.args) > 1 else None
+    kwargs = {k.arg: k.value for k in call.keywords}
+    values = call.args[1] if len(call.args) > 1 else kwargs.get("argvalues")
     if not isinstance(values, ast.List | ast.Tuple):
-        return [("?", set())]  # computed values: unknown ids, no per-case marks
+        # Computed values: ids unknown, so any mark inside lands on an unexpected "?" case.
+        return [("?", _mark_names(values))]
     cases: list[tuple[str, set[str]]] = []
     for index, value in enumerate(values.elts):
         marks: set[str] = set()
@@ -146,12 +148,18 @@ def test_the_scan_sees_parameter_cases_class_methods_and_bare_marks() -> None:
         "import pytest\nfrom pytest import mark\n"
         "@pytest.mark.parametrize('v', [pytest.param('a', marks=pytest.mark.canary), 'b'])\n"
         "def test_p(v): ...\n"
+        "@pytest.mark.parametrize('v', argvalues=[pytest.param('c', marks=[mark.canary])])\n"
+        "def test_kw(v): ...\n"
         "class TestK:\n"
         "    @mark.canary\n"
         "    def test_m(self): ...\n"
     )
     found = _tests_in(ast.parse(source).body, set(), "")
-    assert {n for n, m in found.items() if "canary" in m} == {"test_p[a]", "TestK::test_m"}
+    assert {n for n, m in found.items() if "canary" in m} == {
+        "test_p[a]",
+        "test_kw[c]",
+        "TestK::test_m",
+    }
 
 
 def _runner() -> Any:
