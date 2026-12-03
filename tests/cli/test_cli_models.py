@@ -166,13 +166,18 @@ def _mcp_entries() -> list[dict[str, Any]]:
     return [m for kind in ("image", "video") for m in catalog[kind]["models"]]
 
 
-def test_models_show_json_is_the_mcp_entry_for_that_model() -> None:
+@pytest.mark.parametrize(
+    ("model_id", "entry"),
+    [(i, e) for e in _mcp_entries() for i in (e["name"], *e["aliases"])],
+    ids=lambda v: v if isinstance(v, str) else "",
+)
+def test_models_show_json_is_the_mcp_entry_for_that_model(
+    model_id: str, entry: dict[str, Any]
+) -> None:
     """One serializer: `show --json` emits exactly what gflow_list_models carries."""
-    for entry in _mcp_entries():
-        for model_id in (entry["name"], *entry["aliases"]):
-            result = _invoke("show", model_id, "--json")
-            assert result.exit_code == 0, result.output
-            assert json.loads(result.output) == entry, model_id
+    result = _invoke("show", model_id, "--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == entry, model_id
 
 
 def test_models_show_matches_case_insensitively() -> None:

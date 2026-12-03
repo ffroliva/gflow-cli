@@ -65,21 +65,19 @@ def _leaks(result: Result) -> list[str]:
     return [m for m in (LEFT, RIGHT) if m in out]
 
 
+@pytest.mark.parametrize("channel", CHANNELS, ids=" ".join)
 @pytest.mark.parametrize("sep", SEPARATORS)
 @pytest.mark.parametrize("shape", sorted(SHAPES))
 def test_no_part_of_a_url_password_reaches_any_output(
-    monkeypatch: pytest.MonkeyPatch, shape: str, sep: str
+    monkeypatch: pytest.MonkeyPatch, shape: str, sep: str, channel: tuple[str, ...]
 ) -> None:
+    """One CLI invocation per case, so every channel is its own test."""
     key = "GFLOW_CLI_STORAGE_URI" if shape == "storage" else "GFLOW_CLI_LLM_BASE_URL"
     monkeypatch.setenv(key, SHAPES[shape].format(pw=f"{LEFT}{sep}{RIGHT}"))
 
-    leaked = {
-        " ".join(args): found
-        for args in CHANNELS
-        if (found := _leaks(_run(*(a.format(key=key) for a in args))))
-    }
+    result = _run(*(a.format(key=key) for a in channel))
 
-    assert leaked == {}
+    assert _leaks(result) == [], " ".join(channel)
 
 
 def test_set_of_a_credentialed_storage_uri_echoes_no_password() -> None:
