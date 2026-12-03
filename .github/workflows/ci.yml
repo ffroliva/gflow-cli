@@ -376,7 +376,7 @@ jobs:
           mkdir -p ~/.cache/apt-archives
           sudo cp ~/.cache/apt-archives/*.deb /var/cache/apt/archives/ 2>/dev/null || true
           uv run playwright install chromium --with-deps
-          cp /var/cache/apt/archives/*.deb ~/.cache/apt-archives/
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/apt-archives/ {} +
 
       - name: Test shard + coverage
         if: matrix.shard != 'e2e'
