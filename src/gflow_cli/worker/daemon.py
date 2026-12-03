@@ -266,6 +266,7 @@ class FlowWorker:
         # Mutable holder so the observer sees the project id once it is resolved —
         # an image task may auto-create its Flow project inside the client block.
         checkpoint_project_id: list[str | None] = [task.payload.get("project_id")]
+        tool_warnings: list[dict[str, str]] = []
 
         def save_checkpoint(
             phase: str,
@@ -294,7 +295,7 @@ class FlowWorker:
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
                     missing_media_ids=missing_media_ids,
-                    result_warnings=result_warnings or (),
+                    result_warnings=[*(result_warnings or ()), *tool_warnings],
                 )
             except Exception as exc:
                 logger.warning(
@@ -386,6 +387,7 @@ class FlowWorker:
                             project_id=project_flow_id,
                             tool_specs=tuple(task.payload.get("tool_specs", ())),
                             quiet=True,
+                            warning_sink=tool_warnings,
                         )
 
                         async def _generate(request: GenerateImageRequest) -> list[GeneratedImage]:
@@ -562,6 +564,7 @@ class FlowWorker:
                             project_id=project_id,
                             tool_specs=tuple(task.payload.get("tool_specs", ())),
                             quiet=True,
+                            warning_sink=tool_warnings,
                         )
 
                         def on_started(started: VideoStarted) -> None:

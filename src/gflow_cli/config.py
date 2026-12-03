@@ -81,8 +81,8 @@ def warn_if_removed_gemini_key_set(env: Mapping[str, str] | None = None) -> bool
         "The prompt tools now use any OpenAI-compatible endpoint: set "
         "GFLOW_CLI_LLM_API_KEY (your existing Google key still works against the "
         "default endpoint), and optionally GFLOW_CLI_LLM_BASE_URL / "
-        "GFLOW_CLI_LLM_MODEL. Until you do, --tool silently leaves prompts "
-        "unchanged. See docs/CONFIGURATION.md.",
+        "GFLOW_CLI_LLM_MODEL. Until you do, generation --tool calls use the original "
+        "prompt with a warning. See docs/CONFIGURATION.md.",
         DeprecationWarning,
         stacklevel=2,
     )
@@ -472,6 +472,12 @@ class Settings(BaseSettings):
             "A tool's TOML config.model pin takes precedence. "
             "Override via GFLOW_CLI_LLM_MODEL."
         ),
+    )
+    llm_timeout: float = Field(
+        default=20.0, gt=0, description="Per-attempt prompt-tool LLM timeout in seconds."
+    )
+    llm_max_total_seconds: float = Field(
+        default=60.0, gt=0, description="Total prompt-tool LLM retry budget in seconds."
     )
     transcribe_model: str = Field(
         default="whisper-1",

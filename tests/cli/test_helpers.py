@@ -219,6 +219,26 @@ def test_apply_tool_option_no_tools_is_identity() -> None:
     assert applied is None
 
 
+def test_apply_tool_option_warns_and_falls_back_when_expansion_fails(monkeypatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(prompt, prompt, False),
+    )
+    warnings: list[dict[str, str]] = []
+    sent, original, applied = _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+
+    assert sent == "story premise"
+    assert original is None
+    assert applied is None
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+
+
 def test_apply_tool_option_unknown_tool_raises_usage_error() -> None:
     import click
     import pytest

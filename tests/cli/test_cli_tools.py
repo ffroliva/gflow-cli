@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 from click.testing import CliRunner
 
@@ -22,7 +20,7 @@ def test_tools_show_lists_styles() -> None:
     assert "cinema" in result.output.lower()
 
 
-def test_tools_run_json_when_unconfigured_falls_back(
+def test_tools_run_json_when_unconfigured_fails(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: object,  # noqa: ARG001 — configures structlog LogCapture before invoke
 ) -> None:
@@ -43,11 +41,9 @@ def test_tools_run_json_when_unconfigured_falls_back(
     result = CliRunner().invoke(
         main,
         ["tools", "run", "creative-director", "cat in space", "--json"],
-        catch_exceptions=False,
     )
-    assert result.exit_code == 0
-    payload = json.loads(result.output)
-    assert payload["name"] == "creative-director"
-    assert payload["original"] == "cat in space"
-    assert payload["was_expanded"] is False  # no key → graceful fallback
-    assert payload["expanded"] == "cat in space"
+    assert result.exit_code != 0
+    from gflow_cli.errors import NetworkError
+
+    assert isinstance(result.exception, NetworkError)
+    assert "prompt expansion failed" in str(result.exception).lower()

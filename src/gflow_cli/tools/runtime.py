@@ -168,6 +168,8 @@ def _apply_tool(
             # is what stopped a non-Google gateway from working at all.
             model=resolve_model(spec.config.model, settings.llm_model, settings.llm_base_url),
             system_instruction=instruction,
+            timeout=spec.config.timeout or settings.llm_timeout,
+            max_total_seconds=settings.llm_max_total_seconds,
             max_input_chars=spec.config.max_input_chars,
             max_output_chars=spec.config.max_output_chars,
         )

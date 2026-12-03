@@ -157,6 +157,7 @@ class ExpansionResult:
     original: str
     expanded: str
     was_expanded: bool
+    failure_reason: str | None = None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -366,19 +367,31 @@ class PromptExpander:
             "prompt_expander_not_configured",
             reason="set GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL",
         )
-        return ExpansionResult(original=prompt, expanded=prompt, was_expanded=False)
+        return ExpansionResult(
+            original=prompt,
+            expanded=prompt,
+            was_expanded=False,
+            failure_reason="prompt-tool LLM is not configured",
+        )
 
     def _finish(self, prompt: str, expanded: str | None, event: str) -> ExpansionResult:
         """Clean, truncate and wrap a raw model response."""
         if not expanded:
-            return ExpansionResult(prompt, prompt, was_expanded=False)
+            return ExpansionResult(
+                prompt, prompt, was_expanded=False, failure_reason="prompt-tool LLM request failed"
+            )
         cleaned = _clean(expanded)[: self._max_output_chars]
         if not cleaned:
             # Whitespace/quote-only candidate cleans to empty. Returning it
             # would feed an empty prompt to the generator and abort a valid
             # run — fall back to the original to honor the "never fatal" contract.
             log.warning("prompt_expander_empty_response")
-            return ExpansionResult(prompt, prompt, was_expanded=False)
+            return ExpansionResult(
+                prompt,
+                prompt,
+                was_expanded=False,
+                failure_reason="prompt-tool LLM returned no usable text",
+            )
         log.info(event, original_len=len(prompt), expanded_len=len(cleaned), model=self._model)
         return ExpansionResult(prompt, cleaned, was_expanded=True)
 

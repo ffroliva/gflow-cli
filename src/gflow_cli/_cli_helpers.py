@@ -606,10 +606,11 @@ def apply_tool_option(
     *,
     category: Literal["image", "video"],
     quiet: bool,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> tuple[str, str | None, AppliedTool | None]:
     """Apply ``--tool name[:k=v]`` specs in sequence. Returns ``(prompt_to_send,
     original_prompt|None, applied_tool|None)``. Unknown tool / wrong category →
-    UsageError (pre-network).
+    UsageError (pre-network). ``warning_sink`` collects failures for queued MCP replies.
 
     ``applied_tool`` is the provenance snapshot of the LAST tool that rewrote the
     prompt — recorded in ``operations.metadata_json.tool``. It is built from the
@@ -663,11 +664,23 @@ def apply_tool_option(
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
             _warn_tool_skipped(spec.title, quiet=quiet)
+            _record_prompt_tool_warning(warning_sink, spec.name)
     return current, (original if changed else None), applied
 
 
 #: Latch so a 50-prompt batch emits one notice, not fifty.
 _tool_skip_notified = False
+
+
+def _record_prompt_tool_warning(warning_sink: list[dict[str, str]] | None, tool_name: str) -> None:
+    if warning_sink is not None:
+        warning_sink.append(
+            {
+                "type": "prompt_tool_fallback",
+                "tool": tool_name,
+                "message": "Prompt tool expansion failed; the original prompt was used.",
+            }
+        )
 
 
 def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
@@ -684,7 +697,7 @@ def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
         return
     _tool_skip_notified = True
     click.secho(
-        f"{title} skipped — the prompt was sent unchanged. Check "
+        f"{title} skipped — the prompt was sent unchanged. "
         "GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, or run "
         '`gflow tools run <tool> "test" --json` to see why.',
         err=True,

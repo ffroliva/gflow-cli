@@ -92,6 +92,12 @@ def run_tool(
     spec = get_tool(name)
     options = {"style": style} if style else {}
     result = apply_tool(spec, text, options)
+    if not result.was_expanded:
+        from gflow_cli.errors import NetworkError
+
+        raise NetworkError(
+            detail=f"Prompt expansion failed: {result.failure_reason or 'unknown LLM error'}."
+        )
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(
             {

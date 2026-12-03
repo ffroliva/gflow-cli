@@ -56,6 +56,27 @@ def test_codec_decodes_edit_payload_and_warns_retiring(tmp_path: Path) -> None:
     assert warns["warnings"][0]["type"] == "model_retiring"
 
 
+def test_codec_returns_prompt_tool_fallback_warning() -> None:
+    task = QueueTask(
+        task_id="t-2",
+        profile_name="p1",
+        task_type="t2v",
+        status="completed",
+        payload={"tool_specs": ["storyboard"]},
+        checkpoint={
+            "result_warnings": [
+                {
+                    "type": "prompt_tool_fallback",
+                    "tool": "storyboard",
+                    "message": "Prompt tool expansion failed; the original prompt was used.",
+                }
+            ]
+        },
+    )
+    warnings = codec.task_warnings(task)["warnings"]
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+
+
 @pytest.mark.asyncio
 async def test_mcp_edit_video_validation_and_confinement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

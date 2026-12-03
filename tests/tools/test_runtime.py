@@ -32,11 +32,14 @@ def test_apply_tool_unwraps_secret_llm_api_key(monkeypatch: pytest.MonkeyPatch) 
     not the SecretStr wrapper (issue #474) — otherwise the gateway would get
     'Authorization: Bearer **********'."""
     monkeypatch.setenv("GFLOW_CLI_LLM_API_KEY", "sk-raw-unwrapped")
+    monkeypatch.setenv("GFLOW_CLI_LLM_TIMEOUT", "45")
+    monkeypatch.setenv("GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "120")
     reset_settings()
     captured: dict[str, object] = {}
 
     def fake_expander(api_key: object, **kwargs: object) -> MagicMock:
         captured["api_key"] = api_key
+        captured.update(kwargs)
         mock = MagicMock()
         mock.expand.return_value = ExpansionResult(
             original="cat", expanded="cat", was_expanded=False
@@ -47,6 +50,28 @@ def test_apply_tool_unwraps_secret_llm_api_key(monkeypatch: pytest.MonkeyPatch) 
         apply_tool(get_tool("creative-director"), "cat", {})
 
     assert captured["api_key"] == "sk-raw-unwrapped"
+    assert captured["timeout"] == 45.0
+    assert captured["max_total_seconds"] == 120.0
+
+
+def test_tool_timeout_overrides_global_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GFLOW_CLI_LLM_TIMEOUT", "45")
+    reset_settings()
+    spec = get_tool("creative-director").model_copy(
+        update={"config": get_tool("creative-director").config.model_copy(update={"timeout": 90})}
+    )
+    captured: dict[str, object] = {}
+
+    def fake_expander(_api_key: object, **kwargs: object) -> MagicMock:
+        captured.update(kwargs)
+        mock = MagicMock()
+        mock.expand.return_value = ExpansionResult("cat", "cat", False)
+        return mock
+
+    with patch("gflow_cli.tools.runtime.PromptExpander", side_effect=fake_expander):
+        apply_tool(spec, "cat", {})
+
+    assert captured["timeout"] == 90
 
 
 def test_apply_tool_strips_banned_from_output() -> None:

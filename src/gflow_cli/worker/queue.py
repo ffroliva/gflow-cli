@@ -73,7 +73,7 @@ def make_checkpoint_document(
         doc["catalog_operation_id"] = catalog_operation_id
     if missing_media_ids:  # #1477: images made but not saved (a partial result)
         doc["missing_media_ids"] = list(missing_media_ids)
-    if result_warnings:  # #1534: saved-file checks; type, media id and numbers only
+    if result_warnings:  # e.g. saved-file checks or prompt-tool fallback; redacted facts only
         doc["result_warnings"] = list(result_warnings)
     return doc
 

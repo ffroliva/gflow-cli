@@ -36,6 +36,7 @@ class ToolConfig(BaseModel):
     domains: tuple[DomainMode, ...] = ()
     max_input_chars: int = 4000
     max_output_chars: int = 3500
+    timeout: float | None = Field(default=None, gt=0)
 
     def domain(self, name: str | None, category: DomainCategory | None = None) -> DomainMode | None:
         """Resolve a domain by *name*, optionally gated to a *category*.

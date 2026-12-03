@@ -137,7 +137,8 @@ prompt the tool left unchanged is never altered.
 
 The `PromptExpander` ([`expander.py`](../src/gflow_cli/tools/expander.py)) is
 stdlib-only (`urllib`) and bounded. `expand()` returns the original prompt with
-`was_expanded=False` — never raising — in every degraded case:
+`was_expanded=False` in every degraded case. Generation `--tool` calls warn and continue;
+`gflow tools run` returns a typed error on this result:
 
 - Neither `GFLOW_CLI_LLM_API_KEY` nor `GFLOW_CLI_LLM_BASE_URL` is set.
 - `GFLOW_CLI_LLM_BASE_URL` is wrong (bad host, missing `/v1`).
