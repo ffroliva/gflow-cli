@@ -115,7 +115,10 @@ _MCP_EXEMPT: dict[str, str] = {
     # Not a gap: the twin is a resource, not a tool (a document an agent reads before
     # planning, like gflow://docs/*). tests/mcp/test_capabilities.py holds the two
     # surfaces to the same JSON document (#1197).
-    "capabilities": "twin is the MCP resource capabilities://self (same document, #1197)",
+    "capabilities": (
+        "twin is the MCP resources capabilities://self and capabilities://self/{profile} "
+        "(same document, #1197, #1212)"
+    ),
     "config list": "twin is the MCP resource gflow://config",
     "config get": "twin is the MCP resource gflow://config",
     "config path": "twin is the MCP resource gflow://config",

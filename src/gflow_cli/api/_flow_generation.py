@@ -296,10 +296,13 @@ class GenerationSurface(WorkspaceSurface):
         2026-10-22, and the app on flow.google.com sends no Bearer to aisandbox-pa.
         """
         from gflow_cli.api.transports import migrated_composer  # noqa: PLC0415
+        from gflow_cli.api.transports._common import record_observed_host  # noqa: PLC0415
 
         page = await self._checkout_page()
         try:
-            return await migrated_composer.read_credits(page)
+            info = await migrated_composer.read_credits(page)
+            record_observed_host(self.profile_dir, getattr(page, "url", None))
+            return info
         finally:
             self._checkin_page(page)
 

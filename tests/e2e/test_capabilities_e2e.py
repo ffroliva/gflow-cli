@@ -50,5 +50,11 @@ async def test_e2e_capabilities_json_matches_the_mcp_resource(
         read = await client.read_resource("capabilities://self")
     mcp_doc = json.loads(read.contents[0].text)  # pyright: ignore[reportAttributeAccessIssue]
 
+    # If a live profile has a recorded observation, age_seconds may tick between the
+    # subprocess and in-process reads; every other field must match identically.
+    if cli_doc.get("host_observed") is not None and mcp_doc.get("host_observed") is not None:
+        cli_age = cli_doc["host_observed"].pop("age_seconds")
+        mcp_age = mcp_doc["host_observed"].pop("age_seconds")
+        assert abs(mcp_age - cli_age) <= 5
     assert cli_doc == mcp_doc
     assert cli_doc["host"] == host

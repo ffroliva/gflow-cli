@@ -7,12 +7,15 @@ API-based generation services offer have no equivalent here, and some depend on 
 Flow frontend gflow drives.
 
 ```bash
-gflow capabilities          # table
-gflow capabilities --json   # the document below
+gflow capabilities                      # table
+gflow capabilities --json               # the document below
+gflow capabilities --profile NAME --json # include profile NAME's last observed host
 ```
 
-MCP clients read the same JSON document from the resource **`capabilities://self`**,
-except on a **no-spend server** (`gflow mcp run --no-spend`, `GFLOW_MCP_NO_SPEND=1`):
+MCP clients read the same JSON document from the resource **`capabilities://self`** (for
+the server's active or default profile) or **`capabilities://self/{profile}`** (for a
+named profile, mirroring `--profile NAME`), except on a **no-spend server**
+(`gflow mcp run --no-spend`, `GFLOW_MCP_NO_SPEND=1`):
 it registers no generate tool, so `generate.image`, `generate.video` and
 `submit.no_wait` are `no` there, with a note saying why. Both surfaces serialize one
 function (`gflow_cli.cli_capabilities.build_capabilities`) through one serializer
@@ -30,6 +33,7 @@ code's output.
   "schema": 1,
   "adapter": "flow-browser",
   "host": "auto",
+  "host_observed": null,
   "capabilities": {
     "generate.image": "partial",
     "generate.video": "partial",
@@ -53,6 +57,7 @@ code's output.
 | `schema` | Document version. Bumped only on a breaking shape change. |
 | `adapter` | How gflow reaches Flow. Always `flow-browser` today: a real browser session plus Flow's private API. |
 | `host` | The `GFLOW_CLI_FLOW_HOST` **setting** (`auto`, `flow.google.com` or `labs.google`), not the host Flow serves a profile. Under `auto` the host is chosen per request from what Flow serves, and the document does not check which (see [No call to Flow](#no-call-to-flow)). |
+| `host_observed` | The last Flow host observed serving the resolved profile during an earlier command (`{"host": "flow.google.com" \| "labs.google", "observed_at": "<UTC ISO-8601>", "age_seconds": <int>}`), or `null` when no observation is recorded ([#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). This is a recorded observation with an age, not a guarantee of what Flow will serve next, and capability values are never inferred from it. |
 | `capabilities` | One value per key: `yes`, `no`, `partial` or `unknown`. |
 | `notes` | One sentence or two per key. A `partial` always has one, saying what is missing. |
 
@@ -82,10 +87,15 @@ the host: a request gflow cannot drive there is **not ported yet**.
 The command makes no call to Flow and opens no browser. (Like every `gflow` command, the
 process may still run its once-a-day update check and the weekly telemetry upload;
 see [CONFIGURATION](CONFIGURATION.md#gflow_cli_update_check) and [TELEMETRY](TELEMETRY.md).)
-Its only input is `GFLOW_CLI_FLOW_HOST`. Nothing on disk records which host Flow served
-a profile, so the document is the same for every profile, and under `auto` it describes
-both arms. There is no `--probe` yet; per-profile resolution is
-[#1212](https://github.com/ffroliva/gflow-cli/issues/1212).
+Its inputs are `GFLOW_CLI_FLOW_HOST` and any host observation previously recorded on disk
+for the profile (`.gflow_observed_host` inside the profile directory, updated whenever a
+command such as generation, `credits`, `auth renew`, `auth status`, `doctor`, or
+`media trash`/`restore` observes Flow serving `flow.google.com` or `labs.google`,
+[#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). An offline run never claims an
+unobserved host (`host_observed` is `null`), keeps `host` equal to the setting, and does
+not infer capability values from `host_observed`. Pass `--profile NAME` (or read
+`capabilities://self/{profile}` over MCP) to inspect a specific profile; omitting it uses
+the active/default profile when one resolves, else `host_observed` is `null`.
 
 ## Keeping it true
 

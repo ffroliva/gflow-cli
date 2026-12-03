@@ -48,6 +48,7 @@ from gflow_cli.auth.cookies import CookieStoreUnreadable, read_cookies_for, requ
 from gflow_cli.browser_manager import profile_last_version
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import FlowApiError, NetworkError, RateLimitError, SecurityError
+from gflow_cli.profile_store import write_observed_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -442,6 +443,7 @@ async def read_credits(profile_dir: Path, *, settings: Settings | None = None) -
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE) from None
     _signed_out.pop(profile_dir, None)
     _accepted_seq[profile_dir] = _accepted_seq.get(profile_dir, 0) + 1
+    write_observed_host(profile_dir, "flow.google.com")
     log.info("credits.wire_read", ms=round(elapsed * 1000))
     return info
 
@@ -457,6 +459,7 @@ async def read_model_catalog(profile_dir: Path) -> object:
     if not frames or frames[0] is None:  # no frame, or its inner JSON did not decode
         _tokens.pop(profile_dir, None)
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
+    write_observed_host(profile_dir, "flow.google.com")
     return frames[0]
 
 
@@ -488,6 +491,7 @@ async def direct_set_archived_media(
             )
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     result = parse_mutation_response(frames[0], expected_media_id=media_id, archived=archived)
+    write_observed_host(profile_dir, "flow.google.com")
     log.info(f"media.{action}_wire", ms=round(elapsed * 1000), media_id=media_id)
     return result
 

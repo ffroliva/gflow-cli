@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gflow download MEDIA_ID` aliases `gflow data download`. Use `gflow generations list`,
   `show`, and `purge` for `gflow data list`, `media`, and `prune` with the same flags and
   output ([#1195](https://github.com/ffroliva/gflow-cli/issues/1195)).
+- `gflow capabilities` accepts `--profile NAME` and adds `host_observed`
+  (`{host, observed_at, age_seconds}` or `null`) to the JSON capability document, mirrored
+  by MCP resources `capabilities://self` (default/active profile) and
+  `capabilities://self/{profile}` ([#1212](https://github.com/ffroliva/gflow-cli/issues/1212)).
+  Commands that already observe the host Flow served (generation, `credits`, `auth renew`,
+  `auth status`, `doctor`, `media trash`/`restore`) record `{host, observed_at}` per profile
+  in `.gflow_observed_host`; `host` still reports the `GFLOW_CLI_FLOW_HOST` setting, an
+  offline run never claims an unobserved host, and capability values are never inferred from
+  `host_observed`.
 
 ### Changed
 

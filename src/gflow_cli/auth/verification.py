@@ -599,7 +599,12 @@ async def _verify_migrated_host_fallback(
                         await ctx.add_init_script(
                             "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",
                         )
-                        return await _verify_migrated_workspace(ctx, source)
+                        workspace = await _verify_migrated_workspace(ctx, source)
+                        if workspace is not None and workspace.authenticated:
+                            from gflow_cli.profile_store import write_observed_host
+
+                            write_observed_host(profile_dir, "flow.google.com")
+                        return workspace
                 finally:
                     # A close that fails after a good probe must not turn it into a failure.
                     with contextlib.suppress(PlaywrightError):
