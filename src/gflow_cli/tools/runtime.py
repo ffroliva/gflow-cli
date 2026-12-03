@@ -60,6 +60,21 @@ def _get_clean_name(prompt: str) -> str:
         return Path(prompt).stem
 
 
+# Tells the model which medium the rewritten prompt feeds, so a tool's camera rules can
+# key on it. Only "image" and "video" are named; no category (`gflow tools run`) adds nothing.
+_TARGET_LINES: dict[str, str] = {
+    "video": (
+        "Target medium: video. State the camera position, angle, framing, lens and camera "
+        "movement (speed and direction, or locked off) for every shot, and the duration "
+        "of each take where the tool asks for one."
+    ),
+    "image": (
+        "Target medium: image. A still has no motion: state the camera position, angle, "
+        "framing and lens only; do not describe camera movement, speed or duration."
+    ),
+}
+
+
 def build_instruction(
     config: ToolConfig,
     style: str | None,
@@ -70,6 +85,8 @@ def build_instruction(
     # domain vocabulary — so the domain and no-domain branches never duplicate it.
     # ``category`` gates which same-named domain (image vs video) is selected.
     parts = [config.system_template.rstrip()]
+    if category in _TARGET_LINES:
+        parts.append(_TARGET_LINES[category])
     domain = config.domain(style, category)
     if style is not None and domain is None:
         log.warning("tool_unknown_style", style=style, category=category)

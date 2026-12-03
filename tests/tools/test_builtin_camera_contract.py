@@ -24,13 +24,11 @@ def _template(name: str) -> str:
     [
         "Camera (REQUIRED for video prompts)",
         "camera position",
-        "angle",
-        "framing",
         "lens",
         "camera movement",
         "speed and direction",
         "locked\noff",
-        "focus",
+        "Target medium line says video",
         "NEVER leave the camera position or the\ncamera movement unstated",
     ],
 )
@@ -51,6 +49,33 @@ def test_creative_director_camera_reaches_the_video_instruction() -> None:
     assert "Apply this cinematic style vocabulary" in instruction
 
 
+@pytest.mark.parametrize("tool", ["creative-director", "storyboard"])
+def test_instruction_names_the_target_medium(tool: str) -> None:
+    config = get_tool(tool).config
+    video = build_instruction(config, None, "video")
+    image = build_instruction(config, None, "image")
+    assert video != image
+    assert "Target medium: video" in video
+    assert "Target medium: image" in image
+    # The video target asks for movement; the image target forbids it and any duration.
+    assert "camera movement" in video.split("Target medium: video")[1]
+    assert "do not describe camera movement" in image
+    assert "do not describe camera movement" not in video
+
+
+@pytest.mark.parametrize("tool", ["creative-director", "storyboard"])
+def test_no_category_keeps_the_untargeted_instruction(tool: str) -> None:
+    # `gflow tools run` passes no category: no target line, so today's behaviour holds.
+    instruction = build_instruction(get_tool(tool).config, None, None)
+    assert "Target medium:" not in instruction
+
+
+def test_target_line_precedes_the_style_vocabulary() -> None:
+    instruction = build_instruction(get_tool("creative-director").config, "cinematic", "video")
+    assert instruction.index("Target medium: video") < instruction.index("Apply this cinematic")
+    assert instruction.endswith("User prompt: ")
+
+
 @pytest.mark.parametrize(
     "phrase",
     [
@@ -58,10 +83,10 @@ def test_creative_director_camera_reaches_the_video_instruction() -> None:
         "Framing:",
         "Camera position and angle:",
         "Lens:",
-        "Camera movement:",
+        "Camera movement (video target only):",
         '"locked off"',
         "NEVER leave the movement unstated",
-        "Duration:",
+        "Duration (video target only):",
         "in seconds",
         "Emphasis:",
         "extreme wide, wide, medium, medium close-up, close-up, extreme close-up",
@@ -85,4 +110,12 @@ def test_storyboard_lets_the_camera_vary_between_panels() -> None:
     # The continuity rule must not freeze lens, position or movement across panels.
     template = _template("storyboard")
     assert "identical camera characteristics" not in template
-    assert "Only the lens, camera position, and camera movement change" in template
+    assert "Only the lens, framing, camera angle, camera position, and camera movement" in template
+    assert "Only the lens, camera position, and camera movement change" not in template
+
+
+def test_storyboard_movement_and_duration_are_video_only() -> None:
+    template = _template("storyboard")
+    assert "Camera movement (video target only)" in template
+    assert "Duration (video target only)" in template
+    assert "image target" in template

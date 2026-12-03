@@ -34,7 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   panel to state framing, camera position and angle, lens, movement and speed (or "locked
   off"), duration in seconds, and emphasis, uses a shot-scale coverage ladder, requires
   consecutive panels to contrast in scale or angle, and keeps screen direction. The output
-  format is unchanged.
+  format is unchanged. Generation commands tell the model the target medium (`Target medium:
+  video` or `image`), so movement and duration are required for a video target only and an
+  image target states camera position and framing only; `gflow tools run` has no target and
+  keeps the untargeted instruction.
 - `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
   a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
 - `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
