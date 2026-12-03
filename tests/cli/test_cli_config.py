@@ -1,0 +1,426 @@
+"""``gflow config`` — list, get, set, unset and path over the dotenv files (#1726)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from click.testing import CliRunner, Result
+
+from gflow_cli import cli, profile_store, telemetry, telemetry_upload
+from gflow_cli.auth import profile_dir
+from gflow_cli.cli import main
+from gflow_cli.config import reset_settings
+from gflow_cli.services.config_keys import is_gflow_key
+
+SECRET = "sk-test-1234567890abcd"
+
+
+@pytest.fixture(autouse=True)
+def files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Path, Path]]:
+    """``(<home>/.env, ./.env)`` in an empty home and working directory, environment scrubbed."""
+    for name in list(os.environ):
+        if is_gflow_key(name) or name.upper() == "DO_NOT_TRACK":
+            monkeypatch.delenv(name)
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_UPDATE_CHECK", "0")
+    monkeypatch.chdir(work)
+    reset_settings()
+    yield home / ".env", work / ".env"
+    reset_settings()
+
+
+def _run(*args: str, stdin: bytes | str | None = None) -> Result:
+    return CliRunner().invoke(main, ["config", *args], input=stdin)
+
+
+# --- set: where the value comes from ---------------------------------------------------------
+
+
+def test_secret_as_an_argument_is_refused_without_repeating_it(files: tuple[Path, Path]) -> None:
+    """S1."""
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY", SECRET)
+
+    assert result.exit_code == 2
+    assert "shell history" in result.output
+    assert "rotate" in result.output
+    assert SECRET not in result.output
+    assert not files[0].exists()
+
+
+def test_secret_on_a_terminal_is_read_from_a_hidden_prompt(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S2."""
+    prompt = MagicMock(return_value=SECRET)
+    monkeypatch.setattr("gflow_cli.cli_config.click.prompt", prompt)
+    monkeypatch.setattr("gflow_cli.cli_config._stdin_is_a_terminal", lambda: True)
+
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY")
+
+    assert result.exit_code == 0, result.output
+    assert prompt.call_args.kwargs["hide_input"] is True
+    assert SECRET not in result.output
+    assert f"GFLOW_CLI_LLM_API_KEY={SECRET}" in files[0].read_text(encoding="utf-8")
+
+
+def test_no_value_and_no_terminal_asks_for_stdin(files: tuple[Path, Path]) -> None:
+    """S3: CliRunner's stdin is not a terminal, so nothing may wait on a prompt."""
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY")
+
+    assert result.exit_code == 2
+    assert "--stdin" in result.output
+    assert not files[0].exists()
+
+
+def test_stdin_drops_a_bom_and_one_trailing_crlf(files: tuple[Path, Path]) -> None:
+    """S4: what a PowerShell pipe sends."""
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY", "--stdin", stdin=f"﻿{SECRET}\r\n".encode())
+
+    assert result.exit_code == 0, result.output
+    assert files[0].read_text(encoding="utf-8") == f"GFLOW_CLI_LLM_API_KEY={SECRET}\n"
+    assert SECRET not in result.output
+
+
+def test_value_and_stdin_together_are_a_usage_error(files: tuple[Path, Path]) -> None:
+    """S6."""
+    result = _run("set", "GFLOW_CLI_MAX_CREDITS", "5", "--stdin", stdin="6\n")
+
+    assert result.exit_code == 2
+    assert not files[0].exists()
+
+
+def test_set_writes_the_home_file_or_with_local_the_working_directory(
+    files: tuple[Path, Path],
+) -> None:
+    home_env, local_env = files
+
+    assert _run("set", "GFLOW_CLI_MAX_CREDITS", "5").exit_code == 0
+    assert _run("set", "GFLOW_CLI_MAX_CREDITS", "6", "--local").exit_code == 0
+
+    assert home_env.read_text(encoding="utf-8") == "GFLOW_CLI_MAX_CREDITS=5\n"
+    assert local_env.read_text(encoding="utf-8") == "GFLOW_CLI_MAX_CREDITS=6\n"
+
+
+def test_invalid_value_is_a_usage_error_naming_the_key(files: tuple[Path, Path]) -> None:
+    result = _run("set", "GFLOW_CLI_MAX_CREDITS", "--", "-1")
+
+    assert result.exit_code == 2
+    assert "GFLOW_CLI_MAX_CREDITS" in result.output
+    assert not files[0].exists()
+
+
+def test_a_shadowing_source_is_warned_on_stderr(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "1")
+
+    result = _run("set", "GFLOW_CLI_MAX_CREDITS", "5")
+
+    assert result.exit_code == 0
+    assert result.stdout == ""
+    assert "environment" in result.stderr
+
+
+def test_an_unwritable_file_is_exit_11(files: tuple[Path, Path]) -> None:
+    files[0].mkdir()  # a directory where the file should be
+
+    result = _run("set", "GFLOW_CLI_MAX_CREDITS", "5")
+
+    assert result.exit_code == 11, result.output
+
+
+# --- delegated keys --------------------------------------------------------------------------
+
+
+def _config_toml() -> bytes | None:
+    path = profile_store.config_path()
+    return path.read_bytes() if path.exists() else None
+
+
+def test_set_profile_matches_auth_use(files: tuple[Path, Path]) -> None:
+    """S31: same store, same output."""
+    profile_dir("work").mkdir(parents=True)
+    by_auth = CliRunner().invoke(main, ["auth", "use", "work"])
+    stored = _config_toml()
+    profile_store.config_path().unlink()
+
+    by_config = _run("set", "GFLOW_CLI_PROFILE", "work")
+
+    assert by_auth.exit_code == by_config.exit_code == 0
+    assert by_config.output == by_auth.output
+    assert _config_toml() == stored is not None
+
+
+def test_set_profile_for_a_missing_profile_matches_auth_use(files: tuple[Path, Path]) -> None:
+    """S32."""
+    by_auth = CliRunner().invoke(main, ["auth", "use", "ghost"])
+    by_config = _run("set", "GFLOW_CLI_PROFILE", "ghost")
+
+    assert by_auth.exit_code == by_config.exit_code == 2
+    assert by_config.output == by_auth.output
+    assert _config_toml() is None
+
+
+def test_unset_profile_clears_the_default(files: tuple[Path, Path]) -> None:
+    """S33."""
+    profile_dir("work").mkdir(parents=True)
+    assert CliRunner().invoke(main, ["auth", "use", "work"]).exit_code == 0
+
+    result = _run("unset", "GFLOW_CLI_PROFILE")
+
+    assert result.exit_code == 0, result.output
+    assert "default_profile" not in (_config_toml() or b"").decode()
+    assert str(profile_store.config_path()) in result.output.replace("\n", "")
+
+
+def _telemetry_state(home: Path) -> dict[str, list[bytes] | None]:
+    """Each state file's lines after its first, a timestamp; None when absent."""
+    names = (telemetry.OFF_FILE, telemetry.CONSENT_FILE)
+    return {
+        n: (home / n).read_bytes().splitlines()[1:] if (home / n).exists() else None for n in names
+    }
+
+
+def _clear_telemetry_state(home: Path) -> None:
+    for name in (telemetry.OFF_FILE, telemetry.CONSENT_FILE):
+        (home / name).unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize(
+    ("value", "command"),
+    [("off", "off"), ("0", "off"), ("NO", "off"), ("on", "on"), ("true", "on"), ("1", "on")],
+)
+def test_set_telemetry_matches_the_telemetry_command(
+    files: tuple[Path, Path], value: str, command: str
+) -> None:
+    """S34: same state files, same output."""
+    home = files[0].parent
+    by_telemetry = CliRunner().invoke(main, ["telemetry", command])
+    state = _telemetry_state(home)
+    _clear_telemetry_state(home)
+
+    by_config = _run("set", "GFLOW_CLI_TELEMETRY", value)
+
+    assert by_telemetry.exit_code == by_config.exit_code == 0
+    assert (by_config.stdout, by_config.stderr) == (by_telemetry.stdout, by_telemetry.stderr)
+    assert _telemetry_state(home) == state
+
+
+def test_set_telemetry_refuses_another_value(files: tuple[Path, Path]) -> None:
+    result = _run("set", "GFLOW_CLI_TELEMETRY", "maybe")
+
+    assert result.exit_code == 2
+    assert _telemetry_state(files[0].parent) == dict.fromkeys(
+        (telemetry.OFF_FILE, telemetry.CONSENT_FILE)
+    )
+
+
+def test_unset_telemetry_points_to_set_on_or_off() -> None:
+    """S36."""
+    result = _run("unset", "GFLOW_CLI_TELEMETRY")
+
+    assert result.exit_code == 2
+    assert "set GFLOW_CLI_TELEMETRY on|off" in result.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("set", "GFLOW_CLI_PROFILE", "work", "--local"),
+        ("unset", "GFLOW_CLI_PROFILE", "--local"),
+        ("set", "GFLOW_CLI_TELEMETRY", "off", "--local"),
+        ("unset", "GFLOW_CLI_TELEMETRY", "--local"),
+    ],
+)
+def test_local_is_refused_for_a_machine_wide_store(
+    files: tuple[Path, Path], args: tuple[str, ...]
+) -> None:
+    """S37."""
+    profile_dir("work").mkdir(parents=True)
+
+    result = _run(*args)
+
+    assert result.exit_code == 2
+    assert "machine-wide" in result.output
+    assert _config_toml() is None
+
+
+# --- startup ---------------------------------------------------------------------------------
+
+
+def test_config_neither_shows_the_notice_nor_uploads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S38."""
+    notice, upload = MagicMock(), MagicMock()
+    monkeypatch.setattr(telemetry, "maybe_show_notice", notice)
+    monkeypatch.setattr(telemetry_upload, "maybe_upload", upload)
+
+    assert _run("list").exit_code == 0
+
+    notice.assert_not_called()
+    upload.assert_not_called()
+    assert cli.telemetry is telemetry  # the patched module is the one main() calls
+
+
+# --- list / get / path -----------------------------------------------------------------------
+
+
+def test_list_prints_key_value_and_unknown_keys_by_name(files: tuple[Path, Path]) -> None:
+    home_env, local_env = files
+    home_env.write_text("GFLOW_CLI_MAX_CREDITS=5\n", encoding="utf-8")
+    local_env.write_text(f"GFLOW_CLI_LLM_API_KY={SECRET}\n", encoding="utf-8")
+
+    result = _run("list")
+
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert "GFLOW_CLI_MAX_CREDITS=5" in lines
+    assert lines[lines.index("unknown:") - 1] == ""
+    assert any("GFLOW_CLI_LLM_API_KY" in line and str(local_env) in line for line in lines)
+    assert SECRET not in result.output
+
+
+def test_list_show_origin_prefixes_the_absolute_file(files: tuple[Path, Path]) -> None:
+    files[0].write_text("GFLOW_CLI_MAX_CREDITS=5\n", encoding="utf-8")
+
+    result = _run("list", "--show-origin")
+
+    assert f"{files[0]}\tGFLOW_CLI_MAX_CREDITS=5" in result.stdout.splitlines()
+
+
+def test_list_all_includes_defaults() -> None:
+    assert "GFLOW_CLI_MAX_CREDITS=" not in _run("list").stdout
+    assert "default\tGFLOW_CLI_LOG_LEVEL=" in _run("list", "--all", "--show-origin").stdout
+
+
+def test_list_json_is_the_service_document(files: tuple[Path, Path]) -> None:
+    files[0].write_text(f"GFLOW_CLI_LLM_API_KEY={SECRET}\n", encoding="utf-8")
+
+    result = _run("list", "--json", "--show-origin")
+
+    doc = json.loads(result.stdout)
+    assert doc["schema"] == 1
+    assert doc["paths"]["home"] == str(files[0])
+    row = next(r for r in doc["settings"] if r["key"] == "GFLOW_CLI_LLM_API_KEY")
+    assert row["origin"] == "<home>/.env"
+    assert SECRET not in result.output
+
+
+def test_get_prints_the_value_alone(files: tuple[Path, Path]) -> None:
+    """S44: warnings and notes never reach stdout."""
+    files[1].write_text("GFLOW_CLI_PROJECT_NAME=x\n", encoding="utf-8")  # env-only: has a note
+    files[0].write_text("GFLOW_CLI_MAX_CREDITS=5\n", encoding="utf-8")
+
+    assert _run("get", "GFLOW_CLI_MAX_CREDITS").stdout == "5\n"
+    noted = _run("get", "GFLOW_CLI_PROJECT_NAME")
+    assert noted.stdout == ""
+    assert "environment-only" in noted.stderr
+
+
+def test_get_show_origin_and_json(files: tuple[Path, Path]) -> None:
+    files[0].write_text("GFLOW_CLI_MAX_CREDITS=5\n", encoding="utf-8")
+
+    assert _run("get", "GFLOW_CLI_MAX_CREDITS", "--show-origin").stdout == f"{files[0]}\t5\n"
+    doc = json.loads(_run("get", "gflow_cli_max_credits", "--json", "--show-origin").stdout)
+    assert doc == {
+        "key": "GFLOW_CLI_MAX_CREDITS",
+        "value": "5",
+        "sensitive": False,
+        "origin": "<home>/.env",
+        "path": str(files[0]),
+        "note": None,
+    }
+
+
+def test_get_of_an_unset_key_without_default_is_empty() -> None:
+    """S43."""
+    result = _run("get", "GFLOW_CLI_MAX_CREDITS")
+
+    assert (result.exit_code, result.stdout) == (0, "")
+
+
+def test_get_of_an_unknown_key_suggests_the_closest() -> None:
+    result = _run("get", "GFLOW_CLI_MAX_CREDIT")
+
+    assert result.exit_code == 2
+    assert "GFLOW_CLI_MAX_CREDITS" in result.output
+
+
+def test_set_of_an_unknown_key_is_refused_before_asking_for_a_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prompt = MagicMock(return_value="5")
+    monkeypatch.setattr("gflow_cli.cli_config.click.prompt", prompt)
+    monkeypatch.setattr("gflow_cli.cli_config._stdin_is_a_terminal", lambda: True)
+
+    result = _run("set", "GFLOW_CLI_MAX_CREDIT")
+
+    assert result.exit_code == 2
+    assert "did you mean GFLOW_CLI_MAX_CREDITS?" in result.output
+    prompt.assert_not_called()
+
+
+def test_get_json_usage_error_is_one_json_document() -> None:
+    result = _run("get", "GFLOW_CLI_MAX_CREDIT", "--json")
+
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"]["exit_code"] == 2
+
+
+def test_not_utf8_local_file_is_exit_11_and_json_problem_details(
+    files: tuple[Path, Path],
+) -> None:
+    files[1].write_bytes(b"GFLOW_CLI_MAX_CREDITS=\xff\n")
+
+    assert _run("list").exit_code == 11
+    assert _run("path").exit_code == 11
+    result = _run("list", "--json")
+    assert result.exit_code == 11
+    assert str(files[1]) in json.loads(result.stdout)["error"]["detail"]
+
+
+def test_path_prints_the_file_set_writes(files: tuple[Path, Path]) -> None:
+    assert _run("path").stdout == f"{files[0]}\n"
+    assert _run("path", "--local").stdout == f"{files[1]}\n"
+
+
+# --- a broken configuration ------------------------------------------------------------------
+
+
+def _gflow(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "gflow_cli", *args],
+        cwd=cwd,
+        env={**os.environ, "PYTHONUTF8": "1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def test_config_repairs_an_invalid_value_that_stops_every_other_command(
+    files: tuple[Path, Path],
+) -> None:
+    """S42: through this checkout's interpreter, not an installed release."""
+    local_env = files[1]
+    local_env.write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+    work = local_env.parent
+
+    assert _gflow("docs", cwd=work).returncode == 11  # the control: the value really is invalid
+    listed = _gflow("config", "list", "--show-origin", cwd=work)
+    assert listed.returncode == 0, listed.stderr
+    assert f"{local_env}\tGFLOW_CLI_MAX_CREDITS=-1" in listed.stdout
+    assert _gflow("config", "get", "GFLOW_CLI_MAX_CREDITS", cwd=work).stdout == "-1\n"
+    unset = _gflow("config", "unset", "GFLOW_CLI_MAX_CREDITS", "--local", cwd=work)
+    assert unset.returncode == 0, unset.stderr
+    assert _gflow("docs", cwd=work).returncode == 0
