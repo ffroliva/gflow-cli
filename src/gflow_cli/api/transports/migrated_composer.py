@@ -53,7 +53,8 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.transports import _mc_media, _mc_submit_observe, migrated_existing_frames
+from gflow_cli.api.submit_policy import mark_possibly_billed
+from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
     flow_landing_kind,
@@ -506,7 +507,7 @@ def attach_submit_evidence(
     """Mark a failed submit with its quote and the media ids Flow accepted (it may bill).
 
     Once Flow accepted the submit, a retry submits again and may bill again, so the
-    error stops being retryable whatever its class says, as ``_note_finished`` does; an
+    error stops being retryable whatever its class says, as ``submit_policy.note_finished`` does; an
     action only the user can take (``reauth``, ``fix_input``) is kept (#1416).
     """
     if quoted_credits is not None:
@@ -514,7 +515,7 @@ def attach_submit_evidence(
     if started_ids:
         setattr(exc, "completed_media_ids", list(started_ids))  # noqa: B010
         if isinstance(exc, GFlowError):
-            _mc_submit_observe.mark_possibly_billed(exc)
+            mark_possibly_billed(exc)
 
 
 async def run_video(

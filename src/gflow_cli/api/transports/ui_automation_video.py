@@ -295,7 +295,12 @@ class VideoGenerationMixin(FrameAttachMixin):
         async with self._generate_lock:
             page: Page = self._page
             await self.park_deferred_page()
-            route = migrated_route(page.url, get_settings().flow_host, prefer_migrated=True)
+            route = migrated_route(
+                page.url,
+                get_settings().flow_host,
+                prefer_migrated=True,
+                profile_dir=self._profile_dir,
+            )
             if route == "blocked":
                 raise_if_migrated(page, at="flow_host_kill_switch")
             require_migrated_host(route, feature="video edit")
@@ -803,14 +808,18 @@ class VideoGenerationMixin(FrameAttachMixin):
         await self.park_deferred_page()
         flow_host = get_settings().flow_host
         prefer = migrated_can_serve(request, project_id)
-        route = migrated_route(page.url, flow_host, prefer_migrated=prefer)
+        route = migrated_route(
+            page.url, flow_host, prefer_migrated=prefer, profile_dir=self._profile_dir
+        )
         if route == "labs":
             await self._enter_editor(page, out_dir, project_id=project_id)
             await VideoGenerationMixin._wait_video_editor_ready(page)
             # Dismiss any Flow changelog / "What's new" overlay that may be on top
             # of the editor before we click into mode-switch / settings / submit (#26).
             await self._dismiss_blocking_overlays(page, out_dir)
-            route = migrated_route(page.url, flow_host, prefer_migrated=prefer)
+            route = migrated_route(
+                page.url, flow_host, prefer_migrated=prefer, profile_dir=self._profile_dir
+            )
         if route == "labs" and request.max_credits is not None:
             from gflow_cli.api.credit_cap import enforce_credit_cap  # noqa: PLC0415
 
