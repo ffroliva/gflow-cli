@@ -327,9 +327,14 @@ def preserve_evidence(stamp: str) -> Path | None:
     if not JUNIT_PATH.exists():
         return None
     slug = stamp.replace(":", "").replace(" ", "-")
-    CANARY_HOME.mkdir(parents=True, exist_ok=True)
     kept = CANARY_HOME / f"canary-red-{slug}.xml"
-    shutil.copyfile(JUNIT_PATH, kept)
+    try:
+        CANARY_HOME.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(JUNIT_PATH, kept)
+    except OSError as exc:
+        # Best-effort, like save_state: an unwritable home must not stop the publish.
+        print(f"evidence not preserved: {type(exc).__name__}")
+        return None
     print(f"evidence preserved: {kept}")
     return kept
 
@@ -574,7 +579,9 @@ def main() -> int:
     else:
         result = Result(state=classify(False, None, ""))
 
-    if result.state == RED:
+    # A dry run writes nothing to CANARY_HOME: it is shared by every checkout on the
+    # machine, so a developer's dry run would overwrite the nightly's streak and evidence.
+    if result.state == RED and not args.dry_run:
         preserve_evidence(stamp)
 
     # Continuity is only meaningful for runs that actually reached a verdict about
@@ -584,7 +591,8 @@ def main() -> int:
     streak_note = ""
     if result.state in (RED, GREEN):
         state, streak_note = continuity(load_state(), result.failing)
-        save_state(state)
+        if not args.dry_run:
+            save_state(state)
 
     report = render(result, sha, args.markers, stamp, streak_note)
     publish(

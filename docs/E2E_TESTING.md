@@ -315,9 +315,12 @@ Because the issue carries a last-updated timestamp, a machine that was off is
 while `Get-ScheduledTaskInfo gflow-canary` shows recent runs with a non-zero
 `LastTaskResult` means the canary itself broke before publishing. A clone that lost
 its `.git` reports `DEFERRED` ("not a git checkout"), and the `gh` calls name the
-repository, so a broken checkout cannot silence the report. Re-cloning is the remedy,
-and it is safe: the canary's history (streak state, RED evidence, RPC archive) lives in
-`~/.gflow-canary/`, outside the checkout.
+repository, so a broken checkout cannot silence the report. Re-cloning (then `uv sync`,
+since the task runs the clone's `.venv`) is the remedy, and it is safe: the canary's history
+(streak state, RED evidence, RPC archive) lives in `~/.gflow-canary/`, outside the checkout.
+A clone set up before this location existed keeps that history in its `tmp/`
+(`canary-state.json`, `canary-red-*.xml`, `rpc-inventory/`); move those into
+`~/.gflow-canary/` once, before re-cloning. A `--dry-run` writes nothing there.
 
 **A RED preserves its own evidence, logs included.** The run's JUnit is copied to
 `~/.gflow-canary/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs

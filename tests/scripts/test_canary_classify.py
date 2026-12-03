@@ -166,6 +166,7 @@ def test_preserve_evidence_copies_junit_under_a_stamped_name(tmp_path, monkeypat
 
     kept = run_canary.preserve_evidence("2026-08-20 21:05 UTC")
     assert kept is not None
+    assert kept.parent == tmp_path / "home"  # outside the checkout, so a re-clone keeps it
     assert kept.exists() and kept != junit
     assert kept.read_text(encoding="utf-8") == "<testsuites/>"
 
