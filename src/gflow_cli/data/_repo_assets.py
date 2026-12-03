@@ -542,6 +542,7 @@ class AssetsRepo(RepositoryBase):
                 local_files=files_by_asset.get(str(row["id"]), []),
                 metadata_json=_decode_metadata_json(row["metadata_json"]),
                 seed=row["seed"],
+                status=str(row["status"]),
             )
             for row in rows
         ]

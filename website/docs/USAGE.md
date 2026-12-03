@@ -2143,12 +2143,12 @@ See [#865](https://github.com/ffroliva/gflow-cli/issues/865) and
 
 ## `gflow data media`
 
-Look up a recorded operation by its Flow media ID. Prints a summary of the stored provenance record: profile, media ID, Flow project ID, kind (image/video), and the local paths or cloud URIs that were written for that operation.
+Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), and any local paths or cloud URIs. Use `--check` to read the cataloged generation state without contacting Flow or downloading media. The check distinguishes `generated_and_stored`, `still_running`, `failed`, and `no_record`.
 
 Without `--profile` the lookup spans **every profile** in the catalog — matching the cross-profile default of `gflow data list`. Pass `--profile NAME` to scope to a specific profile (this is the way to disambiguate the rare case where two profiles share the same Flow `media_id`; the command refuses to guess and lists the candidates annotated with `kind`). See [#87](https://github.com/ffroliva/gflow-cli/issues/87).
 
 ```text
-gflow data media MEDIA_ID [--profile NAME]
+gflow data media MEDIA_ID [--profile NAME] [--check [--json]]
 
 Arguments:
   MEDIA_ID              Flow media UUID (e.g. ddb6ef97-262d-49f4-8269-4a28c0fae6a2). [required]
@@ -2156,7 +2156,11 @@ Arguments:
 Options:
   --profile NAME        Scope the lookup to a specific profile.
                         Default: search all profiles.
+  --check               Report cataloged generation status without contacting Flow.
+  --json                With --check, emit a stable JSON object.
 ```
+
+The JSON object has `media_id`, `status`, `profile`, `project_id`, and `catalog_status`. For `no_record`, the profile, project ID, and catalog status are `null`. The `status` value is one of `generated_and_stored`, `still_running`, `failed`, or `no_record`. This is a local catalog check: an ID absent from the catalog is reported as `no_record` even if Flow has it.
 
 **Example output:**
 
@@ -2174,7 +2178,7 @@ When [`GFLOW_CLI_STORAGE_URI`](EXTERNAL_STORAGE.md) was active for the run, the
 same command prints `cloud_uri_1`, `cloud_uri_2`, and so on instead of
 `local_path_N` rows.
 
-Exit codes: `0` success, `2` media ID not found in the local database, `16` database error (see exit code table below).
+Exit codes: `0` success (including `no_record` with `--check`), `16` database error (see exit code table below).
 
 ## `gflow media trash` and `gflow media restore`
 

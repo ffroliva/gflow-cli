@@ -505,6 +505,40 @@ def test_data_media_reports_an_unknown_id(empty_db: Path) -> None:
     assert result.exit_code == 16, result.output
 
 
+@pytest.mark.parametrize(
+    ("media_id", "raw_status", "expected"),
+    [
+        ("vid-media-alice-0", None, "generated_and_stored"),
+        ("vid-media-alice-0", "pending", "still_running"),
+        ("vid-media-alice-0", "MEDIA_GENERATION_STATUS_FAILED", "failed"),
+        ("unknown-media", None, "no_record"),
+    ],
+)
+def test_data_media_check_reports_catalog_state(
+    seeded_db: Path, media_id: str, raw_status: str | None, expected: str
+) -> None:
+    if raw_status is not None:
+        from gflow_cli.data.store import DataStore
+
+        with DataStore.open(seeded_db) as store:
+            store.conn.execute(
+                "UPDATE assets SET status = ? WHERE flow_media_id = ?",
+                (raw_status, media_id),
+            )
+
+    result = CliRunner().invoke(main, ["data", "media", media_id, "--check", "--json"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload == {
+        "media_id": media_id,
+        "status": expected,
+        "profile": "alice" if expected != "no_record" else None,
+        "project_id": "flow-proj-alice-000" if expected != "no_record" else None,
+        "catalog_status": raw_status or ("ready" if expected == "generated_and_stored" else None),
+    }
+
+
 # ---------------------------------------------------------------------------
 # gflow data stats — Task 4 (#1164)
 # ---------------------------------------------------------------------------

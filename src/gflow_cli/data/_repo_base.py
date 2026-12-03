@@ -37,7 +37,8 @@ def _coerce_utc(dt: datetime) -> datetime:
 
 
 _ASSET_LOOKUP_COLUMNS = (
-    "id, profile_name, flow_project_id, flow_media_id, flow_workflow_id, metadata_json, kind, seed"
+    "id, profile_name, flow_project_id, flow_media_id, "
+    "flow_workflow_id, metadata_json, kind, seed, status"
 )
 
 

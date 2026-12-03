@@ -47,24 +47,11 @@ def resolve_asset(media_id: str, *, profile: str | None, route: str) -> AssetLoo
     "no such media" and "ambiguous across profiles" mean. ``route`` tags the raised
     :class:`DataStoreError` with the caller's command.
     """
-    settings = get_settings()
-    with DataStore.open(settings.resolved_db_path()) as store:
-        repo = DataRepository(store)
-        if profile is not None:
-            scoped = repo.get_asset_by_flow_media_id(profile, media_id)
-            if scoped is None:
-                raise DataStoreError(
-                    detail=f"No local media record found: {media_id} (profile={profile!r})",
-                    route=route,
-                )
-            return scoped
-
-        matches = repo.find_assets_by_flow_media_id(media_id)
-        if not matches:
-            raise DataStoreError(
-                detail=f"No local media record found: {media_id}",
-                route=route,
-            )
+    matches = find_asset_matches(media_id, profile=profile)
+    if not matches:
+        suffix = f" (profile={profile!r})" if profile is not None else ""
+        raise DataStoreError(detail=f"No local media record found: {media_id}{suffix}", route=route)
+    if profile is None:
         if len(matches) > 1:
             candidates = sorted({f"{m.profile_name} ({m.kind.value})" for m in matches})
             raise DataStoreError(
@@ -74,7 +61,55 @@ def resolve_asset(media_id: str, *, profile: str | None, route: str) -> AssetLoo
                 ),
                 route=route,
             )
-        return matches[0]
+    return matches[0]
+
+
+def find_asset_matches(media_id: str, *, profile: str | None) -> list[AssetLookup]:
+    """Return catalog matches using the repository lookup shared with recovery."""
+    settings = get_settings()
+    with DataStore.open(settings.resolved_db_path()) as store:
+        repo = DataRepository(store)
+        if profile is not None:
+            match = repo.get_asset_by_flow_media_id(profile, media_id)
+            return [match] if match is not None else []
+        return repo.find_assets_by_flow_media_id(media_id)
+
+
+def inspect_media(media_id: str, *, profile: str | None) -> dict[str, str | None]:
+    """Describe a media ID from the local catalog without contacting Flow."""
+    matches = find_asset_matches(media_id, profile=profile)
+    if profile is None and len(matches) > 1:
+        candidates = sorted({f"{m.profile_name} ({m.kind.value})" for m in matches})
+        raise DataStoreError(
+            detail=(
+                f"Media {media_id!r} exists under multiple profiles: {candidates}. "
+                "Pass --profile NAME to disambiguate."
+            ),
+            route="data.media",
+        )
+    if not matches:
+        return {
+            "media_id": media_id,
+            "status": "no_record",
+            "profile": None,
+            "project_id": None,
+            "catalog_status": None,
+        }
+    asset = matches[0]
+    raw_status = asset.status
+    if raw_status in {"pending", "MEDIA_GENERATION_STATUS_ACTIVE"}:
+        state = "still_running"
+    elif raw_status.endswith("_FAILED"):
+        state = "failed"
+    else:
+        state = "generated_and_stored"
+    return {
+        "media_id": media_id,
+        "status": state,
+        "profile": asset.profile_name,
+        "project_id": asset.flow_project_id,
+        "catalog_status": raw_status,
+    }
 
 
 def record_local_file(asset: AssetLookup, path: Path, size: int) -> None:

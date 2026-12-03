@@ -80,6 +80,7 @@ gflow capabilities [--json]
 # Catalog aliases
 gflow generations list images --json                      # gflow data list images (also videos)
 gflow generations show MEDIA_ID                           # gflow data media
+gflow data media MEDIA_ID --check --json                  # local status: generated, running, failed, or no record
 gflow download MEDIA_ID --out DIR                         # gflow data download (video)
 gflow generations purge --dry-run                          # preview gflow data prune
 
