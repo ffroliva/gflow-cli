@@ -23,8 +23,9 @@ so you can run only what you can afford:
 | e2e_tts    | 0 Flow credits; provider network use may apply | 1–5 min |
 
 ``e2e_data`` is combined with ``e2e_image`` or ``e2e_video`` when its
-data-layer assertions depend on a real generation having run. Alone, it marks a $0
-test that seeds the catalog itself.
+data-layer assertions depend on a real generation having run. It also marks
+``test_catalog_aliases_e2e.py``, a $0 test that seeds the catalog itself; the marker
+alone does not mean $0.
 
 See docs/E2E_TESTING.md for the full layer reference.
 """
