@@ -1002,3 +1002,39 @@ def test_a_valid_deprecated_value_beside_an_unrelated_invalid_one_is_not_refused
 
     assert entry.effective == "true"
     assert "invalid" not in (entry.note or "")
+
+
+def test_an_empty_home_in_the_environment_beats_the_local_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The environment wins even when empty, which Settings reads as the default home."""
+    from gflow_cli import paths
+
+    default, moved, work = tmp_path / "default", tmp_path / "moved", tmp_path / "work"
+    for root, name in ((default, "bob"), (moved, "alice")):
+        paths.profile_subdir(root, name).mkdir(parents=True)
+    work.mkdir(exist_ok=True)
+    (work / ".env").write_text(f"GFLOW_CLI_HOME={moved}\n", encoding="utf-8")
+    monkeypatch.chdir(work)
+    monkeypatch.setenv("GFLOW_CLI_HOME", "")
+    monkeypatch.setattr(paths, "default_home", lambda: default)
+    reset_settings()
+
+    assert profile_store.get_default_profile() == "bob"
+    assert config_store.get("GFLOW_CLI_PROFILE").effective == "bob"
+    assert config_store.get("GFLOW_CLI_DB_PATH").effective == str(default / "gflow.db")
+
+
+def test_a_promoted_name_is_dropped_once_the_shell_no_longer_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A long-lived process: the legacy variable is gone and the value changed since import."""
+    from gflow_cli import config
+
+    monkeypatch.delenv("FLOW_CLI_MAX_CREDITS", raising=False)
+    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "9")
+    monkeypatch.setattr(
+        config, "PROMOTED_LEGACY", {"GFLOW_CLI_MAX_CREDITS": "FLOW_CLI_MAX_CREDITS"}
+    )
+
+    assert config_store.get("GFLOW_CLI_MAX_CREDITS").key == "GFLOW_CLI_MAX_CREDITS"

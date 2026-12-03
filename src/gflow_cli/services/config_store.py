@@ -409,7 +409,11 @@ def _resolve(spec: KeySpec, src: _Sources) -> tuple[Origin, Path | None, str, st
     hit = _match_any(src.env, names)
     if hit is not None:
         key, value = hit
-        return "env", None, _config.PROMOTED_LEGACY.get(key, key), value
+        legacy = _config.PROMOTED_LEGACY.get(
+            key
+        )  # promoted at import; named while it still holds it
+        named = legacy if legacy is not None and src.env.get(legacy) == value else key
+        return "env", None, named, value
     for spelling in names:
         for origin, path, data in _effective_files(spec, src):
             hit = _match(data, spelling)
@@ -620,14 +624,15 @@ def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
 def _settings_home(src: _Sources) -> Path:
     """The home Settings uses for profiles and the database.
 
-    Unlike ``_resolve_home``, Settings also reads ``GFLOW_CLI_HOME`` from ``<home>/.env``
-    when neither the environment nor ``./.env`` holds it; empty means the default.
+    The first source holding ``GFLOW_CLI_HOME`` wins, even with an empty value, which
+    means the default home. Unlike ``_resolve_home``, Settings also reads it from
+    ``<home>/.env`` (#1746).
     """
-    if _match(src.env, _HOME_KEY) is None and _match(src.local, _HOME_KEY) is None:
-        hit = _match(src.home, _HOME_KEY)
-        if hit is not None and hit[1].strip():
-            return Path(hit[1])
-    return src.home_path.parent
+    for data in (src.env, src.local, src.home):
+        hit = _match(data, _HOME_KEY)
+        if hit is not None:
+            return Path(hit[1]) if hit[1].strip() else paths.default_home()
+    return paths.default_home()
 
 
 def _telemetry_off(name: str, value: str) -> bool:
