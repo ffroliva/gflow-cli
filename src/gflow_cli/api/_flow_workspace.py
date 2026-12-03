@@ -17,6 +17,7 @@ from urllib.parse import quote
 import structlog
 
 from gflow_cli.api import routes
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.dto import (
     AssetInfo,
     ProjectInfo,
@@ -48,6 +49,7 @@ from gflow_cli.api._flow_session import (
     FlowSession,
     JsonObject,
     _build_wire_format_discovery,  # pyright: ignore[reportPrivateUsage]
+    _is_target_closed,  # pyright: ignore[reportPrivateUsage]
     _make_instance,  # pyright: ignore[reportPrivateUsage]
     _raise_for_non_retryable,  # pyright: ignore[reportPrivateUsage]
 )
@@ -303,6 +305,13 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             await migrated_composer.rename_project(page, project_id, new_title)
+        except retryable_engine_errors() as exc:
+            if not _is_target_closed(exc):
+                raise
+            # Replaying a standalone rename sets the same title on the same project.
+            closed = BrowserSessionClosedError(charged="no", retryable=True)
+            await self._capture_incident(closed, phase="project.rename")
+            raise closed from exc
         finally:
             self._checkin_page(page)
         return {}

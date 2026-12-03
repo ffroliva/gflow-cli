@@ -83,6 +83,10 @@ def _mcp_status(task: QueueTask) -> TaskStatus:
 
 
 def _status_message(task: QueueTask) -> str | None:
+    if task.task_type == "movie" and task.status in ("pending", "processing"):
+        from gflow_cli.services.movie_run import movie_progress_message  # noqa: PLC0415
+
+        return movie_progress_message(task.payload)
     if task.status == "indeterminate":
         return (
             "Stopped or failed after submit; a credit may have been spent. Check the Flow project."

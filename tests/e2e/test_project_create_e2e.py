@@ -25,10 +25,12 @@ from typing import Any
 
 import pytest
 import structlog
+from click.testing import CliRunner
 
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import migrated_composer
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode
+from gflow_cli.cli import main
 from gflow_cli.config import Settings, reset_settings
 from gflow_cli.errors import BrowserSessionClosedError, TransportTimeoutError
 from gflow_cli.json_output import error_payload
@@ -118,6 +120,44 @@ async def test_create_project_browser_closes_before_click(
             await client.create_project(title="unused")
 
     error = error_payload(caught.value)["error"]
+    assert (error["exit_code"], error["charged"], error["next_action"], error["retryable"]) == (
+        15,
+        "no",
+        "retry",
+        True,
+    )
+
+
+@pytest.mark.e2e_auth
+def test_cli_standalone_project_rename_on_closed_page(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Close the CLI's live Playwright page before it can issue a rename."""
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "flow.google.com")
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    monkeypatch.setenv("GFLOW_CLI_INCIDENT_CAPTURE", "0")
+    reset_settings()
+
+    checkout_page = FlowApiClient._checkout_page
+    closed = False
+
+    async def checkout_closed_page(client: FlowApiClient) -> Any:
+        nonlocal closed
+        page = await checkout_page(client)
+        await page.close()
+        closed = True
+        return page
+
+    monkeypatch.setattr(FlowApiClient, "_checkout_page", checkout_closed_page)
+    profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
+    result = CliRunner().invoke(
+        main, ["project", "rename", str(uuid.uuid4()), "unused", "--profile", profile, "--json"]
+    )
+
+    assert closed
+    assert result.exit_code == 15, result.output
+    error = json.loads(result.stdout)["error"]
+    assert error["type"].endswith("/browser-session-closed")
     assert (error["exit_code"], error["charged"], error["next_action"], error["retryable"]) == (
         15,
         "no",

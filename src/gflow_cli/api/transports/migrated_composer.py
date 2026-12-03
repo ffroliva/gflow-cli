@@ -37,7 +37,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import structlog
-from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import (
     Locator,
     Page,
@@ -46,6 +45,7 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import (
     CreditsInfo,
@@ -856,7 +856,7 @@ async def create_project(
             at="migrated.create_project",
             timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
         )
-    except PlaywrightError as exc:
+    except retryable_engine_errors() as exc:
         if _is_target_closed(exc):
             # Create has not been clicked, so there is no write to reconcile.
             raise BrowserSessionClosedError(charged="no", retryable=True) from exc
@@ -873,7 +873,7 @@ async def create_project(
         )
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
         payload = await _recover_created_project(page, before, deadline, original_error)
-    except PlaywrightError as exc:
+    except retryable_engine_errors() as exc:
         if not _is_target_closed(exc):
             raise
         # The click may have reached Flow before Playwright lost the target.
@@ -895,7 +895,7 @@ async def create_project(
     if title and created != title:
         try:
             await rename_project(page, project_id, title, timeout_s=timeout_s)
-        except PlaywrightError as exc:
+        except retryable_engine_errors() as exc:
             if not _is_target_closed(exc):
                 raise
             raise RpcResponseUnavailableError(

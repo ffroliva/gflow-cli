@@ -8,7 +8,9 @@ never when the operator pinned labs.google, and never for an unrelated failure.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -60,6 +62,28 @@ def migrated() -> Any:
         yield create, rename
 
 
+@pytest.fixture(params=["playwright", "patchright"])
+def browser_close_error(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Exception:
+    message = "Target page, context or browser has been closed"
+    if request.param == "playwright":
+        return PlaywrightError(message)
+
+    # Patchright is optional and its errors do not subclass Playwright's.
+    class PatchrightError(Exception):
+        pass
+
+    class PatchrightTimeoutError(PatchrightError):
+        pass
+
+    api = ModuleType("patchright.async_api")
+    api.Error = PatchrightError
+    api.TimeoutError = PatchrightTimeoutError
+    monkeypatch.setitem(sys.modules, "patchright.async_api", api)
+    return PatchrightError(message)
+
+
 async def test_pinned_flow_google_com_never_calls_labs(tmp_path: Path, migrated: Any) -> None:
     c = _client(tmp_path, "flow.google.com", LABS_OK)
 
@@ -69,6 +93,36 @@ async def test_pinned_flow_google_com_never_calls_labs(tmp_path: Path, migrated:
     assert info.project_id == PID
     c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
     migrated[1].assert_awaited_once()
+
+
+async def test_standalone_rename_browser_close_is_safe_to_retry(
+    tmp_path: Path, migrated: Any, browser_close_error: Exception
+) -> None:
+    client = _client(tmp_path, "flow.google.com", LABS_OK)
+    rename = migrated[1]
+    rename.side_effect = browser_close_error
+
+    with pytest.raises(BrowserSessionClosedError) as caught:
+        await client.rename_project(PID, "new title")
+
+    assert caught.value.__cause__ is browser_close_error
+    assert caught.value.charged == "no"
+    assert caught.value.resolved_next_action() == "retry"
+    assert is_retryable(caught.value)
+    rename.assert_awaited_once_with(client.page, PID, "new title")
+
+
+async def test_standalone_rename_preserves_other_playwright_errors(
+    tmp_path: Path, migrated: Any
+) -> None:
+    client = _client(tmp_path, "flow.google.com", LABS_OK)
+    error = PlaywrightError("Navigation interrupted")
+    migrated[1].side_effect = error
+
+    with pytest.raises(PlaywrightError) as caught:
+        await client.rename_project(PID, "new title")
+
+    assert caught.value is error
 
 
 async def test_auto_keeps_a_working_labs_route(tmp_path: Path, migrated: Any) -> None:
@@ -132,7 +186,7 @@ async def test_migrated_create_gets_the_default_title_when_none_given(
 
 
 async def test_migrated_create_closed_while_waiting_for_button_is_safe_to_retry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser_close_error: Exception
 ) -> None:
     from gflow_cli.api.transports import migrated_composer
 
@@ -140,16 +194,17 @@ async def test_migrated_create_closed_while_waiting_for_button_is_safe_to_retry(
     client._page = AsyncMock()
     capture = AsyncMock()
     monkeypatch.setattr(client, "_capture_incident", capture)
-    error = PlaywrightError("Locator.wait_for: Target page, context or browser has been closed")
     rpc = AsyncMock()
     monkeypatch.setattr(migrated_composer, "rpc_reply", rpc)
     monkeypatch.setattr(migrated_composer.MigratedComposer, "_dismiss_dialog", AsyncMock())
-    monkeypatch.setattr(migrated_composer, "_wait_anchor", AsyncMock(side_effect=error))
+    monkeypatch.setattr(
+        migrated_composer, "_wait_anchor", AsyncMock(side_effect=browser_close_error)
+    )
 
     with pytest.raises(BrowserSessionClosedError) as caught:
         await client.create_project(title="t")
 
-    assert caught.value.__cause__ is error
+    assert caught.value.__cause__ is browser_close_error
     assert caught.value.charged == "no"
     assert caught.value.resolved_next_action() == "retry"
     assert is_retryable(caught.value)
@@ -159,32 +214,33 @@ async def test_migrated_create_closed_while_waiting_for_button_is_safe_to_retry(
 
 @pytest.mark.parametrize("phase", ["create", "rename"])
 async def test_migrated_create_closed_after_write_is_not_a_safe_retry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, browser_close_error: Exception
 ) -> None:
     from gflow_cli.api.transports import migrated_composer
     from gflow_cli.api.video import GenerateVideoRequest, Mode
 
     client, transport = _video_client(tmp_path, "flow.google.com")
     client._page = AsyncMock()
-    error = PlaywrightError("Locator.click: Target page, context or browser has been closed")
     click = AsyncMock()
 
     async def close_after_click(_page: Any, _rpc: str, action: Any, **_kwargs: Any) -> Any:
         await action()
         if phase == "create":
-            raise error
+            raise browser_close_error
         return [PID, ["default title"]]
 
     monkeypatch.setattr(migrated_composer, "rpc_reply", close_after_click)
     monkeypatch.setattr(migrated_composer, "_click_create", click)
     monkeypatch.setattr(migrated_composer.MigratedComposer, "_dismiss_dialog", AsyncMock())
     monkeypatch.setattr(migrated_composer, "_wait_anchor", AsyncMock())
-    monkeypatch.setattr(migrated_composer, "rename_project", AsyncMock(side_effect=error))
+    monkeypatch.setattr(
+        migrated_composer, "rename_project", AsyncMock(side_effect=browser_close_error)
+    )
 
     with pytest.raises(RpcResponseUnavailableError) as caught:
         await client.generate_video(req=GenerateVideoRequest(prompt="paper", mode=Mode.T2V))
 
-    assert caught.value.__cause__ is error
+    assert caught.value.__cause__ is browser_close_error
     assert caught.value.resolved_next_action() == "reconcile"
     assert not is_retryable(caught.value)
     if phase == "rename":

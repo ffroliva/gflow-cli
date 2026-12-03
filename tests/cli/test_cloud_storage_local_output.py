@@ -131,13 +131,13 @@ async def test_movie_stitch_with_cloud_storage_is_refused_before_the_browser(
 ) -> None:
     from unittest.mock import MagicMock
 
-    from gflow_cli.cli_movie import _run_movie
+    from gflow_cli.services.movie_run import run_movie
 
     with (
-        patch("gflow_cli.cli_movie.FlowApiClient", _no_client),
+        patch("gflow_cli.services.movie_run.FlowApiClient", _no_client),
         pytest.raises(ConfigurationError, match="movie run --stitch"),
     ):
-        await _run_movie(
+        await run_movie(
             manifest=MagicMock(),
             state=MagicMock(),
             state_path=tmp_path / "s.json",

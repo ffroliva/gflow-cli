@@ -13,7 +13,7 @@
 | `gflow image t2i` hangs ≥ 3 min then fails with `TimeoutError` | Re-run with `--verbose` and grep for `batch_response_seen` | [Listener log keys](#listener--http-layer-debugging) |
 | `aspect_ratio_set_failed` warning then wrong-aspect output | The aspect-tab selector cascade missed; capture a DOM snapshot of the gen-settings panel | [Inspecting Flow's live UI](#inspecting-flows-live-ui) |
 | `UnicodeEncodeError: 'charmap' codec can't encode` on Windows | Set `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8="1"`) before any `gflow` invocation | [Windows console](#windows-console-encoding) |
-| `AuthBrowserRejectedError` / exit 14 | Re-run `gflow auth login` (the `chrome` strategy retries automatically) | [`AUTHENTICATION.md`](AUTHENTICATION.md), `/gflow:known-issues` |
+| `AuthBrowserRejectedError` / exit 14 | Raised only from the internal browser (used when Google Chrome is not installed, or with `--browser internal`): install Chrome, then `gflow auth login --browser chrome` with the same `--profile` | [`AUTHENTICATION.md`](AUTHENTICATION.md), `/gflow:known-issues` |
 | `BrowserSessionClosedError` / exit 15 in a long-lived worker | Recreate the `FlowApiClient` via its async context manager | [Lifecycle errors](#lifecycle--browser-state) |
 | Test suite OOMs / sandbox crashes | Run dirs separately (`tests/api`, `tests/auth tests/cli`, `tests/features`, then the rest with `--ignore`) | [Test suite memory](#test-suite-memory) |
 | New Flow UI label breaks a selector | Add a candidate to `_ASPECT_TAB_CANDIDATES` (or the relevant cascade) and live-verify | [Selector cascades](#selector-cascades) |
@@ -135,7 +135,8 @@ Never captured: expected `ContentPolicyError`, ordinary `AuthExpiredError`,
 `FlowAccessUnavailableError` is excluded **by falling through** rather than by a named
 exclusion: it is a direct `GFlowError` subclass and is not in `_capture_triggers()`, so
 `should_capture()` returns `False` on its generic-`GFlowError` arm. That is the wanted
-answer — the account has no Flow entitlement, the remediation is a subscription, and a
+answer — the account cannot open Flow (age, country, or a plan some features need), the
+remediation is Google's eligibility page, and a
 DOM dump of Flow's unavailable screen tells nobody anything. If Flow ever renames
 `<flow-pinhole-unavailable-screen>` the class stops firing entirely and the failure
 reverts to `UiSelectorDriftError` (23), which *is* captured — so the evidence path for
@@ -263,7 +264,7 @@ First visible-and-clickable wins. Log:
 | `BrowserSessionClosedError` | 15 | Playwright page/context/browser was closed mid-call (translated from `TargetClosedError`) | Recreate `FlowApiClient` via `async with` |
 | `RelaunchFailed` | 15 | The browser could not be relaunched for the refusal retry or a UI fallback; nothing was charged (`charged: "no"`) | Re-run; check that Chrome can start (see [BROWSER_MODES.md](BROWSER_MODES.md)) |
 | `AuthExpiredError` | 3 | Session cookies no longer valid | `gflow auth login --profile <name>` |
-| `AuthBrowserRejectedError` | 14 | Google's sign-in rejected the browser for advertising automation; only the `internal` strategy surfaces it | Re-run `gflow auth login` (default `auto` picks the `chrome` strategy, which retries on a no-automation path) |
+| `AuthBrowserRejectedError` | 14 | Google's sign-in rejected the browser for advertising automation; only the `internal` strategy surfaces it | Install Google Chrome, then `gflow auth login --browser chrome` with the same `--profile`: the `chrome` strategy signs in again on a no-automation path |
 | `AuthLoginTimeoutError` | 12 | User did not finish the OAuth flow in time | Run `gflow auth login` again; raise `GFLOW_CLI_AUTH_LOGIN_TIMEOUT` |
 | `IdentityRecheckPendingError` | 12 | Login ended while Flow was still sending the account to `/about` because Google wants it to "Confirm it's you" (#902) | Run `gflow auth login` again, press the page's main button, and finish Google's check until the Flow app loads |
 | `TransportTimeoutError` | 9 | A single API call exceeded its timeout | Retry; check Flow status. When `retryable` is `false` the submit was already clicked (#1010): check the project in Flow before re-running |

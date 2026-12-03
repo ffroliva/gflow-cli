@@ -833,6 +833,16 @@ class Settings(BaseSettings):
         description="Port for the FastAPI daemon server. Default is 8000.",
     )
 
+    # --- MCP --------------------------------------------------------------
+    mcp_no_spend: str = Field(
+        default="",
+        validation_alias="GFLOW_MCP_NO_SPEND",
+        description=(
+            "No-spend MCP server (#496). Read through mcp.server.no_spend_active(), so a "
+            ".env file enables it like the process environment (#1700)."
+        ),
+    )
+
     # --- derived path helpers --------------------------------------------
 
     def resolved_db_path(self) -> Path:

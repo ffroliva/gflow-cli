@@ -303,10 +303,12 @@ Two video model errors stop a request before submission.
 - `model-mode-incompatibility` (exit 17) means gflow does not accept the selected
   model for that mode. For example, choose a Veo 3.1 model for `gflow video chain`.
 - `video-model-selection` (exit 18) means gflow could not select the requested
-  model in Flow's picker. Nothing was submitted. This is usually transient, so run the
-  command again; if it persists, Flow's model picker may have changed.
+  model in Flow's picker. Nothing was submitted. The detail lists the models Flow offered:
+  pass the `--model` value of one of them (`gflow models list`). An empty list means the
+  menu did not open, so run the command again. If the picker itself was missing, or the
+  model is listed, Flow's model picker may have changed.
 - `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
-  this Google account has no Flow entitlement. Nothing expired and nothing was charged, and
+  this Google account cannot open Flow. Nothing expired and nothing was charged, and
   signing in again cannot change it. Flow needs an age-verified account (18 or older) in a
   supported country; a Google AI or qualifying Workspace plan is needed only for some
   features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
@@ -375,6 +377,13 @@ no local file. When no image was saved the run stays a failure, and its stderr h
 every media id. Over MCP the same run is a `completed` task carrying the same members
 (see [MCP.md](MCP.md)). A script that accepts partial results can test for it:
 `gflow image t2i ... --count 2 || [ $? -eq 80 ]`.
+
+`movie run` uses the same exit 80 when some scenes' clips are on disk and others are not
+(a failed scene, or a scene billed and not downloaded). A run that delivered no scene
+exits with its first scene's error. A run stopped by `--fail-fast` or by the credit cap
+exits with that error's code, as before. A clip stored in cloud storage (`GFLOW_CLI_STORAGE_URI`) counts as on disk
+without a check. See [MOVIE.md](MOVIE.md)
+([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)).
 
 ## Exit codes: the stable core (opt-in in this release)
 

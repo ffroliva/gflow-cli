@@ -85,8 +85,8 @@ its docstring; `docs/MCP.md` parameter prose. `tests/mcp/test_cli_parity.py`'s
 no test at all: `skills/gflow-cli/SKILL.md`, the `AGENTS.md` "Command surface" bullet,
 `README.md`, `docs/INDEX.md`.
 
-**D. Error and exit-code surface** — `errors.py` `_default_remediation` **and** the class
-docstring, `EXIT_CODE_MAP`, and the exit-code table in `docs/USAGE.md`. When a raise site is
+**D. Error and exit-code surface** — the class's `_default_remediation` **and** docstring
+(in `_errors/*.py`, exported from `errors.py`), `EXIT_CODE_MAP`, and the exit-code table in `docs/USAGE.md`. When a raise site is
 deleted, re-derive what the remaining sites are: a remediation string that still describes a
 removed case actively misleads.
 
