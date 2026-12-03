@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report Flow's own generation state and the local copy state without downloading media or spending credits ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
+- `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report Flow's own generation state and the local copy state without downloading media or spending credits. A clip on disk reads `stored` even when its download first failed; a record with no status reads `unknown`; a reply the browser could not read on any load is an error to re-run, never "not found" ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
 - `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
   files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
   secrets, and the origin of each value on request
@@ -27,7 +27,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `gflow data media --check` reports an unknown Flow state when a record has no status and no longer treats a successful clip as failed because its download operation failed. Repeated unreadable status replies raise the typed wire-format error with a one-time rerun hint (#897).
+- The `creative-director` and `storyboard` prompt tools now require camera position and
+  camera movement per shot
+  ([#1720](https://github.com/ffroliva/gflow-cli/issues/1720)). `creative-director` adds a
+  Camera component for video prompts (position, angle, framing, lens, movement with speed
+  and direction or "locked off", focus) next to Composition. `storyboard` requires every
+  panel to state framing, camera position and angle, lens, movement and speed (or "locked
+  off"), duration in seconds, and emphasis, uses a shot-scale coverage ladder, requires
+  consecutive panels to contrast in scale or angle, and keeps screen direction. The output
+  format is unchanged. Generation commands tell the model the target medium (`Target medium:
+  video` or `image`), so movement and duration are required for a video target only and an
+  image target states camera position and framing only; `gflow tools run` has no target and
+  keeps the untargeted instruction.
 - `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
   a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
 - `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
@@ -52,12 +63,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
+  whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
+  and tabs are tidied now (#1757).
 - The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
   which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
   at its declared floor on Python 3.11
   ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
+
+### Documentation
+
+- `docs/ARCHITECTURE.md` now documents the UI driver (`FlowUiDriver`, `get_ui_driver`), mode-control (`mode_control`, `UiMode`, `ensure_media_mode`, `ensure_agent_mode`), and MCP `no_spend` / `auth_status` boundaries, and refreshes the top-level module inventory against `src/gflow_cli/` ([#531](https://github.com/ffroliva/gflow-cli/issues/531)). The remaining Windows profile paths in `docs/SECURITY.md` and `docs/medium_tutorial.md` include the `ffroliva` author segment, and worked profile examples in `docs/AUTHENTICATION.md` use consistent placeholder accounts across canonical and mirrored docs.
 
 ## [0.112.0] — 2026-12-03
 
