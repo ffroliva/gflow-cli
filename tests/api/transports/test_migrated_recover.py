@@ -583,6 +583,37 @@ async def test_a_status_check_does_not_report_a_lost_reply_as_absent_1484() -> N
 
 
 @pytest.mark.asyncio
+async def test_a_status_check_whose_reload_times_out_after_a_lost_reply_is_not_absent_897() -> None:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    class _LostThenReloadTimesOut(_SlowPage):
+        async def goto(self, url: str, **kw: Any) -> None:
+            if self.gotos:
+                self.gotos.append(url)
+                raise PlaywrightTimeoutError("page.goto: Timeout 12ms exceeded")
+            await super().goto(url, **kw)
+            for handler in list(self._handlers):
+                await handler(_UnreadableFor(MEDIA_ID))
+
+    with pytest.raises(WireFormatError, match=r"unreadable .* 2 load\(s\)"):
+        await _read_record(_LostThenReloadTimesOut(reply_after_s=None), wait_s=0.3)
+
+
+@pytest.mark.asyncio
+async def test_a_status_check_keeps_a_record_read_on_the_load_that_lost_a_reply_897() -> None:
+    class _LostThenFound(FakePage):
+        async def goto(self, url: str, **_: Any) -> None:
+            self.gotos.append(url)
+            for handler in list(self._handlers):
+                await handler(_UnreadableFor(MEDIA_ID))
+            for text in self.frames:
+                for handler in list(self._handlers):
+                    await handler(_Frame(text))
+
+    assert await _read_record(_LostThenFound()) is not None
+
+
+@pytest.mark.asyncio
 async def test_a_reply_requested_by_the_previous_load_is_charged_to_that_load_1484() -> None:
     """The loss belongs to the load that SENT the request, even when its response handler
     only starts after the next load began."""

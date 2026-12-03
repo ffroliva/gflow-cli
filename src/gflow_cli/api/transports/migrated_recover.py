@@ -242,7 +242,7 @@ async def read_clip_record(
     watch = await _watch_clip_route(
         page, media_id=media_id, project_id=project_id, wait_s=wait_s, require_url=False
     )
-    if watch.unreadable_on == watch.attempt:
+    if not watch.found and watch.unreadable_on:  # a lost reply is not "no record" (#1484)
         raise WireFormatError(
             detail=(
                 f"migrated host: unreadable status reply for {media_id} after "

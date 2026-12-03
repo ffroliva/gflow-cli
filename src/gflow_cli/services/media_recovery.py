@@ -123,9 +123,7 @@ def _require_video_project(asset: AssetLookup, *, route: str, command: str) -> s
                 "Nothing to retry — this is a capability gap, not a fault. Open the "
                 "image in Flow and save it from there, or pass a video media id. "
                 "`gflow data list images` shows which rows are images."
-            )
-            if command == "gflow data download"
-            else None,
+            ),
             route=route,
         )
     if not asset.flow_project_id:
