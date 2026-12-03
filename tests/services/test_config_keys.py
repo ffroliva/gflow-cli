@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Literal, get_origin
 
 from pydantic import AliasChoices, SecretStr
 
@@ -85,6 +86,29 @@ def test_sensitive_set_is_exactly_the_documented_one() -> None:
     }
     assert lookup("GFLOW_CLI_BROWSER_PROXY").mask_tail is False  # type: ignore[union-attr]
     assert lookup("GFLOW_DAEMON_TOKEN") is lookup("GFLOW_CLI_DAEMON_TOKEN")
+
+
+def test_every_key_that_can_hold_a_url_hides_its_credentials() -> None:
+    """A URL's user:password@ is a credential: a new URL-valued key must say how it is hidden.
+
+    Matched by name; a key holding a fixed set of choices (a ``Literal``) cannot hold one.
+    """
+    url_like = re.compile(r"(URL|URI|ENDPOINT|PROXY|HOST|SERVER|DSN|ADDR(ESS)?)$")
+
+    def fixed_choices(field: str | None) -> bool:
+        info = Settings.model_fields.get(field or "")
+        return info is not None and get_origin(info.annotation) is Literal
+
+    unhidden = {
+        s.name
+        for s in REGISTRY.values()
+        if url_like.search(s.name) and not (s.url or s.sensitive or fixed_choices(s.field))
+    }
+    assert unhidden == set()
+    assert {s.name for s in REGISTRY.values() if s.url} == {
+        "GFLOW_CLI_LLM_BASE_URL",
+        "GFLOW_CLI_STORAGE_URI",
+    }
 
 
 def test_keys_outside_settings_and_their_flags() -> None:
