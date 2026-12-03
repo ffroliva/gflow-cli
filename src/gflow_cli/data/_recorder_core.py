@@ -72,13 +72,13 @@ def _file_bytes(path: Path) -> int | None:
         return None
 
 
-def _classify_failure(exc: BaseException) -> tuple[str, str | None]:
+def _classify_failure(exc: BaseException, *, mode: PromptMode) -> tuple[str, str | None]:
     """Map an exception to the persisted ``(error_type, error_detail)`` pair (#341).
 
     :class:`GFlowError`: ``error_type`` is the last segment of the per-class
     RFC 9457 ``problem_type`` URI (falling back to the class name for the base
     ``about:blank`` or a malformed URI); ``error_detail`` is the
-    problem-details detail passed through :func:`redact_error_detail`.
+    problem-details detail passed through :func:`redact_error_detail` in the recorder's mode.
     Anything else: class name plus ``sha256:<digest>`` of the message — never
     the message text (privacy rule shared with
     ``observability.emit_unhandled_event``, same digest for correlation).
@@ -88,7 +88,7 @@ def _classify_failure(exc: BaseException) -> tuple[str, str | None]:
         if exc.problem_type.startswith("http"):
             error_type = exc.problem_type.rsplit("/", 1)[-1] or error_type
         detail = exc.to_problem_details().get("detail", "")
-        return error_type, redact_error_detail(detail) if detail else None
+        return error_type, redact_error_detail(detail, mode=mode) if detail else None
     return type(exc).__name__, f"sha256:{exception_message_hash(exc)}"
 
 

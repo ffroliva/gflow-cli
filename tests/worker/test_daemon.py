@@ -1390,6 +1390,28 @@ async def _run_t2i_failing(
 
 
 @pytest.mark.asyncio
+async def test_redacted_mode_hashes_history_detail_while_keeping_queue_reply_readable(
+    temp_db: DataStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+
+    from gflow_cli.errors import ConfigurationError
+
+    monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", "redacted")
+    reset_settings()
+    detail = "Unknown mention '@Brume'. Available assets: 雪の森, Ember Finch"
+    row = await _run_t2i_failing(
+        temp_db, "mentions", ConfigurationError(detail=detail), after_submit=False
+    )
+    assert row.error["detail"] == detail
+    assert row.error["exit_code"] == 11
+    operation = temp_db.conn.execute(
+        "SELECT error_detail FROM operations WHERE status='failed'"
+    ).fetchone()
+    assert operation["error_detail"] == "sha256:" + hashlib.sha256(detail.encode()).hexdigest()
+
+
+@pytest.mark.asyncio
 async def test_an_unexpected_error_after_the_submit_is_indeterminate_not_failed(
     temp_db: DataStore,
 ) -> None:

@@ -103,6 +103,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or the one the project listing's media entry names
   ([#1352](https://github.com/ffroliva/gflow-cli/issues/1352),
   [spike](docs/superpowers/spikes/2026-12-04-as29s-records-for-extended-clips.md)).
+- Redacted history now stores a SHA-256 digest of each persisted free-text failure
+  detail in `operations.error_detail` (while keeping Flow enum `failure_reasons` and live
+  CLI/MCP replies readable). Previously, a failed reference lookup could save the requested
+  name and project catalog listing in SQLite ([#1680](https://github.com/ffroliva/gflow-cli/issues/1680)).
 - A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
   whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
   and tabs are tidied now (#1757).
@@ -123,6 +127,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
 - The default remediation of `ConfigurationError` named a command that never existed; it
   now names `gflow config list --show-origin`.
+- A browser close before the Create click or during a standalone `project rename`
+  on flow.google.com returns a retryable browser-session error with no credits
+  charged. If Create may have reached Flow, the error asks callers to check for
+  the original project before retrying. A close during the follow-up rename
+  names the project to reuse ([#1706](https://github.com/ffroliva/gflow-cli/issues/1706)).
 - `GFLOW_CLI_HOME` set inside `<home>/.env` is now ignored by `Settings` as well as
   `config._resolve_home()`, so profiles, `config.toml`, the database, the `.env` files, and
   telemetry always resolve under one home (`env` > `./.env` > platform default), and
