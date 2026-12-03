@@ -274,6 +274,31 @@ def test_apply_multimodal_exception_returns_none(tmp_path: object) -> None:
     assert result is None
 
 
+def test_reverse_engineer_frame_failure_says_frame_extraction_failed() -> None:
+    expander = PromptExpander("key", transport=MagicMock())
+
+    with patch("gflow_cli.tools.runtime.DEFAULT_CLAUDE_VIDEO_DIR", "/nonexistent"):
+        result = apply_tool(
+            get_tool("reverse-engineer"), "http://example.com/video.mp4", {}, expander=expander
+        )
+
+    assert result.was_expanded is False
+    assert "frame extraction failed" in (result.failure_reason or "")
+    assert result.not_configured is False
+
+
+def test_reverse_engineer_unconfigured_llm_is_reported_before_frame_extraction() -> None:
+    with patch("gflow_cli.tools.runtime.DEFAULT_CLAUDE_VIDEO_DIR", "/nonexistent"):
+        result = apply_tool(
+            get_tool("reverse-engineer"),
+            "http://example.com/video.mp4",
+            {},
+            expander=PromptExpander(None),
+        )
+
+    assert result.not_configured is True
+
+
 def test_reverse_engineer_image_reports_an_unconfigured_llm(tmp_path: object) -> None:
     from pathlib import Path
 

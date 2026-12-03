@@ -148,6 +148,9 @@ class LlmHttpError(Exception):
 NOT_CONFIGURED = "prompt-tool LLM is not configured"
 """The ``failure_reason`` of a result that never attempted a call."""
 
+FRAME_FAILURE = "prompt-tool input could not be processed (frame extraction failed)"
+"""The ``failure_reason`` when a video or URL yielded no frames to send."""
+
 
 @dataclass(frozen=True)
 class ExpansionResult:
@@ -276,7 +279,7 @@ class PromptExpander:
                 return _default_transport(url, payload, timeout, key)
 
             self._transport = _bound
-        if self._is_configured:
+        if self.is_configured:
             # Audit trail: prompts and, for multimodal tools, base64-encoded
             # image bytes leave the machine for this host. Host only — a path or
             # query could carry a token.
@@ -286,7 +289,7 @@ class PromptExpander:
             )
 
     @property
-    def _is_configured(self) -> bool:
+    def is_configured(self) -> bool:
         """Whether to attempt a call at all.
 
         A key is enough (``base_url`` defaults to Google's compat endpoint), and
@@ -415,7 +418,7 @@ class PromptExpander:
 
     def expand(self, prompt: str) -> ExpansionResult:
         """Return an :class:`ExpansionResult`. Never raises for API/network faults."""
-        if not self._is_configured:
+        if not self.is_configured:
             return self._not_configured(prompt)
 
         truncated = prompt[: self._max_input_chars]
@@ -426,7 +429,7 @@ class PromptExpander:
 
     def expand_multimodal(self, prompt: str, image_paths: list[str]) -> ExpansionResult:
         """Expand a prompt using multimodal input (e.g. video frames or images)."""
-        if not self._is_configured:
+        if not self.is_configured:
             return self._not_configured(prompt)
 
         parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]

@@ -119,6 +119,7 @@ async def _run_tool(
     result = apply_tool(spec, text, options)
     if not result.was_expanded:
         from gflow_cli.errors import ConfigurationError, NetworkError
+        from gflow_cli.tools.expander import FRAME_FAILURE
 
         if result.not_configured:
             raise ConfigurationError(
@@ -131,16 +132,27 @@ async def _run_tool(
             )
         # No Flow call happens here, so nothing was charged. An endpoint that refused the
         # request (bad key, unserved model) will refuse it again; a timeout or 5xx may not.
-        refused = result.failure_status in _REFUSED
+        status = result.failure_status
+        refused = status in _REFUSED
+        # No status = never reached the endpoint (DNS, connection, non-JSON body); 3xx = redirected
+        # away. Both point at the base URL, unless the failure was local (frame extraction).
+        unreachable = result.failure_reason != FRAME_FAILURE and (
+            status is None or 300 <= status < 400
+        )
+        if refused:
+            hint = "Check GFLOW_CLI_LLM_API_KEY, GFLOW_CLI_LLM_BASE_URL and GFLOW_CLI_LLM_MODEL."
+        elif unreachable:
+            hint = (
+                "Nothing was sent to Flow. Check that GFLOW_CLI_LLM_BASE_URL points at a "
+                "reachable OpenAI-compatible endpoint, then run the tool again."
+            )
+        else:
+            hint = "Nothing was sent to Flow. Run the tool again."
         raise NetworkError(
             detail=f"Prompt expansion failed: {result.failure_reason or 'unknown LLM error'}.",
             charged="no",
             next_action="fix_input" if refused else "retry",
-            remediation_hint=(
-                "Check GFLOW_CLI_LLM_API_KEY, GFLOW_CLI_LLM_BASE_URL and GFLOW_CLI_LLM_MODEL."
-                if refused
-                else "Nothing was sent to Flow. Run the tool again."
-            ),
+            remediation_hint=hint,
         )
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(
