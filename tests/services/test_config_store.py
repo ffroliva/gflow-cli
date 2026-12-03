@@ -512,6 +512,28 @@ def test_as_json_reports_a_non_utf8_local_file_as_a_configuration_error(
         config_store.as_json(show_origin=True, include_unset=True)
 
 
+def test_as_json_reads_the_files_once(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Paths, settings and unknown keys come from one read, so a concurrent write cannot split
+    them."""
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=5\nGFLOW_CLI_TYPO=1\n", encoding="utf-8")
+    reads: list[object] = []
+    real = config_store._sources  # pyright: ignore[reportPrivateUsage]
+
+    def counted() -> object:
+        reads.append(None)
+        return real()
+
+    monkeypatch.setattr(config_store, "_sources", counted)
+
+    document = config_store.as_json(show_origin=True, include_unset=False)
+
+    assert len(reads) == 1
+    assert "GFLOW_CLI_MAX_CREDITS" in [row["key"] for row in document["settings"]]  # type: ignore[index,union-attr]
+    assert document["unknown"] == [{"key": "GFLOW_CLI_TYPO", "path": str(files[1])}]
+
+
 def test_home_as_working_directory_lists_its_file_once(
     files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

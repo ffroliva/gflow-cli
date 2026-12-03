@@ -269,10 +269,10 @@ async def capabilities_self() -> str:
     uri="gflow://config",
     name="Configuration",
     description=(
-        "Resolved gflow configuration with the origin of each value. Read-only; secrets are "
-        "masked. `./.env` is the server process's working directory. Changes made with "
-        "`gflow config set` reach a running server only after it restarts. Writing is "
-        "CLI-only by design."
+        "Resolved gflow configuration with the origin of each value: the files on disk, read "
+        "on each call; a running server keeps the values it started with until restarted. "
+        "Read-only; secrets are masked. `./.env` is the server process's working directory. "
+        "Writing is CLI-only by design."
     ),
     mime_type="application/json",
 )

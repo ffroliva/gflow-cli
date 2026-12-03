@@ -299,14 +299,14 @@ def test_local_is_refused_for_a_machine_wide_store(
     "content", [b"GFLOW_CLI_MAX_CREDITS=-1\n", b"GFLOW_CLI_MAX_CREDITS=\xff\n"]
 )
 @pytest.mark.parametrize(
-    "args",
+    ("args", "code"),
     [
-        ("set", "GFLOW_CLI_PROFILE", "work"),
-        ("set", "GFLOW_CLI_TELEMETRY", "off"),
+        (("set", "GFLOW_CLI_PROFILE", "work"), 11),  # the profile store reads Settings
+        (("set", "GFLOW_CLI_TELEMETRY", "off"), 0),  # with the home set, nothing reads ./.env
     ],
 )
 def test_delegated_keys_under_a_broken_file_exit_cleanly(
-    files: tuple[Path, Path], content: bytes, args: tuple[str, ...]
+    files: tuple[Path, Path], content: bytes, args: tuple[str, ...], code: int
 ) -> None:
     """The bypass in main() lets config run; a delegated store must not crash under it."""
     files[1].write_bytes(content)
@@ -314,9 +314,67 @@ def test_delegated_keys_under_a_broken_file_exit_cleanly(
     result = _run(*args)
 
     assert not isinstance(result.exception, Exception), result.exception
-    assert result.exit_code in (0, 11)
-    if "GFLOW_CLI_PROFILE" in args:
-        assert result.exit_code == 11
+    assert result.exit_code == code
+
+
+def test_set_telemetry_under_a_non_utf8_local_env_exits_11_without_home(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without GFLOW_CLI_HOME the telemetry store resolves the home from ./.env."""
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    files[1].write_bytes(b"GFLOW_CLI_MAX_CREDITS=\xff\n")
+
+    result = _run("set", "GFLOW_CLI_TELEMETRY", "off")
+
+    assert not isinstance(result.exception, Exception), result.exception
+    assert result.exit_code == 11
+    assert "gflow config list --show-origin" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("key", "refusal"),
+    [
+        ("GFLOW_CLI_PROJECT_NAME", "environment"),
+        ("GFLOW_CLI_HEADLESS", "deprecated"),
+        ("GFLOW_CLI_HOME", "--local"),
+    ],
+)
+def test_a_key_set_cannot_write_is_refused_before_stdin_is_read(
+    files: tuple[Path, Path], key: str, refusal: str
+) -> None:
+    """Bytes that are not UTF-8 would fail the read, so the refusal proves stdin is untouched."""
+    result = _run("set", key, "--stdin", stdin=b"\xff\n")
+
+    assert result.exit_code == 2
+    assert refusal in result.output
+    assert "UTF-8" not in result.output
+
+
+def test_a_key_set_cannot_write_is_refused_before_the_prompt(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompt = MagicMock(side_effect=AssertionError("prompted"))
+    monkeypatch.setattr("gflow_cli.cli_config.click.prompt", prompt)
+    monkeypatch.setattr("gflow_cli.cli_config._stdin_is_a_terminal", lambda: True)
+
+    result = _run("set", "GFLOW_CLI_HOME")
+
+    assert result.exit_code == 2
+    assert "--local" in result.output
+    prompt.assert_not_called()
+
+
+def test_a_setting_that_is_not_secret_is_prompted_for_in_the_clear(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prompt = MagicMock(return_value="DEBUG")
+    monkeypatch.setattr("gflow_cli.cli_config.click.prompt", prompt)
+    monkeypatch.setattr("gflow_cli.cli_config._stdin_is_a_terminal", lambda: True)
+
+    result = _run("set", "GFLOW_CLI_LOG_LEVEL")
+
+    assert result.exit_code == 0, result.output
+    assert prompt.call_args.kwargs["hide_input"] is False
 
 
 def test_stdin_that_is_not_utf8_is_a_usage_error(files: tuple[Path, Path]) -> None:
@@ -503,16 +561,16 @@ def _gflow(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     files: tuple[Path, Path],
 ) -> None:
-    """S42: through this checkout's interpreter, not an installed release."""
+    """S42: one run through this checkout's interpreter proves the real entry point lets
+    config start; the rest runs in-process, as the BDD repair scenario does."""
     local_env = files[1]
     local_env.write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
-    work = local_env.parent
 
-    assert _gflow("docs", cwd=work).returncode == 11  # the control: the value really is invalid
-    listed = _gflow("config", "list", "--show-origin", cwd=work)
+    assert CliRunner().invoke(main, ["docs"]).exit_code == 11  # the control: the value is invalid
+    listed = _gflow("config", "list", "--show-origin", cwd=local_env.parent)
     assert listed.returncode == 0, listed.stderr
     assert f"{local_env}\tGFLOW_CLI_MAX_CREDITS=-1" in listed.stdout
-    assert _gflow("config", "get", "GFLOW_CLI_MAX_CREDITS", cwd=work).stdout == "-1\n"
-    unset = _gflow("config", "unset", "GFLOW_CLI_MAX_CREDITS", "--local", cwd=work)
-    assert unset.returncode == 0, unset.stderr
-    assert _gflow("docs", cwd=work).returncode == 0
+    assert _run("get", "GFLOW_CLI_MAX_CREDITS").stdout == "-1\n"
+    unset = _run("unset", "GFLOW_CLI_MAX_CREDITS", "--local")
+    assert unset.exit_code == 0, unset.output
+    assert CliRunner().invoke(main, ["docs"]).exit_code == 0

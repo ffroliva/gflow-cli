@@ -57,7 +57,7 @@ Flow surface, no browser and no credits.
 | 30 | D11 | Every writable key set in a temporary `.env` | Critical | The effective value read back through `Settings` equals the value written (Rule 3) | Unit, parametrized over the registry |
 | 31 | D1 | `set GFLOW_CLI_PROFILE NAME` | High | Same store (`config.toml`), same output and same exit codes as `gflow auth use NAME`; identical state | Unit (both paths compared) |
 | 32 | D1 | `set GFLOW_CLI_PROFILE` for a profile that does not exist | Medium | Same refusal as `gflow auth use` (exit 2) | Unit |
-| 33 | D1 | `unset GFLOW_CLI_PROFILE` | Medium | `default_profile` removed from `config.toml` through `profile_store` | Unit |
+| 33 | D1 | `unset GFLOW_CLI_PROFILE` | Medium | Refused with exit 2, naming `gflow auth use`; `config.toml` untouched. Issue #1726 Decision 1 has `unset` call the dedicated command's own function, and neither `gflow auth use` nor `gflow telemetry on\|off` has one | Unit |
 | 34 | D6 | `set GFLOW_CLI_TELEMETRY off` / `on` | High | Same store, same messages as `gflow telemetry off` / `on`; identical state files | Unit (both paths compared) |
 | 35 | D6 | `set GFLOW_CLI_TELEMETRY on` while a `.env` line switches it off | Medium | Same "still off because …" message as `gflow telemetry on`; `get --show-origin` names the file holding the switch | Unit |
 | 36 | D6 | `unset GFLOW_CLI_TELEMETRY` | Medium | Refused, exit 2, pointing to `set GFLOW_CLI_TELEMETRY on|off` (consent stays an explicit act) | Unit |
