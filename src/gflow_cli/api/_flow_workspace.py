@@ -17,6 +17,7 @@ from urllib.parse import quote
 import structlog
 
 from gflow_cli.api import routes
+from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.dto import (
     AssetInfo,
     ProjectInfo,
@@ -29,6 +30,8 @@ from gflow_cli.api.video import (
 )
 from gflow_cli.errors import (
     AuthExpiredError,
+    BrowserSessionClosedError,
+    RpcResponseUnavailableError,
     SceneConcatError,
     TransportTimeoutError,
     WireFormatError,
@@ -47,6 +50,7 @@ from gflow_cli.api._flow_session import (
     FlowSession,
     JsonObject,
     _build_wire_format_discovery,  # pyright: ignore[reportPrivateUsage]
+    _is_target_closed,  # pyright: ignore[reportPrivateUsage]
     _make_instance,  # pyright: ignore[reportPrivateUsage]
     _raise_for_non_retryable,  # pyright: ignore[reportPrivateUsage]
 )
@@ -256,6 +260,9 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             return await migrated_composer.create_project(page, title)
+        except BrowserSessionClosedError as exc:
+            await self._capture_incident(exc, phase="project.create")
+            raise
         finally:
             self._checkin_page(page)
 
@@ -299,6 +306,20 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             await migrated_composer.rename_project(page, project_id, new_title)
+        except (RpcResponseUnavailableError, *retryable_engine_errors()) as exc:
+            # An unconfirmed rename whose title readback hit the closed page is the same close.
+            closing = exc.__context__ if isinstance(exc, RpcResponseUnavailableError) else exc
+            if closing is None or not _is_target_closed(closing):
+                raise
+            # Replaying a standalone rename sets the same title on the same project.
+            closed = BrowserSessionClosedError(
+                f"The browser closed while renaming project {project_id}.",
+                remediation_hint="Re-run the command: renaming again sets the same title.",
+                charged="no",
+                retryable=True,
+            )
+            await self._capture_incident(closed, phase="project.rename")
+            raise closed from exc
         finally:
             self._checkin_page(page)
         return {}
