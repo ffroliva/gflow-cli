@@ -13,6 +13,7 @@ from collections.abc import Generator
 from pathlib import Path
 
 import click
+from pydantic import ValidationError
 
 from gflow_cli import dotenv_file, json_output, profile_store
 from gflow_cli._cli_helpers import (
@@ -20,7 +21,7 @@ from gflow_cli._cli_helpers import (
     output_format_option,
     spends_credits,
 )
-from gflow_cli.errors import GFlowError
+from gflow_cli.errors import ConfigurationError, GFlowError
 from gflow_cli.services import config_store
 from gflow_cli.services.config_keys import lookup, suggest
 from gflow_cli.services.config_store import ConfigUsageError, Entry
@@ -43,6 +44,18 @@ def _errors(command: str, *, as_json: bool = False) -> Generator[None]:
         sys.exit(_handle_gflow_error(exc, cli_command=f"config {command}"))
 
 
+@contextlib.contextmanager
+def _profile_store() -> Generator[None]:
+    """The profile store reads Settings, which a bad value in a .env file stops (exit 11)."""
+    try:
+        yield
+    except (ValidationError, UnicodeDecodeError):
+        raise ConfigurationError(
+            "a .env file holds a value gflow cannot read, and the profile store reads those files",
+            remediation_hint="Find it with `gflow config list --show-origin`; fix or unset it.",
+        ) from None
+
+
 def _echo_notes(entries: list[Entry]) -> None:
     for e in entries:
         if e.note:
@@ -60,6 +73,7 @@ def _row(e: Entry, *, show_origin: bool) -> dict[str, object]:
     return row
 
 
+@spends_credits(False)
 @click.group("config")
 def config() -> None:
     """Read and change gflow's settings in the .env files it loads."""
@@ -120,7 +134,10 @@ def _read_value(key: str, value: str | None, *, from_stdin: bool, sensitive: boo
             )
         return value
     if from_stdin:
-        text = sys.stdin.buffer.read().decode("utf-8-sig")
+        try:
+            text = sys.stdin.buffer.read().decode("utf-8-sig")
+        except UnicodeDecodeError:
+            raise click.UsageError("--stdin must be UTF-8 text") from None
         return text.removesuffix("\r\n") if text.endswith("\r\n") else text.removesuffix("\n")
     if _stdin_is_a_terminal():
         return click.prompt(key, hide_input=True)
@@ -157,7 +174,8 @@ def set_cmd(ctx: click.Context, key: str, value: str | None, local: bool, from_s
         if spec.delegation == "profile":
             from gflow_cli.cli import auth_use
 
-            ctx.invoke(auth_use, name=raw)
+            with _errors("set"), _profile_store():
+                ctx.invoke(auth_use, name=raw)
             return
         _set_telemetry(ctx, raw)
         return
@@ -192,8 +210,10 @@ def unset_cmd(key: str, local: bool) -> None:
             raise click.UsageError(
                 "telemetry has no unset state: run `gflow config set GFLOW_CLI_TELEMETRY on|off`"
             )
-        profile_store.clear_default_profile()
-        click.echo(f"Default profile cleared.\nPersisted in {profile_store.config_path()}")
+        with _errors("unset"), _profile_store():
+            profile_store.clear_default_profile()
+            path = profile_store.config_path()
+        click.echo(f"Default profile cleared.\nPersisted in {path}")
         return
     with _errors("unset"):
         warnings = config_store.unset_value(key, local=local)

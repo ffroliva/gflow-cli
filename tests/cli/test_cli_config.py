@@ -255,6 +255,40 @@ def test_local_is_refused_for_a_machine_wide_store(
     assert _config_toml() is None
 
 
+@pytest.mark.parametrize(
+    "content", [b"GFLOW_CLI_MAX_CREDITS=-1\n", b"GFLOW_CLI_MAX_CREDITS=\xff\n"]
+)
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("set", "GFLOW_CLI_PROFILE", "work"),
+        ("unset", "GFLOW_CLI_PROFILE"),
+        ("set", "GFLOW_CLI_TELEMETRY", "off"),
+    ],
+)
+def test_delegated_keys_under_a_broken_file_exit_cleanly(
+    files: tuple[Path, Path], content: bytes, args: tuple[str, ...]
+) -> None:
+    """The bypass in main() lets config run; a delegated store must not crash under it."""
+    files[1].write_bytes(content)
+
+    result = _run(*args)
+
+    assert not isinstance(result.exception, Exception), result.exception
+    assert result.exit_code in (0, 11)
+    if "GFLOW_CLI_PROFILE" in args:
+        assert result.exit_code == 11
+
+
+def test_stdin_that_is_not_utf8_is_a_usage_error(files: tuple[Path, Path]) -> None:
+    result = _run("set", "GFLOW_CLI_LLM_API_KEY", "--stdin", stdin=b"sk-\xff-secret\n")
+
+    assert result.exit_code == 2
+    assert "UTF-8" in result.output
+    assert "secret" not in result.output
+    assert not files[0].exists()
+
+
 # --- startup ---------------------------------------------------------------------------------
 
 
