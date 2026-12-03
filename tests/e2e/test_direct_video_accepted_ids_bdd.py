@@ -69,14 +69,18 @@ def world(
     del e2e_profile_dir  # selects the real authenticated gflow home
     world: dict[str, Any] = {"profile": e2e_env["GFLOW_CLI_PROFILE"], "tmp": tmp_path}
     world["submits"] = []
+    world["accepted"] = []
     for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR"):
         monkeypatch.setenv(key, e2e_env[key])
 
     real_send = SubmitAttempt.send
 
     async def counting_send(self: SubmitAttempt, client: Any, request: Any) -> Any:
-        world["submits"].append(request.url.params.get("rpcids", ""))
-        return await real_send(self, client, request)
+        rpcid = request.url.params.get("rpcids", "")
+        world["submits"].append(rpcid)
+        response = await real_send(self, client, request)
+        world["accepted"].append(rpcid)  # send returns only for an accepted reply
+        return response
 
     async def failing_download(*_: object, **__: object) -> Path:
         raise RuntimeError(_INJECTED)
@@ -160,8 +164,8 @@ def _evidence(world: dict[str, Any]) -> None:
 def _one_submit(world: dict[str, Any]) -> None:
     # The retry loop may resend once after an unbilled unusual-activity refusal; the run
     # failed after an accept, so the last send is the accepted one and none follows it.
-    assert world["submits"] and set(world["submits"]) == {"YhhmEf"}, world["submits"]
-    assert len(world["submits"]) <= 2, world["submits"]
+    assert world["accepted"] == ["YhhmEf"], (world["accepted"], world["submits"])
+    assert set(world["submits"]) == {"YhhmEf"} and len(world["submits"]) <= 2, world["submits"]
     world["submits_before_recovery"] = len(world["submits"])
 
 
