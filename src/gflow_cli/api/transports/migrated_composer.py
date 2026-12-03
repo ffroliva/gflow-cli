@@ -53,7 +53,8 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.transports import _mc_media, _mc_submit_observe, migrated_existing_frames
+from gflow_cli.api.submit_policy import mark_possibly_billed
+from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
     flow_landing_kind,
@@ -514,7 +515,7 @@ def attach_submit_evidence(
     if started_ids:
         setattr(exc, "completed_media_ids", list(started_ids))  # noqa: B010
         if isinstance(exc, GFlowError):
-            _mc_submit_observe.mark_possibly_billed(exc)
+            mark_possibly_billed(exc)
 
 
 async def run_video(

@@ -17,6 +17,9 @@ from urllib.parse import urlsplit
 import structlog
 
 from gflow_cli.api.dto import GeneratedImage
+from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT
+from gflow_cli.api.submit_policy import add_detail as _add_detail
+from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
     ABORTED_BEFORE_SEND,
     BATCHEXECUTE_GLOB,
@@ -132,38 +135,6 @@ class _VerdictTracker:
             if not self._judged.get(request, False):
                 _note_finished(verdict, completed_media_ids, recover_hint)
                 raise verdict
-
-
-#: How a finished clip is downloaded after a raised verdict (video only: images refuse it).
-CLIP_RECOVER_HINT = "recover with `gflow data download <media-id>`"
-
-
-#: Next actions a raised verdict keeps: a re-check in Flow does not replace them.
-USER_ACTIONS = ("reauth", "fix_input")
-
-
-def mark_possibly_billed(error: GFlowError) -> None:
-    """A repeated submit may bill again. Keep any action only the user can take."""
-    error.charged, error.retryable = "maybe", False
-    if error.next_action not in USER_ACTIONS:
-        error.next_action = "reconcile"
-
-
-def _note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:
-    """Keep media that may be billed recoverable from the raised verdict. An action only
-    the user can take (``reauth``, ``fix_input``) is kept (#1416)."""
-    mark_possibly_billed(verdict)
-    if media_ids:
-        setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
-        hint = f" ({recover_hint})" if recover_hint else ""
-        _add_detail(verdict, f"media that may be billed: {', '.join(media_ids)}{hint}")
-
-
-def _add_detail(err: GFlowError, note: str) -> None:
-    """Append ``note`` to the detail and to the message, which is built once in __init__
-    (callers such as `video chain` copy str(exc))."""
-    err.detail = f"{err.detail}; {note}"
-    err.args = (f"{err.title}: {err.detail}",)
 
 
 #: Added to a request-check verdict only once the guard's abort is confirmed (#1529): the
