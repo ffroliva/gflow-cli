@@ -705,3 +705,90 @@ def test_prompt_tool_timeout_keys_can_be_set_and_are_validated(files: tuple[Path
 
     bad = _run("set", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "0")
     assert bad.exit_code != 0
+
+
+# --- #1746: one home for every file; empty path settings mean unset --------------------------
+
+
+def test_get_home_ignores_line_in_home_env_and_notes_no_effect(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import paths
+
+    default = files[0].parent
+    files[0].write_text(f"GFLOW_CLI_HOME={tmp_path / 'moved'}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: default)
+
+    result = _run("get", "GFLOW_CLI_HOME")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{default}\n"
+    assert "no effect from <home>/.env" in result.stderr
+
+
+def test_get_db_path_ignores_home_line_in_home_env(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import paths
+
+    default = files[0].parent
+    files[0].write_text(f"GFLOW_CLI_HOME={tmp_path / 'moved'}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: default)
+
+    result = _run("get", "GFLOW_CLI_DB_PATH")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{default / 'gflow.db'}\n"
+
+
+def test_get_empty_db_path_prints_default_database_not_cwd(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_DB_PATH=\n", encoding="utf-8")
+
+    result = _run("get", "GFLOW_CLI_DB_PATH")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{files[0].parent / 'gflow.db'}\n"
+    assert "empty; the default applies" in result.stderr
+
+
+def test_get_empty_output_dir_prints_default_output_dir_not_cwd(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import paths
+
+    default_out = tmp_path / "default-output"
+    monkeypatch.setattr(paths, "default_output_dir", lambda: default_out)
+    files[1].write_text("GFLOW_CLI_OUTPUT_DIR=\n", encoding="utf-8")
+
+    result = _run("get", "GFLOW_CLI_OUTPUT_DIR")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{default_out}\n"
+    assert "empty; the default applies" in result.stderr
+
+
+def test_get_empty_har_path_exits_1_with_no_value_not_cwd(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_HAR_PATH=\n", encoding="utf-8")
+
+    result = _run("get", "GFLOW_CLI_HAR_PATH")
+
+    assert (result.exit_code, result.stdout) == (1, "")
+    assert "empty; no value applies" in result.stderr
+
+
+def test_list_without_all_shows_the_ineffective_home_line(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import paths
+
+    files[0].write_text(f"GFLOW_CLI_HOME={tmp_path / 'moved'}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: files[0].parent)
+
+    result = _run("list")
+
+    assert result.exit_code == 0, result.output
+    assert f"GFLOW_CLI_HOME={files[0].parent}\n" in result.stdout
+    assert "GFLOW_CLI_HOME: no effect from <home>/.env" in result.stderr
