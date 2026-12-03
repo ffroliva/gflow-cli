@@ -70,10 +70,13 @@ exactly the cost tier you can afford:
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
 | `e2e_batch` | **0** (daily cap) | 2–10 min | batch image generation |
 | `e2e_video` | ~1 Veo | 1–10 min | text-to-video or image-to-video |
-| `e2e_data` | (same as above) | +0 s | DB persistence check — combined with image/video |
+| `e2e_data` | (same as above); 0 for `test_catalog_aliases_e2e.py` | +0 s | DB persistence check — combined with image/video, or against a seeded catalog |
 
-`e2e_data` is always combined with `e2e_image` or `e2e_video` because
-data-layer assertions depend on a real generation having run first.
+`e2e_data` is combined with `e2e_image` or `e2e_video` when its
+data-layer assertions depend on a real generation having run first. It also marks
+`test_catalog_aliases_e2e.py`, a $0 test that seeds the catalog itself. The marker
+does not mean $0: `-m e2e_data` also selects tests that generate or download billed
+media, so run the $0 test by its path (`pytest tests/e2e/test_catalog_aliases_e2e.py -m e2e`).
 
 ### Marker inheritance diagram
 
@@ -84,6 +87,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
      ├─ e2e_config    (gflow config in an installed wheel — zero credits)
      ├─ e2e_media     (local media commands — zero credits)
      ├─ e2e_tts       (network TTS providers; zero Flow credits)
+     ├─ e2e_data      (DB assertions without a generation marker; see above for which cost credits)
      ├─ e2e_image     (t2i, i2i — ZERO credits, daily cap only)
      │   └─ e2e_data  (+ DB assertions)
      ├─ e2e_batch     (batch t2i — ZERO credits, daily cap only)

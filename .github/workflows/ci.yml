@@ -383,6 +383,8 @@ jobs:
       # GFLOW_CLI_HOME: no browser, no profile, no network.
       # A seventh, test_config_e2e.py, builds the wheel with uv, installs it in a fresh venv and
       # drives `gflow config` and its MCP resource there (#1726): the package index, no Flow.
+      # An eighth, test_catalog_aliases_e2e.py, runs the `gflow download` and `gflow generations`
+      # aliases through the console script against a seeded catalog in the per-test home (#1195).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -394,11 +396,12 @@ jobs:
           tests/e2e/test_landing_state_diagnosis_bdd.py
           tests/e2e/test_no_spend_e2e.py
           tests/e2e/test_config_e2e.py
+          tests/e2e/test_catalog_aliases_e2e.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
         if: matrix.shard == 'e2e'
-        run: uv run python scripts/ci/check_test_count.py pytest-e2e-hermetic.xml 13
+        run: uv run python scripts/ci/check_test_count.py pytest-e2e-hermetic.xml 14
 
       # `.coverage` is a dotfile, which upload-artifact skips unless told otherwise.
       - name: Upload shard report + coverage data

@@ -1928,6 +1928,24 @@ Lists the **30 preset Gemini voices** available for character TTS — each with 
 name, description, and sample URL. These names are what `--voice` validates
 against (case-insensitively) on `gflow character create`.
 
+## Catalog aliases
+
+Both spellings accept the same arguments and flags and produce the same output.
+
+| Alias | Canonical command |
+|---|---|
+| `gflow download MEDIA_ID` | `gflow data download MEDIA_ID` |
+| `gflow generations list images` | `gflow data list images` |
+| `gflow generations list videos` | `gflow data list videos` |
+| `gflow generations list projects` | `gflow data list projects` |
+| `gflow generations list profiles` | `gflow data list profiles` |
+| `gflow generations list errors` | `gflow data list errors` |
+| `gflow generations show MEDIA_ID` | `gflow data media MEDIA_ID` |
+| `gflow generations purge` | `gflow data prune` |
+
+Use a Flow video media ID with `gflow download`. To preview which missing local file
+records would be removed, run `gflow generations purge --dry-run`.
+
 ## `gflow data list`
 
 Read-only browse over the local SQLite catalog. Shipped in v0.9.0.

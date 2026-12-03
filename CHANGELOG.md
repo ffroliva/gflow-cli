@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes is owner-only (`0600`, or a user-only ACL on Windows) and replaced atomically. The MCP
   twin is the read-only resource `gflow://config`; writes are CLI-only. New e2e marker
   `e2e_config`.
+- `gflow download MEDIA_ID` aliases `gflow data download`. Use `gflow generations list`,
+  `show`, and `purge` for `gflow data list`, `media`, and `prune` with the same flags and
+  output ([#1195](https://github.com/ffroliva/gflow-cli/issues/1195)).
 
 ### Changed
 
