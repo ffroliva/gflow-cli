@@ -14,10 +14,10 @@ from typing import Any
 import httpx
 import pytest
 
-from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
+from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, note_finished
 from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt
-from gflow_cli.errors import AuthExpiredError, GFlowError, NetworkError
+from gflow_cli.errors import AuthExpiredError, GFlowError, MediaDownloadError, NetworkError
 from tests.api.transports.test_direct_http_gateway import _SPEC, FakeTokenSource
 from tests.api.transports.test_direct_http_video import (
     _MEDIA,
@@ -49,10 +49,10 @@ async def _fails(tmp_path: Path, flow: Flow, **kwargs: Any) -> GFlowError:
     return caught.value
 
 
-def _assert_accepted_evidence(err: GFlowError) -> None:
+def _assert_accepted_evidence(err: GFlowError, *, charged: str = "maybe") -> None:
     problem = err.to_problem_details()
     assert problem["completed_media_ids"] == [_MEDIA]
-    assert problem["charged"] == "maybe"
+    assert problem["charged"] == charged
     assert problem["next_action"] == "reconcile"
     assert err.retryable is False
     assert _MEDIA in err.detail
@@ -108,7 +108,7 @@ async def test_download_http_error_after_accept_names_the_accepted_media(tmp_pat
     flow = _happy()
     flow.download = lambda: httpx.Response(500)
     err = await _fails(tmp_path, flow)
-    _assert_accepted_evidence(err)
+    _assert_accepted_evidence(err, charged="yes")  # a finished clip: billed (#941)
 
 
 async def test_a_refused_submit_names_no_media(tmp_path: Path) -> None:
@@ -196,3 +196,13 @@ async def test_a_cancellation_passes_through_unchanged(tmp_path: Path) -> None:
     with pytest.raises(asyncio.CancelledError):
         async with attempt:
             raise asyncio.CancelledError
+
+
+def test_a_known_charge_is_never_weakened_to_maybe() -> None:
+    """A finished, billed clip reads ``yes`` (#941); marking it possibly billed keeps it."""
+    billed = MediaDownloadError(detail="HTTP 500", media_id=_MEDIA, retryable=False)
+    note_finished(billed, [_MEDIA], "")
+    assert billed.charged == "yes"
+    unknown = NetworkError(detail="read failed", charged="no")
+    note_finished(unknown, [_MEDIA], "")
+    assert unknown.charged == "maybe"

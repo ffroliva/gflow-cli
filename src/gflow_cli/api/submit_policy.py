@@ -115,8 +115,11 @@ USER_ACTIONS = ("reauth", "fix_input")
 
 
 def mark_possibly_billed(error: GFlowError) -> None:
-    """A repeated submit may bill again. Keep any action only the user can take."""
-    error.charged, error.retryable = "maybe", False
+    """A repeated submit may bill again. Keep any action only the user can take, and a
+    charge already known (``yes``: a finished, billed clip, #941)."""
+    if error.charged != "yes":
+        error.charged = "maybe"
+    error.retryable = False
     if error.next_action not in USER_ACTIONS:
         error.next_action = "reconcile"
 

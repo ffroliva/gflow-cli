@@ -217,7 +217,7 @@ place today:
   does the same once Flow's submit reply names the accepted clip: a poll timeout, a
   refusal frame on a later read, a failed download or any unexpected error before the clip
   is saved names it, and `gflow data download <media_id>` saves it with no new submit
-  (#1701). A `reauth` or `fix_input` action is kept. Unexpected failures with accepted media report
+  (#1701). A finished clip whose download failed keeps `charged: yes` there too. A `reauth` or `fix_input` action is kept. Unexpected failures with accepted media report
   `retryable: false` in CLI, MCP, and worker errors, with the media ids in `detail`. A
   closed browser page in that window also reads exit 1, not `BrowserSessionClosedError`
   (exit 15), whose class means "recreate the client and retry".

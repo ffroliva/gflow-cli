@@ -79,9 +79,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default route for a video with no credit cap, a status-poll timeout, a refusal on a later
   read, a failed download or an unexpected error before the clip was saved used to end
   with `next_action: reconcile` but no media id. The error now lists the accepted clip in
-  `completed_media_ids` and in `detail`, reads `charged: maybe` and is not retryable, in
+  `completed_media_ids` and in `detail`, reads `charged: maybe` (`yes` when the clip finished
+  and only its download failed) and is not retryable, in
   the CLI `--json` output, the MCP error reply and the worker row, as the classic composer
   already did. `gflow data download <media_id>` saves the clip without a new submit.
+  Marking an accepted submit as possibly billed no longer weakens a known charge: a
+  finished clip whose download failed keeps `charged: yes` on every route.
 - The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
   which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
   at its declared floor on Python 3.11
