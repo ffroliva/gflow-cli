@@ -308,7 +308,7 @@ Two video model errors stop a request before submission.
   menu did not open, so run the command again. If the picker itself was missing, or the
   model is listed, Flow's model picker may have changed.
 - `flow-access-unavailable` (exit 39) means Flow showed its "you don't have access" screen:
-  this Google account has no Flow entitlement. Nothing expired and nothing was charged, and
+  this Google account cannot open Flow. Nothing expired and nothing was charged, and
   signing in again cannot change it. Flow needs an age-verified account (18 or older) in a
   supported country; a Google AI or qualifying Workspace plan is needed only for some
   features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)

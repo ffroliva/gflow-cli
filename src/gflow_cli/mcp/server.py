@@ -205,6 +205,7 @@ _SPEND_TOOLS = (
     "gflow_upscale_video",
     "gflow_extend_video",
     "gflow_edit_video",
+    "gflow_movie_run",
 )
 
 
@@ -294,6 +295,7 @@ def _register_surfaces() -> None:
     from gflow_cli.mcp import character_tools as _character_tools
     from gflow_cli.mcp import doctor_tools as _doctor_tools
     from gflow_cli.mcp import media_trash_tools as _media_trash_tools
+    from gflow_cli.mcp import movie_tools as _movie_tools
     from gflow_cli.mcp import prompts as _prompts
     from gflow_cli.mcp import resources as _resources
     from gflow_cli.mcp import tools as _tools
@@ -307,6 +309,7 @@ def _register_surfaces() -> None:
         _character_tools,
         _doctor_tools,
         _media_trash_tools,
+        _movie_tools,
         _prompts,
         _resources,
         _tools,

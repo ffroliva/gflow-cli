@@ -507,12 +507,14 @@ class TestMovieState:
         assert loaded.scenes["s1"].flow_operation_id == "op-1"
         assert loaded.scenes["s1"].status == "completed"
 
-    def test_corrupted_state_file_returns_empty(self, tmp_path: Path) -> None:
+    def test_corrupted_state_file_is_refused(self, tmp_path: Path) -> None:
+        """Read as empty, a torn state file would re-bill every scene (#1459)."""
+        from gflow_cli.errors import ConfigurationError
+
         path = tmp_path / "movie-state.json"
         path.write_text("not json{{", encoding="utf-8")
-        state = MovieState.load(path, title="T", project="p")
-        assert state.characters == {}
-        assert state.scenes == {}
+        with pytest.raises(ConfigurationError, match="cannot be read"):
+            MovieState.load(path, title="T", project="p")
 
     def test_state_path_for(self, tmp_path: Path) -> None:
         manifest = tmp_path / "my-film.toml"

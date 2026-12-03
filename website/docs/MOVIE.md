@@ -142,6 +142,18 @@ scenes are still skipped and cost no credits. State files written by older
 gflow-cli versions fall back to comparing the stored prompt text; scenes with
 no stored prompt are never re-run automatically.
 
+A scene is saved as `submitted` the moment Flow accepts it. If the run stops before the
+clip arrives (a crash, a closed window, a cancel), the next run downloads that clip by its
+media id and never submits the scene again, even if its prompt changed since
+([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). If Flow failed the render, the
+clip cannot be fetched: give the scene a new `id` in the manifest to generate it again.
+A scene whose submit was sent but not answered before the run stopped is reported
+`unconfirmed` and is not sent again automatically, because Flow may have taken it: check
+the Flow project, and give the scene a new `id` to generate it again. A state file that
+exists but cannot be read stops the run (exit 11) rather than starting over and billing
+every scene again. One run of a manifest holds a lock beside it, so `gflow movie run` and
+`gflow_movie_run` never run the same manifest at once.
+
 > **Consistency is best-effort, not pixel-exact.** gflow guarantees the *right
 > entity rides the wire* (`consistency_method = entity`); the final on-screen
 > fidelity is Flow's Veo R2V model, which may reinterpret minimalist or
@@ -177,7 +189,8 @@ end.
 
 A scene Flow generated and billed whose clip is not on disk (its download failed, or
 the file was deleted) is **billed, not downloaded**. A re-run downloads it by its media
-id from the manifest's project: it submits nothing and spends no credits
+id, from the project the local catalog records for that clip (else the manifest's
+project): it submits nothing and spends no credits
 ([#1717](https://github.com/ffroliva/gflow-cli/issues/1717)). `--dry-run` marks such a
 scene `fetch (billed, not downloaded)`, and the run summary lists its media id.
 
@@ -187,6 +200,10 @@ partial image run, see [ERRORS.md](ERRORS.md#partial-image-results)), and the fi
 scene's own error code when no scene was delivered. A run stopped by `--fail-fast` or by
 the credit cap exits with that error's code, as before. A clip stored in cloud storage (`GFLOW_CLI_STORAGE_URI`) counts as on disk without a check. Before #1717, a run with failed
 scenes exited 0 under the default `--continue-on-error`.
+
+## Over MCP
+
+`gflow_movie_run` runs the same pipeline for an MCP client ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)): pass a manifest under the output directory, or the manifest as text with a `run_id`. A repeated call with the same manifest or `run_id` resumes, and the reply reports each scene's status. Every path must be inside the configured output directory, a credit cap is required, and instruction cards or face-prompt characters are refused while `GFLOW_CLI_FLOW_HOST` is not `labs.google` (gflow cannot drive them on flow.google.com yet, [#639](https://github.com/ffroliva/gflow-cli/issues/639), [#1587](https://github.com/ffroliva/gflow-cli/issues/1587)). Details: [MCP](MCP.md).
 
 > **Future — fire-and-forget.** Flow's status-poll and download endpoints are
 > non-generative and *could* be driven browser-free over Bearer REST (no

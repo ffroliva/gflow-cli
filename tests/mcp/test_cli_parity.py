@@ -56,6 +56,7 @@ from tests.mcp._cli_tree import cli_leaves
 # parameter selects the behaviour (e.g. gflow_generate_video's ``mode``).
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
+    "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
     "character voices": "gflow_character_voices",
     "character show": "gflow_character_show",
@@ -181,8 +182,10 @@ _MCP_EXEMPT: dict[str, str] = {
         "a second door to the same maseQ write (#1200)"
     ),
     "video chain": "chain pipeline — not yet ported",
-    "movie run": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
-    "movie template": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
+    "movie template": (
+        "writes a starter movie.toml locally; an MCP caller reads the manifest format at "
+        "gflow://docs/movie and passes the manifest to gflow_movie_run"
+    ),
     "project create": "project management — not yet ported",
     "project rename": "project management — not yet ported",
     "project show": "project management — not yet ported",
@@ -341,6 +344,9 @@ _PARAM_ALIASES: dict[str, str] = {
 _LEAF_PARAM_ALIASES: dict[str, str] = {
     # The CLI takes N prompts for a chained run; the tool drives one segment, one prompt.
     "video extend:prompts": "prompt",
+    # --continue-on-error/--fail-fast is one switch; the tool names its fail-fast side.
+    "movie run:continue_on_error": "fail_fast",
+    "movie run:out_dir_override": "out_dir",
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
@@ -374,6 +380,9 @@ _OPTION_EXEMPT: dict[str, str] = {
     "character create:model": "GAP #691 — prompt-generated create not ported over MCP",
     "character create:format_prompt": "GAP #691 — prompt-generated create not ported over MCP",
     "character create:locale": "GAP #691 — prompt-generated create not ported over MCP",
+    "movie run:dry_run": "prints a plan to the terminal; an MCP caller reads the manifest itself",
+    "movie run:stitch": "a local ffmpeg preview, not a deliverable; join clips with video assemble",
+    "movie run:no_max_credits": "gflow_movie_run requires a cap for the whole run (#1459)",
 }
 
 
