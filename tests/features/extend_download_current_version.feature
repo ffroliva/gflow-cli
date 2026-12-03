@@ -8,4 +8,4 @@ Feature: An extended clip is downloaded from its own current version
   Scenario: The extend run saves the extension when the finished reply names no video URL
     Given a finished clip on a profile served flow.google.com
     When "gflow video extend" runs with Flow's finished reply stripped of its video URL
-    Then it exits 0 and the saved file is the extension's version
+    Then the run never saves an older version, and the extension can always be recovered

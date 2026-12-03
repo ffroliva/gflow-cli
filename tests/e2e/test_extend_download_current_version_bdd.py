@@ -37,12 +37,17 @@ from pytest_bdd import given, scenarios, then, when
 from gflow_cli.api.transports import migrated_recover
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.cli import main
+from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.store import DataStore
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
 
 scenarios("../features/extend_download_current_version.feature")
+
+# Read at import: the autouse `_isolate_settings` points every test at an empty catalog, and
+# the source clip is picked from the real one.
+_REAL_DB_PATH = get_settings().resolved_db_path()
 
 _PROMPT = "the camera keeps drifting forward, same light"
 _NEWEST_VIDEO = """
@@ -63,11 +68,13 @@ def world(
     if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO", "") != "1":
         pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 to spend Veo credits on this e2e")
     del e2e_profile_dir  # selects the real authenticated gflow home
-    for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR"):
-        monkeypatch.setenv(key, e2e_env[key])
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", e2e_env["GFLOW_CLI_OUTPUT_DIR"])
+    # The source clip and its project live in the real catalog; download and extend read it.
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(_REAL_DB_PATH))
+    reset_settings()
     return {
         "profile": e2e_env["GFLOW_CLI_PROFILE"],
-        "db": Path(e2e_env["GFLOW_CLI_DB_PATH"]),
+        "db": _REAL_DB_PATH,
         "tmp": tmp_path,
         "reported": [],  # workflow ids of the records the extend run finished with
         "read": [],  # workflow ids of the versions the fallback read handed back
@@ -100,7 +107,7 @@ def _source(world: dict[str, Any]) -> None:
         main,
         [
             "data", "download", world["media_id"], "--profile", world["profile"],
-            "--out-dir", str(world["tmp"] / "source"), "--json",
+            "--out", str(world["tmp"] / "source"), "--json",
         ],
     )  # fmt: skip
     assert result.exit_code == 0, result.output[-800:]
@@ -130,20 +137,38 @@ def _extend(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
         [
             "video", "extend", world["media_id"], _PROMPT,
             "--project", world["project_id"], "--profile", world["profile"],
-            "--out-dir", str(world["tmp"] / "out"), "--yes", "--json",
+            "--out-file", str(world["tmp"] / "out" / "extended.mp4"), "--yes", "--json",
         ],
     )  # fmt: skip
     world["exit_code"] = result.exit_code
     world["output"] = result.output
 
 
-@then("it exits 0 and the saved file is the extension's version")
-def _saved_is_the_extension(world: dict[str, Any]) -> None:
-    assert world["exit_code"] == 0, world["output"][-1500:]
-    payload = _json_with(world["output"], "local_path")
+@then("the run never saves an older version, and the extension can always be recovered")
+def _never_an_older_version(world: dict[str, Any]) -> None:
     assert len(world["reported"]) == 1, world["reported"]
-    # The fallback ran (the URL was stripped) and read the version the run made.
-    assert world["read"] == world["reported"], (world["read"], world["reported"])
-    saved = Path(payload["local_path"]).read_bytes()
-    assert saved[4:8] == b"ftyp", payload
+    if world["exit_code"] == 0:
+        # The fallback read the version the run made, and saved it.
+        assert world["read"] == world["reported"], (world["read"], world["reported"])
+        saved = Path(_json_with(world["output"], "local_path")["local_path"]).read_bytes()
+    else:
+        # Flow had not listed the new version yet: a billed download failure naming the
+        # clip, never an older version saved in its place (#1352).
+        assert world["exit_code"] == 6, world["output"][-1500:]
+        problem = _json_with(world["output"], "error")["error"]
+        assert problem["class"] == "MediaDownloadError", problem
+        assert problem["charged"] == "yes", problem
+        assert world["media_id"] in problem["remediation_hint"], problem
+        result = CliRunner().invoke(
+            main,
+            [
+                "data", "download", world["media_id"], "--profile", world["profile"],
+                "--out", str(world["tmp"] / "recovered"), "--json",
+            ],
+        )  # fmt: skip
+        assert result.exit_code == 0, result.output[-800:]
+        recovered = _json_with(result.output, "path")
+        assert recovered.get("workflow_id") == world["reported"][0], recovered
+        saved = Path(recovered["path"]).read_bytes()
+    assert saved[4:8] == b"ftyp"
     assert len(saved) > world["source_bytes"], (len(saved), world["source_bytes"])
