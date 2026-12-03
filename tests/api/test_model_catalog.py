@@ -366,3 +366,22 @@ def test_catalog_snapshot_from_dict_rejects_malformed_shapes() -> None:
         )
         is None
     )
+
+
+def test_snapshot_rejects_observed_at_that_overflows_utc_conversion() -> None:
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+
+    doc = {
+        "schema": 1,
+        "observed_at": "0001-01-01T00:00:00+01:00",
+        "families": [{"key": "abra", "retires_on": None}],
+    }
+    assert CatalogSnapshot.from_dict(doc) is None
+
+
+def test_snapshot_family_without_retires_on_key_is_invalid() -> None:
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+
+    base = {"schema": 1, "observed_at": "2026-12-03T21:00:00Z"}
+    assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra"}]}) is None
+    assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra", "retires_on": None}]})

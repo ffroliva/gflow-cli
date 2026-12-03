@@ -139,7 +139,10 @@ def _parse_utc(raw: object) -> datetime | None:
         return None
     if parsed.tzinfo is None:
         return None
-    return parsed.astimezone(UTC)
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:  # e.g. 0001-01-01T00:00:00+01:00 falls before year 1 in UTC
+        return None
 
 
 @dataclass(frozen=True)
@@ -161,8 +164,8 @@ class FamilySnapshot:
             return None
         row = cast("dict[str, object]", data)
         key, raw_date = row.get("key"), row.get("retires_on")
-        if not isinstance(key, str) or not key:
-            return None
+        if not isinstance(key, str) or not key or "retires_on" not in row:
+            return None  # an absent key is unknown, not a withdrawn date; null is explicit
         parsed_date: date | None = None
         if raw_date is not None:
             if not isinstance(raw_date, str):
