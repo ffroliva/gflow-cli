@@ -29,9 +29,10 @@ BANNED_KEYWORDS: tuple[str, ...] = (
 
 # Precompiled separator-cleanup patterns (module-level constants, mirroring the
 # _PATTERNS discipline so inline re.compile() calls are never paid per call).
-_RE_TRAILING_SPACE_COMMA: re.Pattern[str] = re.compile(r"\s+,")
-_RE_DOUBLE_COMMA: re.Pattern[str] = re.compile(r"(?:,\s*){2,}")
-_RE_MULTI_SPACE: re.Pattern[str] = re.compile(r"\s{2,}")
+# Spaces and tabs only: line breaks are the output's structure (storyboard panels, #1757).
+_RE_TRAILING_SPACE_COMMA: re.Pattern[str] = re.compile(r"[ \t]+,")
+_RE_DOUBLE_COMMA: re.Pattern[str] = re.compile(r"(?:,[ \t]*){2,}")
+_RE_MULTI_SPACE: re.Pattern[str] = re.compile(r"[ \t]{2,}")
 
 
 @cache
