@@ -353,8 +353,42 @@ def test_environment_only_key_found_in_a_file_has_a_note(files: tuple[Path, Path
     _, local_env = files
     local_env.write_text("GFLOW_CLI_PROJECT_NAME=demo\n", encoding="utf-8")
     entry = config_store.get("GFLOW_CLI_PROJECT_NAME")
-    assert entry.origin == "./.env"
+    assert (entry.value, entry.origin, entry.path) == (None, "default", None)
     assert entry.note == "no effect from a file: environment-only"
+
+
+def test_home_found_only_in_the_home_file_has_a_note(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home_env, local_env = files
+    home_env.write_text(f"GFLOW_CLI_HOME={tmp_path / 'moved'}\n", encoding="utf-8")
+    note = "no effect from <home>/.env: the home is resolved before that file is read"
+
+    entry = config_store.get("GFLOW_CLI_HOME")
+    assert (entry.value, entry.origin, entry.note) == (str(home_env.parent), "env", note)
+
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    local_env.write_text(f"GFLOW_CLI_HOME={home_env.parent}\n", encoding="utf-8")
+    entry = config_store.get("GFLOW_CLI_HOME")
+    assert (entry.value, entry.origin, entry.note) == (str(home_env.parent), "./.env", note)
+    assert entry.path == str(local_env)
+
+
+def test_empty_profile_in_the_environment_counts_as_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    profile_store.profile_dir("work").mkdir(parents=True)
+    profile_store.set_default_profile("work")
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "")
+    entry = config_store.get("GFLOW_CLI_PROFILE")
+    assert (entry.value, entry.origin) == ("work", "config.toml")
+
+
+def test_single_auto_picked_profile_reports_default() -> None:
+    profile_store.profile_dir("solo").mkdir(parents=True)
+    profile_store.config_path().write_text("", encoding="utf-8")
+    entry = config_store.get("GFLOW_CLI_PROFILE")
+    assert (entry.value, entry.origin, entry.path) == ("solo", "default", None)
 
 
 @pytest.mark.parametrize(
@@ -388,6 +422,23 @@ def test_telemetry_origin_names_the_source_that_switches_it_off(
     if origin in ("./.env", "<home>/.env"):
         assert entry.path == str(local_env if where == "local" else home_env)
     assert (entry.note is None) if note is None else (note in (entry.note or ""))
+
+
+def test_telemetry_checks_every_case_variant_in_a_file(files: tuple[Path, Path]) -> None:
+    _, local_env = files
+    local_env.write_text(
+        "GFLOW_CLI_TELEMETRY=1\ngflow_cli_telemetry=off\nGflow_Cli_Telemetry=1\n", encoding="utf-8"
+    )
+    entry = config_store.get("GFLOW_CLI_TELEMETRY")
+    assert (entry.value, entry.origin) == ("off", "./.env")
+
+
+def test_the_last_case_variant_in_a_file_wins_as_in_settings(files: tuple[Path, Path]) -> None:
+    home_env, _ = files
+    home_env.write_text("GFLOW_CLI_MAX_CREDITS=3\ngflow_cli_max_credits=5\n", encoding="utf-8")
+    entry = config_store.get("GFLOW_CLI_MAX_CREDITS")
+    assert str(Settings().max_credits) == entry.value == "5"
+    assert entry.key == "gflow_cli_max_credits"
 
 
 def test_telemetry_origin_is_the_state_file_when_opted_out(files: tuple[Path, Path]) -> None:
@@ -451,6 +502,25 @@ def test_unreadable_file_is_a_configuration_error(files: tuple[Path, Path]) -> N
     assert str(home_env) in str(info.value.detail)
 
 
+def test_as_json_reports_a_non_utf8_local_file_as_a_configuration_error(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, local_env = files
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    local_env.write_bytes(b"GFLOW_CLI_MAX_CREDITS=\xff\n")
+    with pytest.raises(ConfigurationError):
+        config_store.as_json(show_origin=True, include_unset=True)
+
+
+def test_home_as_working_directory_lists_its_file_once(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home_env, _ = files
+    home_env.write_text("GFLOW_CLI_BOGUS=1\n", encoding="utf-8")
+    monkeypatch.chdir(home_env.parent)
+    assert [key for key, _ in config_store.unknown_keys()] == ["GFLOW_CLI_BOGUS"]
+
+
 # --- S39: unknown keys ------------------------------------------------------------------
 
 
@@ -488,9 +558,50 @@ def test_set_home_warns_when_local_file_wins(files: tuple[Path, Path]) -> None:
     warnings = config_store.set_value("GFLOW_CLI_MAX_CREDITS", "3", local=False)
 
     assert home_env.read_text(encoding="utf-8") == "GFLOW_CLI_MAX_CREDITS=3\n"
+    assert Settings().max_credits == 2
     assert len(warnings) == 1
     assert str(local_env) in warnings[0]
     assert config_store.set_value("GFLOW_CLI_MAX_CREDITS", "4", local=True) == []
+    assert Settings().max_credits == 4
+
+
+def test_set_local_alias_warns_when_the_home_canonical_spelling_wins(
+    files: tuple[Path, Path],
+) -> None:
+    home_env, _ = files
+    home_env.write_text("GFLOW_CLI_DAEMON_PORT=1111\n", encoding="utf-8")
+
+    warnings = config_store.set_value("GFLOW_DAEMON_PORT", "2222", local=True)
+
+    assert Settings().daemon_port == 1111
+    assert len(warnings) == 1
+    assert str(home_env) in warnings[0]
+    assert "GFLOW_CLI_DAEMON_PORT" in warnings[0]
+
+
+def test_set_home_canonical_does_not_warn_about_a_local_alias_it_beats(
+    files: tuple[Path, Path],
+) -> None:
+    _, local_env = files
+    local_env.write_text("GFLOW_DAEMON_PORT=2222\n", encoding="utf-8")
+
+    warnings = config_store.set_value("GFLOW_CLI_DAEMON_PORT", "1111", local=False)
+
+    assert Settings().daemon_port == 1111
+    assert warnings == []
+
+
+def test_alias_in_the_environment_beats_canonical_in_a_file(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home_env, _ = files
+    home_env.write_text("GFLOW_CLI_DAEMON_PORT=1111\n", encoding="utf-8")
+    monkeypatch.setenv("GFLOW_DAEMON_PORT", "2222")
+
+    entry = config_store.get("GFLOW_CLI_DAEMON_PORT")
+
+    assert str(Settings().daemon_port) == entry.value == "2222"
+    assert (entry.key, entry.origin) == ("GFLOW_DAEMON_PORT", "env")
 
 
 def test_unset_warns_when_another_source_still_sets_it(files: tuple[Path, Path]) -> None:

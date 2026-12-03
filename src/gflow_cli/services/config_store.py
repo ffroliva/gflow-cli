@@ -10,11 +10,10 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import Enum
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from gflow_cli import dotenv_file, profile_store, telemetry
 from gflow_cli.config import Settings, _resolve_home  # pyright: ignore[reportPrivateUsage]
@@ -34,6 +33,7 @@ _DOTS = "•" * 4
 _PROFILE_NOTE = "no effect: profile resolution reads the environment and config.toml"
 _FILE_ONLY_NOTE = "no effect from a file: environment-only"
 _HOME_KEY = "GFLOW_CLI_HOME"
+_HOME_NOTE = "no effect from <home>/.env: the home is resolved before that file is read"
 
 
 @dataclass(frozen=True)
@@ -136,7 +136,7 @@ def set_value(name: str, raw: str, *, local: bool) -> list[str]:
     except ValueError as exc:
         # dotenv_file's messages name the problem, never the value.
         raise ConfigUsageError(f"invalid value for {key}: {exc}") from None
-    return _shadows(spec, src, local=local, removed=False)
+    return _shadows(spec, target, removed=False)
 
 
 def unset_value(name: str, *, local: bool) -> list[str]:
@@ -145,11 +145,12 @@ def unset_value(name: str, *, local: bool) -> list[str]:
     src = _sources()
     target = src.local_path if local else src.home_path
     dotenv_file.write(target, spellings(spec), name.upper(), None)
-    return _shadows(spec, src, local=local, removed=True)
+    return _shadows(spec, target, removed=True)
 
 
 def as_json(*, show_origin: bool, include_unset: bool) -> dict[str, object]:
-    home_path, local_path = env_paths()
+    # Reading the sources first reports a non-UTF-8 ./.env as exit 11, not a decode error.
+    src = _sources()
     settings: list[dict[str, object]] = []
     for e in entries(include_unset=include_unset):
         row: dict[str, object] = {"key": e.key, "value": e.value, "sensitive": e.sensitive}
@@ -158,7 +159,7 @@ def as_json(*, show_origin: bool, include_unset: bool) -> dict[str, object]:
         settings.append(row)
     return {
         "schema": 1,
-        "paths": {"home": str(home_path), "local": str(local_path)},
+        "paths": {"home": str(src.home_path), "local": str(src.local_path)},
         "settings": settings,
         "unknown": [{"key": key, "path": path} for key, path in unknown_keys()],
     }
@@ -172,7 +173,10 @@ def _sources() -> _Sources:
     # Read ./.env first: it reports an unreadable file as exit 11 before _resolve_home reads it.
     local = dotenv_file.read(local_path)
     home_path, _ = env_paths()
-    return _Sources(os.environ, local, dotenv_file.read(home_path), local_path, home_path)
+    # When the working directory is the home, one file is read once.
+    same = home_path.resolve() == local_path.resolve()
+    home = {} if same else dotenv_file.read(home_path)
+    return _Sources(os.environ, local, home, local_path, home_path)
 
 
 def _canonical_specs() -> list[KeySpec]:
@@ -201,12 +205,15 @@ def _writable_spec(name: str, *, removing: bool = False) -> KeySpec:
     return spec
 
 
-def _match(data: Source, spelling: str) -> tuple[str, str] | None:
+def _matches(data: Source, spelling: str) -> list[tuple[str, str]]:
     upper = spelling.upper()
-    for key, value in data.items():
-        if key.upper() == upper and value is not None:
-            return key, value
-    return None
+    return [(k, v) for k, v in data.items() if k.upper() == upper and v is not None]
+
+
+def _match(data: Source, spelling: str) -> tuple[str, str] | None:
+    """The last case variant in *data*, the one Settings keeps."""
+    hits = _matches(data, spelling)
+    return hits[-1] if hits else None
 
 
 def _match_any(data: Source, names: tuple[str, ...]) -> tuple[str, str] | None:
@@ -228,11 +235,20 @@ def _resolve(spec: KeySpec, src: _Sources) -> tuple[Origin, Path | None, str, st
     if hit is not None:
         return "env", None, *hit
     for spelling in names:
-        for origin, path, data in src.files():
+        for origin, path, data in _effective_files(spec, src):
             hit = _match(data, spelling)
             if hit is not None:
                 return origin, path, *hit
     return None
+
+
+def _effective_files(spec: KeySpec, src: _Sources) -> tuple[tuple[Origin, Path, Source], ...]:
+    """The files Settings or ``config._resolve_home`` reads the key from."""
+    if not spec.file_effective:
+        return ()
+    if spec.name == _HOME_KEY:
+        return src.files()[:1]
+    return src.files()
 
 
 def _in_a_file(spec: KeySpec, src: _Sources) -> bool:
@@ -244,7 +260,11 @@ def _entry(spec: KeySpec, src: _Sources) -> Entry:
         return _profile_entry(spec, src)
     if spec.delegation == "telemetry":
         return _telemetry_entry(spec, src)
-    note = _FILE_ONLY_NOTE if not spec.file_effective and _in_a_file(spec, src) else None
+    note = None
+    if not spec.file_effective and _in_a_file(spec, src):
+        note = _FILE_ONLY_NOTE
+    elif spec.name == _HOME_KEY and _match(src.home, spec.name) is not None:
+        note = _HOME_NOTE
     hit = _resolve(spec, src)
     if hit is None:
         return _shown(spec, spec.name, _default(spec), "default", None, note)
@@ -271,28 +291,25 @@ def _default(spec: KeySpec) -> str | None:
     value = Settings.model_fields[spec.field].get_default(call_default_factory=True)
     if value is None:
         return None
-    if isinstance(value, SecretStr):
-        return value.get_secret_value()
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, Enum):
-        return str(value.value)
     return str(value)
 
 
 def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
     note = _PROFILE_NOTE if _in_a_file(spec, src) else None
     hit = _match(src.env, spec.name)
-    if hit is not None:
+    if hit is not None and hit[1]:  # empty is unset, as in profile_store.resolve_profile
         return _shown(spec, hit[0], hit[1], "env", None, note)
     try:
-        name = profile_store.get_default_profile()
+        explicit = profile_store._read_default_profile_name()  # pyright: ignore[reportPrivateUsage]
+        # Without an explicit default, the name, if any, is the only profile, picked automatically.
+        name = explicit or profile_store.get_default_profile()
         config = profile_store.config_path()
     except ValidationError:
         # The profile store reads Settings, which an invalid file value stops.
         return _shown(spec, spec.name, None, "default", None, note)
-    if name is None or not config.is_file():
-        # No config.toml: the name, if any, is the only profile, picked automatically.
+    if explicit is None:
         return _shown(spec, spec.name, name, "default", None, note)
     return _shown(spec, spec.name, name, "config.toml", config, note)
 
@@ -308,8 +325,7 @@ def _telemetry_off(name: str, value: str) -> bool:
 def _telemetry_entry(spec: KeySpec, src: _Sources) -> Entry:
     for switch in (spec.name, "DO_NOT_TRACK"):
         for origin, path, data in src.ordered():
-            hit = _match(data, switch)
-            if hit is not None and _telemetry_off(switch, hit[1]):
+            if any(_telemetry_off(switch, value) for _, value in _matches(data, switch)):
                 note = "switched off by DO_NOT_TRACK" if switch == "DO_NOT_TRACK" else None
                 return _shown(spec, spec.name, "off", origin, path, note)
     if telemetry.opted_out():
@@ -318,19 +334,15 @@ def _telemetry_entry(spec: KeySpec, src: _Sources) -> Entry:
     return _shown(spec, spec.name, "on", "default", None)
 
 
-def _shadows(spec: KeySpec, src: _Sources, *, local: bool, removed: bool) -> list[str]:
-    """Sources other than the target file that still set the key, and which of them win."""
-    names = spellings(spec)
-    target = src.local_path if local else src.home_path
-    warnings: list[str] = []
-    hit = _match_any(src.env, names)
-    if hit is not None:
-        warnings.append(f"{hit[0]} is set in the environment, which takes precedence over {target}")
-    other = src.home_path if local else src.local_path
-    if other.resolve() == target.resolve() or (local and not removed):
-        return warnings
-    hit = _match_any(src.home if local else src.local, names)
-    if hit is not None:
-        verb = "still sets" if removed else "takes precedence and sets"
-        warnings.append(f"{other} {verb} {hit[0]}")
-    return warnings
+def _shadows(spec: KeySpec, target: Path, *, removed: bool) -> list[str]:
+    """The source that sets the key after the write of *target*, when it is not *target*."""
+    hit = _resolve(spec, _sources())
+    if hit is None:
+        return []
+    origin, path, key, _ = hit
+    if path is not None and path.resolve() == target.resolve():
+        return []
+    if origin == "env":
+        return [f"{key} is set in the environment, which takes precedence over {target}"]
+    verb = "still sets" if removed else "takes precedence and sets"
+    return [f"{path} {verb} {key}"]
