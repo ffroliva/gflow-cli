@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt or `--stdin`, never from the command line. `GFLOW_CLI_PROFILE` and
   `GFLOW_CLI_TELEMETRY` are delegated to `gflow auth use` and `gflow telemetry on|off`.
   `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS` and
-  `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS` stay environment-only. Every file the command writes
-  is owner-only (`0600`, or a user-only ACL on Windows) and replaced atomically. The MCP
+  `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS` stay environment-only. Every `.env` file the command
+  writes is owner-only (`0600`, or a user-only ACL on Windows) and replaced atomically. The MCP
   twin is the read-only resource `gflow://config`; writes are CLI-only. New e2e marker
   `e2e_config`.
 

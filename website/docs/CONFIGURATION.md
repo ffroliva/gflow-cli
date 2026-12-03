@@ -17,9 +17,9 @@ gflow config set GFLOW_CLI_MAX_CREDITS 50        # --local writes ./.env
 gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --stdin
 ```
 
-- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Files are owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
-- *Environment-only* keys (never read from a file) are refused by `set`: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`. So are deprecated keys.
-- `gflow doctor` flags an unknown `GFLOW_*` key in a `.env` (`env.unknown_keys`, exit `33`).
+- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
+- `set` refuses *environment-only* keys: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`. So are deprecated keys.
+- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` (`env.unknown_keys`, exit `33`).
 
 ## Reference
 

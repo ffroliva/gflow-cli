@@ -2319,12 +2319,14 @@ gflow config unset KEY [--local]
 gflow config path [--local]
 ```
 
-- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` key by name and file (never its value). `--all` adds the keys left at their default. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json` each row carries `origin` (`env`, `./.env`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix.
+- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` or `FLOW_CLI_*` key by name and file (never its value). `--all` adds the keys left at their default. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json` each row carries `origin` (`env`, `./.env`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix.
 - **`gflow config get KEY`** — Prints the value gflow uses for `KEY`, alone on stdout; nothing when it is unset with no default. Notes and errors go to stderr.
 - **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or `./.env` with `--local`, after validating the value with the rules startup applies. It prints nothing on success; when another source still takes precedence over the written value (the environment, or `./.env` over `<home>/.env`), a warning on stderr names it. The written value is the string typed. Refusals exit 2:
   - A secret (`GFLOW_CLI_LLM_API_KEY`, ...) given on the command line is refused with advice to rotate it, since it is now in shell history. Omit `VALUE` for a hidden prompt, or pipe it in with `--stdin`. An empty `--stdin` is refused: use `unset` to remove a key.
   - A value that starts with `-` needs `--` before it (`gflow config set KEY -- -value`).
   - A `${NAME}` reference is refused, because the dotenv reader would expand it.
+  - A value containing CR, LF or NUL is refused.
+  - An unknown key is refused with a "did you mean" hint.
   - *Environment-only* keys (`GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`) are refused; `list` and `get` show them from the environment only.
   - Deprecated keys (`GFLOW_CLI_HEADLESS`, `GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`) are refused, naming the successor.
   - `GFLOW_CLI_HOME` is writable only with `--local`.
@@ -2332,9 +2334,9 @@ gflow config path [--local]
 - **`gflow config unset KEY`** — Removes every spelling of `KEY` from the file, whether or not the key is deprecated, so it is also the repair path for a stale line. Unsetting `GFLOW_CLI_PROFILE` clears the default profile in `config.toml`; unsetting `GFLOW_CLI_TELEMETRY` is refused, since removing the opt-out would mean "on" and consent is an explicit act: run `gflow config set GFLOW_CLI_TELEMETRY on|off`.
 - **`gflow config path`** — Prints the file `set` writes (`./.env` with `--local`).
 
-Every file `gflow config` writes is owner-only (mode `0600` on POSIX, a user-only ACL on Windows) and is replaced atomically.
+Every `.env` file `gflow config` writes is owner-only (mode `0600` on POSIX, a user-only ACL on Windows) and is replaced atomically. The `config.toml` and `telemetry.off` writes of the two delegated keys are not.
 
-`config` runs even when an invalid value in a `.env` stops every other command (exit 11), so it can show and repair that value. The exception is `set` and `unset` of `GFLOW_CLI_PROFILE`: the profile store reads those files too, so they still exit 11, with a hint to find the value with `gflow config list --show-origin`. These commands spend no credits and make no network requests. Its MCP twin is the read-only resource `gflow://config`; writes are CLI-only ([MCP](MCP.md#resources-context-feeds)). Background and the full rules: [CONFIGURATION § Changing settings with `gflow config`](CONFIGURATION.md#changing-settings-with-gflow-config).
+`config` runs even when an invalid value in a `.env` stops every other command (exit 11), so it can show and repair that value. It still stops with exit 11 when a `.env` cannot be read or is not UTF-8, or when a write would go through a symlink. The exception for an invalid value is `set` and `unset` of `GFLOW_CLI_PROFILE` and `set` of `GFLOW_CLI_TELEMETRY`: the profile and telemetry stores read those files too, so they still exit 11, with a hint to find the value with `gflow config list --show-origin`. These commands spend no credits and make no network requests. Its MCP twin is the read-only resource `gflow://config`; writes are CLI-only ([MCP](MCP.md#resources-context-feeds)). Background and the full rules: [CONFIGURATION § Changing settings with `gflow config`](CONFIGURATION.md#changing-settings-with-gflow-config).
 
 ## `gflow telemetry status | show | on | off`
 
