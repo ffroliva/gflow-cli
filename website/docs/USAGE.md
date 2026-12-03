@@ -2155,7 +2155,7 @@ See [#865](https://github.com/ffroliva/gflow-cli/issues/865) and
 
 ## `gflow data media`
 
-Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), and any local paths or cloud URIs. Use `--check` to load the clip's Flow route and read the same generation record used by `gflow data download`; this opens the profile browser but does not download the clip or spend credits. The result distinguishes `generated`, `still_running`, `failed`, `unknown` (Flow returned a record without a recognized status), and `not_found_on_flow` (no record arrived). If every load loses an unreadable reply, the command raises the same typed wire-format error as download recovery, with a one-time rerun hint. It also reports the catalog status plus existing local files. A media ID must already be in the local catalog so gflow can resolve its profile and project.
+Look up a media ID in the local catalog. By default, prints the stored record: profile, media ID, Flow project ID, kind (image/video), and any local paths or cloud URIs. Use `--check` to load the clip's Flow route and read the same generation record used by `gflow data download`; this opens the profile browser but does not download the clip or spend credits. The result distinguishes `generated`, `still_running`, `failed`, `unknown` (Flow returned a record with no readable status), and `not_found_on_flow` (neither a record nor an error reply arrived). A status number other than done or running reads `failed`, with the number or Flow's own message in `failure_message`. If every load loses an unreadable reply, the command raises the same typed wire-format error as download recovery, with a one-time rerun hint; a status reply that carries an error instead of a record raises it too. A profile with no saved session exits `8`. It also reports the catalog status plus existing local files. A media ID must already be in the local catalog so gflow can resolve its profile and project.
 
 Without `--profile` the lookup spans **every profile** in the catalog — matching the cross-profile default of `gflow data list`. Pass `--profile NAME` to scope to a specific profile (this is the way to disambiguate the rare case where two profiles share the same Flow `media_id`; the command refuses to guess and lists the candidates annotated with `kind`). See [#87](https://github.com/ffroliva/gflow-cli/issues/87).
 
@@ -2191,7 +2191,7 @@ When [`GFLOW_CLI_STORAGE_URI`](EXTERNAL_STORAGE.md) was active for the run, the
 same command prints `cloud_uri_1`, `cloud_uri_2`, and so on instead of
 `local_path_N` rows.
 
-Exit codes: `0` success (including `not_found_on_flow` with `--check`), `2` JSON requested without `--check`, `11` unsupported media kind, `16` database error or media ID missing from the catalog (see exit code table below).
+Exit codes: `0` success (including `not_found_on_flow` with `--check`), `2` JSON requested without `--check`, `7` unreadable or error status reply, `8` no saved session for the profile, `11` unsupported media kind, `16` database error or media ID missing from the catalog (see exit code table below).
 
 ## `gflow media trash` and `gflow media restore`
 
