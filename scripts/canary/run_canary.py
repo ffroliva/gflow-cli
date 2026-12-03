@@ -65,6 +65,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_ISSUE_REPO = "ffroliva/gflow-cli"  # the rolling issue lives here, whatever the checkout says
 JUNIT_PATH = REPO_ROOT / "tmp" / "canary-junit.xml"
 #: Last run's failure fingerprint, so a report can say whether today's red is the same
 #: red. Local-only and disposable (``tmp/`` is gitignored): losing it costs one run's
@@ -414,10 +415,13 @@ def publish(issue: int, state: str, body: str, stamp: str, dry_run: bool) -> Non
         print(f"--- DRY RUN: would set title ---\n{title}\n--- would comment ---\n{body}\n")
         return
     # Never `gh issue create`: issue spam trains red-blindness (#502).
-    edit = _run(["gh", "issue", "edit", str(issue), "--title", title])
+    # --repo: gh must not resolve the repository from the checkout, or a broken
+    # checkout silences the very report that would say it is broken.
+    repo = ["--repo", _ISSUE_REPO]
+    edit = _run(["gh", "issue", "edit", str(issue), *repo, "--title", title])
     if edit.returncode != 0:
         raise SystemExit(f"gh issue edit failed: {edit.stderr.strip()}")
-    comment = _run(["gh", "issue", "comment", str(issue), "--body", body])
+    comment = _run(["gh", "issue", "comment", str(issue), *repo, "--body", body])
     if comment.returncode != 0:
         raise SystemExit(f"gh issue comment failed: {comment.stderr.strip()}")
     print(f"published {state} to issue #{issue}")
@@ -489,7 +493,11 @@ def sync_to_develop() -> str | None:
     Deps are re-synced too — pulling source without the lockfile's dependency
     tree turns a routine bump on develop into an import error, i.e. a false RED.
     """
-    if _run(["git", "status", "--porcelain"]).stdout.strip():
+    status = _run(["git", "status", "--porcelain"])
+    if status.returncode != 0:
+        # Empty stdout here is not "clean": a lost .git reads exactly like one.
+        return "not a git checkout (git status failed); re-clone the canary's RepoRoot"
+    if status.stdout.strip():
         return "checkout has local modifications; point the task at a dedicated clone"
     if _run(["git", "fetch", "origin", "develop"]).returncode != 0:
         return "git fetch origin develop failed"

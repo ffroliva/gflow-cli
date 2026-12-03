@@ -311,7 +311,11 @@ Two subtleties, both found by council review and both regression-tested:
   requires `passed > 0`.
 
 Because the issue carries a last-updated timestamp, a machine that was off is
-*visibly stale* — unlike a lingering green commit status, which lies.
+*visibly stale* — unlike a lingering green commit status, which lies. A stale title
+while `Get-ScheduledTaskInfo gflow-canary` shows recent runs with a non-zero
+`LastTaskResult` means the canary itself broke before publishing. A clone that lost
+its `.git` reports `DEFERRED` ("not a git checkout"), and the `gh` calls name the
+repository, so a broken checkout cannot silence the report.
 
 **A RED preserves its own evidence, logs included.** The run's JUnit is copied to
 `tmp/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
