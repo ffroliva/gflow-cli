@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,14 +17,14 @@ SECRET = "sk-test-0123456789abcdefghij"
 
 
 @pytest.fixture
-def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     home = tmp_path / "home"
     home.mkdir()
     work = tmp_path / "work"
     work.mkdir()
     monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
     monkeypatch.chdir(work)
-    for name in list(__import__("os").environ):
+    for name in list(os.environ):
         if name.upper().startswith(("GFLOW_", "FLOW_CLI_")) and name != "GFLOW_CLI_HOME":
             monkeypatch.delenv(name)
     from gflow_cli.config import reset_settings

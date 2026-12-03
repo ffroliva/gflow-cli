@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import subprocess
@@ -11,7 +12,8 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
-from click.testing import CliRunner, Result
+from click.testing import CliRunner as _CliRunner
+from click.testing import Result
 
 from gflow_cli import cli, profile_store, telemetry, telemetry_upload
 from gflow_cli.auth import profile_dir
@@ -20,6 +22,13 @@ from gflow_cli.config import reset_settings
 from gflow_cli.services.config_keys import is_gflow_key
 
 SECRET = "sk-test-1234567890abcd"
+
+
+def CliRunner() -> _CliRunner:  # noqa: N802 - drop-in for click.testing.CliRunner
+    """A runner with stderr captured apart on every Click version pyproject allows (>=8.1)."""
+    if "mix_stderr" in inspect.signature(_CliRunner.__init__).parameters:
+        return _CliRunner(mix_stderr=False)  # type: ignore[call-arg]  # Click < 8.2
+    return _CliRunner()
 
 
 @pytest.fixture(autouse=True)
