@@ -648,6 +648,11 @@ def _option_argv_width(group: click.Group, arg: str) -> int:
     return 1
 
 
+def command_name(root: click.Group, argv: Sequence[str]) -> str:
+    """The command *argv* runs, as telemetry records it: an alias as its own command."""
+    return _command_path(root, argv)[0]
+
+
 def _command_path(root: click.Group, argv: Sequence[str]) -> tuple[str, click.Command]:
     group: click.Group = root
     leaf: click.Command = root

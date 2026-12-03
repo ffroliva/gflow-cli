@@ -304,3 +304,26 @@ def test_error_event_names_the_whole_command(files: tuple[Path, Path]) -> None:
 
     [event] = [line for line in result.stderr.splitlines() if "error_raised" in line]
     assert "mcp run" in event
+
+
+def test_error_event_names_an_alias_by_its_command_as_telemetry_does(
+    files: tuple[Path, Path],
+) -> None:
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+
+    result = _run("generations", "list")
+
+    [event] = [line for line in result.stderr.splitlines() if "error_raised" in line]
+    assert "data list" in event
+
+
+def test_error_event_carries_a_fresh_correlation_id(files: tuple[Path, Path]) -> None:
+    files[1].write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+
+    ids = []
+    for _ in range(2):
+        [event] = [line for line in _run("docs").stderr.splitlines() if "error_raised" in line]
+        assert "correlation_id" in event
+        ids.append(event.split("correlation_id", 1)[1][:44])
+
+    assert ids[0] != ids[1]

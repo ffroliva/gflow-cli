@@ -23,7 +23,6 @@ from gflow_cli import auth as auth_mod
 from gflow_cli._cli_helpers import (
     OutputFormat,
     _handle_gflow_error,  # pyright: ignore[reportPrivateUsage]
-    command_path,
     command_tree,
     help_json_path,
     output_format_option,
@@ -173,7 +172,7 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
 
     args = ctx.meta.get(_ARGS_META, [])
     exit_on_invalid_settings(
-        exc, as_json=wants_json_output(main, args), command=command_path(main, args)
+        exc, as_json=wants_json_output(main, args), command=telemetry.command_name(main, args)
     )
 
 
@@ -184,11 +183,17 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
 def main(ctx: click.Context, verbose: bool) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""
     # Process-boundary bootstrap. Order matters:
-    # 1. configure_logging() installs structlog processors (TTY-aware renderer,
+    # 1. bind_contextvars() attaches process-scoped fields that flow through
+    #    every event emitted in this invocation, the start-up config error's
+    #    included, so it runs first. We bind these ONLY here — binding inside
+    #    async tasks risks cross-task leakage (spec C6).
+    # 2. configure_logging() installs structlog processors (TTY-aware renderer,
     #    exception formatters that omit frame locals, etc.).
-    # 2. bind_contextvars() attaches process-scoped fields that flow through
-    #    every event emitted in this invocation. We bind these ONLY here —
-    #    binding inside async tasks risks cross-task leakage (spec C6).
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(
+        cli_version=__version__,
+        correlation_id=str(uuid.uuid4()),
+    )
     try:
         settings = get_settings()
         configure_logging(settings.log_format, settings.log_level)
@@ -200,11 +205,6 @@ def main(ctx: click.Context, verbose: bool) -> None:
                 raise
             _exit_on_invalid_settings(ctx, exc)
         configure_logging()
-    structlog.contextvars.clear_contextvars()
-    structlog.contextvars.bind_contextvars(
-        cli_version=__version__,
-        correlation_id=str(uuid.uuid4()),
-    )
     if verbose:
         # Lower the structlog filter to DEBUG. We DO NOT call
         # `logging.basicConfig` — structlog owns logging in v0.4+. The
