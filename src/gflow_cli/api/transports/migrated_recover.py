@@ -46,6 +46,7 @@ from gflow_cli.api.transports.batchexecute import (
     GenerationRecord,
     generation_record,
     parse_frames,
+    rpc_errors,
 )
 from gflow_cli.exceptions import WireFormatError
 from gflow_cli.paths import validate_job_id
@@ -97,6 +98,8 @@ class _As29sWatch:
     found: dict[str, Any] = field(default_factory=dict[str, Any])
     attempt: int = 0
     unreadable_on: int = 0
+    #: Status codes of the ``as29s`` error replies read: a failed lookup, not absence.
+    error_codes: list[int | None] = field(default_factory=list[int | None])
     #: Seconds spent, navigation included, once :func:`_watch_clip_route` returns.
     elapsed_s: float = 0.0
     #: The load each as29s request was sent on; a loss belongs to that load.
@@ -123,6 +126,7 @@ class _As29sWatch:
             if "as29s" in url and load == self.attempt:
                 self.unreadable_on = load
             return
+        self.error_codes += [e.code for e in rpc_errors(text) if e.rpcid == "as29s"]
         _collect(text, media_id=self.media_id, into=self.found, require_url=self.require_url)
 
     async def wait_out(self, page: Page, deadline: float) -> None:
@@ -234,6 +238,8 @@ async def read_clip_record(
 ) -> GenerationRecord | None:
     """Flow's own record for a clip, whatever its state, or ``None`` when none arrives.
 
+    An ``as29s`` error reply with no record raises :class:`WireFormatError`.
+
     The same route load and ``as29s`` read as the download (#897), stopped before the
     transfer: no bytes are fetched and no other request is made. ``None`` means Flow sent
     no record for this media id in this project within the wait (trashed, another
@@ -252,6 +258,18 @@ async def read_clip_record(
                 "Flow's status reply could not be read. If the clip is visible and "
                 "playable, re-run once: the record is fetched as the route loads and "
                 "a slow load can miss the window."
+            ),
+            route=_ROUTE,
+        )
+    if not watch.found and watch.error_codes:
+        raise WireFormatError(
+            detail=(
+                f"migrated host: Flow answered the status lookup for {media_id} with an "
+                f"error (code {watch.error_codes[-1]})."
+            ),
+            remediation_hint=(
+                "This does not show whether the clip exists. Open the project in Flow "
+                "to check it, or run the check again later. No credits are spent."
             ),
             route=_ROUTE,
         )

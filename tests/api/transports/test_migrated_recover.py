@@ -204,6 +204,15 @@ class TestReadClipRecord:
         assert await _read_record(page, wait_s=0.05) is None
 
     @pytest.mark.asyncio
+    async def test_an_error_reply_is_not_reported_as_not_found_897(self) -> None:
+        """A null-payload `as29s` frame says the lookup failed, not that the clip is gone."""
+        refusal = ["wrb.fr", "as29s", None, None, None, [13]]
+        page = FakePage(frames=[_XSSI + json.dumps([refusal])])
+
+        with pytest.raises(WireFormatError, match=r"error \(code 13\)"):
+            await _read_record(page, wait_s=0.05)
+
+    @pytest.mark.asyncio
     async def test_the_download_still_waits_for_a_record_with_a_url_897(
         self, tmp_path: Path
     ) -> None:
