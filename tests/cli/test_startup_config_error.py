@@ -148,7 +148,7 @@ def test_error_without_a_field_offers_no_unset(monkeypatch: pytest.MonkeyPatch) 
 
     assert result.exit_code == 11
     assert _text(result) == [
-        "Configuration error: a value in the environment or a .env file is invalid",
+        "Configuration error: a value in the environment or a .env file is invalid: bad",
         "-> Find it with `gflow config list --show-origin`, then fix or unset it.",
         DOCS,
     ]

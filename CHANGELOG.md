@@ -33,8 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so `gflow doctor` exits `33` where it exited `0` before.
 - `gflow config` reports what applies as well as what is stored
   ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)). `get KEY` prints the applied
-  value and exits `1` with empty stdout when no value applies; `get --json` always exits `0`
-  with `state`, `value` and `effective`, and `list --json` rows carry them too, as does
+  value and exits `1` with empty stdout when no value applies; `get --json` exits `0` for a
+  known key with `state`, `value`, `effective` and `via`, and `list --json` rows carry them too, as does
   `gflow://config`. A deprecated key prints its stored value and a note naming what it
   applies as; a key set only by a deprecated key is listed as
   `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. A stored value the key

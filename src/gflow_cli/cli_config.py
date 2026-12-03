@@ -271,7 +271,10 @@ def unset_cmd(key: str, local: bool) -> None:
     if spec is None:
         with _errors("unset"):
             removed, path = config_store.unset_unknown(key, local=local)
+            still = [p for k, p in config_store.unknown_keys() if k.upper() == removed.upper()]
         click.echo(f"removed {removed} from {path}")
+        for other in still:
+            click.echo(f"warning: {removed} is still in {other}", err=True)
         return
     with _errors("unset"):
         warnings = config_store.unset_value(key, local=local)

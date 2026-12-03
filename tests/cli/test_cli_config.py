@@ -481,6 +481,7 @@ def test_get_show_origin_and_json(files: tuple[Path, Path]) -> None:
         "value": "5",
         "effective": "5",
         "sensitive": False,
+        "via": None,
         "origin": "<home>/.env",
         "path": str(files[0]),
         "note": None,
@@ -683,3 +684,15 @@ def test_unset_of_an_unknown_key_when_the_working_directory_is_the_home(
 
     assert result.exit_code == 0, result.stderr
     assert files[0].read_text(encoding="utf-8") == "OTHER=2\n"
+
+
+def test_unset_of_an_unknown_key_warns_when_the_other_file_still_holds_it(
+    files: tuple[Path, Path],
+) -> None:
+    for env_file in files:
+        env_file.write_text("GFLOW_CLI_FOOBAR=1\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_FOOBAR")
+
+    assert result.exit_code == 0, result.output
+    assert f"warning: GFLOW_CLI_FOOBAR is still in {files[1]}" in result.stderr

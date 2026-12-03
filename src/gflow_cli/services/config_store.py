@@ -17,11 +17,13 @@ from typing import Literal
 
 from pydantic import SecretStr, ValidationError
 
-from gflow_cli import dotenv_file, profile_store, telemetry
+from gflow_cli import config as _config
+from gflow_cli import dotenv_file, paths, profile_store, telemetry
 from gflow_cli.config import (
     Settings,
     _resolve_home,  # pyright: ignore[reportPrivateUsage]
     _truthy,  # pyright: ignore[reportPrivateUsage]
+    resolve_browser_visibility_alias,
 )
 from gflow_cli.errors import GFlowError
 from gflow_cli.services.config_keys import (
@@ -43,7 +45,13 @@ _FILE_ONLY_NOTE = "no effect from a file: environment-only"
 _HOME_KEY = "GFLOW_CLI_HOME"
 _HOME_NOTE = "no effect from <home>/.env: the home is resolved before that file is read"
 #: What a key resolves to when nothing sets it and its Settings default is None.
-_APPLIED_DEFAULTS = {"GFLOW_CLI_UI_MODE": "auto"}  # config.resolve_ui_mode
+# Defaults gflow applies outside Settings, also behind an empty value (they read `or`).
+_APPLIED_DEFAULTS = {
+    "GFLOW_CLI_UI_MODE": "auto",  # config.resolve_ui_mode
+    "GFLOW_CLI_TRANSPORT": "direct_http",  # api.transports._DEFAULT_TRANSPORT
+    "GFLOW_CLI_JITTER_RANGE": "0.5-1.5",  # catalog_sync._DEFAULT_JITTER_RANGE
+}
+_DB_KEY = "GFLOW_CLI_DB_PATH"  # Settings.resolved_db_path: <home>/gflow.db
 
 
 @dataclass(frozen=True)
@@ -178,7 +186,8 @@ def _reason(spec: KeySpec, raw: str | None, message: str) -> str:
         return message
     for echo in (raw, _escaped(raw)):
         message = message.replace(echo, _hide_userinfo(raw))
-    return "invalid value" if _echoes(message, hidden) else message
+    # Fail closed where the user part would leak: right before the '@' it precedes.
+    return "invalid value" if _echoes(message, hidden + "@") else message
 
 
 def _echoes(message: str, text: str) -> bool:
@@ -216,7 +225,9 @@ def describe_invalid(exc: ValidationError) -> InvalidValue:
     loc = errors[0]["loc"] if errors else ()
     spec = _spec_for_field(str(loc[0])) if loc else None
     if spec is None:
-        return InvalidValue("a value in the environment or a .env file is invalid")
+        reason = "a value in the environment or a .env file is invalid"
+        detail = str(errors[0]["msg"]).removeprefix("Value error, ") if errors else ""
+        return InvalidValue(f"{reason}: {detail}" if detail else reason)
     message = str(errors[0]["msg"])
     try:
         hit = _resolve(spec, _sources())
@@ -322,6 +333,7 @@ def row(e: Entry, *, show_origin: bool) -> dict[str, object]:
         "value": e.value,
         "effective": e.effective,
         "sensitive": e.sensitive,
+        "via": e.via,
     }
     if show_origin:
         out.update(origin=e.origin, path=e.path, note=e.note)
@@ -396,7 +408,8 @@ def _resolve(spec: KeySpec, src: _Sources) -> tuple[Origin, Path | None, str, st
     names = spellings(spec)
     hit = _match_any(src.env, names)
     if hit is not None:
-        return "env", None, *hit
+        key, value = hit
+        return "env", None, _config.PROMOTED_LEGACY.get(key, key), value
     for spelling in names:
         for origin, path, data in _effective_files(spec, src):
             hit = _match(data, spelling)
@@ -433,26 +446,43 @@ def _entry(spec: KeySpec, src: _Sources) -> Entry:
         driven = _driven(spec, src)
         if driven is not None:
             return driven[1]
-        return _shown(spec, spec.name, None, "default", None, note, effective=_default(spec))
+        return _shown(spec, spec.name, None, "default", None, note, effective=_default(spec, src))
+    return _stored_entry(spec, src, hit, note)
+
+
+def _stored_entry(
+    spec: KeySpec, src: _Sources, hit: tuple[Origin, Path | None, str, str], note: str | None
+) -> Entry:
+    """A key some source holds: what applies, and the note that explains it."""
     origin, path, key, value = hit
     effective, refusal = _applied(spec, value)
+    if refusal is None and not effective and spec.name in _APPLIED_DEFAULTS:
+        effective = _APPLIED_DEFAULTS[spec.name]
     if refusal is not None:
         note = f"{_safe(spec, value)!r} is invalid, so other commands stop with exit 11: {refusal}"
     elif spec.deprecated_by is not None:
         note = _deprecated_note(spec, src)
     elif value == "" and effective != "":
-        note = _empty_note(spec, effective)
+        note = _empty_note(spec, effective, src)
     return _shown(spec, key, value, origin, path, note, effective=effective)
 
 
 def _driven(spec: KeySpec, src: _Sources) -> tuple[KeySpec, Entry] | None:
-    """The canonical key's entry when a deprecated key sets it, with that key's spec."""
-    for drive in _DRIVERS.get(spec.name, ()):
-        alias = _spec(drive.alias)
-        hit = _resolve(alias, src)
-        if hit is None:
-            continue
-        origin, path, key, raw = hit
+    """The canonical key's entry when a deprecated key sets it, with that key's spec.
+
+    A refused deprecated value stops every command, so then nothing applies to the key.
+    """
+    hits = [
+        (drive, alias, hit)
+        for drive in _DRIVERS.get(spec.name, ())
+        if (hit := _resolve(alias := _spec(drive.alias), src)) is not None
+    ]
+    for _, alias, (_, _, key, raw) in hits:
+        refusal = _applied(alias, raw)[1]
+        if refusal is not None:
+            note = f"{key}={raw!r} is invalid, so other commands stop with exit 11: {refusal}"
+            return alias, _shown(spec, spec.name, None, "default", None, note, effective=None)
+    for drive, alias, (origin, path, key, raw) in hits:
         effective = drive.when_true if _truthy(raw) else drive.when_false
         if effective is not None:
             note = f"set by the deprecated {key}={raw}"
@@ -521,15 +551,17 @@ def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
     One field in isolation, as ``validate`` checks it, so another invalid value cannot stop it.
     ``""`` may read as the default or ``.``. A value the field refuses applies nowhere, since
     every other command stops on it: no effective value, only the refusal. A deprecated key
-    stays as written, once the whole model accepts it: Settings rewrites some deprecated keys
-    (``HEADLESS``) before their field validator runs, and not others (``FORCE_AGENT_UI``).
+    stays as written once its field accepts it, after the model's own rewrite: Settings turns
+    ``HEADLESS`` into a boolean before the field reads it, and leaves ``FORCE_AGENT_UI`` strict.
+    Validating the whole model instead would report an unrelated invalid value.
     """
     if spec.field is None:
         return raw, None
     model = Settings.model_construct()
     try:
         if spec.deprecated_by is not None:
-            Settings.__pydantic_validator__.validate_python({spec.field: raw})
+            data = resolve_browser_visibility_alias({spec.field: raw})
+            Settings.__pydantic_validator__.validate_assignment(model, spec.field, data[spec.field])
             return raw, None
         Settings.__pydantic_validator__.validate_assignment(model, spec.field, raw)
     except ValidationError as exc:
@@ -537,18 +569,20 @@ def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
     return _text(getattr(model, spec.field)), None
 
 
-def _empty_note(spec: KeySpec, effective: str | None) -> str:
+def _empty_note(spec: KeySpec, effective: str | None, src: _Sources) -> str:
     if effective is None:
         return "empty; no value applies"
-    if effective == _default(spec):
+    if effective == _default(spec, src):
         return "empty; the default applies"
     shown = mask(spec, effective) if spec.sensitive else effective
     return f"empty; applies as {shown}"
 
 
-def _default(spec: KeySpec) -> str | None:
+def _default(spec: KeySpec, src: _Sources) -> str | None:
     if spec.name in _APPLIED_DEFAULTS:
         return _APPLIED_DEFAULTS[spec.name]
+    if spec.name == _DB_KEY:
+        return str(paths.database_path(_settings_home(src)))
     if spec.field is None:
         return None
     return _text(Settings.model_fields[spec.field].get_default(call_default_factory=True))
@@ -572,8 +606,8 @@ def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
     hit = _match(src.env, spec.name)
     if hit is not None and hit[1]:  # empty is unset, as in profile_store.resolve_profile
         return _shown(spec, hit[0], hit[1], "env", None, note, effective=hit[1])
-    # The home resolved from the files, not Settings, which an invalid file value stops.
-    root = src.home_path.parent
+    # The home Settings applies, from the files: an invalid file value stops Settings.
+    root = _settings_home(src)
     explicit = profile_store._read_default_profile_name(root)  # pyright: ignore[reportPrivateUsage]
     # Without an explicit default, the name, if any, is the only profile, picked automatically.
     name = explicit or profile_store.get_default_profile(root)
@@ -581,6 +615,19 @@ def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
     if explicit is None:
         return _shown(spec, spec.name, None, "default", None, note, effective=name)
     return _shown(spec, spec.name, name, "config.toml", config, note, effective=name)
+
+
+def _settings_home(src: _Sources) -> Path:
+    """The home Settings uses for profiles and the database.
+
+    Unlike ``_resolve_home``, Settings also reads ``GFLOW_CLI_HOME`` from ``<home>/.env``
+    when neither the environment nor ``./.env`` holds it; empty means the default.
+    """
+    if _match(src.env, _HOME_KEY) is None and _match(src.local, _HOME_KEY) is None:
+        hit = _match(src.home, _HOME_KEY)
+        if hit is not None and hit[1].strip():
+            return Path(hit[1])
+    return src.home_path.parent
 
 
 def _telemetry_off(name: str, value: str) -> bool:
