@@ -24,6 +24,8 @@ Inspect capabilities, schemas, and active models offline before building prompts
 | Search all bundled docs by line | `gflow docs --search "<terms>"` | *(CLI-only; reads wheel-bundled `docs/`)* |
 | Known issues index / section | `gflow docs known-issues` | `gflow://docs/known-issues` / `.../{slug}` |
 
+Use `gflow generations list images` or `videos` to find a media ID, `generations show` to inspect it, and `generations purge --dry-run` to preview stale file records. These alias `data list`, `data media`, and `data prune`. For video recovery, `gflow download MEDIA_ID` aliases `gflow data download MEDIA_ID` (MCP `gflow_download_media`).
+
 **Preflight auth without spending credits:** call `gflow auth status --json` / `gflow_auth_status` before paid work. Authentication itself (`gflow auth login --browser chrome`) is interactive CLI-only.
 
 **Model deprecation check:** inspect `retires_on` in `gflow models list --json` or `gflow_list_models` and prefer models where `retires_on` is `null` (such as `veo-lite` or `omni-1.2-flash` when listed).
@@ -37,11 +39,11 @@ Inspect capabilities, schemas, and active models offline before building prompts
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
 - **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
-- **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; recover missing IDs with `gflow data download <media_id>` / `gflow_download_media` instead of regenerating. `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
+- **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; save missing images from the Flow project (`gflow download` / `gflow_download_media` currently recover videos only). `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
 - **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; runs in a headed Chrome session by default).
 
 ### Videos
-- **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`.
+- **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`; a multi-scene manifest runs with `gflow movie run` or MCP `gflow_movie_run`.
 - **Aspects:** `9:16` (portrait) or `16:9` (landscape) — no square video.
 - **A local clip plus reference images is `video edit`** (`gflow video edit <clip> "<prompt>" --ref <image>`, MCP `gflow_edit_video`), not `r2v`: `video r2v` / `video gen` with a clip in `--ref` exit `2`, and `gflow_generate_video` with a clip in `reference_images` returns `bad-parameter`, both naming the edit command.
 - **Mutually exclusive inputs:** never combine a start/end frame (`--initial-frame` / `initial_frame` / `--end-frame`) with reference images/entities (`--ref` / `reference_images` / `reference_entities`); CLI refuses with exit `2` and MCP returns `bad-parameter`.
@@ -66,7 +68,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
   - **Images (`t2i`, `i2i`, `2k` upscale):** draw from a per-model daily image quota, not Veo credits.
   - **Free utilities:** `auth status|renew`, `credits user|list`, `models`, `capabilities`, `docs`, `data list|stats|download`, `media trash|restore`, `scene create --out-file`, `instructions`, `character create --image`, `video upscale` (`720p`/`1080p`/`270p`), `video assemble`, `video captions`, `video transcribe`, `audio narrate`.
 - **Pre-submit credit cap:** pass `--max-credits N` (`max_credits` on MCP, or env `GFLOW_CLI_MAX_CREDITS`) on billed video commands to inspect Flow's quote before submit. Unreadable or over-cap quotes abort pre-submit with exit `45` (`CreditCapExceededError`, `charged: no`).
-- **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`). `gflow_upscale_image` stays registered for `2k`, which uses the image quota and spends zero Flow credits. It refuses `4k` before opening a browser because the credit cost is unknown.
+- **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`). `gflow_upscale_image` stays registered for `2k`, which uses the image quota and spends zero Flow credits. It refuses `4k` before opening a browser because the credit cost is unknown.
 - **Golden rule on failures — NEVER auto-resend ambiguous writes:**
   Every error envelope carries `charged` (`no` | `maybe` | `yes`) and `next_action`. A billed video or image submit carries a single-use reCAPTCHA token and is sent at most once (`reconcile`). If `charged` is `maybe` or `yes`, inspect the project (`gflow data list` / Flow UI / `operation_id`) before regenerating to avoid double-billing.
 

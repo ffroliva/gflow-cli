@@ -56,6 +56,7 @@ from tests.mcp._cli_tree import cli_leaves
 # parameter selects the behaviour (e.g. gflow_generate_video's ``mode``).
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
+    "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
     "character voices": "gflow_character_voices",
     "character show": "gflow_character_show",
@@ -115,6 +116,17 @@ _MCP_EXEMPT: dict[str, str] = {
     # planning, like gflow://docs/*). tests/mcp/test_capabilities.py holds the two
     # surfaces to the same JSON document (#1197).
     "capabilities": "twin is the MCP resource capabilities://self (same document, #1197)",
+    "config list": "twin is the MCP resource gflow://config",
+    "config get": "twin is the MCP resource gflow://config",
+    "config path": "twin is the MCP resource gflow://config",
+    "config set": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config set` (#1726)"
+    ),
+    "config unset": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config unset` (#1726)"
+    ),
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
@@ -172,8 +184,10 @@ _MCP_EXEMPT: dict[str, str] = {
         "a second door to the same maseQ write (#1200)"
     ),
     "video chain": "chain pipeline — not yet ported",
-    "movie run": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
-    "movie template": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
+    "movie template": (
+        "writes a starter movie.toml locally; an MCP caller reads the manifest format at "
+        "gflow://docs/movie and passes the manifest to gflow_movie_run"
+    ),
     "project create": "project management — not yet ported",
     "project rename": "project management — not yet ported",
     "project show": "project management — not yet ported",
@@ -332,6 +346,9 @@ _PARAM_ALIASES: dict[str, str] = {
 _LEAF_PARAM_ALIASES: dict[str, str] = {
     # The CLI takes N prompts for a chained run; the tool drives one segment, one prompt.
     "video extend:prompts": "prompt",
+    # --continue-on-error/--fail-fast is one switch; the tool names its fail-fast side.
+    "movie run:continue_on_error": "fail_fast",
+    "movie run:out_dir_override": "out_dir",
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
@@ -365,6 +382,9 @@ _OPTION_EXEMPT: dict[str, str] = {
     "character create:model": "GAP #691 — prompt-generated create not ported over MCP",
     "character create:format_prompt": "GAP #691 — prompt-generated create not ported over MCP",
     "character create:locale": "GAP #691 — prompt-generated create not ported over MCP",
+    "movie run:dry_run": "prints a plan to the terminal; an MCP caller reads the manifest itself",
+    "movie run:stitch": "a local ffmpeg preview, not a deliverable; join clips with video assemble",
+    "movie run:no_max_credits": "gflow_movie_run requires a cap for the whole run (#1459)",
 }
 
 

@@ -869,7 +869,7 @@ wheels = [
 
 [[package]]
 name = "gflow-cli"
-version = "0.111.0"
+version = "0.112.0"
 source = { editable = "." }
 dependencies = [
     { name = "browser-cookie3" },
@@ -960,7 +960,7 @@ requires-dist = [
     { name = "av", marker = "extra == 'chain'", specifier = ">=12" },
     { name = "av", marker = "extra == 'dev'", specifier = ">=12" },
     { name = "browser-cookie3", specifier = ">=0.20.1" },
-    { name = "click", specifier = ">=8.1.0" },
+    { name = "click", specifier = ">=8.2.0" },
     { name = "colorama", marker = "sys_platform == 'win32'", specifier = ">=0.4.6" },
     { name = "edge-tts", marker = "extra == 'tts'", specifier = ">=7.3.1" },
     { name = "fastapi", specifier = ">=0.115.0" },

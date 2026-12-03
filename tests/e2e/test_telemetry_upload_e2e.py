@@ -17,7 +17,6 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +24,7 @@ import pytest
 
 from gflow_cli.telemetry import NOTICE_VERSION
 from tests.e2e._redacted_env import RedactedEnv
+from tests.e2e.conftest import InstalledGFlow
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_telemetry]
 
@@ -107,108 +107,18 @@ requires_live = pytest.mark.skipif(
 )
 
 
-@dataclass(frozen=True)
-class InstalledGFlow:
-    gflow: Path
-    python: Path
-    venv_dir: Path
-
-
 @pytest.fixture(scope="module")
-def installed_gflow(tmp_path_factory: pytest.TempPathFactory) -> Iterator[InstalledGFlow]:
-    """Build a wheel from this worktree root, install into a fresh venv, and yield binaries."""
-    worktree_root = Path(__file__).resolve().parent.parent.parent
-    dist_dir = tmp_path_factory.mktemp("dist")
-    venv_dir = tmp_path_factory.mktemp("venv")
-
-    # 1. Build wheel into <tmp>/dist
-    build_res = subprocess.run(
-        ["uv", "build", "--wheel", "-o", str(dist_dir)],
-        cwd=str(worktree_root),
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    assert build_res.returncode == 0, f"uv build failed:\n{build_res.stderr}"
-
-    wheel_files = list(dist_dir.glob("gflow_cli-*.whl"))
-    assert len(wheel_files) == 1, f"Expected 1 wheel in {dist_dir}, found: {wheel_files}"
-    wheel_path = wheel_files[0]
-
-    # 2. Create fresh venv with python 3.12
-    venv_res = subprocess.run(
-        ["uv", "venv", str(venv_dir), "--python", "3.12"],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    assert venv_res.returncode == 0, f"uv venv failed:\n{venv_res.stderr}"
-
-    if sys.platform == "win32":
-        venv_python = venv_dir / "Scripts" / "python.exe"
-        venv_gflow = venv_dir / "Scripts" / "gflow.exe"
-    else:
-        venv_python = venv_dir / "bin" / "python"
-        venv_gflow = venv_dir / "bin" / "gflow"
-
-    assert venv_python.exists(), f"Python binary not found at {venv_python}"
-
-    # Install dependencies by installing the wheel
-    install_res = subprocess.run(
-        ["uv", "pip", "install", "--python", str(venv_python), str(wheel_path)],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    assert install_res.returncode == 0, f"uv pip install failed:\n{install_res.stderr}"
-
-    # Reinstall with --no-index --find-links to simulate index install (no direct_url.json)
-    force_res = subprocess.run(
-        [
-            "uv",
-            "pip",
-            "install",
-            "--python",
-            str(venv_python),
-            "--no-index",
-            "--find-links",
-            str(dist_dir),
-            "--no-deps",
-            "--reinstall",
-            "gflow-cli",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    assert force_res.returncode == 0, f"uv pip reinstall failed:\n{force_res.stderr}"
-    assert venv_gflow.exists(), f"gflow binary not found at {venv_gflow}"
-
-    # On Windows, install pywinpty into the temp venv for real PTY tests
+def installed_gflow(installed_gflow: InstalledGFlow) -> InstalledGFlow:
+    """The shared installed wheel, plus pywinpty on Windows for the real PTY tests."""
     if sys.platform == "win32":
         winpty_res = subprocess.run(
-            ["uv", "pip", "install", "--python", str(venv_python), "pywinpty"],
+            ["uv", "pip", "install", "--python", str(installed_gflow.python), "pywinpty"],
             capture_output=True,
             text=True,
             timeout=600,
         )
         assert winpty_res.returncode == 0, f"Failed to install pywinpty:\n{winpty_res.stderr}"
-
-    # Assert package verification
-    sysconfig_res = subprocess.run(
-        [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    site_packages = Path(sysconfig_res.stdout.strip())
-    telemetry_file = site_packages / "gflow_cli" / "telemetry.py"
-    assert telemetry_file.is_file(), f"telemetry.py missing at {telemetry_file}"
-
-    direct_urls = list(site_packages.glob("gflow_cli-*.dist-info/direct_url.json"))
-    assert not direct_urls, f"direct_url.json found (expected index install): {direct_urls}"
-
-    yield InstalledGFlow(gflow=venv_gflow, python=venv_python, venv_dir=venv_dir)
+    return installed_gflow
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.111.0"
+version = "0.112.0"
 description = "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -66,7 +66,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "click>=8.1.0",
+    "click>=8.2.0",
     "httpx>=0.27.0",
     # Upper bound is mandatory, not cosmetic. playwright is not an ordinary
     # library here: it ships the browser driver, and 100% of gflow's product
@@ -275,12 +275,13 @@ markers = [
     "e2e_image: image generation (Imagen) — ZERO credits; subject to a daily cap",
     "e2e_video: spends Veo credits (text-to-video or image-to-video) — slowest",
     "e2e_batch: batch image generation — ZERO credits; consumes more of the daily image cap",
-    "e2e_data: verifies data-layer (SQLite) persistence — combines with e2e_image or e2e_video",
+    "e2e_data: verifies data-layer (SQLite) persistence — with e2e_image or e2e_video, or on a seeded catalog; not by itself a $0 marker",
     "e2e_scene: scene/timeline compose (Add Clip) — zero credits, no reCAPTCHA",
     "e2e_character: Character entity create (face/body image-gen + entity patch, and the file-built --image scenarios) — ZERO credits; opt-in via GFLOW_CLI_E2E_RUN_CHARACTER",
     "e2e_telemetry: usage telemetry against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_update: gflow update through real installers in tmp venvs — zero credits, no browser, no Flow account",
     "e2e_media: local media commands (video assemble, captions) against an installed wheel — zero credits, no browser, no Flow account",
+    "e2e_config: gflow config against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_tts: network TTS providers with installed CLI and MCP — zero Flow credits, no browser or Flow account",
     "sharpit(allow_n_plus_one=False, allow_swallowed=False): per-test sharpit gate settings; inert without --sharpit",
     "smoke: golden-path live test (image gen — ZERO credits); opt-in via GFLOW_CLI_E2E_PROFILE",

@@ -223,9 +223,8 @@ def read(topic: Topic) -> str:
 
 
 #: Remediation for every refusal this module raises. Without it they inherit
-#: `ConfigurationError._default_remediation`, which tells the reader to run
-#: `gflow config list-transports` — advice about a transport registry, printed at someone
-#: who asked for a documentation page.
+#: `ConfigurationError._default_remediation`, which is about settings, not about the
+#: documentation page the reader asked for.
 _REMEDIATION = "Run `gflow docs` for the list of topics, or `gflow docs --search <term>`."
 
 

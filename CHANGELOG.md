@@ -7,8 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
+  files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
+  secrets, and the origin of each value on request
+  ([#1726](https://github.com/ffroliva/gflow-cli/issues/1726)). A secret is read from a hidden
+  prompt or `--stdin`, never from the command line. `GFLOW_CLI_PROFILE` and
+  `GFLOW_CLI_TELEMETRY` are delegated to `gflow auth use` and `gflow telemetry on|off`.
+  `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS` and
+  `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS` stay environment-only. Every `.env` file the command
+  writes is owner-only (`0600`, or a user-only ACL on Windows) and replaced atomically. The MCP
+  twin is the read-only resource `gflow://config`; writes are CLI-only. New e2e marker
+  `e2e_config`.
+- `gflow download MEDIA_ID` aliases `gflow data download`. Use `gflow generations list`,
+  `show`, and `purge` for `gflow data list`, `media`, and `prune` with the same flags and
+  output ([#1195](https://github.com/ffroliva/gflow-cli/issues/1195)).
+
 ### Changed
 
+- `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
+  a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
+- `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
+  in `<home>/.env` or `./.env` that nothing reads is a warning (names only, never values),
+  so `gflow doctor` exits `33` where it exited `0` before.
+
+### Fixed
+
+- Redacted history now stores a SHA-256 digest of each persisted free-text failure
+  detail in `operations.error_detail` (while keeping Flow enum `failure_reasons` and live
+  CLI/MCP replies readable). Previously, a failed reference lookup could save the requested
+  name and project catalog listing in SQLite ([#1680](https://github.com/ffroliva/gflow-cli/issues/1680)).
+- The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
+  which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
+  at its declared floor on Python 3.11
+  ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
+- The default remediation of `ConfigurationError` named a command that never existed; it
+  now names `gflow config list --show-origin`.
+
+## [0.112.0] — 2026-12-03
+
+### Changed
+
+- `movie run` saves a scene as `submitted` the moment Flow accepts it, and a later run
+  downloads that clip by its media id instead of submitting the scene again, even if its
+  prompt changed since. Before, a run stopped mid-scene left no record and the next run
+  generated (and billed) the scene again. A scene sent but not answered before a run
+  stopped is reported `unconfirmed` and not sent again. A state file that cannot be read
+  now stops the run with exit 11 instead of starting over and billing every scene again,
+  and a run holds a lock on its manifest, so two runs of one manifest cannot overlap
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)).
 - **Internal: `gflow_cli.errors` is split by responsibility ([#1715](https://github.com/ffroliva/gflow-cli/issues/1715)).**
   The error classes move into the private `gflow_cli._errors` package (base, Flow wire,
   configuration, Flow app and UI, sign-in, local processing); `gflow_cli.errors` keeps
@@ -27,6 +75,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `gflow_movie_run` runs a multi-scene movie manifest over MCP, the twin of `gflow movie run`
+  ([#1459](https://github.com/ffroliva/gflow-cli/issues/1459)). It takes a manifest under the
+  output directory, or the manifest as text with a `run_id`; a repeated call with the same
+  manifest or `run_id` resumes without billing finished scenes again. It requires a credit
+  cap (`max_credits` or `GFLOW_CLI_MAX_CREDITS`), confines every path to the output directory,
+  refuses instruction cards and face-prompt characters while `GFLOW_CLI_FLOW_HOST` is not
+  `labs.google`,
+  and reports each scene's status. A scene is recorded as submitted the moment Flow accepts
+  it, so a run stopped mid-scene, from the CLI too, is fetched rather than billed again.
 - MCP clients can read one `##` section of a documentation topic with
   `gflow://docs/{topic}/{section}`, and a topic cut at 64 KB lists the section URIs it
   did not show, so an agent can reach every part of a long page such as USAGE.md
@@ -34,10 +91,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Redacted history now stores a SHA-256 digest of each persisted free-text failure
-  detail in `operations.error_detail` (while keeping Flow enum `failure_reasons` and live
-  CLI/MCP replies readable). Previously, a failed reference lookup could save the requested
-  name and project catalog listing in SQLite ([#1680](https://github.com/ffroliva/gflow-cli/issues/1680)).
 - `movie run` now downloads the clip of a scene Flow billed but that never reached disk
   (its download failed, or the file was deleted) when the run is repeated. It fetches the
   clip by its media id, submits nothing and spends no credits. Before, the scene was
@@ -67,7 +120,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Keep accepted video IDs when classic video generation or `video edit` fails to collect
   a result on flow.google.com.** CLI errors, structured logs, MCP errors, and worker failures
   include `completed_media_ids` and direct callers to reconcile before resubmitting.
-  If a later chain link fails this way, `video chain` still reports earlier clips as partial results.
+  If a later chain link fails this way, `video chain` still reports earlier clips as partial results
+  ([#1698](https://github.com/ffroliva/gflow-cli/pull/1698)).
 
 ## [0.111.0] — 2026-12-01
 
@@ -7865,7 +7919,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...HEAD
+[0.112.0]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0
 [0.109.0]: https://github.com/ffroliva/gflow-cli/compare/v0.108.0...v0.109.0

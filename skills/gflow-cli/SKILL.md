@@ -77,6 +77,12 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 # MCP twin: resource capabilities://self (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
 gflow capabilities [--json]
 
+# Catalog aliases
+gflow generations list images --json                      # gflow data list images (also videos)
+gflow generations show MEDIA_ID                           # gflow data media
+gflow download MEDIA_ID --out DIR                         # gflow data download (video)
+gflow generations purge --dry-run                          # preview gflow data prune
+
 # Image generation (Imagen / Nano Banana)
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
 gflow image t2i "<prompt>" [--model {nano2|nano2-lite|nano-pro|image4}] \
@@ -174,6 +180,13 @@ gflow telemetry on
 gflow telemetry off [--delete]
 gflow telemetry status [--json]
 gflow telemetry show
+
+# Read and change settings in the .env files gflow loads (credit-free; MCP twin: resource gflow://config, read-only)
+gflow config list [--show-origin] [--all] [--json]       # secrets masked; unknown GFLOW_* keys listed by name
+gflow config get KEY [--show-origin] [--json]
+gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
+gflow config unset KEY [--local]
+gflow config path [--local]
 
 # Abort a queued job (local only; MCP twin: tasks/cancel). No --profile: task ids are global
 gflow cancel TASK_ID [--json]   # not yet submitted -> cancelled, exit 0, nothing charged;

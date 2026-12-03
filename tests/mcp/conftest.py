@@ -21,6 +21,7 @@ import gflow_cli.mcp.character_tools  # noqa: F401
 # import them earlier; pytest-xdist's scheduling did not (5 failures, measured).
 import gflow_cli.mcp.doctor_tools  # noqa: F401
 import gflow_cli.mcp.media_trash_tools  # noqa: F401
+import gflow_cli.mcp.movie_tools  # noqa: F401
 import gflow_cli.mcp.prompts
 import gflow_cli.mcp.resources
 import gflow_cli.mcp.tools  # noqa: F401

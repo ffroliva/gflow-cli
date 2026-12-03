@@ -595,6 +595,13 @@ class Settings(BaseSettings):
             "Override via GFLOW_CLI_BROWSER_WINDOW_POSITION."
         ),
     )
+    locale: str = Field(
+        default="en-US",
+        description=(
+            "Locale of the generation browser (a BCP 47 tag such as 'pt-BR'). "
+            "Override via GFLOW_CLI_LOCALE."
+        ),
+    )
     browser_proxy: str | None = Field(
         default=None,
         description=(

@@ -8,9 +8,22 @@ CLI flag (highest)  >  environment variable  >  .env file  >  built-in default (
 
 Every setting validates at startup via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/). Bad values fail loudly with the offending key + the rule it violated, never silently.
 
+## Changing settings with `gflow config`
+
+`gflow config` edits the two [`.env` files](#env-loading); see [USAGE § `gflow config`](USAGE.md#gflow-config-list-get-set-unset-path).
+
+```bash
+gflow config set GFLOW_CLI_MAX_CREDITS 50        # --local writes ./.env
+gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --stdin
+```
+
+- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
+- `set` refuses *environment-only* keys: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
+- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` (`env.unknown_keys`, exit `33`).
+
 ## Reference
 
-Each variable in `.env.template` documented here:
+Each variable in `.env.template` documented here.
 
 ### `GFLOW_CLI_HOME`
 
@@ -166,6 +179,8 @@ Use `--no-max-credits` on one CLI command to ignore this default.
 When set, gflow compares the cap with Flow's own pre-submit credit quote. A missing or
 over-limit quote refuses before submit with exit 45. Chain, extend, and movie commands
 deduct earlier quoted spend from the same command budget. Images do not use this setting.
+The MCP tool `gflow_movie_run` requires a cap: it uses this value when the call passes no
+`max_credits`, and refuses the call when neither is set.
 
 ### `GFLOW_CLI_PROVIDER`
 
@@ -299,15 +314,15 @@ gflow tools run creative-director "cat in space" --json   # check "was_expanded"
 
 ### `GFLOW_MCP_NO_SPEND`
 
-**What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video` and `gflow_edit_video`, so a connected agent cannot even see them in `tools/list`. `gflow_upscale_image` remains available for `2k`. Requesting `4k` returns a configuration error before profile lookup (`charged: no`, `next_action: fix_input`).
+**What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video` and `gflow_movie_run`, so a connected agent cannot even see them in `tools/list`. `gflow_upscale_image` remains available for `2k`. Requesting `4k` returns a configuration error before profile lookup (`charged: no`, `next_action: fix_input`).
 **Default:** unset (every credit-spending tool registered).
 **Accepted:** the value is lower-cased and stripped before comparison, so the falsy set `0`/`false`/`off`/`no`/`n`/`f`/empty is matched **case-insensitively** — `FALSE`, `Off` and `NO` all leave no-spend **disabled**, exactly like their lowercase forms. Any other value enables it. The falsy vocabulary deliberately matches Click's, so a value cannot mean "off" to the `--no-spend` flag and "on" to the server-side policy.
-**⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the five credit-spending tools are absent from `tools/list`.
+**⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the six credit-spending tools are absent from `tools/list`.
 **Equivalent flag:** `gflow mcp run --no-spend` (and `gflow serve --no-spend`), which sets this variable for you. The variable is the route that covers a server you did not start yourself — e.g. one launched from an MCP client config.
 **Where:** the process environment or a `.env` file, like every setting (#1700). A variable set in the environment wins over `.env`, even when it is empty. An MCP client starts the server from a working directory it chooses, so for such a server put the line in `$GFLOW_CLI_HOME/.env`, which is read from any directory. A `.env` in the working directory still wins over it: one that sets `GFLOW_MCP_NO_SPEND=0` (or empty) turns no-spend off. The server prints `[gflow] no-spend mode: generate tools not registered` to stderr at startup whenever the mode is on, so its absence is the signal. See [MCP § Option A2](MCP.md#option-a2-read-only-server).
 **Note:** this is the one variable that does not carry the `GFLOW_CLI_` prefix — it is scoped to the MCP server, not the CLI.
 
-Every credit-spending tool is gated (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`), not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
+Every credit-spending tool is gated (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`), not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
 
 ### `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`
 
@@ -641,7 +656,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 **What:** BCP-47 locale tag passed to Playwright's `launch_persistent_context(locale=...)` — controls the `Accept-Language` HTTP header only.
 **Values:** any BCP-47 tag (e.g. `en-US`, `pt-BR`, `es-ES`, `ja-JP`)
 **Default:** `en-US`
-**Shipped in:** post-v0.8.1 develop (PR #51).
+**Read from:** environment and `.env` files.
 **When to set it:** capturing locale-invariant DOM via `scripts/dev/capture_locale_invariants.py`, or live-verifying a generation under a non-EN account language.
 **Important:** Chrome's *UI* language is independently forced to `en-US` via the `--lang=en-US` launch arg (so Flow keeps serving `/fx/tools/flow/` and the editor's localized text selectors keep working). This env var only affects request headers — not the editor UI you see. See [KNOWN_ISSUES § issue #24](KNOWN_ISSUES.md) for the path to dropping `--lang=en-US`.
 

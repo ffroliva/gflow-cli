@@ -52,7 +52,7 @@ async def mcp_guide() -> str:
 
 This server runs in NO-SPEND mode: the credit-spending tools
 (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`,
-`gflow_extend_video`, `gflow_edit_video`) are NOT registered and any
+`gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) are NOT registered and any
 call to them fails as an unknown tool. Do not attempt generation or paid upscaling; tell the
 user to restart the server without --no-spend / GFLOW_MCP_NO_SPEND to enable
 it.
@@ -111,6 +111,15 @@ Continue an existing video (local video file or Flow clip UUID) by one segment o
 Edit a local video file or existing Flow clip media UUID using a text prompt on
 `flow.google.com` (Omni models only, single-clip output). Up to 5 `reference_images` with a
 local file; with a media UUID they are refused (exit 11, not ported yet).
+
+### gflow_movie_run
+Run a multi-scene movie manifest (`gflow://docs/movie`): one billed generation per scene.
+- **Input:** exactly one of `manifest_path` (under the output directory) or `manifest_toml`
+  with a `run_id`; the same manifest or `run_id` resumes without re-billing finished scenes
+- **Credit cap:** `max_credits` (or `GFLOW_CLI_MAX_CREDITS`) is required; it caps one call,
+  and a resumed call starts a new cap
+- **Result:** `completed` with `partial` and each scene's status; a `billed_not_downloaded`
+  scene is fetched by calling again, or with `gflow_download_media`
 
 ### gflow_auth_status
 Credit-free, non-interactive Flow session probe — call it before a generate
@@ -254,6 +263,25 @@ async def capabilities_self() -> str:
     from gflow_cli.mcp.server import no_spend_active
 
     return json_output.dumps(current_capabilities(no_spend=no_spend_active()))
+
+
+@server.resource(
+    uri="gflow://config",
+    name="Configuration",
+    description=(
+        "Resolved gflow configuration with the origin of each value: the files on disk, read "
+        "on each call; a running server keeps the values it started with until restarted. "
+        "Read-only; secrets are masked. `./.env` is the server process's working directory. "
+        "Writing is CLI-only by design."
+    ),
+    mime_type="application/json",
+)
+async def config_current() -> str:
+    """The MCP twin of ``gflow config list --json --show-origin`` (#1726), read on every call."""
+    from gflow_cli import json_output
+    from gflow_cli.services import config_store
+
+    return json_output.dumps(config_store.as_json(show_origin=True, include_unset=False))
 
 
 @server.resource(

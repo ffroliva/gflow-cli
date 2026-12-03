@@ -135,7 +135,8 @@ Never captured: expected `ContentPolicyError`, ordinary `AuthExpiredError`,
 `FlowAccessUnavailableError` is excluded **by falling through** rather than by a named
 exclusion: it is a direct `GFlowError` subclass and is not in `_capture_triggers()`, so
 `should_capture()` returns `False` on its generic-`GFlowError` arm. That is the wanted
-answer — the account has no Flow entitlement, the remediation is a subscription, and a
+answer — the account cannot open Flow (age, country, or a plan some features need), the
+remediation is Google's eligibility page, and a
 DOM dump of Flow's unavailable screen tells nobody anything. If Flow ever renames
 `<flow-pinhole-unavailable-screen>` the class stops firing entirely and the failure
 reverts to `UiSelectorDriftError` (23), which *is* captured — so the evidence path for
