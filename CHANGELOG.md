@@ -108,6 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_HAR_PATH=`, `GFLOW_CLI_HOME=`)
   now means unset (its default, or none for `GFLOW_CLI_HAR_PATH`) instead of resolving to
   the working directory ([#1746](https://github.com/ffroliva/gflow-cli/issues/1746)).
+  **Migration:** an installation whose `<home>/.env` sets `GFLOW_CLI_HOME=B`, with profiles
+  logged in under `B`, no longer finds them: move that setting to the environment or `./.env`,
+  or move the contents of `B` into the home.
 
 ### Documentation
 
