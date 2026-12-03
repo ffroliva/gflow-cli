@@ -116,6 +116,17 @@ _MCP_EXEMPT: dict[str, str] = {
     # planning, like gflow://docs/*). tests/mcp/test_capabilities.py holds the two
     # surfaces to the same JSON document (#1197).
     "capabilities": "twin is the MCP resource capabilities://self (same document, #1197)",
+    "config list": "twin is the MCP resource gflow://config",
+    "config get": "twin is the MCP resource gflow://config",
+    "config path": "twin is the MCP resource gflow://config",
+    "config set": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config set` (#1726)"
+    ),
+    "config unset": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config unset` (#1726)"
+    ),
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
