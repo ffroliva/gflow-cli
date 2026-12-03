@@ -101,3 +101,35 @@ def test_tools_run_network_failure_keeps_network_exit_code(
     assert payload["error"]["class"] == "NetworkError"
     assert payload["error"]["exit_code"] == 6
     assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("status", "next_action"),
+    [(401, "fix_input"), (400, "fix_input"), (503, "retry"), (429, "retry"), (None, "retry")],
+)
+def test_tools_run_failure_is_never_charged_and_names_the_right_next_action(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+    status: int | None,
+    next_action: str,
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM request failed", failure_status=status
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main, ["tools", "run", "creative-director", "a lighthouse", "-o", "json"]
+    )
+
+    assert result.exit_code == 6
+    error = json.loads(result.output)["error"]
+    assert error["charged"] == "no"
+    assert error["next_action"] == next_action
+    assert error["retryable"] is (next_action == "retry")

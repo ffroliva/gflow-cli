@@ -87,11 +87,16 @@ $ gflow tools run creative-director "a cat" --json
 any style. (Gating happens only on the real generation commands, where the command knows whether
 it is producing an image or a video — see §4.)
 
-The JSON shape is `{name, original, expanded, was_expanded}`. `was_expanded` is `false` when the
-tool left the prompt unchanged (for example, an inline `--tool` fallback after no endpoint is
-configured or a network fault — tools are **never fatal**, see §6). Standalone `tools run` reports
-an unconfigured LLM as `ConfigurationError` (exit 11) with the settings to configure; network,
-HTTP and timeout failures remain `NetworkError` (exit 6).
+The JSON shape is `{name, original, expanded, was_expanded}`. A successful `tools run` always
+reports `was_expanded: true`: when the tool cannot expand the prompt, standalone `tools run` fails
+instead of printing the original text. An inline `--tool` on a generation command is different —
+there the prompt is sent unchanged with a warning, because tools are **never fatal** (see §6).
+
+Standalone `tools run` reports an unconfigured LLM as `ConfigurationError` (exit 11) with the
+settings to configure. Network, HTTP and timeout failures are `NetworkError` (exit 6). The call
+never reaches Flow, so the error always carries `charged: no`. Its `next_action` is `fix_input`
+when the LLM endpoint refuses the request (a bad key, an unserved model: HTTP 4xx other than 408
+and 429) and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx.
 
 ---
 

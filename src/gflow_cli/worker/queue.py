@@ -320,6 +320,7 @@ class QueueRepository:
         phase: str,
         may_have_spent: bool,
         project_id: str | None = None,
+        result_warnings: Sequence[dict[str, Any]] = (),
     ) -> bool:
         """Write the pre-submit checkpoint unless the row has left ``processing``; ``False`` = stop.
 
@@ -330,7 +331,11 @@ class QueueRepository:
         job as not charged.
         """
         document = make_checkpoint_document(
-            claimant=claimant, phase=phase, may_have_spent=may_have_spent, project_id=project_id
+            claimant=claimant,
+            phase=phase,
+            may_have_spent=may_have_spent,
+            project_id=project_id,
+            result_warnings=result_warnings,
         )
         with self._store.transaction(immediate=True):
             row = self._store.conn.execute(

@@ -241,7 +241,9 @@ uses it for "findings present". Exit 80 is not an error either: see
 For `gflow tools run`, an LLM endpoint that has not been configured raises
 `ConfigurationError` (exit 11) with remediation for `GFLOW_CLI_LLM_API_KEY` or
 `GFLOW_CLI_LLM_BASE_URL`. A configured endpoint's timeout, HTTP or connection failure raises
-`NetworkError` (exit 6).
+`NetworkError` (exit 6). Neither reaches Flow, so both read `charged: no`; the `NetworkError`
+reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx other than 408 and
+429) and `retry` otherwise.
 
 | `type` | Class | Exit | `charged` | `next_action` |
 |---|---|---|---|---|

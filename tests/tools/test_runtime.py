@@ -207,7 +207,7 @@ def test_apply_multimodal_image_path_success(tmp_path: object) -> None:
     assert "cinematic" in result.expanded
 
 
-def test_apply_multimodal_returns_none_when_expansion_fails(tmp_path: object) -> None:
+def test_apply_multimodal_reports_the_failure_when_expansion_fails(tmp_path: object) -> None:
     from pathlib import Path
 
     img = Path(str(tmp_path)) / "ref.jpg"
@@ -221,7 +221,9 @@ def test_apply_multimodal_returns_none_when_expansion_fails(tmp_path: object) ->
     expander = PromptExpander("key", transport=transport, sleep=lambda _: None)
     result = _apply_multimodal_reverse_engineering(spec, str(img), expander)  # type: ignore[arg-type]
 
-    assert result is None
+    assert result is not None
+    assert result.was_expanded is False
+    assert result.failure_reason == "prompt-tool LLM request failed"
 
 
 def test_apply_multimodal_returns_none_when_no_frames() -> None:
@@ -270,3 +272,15 @@ def test_apply_multimodal_exception_returns_none(tmp_path: object) -> None:
     result = _apply_multimodal_reverse_engineering(spec, str(img), expander)  # type: ignore[arg-type]
 
     assert result is None
+
+
+def test_reverse_engineer_image_reports_an_unconfigured_llm(tmp_path: object) -> None:
+    from pathlib import Path
+
+    img = Path(str(tmp_path)) / "shot.png"
+    img.write_bytes(b"PNG")
+
+    result = apply_tool(get_tool("reverse-engineer"), str(img), {}, expander=PromptExpander(None))
+
+    assert result.was_expanded is False
+    assert result.not_configured is True

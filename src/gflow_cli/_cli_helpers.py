@@ -663,9 +663,9 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet, failure_reason=result.failure_reason)
+            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
             _record_prompt_tool_warning(
-                warning_sink, spec.name, failure_reason=result.failure_reason
+                warning_sink, spec.name, not_configured=result.not_configured
             )
     return current, (original if changed else None), applied
 
@@ -678,10 +678,9 @@ def _record_prompt_tool_warning(
     warning_sink: list[dict[str, str]] | None,
     tool_name: str,
     *,
-    failure_reason: str | None,
+    not_configured: bool,
 ) -> None:
     if warning_sink is not None:
-        not_configured = failure_reason == "prompt-tool LLM is not configured"
         warning_sink.append(
             {
                 "type": "prompt_tool_fallback",
@@ -696,7 +695,7 @@ def _record_prompt_tool_warning(
         )
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool, failure_reason: str | None) -> None:
+def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -710,12 +709,10 @@ def _warn_tool_skipped(title: str, *, quiet: bool, failure_reason: str | None) -
         return
     _tool_skip_notified = True
     reason = (
-        "the prompt-tool LLM is not configured. Set GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL"
-        if failure_reason == "prompt-tool LLM is not configured"
-        else "prompt expansion failed"
+        "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
     )
     click.secho(
-        f"{title} skipped — {reason}; the prompt was sent unchanged. "
+        f"{title} skipped — {reason}; the prompt was sent unchanged. Check "
         "GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, or run "
         '`gflow tools run <tool> "test" --json` to see why.',
         err=True,

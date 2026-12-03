@@ -145,6 +145,10 @@ class LlmHttpError(Exception):
         super().__init__(f"LLM API returned HTTP {status}: {detail}".rstrip(": "))
 
 
+NOT_CONFIGURED = "prompt-tool LLM is not configured"
+"""The ``failure_reason`` of a result that never attempted a call."""
+
+
 @dataclass(frozen=True)
 class ExpansionResult:
     """Outcome of an expansion attempt.
@@ -158,6 +162,13 @@ class ExpansionResult:
     expanded: str
     was_expanded: bool
     failure_reason: str | None = None
+    #: HTTP status the endpoint answered with; ``None`` for a timeout or connection fault.
+    failure_status: int | None = None
+
+    @property
+    def not_configured(self) -> bool:
+        """No call was attempted because no key or endpoint is set."""
+        return self.failure_reason == NOT_CONFIGURED
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -254,6 +265,7 @@ class PromptExpander:
         self._max_output_chars = max_output_chars
         self._sleep = sleep
         self._clock = clock
+        self._failure_status: int | None = None
         self._transport: Transport
         if transport is not None:
             self._transport = transport
@@ -295,6 +307,7 @@ class PromptExpander:
         and network fault tolerance. Never raises — callers treat ``None`` as
         a signal to fall back to the original prompt.
         """
+        self._failure_status = None
         start = self._clock()
         delay = 1.0
         for attempt in range(self._max_retries + 1):
@@ -315,6 +328,7 @@ class PromptExpander:
                         return None
                     delay = next_delay
                     continue
+                self._failure_status = exc.status
                 # The body is attacker-influenced: a hostile or debug-mode
                 # gateway can echo our own Authorization header back in its
                 # error text, so redact before it reaches the log.
@@ -371,14 +385,18 @@ class PromptExpander:
             original=prompt,
             expanded=prompt,
             was_expanded=False,
-            failure_reason="prompt-tool LLM is not configured",
+            failure_reason=NOT_CONFIGURED,
         )
 
     def _finish(self, prompt: str, expanded: str | None, event: str) -> ExpansionResult:
         """Clean, truncate and wrap a raw model response."""
         if not expanded:
             return ExpansionResult(
-                prompt, prompt, was_expanded=False, failure_reason="prompt-tool LLM request failed"
+                prompt,
+                prompt,
+                was_expanded=False,
+                failure_reason="prompt-tool LLM request failed",
+                failure_status=self._failure_status,
             )
         cleaned = _clean(expanded)[: self._max_output_chars]
         if not cleaned:

@@ -58,6 +58,8 @@ _SPECS: tuple[KeySpec, ...] = (
     _s("llm_api_key", sensitive=True),
     _s("gemini_tts_api_key", sensitive=True),
     _s("llm_model"),
+    _s("llm_timeout"),
+    _s("llm_max_total_seconds"),
     _s("transcribe_model"),
     _s("transport"),
     _s("auth_login_timeout"),

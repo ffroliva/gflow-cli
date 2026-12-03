@@ -133,7 +133,7 @@ def _apply_multimodal_reverse_engineering(
 
         result = expander.expand_multimodal(prompt, image_paths)
         if not result.was_expanded:
-            return None
+            return result  # carries why, so an unconfigured LLM stays distinguishable
 
         cleaned, removed = strip_banned_keywords(result.expanded, spec.config.banned_keywords)
         if removed:

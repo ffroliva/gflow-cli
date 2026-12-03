@@ -18,6 +18,10 @@ from gflow_cli.tools.runtime import apply_tool
 
 console = Console()
 
+#: HTTP 4xx the LLM endpoint will repeat on a re-run (a bad key, an unserved model);
+#: 408 and 429 are the transient 4xx.
+_REFUSED = frozenset(range(400, 500)) - {408, 429}
+
 
 @click.group()
 def tools() -> None:
@@ -116,7 +120,7 @@ async def _run_tool(
     if not result.was_expanded:
         from gflow_cli.errors import ConfigurationError, NetworkError
 
-        if result.failure_reason == "prompt-tool LLM is not configured":
+        if result.not_configured:
             raise ConfigurationError(
                 detail="Prompt-tool LLM is not configured.",
                 remediation_hint=(
@@ -125,8 +129,18 @@ async def _run_tool(
                     "GFLOW_CLI_LLM_BASE_URL`."
                 ),
             )
+        # No Flow call happens here, so nothing was charged. An endpoint that refused the
+        # request (bad key, unserved model) will refuse it again; a timeout or 5xx may not.
+        refused = result.failure_status in _REFUSED
         raise NetworkError(
-            detail=f"Prompt expansion failed: {result.failure_reason or 'unknown LLM error'}."
+            detail=f"Prompt expansion failed: {result.failure_reason or 'unknown LLM error'}.",
+            charged="no",
+            next_action="fix_input" if refused else "retry",
+            remediation_hint=(
+                "Check GFLOW_CLI_LLM_API_KEY, GFLOW_CLI_LLM_BASE_URL and GFLOW_CLI_LLM_MODEL."
+                if refused
+                else "Nothing was sent to Flow. Run the tool again."
+            ),
         )
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(

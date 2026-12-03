@@ -701,3 +701,20 @@ class TestDefaultTransportRequest:
             assert decision is None, (
                 "redirect must be declined — urllib would re-send Authorization cross-host"
             )
+
+
+def test_expansion_failure_carries_the_gateway_status() -> None:
+    transport = _RecordingTransport(raises=LlmHttpError(401, "bad key"))
+    result = PromptExpander("key", transport=transport, sleep=lambda _: None).expand("cat")
+
+    assert result.was_expanded is False
+    assert result.failure_status == 401
+    assert result.not_configured is False
+
+
+def test_network_failure_carries_no_status() -> None:
+    transport = _RecordingTransport(raises=TimeoutError("slow"))
+    result = PromptExpander("key", transport=transport, sleep=lambda _: None).expand("cat")
+
+    assert result.failure_status is None
+    assert result.failure_reason == "prompt-tool LLM request failed"

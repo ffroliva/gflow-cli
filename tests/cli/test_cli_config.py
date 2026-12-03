@@ -583,3 +583,12 @@ def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     unset = _run("unset", "GFLOW_CLI_MAX_CREDITS", "--local")
     assert unset.exit_code == 0, unset.output
     assert CliRunner().invoke(main, ["docs"]).exit_code == 0
+
+
+def test_prompt_tool_timeout_keys_can_be_set_and_are_validated(files: tuple[Path, Path]) -> None:
+    ok = _run("set", "GFLOW_CLI_LLM_TIMEOUT", "45")
+    assert ok.exit_code == 0, ok.output
+    assert "GFLOW_CLI_LLM_TIMEOUT=45" in files[0].read_text(encoding="utf-8")
+
+    bad = _run("set", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "0")
+    assert bad.exit_code != 0
