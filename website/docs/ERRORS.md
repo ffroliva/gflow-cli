@@ -238,6 +238,11 @@ its parent's, and an unmapped class exits 1. Exit 33 is not an error: `gflow doc
 uses it for "findings present". Exit 80 is not an error either: see
 [Partial image results](#partial-image-results).
 
+For `gflow tools run`, an LLM endpoint that has not been configured raises
+`ConfigurationError` (exit 11) with remediation for `GFLOW_CLI_LLM_API_KEY` or
+`GFLOW_CLI_LLM_BASE_URL`. A configured endpoint's timeout, HTTP or connection failure raises
+`NetworkError` (exit 6).
+
 | `type` | Class | Exit | `charged` | `next_action` |
 |---|---|---|---|---|
 | `https://gflow-cli.dev/errors/api-error` | `FlowApiError` | 1 | `maybe` | `none` |

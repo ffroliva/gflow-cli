@@ -269,7 +269,11 @@ Set either value with `gflow config set` or in a loaded `.env` file.
 Set **either** a key or a base URL and the tools run. Set neither and they are a
 no-op: gflow logs an `INFO` notice, makes no network call, and generates from your original
 prompt. Generation commands using `--tool` fall back with a stderr warning so the render can
-continue. `gflow tools run` returns a typed non-zero error because expansion is its only job.
+continue, and its warning distinguishes an unconfigured LLM from a failed request.
+`gflow tools run` returns `ConfigurationError` (exit 11) when no key or non-default endpoint is
+configured, and `NetworkError` (exit 6) for network, HTTP or timeout failures because expansion
+is its only job. The configuration error names `GFLOW_CLI_LLM_API_KEY` and
+`GFLOW_CLI_LLM_BASE_URL` and can be resolved with `gflow config set`.
 API errors (rate limit, network, a model the gateway does not serve) fall back after retries
 bounded by `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`.
 

@@ -27,9 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Prompt-tool timeouts are configurable with `GFLOW_CLI_LLM_TIMEOUT` and
-  `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. Failed
-  `gflow tools run` expansions return a typed network error, while generation `--tool`
-  fallbacks warn on stderr and in MCP task replies (#1721).
+  `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. `gflow tools run`
+  renders failures as Problem Details in JSON and a concise text error; missing LLM configuration
+  exits 11 with settings remediation, while request failures exit 6. Generation `--tool`
+  fallbacks distinguish missing configuration from failed requests in stderr and MCP task replies
+  (#1721).
 
 - `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
   a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.

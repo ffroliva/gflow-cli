@@ -663,8 +663,10 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet)
-            _record_prompt_tool_warning(warning_sink, spec.name)
+            _warn_tool_skipped(spec.title, quiet=quiet, failure_reason=result.failure_reason)
+            _record_prompt_tool_warning(
+                warning_sink, spec.name, failure_reason=result.failure_reason
+            )
     return current, (original if changed else None), applied
 
 
@@ -672,18 +674,29 @@ def apply_tool_option(
 _tool_skip_notified = False
 
 
-def _record_prompt_tool_warning(warning_sink: list[dict[str, str]] | None, tool_name: str) -> None:
+def _record_prompt_tool_warning(
+    warning_sink: list[dict[str, str]] | None,
+    tool_name: str,
+    *,
+    failure_reason: str | None,
+) -> None:
     if warning_sink is not None:
+        not_configured = failure_reason == "prompt-tool LLM is not configured"
         warning_sink.append(
             {
                 "type": "prompt_tool_fallback",
                 "tool": tool_name,
-                "message": "Prompt tool expansion failed; the original prompt was used.",
+                "message": (
+                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+                    if not_configured
+                    else "Prompt tool expansion failed; the original prompt was used."
+                ),
             }
         )
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
+def _warn_tool_skipped(title: str, *, quiet: bool, failure_reason: str | None) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -696,8 +709,13 @@ def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    reason = (
+        "the prompt-tool LLM is not configured. Set GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL"
+        if failure_reason == "prompt-tool LLM is not configured"
+        else "prompt expansion failed"
+    )
     click.secho(
-        f"{title} skipped — the prompt was sent unchanged. "
+        f"{title} skipped — {reason}; the prompt was sent unchanged. "
         "GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, or run "
         '`gflow tools run <tool> "test" --json` to see why.',
         err=True,

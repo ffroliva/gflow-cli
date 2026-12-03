@@ -88,8 +88,10 @@ any style. (Gating happens only on the real generation commands, where the comma
 it is producing an image or a video — see §4.)
 
 The JSON shape is `{name, original, expanded, was_expanded}`. `was_expanded` is `false` when the
-tool left the prompt unchanged (e.g. no endpoint configured, network fault — tools are **never fatal**,
-see §6).
+tool left the prompt unchanged (for example, an inline `--tool` fallback after no endpoint is
+configured or a network fault — tools are **never fatal**, see §6). Standalone `tools run` reports
+an unconfigured LLM as `ConfigurationError` (exit 11) with the settings to configure; network,
+HTTP and timeout failures remain `NetworkError` (exit 6).
 
 ---
 

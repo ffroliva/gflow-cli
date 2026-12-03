@@ -40,10 +40,64 @@ def test_tools_run_json_when_unconfigured_fails(
     reset_settings()
     result = CliRunner().invoke(
         main,
-        ["tools", "run", "creative-director", "cat in space", "--json"],
+        ["tools", "run", "creative-director", "cat in space", "-o", "json"],
     )
-    assert result.exit_code != 0
-    from gflow_cli.errors import NetworkError
+    assert result.exit_code == 11
+    import json
 
-    assert isinstance(result.exception, NetworkError)
-    assert "prompt expansion failed" in str(result.exception).lower()
+    payload = json.loads(result.output)
+    assert payload["status"] == "fail"
+    assert payload["error"]["class"] == "ConfigurationError"
+    assert payload["error"]["exit_code"] == 11
+    assert "GFLOW_CLI_LLM_API_KEY" in payload["error"]["remediation_hint"]
+    assert "Traceback" not in result.output
+
+
+def test_tools_run_unconfigured_text_is_a_single_error_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM is not configured"
+        ),
+    )
+    result = CliRunner().invoke(main, ["tools", "run", "creative-director", "a lighthouse at dusk"])
+    assert result.exit_code == 11
+    assert "Configuration error" in result.output.splitlines()[0]
+    assert "Traceback" not in result.output
+
+
+def test_tools_run_network_failure_keeps_network_exit_code(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+) -> None:
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM request failed"
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main,
+        [
+            "tools",
+            "run",
+            "creative-director",
+            "a lighthouse at dusk",
+            "-o",
+            "json",
+        ],
+    )
+    assert result.exit_code == 6
+    import json
+
+    payload = json.loads(result.output)
+    assert payload["error"]["class"] == "NetworkError"
+    assert payload["error"]["exit_code"] == 6
+    assert "Traceback" not in result.output

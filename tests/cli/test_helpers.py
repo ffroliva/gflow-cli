@@ -237,6 +237,27 @@ def test_apply_tool_option_warns_and_falls_back_when_expansion_fails(monkeypatch
     assert original is None
     assert applied is None
     assert warnings[0]["type"] == "prompt_tool_fallback"
+    assert "expansion failed" in warnings[0]["message"]
+
+
+def test_apply_tool_option_warns_when_llm_is_not_configured(monkeypatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM is not configured"
+        ),
+    )
+    warnings: list[dict[str, str]] = []
+    _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+
+    assert "not configured" in warnings[0]["message"]
+    assert "GFLOW_CLI_LLM_API_KEY" in warnings[0]["message"]
 
 
 def test_apply_tool_option_unknown_tool_raises_usage_error() -> None:
