@@ -638,10 +638,11 @@ def apply_tool_option(
     *,
     category: Literal["image", "video"],
     quiet: bool,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> tuple[str, str | None, AppliedTool | None]:
     """Apply ``--tool name[:k=v]`` specs in sequence. Returns ``(prompt_to_send,
     original_prompt|None, applied_tool|None)``. Unknown tool / wrong category →
-    UsageError (pre-network).
+    UsageError (pre-network). ``warning_sink`` collects failures for queued MCP replies.
 
     ``applied_tool`` is the provenance snapshot of the LAST tool that rewrote the
     prompt — recorded in ``operations.metadata_json.tool``. It is built from the
@@ -694,7 +695,10 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet)
+            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
+            _record_prompt_tool_warning(
+                warning_sink, spec.name, not_configured=result.not_configured
+            )
     return current, (original if changed else None), applied
 
 
@@ -702,7 +706,28 @@ def apply_tool_option(
 _tool_skip_notified = False
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
+def _record_prompt_tool_warning(
+    warning_sink: list[dict[str, str]] | None,
+    tool_name: str,
+    *,
+    not_configured: bool,
+) -> None:
+    if warning_sink is not None:
+        warning_sink.append(
+            {
+                "type": "prompt_tool_fallback",
+                "tool": tool_name,
+                "message": (
+                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+                    if not_configured
+                    else "Prompt tool expansion failed; the original prompt was used."
+                ),
+            }
+        )
+
+
+def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -715,8 +740,11 @@ def _warn_tool_skipped(title: str, *, quiet: bool) -> None:
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    reason = (
+        "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
+    )
     click.secho(
-        f"{title} skipped — the prompt was sent unchanged. Check "
+        f"{title} skipped — {reason}; the prompt was sent unchanged. Check "
         "GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, or run "
         '`gflow tools run <tool> "test" --json` to see why.',
         err=True,

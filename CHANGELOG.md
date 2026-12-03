@@ -24,8 +24,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gflow download MEDIA_ID` aliases `gflow data download`. Use `gflow generations list`,
   `show`, and `purge` for `gflow data list`, `media`, and `prune` with the same flags and
   output ([#1195](https://github.com/ffroliva/gflow-cli/issues/1195)).
+- `gflow capabilities` accepts `--profile NAME` and adds `host_observed`
+  (`{host, observed_at, age_seconds}` or `null`) to the JSON capability document, mirrored
+  by MCP resources `capabilities://self` (default/active profile) and
+  `capabilities://self/{profile}` ([#1212](https://github.com/ffroliva/gflow-cli/issues/1212)).
+  Commands that already observe the host Flow served (generation, `credits`, `auth renew`,
+  `auth status`, `doctor`, `media trash`/`restore`) record `{host, observed_at}` per profile
+  in `.gflow_observed_host`; `host` still reports the `GFLOW_CLI_FLOW_HOST` setting, an
+  offline run never claims an unobserved host, and capability values are never inferred from
+  `host_observed`.
 
 ### Changed
+
+- Prompt-tool timeouts are configurable with `GFLOW_CLI_LLM_TIMEOUT` and
+  `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. `gflow tools run`
+  renders failures as Problem Details in JSON and a concise text error; missing LLM configuration
+  exits 11 with settings remediation, while request failures exit 6 with `charged: no` and a
+  `next_action` of `fix_input` (the endpoint refused the request) or `retry` (timeout, 5xx).
+  `gflow config set` accepts both timeout keys. Generation `--tool` fallbacks distinguish missing
+  configuration from failed requests in stderr and MCP task replies, including replies of a task
+  that fails before submit and of `gflow_edit_video` (#1721).
 
 - The `creative-director` and `storyboard` prompt tools now require camera position and
   camera movement per shot
@@ -66,6 +84,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
   whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
   and tabs are tidied now (#1757).
+- A direct video that fails after Flow accepted its submit now names the accepted clip
+  ([#1701](https://github.com/ffroliva/gflow-cli/issues/1701)). On the direct transport, the
+  default route for a video with no credit cap, a status-poll timeout, a refusal on a later
+  read, a failed download or an unexpected error before the clip was saved used to end
+  with `next_action: reconcile` but no media id. The error now lists the accepted clip in
+  `completed_media_ids` and in `detail`, reads `charged: maybe` (`yes` when the clip finished
+  and only its download failed) and is not retryable, in
+  the CLI `--json` output, the MCP error reply and the worker row, as the classic composer
+  already did. `gflow data download <media_id>` saves the clip without a new submit.
+  Marking an accepted submit as possibly billed no longer weakens a known charge: a
+  finished clip whose download failed keeps `charged: yes` on every route.
 - The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
   which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
   at its declared floor on Python 3.11

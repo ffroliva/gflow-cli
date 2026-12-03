@@ -56,6 +56,27 @@ def test_codec_decodes_edit_payload_and_warns_retiring(tmp_path: Path) -> None:
     assert warns["warnings"][0]["type"] == "model_retiring"
 
 
+def test_codec_returns_prompt_tool_fallback_warning() -> None:
+    task = QueueTask(
+        task_id="t-2",
+        profile_name="p1",
+        task_type="t2v",
+        status="completed",
+        payload={"tool_specs": ["storyboard"]},
+        checkpoint={
+            "result_warnings": [
+                {
+                    "type": "prompt_tool_fallback",
+                    "tool": "storyboard",
+                    "message": "Prompt tool expansion failed; the original prompt was used.",
+                }
+            ]
+        },
+    )
+    warnings = codec.task_warnings(task)["warnings"]
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+
+
 @pytest.mark.asyncio
 async def test_mcp_edit_video_validation_and_confinement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -455,6 +476,73 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             assert row is not None
             # As a success records it: the user's prompt, and what the tool sent.
             assert tuple(row) == ("glow", "rewritten: glow")
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_a_queued_edit_that_fails_before_submit_still_reports_the_tool_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import TransportTimeoutError
+
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    reset_settings()
+
+    def _apply(prompt: str, _specs: Any, *, warning_sink: Any = None, **_kw: Any) -> Any:
+        if warning_sink is not None:
+            warning_sink.append(
+                {"type": "prompt_tool_fallback", "tool": "storyboard", "message": "m"}
+            )
+        return prompt, None, None
+
+    monkeypatch.setattr("gflow_cli._cli_helpers.apply_tool_option", _apply)
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            raise TransportTimeoutError(detail="no reply")  # before any submit checkpoint
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-warn",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "tool_specs": ["storyboard"],
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-warn", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
+                await worker.process_task(task)
+            failed = worker.repo.get_task("edit-warn")
+            assert failed is not None
+            assert failed.status == "failed"
+            warnings = codec.task_warnings(failed)["warnings"]
+            assert [w["type"] for w in warnings] == ["prompt_tool_fallback"]
         finally:
             worker.close()
     finally:

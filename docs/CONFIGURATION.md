@@ -199,9 +199,7 @@ self-hosted proxy, a local Ollama/LM Studio, or Google's own compatibility endpo
 > **Removed in v0.46.0:** `GFLOW_CLI_GEMINI_API_KEY` and `GFLOW_CLI_GEMINI_MODEL` are no
 > longer read and are **not** forwarded. Set `GFLOW_CLI_LLM_API_KEY` instead — an existing
 > Google `AIza…` key keeps working unchanged, because the default endpoint is Google's
-> OpenAI-compatible surface. gflow prints a one-time warning if it sees the old variable,
-> because the prompt tools never fail a run: without the warning your prompts would quietly
-> stop being rewritten while generations still billed in full.
+> OpenAI-compatible surface. gflow prints a one-time warning if it sees the old variable.
 
 #### `GFLOW_CLI_LLM_BASE_URL`
 
@@ -251,6 +249,14 @@ nothing on purpose: a hardcoded vendor model name is rejected by any gateway tha
 serve it. Note Google's compat endpoint has **no** server-side default and answers
 `400 "model is not specified"`, so the default endpoint ships a matching default model.
 
+#### `GFLOW_CLI_LLM_TIMEOUT` and `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`
+
+**What:** Per-request timeout and total retry budget for prompt-tool LLM calls, in seconds.
+**Defaults:** `20` and `60` seconds respectively. Both must be greater than zero.
+**Per-tool override:** a tool definition may set `config.timeout` in seconds; this overrides
+`GFLOW_CLI_LLM_TIMEOUT` for that tool. The total retry budget remains global.
+Set either value with `gflow config set` or in a loaded `.env` file.
+
 #### `GFLOW_CLI_TRANSCRIBE_MODEL`
 
 **What:** Audio transcription model requested by `gflow video transcribe` and
@@ -260,12 +266,16 @@ serve it. Note Google's compat endpoint has **no** server-side default and answe
 
 #### When is the tool active?
 
-Set **either** a key or a base URL and the tools run. Set neither and they are a silent
+Set **either** a key or a base URL and the tools run. Set neither and they are a
 no-op: gflow logs an `INFO` notice, makes no network call, and generates from your original
-prompt. It never fails the run — API errors (rate limit, network, a model the gateway does
-not serve) fall back the same way after a short exponential-backoff retry bounded by an
-overall ~60 s wall-clock budget per call. A fallback prints one line to stderr so a
-misconfiguration is not invisible.
+prompt. Generation commands using `--tool` fall back with a stderr warning so the render can
+continue, and its warning distinguishes an unconfigured LLM from a failed request.
+`gflow tools run` returns `ConfigurationError` (exit 11) when no key or non-default endpoint is
+configured, and `NetworkError` (exit 6) for network, HTTP or timeout failures because expansion
+is its only job. The configuration error names `GFLOW_CLI_LLM_API_KEY` and
+`GFLOW_CLI_LLM_BASE_URL` and can be resolved with `gflow config set`.
+API errors (rate limit, network, a model the gateway does not serve) fall back after retries
+bounded by `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`.
 
 #### Examples
 

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 from click.testing import CliRunner
 
@@ -22,7 +20,7 @@ def test_tools_show_lists_styles() -> None:
     assert "cinema" in result.output.lower()
 
 
-def test_tools_run_json_when_unconfigured_falls_back(
+def test_tools_run_json_when_unconfigured_fails(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: object,  # noqa: ARG001 — configures structlog LogCapture before invoke
 ) -> None:
@@ -42,12 +40,132 @@ def test_tools_run_json_when_unconfigured_falls_back(
     reset_settings()
     result = CliRunner().invoke(
         main,
-        ["tools", "run", "creative-director", "cat in space", "--json"],
-        catch_exceptions=False,
+        ["tools", "run", "creative-director", "cat in space", "-o", "json"],
     )
-    assert result.exit_code == 0
+    assert result.exit_code == 11
+    import json
+
     payload = json.loads(result.output)
-    assert payload["name"] == "creative-director"
-    assert payload["original"] == "cat in space"
-    assert payload["was_expanded"] is False  # no key → graceful fallback
-    assert payload["expanded"] == "cat in space"
+    assert payload["status"] == "fail"
+    assert payload["error"]["class"] == "ConfigurationError"
+    assert payload["error"]["exit_code"] == 11
+    assert "GFLOW_CLI_LLM_API_KEY" in payload["error"]["remediation_hint"]
+    assert "Traceback" not in result.output
+
+
+def test_tools_run_unconfigured_text_is_a_single_error_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM is not configured"
+        ),
+    )
+    result = CliRunner().invoke(main, ["tools", "run", "creative-director", "a lighthouse at dusk"])
+    assert result.exit_code == 11
+    assert "Configuration error" in result.output.splitlines()[0]
+    assert "Traceback" not in result.output
+
+
+def test_tools_run_network_failure_keeps_network_exit_code(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+) -> None:
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM request failed"
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main,
+        [
+            "tools",
+            "run",
+            "creative-director",
+            "a lighthouse at dusk",
+            "-o",
+            "json",
+        ],
+    )
+    assert result.exit_code == 6
+    import json
+
+    payload = json.loads(result.output)
+    assert payload["error"]["class"] == "NetworkError"
+    assert payload["error"]["exit_code"] == 6
+    assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("status", "next_action"),
+    [(401, "fix_input"), (400, "fix_input"), (503, "retry"), (429, "retry"), (None, "retry")],
+)
+def test_tools_run_failure_is_never_charged_and_names_the_right_next_action(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+    status: int | None,
+    next_action: str,
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM request failed", failure_status=status
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main, ["tools", "run", "creative-director", "a lighthouse", "-o", "json"]
+    )
+
+    assert result.exit_code == 6
+    error = json.loads(result.output)["error"]
+    assert error["charged"] == "no"
+    assert error["next_action"] == next_action
+    assert error["retryable"] is (next_action == "retry")
+
+
+@pytest.mark.parametrize(
+    ("status", "reason", "names_endpoint"),
+    [
+        (None, "prompt-tool LLM request failed", True),
+        (302, "prompt-tool LLM request failed", True),
+        (503, "prompt-tool LLM request failed", False),
+        (None, "prompt-tool input could not be processed (frame extraction failed)", False),
+    ],
+)
+def test_tools_run_unreachable_endpoint_remediation_names_the_base_url(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+    status: int | None,
+    reason: str,
+    names_endpoint: bool,
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(
+            prompt, prompt, False, reason, failure_status=status
+        ),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main, ["tools", "run", "creative-director", "a lighthouse", "-o", "json"]
+    )
+
+    assert result.exit_code == 6
+    error = json.loads(result.output)["error"]
+    assert ("GFLOW_CLI_LLM_BASE_URL" in error["remediation_hint"]) is names_endpoint

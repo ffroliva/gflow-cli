@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from playwright.async_api import BrowserContext
 
+_FLOW_HOST = "flow.google.com"
 logger = structlog.get_logger(__name__)
 
 # The NextAuth session endpoint. Expected authenticated 200 body shape:
@@ -449,7 +450,7 @@ def has_migrated_app_session(cookies: Iterable[Mapping[str, Any]]) -> bool:
     """
     names = {(c.get("name"), c.get("domain", "")) for c in cookies}
     has_sso = any(n == "SAPISID" and "google.com" in d for n, d in names)
-    has_flow_osid = any(n in ("__Secure-OSID", "OSID") and "flow.google.com" in d for n, d in names)
+    has_flow_osid = any(n in ("__Secure-OSID", "OSID") and _FLOW_HOST in d for n, d in names)
     return has_sso and has_flow_osid
 
 
@@ -494,7 +495,7 @@ async def _verify_migrated_workspace(ctx: BrowserContext, source: str) -> FlowSe
             return None
         await page.locator(NEW_PROJECT_BUTTON).first.wait_for(state="visible", timeout=30_000)
         landed = urlsplit(page.url)
-        if (landed.scheme, landed.netloc, landed.path) != ("https", "flow.google.com", "/"):
+        if (landed.scheme, landed.netloc, landed.path) != ("https", _FLOW_HOST, "/"):
             return None
         if not await page.locator(NEW_PROJECT_BUTTON).first.is_visible():
             return None
@@ -599,7 +600,12 @@ async def _verify_migrated_host_fallback(
                         await ctx.add_init_script(
                             "Object.defineProperty(navigator,'webdriver',{get:()=>undefined})",
                         )
-                        return await _verify_migrated_workspace(ctx, source)
+                        workspace = await _verify_migrated_workspace(ctx, source)
+                        if workspace is not None and workspace.authenticated:
+                            from gflow_cli.profile_store import write_observed_host
+
+                            write_observed_host(profile_dir, _FLOW_HOST)
+                        return workspace
                 finally:
                     # A close that fails after a good probe must not turn it into a failure.
                     with contextlib.suppress(PlaywrightError):
