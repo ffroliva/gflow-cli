@@ -241,3 +241,46 @@ def test_startup_error_never_prints_url_credentials(
     listed = sandbox.config("list", "--json")  # `config` still runs, masked too
     assert "hunter2secret" not in listed.stdout
     assert key in listed.stdout
+
+
+def test_a_legacy_variable_is_repaired_under_the_name_the_shell_holds(sandbox: Sandbox) -> None:
+    """The import-time shim promotes FLOW_CLI_*; the repair names the shell's variable."""
+    sandbox.env["FLOW_CLI_MAX_CREDITS"] = "abc"
+
+    result = sandbox.run("docs", expect=11)
+
+    assert "FLOW_CLI_MAX_CREDITS=abc in the environment" in result.stderr
+    assert "unset FLOW_CLI_MAX_CREDITS in your shell environment" in result.stderr
+    assert "GFLOW_CLI_MAX_CREDITS=abc" not in result.stderr
+
+
+def test_a_refused_deprecated_value_makes_nothing_apply_to_the_key_it_drives(
+    sandbox: Sandbox,
+) -> None:
+    (sandbox.work / ".env").write_text("GFLOW_CLI_FORCE_AGENT_UI=sure\n", encoding="utf-8")
+
+    driven = json.loads(sandbox.config("get", "GFLOW_CLI_UI_MODE", "--json").stdout)
+    alias = json.loads(sandbox.config("get", "GFLOW_CLI_FORCE_AGENT_UI", "--json").stdout)
+
+    assert driven["effective"] is None
+    assert "GFLOW_CLI_FORCE_AGENT_UI='sure' is invalid" in driven["note"]
+    assert alias["effective"] is None
+    assert sandbox.config("get", "GFLOW_CLI_UI_MODE", expect=1).stdout == ""
+
+
+def test_a_default_applied_outside_settings_is_reported(sandbox: Sandbox) -> None:
+    assert sandbox.config("get", "GFLOW_CLI_TRANSPORT").stdout == "direct_http\n"
+
+
+def test_a_url_password_holding_a_separator_never_prints(sandbox: Sandbox) -> None:
+    url = "https://user:pa#ss@llm.example/v1"
+    (sandbox.work / ".env").write_text(f"GFLOW_CLI_LLM_BASE_URL={url}\n", encoding="utf-8")
+
+    outputs = [
+        sandbox.config("get", "GFLOW_CLI_LLM_BASE_URL").stdout,
+        sandbox.config("list", "--json", "--show-origin").stdout,
+    ]
+
+    for out in outputs:
+        assert "pa#ss" not in out and "user:" not in out
+        assert "@llm.example/v1" in out
