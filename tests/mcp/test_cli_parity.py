@@ -86,8 +86,6 @@ CLI_TO_MCP: dict[str, str] = {
     # recover an asset the user already paid for. An agent whose generation died at the
     # download is stranded exactly as a CLI user is, so this one is NOT exempt (#865).
     "data download": "gflow_download_media",
-    "download": "gflow_download_media",
-    "generations list projects": "gflow_list_projects",
     "data stats": "gflow_usage_stats",
     "image upscale": "gflow_upscale_image",
     "video upscale": "gflow_upscale_video",
@@ -169,13 +167,6 @@ _MCP_EXEMPT: dict[str, str] = {
     "data list videos": "local catalog maintenance — not yet ported",
     "data media": "local catalog maintenance — not yet ported",
     "data prune": "destructive local cleanup — deliberately CLI-only",
-    # Alternate CLI names for the same local catalog callbacks (#1195).
-    "generations list images": "alias for data list images — not yet ported",
-    "generations list videos": "alias for data list videos — not yet ported",
-    "generations list errors": "alias for data list errors — not yet ported",
-    "generations list profiles": "alias for data list profiles — not yet ported",
-    "generations show": "alias for data media — not yet ported",
-    "generations purge": "alias for data prune — destructive local cleanup",
     "data sync": "browser-driving reconciliation; MCP exposure deferred (#543)",
     "telemetry status": "same state and report returned by gflow_usage_stats",
     "telemetry show": "same state and report returned by gflow_usage_stats",
