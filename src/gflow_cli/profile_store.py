@@ -17,13 +17,15 @@ Resolution precedence (highest first):
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import secrets
 import shutil
 import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from gflow_cli.auth import default_profile_root, profile_dir, status
 
@@ -34,6 +36,8 @@ CONFIG_FILENAME = "config.toml"
 PROFILE_DIR_PREFIX = "profile_"
 ACCOUNT_FILE = ".gflow_account"
 LOCALE_FILE = ".gflow_locale"
+OBSERVED_HOST_FILE = ".gflow_observed_host"
+OBSERVED_HOSTS: Final[frozenset[str]] = frozenset({"flow.google.com", "labs.google"})
 
 # The probe cannot tell "Flow does not redirect this account" from "the settle
 # timed out this once" — `await_url_settled` returns None for both. Committing
@@ -53,6 +57,14 @@ _LOCALE_SEGMENT_RE = re.compile(r"^[a-z]{2,3}$")
 
 # Mirrors gflow_cli.paths._SAFE_ID_RE — alphanumerics, hyphens, underscores, ≤128 chars.
 _SAFE_PROFILE_NAME_RE = re.compile(r"^[\w\-]{1,128}$")
+
+
+@dataclass(frozen=True)
+class ObservedHost:
+    """Last Flow host observed serving a profile, with its UTC timestamp (#1212)."""
+
+    host: str
+    observed_at: datetime
 
 
 @dataclass(frozen=True)
@@ -353,6 +365,74 @@ def account_locale_for(profile_name: str) -> str | None:
     if cached is None or not _LOCALE_SEGMENT_RE.match(cached):
         return None
     return cached
+
+
+def is_valid_profile_name(name: str) -> bool:
+    """True when ``name`` is a plain profile identifier with no path traversal characters."""
+    return bool(_SAFE_PROFILE_NAME_RE.match(name))
+
+
+def read_observed_host(profile_path: Path) -> ObservedHost | None:
+    """Read the last Flow host observed serving ``profile_path``, or ``None`` (#1212).
+
+    Corrupt, truncated, unknown-host or naive-timestamp files degrade to ``None``
+    so an offline read never crashes or claims an unrecognised host.
+    """
+    try:
+        raw = (profile_path / OBSERVED_HOST_FILE).read_text(encoding="utf-8")
+        data: object = json.loads(raw)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    mapping = cast("dict[str, object]", data)
+    host = mapping.get("host")
+    raw_ts = mapping.get("observed_at")
+    if not isinstance(host, str) or host not in OBSERVED_HOSTS or not isinstance(raw_ts, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw_ts)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return ObservedHost(host=host, observed_at=parsed.astimezone(UTC))
+
+
+def write_observed_host(
+    profile_path: Path,
+    host: str,
+    *,
+    observed_at: datetime | None = None,
+) -> None:
+    """Persist the last Flow host observed serving ``profile_path`` (#1212).
+
+    Best-effort and atomic: never raises on I/O failure or an uncreated profile dir,
+    and never records anything outside :data:`OBSERVED_HOSTS`.
+    """
+    if host not in OBSERVED_HOSTS or not profile_path.is_dir():
+        return
+    ts = (observed_at or datetime.now(UTC)).astimezone(UTC)
+    payload = json.dumps(
+        {
+            "host": host,
+            "observed_at": ts.isoformat(timespec="seconds").replace("+00:00", "Z"),
+        }
+    )
+    target = profile_path / OBSERVED_HOST_FILE
+    tmp = profile_path / f"{OBSERVED_HOST_FILE}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp.write_text(payload + "\n", encoding="utf-8")
+        tmp.replace(target)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+
+
+def observed_host_for(profile_name: str) -> ObservedHost | None:
+    """Last observed Flow host for a named profile, or ``None`` if unobserved/invalid (#1212)."""
+    if not is_valid_profile_name(profile_name):
+        return None
+    return read_observed_host(profile_dir(profile_name))
 
 
 def read_account_file(profile_path: Path) -> str | None:

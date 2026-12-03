@@ -25,7 +25,7 @@ from gflow_cli.api.generation_route import (
     video_target,
 )
 from gflow_cli.api.refusal import unusual_activity_refusal
-from gflow_cli.api.submit_policy import not_sent
+from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, not_sent
 from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports._ui_common import _is_allowed_download_host
 from gflow_cli.api.transports.batchexecute import (
@@ -127,6 +127,7 @@ async def run_direct_video(
         headers = await _session_headers(page, profile_dir)
         response = await attempt.send(client, _post_request(spec[0], source, shell, headers, body))
         submitted = _submitted(spec[0], response.text)
+        attempt.note_accepted(submitted.media_id, recover_hint=CLIP_RECOVER_HINT)
         log.info(
             "direct.video_post", status=response.status_code, workflow_id=submitted.workflow_id
         )

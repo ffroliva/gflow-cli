@@ -48,6 +48,7 @@ from gflow_cli.auth.cookies import CookieStoreUnreadable, read_cookies_for, requ
 from gflow_cli.browser_manager import profile_last_version
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import FlowApiError, NetworkError, RateLimitError, SecurityError
+from gflow_cli.profile_store import write_observed_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -428,6 +429,17 @@ async def _execute_direct_rpc(
     return response, time.perf_counter() - started
 
 
+def _record_wire_host(profile_dir: Path, settings: Settings | None = None) -> None:
+    """Record flow.google.com as the host Flow served, after a wire read it accepted (#1212).
+
+    The wire always requests flow.google.com and follows no redirect, so it observes that
+    host whatever ``GFLOW_CLI_FLOW_HOST`` says, but under ``labs.google`` the setting
+    declares the browser's observation the one that counts: the wire must not overwrite it.
+    """
+    if (settings or get_settings()).flow_host != "labs.google":
+        write_observed_host(profile_dir, "flow.google.com")
+
+
 async def read_credits(profile_dir: Path, *, settings: Settings | None = None) -> CreditsInfo:
     """The balance over the wire, or :class:`WireReadUnavailable`. Never starts a browser."""
     response, elapsed = await _execute_direct_rpc(profile_dir, "nzlxg", settings=settings)
@@ -442,21 +454,24 @@ async def read_credits(profile_dir: Path, *, settings: Settings | None = None) -
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE) from None
     _signed_out.pop(profile_dir, None)
     _accepted_seq[profile_dir] = _accepted_seq.get(profile_dir, 0) + 1
+    _record_wire_host(profile_dir, settings)
     log.info("credits.wire_read", ms=round(elapsed * 1000))
     return info
 
 
-async def read_model_catalog(profile_dir: Path) -> object:
+async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = None) -> object:
     """Flow's model catalog (``HTrJv``, sent with empty arguments as each project load does).
 
     The raw payload, for ``api.model_catalog.parse_htrjv_families``; it holds model names,
     usage keys and limits, no account data. Same rules and failures as :func:`read_credits`.
     """
-    response, _ = await _execute_direct_rpc(profile_dir, "HTrJv")
+    response, elapsed = await _execute_direct_rpc(profile_dir, "HTrJv", settings=settings)
     frames = [payload for rpcid, payload in parse_frames(response.text) if rpcid == "HTrJv"]
     if not frames or frames[0] is None:  # no frame, or its inner JSON did not decode
         _tokens.pop(profile_dir, None)
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
+    _record_wire_host(profile_dir, settings)
+    log.info("model_catalog.wire_read", ms=round(elapsed * 1000))
     return frames[0]
 
 
@@ -488,6 +503,7 @@ async def direct_set_archived_media(
             )
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     result = parse_mutation_response(frames[0], expected_media_id=media_id, archived=archived)
+    _record_wire_host(profile_dir)
     log.info(f"media.{action}_wire", ms=round(elapsed * 1000), media_id=media_id)
     return result
 

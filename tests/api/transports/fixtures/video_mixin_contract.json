@@ -29,7 +29,7 @@
     "_exit_agent_mode": "staticmethod (page: 'Page', *, out_dir: 'Path | None' = None, allow_reload: 'bool' = False) -> 'bool' sha=bffa022183059783",
     "_find_picker_entity_tile": "staticmethod (page: 'Page', entity_id: 'str') -> 'Locator' sha=50dfee4e21d45de2",
     "_fire_on_started": "staticmethod (on_started: 'VideoStartedCallback', started: 'VideoStarted') -> 'None' sha=b124424a0d13e5e9",
-    "_generate_video_locked": "function (self, request: 'GenerateVideoRequest', *, project_id: 'str | None' = None, out_dir: 'Path | None', poll_timeout_s: 'float', download: 'bool', on_started: 'VideoStartedCallback | None', name_resolver: 'Callable[[str], str | None] | None' = None) -> 'VideoResult' sha=eda6d9ccabb5c4fb",
+    "_generate_video_locked": "function (self, request: 'GenerateVideoRequest', *, project_id: 'str | None' = None, out_dir: 'Path | None', poll_timeout_s: 'float', download: 'bool', on_started: 'VideoStartedCallback | None', name_resolver: 'Callable[[str], str | None] | None' = None) -> 'VideoResult' sha=587b0479229e0feb",
     "_intercept_reference_entities": "function (self, page: 'Page', expected_entities: 'set[str]') -> 'AsyncGenerator[None, None]' sha=6458727ffdc32712",
     "_is_flow_app_crash": "staticmethod (page: 'Page') -> 'bool' sha=ac434f6c0ab983f4",
     "_match_project_option": "staticmethod (page: 'Page', match_args: 'dict[str, str | None]') -> 'tuple[bool, str | None, int]' sha=eaff5b3f39c2a1e2",
@@ -70,7 +70,7 @@
     "_wait_project_menu_open": "staticmethod (page: 'Page') -> 'bool' sha=4aa56bb9b24cca8d",
     "_wait_project_menu_populated": "staticmethod (page: 'Page') -> 'int' sha=e61f368c632998d5",
     "_wait_video_editor_ready": "staticmethod (page: 'Page') -> 'None' sha=8caf9a1c5340411e",
-    "edit_video": "function (self, *, request: 'EditVideoRequest', project_id: 'str', out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, on_checkpoint: 'GenerationCheckpointObserver | None' = None) -> 'VideoResult' sha=fb4ee5a125c0e123",
+    "edit_video": "function (self, *, request: 'EditVideoRequest', project_id: 'str', out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, on_checkpoint: 'GenerationCheckpointObserver | None' = None) -> 'VideoResult' sha=9761dcc6cc65915a",
     "generate_video": "function (self, *, request: 'GenerateVideoRequest', project_id: 'str | None' = None, out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'VideoResult' sha=360bf7bac59bbe03"
   },
   "module_names": {
@@ -113,7 +113,7 @@
     "_summarize_request_image_inputs": "function (request: 'Any') -> 'dict[str, Any]' sha=11148d3b5e96cb1c",
     "_upload_rejection_message": "function (status: 'int | None', label: 'str') -> 'str | None' sha=beba5001ebe1e7a8",
     "capture_ui_diagnostics": "function (page: 'Any', out_dir: 'Path | None', name: 'str') -> 'Path | None' sha=4f20035239223046",
-    "migrated_route": "function (url: 'object', flow_host: 'str', *, prefer_migrated: 'bool' = False) -> 'str'",
+    "migrated_route": "function (url: 'object', flow_host: 'str', *, prefer_migrated: 'bool' = False, profile_dir: 'Path | None' = None) -> 'str'",
     "screenshot_clause": "function (shot: 'Path | None') -> 'str' sha=d964b8b010c05795",
     "selector_drift_detail": "function (probe: 'str', what: 'str', shot: 'Path | None') -> 'str' sha=594082d815af8fbf",
     "zip_entity_refs": "function (entity_ids: 'tuple[str, ...]', entity_names: 'tuple[str, ...]') -> 'list[tuple[str, str]]' sha=f091cbb72c9dd9ca"

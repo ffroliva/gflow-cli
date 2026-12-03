@@ -27,7 +27,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `next_action` | yes | What a caller should do (values below) |
 | `operation_id` | no | The local job or media id, when one exists, so a follow-up can find it |
 | `retry_after` | no | Seconds to wait, when Flow said so and `next_action` is `retry_after` |
-| `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic composer or `video edit` |
+| `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic composer, `video edit`, or the direct transport |
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
 | `docs` | yes (on RFC 9457 errors) | Offline documentation pointer for the failure's topic (`gflow docs <topic>` on CLI `--json` and worker envelopes; `gflow://docs/<topic>` on MCP) ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)) |
@@ -216,11 +216,17 @@ place today:
   batched request is checked. A refusal of a request that is not a submit waits up to
   1 s for the run's own submit before it reads `no`. If collection fails after Flow accepted
   a video on the classic composer or through `video edit`, the error reads `maybe` /
-  `reconcile` and names the accepted clip in `completed_media_ids`. A `reauth` or
-  `fix_input` action is kept. Unexpected failures with accepted media report
-  `retryable: false` in CLI, MCP, and worker errors, with the media ids in `detail`. A
-  closed browser page in that window also reads exit 1, not `BrowserSessionClosedError`
-  (exit 15), whose class means "recreate the client and retry".
+  `reconcile` (a finished clip whose download failed keeps `yes`) and names the accepted
+  clip in `completed_media_ids`. A `reauth` or `fix_input` action is kept. Unexpected
+  failures with accepted media report `retryable: false` in CLI, MCP, and worker errors,
+  with the media ids in `detail`. A closed browser page in that window also reads exit 1,
+  not `BrowserSessionClosedError` (exit 15), whose class means "recreate the client and
+  retry". The direct transport names the accepted clip the same way once Flow's submit
+  reply names it: a poll timeout, a refusal frame on a later
+  read, a failed download, or an unexpected error other than a named content refusal ends
+  with that error's own class and exit code (a closed page reads `NetworkError`, exit 6)
+  and the same `charged`, `next_action` and `completed_media_ids`;
+  `gflow data download <media_id>` saves the clip with no new submit (#1701).
   After a later link fails this way, `video chain` reports the clips already saved to disk
   as a partial result (exit 21). The chain records the accepted link at
   `.gflow-pending-<media_id>.mp4` in its output directory, and `--resume-from` refuses to

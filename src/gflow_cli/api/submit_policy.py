@@ -27,7 +27,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
 #: Maximum concurrent direct submit attempts allowed in flight per process and profile.
 MAX_IN_FLIGHT: int = 4
@@ -104,6 +104,43 @@ class DirectAttemptEnded(Exception):  # noqa: N818
         super().__init__(type(outcome).__name__)
         self.outcome = outcome
         self.error = error
+
+
+#: How a finished clip is downloaded after a raised verdict (video only: images refuse it).
+CLIP_RECOVER_HINT = "recover with `gflow data download <media-id>`"
+
+
+#: Next actions a raised verdict keeps: a re-check in Flow does not replace them.
+USER_ACTIONS = ("reauth", "fix_input")
+
+
+def mark_possibly_billed(error: GFlowError) -> None:
+    """A repeated submit may bill again. Keep any action only the user can take, and a
+    charge already known (``yes``: a finished, billed clip, #941)."""
+    if error.charged != "yes":
+        error.charged = "maybe"
+    error.retryable = False
+    if error.next_action not in USER_ACTIONS:
+        error.next_action = "reconcile"
+
+
+def note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:
+    """Keep media that may be billed recoverable from the raised verdict. An action only
+    the user can take (``reauth``, ``fix_input``) is kept (#1416). Both the migrated
+    composer and the direct route raise through here, so the evidence reads the same."""
+    mark_possibly_billed(verdict)
+    if media_ids:
+        setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
+        hint = f" ({recover_hint})" if recover_hint else ""
+        what = "billed media" if verdict.charged == "yes" else "media that may be billed"
+        add_detail(verdict, f"{what}: {', '.join(media_ids)}{hint}")
+
+
+def add_detail(err: GFlowError, note: str) -> None:
+    """Append ``note`` to the detail and to the message, which is built once in __init__
+    (callers such as `video chain` copy str(exc))."""
+    err.detail = f"{err.detail}; {note}"
+    err.args = (f"{err.title}: {err.detail}",)
 
 
 def not_sent(reason: str, *, auth: bool = False) -> DirectAttemptEnded:

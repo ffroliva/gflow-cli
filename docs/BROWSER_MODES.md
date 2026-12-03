@@ -89,7 +89,7 @@ These conditions also send a request that would otherwise go direct to the heade
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `telemetry status` | none | Local settings and one weekly upload (every `telemetry` subcommand) |
 | `update` | none | Runs the installer |
-| `models list` | none | Static model catalog (also `models show`) |
+| `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |
 | `capabilities` | none | Static capability report |
 | `cancel` | none | Local job queue |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
