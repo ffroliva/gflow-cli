@@ -477,19 +477,22 @@ def test_get_show_origin_and_json(files: tuple[Path, Path]) -> None:
     doc = json.loads(_run("get", "gflow_cli_max_credits", "--json", "--show-origin").stdout)
     assert doc == {
         "key": "GFLOW_CLI_MAX_CREDITS",
+        "state": "set",
         "value": "5",
+        "effective": "5",
         "sensitive": False,
+        "via": None,
         "origin": "<home>/.env",
         "path": str(files[0]),
         "note": None,
     }
 
 
-def test_get_of_an_unset_key_without_default_is_empty() -> None:
-    """S43."""
+def test_get_of_an_unset_key_without_default_exits_1_with_nothing_on_stdout() -> None:
+    """S43, as #1735 item 4 changed it: exit 1 when no value applies, as `git config --get`."""
     result = _run("get", "GFLOW_CLI_MAX_CREDITS")
 
-    assert (result.exit_code, result.stdout) == (0, "")
+    assert (result.exit_code, result.stdout) == (1, "")
 
 
 def test_get_of_an_unknown_key_suggests_the_closest() -> None:
@@ -567,6 +570,27 @@ def _gflow(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("GFLOW_CLI_MAX_CREDITS=-1", "GFLOW_CLI_MAX_CREDITS"),
+        ("GFLOW_CLI_DAEMON_PORT=x", "GFLOW_CLI_DAEMON_PORT"),
+        # pydantic reports the canonical spelling for an alias, too
+        ("GFLOW_DAEMON_PORT=x", "GFLOW_CLI_DAEMON_PORT"),
+    ],
+)
+def test_the_start_up_error_names_the_key_once(
+    files: tuple[Path, Path], line: str, named: str
+) -> None:
+    files[1].write_text(line + "\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["docs"])
+
+    assert result.exit_code == 11
+    assert f" {named} " in result.output, result.output
+    assert "GFLOW_CLI_GFLOW" not in result.output
+
+
 def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     files: tuple[Path, Path],
 ) -> None:
@@ -579,7 +603,105 @@ def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     listed = _gflow("config", "list", "--show-origin", cwd=local_env.parent)
     assert listed.returncode == 0, listed.stderr
     assert f"{local_env}\tGFLOW_CLI_MAX_CREDITS=-1" in listed.stdout
-    assert _run("get", "GFLOW_CLI_MAX_CREDITS").stdout == "-1\n"
+    got = _run("get", "GFLOW_CLI_MAX_CREDITS")  # #1735: an invalid value applies nowhere
+    assert (got.exit_code, got.stdout) == (1, "")
+    assert got.stderr.startswith("note: '-1' is invalid, so other commands stop with exit 11: ")
     unset = _run("unset", "GFLOW_CLI_MAX_CREDITS", "--local")
     assert unset.exit_code == 0, unset.output
     assert CliRunner().invoke(main, ["docs"]).exit_code == 0
+
+
+def test_unset_removes_an_unknown_key_that_list_reports(files: tuple[Path, Path]) -> None:
+    """#1735 item 4."""
+    files[1].write_text("GFLOW_CLI_OLD_THING=1\nOTHER=2\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_OLD_THING", "--local")
+
+    assert (result.exit_code, result.stdout) == (
+        0,
+        f"removed GFLOW_CLI_OLD_THING from {files[1]}\n",
+    )
+    assert files[1].read_text(encoding="utf-8") == "OTHER=2\n"
+
+
+def test_get_of_a_refused_value_applies_nothing_and_says_why(files: tuple[Path, Path]) -> None:
+    """Review finding: a value its field refuses stops every other command; nothing applies."""
+    files[0].write_text("GFLOW_CLI_BROWSER_VISIBILITY=bogus\n", encoding="utf-8")
+
+    text = _run("get", "GFLOW_CLI_BROWSER_VISIBILITY")
+    doc = json.loads(_run("get", "GFLOW_CLI_BROWSER_VISIBILITY", "--json").stdout)
+
+    assert (text.exit_code, text.stdout) == (1, "")
+    assert text.stderr.startswith("note: 'bogus' is invalid, so other commands stop with exit 11: ")
+    assert (doc["state"], doc["value"], doc["effective"]) == ("set", "bogus", None)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://bob:tokTOK99@api.example.com/v1",
+        "https://bob:tok@TOK99@api.example.com/v1",  # an '@' inside the password
+        "bob:tokTOK99@api.example.com/v1",  # no scheme: refused, and the note repeats it
+    ],
+)
+def test_url_credentials_never_show_in_get_or_list(files: tuple[Path, Path], url: str) -> None:
+    files[0].write_text(f"GFLOW_CLI_LLM_BASE_URL={url}\n", encoding="utf-8")
+
+    outputs = [
+        _run("get", "GFLOW_CLI_LLM_BASE_URL"),
+        _run("get", "GFLOW_CLI_LLM_BASE_URL", "--json"),
+        _run("list"),
+        _run("list", "--json", "--show-origin"),
+    ]
+
+    for result in outputs:
+        assert "TOK99" not in result.stdout + result.stderr
+    assert "••••@api.example.com/v1" in outputs[2].stdout
+
+
+def test_unset_of_an_unknown_key_in_the_other_file_names_the_flag(
+    files: tuple[Path, Path],
+) -> None:
+    """Review finding: the key is in ./.env and --local was left out."""
+    files[1].write_text("GFLOW_CLI_OLD_THING=1\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_OLD_THING")
+
+    assert result.exit_code == 2
+    assert "GFLOW_CLI_OLD_THING is in ./.env" in result.stderr
+    assert "add --local" in result.stderr
+    assert "did you mean" not in result.stderr
+
+
+def test_unset_of_an_unknown_key_when_the_working_directory_is_the_home(
+    files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review finding: one file, read once by the store, still holds the key."""
+    monkeypatch.chdir(files[0].parent)
+    files[0].write_text("GFLOW_CLI_OLD_THING=1\nOTHER=2\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_OLD_THING")
+
+    assert result.exit_code == 0, result.stderr
+    assert files[0].read_text(encoding="utf-8") == "OTHER=2\n"
+
+
+def test_unset_of_an_unknown_key_warns_when_the_other_file_still_holds_it(
+    files: tuple[Path, Path],
+) -> None:
+    for env_file in files:
+        env_file.write_text("GFLOW_CLI_FOOBAR=1\n", encoding="utf-8")
+
+    result = _run("unset", "GFLOW_CLI_FOOBAR")
+
+    assert result.exit_code == 0, result.output
+    assert f"warning: GFLOW_CLI_FOOBAR is still in {files[1]}" in result.stderr
+
+
+def test_prompt_tool_timeout_keys_can_be_set_and_are_validated(files: tuple[Path, Path]) -> None:
+    ok = _run("set", "GFLOW_CLI_LLM_TIMEOUT", "45")
+    assert ok.exit_code == 0, ok.output
+    assert "GFLOW_CLI_LLM_TIMEOUT=45" in files[0].read_text(encoding="utf-8")
+
+    bad = _run("set", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "0")
+    assert bad.exit_code != 0

@@ -202,6 +202,12 @@ class TestLegacyEnvShim:
     `DeprecationWarning` per process listing the promoted keys.
     """
 
+    @pytest.fixture(autouse=True)
+    def _own_promoted_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from gflow_cli import config
+
+        monkeypatch.setattr(config, "PROMOTED_LEGACY", {})
+
     def test_legacy_var_promoted_when_new_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import warnings
 
@@ -566,16 +572,32 @@ class TestLlmSettings:
         # keyless local gateway needs no credential at all.
         assert s.llm_api_key is None
         assert s.llm_model is None
+        assert s.llm_timeout == 20.0
+        assert s.llm_max_total_seconds == 60.0
 
     def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GFLOW_CLI_LLM_BASE_URL", "https://gw.example/v1")
         monkeypatch.setenv("GFLOW_CLI_LLM_API_KEY", "sk-abc")
         monkeypatch.setenv("GFLOW_CLI_LLM_MODEL", "openai/gpt-4o-mini")
+        monkeypatch.setenv("GFLOW_CLI_LLM_TIMEOUT", "45")
+        monkeypatch.setenv("GFLOW_CLI_LLM_MAX_TOTAL_SECONDS", "120")
         s = Settings()
         assert s.llm_base_url == "https://gw.example/v1"
         assert s.llm_api_key is not None
         assert s.llm_api_key.get_secret_value() == "sk-abc"
         assert s.llm_model == "openai/gpt-4o-mini"
+        assert s.llm_timeout == 45.0
+        assert s.llm_max_total_seconds == 120.0
+
+    @pytest.mark.parametrize("key", ["GFLOW_CLI_LLM_TIMEOUT", "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS"])
+    def test_timeout_values_must_be_positive(
+        self, monkeypatch: pytest.MonkeyPatch, key: str
+    ) -> None:
+        from pydantic import ValidationError
+
+        monkeypatch.setenv(key, "0")
+        with pytest.raises(ValidationError):
+            Settings()
 
     def test_empty_base_url_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GFLOW_CLI_LLM_BASE_URL", "")

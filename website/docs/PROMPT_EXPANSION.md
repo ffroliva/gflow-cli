@@ -59,6 +59,13 @@ user's original intent and named subjects intact:
 3. **Location / Context** — environment, time of day, atmospheric conditions.
 4. **Composition** — camera perspective, framing, spatial relationship (e.g. "intimate close-up
    from slightly below eye level, shallow depth of field").
+   **4b. Camera (video targets only)** — a separate contract that must be stated in the prose:
+   camera position (where it stands or flies), angle, framing, lens, movement with its speed
+   and direction (or "locked off"), and focus. Generation commands name the target medium to
+   the model, and an image target states no movement; `gflow tools run` has no target, so the
+   contract applies when the prompt itself is for a video clip or shot. A video prompt never
+   leaves the camera position or movement unstated; Composition keeps the arrangement inside the frame. Camera is a
+   sub-section of component 4, so the formula stays five components.
 5. **Style (lighting included)** — visual register, medium, and lighting **combined**; references
    real cameras, film stock, photographers, publications, or art movements. Lighting is a
    sub-element of Style, **not** a sixth component.
@@ -137,7 +144,8 @@ prompt the tool left unchanged is never altered.
 
 The `PromptExpander` ([`expander.py`](../src/gflow_cli/tools/expander.py)) is
 stdlib-only (`urllib`) and bounded. `expand()` returns the original prompt with
-`was_expanded=False` — never raising — in every degraded case:
+`was_expanded=False` in every degraded case. Generation `--tool` calls warn and continue;
+`gflow tools run` returns a typed error on this result:
 
 - Neither `GFLOW_CLI_LLM_API_KEY` nor `GFLOW_CLI_LLM_BASE_URL` is set.
 - `GFLOW_CLI_LLM_BASE_URL` is wrong (bad host, missing `/v1`).

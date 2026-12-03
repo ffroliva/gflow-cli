@@ -115,7 +115,9 @@ def test_e2e_models_list_and_show_json() -> None:
 
 
 @pytest.mark.e2e_image
-@pytest.mark.parametrize("verb", ["t2i", "generate"])  # `generate` is the #1193 bridge to t2i
+# `generate` is the #1193 bridge to t2i. Only `t2i` runs nightly (`canary`): one image is
+# enough to prove the headless reCAPTCHA mint and the direct request.
+@pytest.mark.parametrize("verb", [pytest.param("t2i", marks=pytest.mark.canary), "generate"])
 def test_e2e_image_t2i_json_shape(e2e_env: RedactedEnv, tmp_path: Path, verb: str) -> None:
     """`gflow image t2i --json` produces a pure-JSON document with the
     ``image_result`` schema (status / command / project_id / model / count /
@@ -179,6 +181,7 @@ def test_e2e_image_t2i_json_shape(e2e_env: RedactedEnv, tmp_path: Path, verb: st
 
 
 @pytest.mark.e2e_image
+@pytest.mark.canary
 def test_e2e_image_gen_with_a_local_ref_resolves_to_i2i(
     e2e_env: RedactedEnv, tmp_path: Path
 ) -> None:
