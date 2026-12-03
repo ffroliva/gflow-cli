@@ -97,6 +97,7 @@ def is_gflow_key(name: str) -> bool              # name.upper().startswith(("GFL
 ```python
 # dotenv_file.py
 def read(path: Path) -> dict[str, str | None]
+    # Values as Settings reads them (dotenv_values with its default ${NAME} expansion).
     # {} for a missing file. ConfigurationError (exit 11, path in detail) for unreadable or non-UTF-8.
 def write(path: Path, names: Collection[str], key: str, value: str | None) -> bool
     # Removes every line whose key matches one of `names` (case-insensitive); when value is not
@@ -109,7 +110,8 @@ def write(path: Path, names: Collection[str], key: str, value: str | None) -> bo
     # then os.replace. Creates the parent directory if absent.
 def quote(value: str) -> str
     # bare when it matches [A-Za-z0-9_./:@,+=%-]*, else single-quoted with \\ and \' escaped;
-    # dotenv_values must read back exactly `value`. ValueError for CR, LF or NUL.
+    # dotenv_values must read back exactly `value`. ValueError for CR, LF or NUL, and for a
+    # ${NAME} reference (python-dotenv expands it even inside single quotes); write() raises it too.
 ```
 
 ```python
