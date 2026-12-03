@@ -381,7 +381,7 @@ class Settings(BaseSettings):
             if "_env_file" not in values:
                 files = _env_files()
                 values["_env_file"] = files
-                if files:
+                if files:  # empty when a caller replaces `_env_files` to load no file
                     # `<home>/.env` cannot relocate home (#1746): pin `home` to
                     # the directory `_env_files()` resolved so Settings, profiles,
                     # config.toml, the database, the .env files and telemetry agree.
