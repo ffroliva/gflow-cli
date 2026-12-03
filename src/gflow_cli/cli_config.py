@@ -45,13 +45,13 @@ def _errors(command: str, *, as_json: bool = False) -> Generator[None]:
 
 
 @contextlib.contextmanager
-def _profile_store() -> Generator[None]:
-    """The profile store reads Settings, which a bad value in a .env file stops (exit 11)."""
+def _delegated_store(store: str) -> Generator[None]:
+    """A delegated store reads the .env files, which a bad value or byte stops (exit 11)."""
     try:
         yield
     except (ValidationError, UnicodeDecodeError):
         raise ConfigurationError(
-            "a .env file holds a value gflow cannot read, and the profile store reads those files",
+            f"a .env file holds a value gflow cannot read, and {store} reads those files",
             remediation_hint="Find it with `gflow config list --show-origin`; fix or unset it.",
         ) from None
 
@@ -165,7 +165,7 @@ def _read_value(
             raise click.UsageError(f"--stdin sent no value; {remedy}")
         return text
     if _stdin_is_a_terminal():
-        return click.prompt(key, hide_input=True)
+        return click.prompt(key, hide_input=sensitive)
     raise click.UsageError(f"no value for {key}: give VALUE, or pipe it in with --stdin")
 
 
@@ -198,6 +198,9 @@ def set_cmd(ctx: click.Context, key: str, value: str | None, local: bool, from_s
         raise click.UsageError(message)
     if spec.delegation is not None:
         _refuse_local(spec.name, local)
+    else:
+        with _errors("set"):
+            config_store.check_settable(key, local=local)
     raw = _read_value(
         name,
         value,
@@ -209,10 +212,11 @@ def set_cmd(ctx: click.Context, key: str, value: str | None, local: bool, from_s
         if spec.delegation == "profile":
             from gflow_cli.cli import auth_use
 
-            with _errors("set"), _profile_store():
+            with _errors("set"), _delegated_store("the profile store"):
                 ctx.invoke(auth_use, name=raw)
             return
-        _set_telemetry(ctx, raw)
+        with _errors("set"), _delegated_store("the telemetry store"):
+            _set_telemetry(ctx, raw)
         return
     with _errors("set"):
         warnings = config_store.set_value(key, raw, local=local)

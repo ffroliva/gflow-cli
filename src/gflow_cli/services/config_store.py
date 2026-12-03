@@ -82,14 +82,20 @@ def get(name: str) -> Entry:
 
 def entries(*, include_unset: bool) -> list[Entry]:
     """One entry per canonical key; without *include_unset*, only keys given a value."""
-    src = _sources()
-    found = [_entry(spec, src) for spec in _canonical_specs()]
-    return [e for e in found if include_unset or e.origin != "default"]
+    return _entries(_sources(), include_unset=include_unset)
 
 
 def unknown_keys() -> list[tuple[str, str]]:
     """``(key, absolute path)`` for each gflow-looking key that is not a known key; no values."""
-    src = _sources()
+    return _unknown_keys(_sources())
+
+
+def _entries(src: _Sources, *, include_unset: bool) -> list[Entry]:
+    found = [_entry(spec, src) for spec in _canonical_specs()]
+    return [e for e in found if include_unset or e.origin != "default"]
+
+
+def _unknown_keys(src: _Sources) -> list[tuple[str, str]]:
     return [
         (key, str(path))
         for _, path, data in src.files()
@@ -114,8 +120,8 @@ def validate(spec: KeySpec, raw: str) -> None:
         raise ConfigUsageError(message) from None
 
 
-def set_value(name: str, raw: str, *, local: bool) -> list[str]:
-    """Write *raw* for *name* to ``./.env`` (*local*) or ``<home>/.env``; return warnings."""
+def check_settable(name: str, *, local: bool) -> KeySpec:
+    """Refuse a key that ``set`` cannot write, so no value is asked for it first."""
     spec = _writable_spec(name)
     key = name.upper()
     if spec.deprecated_by is not None:
@@ -125,6 +131,13 @@ def set_value(name: str, raw: str, *, local: bool) -> list[str]:
             f"{key} locates <home>/.env, so that file cannot set it: write it to ./.env "
             "with --local, or set it in the environment"
         )
+    return spec
+
+
+def set_value(name: str, raw: str, *, local: bool) -> list[str]:
+    """Write *raw* for *name* to ``./.env`` (*local*) or ``<home>/.env``; return warnings."""
+    spec = check_settable(name, local=local)
+    key = name.upper()
     try:
         validate(spec, raw)
     except ConfigUsageError as exc:
@@ -149,10 +162,10 @@ def unset_value(name: str, *, local: bool) -> list[str]:
 
 
 def as_json(*, show_origin: bool, include_unset: bool) -> dict[str, object]:
-    # Reading the sources first reports a non-UTF-8 ./.env as exit 11, not a decode error.
+    # One read of the files, so paths, settings and unknown keys describe the same contents.
     src = _sources()
     settings: list[dict[str, object]] = []
-    for e in entries(include_unset=include_unset):
+    for e in _entries(src, include_unset=include_unset):
         row: dict[str, object] = {"key": e.key, "value": e.value, "sensitive": e.sensitive}
         if show_origin:
             row.update(origin=e.origin, path=e.path, note=e.note)
@@ -161,7 +174,7 @@ def as_json(*, show_origin: bool, include_unset: bool) -> dict[str, object]:
         "schema": 1,
         "paths": {"home": str(src.home_path), "local": str(src.local_path)},
         "settings": settings,
-        "unknown": [{"key": key, "path": path} for key, path in unknown_keys()],
+        "unknown": [{"key": key, "path": path} for key, path in _unknown_keys(src)],
     }
 
 
