@@ -8,15 +8,16 @@ resource ``capabilities://self`` both serialize :func:`build_capabilities` throu
 :func:`gflow_cli.json_output.dumps`. The one difference is the MCP server's no-spend
 mode, which registers no generate tool, so the resource reports generation as ``no``.
 
-No call to Flow. The only input is ``Settings.flow_host`` (``GFLOW_CLI_FLOW_HOST``):
-nothing on disk records which host Flow served a profile, and under ``auto`` that is
-decided per request at run time. The document reports what gflow can *drive* on each
-host, never what a host can do (AGENTS.md, Host-Membership Discipline). Key meanings:
-docs/CAPABILITIES.md.
+No call to Flow. Inputs are ``Settings.flow_host`` (``GFLOW_CLI_FLOW_HOST``) and, when a
+previous command observed Flow serving the profile, the recorded observation on disk
+(``host_observed``, #1212). ``host`` always reports the setting; ``host_observed`` is a
+dated observation, never a guarantee or a basis for inferring capabilities (AGENTS.md,
+Host-Membership Discipline). Key meanings: docs/CAPABILITIES.md.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import click
@@ -24,8 +25,13 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from gflow_cli import json_output
-from gflow_cli._cli_helpers import OutputFormat, output_format_option, spends_credits
+from gflow_cli import json_output, profile_store
+from gflow_cli._cli_helpers import (
+    OutputFormat,
+    _make_provider_dir,
+    output_format_option,
+    spends_credits,
+)
 from gflow_cli.config import get_settings
 
 console = Console()
@@ -165,11 +171,52 @@ def _host_entries(flow_host: str) -> dict[str, Entry]:
     }
 
 
-def build_capabilities(flow_host: str, *, no_spend: bool = False) -> dict[str, Any]:
+def _utc_now() -> datetime:
+    """Current UTC time (a seam tests can freeze to verify CLI/MCP byte identity)."""
+    return datetime.now(UTC)
+
+
+def _format_observed_host(
+    observed: profile_store.ObservedHost | None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    if observed is None:
+        return None
+    ref = (now or _utc_now()).astimezone(UTC)
+    age_seconds = max(0, int((ref - observed.observed_at).total_seconds()))
+    return {
+        "host": observed.host,
+        "observed_at": observed.observed_at.astimezone(UTC)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z"),
+        "age_seconds": age_seconds,
+    }
+
+
+def _resolve_profile_for_observation(profile: str | None) -> str | None:
+    if profile is not None:
+        return profile
+    try:
+        return profile_store.resolve_profile(None)
+    except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError):
+        return None
+
+
+def build_capabilities(
+    flow_host: str,
+    *,
+    no_spend: bool = False,
+    host_observed: profile_store.ObservedHost | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     """The capability document for one ``flow_host`` setting (pure, no I/O).
 
     ``no_spend`` is the MCP server's mode: its generate tools are not registered, so
     nothing can be generated or submitted through it (#495: name only what exists).
+    ``host_observed`` adds a recorded observation (``{host, observed_at, age_seconds}``)
+    without altering ``host``, ``capabilities``, or ``notes`` (AGENTS.md, Host-Membership
+    Discipline).
     """
     host = _host_entries(flow_host)
     entries: dict[str, Entry] = {
@@ -187,31 +234,71 @@ def build_capabilities(flow_host: str, *, no_spend: bool = False) -> dict[str, A
         "schema": SCHEMA_VERSION,
         "adapter": "flow-browser",
         "host": flow_host,
+        "host_observed": _format_observed_host(host_observed, now=now),
         "capabilities": {key: entries[key][0] for key in keys},
         "notes": {key: entries[key][1] for key in keys},
     }
 
 
-def current_capabilities(*, no_spend: bool = False) -> dict[str, Any]:
-    """The document for this process's settings."""
-    return build_capabilities(get_settings().flow_host, no_spend=no_spend)
+def current_capabilities(
+    *,
+    no_spend: bool = False,
+    profile: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """The document for this process's settings and the profile's last observed host."""
+    resolved = _resolve_profile_for_observation(profile)
+    observed = profile_store.observed_host_for(resolved) if resolved is not None else None
+    return build_capabilities(
+        get_settings().flow_host,
+        no_spend=no_spend,
+        host_observed=observed,
+        now=now,
+    )
 
 
 @spends_credits(False)
 @click.command("capabilities")
+@click.option(
+    "--profile",
+    default=None,
+    help="Profile whose last observed Flow host to include (overrides default).",
+)
 @output_format_option(allow_id=False, help="Output format (json|table).")
-def capabilities(as_json: bool, output_format: str = "table") -> None:
+def capabilities(
+    as_json: bool,
+    output_format: str = "table",
+    profile: str | None = None,
+) -> None:
     """Show what gflow can drive: yes / no / partial / unknown per capability.
 
-    Makes no call to Flow: reads only GFLOW_CLI_FLOW_HOST. Key meanings:
-    docs/CAPABILITIES.md. The MCP resource capabilities://self returns the same
-    document (except on a no-spend server, where generation is "no").
+    Makes no call to Flow: reads GFLOW_CLI_FLOW_HOST and any recorded host observation
+    on disk for the profile (never inferred or probed here). Key meanings:
+    docs/CAPABILITIES.md. The MCP resources capabilities://self and
+    capabilities://self/{profile} return the same document (except on a no-spend
+    server, where generation is "no").
     """
-    doc = current_capabilities()
+    if profile is not None and not profile_store.is_valid_profile_name(profile):
+        msg = (
+            f"Invalid profile name {profile!r}. "
+            "Use only letters, digits, hyphens, and underscores (max 128 chars)."
+        )
+        raise click.BadParameter(msg, param_hint="'--profile'")
+    if profile is not None:
+        _make_provider_dir(profile)  # exit 2 when the profile has no directory
+    doc = current_capabilities(profile=profile)
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(doc)
         return
-    table = Table(title=f"gflow capabilities (host setting: {doc['host']})")
+    observed = doc["host_observed"]
+    if observed is not None:
+        obs_str = (
+            f"last observed: {observed['host']} "
+            f"({observed['observed_at']}, {observed['age_seconds']}s ago)"
+        )
+    else:
+        obs_str = "last observed: none"
+    table = Table(title=f"gflow capabilities (host setting: {doc['host']}; {obs_str})")
     table.add_column("capability", style="bold")
     table.add_column("value")
     table.add_column("notes", overflow="fold")

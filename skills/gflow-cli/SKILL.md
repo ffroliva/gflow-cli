@@ -74,8 +74,8 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 
 # What this gflow can drive (no call to Flow; yes/no/partial/unknown per key, notes on partial).
 # cancel.server and idempotent_submit are "no": a submitted generation runs and may still be charged.
-# MCP twin: resource capabilities://self (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
-gflow capabilities [--json]
+# MCP twin: resources capabilities://self and capabilities://self/{profile} (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
+gflow capabilities [--profile NAME] [--json]
 
 # Catalog aliases
 gflow generations list images --json                      # gflow data list images (also videos)
