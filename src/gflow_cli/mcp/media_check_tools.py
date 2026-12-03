@@ -6,7 +6,7 @@ from typing import Any
 
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
-from gflow_cli.services.media_recovery import check_media
+from gflow_cli.services.media_recovery import check_media, resolve_asset
 
 
 @server.tool(
@@ -22,5 +22,8 @@ async def gflow_check_media(
     profile: str | None = None,
 ) -> dict[str, Any]:
     """Check Flow's status record and return the shared CLI result shape."""
-    result = await check_media(media_id=media_id, profile=profile)
+    # The catalog row names the profile whose browser the check opens.
+    owner = resolve_asset(media_id, profile=profile, route="mcp.check_media").profile_name
+    async with common._profile_lock(owner):  # pyright: ignore[reportPrivateUsage]
+        result = await check_media(media_id=media_id, profile=owner)
     return {"status": "ok", **result.as_dict()}

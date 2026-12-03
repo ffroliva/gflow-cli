@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,8 @@ from typing import Any
 import pytest
 
 from gflow_cli.config import reset_settings
+from gflow_cli.errors import ConfigurationError
+from gflow_cli.mcp import tools
 from gflow_cli.mcp.media_check_tools import gflow_check_media
 from gflow_cli.mcp.server import server
 from gflow_cli.services.media_recovery import MediaCheck
@@ -36,12 +39,12 @@ def test_the_tool_always_checks_and_has_no_check_flag_897() -> None:
 
 @pytest.mark.asyncio
 async def test_status_is_the_envelope_and_state_is_flows_answer_897(
-    monkeypatch: pytest.MonkeyPatch,
+    catalog: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Finding 5: `status` is the MCP envelope ("ok"), `state` the answer, and the rest
     matches the CLI's `--check -o json` keys exactly."""
     check = MediaCheck(
-        media_id="vid-1",
+        media_id="vid-media-alice-0",
         profile_name="alice",
         project_id="proj-1",
         state="still_running",
@@ -60,11 +63,33 @@ async def test_status_is_the_envelope_and_state_is_flows_answer_897(
 
     monkeypatch.setattr("gflow_cli.mcp.media_check_tools.check_media", _fake)
 
-    result = await gflow_check_media(media_id="vid-1", profile="alice")
+    result = await gflow_check_media(media_id="vid-media-alice-0", profile="alice")
 
     assert result == {"status": "ok", **check.as_dict()}
     assert result["state"] == "still_running"
-    assert seen == [{"media_id": "vid-1", "profile": "alice"}]
+    assert seen == [{"media_id": "vid-media-alice-0", "profile": "alice"}]
+
+
+@pytest.mark.asyncio
+async def test_the_check_waits_for_other_work_on_the_assets_profile_897(
+    catalog: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No `profile` argument: the lock key is the profile the catalog row names."""
+    started = asyncio.Event()
+
+    async def _fake(**_: Any) -> MediaCheck:
+        started.set()
+        raise ConfigurationError(detail="stop here")
+
+    monkeypatch.setattr("gflow_cli.mcp.media_check_tools.check_media", _fake)
+
+    async with tools._profile_lock("alice"):  # pyright: ignore[reportPrivateUsage]
+        call = asyncio.create_task(gflow_check_media(media_id="vid-media-alice-0"))
+        done, _ = await asyncio.wait({call}, timeout=0.2)
+        assert not done and not started.is_set()
+
+    assert (await call)["status"] == "error"
+    assert started.is_set()
 
 
 @pytest.mark.asyncio
