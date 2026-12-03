@@ -195,16 +195,32 @@ def test_set_profile_for_a_missing_profile_matches_auth_use(files: tuple[Path, P
     assert _config_toml() is None
 
 
-def test_unset_profile_clears_the_default(files: tuple[Path, Path]) -> None:
-    """S33."""
+def test_unset_profile_is_refused_and_names_auth_use(files: tuple[Path, Path]) -> None:
+    """S33: no dedicated command unsets the default, so config cannot delegate it."""
     profile_dir("work").mkdir(parents=True)
     assert CliRunner().invoke(main, ["auth", "use", "work"]).exit_code == 0
+    stored = _config_toml()
 
     result = _run("unset", "GFLOW_CLI_PROFILE")
 
-    assert result.exit_code == 0, result.output
-    assert "default_profile" not in (_config_toml() or b"").decode()
-    assert str(profile_store.config_path()) in result.output.replace("\n", "")
+    assert result.exit_code == 2
+    assert "`gflow auth use NAME`" in result.output
+    assert "config.toml" in result.output
+    assert _config_toml() == stored is not None
+
+
+@pytest.mark.parametrize(
+    ("key", "command"),
+    [("GFLOW_CLI_PROFILE", "gflow auth use NAME"), ("GFLOW_CLI_TELEMETRY", "gflow telemetry")],
+)
+def test_empty_stdin_for_a_delegated_key_names_its_dedicated_command(
+    files: tuple[Path, Path], key: str, command: str
+) -> None:
+    result = CliRunner().invoke(main, ["config", "set", key, "--stdin"], input="")
+
+    assert result.exit_code == 2
+    assert command in result.output
+    assert "config unset" not in result.output
 
 
 def _telemetry_state(home: Path) -> dict[str, list[bytes] | None]:
@@ -249,12 +265,12 @@ def test_set_telemetry_refuses_another_value(files: tuple[Path, Path]) -> None:
     )
 
 
-def test_unset_telemetry_points_to_set_on_or_off() -> None:
+def test_unset_telemetry_is_refused_and_names_the_telemetry_command() -> None:
     """S36."""
     result = _run("unset", "GFLOW_CLI_TELEMETRY")
 
     assert result.exit_code == 2
-    assert "set GFLOW_CLI_TELEMETRY on|off" in result.output
+    assert "`gflow telemetry on|off`" in result.output
 
 
 @pytest.mark.parametrize(
@@ -286,7 +302,6 @@ def test_local_is_refused_for_a_machine_wide_store(
     "args",
     [
         ("set", "GFLOW_CLI_PROFILE", "work"),
-        ("unset", "GFLOW_CLI_PROFILE"),
         ("set", "GFLOW_CLI_TELEMETRY", "off"),
     ],
 )
