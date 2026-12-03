@@ -56,6 +56,7 @@ from gflow_cli.services.media_recovery import (
     _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
 )
 from gflow_cli.services.media_recovery import (
+    MediaCheck,
     check_media,
     download_media,
     resolve_asset,
@@ -361,6 +362,18 @@ def media(media_id: str, profile: str | None, check: bool, as_json: bool) -> Non
     )
 
 
+def _print_media_check(result: MediaCheck, *, as_json: bool) -> None:
+    if as_json:
+        click.echo(json.dumps(result.as_dict()))
+        return
+    table = Table(title="gflow data media check")
+    table.add_column("field")
+    table.add_column("value", overflow="fold")
+    for key, value in result.as_dict().items():
+        table.add_row(key, json.dumps(value) if isinstance(value, list) else str(value or ""))
+    console.print(table)
+
+
 async def _run_media(
     *, profile: str | None, media_id: str, check: bool = False, as_json: bool = False
 ) -> None:
@@ -375,18 +388,7 @@ async def _run_media(
     import asyncio
 
     if check:
-        result = await check_media(media_id=media_id, profile=profile)
-        if as_json:
-            click.echo(json.dumps(result.as_dict()))
-        else:
-            table = Table(title="gflow data media check")
-            table.add_column("field")
-            table.add_column("value", overflow="fold")
-            for key, value in result.as_dict().items():
-                table.add_row(
-                    key, json.dumps(value) if isinstance(value, list) else str(value or "")
-                )
-            console.print(table)
+        _print_media_check(await check_media(media_id=media_id, profile=profile), as_json=as_json)
         return
     asset = await asyncio.to_thread(
         resolve_asset, media_id, profile=profile, route=_ROUTE_DATA_MEDIA
