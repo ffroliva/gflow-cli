@@ -162,6 +162,7 @@ def test_preserve_evidence_copies_junit_under_a_stamped_name(tmp_path, monkeypat
     junit = tmp_path / "canary-junit.xml"
     junit.write_text("<testsuites/>", encoding="utf-8")
     monkeypatch.setattr(run_canary, "JUNIT_PATH", junit)
+    monkeypatch.setattr(run_canary, "CANARY_HOME", tmp_path / "home")
 
     kept = run_canary.preserve_evidence("2026-08-20 21:05 UTC")
     assert kept is not None

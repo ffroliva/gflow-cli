@@ -67,10 +67,14 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _ISSUE_REPO = "ffroliva/gflow-cli"  # the rolling issue lives here, whatever the checkout says
 JUNIT_PATH = REPO_ROOT / "tmp" / "canary-junit.xml"
+#: The canary's history (streak state, RED evidence, rpc_drift's archive) lives OUTSIDE the
+#: checkout: the remedy for a broken clone is a re-clone (#1747), and on 2026-12-03 the
+#: re-clone deleted all three because they sat in ``tmp/``.
+CANARY_HOME = Path.home() / ".gflow-canary"
 #: Last run's failure fingerprint, so a report can say whether today's red is the same
-#: red. Local-only and disposable (``tmp/`` is gitignored): losing it costs one run's
-#: worth of continuity, which is why nothing here fails when it cannot be read.
-STATE_PATH = REPO_ROOT / "tmp" / "canary-state.json"
+#: red. Local-only and disposable: losing it costs one run's worth of continuity, which is
+#: why nothing here fails when it cannot be read.
+STATE_PATH = CANARY_HOME / "canary-state.json"
 
 GREEN, RED, AUTH_EXPIRED, DEFERRED = "GREEN", "RED", "AUTH-EXPIRED", "DEFERRED"
 #: Joining test ids on a character no test id can contain keeps the fingerprint
@@ -317,13 +321,14 @@ def preserve_evidence(stamp: str) -> Path | None:
 
     ``JUNIT_PATH`` is overwritten every run, so without this a Monday red is gone
     by Wednesday. Stays LOCAL and out of the issue — it carries raw tracebacks,
-    which the sanitization contract keeps off a public repo. ``tmp/`` is
-    gitignored.
+    which the sanitization contract keeps off a public repo. Kept in ``CANARY_HOME``,
+    so re-cloning the checkout does not delete it.
     """
     if not JUNIT_PATH.exists():
         return None
     slug = stamp.replace(":", "").replace(" ", "-")
-    kept = JUNIT_PATH.with_name(f"canary-red-{slug}.xml")
+    CANARY_HOME.mkdir(parents=True, exist_ok=True)
+    kept = CANARY_HOME / f"canary-red-{slug}.xml"
     shutil.copyfile(JUNIT_PATH, kept)
     print(f"evidence preserved: {kept}")
     return kept

@@ -45,6 +45,34 @@ def test_sync_refuses_a_directory_that_is_not_a_git_checkout(
     assert "not a git checkout" in reason
 
 
+def test_canary_history_lives_outside_the_checkout(canary: Any) -> None:
+    """The remedy for a broken canary clone is a re-clone; it must not take the history.
+
+    Re-cloning on 2026-12-03 lost ``tmp/rpc-inventory`` (the #1223 per-build archive), the
+    RED logs and the streak state, because all three lived inside the checkout.
+    """
+    from scripts.canary import rpc_drift
+
+    for path in (canary.STATE_PATH, canary.CANARY_HOME, rpc_drift.ARCHIVE_DIR):
+        assert not path.is_relative_to(canary.REPO_ROOT), path
+
+
+def test_red_evidence_is_kept_in_the_canary_home(
+    canary: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    junit = tmp_path / "checkout" / "canary-junit.xml"
+    junit.parent.mkdir()
+    junit.write_text("<testsuites/>", encoding="utf-8")
+    home = tmp_path / "home"
+    monkeypatch.setattr(canary, "JUNIT_PATH", junit)
+    monkeypatch.setattr(canary, "CANARY_HOME", home)
+
+    kept = canary.preserve_evidence("2026-12-03 02:00 UTC")
+
+    assert kept is not None and kept.parent == home
+    assert kept.read_text(encoding="utf-8") == "<testsuites/>"
+
+
 def test_publish_names_the_repository_so_it_works_outside_a_checkout(
     canary: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
