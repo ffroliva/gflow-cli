@@ -20,4 +20,4 @@ Feature: gflow config
     And "gflow docs" exits 11
     When I run "gflow config unset GFLOW_CLI_MAX_CREDITS --local"
     Then the exit code is 0
-    And "gflow docs" no longer exits 11
+    And "gflow docs" exits 0

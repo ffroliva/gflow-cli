@@ -87,8 +87,8 @@ def home_env_unchanged(case: dict[str, Any]) -> None:
     assert case["home_env"].read_bytes() == case["before"]
 
 
-@then(parsers.parse('"{command}" no longer exits 11'))
-def command_not_blocked(case: dict[str, Any], command: str) -> None:
+@then(parsers.parse('"{command}" exits 0'))
+def command_succeeds(case: dict[str, Any], command: str) -> None:
     reset_settings()
     result = CliRunner().invoke(main, shlex.split(command)[1:])
-    assert result.exit_code != 11, result.output
+    assert result.exit_code == 0, result.output
