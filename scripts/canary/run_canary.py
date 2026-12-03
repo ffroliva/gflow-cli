@@ -96,9 +96,20 @@ _MANUAL_ONLY_MARKERS = ("e2e_image", "e2e_video", "e2e_batch", "e2e_character", 
 # The one exception is the `canary` marker: three named $0 image tests (one plain t2i, one
 # i2i from a local reference, one MCP generation), so the nightly exercises the headless
 # reCAPTCHA mint, which no e2e_auth test reaches. Three images a night against the daily
-# cap, zero credits. tests/scripts/test_canary_selection.py pins the list and forbids the
-# marker on anything that spends credits.
+# cap, zero credits. tests/scripts/test_canary_selection.py pins the list.
 DEFAULT_MARKERS = "e2e_auth or canary"
+
+# Deselected from every run whatever --markers says. A test can carry e2e_auth (or canary)
+# beside a credit tier: credit_cap_refusal.feature tags billed scenarios @e2e_auth, so only
+# a test-side opt-in check stood between the nightly and a spend. e2e_image is absent on
+# purpose: the probe itself carries it.
+_NEVER_SELECTED = tuple(m for m in _MANUAL_ONLY_MARKERS if m != "e2e_image")
+
+
+def tier_expression(markers: str) -> str:
+    """The -m expression actually run; the caller's is parenthesized so `a or b` stays guarded."""
+    return f"({markers}) and not ({' or '.join(_NEVER_SELECTED)})"
+
 
 # Profile-state preconditions: they fail closed BEFORE any browser starts, so
 # nothing was exercised and the run says nothing about Flow.
@@ -248,6 +259,8 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
         env["GFLOW_CLI_E2E_PROJECT"] = project
     # FORCE_COLOR leaks ANSI into plain-text assertions and reds ~26 CLI tests.
     env.pop("FORCE_COLOR", None)
+    # The opt-in that lets a billed test spend; the nightly never spends.
+    env.pop("GFLOW_CLI_E2E_RUN_VIDEO", None)
     return env
 
 
@@ -272,6 +285,9 @@ def probe_auth(profile: str) -> bool:
 def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, float]:
     """Run the selected $0 tiers. Returns (returncode, combined_output, seconds)."""
     JUNIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    # pytest writes the JUnit only when the session finishes; a run killed at the cap would
+    # otherwise be reported with the previous night's counts.
+    JUNIT_PATH.unlink(missing_ok=True)
     started = time.monotonic()
     # junit_logging=all folds pytest's captured stdout/log into the JUnit, so a
     # preserved RED carries the run's structlog output and not just a traceback.
@@ -283,7 +299,7 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
     # tracebacks — so this exposes nothing the sanitization contract covers.
     argv = [
         sys.executable, "-m", "pytest",
-        "-m", markers,
+        "-m", tier_expression(markers),
         "--junitxml", str(JUNIT_PATH),
         "-o", "junit_logging=all",
         "-q", "--no-header",

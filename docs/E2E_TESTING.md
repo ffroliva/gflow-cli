@@ -333,12 +333,15 @@ profile paths, which the sanitization contract keeps off the public issue.
 `gflow_generate_image`. That is three images a night against the account's daily image
 cap and zero credits, and it exercises the headless reCAPTCHA mint and the direct
 request that every generation depends on. A probe failure is a `RED` like any other.
-`tests/scripts/test_canary_selection.py` pins the list and fails if `canary` is put on
-anything that spends credits. The tier is capped at 100 minutes (the scheduled task's
-limit is two hours, so a capped run still publishes); a run that reaches the cap is a
-`RED` whose **Reason:** says so, not a run with zero failures. The whole generation tiers (`e2e_image` / `e2e_video` /
-`smoke`) stay **strictly manual** via `/gflow:live-verify` — no unattended credit spend
-on a personal account.
+`tests/scripts/test_canary_selection.py` pins the list, so adding a test to it is a
+deliberate edit. Whatever `--markers` says, the runner appends
+`and not (e2e_video or e2e_batch or e2e_character or smoke)`, so a test tagged `e2e_auth`
+beside a credit tier is never selected, and it drops `GFLOW_CLI_E2E_RUN_VIDEO` from the
+run's environment. The tier is capped at 100 minutes (the scheduled task's limit is two
+hours, so a capped run still publishes). A run that reaches the cap reports no counts, and
+its **Reason:** says it was stopped. Every other generation test (`e2e_image`,
+`e2e_video`, `smoke`) stays **strictly manual** via `/gflow:live-verify`: no unattended
+credit spend on a personal account.
 
 ### Run it
 

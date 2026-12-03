@@ -51,9 +51,8 @@ foreach ($path in @($python, $runner)) {
 & gh auth status *> $null
 if ($LASTEXITCODE -ne 0) { throw 'gh is not authenticated. Run: gh auth login' }
 
-# Every value is quoted: -Markers 'e2e_auth or e2e_scene' (the documented
-# fast-follow) contains spaces and would otherwise split into three argv tokens
-# that argparse rejects.
+# Every value is quoted: -Markers 'e2e_auth or canary' (the default) contains
+# spaces and would otherwise split into three argv tokens that argparse rejects.
 $arguments = @(
     "`"$runner`""
     '--profile', "`"$CanaryProfile`""
