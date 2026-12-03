@@ -38,7 +38,9 @@ Source = Mapping[str, str | None]
 
 _DOTS = "•" * 4
 # The user:pass@ of a URL, in any key: a credential even where the key is not marked sensitive.
-_USERINFO = re.compile(r"(?<=://)[^/\s@]+@")
+# Userinfo runs to the LAST '@' of the authority (a password may hold '@'); a value with no
+# scheme counts too when it starts as user:password@.
+_USERINFO = re.compile(r"(?<=://)[^/?#\s]*@|^[^/?#\s:@]+:[^/?#\s]*@")
 _PROFILE_NOTE = "no effect: profile resolution reads the environment and config.toml"
 _FILE_ONLY_NOTE = "no effect from a file: environment-only"
 _HOME_KEY = "GFLOW_CLI_HOME"
@@ -164,7 +166,10 @@ def validate(spec: KeySpec, raw: str) -> None:
 
 def _reason(spec: KeySpec, raw: str | None, message: str) -> str:
     """A validator's message, never repeating a sensitive value (``None``: value unknown)."""
-    message = _scrub(message.removeprefix("Value error, "))
+    message = message.removeprefix("Value error, ")
+    if raw:  # the echoed value sits mid-sentence, where _scrub's start anchor cannot reach it
+        message = message.replace(raw, _scrub(raw))
+    message = _scrub(message)
     # A validator may echo the value plainly or as its repr (backslashes doubled).
     if spec.sensitive and (raw is None or raw in message or repr(raw)[1:-1] in message):
         return "invalid value"

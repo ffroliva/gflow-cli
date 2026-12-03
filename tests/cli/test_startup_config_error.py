@@ -277,16 +277,17 @@ def test_a_field_no_source_holds_names_the_key_and_points_at_list(
     ]
 
 
-URL_SECRET = "tokTOK99"
-URL = f"https://bob:{URL_SECRET}@api.example.com/v1"
+URL_SECRET = "TOK99"
 
 
+@pytest.mark.parametrize("password", ["tok" + URL_SECRET, "tok@" + URL_SECRET])
 @pytest.mark.parametrize("args", [("docs",), ("capabilities", "--json")])
 def test_url_credentials_in_a_key_not_marked_sensitive_are_removed(
-    files: tuple[Path, Path], args: tuple[str, ...]
+    files: tuple[Path, Path], args: tuple[str, ...], password: str
 ) -> None:
-    """Review finding: a ``user:pass@`` URL is a credential in any key."""
-    files[0].write_text(f"GFLOW_CLI_LLM_BASE_URL={URL}\n", encoding="utf-8")
+    """Review finding: a ``user:pass@`` URL is a credential in any key, '@' in it included."""
+    url = f"https://bob:{password}@api.example.com/v1"
+    files[0].write_text(f"GFLOW_CLI_LLM_BASE_URL={url}\n", encoding="utf-8")
 
     result = _run(*args)
 

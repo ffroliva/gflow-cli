@@ -635,10 +635,16 @@ def test_get_of_a_refused_value_applies_nothing_and_says_why(files: tuple[Path, 
     assert (doc["state"], doc["value"], doc["effective"]) == ("set", "bogus", None)
 
 
-def test_url_credentials_never_show_in_get_or_list(files: tuple[Path, Path]) -> None:
-    files[0].write_text(
-        "GFLOW_CLI_LLM_BASE_URL=https://bob:tokTOK99@api.example.com/v1\n", encoding="utf-8"
-    )
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://bob:tokTOK99@api.example.com/v1",
+        "https://bob:tok@TOK99@api.example.com/v1",  # an '@' inside the password
+        "bob:tokTOK99@api.example.com/v1",  # no scheme: refused, and the note repeats it
+    ],
+)
+def test_url_credentials_never_show_in_get_or_list(files: tuple[Path, Path], url: str) -> None:
+    files[0].write_text(f"GFLOW_CLI_LLM_BASE_URL={url}\n", encoding="utf-8")
 
     outputs = [
         _run("get", "GFLOW_CLI_LLM_BASE_URL"),
@@ -648,8 +654,8 @@ def test_url_credentials_never_show_in_get_or_list(files: tuple[Path, Path]) -> 
     ]
 
     for result in outputs:
-        assert "tokTOK99" not in result.stdout + result.stderr
-    assert "https://••••@api.example.com/v1" in outputs[2].stdout
+        assert "TOK99" not in result.stdout + result.stderr
+    assert "••••@api.example.com/v1" in outputs[2].stdout
 
 
 def test_unset_of_an_unknown_key_in_the_other_file_names_the_flag(
