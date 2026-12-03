@@ -438,10 +438,10 @@ def _entry(spec: KeySpec, src: _Sources) -> Entry:
     effective, refusal = _applied(spec, value)
     if refusal is not None:
         note = f"{_safe(spec, value)!r} is invalid, so other commands stop with exit 11: {refusal}"
+    elif spec.deprecated_by is not None:
+        note = _deprecated_note(spec, src)
     elif value == "" and effective != "":
         note = _empty_note(spec, effective)
-    if spec.deprecated_by is not None:
-        note = _deprecated_note(spec, src)
     return _shown(spec, key, value, origin, path, note, effective=effective)
 
 
@@ -521,12 +521,16 @@ def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
     One field in isolation, as ``validate`` checks it, so another invalid value cannot stop it.
     ``""`` may read as the default or ``.``. A value the field refuses applies nowhere, since
     every other command stops on it: no effective value, only the refusal. A deprecated key
-    stays as written.
+    stays as written, once the whole model accepts it: Settings rewrites some deprecated keys
+    (``HEADLESS``) before their field validator runs, and not others (``FORCE_AGENT_UI``).
     """
-    if spec.field is None or spec.deprecated_by is not None:
+    if spec.field is None:
         return raw, None
     model = Settings.model_construct()
     try:
+        if spec.deprecated_by is not None:
+            Settings.__pydantic_validator__.validate_python({spec.field: raw})
+            return raw, None
         Settings.__pydantic_validator__.validate_assignment(model, spec.field, raw)
     except ValidationError as exc:
         return None, _reason(spec, raw, str(exc.errors()[0]["msg"]))
