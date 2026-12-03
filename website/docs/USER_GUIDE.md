@@ -1056,6 +1056,51 @@ gflow video t2v "@Zoro alone on the cliff at night, rain" --project "$PROJECT"
 
 ---
 
+## Configuration recipes
+
+### "I want all output on a different drive"
+
+```bash
+# .env in CWD or $GFLOW_CLI_HOME
+GFLOW_CLI_OUTPUT_DIR=/mnt/big-disk/flow-output
+```
+
+### "I want generated assets in S3 or GCS"
+
+```bash
+GFLOW_CLI_STORAGE_URI=s3://my-bucket/gflow/ \
+AWS_ACCESS_KEY_ID=... \
+AWS_SECRET_ACCESS_KEY=... \
+AWS_DEFAULT_REGION=us-east-1 \
+gflow image t2i "product photo on a white sweep"
+```
+
+See [EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md) for MinIO and GCS examples.
+
+### "I'm running in CI — I want JSON logs"
+
+```bash
+GFLOW_CLI_LOG_FORMAT=json gflow image batch ./manifest.tsv
+```
+
+### "I want to test against the official Veo SDK"
+
+```bash
+GFLOW_CLI_PROVIDER=official gflow video t2v "test"
+```
+
+(planned v0.5+ — the current scaffold accepts but ignores `GFLOW_CLI_PROVIDER=official`. It will
+need its own Google credential when implemented; `GFLOW_CLI_LLM_API_KEY` is for the prompt tools
+only and is not used for generation.)
+
+### "I want a sandbox profile that doesn't pollute my main one"
+
+```bash
+gflow auth login --profile experiments
+gflow image t2i "test idea" --profile experiments
+# sandbox dir lives at $GFLOW_CLI_HOME/profile_experiments/
+```
+
 ## See also
 
 - [USAGE.md](USAGE.md) — every flag, every output path, every command in alphabetical order.
