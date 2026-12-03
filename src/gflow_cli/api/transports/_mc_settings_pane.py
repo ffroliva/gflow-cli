@@ -17,7 +17,6 @@ from playwright.async_api import Error as PlaywrightError
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.image import ThinkingLevel
-from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_REMEDIATION,
     ASPECT_LIGATURE,
@@ -45,6 +44,7 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_editor_gate import EditorGateMixin
 from gflow_cli.api.video import I2V_DEFAULT_MODEL, Mode, VideoModel
 from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
+from gflow_cli.services.model_catalog import retires_on_default_profile
 
 if TYPE_CHECKING:
     from playwright.async_api import Locator, Page
@@ -605,7 +605,7 @@ class SettingsPaneMixin(EditorGateMixin):
         if not hits:
             await page.keyboard.press("Escape")
             # #1375: stated whatever today's date is, since Flow may move the day.
-            when = retires_on(model)
+            when = retires_on_default_profile(model)
             leaving = f"; Flow listed it as leaving on {when.isoformat()}" if when else ""
             raise ConfigurationError(
                 detail=(

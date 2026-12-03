@@ -44,6 +44,8 @@ from gflow_cli.errors import (
 # ---------------------------------------------------------------------------
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.async_api import APIResponse
 
 log = structlog.get_logger(__name__)
@@ -74,6 +76,7 @@ _FLOW_HOSTS: dict[str, str] = {
     "labs.google": "labs",
     "flow.google.com": "migrated",
 }
+_HOST_BY_KIND: dict[str, str] = {kind: host for host, kind in _FLOW_HOSTS.items()}
 
 
 def flow_host_kind(url: object) -> str | None:
@@ -383,7 +386,43 @@ async def raise_if_known_landing(page: object, *, requested: str, at: str) -> No
     )
 
 
-def migrated_route(url: object, flow_host: str, *, prefer_migrated: bool = False) -> str:
+def observed_flow_host(url: object) -> str | None:
+    """Canonical Flow host served by ``url`` (``"flow.google.com"`` or ``"labs.google"``),
+    or ``None`` when ``url`` is not a Flow app landing (#1212).
+
+    Refuses non-app landings (:func:`flow_landing_kind` — sign-in routes, `/about`,
+    `/404?reason=project`, account chooser) so a signed-out bounce is never recorded as
+    the host Flow served a profile.
+    """
+    kind = flow_host_kind(url)
+    if kind is None or flow_landing_kind(url) is not None:
+        return None
+    return _HOST_BY_KIND.get(kind)
+
+
+def record_observed_host(profile_dir: Path | None, url: object) -> str | None:
+    """Record the Flow host served at ``url`` for ``profile_dir``, if recognised (#1212).
+
+    Best-effort and total: returns the recorded canonical host or ``None``.
+    """
+    if profile_dir is None:
+        return None
+    host = observed_flow_host(url)
+    if host is None:
+        return None
+    from gflow_cli.profile_store import write_observed_host  # noqa: PLC0415 - import cycle
+
+    write_observed_host(profile_dir, host)
+    return host
+
+
+def migrated_route(
+    url: object,
+    flow_host: str,
+    *,
+    prefer_migrated: bool = False,
+    profile_dir: Path | None = None,
+) -> str:
     """Which driver a page gets: ``"labs"``, ``"migrated"`` or ``"blocked"``.
 
     ``flow_host`` is ``Settings.flow_host``. ``flow.google.com`` forces the migrated
@@ -410,6 +449,7 @@ def migrated_route(url: object, flow_host: str, *, prefer_migrated: bool = False
 
     kind = flow_host_kind(url)
     telemetry.note_host(kind)  # #1326: the host Flow served this run, as observed
+    record_observed_host(profile_dir, url)
     if flow_host == "flow.google.com":
         return "migrated"
     if kind == "migrated":

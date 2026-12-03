@@ -884,10 +884,10 @@ def test_a_refused_alias_makes_nothing_apply_to_the_key_it_drives(
     assert entry.note.startswith("GFLOW_CLI_FORCE_AGENT_UI='sure' is invalid")
 
 
-def test_the_profile_follows_a_home_moved_by_the_home_env_file(
+def test_home_env_file_cannot_move_home_for_settings_profile_or_db(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Settings reads GFLOW_CLI_HOME from <home>/.env; profiles live where Settings says."""
+    """#1746: `<home>/.env` never relocates home — Settings, profiles, DB and config agree."""
     from gflow_cli import paths
 
     default, moved = tmp_path / "default", tmp_path / "moved"
@@ -898,12 +898,16 @@ def test_the_profile_follows_a_home_moved_by_the_home_env_file(
     monkeypatch.setattr(paths, "default_home", lambda: default)
     reset_settings()
 
-    entry = config_store.get("GFLOW_CLI_PROFILE")
-
-    assert profile_store.get_default_profile() == "alice"
-    assert entry.effective == "alice"
-    db = config_store.get("GFLOW_CLI_DB_PATH")
-    assert db.effective == str(moved / "gflow.db")
+    assert Settings().home == default
+    assert profile_store.get_default_profile() == "bob"
+    assert config_store.get("GFLOW_CLI_PROFILE").effective == "bob"
+    assert config_store.get("GFLOW_CLI_DB_PATH").effective == str(default / "gflow.db")
+    home_entry = config_store.get("GFLOW_CLI_HOME")
+    assert (home_entry.effective, home_entry.origin) == (str(default), "default")
+    assert (
+        home_entry.note
+        == "no effect from <home>/.env: the home is resolved before that file is read"
+    )
 
 
 @pytest.mark.parametrize("stored", [None, ""])
@@ -930,8 +934,9 @@ def test_a_runtime_default_is_what_applies(files: tuple[Path, Path], stored: str
     assert applied == {
         "GFLOW_CLI_TRANSPORT": _DEFAULT_TRANSPORT,
         "GFLOW_CLI_JITTER_RANGE": f"{low}-{high}",
-        "GFLOW_CLI_DB_PATH": str(Settings().resolved_db_path()),
+        "GFLOW_CLI_DB_PATH": str(files[0].parent / "gflow.db"),
     }
+    assert applied["GFLOW_CLI_DB_PATH"] == str(Settings().resolved_db_path())
 
 
 def test_a_promoted_legacy_variable_is_named_as_the_shell_holds_it(
@@ -1047,19 +1052,44 @@ def test_an_empty_home_in_the_environment_beats_the_local_file(
 def test_a_home_that_is_a_regular_file_still_lists_every_setting(
     tmp_path: Path, files: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """<home>/.env moves Settings' home (#1746); a file there must not stop `config list`."""
+    """A regular file at GFLOW_CLI_HOME must not stop `config list`."""
     from gflow_cli import paths
 
-    home_env, _ = files
+    home_env, local_env = files
     not_a_dir = tmp_path / "not-a-dir"
     not_a_dir.write_text("", encoding="utf-8")
-    home_env.write_text(f"GFLOW_CLI_HOME={not_a_dir}\n", encoding="utf-8")
+    local_env.write_text(f"GFLOW_CLI_HOME={not_a_dir}\n", encoding="utf-8")
     monkeypatch.delenv("GFLOW_CLI_HOME")
     monkeypatch.setattr(paths, "default_home", lambda: home_env.parent)
 
     rows = {e.key: e for e in config_store.entries(include_unset=True)}
 
     assert rows["GFLOW_CLI_PROFILE"].effective is None
+
+
+def test_empty_path_settings_report_defaults_or_unset_never_cwd(
+    files: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1746: empty path keys in a .env file resolve to their default / None, never '.'."""
+    from gflow_cli import paths
+
+    default_out = tmp_path / "default-output"
+    monkeypatch.setattr(paths, "default_output_dir", lambda: default_out)
+    files[1].write_text(
+        "GFLOW_CLI_DB_PATH=\nGFLOW_CLI_OUTPUT_DIR=\nGFLOW_CLI_HAR_PATH=\n",
+        encoding="utf-8",
+    )
+
+    db = config_store.get("GFLOW_CLI_DB_PATH")
+    out = config_store.get("GFLOW_CLI_OUTPUT_DIR")
+    har = config_store.get("GFLOW_CLI_HAR_PATH")
+
+    assert (db.effective, db.note) == (
+        str(files[0].parent / "gflow.db"),
+        "empty; the default applies",
+    )
+    assert (out.effective, out.note) == (str(default_out), "empty; the default applies")
+    assert (har.effective, har.note) == (None, "empty; no value applies")
 
 
 def test_a_promoted_name_is_dropped_once_the_shell_no_longer_holds_it(

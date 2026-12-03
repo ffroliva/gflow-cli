@@ -117,3 +117,20 @@ async def test_resource_hides_url_credentials_and_applies_no_refused_value(
         rows["GFLOW_CLI_BROWSER_VISIBILITY"]["value"],
         rows["GFLOW_CLI_BROWSER_VISIBILITY"]["effective"],
     ) == ("bogus", None)
+
+
+@pytest.mark.asyncio
+async def test_resource_shows_the_ineffective_home_line(
+    mcp_server: Any, isolated_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1746: a key left at its default still appears when a file line for it has no effect."""
+    from gflow_cli import paths
+
+    (isolated_home / ".env").write_text(f"GFLOW_CLI_HOME={tmp_path / 'moved'}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME")
+    monkeypatch.setattr(paths, "default_home", lambda: isolated_home)
+
+    rows = json.loads(await _read(mcp_server))["settings"]
+
+    [row] = [r for r in rows if r["key"] == "GFLOW_CLI_HOME"]
+    assert "no effect from <home>/.env" in row["note"]

@@ -1600,19 +1600,25 @@ async def gflow_list_tools() -> dict[str, Any]:
     name="gflow_list_models",
     description=(
         "List the image and video models the generate tools accept: name, Flow's menu label "
-        "(image), aliases, reference cap, max duration and retires_on (video; ISO date or null), "
-        "aspects and tiers. Static, the same as `gflow models --json`; no browser, no spend."
+        "(image), aliases, reference cap, max duration, retires_on (video; ISO date or null), "
+        "retires_on_source/retires_on_observed_at and catalog provenance (live vs static, "
+        "observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog "
+        "(or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; "
+        "set refresh=true to bypass the snapshot. Same as `gflow models --json`."
     ),
 )
 @_guarded
-async def gflow_list_models() -> dict[str, Any]:
+async def gflow_list_models(
+    profile: str | None = None,
+    refresh: bool = False,
+) -> dict[str, Any]:
     """Return the model catalog (``cli_models.build_catalog``), the MCP twin of
-    ``gflow models --json`` (#883). Built from the enums the generate tools use, so
-    every alias it lists is accepted back as ``model``.
+    ``gflow models --json`` (#883, #1375).
     """
     from gflow_cli.cli_models import build_catalog
+    from gflow_cli.services.model_catalog import resolve_catalog
 
-    return build_catalog()
+    return build_catalog(await resolve_catalog(profile=profile, refresh=refresh))
 
 
 @server.tool(

@@ -90,9 +90,13 @@ class TestDefaults:
     def test_concurrency_defaults_to_1(self, clean_env: None) -> None:
         assert Settings().concurrency == 1
 
-    def test_home_default_is_a_real_path(self, clean_env: None) -> None:
-        # Don't assume a specific OS layout — just check it resolves to *something*.
-        h = Settings().home
+    def test_home_default_is_a_real_path(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Don't assume a specific OS layout — just check the real platform default
+        # resolves to *something* under gflow-cli, without reading any `.env` files.
+        for key in list(__import__("os").environ):
+            if key.startswith(("GFLOW_CLI_", "FLOW_CLI_")):
+                monkeypatch.delenv(key, raising=False)
+        h = Settings(_env_file=None).home  # pyright: ignore[reportCallIssue]
         assert isinstance(h, Path)
         assert "gflow-cli" in str(h).lower()
 
@@ -403,6 +407,101 @@ class TestHomeResolutionCoherence:
         s = Settings()
         assert s.home == home
         assert s.auth_login_timeout == 222
+
+    def test_home_in_home_env_file_is_ignored_by_settings(
+        self,
+        clean_env: None,
+        isolated_cwd: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """#1746: `<home>/.env` cannot relocate home; Settings and `_resolve_home` agree."""
+        import gflow_cli.config as config_module
+
+        default = tmp_path / "default-home"
+        moved = tmp_path / "moved-home"
+        default.mkdir()
+        moved.mkdir()
+        (default / ".env").write_text(
+            f"GFLOW_CLI_HOME={moved}\nGFLOW_CLI_AUTH_LOGIN_TIMEOUT=123\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr("gflow_cli.config.paths.default_home", lambda: default)
+
+        s = Settings()
+
+        assert config_module._resolve_home() == default  # noqa: SLF001
+        assert s.home == default
+        assert s.resolved_db_path() == default / "gflow.db"
+        assert s.auth_login_timeout == 123
+
+    def test_empty_home_env_var_beats_cwd_env_file_for_resolve_home_and_settings(
+        self,
+        clean_env: None,
+        isolated_cwd: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """#1746: an empty GFLOW_CLI_HOME in env beats ./.env for Settings and _resolve_home."""
+        import gflow_cli.config as config_module
+
+        default = tmp_path / "default-home"
+        moved = tmp_path / "moved-home"
+        default.mkdir()
+        moved.mkdir()
+        (isolated_cwd / ".env").write_text(f"GFLOW_CLI_HOME={moved}\n", encoding="utf-8")
+        monkeypatch.setattr("gflow_cli.config.paths.default_home", lambda: default)
+        monkeypatch.setenv("GFLOW_CLI_HOME", "")
+
+        s = Settings()
+
+        assert config_module._resolve_home() == default  # noqa: SLF001
+        assert s.home == default
+
+
+class TestEmptyPathSettings:
+    """#1746: an empty or blank path setting means 'unset', never Path('.') (CWD)."""
+
+    @pytest.mark.parametrize("blank", ["", "   "])
+    def test_empty_db_path_means_default_under_home(
+        self, clean_env: None, monkeypatch: pytest.MonkeyPatch, blank: str
+    ) -> None:
+        monkeypatch.setenv("GFLOW_CLI_DB_PATH", blank)
+        s = Settings()
+        assert s.db_path is None
+        assert s.resolved_db_path() == s.home / "gflow.db"
+
+    @pytest.mark.parametrize("blank", ["", "   "])
+    def test_empty_output_dir_means_default(
+        self, clean_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blank: str
+    ) -> None:
+        default_out = tmp_path / "default-output"
+        monkeypatch.setattr("gflow_cli.config.paths.default_output_dir", lambda: default_out)
+        monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", blank)
+        s = Settings()
+        assert s.output_dir == default_out
+
+    @pytest.mark.parametrize("blank", ["", "   "])
+    def test_empty_har_path_means_unset(
+        self, clean_env: None, monkeypatch: pytest.MonkeyPatch, blank: str
+    ) -> None:
+        monkeypatch.setenv("GFLOW_CLI_HAR_PATH", blank)
+        assert Settings().har_path is None
+
+    def test_empty_path_settings_in_dotenv_mean_unset(
+        self, clean_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        default_out = tmp_path / "default-output"
+        monkeypatch.setattr("gflow_cli.config.paths.default_output_dir", lambda: default_out)
+        (Path.cwd() / ".env").write_text(
+            "GFLOW_CLI_DB_PATH=\nGFLOW_CLI_OUTPUT_DIR=\nGFLOW_CLI_HAR_PATH=\n",
+            encoding="utf-8",
+        )
+        s = Settings()
+        assert s.db_path is None
+        assert s.resolved_db_path() == s.home / "gflow.db"
+        assert s.output_dir == default_out
+        assert s.har_path is None
 
 
 class TestEnvFileInitKwarg:
@@ -717,3 +816,19 @@ class TestGeminiTtsKey:
         monkeypatch.setenv("GFLOW_CLI_LLM_API_KEY", "unrelated-secret")
         settings = Settings()
         assert settings.gemini_tts_api_key is None
+
+
+@pytest.mark.parametrize("module", ["cli_data", "telemetry"])
+def test_blank_db_path_env_is_unset_for_direct_env_readers(
+    module: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1746: the readers that look at the environment directly follow Settings' rule."""
+    from gflow_cli import cli_data, telemetry
+
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", "  ")
+    reset_settings()
+    read = {"cli_data": cli_data._db_path, "telemetry": telemetry._catalog_db_path}[module]
+
+    assert read() == tmp_path / "gflow.db"
+    reset_settings()

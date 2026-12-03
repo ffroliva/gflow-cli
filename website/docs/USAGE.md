@@ -2349,7 +2349,7 @@ gflow config unset KEY [--local]
 gflow config path [--local]
 ```
 
-- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` or `FLOW_CLI_*` key by name and file (never its value), then a count line: `N keys set, M unknown; K keys use their defaults (gflow config list --all)`. A key that only a deprecated key sets is listed with what applies and the key that sets it, `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. `--all` adds the keys left at their default. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json`, every row carries `state` (`set` or `unset`), `value` (as stored, `null` when no source holds it) and `effective` (what gflow applies); adding `--show-origin` gives each row `origin` (`env`, `./.env`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix. In the URL keys `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before the URL's last `@` is hidden (`https://••••@host`), so a `user:password@` never prints, even when the password holds `@`, `/` or `#`; an `@` in the path hides the host too.
+- **`gflow config list`** — Prints `KEY=value` for each setting that has a value, then any unknown `GFLOW_*` or `FLOW_CLI_*` key by name and file (never its value), then a count line: `N keys set, M unknown; K keys use their defaults (gflow config list --all)`. A key that only a deprecated key sets is listed with what applies and the key that sets it, `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. `--all` adds the keys left at their default; `GFLOW_CLI_HOME` is also listed without it when a `<home>/.env` line sets it to no effect, and the note goes to stderr. `--show-origin` prefixes each line with where the value comes from: the absolute path of the file, or `env` or `default` when there is no file. With `--json`, every row carries `state` (`set` or `unset`), `value` (as stored, `null` when no source holds it) and `effective` (what gflow applies); adding `--show-origin` gives each row `origin` (`env`, `./.env`, `<home>/.env`, `config.toml`, `telemetry` or `default`), `path` and `note`. Secrets are masked: a value of 12 or more characters shows its last 4, a shorter one shows none, and the browser proxy never shows a suffix. In the URL keys `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before the URL's last `@` is hidden (`https://••••@host`), so a `user:password@` never prints, even when the password holds `@`, `/` or `#`; an `@` in the path hides the host too.
 - **`gflow config get KEY`** — Prints the value gflow applies for `KEY`, alone on stdout, and exits 0; when no value applies (unset with no default, or a stored value the key refuses, which stops every other command) it prints nothing and exits 1, as `git config --get` does. Notes and errors go to stderr: a deprecated key prints its stored value and the note `deprecated; applies as GFLOW_CLI_BROWSER_VISIBILITY=headless`. `--json` exits 0 for any known key whose files can be read (an unknown key exits 2, an unreadable file 11) and prints `key`, `state`, `value`, `effective`, `sensitive`, `via`, `origin`, `path` and `note`; `via` names the deprecated key that sets the value, if any.
 - **`gflow config set KEY [VALUE]`** — Writes `<home>/.env`, or `./.env` with `--local`, after validating the value with the rules startup applies. It prints nothing on success; when another source still takes precedence over the written value (the environment, `./.env` over `<home>/.env`, or the canonical spelling over an alias), a warning on stderr names it. The written value is the string typed. Two `set` commands run at the same time on the same file can lose one change; run them one after another. Refusals exit 2:
   - A secret (`GFLOW_CLI_LLM_API_KEY`, ...) given on the command line is refused with advice to rotate it, since it is now in shell history. Omit `VALUE` for a hidden prompt, or pipe it in with `--stdin`. An empty `--stdin` is refused: use `unset` to remove a key.
@@ -2422,7 +2422,7 @@ Fourteen checks run on every invocation:
 | `operations.stuck_started` | Operations in `started` for over 24h with no completion | `gflow data errors prune` |
 | `queue.stuck_processing` | Queue tasks claimed as `processing` for over 24h | `gflow data prune --dry-run` |
 | `env.deprecated_vars` | Deprecated env vars still set (`GFLOW_CLI_PREFER_CLASSIC`, `GFLOW_CLI_FORCE_AGENT_UI`, `GEMINI_API_KEY`, `GFLOW_CLI_HEADLESS` — its successor is `GFLOW_CLI_BROWSER_VISIBILITY`, and `false` now maps to `auto`), or `GFLOW_CLI_DB_PATH` disagreeing with the resolved settings path | Unset the variable / switch to its successor |
-| `env.unknown_keys` | A `GFLOW_*` or `FLOW_CLI_*` key in `<home>/.env` or `./.env` that nothing reads (a misspelling, or a removed setting); the finding names the key and file, never the value, and exits `33` | Correct or remove the key in that file; `gflow config list --all` lists the keys gflow reads |
+| `env.unknown_keys` | A `GFLOW_*` or `FLOW_CLI_*` key in `<home>/.env` or `./.env` that nothing reads (a misspelling, a removed setting, or `GFLOW_CLI_HOME` inside `<home>/.env`, which has no effect because the home is resolved before that file is read); the finding names the key and file, never the value, and exits `33` | Correct or remove the key in that file (`gflow config unset`); `gflow config list --all` lists the keys gflow reads |
 | `env.browsers_missing` | Playwright Chromium is not installed | `playwright install chromium` |
 | `auth.files_present` | No auth profiles, or profiles without saved cookies | `gflow auth login` |
 | `env.browser_proxy` | Reports whether `GFLOW_CLI_BROWSER_PROXY` is set (`scheme://host:port`, never credentials); informational, never changes the exit code | Use the same proxy for `HTTPS_PROXY` and for signing in ([CONFIGURATION](CONFIGURATION.md#gflow_cli_browser_proxy)) |
@@ -2672,8 +2672,8 @@ Print the image and video model catalog — the source of truth for what
 `--json` for a single machine-readable object.
 
 ```text
-gflow models [list] [--json]
-gflow models show MODEL_ID [--json]
+gflow models [list] [--profile NAME] [--refresh] [--json]
+gflow models show MODEL_ID [--profile NAME] [--refresh] [--json]
 ```
 
 Bare `gflow models` is an alias of `gflow models list`: same options, same output.
@@ -2696,6 +2696,9 @@ gflow models
 # Machine-readable catalog for a worker / model picker
 gflow models --json
 
+# Read retirement dates directly from Flow's live model catalog for one profile (no browser, no spend)
+gflow models list -o json --profile myprofile --refresh
+
 # One model's limits: aliases, ref cap, durations (video) or Flow name (image), aspects
 gflow models show omni-1.2
 
@@ -2708,26 +2711,51 @@ resolves (`omni-flash`, `Omni Flash`, `veo_lite`, `NARWHAL`, ...). Its `--json`
 emits that model's catalog entry exactly as `gflow_list_models` returns it, so a
 script reading one model needs no list parsing. Video entries carry `durations`,
 the clip lengths `--duration` accepts for that model (Veo: 4, 6, 8; Omni Flash
-adds 10), next to `max_duration`, and `retires_on`, the ISO date Flow retires the
-model or `null` (the table shows it as the `retires on` column, #1375). The table view adds the model's section aspects
-for context. An unknown id exits 2 and names up to three closest models. That is
-a Click usage error: the message goes to stderr and stdout stays empty, even with
-`--json`. The catalog does not carry per-model generation modes or host
-availability, so `show` does not report them.
+adds 10), next to `max_duration`, `retires_on` (the ISO date Flow retires the
+model or `null`; the table shows it as the `retires on` column), and per-model
+retirement provenance (`retires_on_source`: `"live"` or `"static"`, and
+`retires_on_observed_at`: UTC ISO-8601 timestamp or `null`). The top-level JSON
+object carries `provenance: {"source": "live" | "static", "observed_at": ...}`
+([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
+
+When a profile is available and direct reads are enabled (`GFLOW_CLI_WIRE_READS`),
+`gflow models` reads Flow's `HTrJv` model catalog directly without starting a
+browser and caches parsed family-level fields (`key`, `enabled`, `retires_on`) per
+profile under `GFLOW_CLI_HOME` (mode `0600` / owner-only ACL, atomic write) for
+24 hours. Pass `--refresh` to bypass a fresh snapshot and fetch live dates again;
+any wire failure, disabled direct read, or missing profile falls back to a fresh
+snapshot (if present) and then to the built-in static table, never launching a
+browser. Generation commands never hit the network for retirement dates — they
+consult at most the profile's local snapshot (falling back to static). The table
+view adds the model's section aspects and retirement provenance for context. An
+unknown id exits 2 and names up to three closest models. That is a Click usage
+error: the message goes to stderr and stdout stays empty, even with `--json`. The
+catalog does not carry per-model generation modes or host availability, so `show`
+does not report them.
 
 ## `gflow capabilities`
 
 Declare what this gflow can drive: one value per capability (`yes`, `no`,
 `partial`, `unknown`), with a note on every `partial`. It makes no call to Flow and
-opens no browser; the only input is `GFLOW_CLI_FLOW_HOST`, and `host` reports that
-setting. MCP clients read the same document from the resource `capabilities://self`
-(except on a no-spend server, where generation is `no`)
-([#1197](https://github.com/ffroliva/gflow-cli/issues/1197)). Every key's meaning:
+opens no browser; its inputs are `GFLOW_CLI_FLOW_HOST` (`host` reports that setting) and
+the host an earlier command recorded Flow serving the profile (`host_observed`:
+`{"host", "observed_at", "age_seconds"}`, or `null` when nothing was recorded; a dated
+observation, never a basis for a capability). `--profile NAME` selects the profile and
+refuses one with no directory (exit 2). MCP clients read the same document from the
+resources `capabilities://self` and `capabilities://self/{profile}` (except on a no-spend
+server, where generation is `no`)
+([#1197](https://github.com/ffroliva/gflow-cli/issues/1197),
+[#1212](https://github.com/ffroliva/gflow-cli/issues/1212)). Every key's meaning:
 [CAPABILITIES.md](CAPABILITIES.md).
 
 ```bash
-gflow capabilities          # table
-gflow capabilities --json   # {"schema": 1, "adapter": ..., "host": ..., "capabilities": {...}, "notes": {...}}
+gflow capabilities                       # table
+gflow capabilities --json                # {"schema": 1, "adapter": ..., "host": ..., "host_observed": ..., "capabilities": {...}, "notes": {...}}
+gflow capabilities --profile NAME --json # that profile's host_observed
+```
+
+```json
+"host_observed": {"host": "flow.google.com", "observed_at": "2026-12-03T19:00:00Z", "age_seconds": 42}
 ```
 
 ## JSON output (`--json`)

@@ -924,15 +924,15 @@ def _detect_storage() -> str:
 
 
 def _catalog_db_path() -> Path:
-    if env := os.environ.get("GFLOW_CLI_DB_PATH"):
-        return Path(env)
+    from gflow_cli import paths
+
+    if env := paths.env_db_path():
+        return env
     try:
         from gflow_cli.config import get_settings
 
         return get_settings().resolved_db_path()
     except Exception:
-        from gflow_cli import paths
-
         return paths.database_path(_resolve_home())
 
 

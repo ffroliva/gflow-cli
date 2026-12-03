@@ -676,6 +676,44 @@ def test_unreadable_dotenv_file_is_a_fail_finding(
     assert "ConfigurationError" in row.summary
 
 
+def test_home_key_in_home_env_is_flagged_as_no_effect_without_echoing_value(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    """#1746: GFLOW_CLI_HOME in <home>/.env has no effect; doctor flags it (names only)."""
+    home = env_paths()[0]
+    home.parent.mkdir(parents=True, exist_ok=True)
+    home.write_text("GFLOW_CLI_HOME=/secret-relocated-home\n", encoding="utf-8")
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    [row] = _flagged(report, "env.unknown_keys")
+    assert row.severity == "warn"
+    assert "GFLOW_CLI_HOME" in row.summary
+    assert safe_path_text(home) in row.summary
+    assert "no effect" in row.summary
+    assert "gflow config unset GFLOW_CLI_HOME" in row.remediation
+    assert "secret-relocated-home" not in repr(report)
+    assert report.overall_status == "issues"
+
+
+def test_home_key_in_local_env_is_not_flagged(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """./.env legitimately sets GFLOW_CLI_HOME; doctor must not flag it."""
+    moved = tmp_path / "moved-home"
+    moved.mkdir()
+    (Path.cwd() / ".env").write_text(f"GFLOW_CLI_HOME={moved}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    reset_settings()
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    assert not _flagged(report, "env.unknown_keys")
+
+
 # ---------------------------------------------------------------------------
 # Absent vs corrupt/unreadable catalog DB
 # ---------------------------------------------------------------------------

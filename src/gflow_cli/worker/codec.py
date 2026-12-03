@@ -39,7 +39,6 @@ from gflow_cli.api.image import (
 )
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.model_catalog import retires_on
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.video import (
     EDIT_DEFAULT_MODEL,
@@ -54,6 +53,7 @@ from gflow_cli.api.video_extend import MigratedExtendRequest
 from gflow_cli.config import UiMode
 from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.errors import QueueSchemaError
+from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
     from gflow_cli.worker.queue import QueueTask
@@ -414,8 +414,9 @@ def _result_check_warnings(task: QueueTask) -> list[dict[str, Any]]:
 def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
     """#1375: the warning for a video task on a model Flow is retiring, else ``[]``.
 
-    Read from the queued payload's ``model``, the value the worker generated with, so the MCP
-    ``wait=true`` reply and ``tasks/get`` say the same thing.
+    Read from the queued payload's ``model``, the value the worker generated with. The date
+    comes from the local catalog snapshot when the reply is built, so ``wait=true`` and
+    ``tasks/get`` agree unless the snapshot expires or is refreshed between the two calls.
     """
     alias = (
         task.payload.get("model")
@@ -428,7 +429,7 @@ def _retirement_warnings(task: QueueTask) -> list[dict[str, Any]]:
         model = VideoModel.from_cli(alias) if alias else None
     except ValueError:  # a row an older gflow queued; the reply must still go out
         return []
-    when = retires_on(model) if model else None
+    when = retires_on_local(model, profile_name=task.profile_name) if model else None
     if model is None or when is None:
         return []
     return [{"type": "model_retiring", "model": model.value, "retires_on": when.isoformat()}]

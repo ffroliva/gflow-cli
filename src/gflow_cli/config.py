@@ -33,7 +33,14 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from gflow_cli import paths
@@ -129,13 +136,21 @@ _HOME_KEY = (_NEW_ENV_PREFIX + "HOME").lower()  # matched case-insensitively
 
 
 def _home_key_value(mapping: Mapping[str, str | None]) -> Path | None:
-    """Non-empty ``GFLOW_CLI_HOME`` from ``mapping``, matched case-insensitively
-    (mirrors the env source's ``case_sensitive=False``); empty string = unset.
+    """Resolved home if ``GFLOW_CLI_HOME`` appears in ``mapping``, matched
+    case-insensitively (mirrors the env source's ``case_sensitive=False``).
+
+    An empty or blank value resolves to the platform default home and still
+    beats lower-precedence sources; ``None`` means the key is absent.
     """
+    found = False
+    raw = ""
     for key, value in mapping.items():
-        if key.lower() == _HOME_KEY and value and value.strip():
-            return Path(value)
-    return None
+        if key.lower() == _HOME_KEY and value is not None:
+            found = True
+            raw = value
+    if not found:
+        return None
+    return Path(raw) if raw.strip() else paths.default_home()
 
 
 def _resolve_home() -> Path:
@@ -150,7 +165,7 @@ def _resolve_home() -> Path:
     if from_env is not None:
         return from_env
     try:
-        from_cwd_env = _home_key_value(dotenv_values(".env"))
+        from_cwd_env = _home_key_value(dotenv_values(".env", encoding="utf-8"))
     except OSError:
         from_cwd_env = None
     if from_cwd_env is not None:
@@ -363,27 +378,34 @@ class Settings(BaseSettings):
         # stock pydantic-settings. Hidden from type checkers so pyright keeps
         # the synthesized field-typed constructor.
         def __init__(self, **values: Any) -> None:
-            values.setdefault("_env_file", _env_files())
+            if "_env_file" not in values:
+                files = _env_files()
+                values["_env_file"] = files
+                if files:  # empty when a caller replaces `_env_files` to load no file
+                    # `<home>/.env` cannot relocate home (#1746): pin `home` to
+                    # the directory `_env_files()` resolved so Settings, profiles,
+                    # config.toml, the database, the .env files and telemetry agree.
+                    values.setdefault("home", Path(files[0]).parent)
             super().__init__(**values)
 
     # --- paths ------------------------------------------------------------
     home: Path = Field(
-        default_factory=paths.default_home,
+        default_factory=lambda: paths.default_home(),
         description="Root for profiles, config.toml, etc.",
     )
 
-    @field_validator("home", mode="before")
+    @field_validator("home", "output_dir", "db_path", "har_path", mode="before")
     @classmethod
-    def _empty_home_means_unset(cls, value: object) -> object:
-        """`GFLOW_CLI_HOME=` (set-but-empty, common in CI templates) means
-        "unset", not `Path('.')` — keeping the field coherent with
-        `_resolve_home()`, which treats empty the same way."""
-        if isinstance(value, str) and not value.strip():
-            return paths.default_home()
+    def _empty_path_means_unset(cls, value: object, info: ValidationInfo) -> object:
+        """An empty or blank path setting (e.g. ``GFLOW_CLI_DB_PATH=``, common
+        in CI templates) means "unset", never ``Path('.')`` (the working
+        directory) (#1746)."""
+        if isinstance(value, str) and not value.strip() and info.field_name:
+            return cls.model_fields[info.field_name].get_default(call_default_factory=True)
         return value
 
     output_dir: Path = Field(
-        default_factory=paths.default_output_dir,
+        default_factory=lambda: paths.default_output_dir(),
         description="Where generated assets land (local storage).",
     )
 

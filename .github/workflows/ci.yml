@@ -354,16 +354,29 @@ jobs:
       # absent, which would make them silently decorative in CI, so every 3.13 shard
       # installs it. No account, no network, no credits.
       # The browser download varied 18-362 s per run uncached (#1335); the cache keys on
-      # uv.lock, so a Playwright bump fetches a fresh browser. `--with-deps` still installs
-      # the system libraries, which the cache does not hold.
+      # uv.lock, so a Playwright bump fetches a fresh browser.
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
 
+      # `--with-deps` fetches ~35 MB of .deb files from the Ubuntu mirror on every job.
+      # That fetch ran at 68-98 kB/s in 11 of 94 jobs (6-9 min instead of ~1 s) and was
+      # the whole CI long tail, so the .deb files are cached too. apt checks each cached
+      # file against the package index and downloads any that no longer match.
+      - name: Cache Chromium system packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-archives
+          key: apt-chromium-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
       - name: Install Chromium (real-DOM fixture tests)
-        run: uv run playwright install chromium --with-deps
+        run: |
+          mkdir -p ~/.cache/apt-archives
+          sudo cp ~/.cache/apt-archives/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          uv run playwright install chromium --with-deps
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/apt-archives/ {} +
 
       - name: Test shard + coverage
         if: matrix.shard != 'e2e'

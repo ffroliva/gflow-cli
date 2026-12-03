@@ -20,7 +20,8 @@ def test_models_json_lists_image_and_video() -> None:
 
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
-    assert set(data) == {"image", "video"}
+    assert set(data) == {"image", "video", "provenance"}
+    assert data["provenance"] == {"source": "static", "observed_at": None}
 
     by_img = {m["name"]: m for m in data["image"]["models"]}
     assert {"NARWHAL", "GEM_PIX_2", "IMAGEN_3_5"} <= set(by_img)
@@ -320,3 +321,102 @@ def test_show_table_says_retires_on_without_python_none() -> None:
     lite = _invoke("show", "veo-lite").output
     assert "retires on" in lite
     assert "None" not in lite
+
+
+# --- #1375 slice 2: live catalog read, --profile, --refresh, provenance ------
+
+
+def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, date, datetime
+    from pathlib import Path
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings
+    from gflow_cli.services import model_catalog as svc
+
+    fixture = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
+    families = json.loads(fixture.read_text(encoding="utf-8"))["families"]
+    moved = []
+    for raw in families:
+        entry = list(raw)
+        if entry[3] == "veo_3_1_fast":
+            entry[6] = [2026, 12, 19]
+        elif entry[3] == "veo_3_1_quality":
+            entry[6] = None
+        moved.append(entry)
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+
+    seen: list[Path] = []
+
+    async def fake_read(profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        seen.append(profile_dir)
+        return [moved]
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+    observed = datetime(2026, 12, 3, 21, 30, 0, tzinfo=UTC)
+    monkeypatch.setattr(svc, "_utc_now", lambda: observed)
+
+    listed = _invoke("list", "-o", "json", "--profile", "denon")
+    assert listed.exit_code == 0, listed.output
+    data = json.loads(listed.output)
+    assert data["provenance"] == {"source": "live", "observed_at": "2026-12-03T21:30:00Z"}
+    by_vid = {m["name"]: m for m in data["video"]["models"]}
+    assert by_vid["veo_3_1_fast"]["retires_on"] == "2026-12-19"
+    assert by_vid["veo_3_1_fast"]["retires_on_source"] == "live"
+    assert by_vid["veo_3_1_fast"]["retires_on_observed_at"] == "2026-12-03T21:30:00Z"
+    assert by_vid["veo_3_1_quality"]["retires_on"] is None
+    assert by_vid["omni_flash"]["retires_on"] == "2026-12-05"
+    assert seen == [pdir]
+
+    # `show --json` matches `list --json` and reuses the fresh snapshot (no second wire call).
+    shown = _invoke("show", "veo-fast", "-o", "json", "--profile", "denon")
+    assert shown.exit_code == 0, shown.output
+    assert json.loads(shown.output) == by_vid["veo_3_1_fast"]
+    assert seen == [pdir]
+
+    # `--refresh` bypasses the snapshot and hits the wire again.
+    refreshed = _invoke("--profile", "denon", "--refresh", "list", "-o", "json")
+    assert refreshed.exit_code == 0, refreshed.output
+    assert seen == [pdir, pdir]
+    refreshed_data = json.loads(refreshed.output)
+    assert refreshed_data["provenance"] == {"source": "live", "observed_at": "2026-12-03T21:30:00Z"}
+    refreshed_vid = {m["name"]: m for m in refreshed_data["video"]["models"]}
+    assert date.fromisoformat(refreshed_vid["veo_3_1_fast"]["retires_on"]) == date(2026, 12, 19)
+
+
+def test_show_validates_the_id_before_any_catalog_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings, reset_settings
+
+    get_settings().profile_subdir("denon").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
+    seen: list[Path] = []
+
+    async def fake_read(profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        seen.append(profile_dir)
+        return []
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+
+    result = _invoke("show", "nosuch", "--profile", "denon")
+
+    assert result.exit_code == 2, result.output
+    assert seen == []
+
+
+def test_models_table_shows_retirement_provenance() -> None:
+    out = _invoke("list").output
+    assert "retirement dates: static" in out

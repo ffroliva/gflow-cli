@@ -134,7 +134,8 @@ def canonical_count() -> int:
 
 
 def entries(*, include_unset: bool) -> list[Entry]:
-    """One entry per canonical key; without *include_unset*, only keys given a value."""
+    """One entry per canonical key; without *include_unset*, only keys given a value, plus
+    ``GFLOW_CLI_HOME`` when its ``<home>/.env`` line has no effect (#1746)."""
     return _entries(_sources(), include_unset=include_unset)
 
 
@@ -143,9 +144,15 @@ def unknown_keys() -> list[tuple[str, str]]:
     return _unknown_keys(_sources())
 
 
+def ineffective_home_env_path() -> Path | None:
+    """``<home>/.env`` when that file sets ``GFLOW_CLI_HOME`` (which has no effect, #1746)."""
+    src = _sources()
+    return src.home_path if _match(src.home, _HOME_KEY) is not None else None
+
+
 def _entries(src: _Sources, *, include_unset: bool) -> list[Entry]:
     found = [_entry(spec, src) for spec in _canonical_specs()]
-    return [e for e in found if include_unset or e.origin != "default"]
+    return [e for e in found if include_unset or e.origin != "default" or e.note == _HOME_NOTE]
 
 
 def _unknown_keys(src: _Sources) -> list[tuple[str, str]]:
@@ -463,13 +470,17 @@ def _stored_entry(
     """A key some source holds: what applies, and the note that explains it."""
     origin, path, key, value = hit
     effective, refusal = _applied(spec, value)
-    if refusal is None and not effective and spec.name in _APPLIED_DEFAULTS:
-        effective = _APPLIED_DEFAULTS[spec.name]
+    if (
+        refusal is None
+        and not effective
+        and (spec.name in _APPLIED_DEFAULTS or spec.name == _DB_KEY)
+    ):
+        effective = _default(spec, src)
     if refusal is not None:
         note = f"{_safe(spec, value)!r} is invalid, so other commands stop with exit 11: {refusal}"
     elif spec.deprecated_by is not None:
         note = _deprecated_note(spec, src)
-    elif value == "" and effective != "":
+    elif value == "" and effective != "" and note is None:
         note = _empty_note(spec, effective, src)
     return _shown(spec, key, value, origin, path, note, effective=effective)
 
@@ -556,7 +567,7 @@ def _applied(spec: KeySpec, raw: str) -> tuple[str | None, str | None]:
     """``(effective, refusal)``: *raw* as the key's own field validators read it.
 
     One field in isolation, as ``validate`` checks it, so another invalid value cannot stop it.
-    ``""`` may read as the default or ``.``. A value the field refuses applies nowhere, since
+    ``""`` may read as the default or ``None``. A value the field refuses applies nowhere, since
     every other command stops on it: no effective value, only the refusal. A deprecated key
     stays as written once its field accepts it, after the model's own rewrite: Settings turns
     ``HEADLESS`` into a boolean before the field reads it, and leaves ``FORCE_AGENT_UI`` strict.
@@ -625,13 +636,12 @@ def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
 
 
 def _settings_home(src: _Sources) -> Path:
-    """The home Settings uses for profiles and the database.
+    """The home Settings uses for profiles, config.toml and the database.
 
     The first source holding ``GFLOW_CLI_HOME`` wins, even with an empty value, which
-    means the default home. Unlike ``_resolve_home``, Settings also reads it from
-    ``<home>/.env`` (#1746).
+    means the default home. ``<home>/.env`` is ignored, matching ``_resolve_home`` (#1746).
     """
-    for data in (src.env, src.local, src.home):
+    for data in (src.env, src.local):
         hit = _match(data, _HOME_KEY)
         if hit is not None:
             return Path(hit[1]) if hit[1].strip() else paths.default_home()
