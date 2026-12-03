@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Model retirement dates read from Flow's catalog can now differ from the built-in table: a date
+  Flow reports replaces the static one, and a slot Flow sends as null removes it. A missing or
+  unreadable slot keeps the static date. Scripts that branch on `retires_on` in `gflow models`
+  or `gflow_list_models` output should expect either (#1375).
 - Prompt-tool timeouts are configurable with `GFLOW_CLI_LLM_TIMEOUT` and
   `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. `gflow tools run`
   renders failures as Problem Details in JSON and a concise text error; missing LLM configuration
