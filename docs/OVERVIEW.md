@@ -41,7 +41,7 @@ Inspect capabilities, schemas, and active models offline before building prompts
 - **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; runs in a headed Chrome session by default).
 
 ### Videos
-- **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`.
+- **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`; a multi-scene manifest runs with `gflow movie run` or MCP `gflow_movie_run`.
 - **Aspects:** `9:16` (portrait) or `16:9` (landscape) — no square video.
 - **A local clip plus reference images is `video edit`** (`gflow video edit <clip> "<prompt>" --ref <image>`, MCP `gflow_edit_video`), not `r2v`: `video r2v` / `video gen` with a clip in `--ref` exit `2`, and `gflow_generate_video` with a clip in `reference_images` returns `bad-parameter`, both naming the edit command.
 - **Mutually exclusive inputs:** never combine a start/end frame (`--initial-frame` / `initial_frame` / `--end-frame`) with reference images/entities (`--ref` / `reference_images` / `reference_entities`); CLI refuses with exit `2` and MCP returns `bad-parameter`.
