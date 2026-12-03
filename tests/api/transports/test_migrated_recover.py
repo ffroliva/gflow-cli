@@ -39,6 +39,15 @@ MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 92  # 100 bytes, valid magic
 _XSSI = ")]}'\n\n"
 
 
+@pytest.fixture(autouse=True)
+def _no_listing_grace(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fakes deliver every frame during `goto`, so no listing can still be on its way;
+    the real-clock grace (#1352) would only slow each listing-less test down."""
+    from gflow_cli.api.transports import migrated_recover
+
+    monkeypatch.setattr(migrated_recover, "_LISTING_GRACE_S", 0.0)
+
+
 def _as29s_frame(
     *,
     media_id: str = MEDIA_ID,
@@ -48,6 +57,7 @@ def _as29s_frame(
     marker: str | None = "CAE",
     status: int = 3,
     error: tuple[int, str] | None = None,
+    workflow: str = WORKFLOW_ID,
 ) -> str:
     """One `batchexecute` envelope shaped like the status reply the app receives.
 
@@ -60,8 +70,16 @@ def _as29s_frame(
     details[13] = size
     generation = [None] * 9
     generation[8] = url
-    record = [WORKFLOW_ID, PROJECT_ID, media_id, marker, None, details, None, [generation]]
+    record = [workflow, PROJECT_ID, media_id, marker, None, details, None, [generation]]
     payload = json.dumps([["wrb.fr", rpcid, json.dumps(record)]])
+    return _XSSI + str(len(payload)) + "\n" + payload
+
+
+def _listing_frame(current: str, *, media_id: str = MEDIA_ID) -> str:
+    """A `Zzl0ze` listing whose media entry (payload slot 1) names ``current`` at slot 3,
+    item 4: the clip's current version (#1346)."""
+    entry = [media_id, None, None, ["title", [1794044909, 0], None, None, current], PROJECT_ID]
+    payload = json.dumps([["wrb.fr", "Zzl0ze", json.dumps([[], [entry]])]])
     return _XSSI + str(len(payload)) + "\n" + payload
 
 
@@ -666,3 +684,112 @@ async def test_a_reload_failing_under_another_engine_is_the_typed_no_url_error_1
 
     with pytest.raises(WireFormatError, match="no signed media URL"):
         await _recover(_ReloadFails(reply_after_s=None), tmp_path, wait_s=0.3)
+
+
+#: A clip extended twice: the clip route's two `as29s` replies name an older version first
+#: and the current one second, and its `Zzl0ze` listing names the current one (measured
+#: 2026-12-04, #1352, docs/superpowers/spikes/2026-12-04-as29s-records-for-extended-clips.md).
+OLDER_WF = "633c7385-0000-4000-8000-000000000000"
+CURRENT_WF = "49634578-0000-4000-8000-000000000000"
+OLDER_URL = f"https://flow-content.google/video/{OLDER_WF}?Signature=redacted"
+CURRENT_URL = f"https://flow-content.google/video/{CURRENT_WF}?Signature=redacted"
+
+
+def _versions() -> list[str]:
+    return [
+        _as29s_frame(workflow=OLDER_WF, url=OLDER_URL),
+        _as29s_frame(workflow=CURRENT_WF, url=CURRENT_URL),
+    ]
+
+
+class TestExtendedClipVersion1352:
+    """An extended clip has one record per version; only the current one is the clip."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("listing_first", [False, True], ids=["listing-last", "listing-first"])
+    async def test_download_saves_the_version_the_listing_names_current(
+        self, tmp_path: Path, listing_first: bool
+    ) -> None:
+        listing = [_listing_frame(CURRENT_WF)]
+        frames = listing + _versions() if listing_first else _versions() + listing
+        page = FakePage(frames=frames)
+
+        clip = await _recover(page, tmp_path)
+
+        assert clip.workflow_id == CURRENT_WF
+        assert page.fetched == [CURRENT_URL]
+
+    @pytest.mark.asyncio
+    async def test_a_caller_naming_the_version_gets_that_version(self) -> None:
+        """`clip_bytes` knows the workflow it just ran; no listing is needed then."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        page = FakePage(frames=_versions())
+
+        workflow, _ = await read_clip(
+            page,  # pyright: ignore[reportArgumentType] - structural fake
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            workflow_id=CURRENT_WF,
+            wait_s=1.0,
+        )
+
+        assert workflow == CURRENT_WF
+        assert page.fetched == [CURRENT_URL]
+
+    @pytest.mark.asyncio
+    async def test_a_named_version_never_listed_is_no_url_not_another_version(self) -> None:
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        page = FakePage(frames=[_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)])
+
+        with pytest.raises(WireFormatError, match=CURRENT_WF):
+            await read_clip(
+                page,  # pyright: ignore[reportArgumentType] - structural fake
+                project_id=PROJECT_ID,
+                media_id=MEDIA_ID,
+                workflow_id=CURRENT_WF,
+                wait_s=0.05,
+            )
+        assert page.fetched == []
+
+    @pytest.mark.asyncio
+    async def test_the_status_check_reports_the_current_version(self) -> None:
+        page = FakePage(frames=[*_versions(), _listing_frame(CURRENT_WF)])
+
+        record = await _read_record(page)
+
+        assert record is not None and record.workflow_id == CURRENT_WF
+
+    @pytest.mark.asyncio
+    async def test_with_no_listing_the_first_record_stands(self, tmp_path: Path) -> None:
+        """Unmeasured case (the route has brought the listing on every load seen): the
+        first record is taken, as before #1352, rather than no file."""
+        page = FakePage(frames=_versions())
+
+        clip = await _recover(page, tmp_path)
+
+        assert clip.workflow_id == OLDER_WF
+
+    @pytest.mark.asyncio
+    async def test_a_record_waits_out_the_grace_for_a_late_listing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The older version's record must not be taken while the listing that names the
+        current one can still arrive."""
+        from gflow_cli.api.transports import migrated_recover
+
+        monkeypatch.setattr(migrated_recover, "_LISTING_GRACE_S", 5.0)
+        page = _SlowPage(reply_after_s=0.05)
+        page.frames = [_listing_frame(CURRENT_WF)]
+
+        async def goto(url: str, **_: Any) -> None:
+            await FakePage.goto(page, url)  # the versions land as the route loads
+            page.frames = [_listing_frame(CURRENT_WF)]
+            page._reply_at = asyncio.get_running_loop().time() + 0.05  # pyright: ignore[reportPrivateUsage]
+
+        page.frames = _versions()
+        page.goto = goto  # type: ignore[method-assign]
+        clip = await _recover(page, tmp_path)
+
+        assert clip.workflow_id == CURRENT_WF

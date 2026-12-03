@@ -115,8 +115,12 @@ class MediaMixin:
         from gflow_cli.api.transports import migrated_recover  # noqa: PLC0415 - cycle
 
         try:
+            # The run's own workflow: an extended clip also lists its older versions (#1352).
             _, body = await migrated_recover.read_clip(
-                page, project_id=record.project_id, media_id=record.media_id
+                page,
+                project_id=record.project_id,
+                media_id=record.media_id,
+                workflow_id=record.workflow_id,
             )
         except (GFlowError, TimeoutError, *retryable_engine_errors()) as exc:
             raise MediaDownloadError(
