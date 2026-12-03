@@ -98,6 +98,32 @@ def test_telemetry_is_switched_through_its_own_store(sandbox: Sandbox) -> None:
     assert not (sandbox.home / ".env").exists()
 
 
+def test_an_invalid_file_value_names_its_key_and_keeps_the_profile(sandbox: Sandbox) -> None:
+    """#1735: other commands name the key once; ``config`` still reads the profile."""
+    (sandbox.home / "profile_work").mkdir()
+    (sandbox.home / "config.toml").write_text('default_profile = "work"\n', encoding="utf-8")
+    (sandbox.work / ".env").write_text("GFLOW_DAEMON_PORT=x\n", encoding="utf-8")
+
+    other = subprocess.run(
+        [str(sandbox.gflow), "docs"],
+        cwd=sandbox.work,
+        env=sandbox.env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert other.returncode == 11, other.stdout + other.stderr
+    assert "GFLOW_CLI_DAEMON_PORT" in other.stdout + other.stderr
+    assert "GFLOW_CLI_GFLOW" not in other.stdout + other.stderr
+
+    doc = json.loads(sandbox.config("list", "--show-origin", "--json").stdout)
+    row = {r["key"]: r for r in doc["settings"]}["GFLOW_CLI_PROFILE"]
+    assert (row["value"], row["origin"]) == ("work", "config.toml")
+    assert Path(row["path"]).samefile(sandbox.home / "config.toml")
+
+
 @pytest.mark.asyncio
 async def test_mcp_resource_matches_config_list(sandbox: Sandbox) -> None:
     """The ``gflow://config`` resource of the installed server is the CLI's JSON document."""

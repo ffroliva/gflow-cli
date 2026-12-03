@@ -314,14 +314,12 @@ def _profile_entry(spec: KeySpec, src: _Sources) -> Entry:
     hit = _match(src.env, spec.name)
     if hit is not None and hit[1]:  # empty is unset, as in profile_store.resolve_profile
         return _shown(spec, hit[0], hit[1], "env", None, note)
-    try:
-        explicit = profile_store._read_default_profile_name()  # pyright: ignore[reportPrivateUsage]
-        # Without an explicit default, the name, if any, is the only profile, picked automatically.
-        name = explicit or profile_store.get_default_profile()
-        config = profile_store.config_path()
-    except ValidationError:
-        # The profile store reads Settings, which an invalid file value stops.
-        return _shown(spec, spec.name, None, "default", None, note)
+    # The home resolved from the files, not Settings, which an invalid file value stops.
+    root = src.home_path.parent
+    explicit = profile_store._read_default_profile_name(root)  # pyright: ignore[reportPrivateUsage]
+    # Without an explicit default, the name, if any, is the only profile, picked automatically.
+    name = explicit or profile_store.get_default_profile(root)
+    config = profile_store.config_path(root)
     if explicit is None:
         return _shown(spec, spec.name, name, "default", None, note)
     return _shown(spec, spec.name, name, "config.toml", config, note)

@@ -567,6 +567,27 @@ def _gflow(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("GFLOW_CLI_MAX_CREDITS=-1", "GFLOW_CLI_MAX_CREDITS"),
+        ("GFLOW_CLI_DAEMON_PORT=x", "GFLOW_CLI_DAEMON_PORT"),
+        # pydantic reports the canonical spelling for an alias, too
+        ("GFLOW_DAEMON_PORT=x", "GFLOW_CLI_DAEMON_PORT"),
+    ],
+)
+def test_the_start_up_error_names_the_key_once(
+    files: tuple[Path, Path], line: str, named: str
+) -> None:
+    files[1].write_text(line + "\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["docs"])
+
+    assert result.exit_code == 11
+    assert f" {named} " in result.output, result.output
+    assert "GFLOW_CLI_GFLOW" not in result.output
+
+
 def test_config_repairs_an_invalid_value_that_stops_every_other_command(
     files: tuple[Path, Path],
 ) -> None:

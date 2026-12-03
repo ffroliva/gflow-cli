@@ -494,6 +494,26 @@ def test_an_invalid_file_value_does_not_stop_reading(files: tuple[Path, Path]) -
     assert local_env.read_text(encoding="utf-8") == ""
 
 
+@pytest.mark.parametrize("explicit", [True, False])
+def test_profile_keeps_its_value_and_origin_while_a_file_value_is_invalid(
+    files: tuple[Path, Path], explicit: bool
+) -> None:
+    _, local_env = files
+    profile_store.profile_dir("work").mkdir(parents=True)
+    config = profile_store.config_path()
+    if explicit:
+        profile_store.set_default_profile("work")
+    local_env.write_text("GFLOW_CLI_MAX_CREDITS=-1\n", encoding="utf-8")
+    reset_settings()  # a cached valid Settings would hide the invalid value
+
+    entry = config_store.get("GFLOW_CLI_PROFILE")
+
+    if explicit:
+        assert (entry.value, entry.origin, entry.path) == ("work", "config.toml", str(config))
+    else:
+        assert (entry.value, entry.origin, entry.path) == ("work", "default", None)
+
+
 def test_unreadable_file_is_a_configuration_error(files: tuple[Path, Path]) -> None:
     home_env, _ = files
     home_env.write_bytes(b"GFLOW_CLI_MAX_CREDITS=\xff\n")

@@ -84,9 +84,20 @@ class NoProfilesError(RuntimeError):
     """Raised when no profiles exist at all (caller should trigger login)."""
 
 
-def config_path() -> Path:
-    """Path to the user-level config.toml (under $GFLOW_CLI_HOME)."""
-    return default_profile_root() / CONFIG_FILENAME
+def config_path(root: Path | None = None) -> Path:
+    """Path to the user-level config.toml (under *root*, default $GFLOW_CLI_HOME)."""
+    return (root or default_profile_root()) / CONFIG_FILENAME
+
+
+def _profile_names(root: Path) -> list[str]:
+    """Names of the `profile_*` directories under *root*, sorted."""
+    if not root.exists():
+        return []
+    return [
+        entry.name[len(PROFILE_DIR_PREFIX) :]
+        for entry in sorted(root.iterdir())
+        if entry.is_dir() and entry.name.startswith(PROFILE_DIR_PREFIX)
+    ]
 
 
 def list_profiles() -> list[ProfileMeta]:
@@ -97,14 +108,10 @@ def list_profiles() -> list[ProfileMeta]:
     by hitting the live API).
     """
     root = default_profile_root()
-    if not root.exists():
-        return []
     default_name = _read_default_profile_name()
     out: list[ProfileMeta] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir() or not entry.name.startswith(PROFILE_DIR_PREFIX):
-            continue
-        name = entry.name[len(PROFILE_DIR_PREFIX) :]
+    for name in _profile_names(root):
+        entry = root / f"{PROFILE_DIR_PREFIX}{name}"
         s = status(name)
         last_used = _last_modified(entry)
         google_account = read_account_file(entry)
@@ -125,21 +132,19 @@ def has_any_profiles() -> bool:
     return len(list_profiles()) > 0
 
 
-def get_default_profile() -> str | None:
-    """Resolved default profile name, or None if no rule applies.
+def get_default_profile(root: Path | None = None) -> str | None:
+    """Resolved default profile name under *root* (default $GFLOW_CLI_HOME), or None.
 
     Order:
       1. config.toml `default_profile`
       2. Auto: if exactly one profile exists, that one is the de-facto default.
       3. None.
     """
-    explicit = _read_default_profile_name()
+    explicit = _read_default_profile_name(root)
     if explicit:
         return explicit
-    profiles = list_profiles()
-    if len(profiles) == 1:
-        return profiles[0].name
-    return None
+    names = _profile_names(root or default_profile_root())
+    return names[0] if len(names) == 1 else None
 
 
 def set_default_profile(name: str) -> Path:
@@ -244,14 +249,14 @@ def resolve_profile(cli_flag: str | None) -> str:
 # --- internals --------------------------------------------------------------
 
 
-def _read_default_profile_name() -> str | None:
-    cfg = _load_config()
+def _read_default_profile_name(root: Path | None = None) -> str | None:
+    cfg = _load_config(root)
     val = cfg.get("default_profile")
     return val if isinstance(val, str) and val else None
 
 
-def _load_config() -> dict[str, object]:
-    cfg = config_path()
+def _load_config(root: Path | None = None) -> dict[str, object]:
+    cfg = config_path(root)
     if not cfg.exists():
         return {}
     try:

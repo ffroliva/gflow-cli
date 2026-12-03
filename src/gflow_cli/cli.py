@@ -167,12 +167,15 @@ def _exit_on_invalid_settings(exc: PydanticValidationError) -> NoReturn:
     Logging is not configured yet, so it renders directly.
     """
     from gflow_cli.errors import ConfigurationError
+    from gflow_cli.services.config_keys import is_gflow_key
 
     first = exc.errors()[0]
     field = ".".join(str(p) for p in first.get("loc", ())) or "(unknown)"
+    # A field with an alias reports the alias, which already carries the prefix.
+    key = field.upper() if is_gflow_key(field) else f"GFLOW_CLI_{field.upper()}"
     console.print(
         f"[red]{ConfigurationError.title}:[/red] "
-        f"GFLOW_CLI_{field.upper()} — "
+        f"{key} — "
         f"{first.get('msg', 'invalid value').removeprefix('Value error, ')}"
     )
     console.print("[dim]Set a valid value, or unset it to use the default.[/dim]")
