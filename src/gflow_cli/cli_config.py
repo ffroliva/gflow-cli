@@ -151,22 +151,26 @@ def _read_value(
             raise click.UsageError("give VALUE or --stdin, not both")
         return value
     if from_stdin:
-        try:
-            text = sys.stdin.buffer.read().decode("utf-8-sig")
-        except UnicodeDecodeError:
-            raise click.UsageError("--stdin must be UTF-8 text") from None
-        text = text.removesuffix("\r\n") if text.endswith("\r\n") else text.removesuffix("\n")
-        if not text:
-            remedy = (
-                f"set it with `{_DEDICATED[delegation][1]}`"
-                if delegation
-                else f"to remove {key}, run `gflow config unset {key}`"
-            )
-            raise click.UsageError(f"--stdin sent no value; {remedy}")
-        return text
+        return _read_stdin(key, delegation)
     if _stdin_is_a_terminal():
         return click.prompt(key, hide_input=sensitive)
     raise click.UsageError(f"no value for {key}: give VALUE, or pipe it in with --stdin")
+
+
+def _read_stdin(key: str, delegation: str | None) -> str:
+    try:
+        text = sys.stdin.buffer.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise click.UsageError("--stdin must be UTF-8 text") from None
+    text = text.removesuffix("\r\n") if text.endswith("\r\n") else text.removesuffix("\n")
+    if not text:
+        remedy = (
+            f"set it with `{_DEDICATED[delegation][1]}`"
+            if delegation
+            else f"to remove {key}, run `gflow config unset {key}`"
+        )
+        raise click.UsageError(f"--stdin sent no value; {remedy}")
+    return text
 
 
 def _stdin_is_a_terminal() -> bool:
