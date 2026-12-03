@@ -859,7 +859,12 @@ async def create_project(
     except retryable_engine_errors() as exc:
         if _is_target_closed(exc):
             # Create has not been clicked, so there is no write to reconcile.
-            raise BrowserSessionClosedError(charged="no", retryable=True) from exc
+            raise BrowserSessionClosedError(
+                "The browser closed before Flow's Create was clicked; no project was created.",
+                remediation_hint="Re-run the command.",
+                charged="no",
+                retryable=True,
+            ) from exc
         raise
     before = str(page.url)
     deadline = time.monotonic() + timeout_s

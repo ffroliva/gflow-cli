@@ -309,7 +309,12 @@ class WorkspaceSurface(FlowSession):
             if not _is_target_closed(exc):
                 raise
             # Replaying a standalone rename sets the same title on the same project.
-            closed = BrowserSessionClosedError(charged="no", retryable=True)
+            closed = BrowserSessionClosedError(
+                f"The browser closed while renaming project {project_id}.",
+                remediation_hint="Re-run the command: renaming again sets the same title.",
+                charged="no",
+                retryable=True,
+            )
             await self._capture_incident(closed, phase="project.rename")
             raise closed from exc
         finally:

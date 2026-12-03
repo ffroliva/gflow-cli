@@ -193,7 +193,10 @@ place today:
   failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
-  reached no Flow endpoint and falls back to the UI path.
+  reached no Flow endpoint and falls back to the UI path. `BrowserSessionClosedError` reads
+  `no` / `retry` where nothing was written: a `gflow project create` whose browser closes
+  before Create is clicked, and a standalone `gflow project rename` (renaming again sets the
+  same title).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
   guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
