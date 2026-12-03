@@ -28,8 +28,10 @@ the run's state or title. A ``MODEL-DRIFT`` section follows (#1550): ``gflow doc
 ``models.catalog_drift`` check for the canary's profile, which compares Flow's model catalog
 with gflow's model list. It gates nothing either.
 
-Scope: ``-m e2e_auth`` only ($0, no reCAPTCHA). Generation tiers are refused outright
-(see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring is not enforcement.
+Scope: ``-m "e2e_auth or canary"`` ($0). ``e2e_auth`` mints no reCAPTCHA token; ``canary``
+is a pinned three-image probe that does (see ``DEFAULT_MARKERS``). Whole generation tiers
+are refused outright (see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring is not
+enforcement.
 
 Publishing is sanitized for a public repo: SHA, counts, duration, failure class,
 and failing test *base* names. Never raw logs, profile paths, prompts, signed
@@ -65,29 +67,54 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_ISSUE_REPO = "ffroliva/gflow-cli"  # the rolling issue lives here, whatever the checkout says
 JUNIT_PATH = REPO_ROOT / "tmp" / "canary-junit.xml"
+#: The canary's history (streak state, RED evidence, rpc_drift's archive) lives OUTSIDE the
+#: checkout: the remedy for a broken clone is a re-clone (#1747), and on 2026-12-03 the
+#: re-clone deleted all three because they sat in ``tmp/``.
+CANARY_HOME = Path.home() / ".gflow-canary"
 #: Last run's failure fingerprint, so a report can say whether today's red is the same
-#: red. Local-only and disposable (``tmp/`` is gitignored): losing it costs one run's
-#: worth of continuity, which is why nothing here fails when it cannot be read.
-STATE_PATH = REPO_ROOT / "tmp" / "canary-state.json"
+#: red. Local-only and disposable: losing it costs one run's worth of continuity, which is
+#: why nothing here fails when it cannot be read.
+STATE_PATH = CANARY_HOME / "canary-state.json"
 
 GREEN, RED, AUTH_EXPIRED, DEFERRED = "GREEN", "RED", "AUTH-EXPIRED", "DEFERRED"
 #: Joining test ids on a character no test id can contain keeps the fingerprint
 #: honest — a separator that could appear in a name would collide sets.
 NUL_SEP = chr(0)
 
-# Wall-clock cap on the tier. Task Scheduler's own limit is an hour, but hitting
-# THAT kills the process before it can publish — a hung browser would produce
-# silence, which reads identically to "the machine was off". Cap here instead so
-# a hang still reports.
-_TIER_TIMEOUT_S = 45 * 60
+# Wall-clock cap on the tier. Task Scheduler's own limit (register_task.ps1, two hours)
+# kills the process before it can publish — a hung browser would produce silence, which
+# reads identically to "the machine was off". Cap here instead so a hang still reports.
+# Measured 2026-12-03: the 205-test e2e_auth tier was still moving at the old 45-minute
+# cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
+_TIER_TIMEOUT_S = 100 * 60
+_TIMEOUT_MARK = "CanaryTimeout"
 
 # Tiers that drive a REAL generation against the live account. #502 is explicit that
 # they stay manual; relying on the default value of --markers is not enforcement.
 # Note the reason is not uniformly "credits": e2e_video spends Veo credits, while the
 # image tiers cost nothing and instead draw on the daily image cap and exercise
-# reCAPTCHA. Either way they are not safe to run unattended.
+# reCAPTCHA. Either way the WHOLE tier is not safe to run unattended.
 _MANUAL_ONLY_MARKERS = ("e2e_image", "e2e_video", "e2e_batch", "e2e_character", "smoke")
+
+# The one exception is the `canary` marker: three named $0 image tests (one plain t2i, one
+# i2i from a local reference, one MCP generation), so the nightly exercises the headless
+# reCAPTCHA mint, which no e2e_auth test reaches. Three images a night against the daily
+# cap, zero credits. tests/scripts/test_canary_selection.py pins the list.
+DEFAULT_MARKERS = "e2e_auth or canary"
+
+# Deselected from every run whatever --markers says. A test can carry e2e_auth (or canary)
+# beside a credit tier: credit_cap_refusal.feature tags billed scenarios @e2e_auth, so only
+# a test-side opt-in check stood between the nightly and a spend. e2e_image is absent on
+# purpose: the probe itself carries it.
+_NEVER_SELECTED = tuple(m for m in _MANUAL_ONLY_MARKERS if m != "e2e_image")
+
+
+def tier_expression(markers: str) -> str:
+    """The -m expression actually run; the caller's is parenthesized so `a or b` stays guarded."""
+    return f"({markers}) and not ({' or '.join(_NEVER_SELECTED)})"
+
 
 # Profile-state preconditions: they fail closed BEFORE any browser starts, so
 # nothing was exercised and the run says nothing about Flow.
@@ -237,6 +264,8 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
         env["GFLOW_CLI_E2E_PROJECT"] = project
     # FORCE_COLOR leaks ANSI into plain-text assertions and reds ~26 CLI tests.
     env.pop("FORCE_COLOR", None)
+    # The opt-in that lets a billed test spend; the nightly never spends.
+    env.pop("GFLOW_CLI_E2E_RUN_VIDEO", None)
     return env
 
 
@@ -261,6 +290,9 @@ def probe_auth(profile: str) -> bool:
 def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, float]:
     """Run the selected $0 tiers. Returns (returncode, combined_output, seconds)."""
     JUNIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    # pytest writes the JUnit only when the session finishes; a run killed at the cap would
+    # otherwise be reported with the previous night's counts.
+    JUNIT_PATH.unlink(missing_ok=True)
     started = time.monotonic()
     # junit_logging=all folds pytest's captured stdout/log into the JUnit, so a
     # preserved RED carries the run's structlog output and not just a traceback.
@@ -272,7 +304,7 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
     # tracebacks — so this exposes nothing the sanitization contract covers.
     argv = [
         sys.executable, "-m", "pytest",
-        "-m", markers,
+        "-m", tier_expression(markers),
         "--junitxml", str(JUNIT_PATH),
         "-o", "junit_logging=all",
         "-q", "--no-header",
@@ -281,8 +313,24 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
         proc = _run(argv, env=_child_env(profile, project), timeout=_TIER_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # Report the hang rather than letting Task Scheduler kill us silently.
-        return 1, "E   CanaryTimeout: tier exceeded the wall-clock cap", time.monotonic() - started
+        return (
+            1,
+            f"E   {_TIMEOUT_MARK}: tier exceeded the wall-clock cap",
+            time.monotonic() - started,
+        )
     return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
+
+
+def run_note(state: str, rc: int, output: str) -> str:
+    """The **Reason:** line for a run whose counts alone would mislead."""
+    if state == DEFERRED and rc == 0:
+        return "every selected test skipped — nothing exercised Flow"
+    if _TIMEOUT_MARK in output:
+        return (
+            f"the tier ran past its {_TIER_TIMEOUT_S // 60}-minute cap and was stopped, so no "
+            "test result was recorded; the zero counts are not zero failures"
+        )
+    return ""
 
 
 def parse_junit(path: Path) -> tuple[int, int, int, tuple[str, ...]]:
@@ -316,14 +364,20 @@ def preserve_evidence(stamp: str) -> Path | None:
 
     ``JUNIT_PATH`` is overwritten every run, so without this a Monday red is gone
     by Wednesday. Stays LOCAL and out of the issue — it carries raw tracebacks,
-    which the sanitization contract keeps off a public repo. ``tmp/`` is
-    gitignored.
+    which the sanitization contract keeps off a public repo. Kept in ``CANARY_HOME``,
+    so re-cloning the checkout does not delete it.
     """
     if not JUNIT_PATH.exists():
         return None
     slug = stamp.replace(":", "").replace(" ", "-")
-    kept = JUNIT_PATH.with_name(f"canary-red-{slug}.xml")
-    shutil.copyfile(JUNIT_PATH, kept)
+    kept = CANARY_HOME / f"canary-red-{slug}.xml"
+    try:
+        CANARY_HOME.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(JUNIT_PATH, kept)
+    except OSError as exc:
+        # Best-effort, like save_state: an unwritable home must not stop the publish.
+        print(f"evidence not preserved: {type(exc).__name__}")
+        return None
     print(f"evidence preserved: {kept}")
     return kept
 
@@ -414,10 +468,13 @@ def publish(issue: int, state: str, body: str, stamp: str, dry_run: bool) -> Non
         print(f"--- DRY RUN: would set title ---\n{title}\n--- would comment ---\n{body}\n")
         return
     # Never `gh issue create`: issue spam trains red-blindness (#502).
-    edit = _run(["gh", "issue", "edit", str(issue), "--title", title])
+    # --repo: gh must not resolve the repository from the checkout, or a broken
+    # checkout silences the very report that would say it is broken.
+    repo = ["--repo", _ISSUE_REPO]
+    edit = _run(["gh", "issue", "edit", str(issue), *repo, "--title", title])
     if edit.returncode != 0:
         raise SystemExit(f"gh issue edit failed: {edit.stderr.strip()}")
-    comment = _run(["gh", "issue", "comment", str(issue), "--body", body])
+    comment = _run(["gh", "issue", "comment", str(issue), *repo, "--body", body])
     if comment.returncode != 0:
         raise SystemExit(f"gh issue comment failed: {comment.stderr.strip()}")
     print(f"published {state} to issue #{issue}")
@@ -489,7 +546,11 @@ def sync_to_develop() -> str | None:
     Deps are re-synced too — pulling source without the lockfile's dependency
     tree turns a routine bump on develop into an import error, i.e. a false RED.
     """
-    if _run(["git", "status", "--porcelain"]).stdout.strip():
+    status = _run(["git", "status", "--porcelain"])
+    if status.returncode != 0:
+        # Empty stdout here is not "clean": a lost .git reads exactly like one.
+        return "not a git checkout (git status failed); re-clone the canary's RepoRoot"
+    if status.stdout.strip():
         return "checkout has local modifications; point the task at a dedicated clone"
     if _run(["git", "fetch", "origin", "develop"]).returncode != 0:
         return "git fetch origin develop failed"
@@ -506,7 +567,9 @@ def main() -> int:
     )
     p.add_argument("--profile", default=os.environ.get("GFLOW_CLI_E2E_PROFILE", ""))
     p.add_argument("--issue", type=int, default=int(os.environ.get("GFLOW_CANARY_ISSUE", 0)))
-    p.add_argument("--markers", default="e2e_auth", help="pytest -m expression ($0 tiers only)")
+    p.add_argument(
+        "--markers", default=DEFAULT_MARKERS, help="pytest -m expression ($0 tiers only)"
+    )
     p.add_argument(
         "--project",
         default=os.environ.get("GFLOW_CLI_E2E_PROJECT", ""),
@@ -552,16 +615,14 @@ def main() -> int:
         if rc != 0 and not is_precondition_failure(output):
             after = probe_auth(args.profile)
         state = classify(True, rc, output, after, passed)
-        note = (
-            "every selected test skipped — nothing exercised Flow"
-            if state == DEFERRED and rc == 0
-            else ""
-        )
+        note = run_note(state, rc, output)
         result = Result(state, passed, failed, skipped, secs, failing, note)
     else:
         result = Result(state=classify(False, None, ""))
 
-    if result.state == RED:
+    # A dry run writes nothing to CANARY_HOME: it is shared by every checkout on the
+    # machine, so a developer's dry run would overwrite the nightly's streak and evidence.
+    if result.state == RED and not args.dry_run:
         preserve_evidence(stamp)
 
     # Continuity is only meaningful for runs that actually reached a verdict about
@@ -571,7 +632,8 @@ def main() -> int:
     streak_note = ""
     if result.state in (RED, GREEN):
         state, streak_note = continuity(load_state(), result.failing)
-        save_state(state)
+        if not args.dry_run:
+            save_state(state)
 
     report = render(result, sha, args.markers, stamp, streak_note)
     publish(
