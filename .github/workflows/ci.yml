@@ -151,8 +151,23 @@ jobs:
   # first. It is what turns "a dependency published a major bump" from a user
   # bug report into a CI failure.
   resolve-drift:
-    name: Dependency resolution drift (no lockfile)
+    # Two ends of the declared ranges, both without the lockfile. `highest` catches a
+    # newly published major the upper bounds do not exclude; `lowest-direct` installs
+    # every direct dependency at its declared floor, on the oldest supported Python, so
+    # a floor the code no longer runs on fails here. Every other job installs from
+    # uv.lock and cannot see a wrong floor: `click>=8.1.0` stayed declared while the
+    # package needed 8.2 (`click.Choice[str]`), and Dependabot, which only raises
+    # locked versions, never tests a floor either.
+    name: Dependency resolution drift (${{ matrix.resolution }}, no lockfile)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - resolution: highest
+            python: "3.13"
+          - resolution: lowest-direct
+            python: "3.11"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -162,14 +177,15 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Set up Python
-        run: uv python install 3.13
+        run: uv python install ${{ matrix.python }}
 
       - name: Install from pyproject ranges (ignore uv.lock)
-        # --upgrade resolves to the newest versions the ranges allow, so a newly
-        # published major that our bounds do not exclude is caught here.
+        env:
+          PYTHON_VERSION: ${{ matrix.python }}
+          RESOLUTION: ${{ matrix.resolution }}
         run: |
-          uv venv
-          uv pip install --upgrade .
+          uv venv --python "$PYTHON_VERSION"
+          uv pip install --upgrade --resolution "$RESOLUTION" .
 
       - name: Smoke-import the MCP surface
         # Import-time failures (deleted modules, moved symbols) surface here.
