@@ -52,9 +52,27 @@ def test_spellings_follow_each_fields_alias_choices_in_order() -> None:
 
 
 def test_every_secret_field_is_sensitive() -> None:
+    checked = 0
     for field, (spec,) in _specs_by_field().items():
         if Settings.model_fields[field].annotation in (SecretStr | None, SecretStr):
             assert spec.sensitive, field
+            checked += 1
+    assert checked > 0
+
+
+def test_environment_only_set_is_exactly_the_documented_one() -> None:
+    env_only = {s.name for s in set(REGISTRY.values()) if not s.file_effective}
+    assert env_only == {
+        "GFLOW_CLI_EXPERIMENTAL_TRANSPORTS",
+        "GFLOW_CLI_PROJECT_NAME",
+        "GFLOW_CLI_AUTH_BROWSER",
+        "GFLOW_CLI_LOG_REQUEST_HEADERS",
+    }
+
+
+def test_delegated_set_is_exactly_the_documented_one() -> None:
+    delegated = {s.name: s.delegation for s in set(REGISTRY.values()) if s.delegation}
+    assert delegated == {"GFLOW_CLI_PROFILE": "profile", "GFLOW_CLI_TELEMETRY": "telemetry"}
 
 
 def test_sensitive_set_is_exactly_the_documented_one() -> None:

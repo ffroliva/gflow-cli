@@ -27,12 +27,49 @@ class KeySpec:
     summary: str = ""
 
 
-def _k(field: str | None, name: str, summary: str, **kw: object) -> KeySpec:
-    return KeySpec(name=name, field=field, summary=summary, **kw)  # type: ignore[arg-type]
+def _k(
+    field: str | None,
+    name: str,
+    summary: str,
+    *,
+    sensitive: bool = False,
+    mask_tail: bool = True,
+    file_effective: bool = True,
+    deprecated_by: str | None = None,
+    delegation: Delegation | None = None,
+    aliases: tuple[str, ...] = (),
+) -> KeySpec:
+    return KeySpec(
+        name=name,
+        field=field,
+        sensitive=sensitive,
+        mask_tail=mask_tail,
+        file_effective=file_effective,
+        deprecated_by=deprecated_by,
+        delegation=delegation,
+        aliases=aliases,
+        summary=summary,
+    )
 
 
-def _s(field: str, summary: str, **kw: object) -> KeySpec:
-    return _k(field, f"GFLOW_CLI_{field.upper()}", summary, **kw)
+def _s(
+    field: str,
+    summary: str,
+    *,
+    sensitive: bool = False,
+    mask_tail: bool = True,
+    deprecated_by: str | None = None,
+    delegation: Delegation | None = None,
+) -> KeySpec:
+    return _k(
+        field,
+        f"GFLOW_CLI_{field.upper()}",
+        summary,
+        sensitive=sensitive,
+        mask_tail=mask_tail,
+        deprecated_by=deprecated_by,
+        delegation=delegation,
+    )
 
 
 _SPECS: tuple[KeySpec, ...] = (
@@ -92,9 +129,9 @@ _SPECS: tuple[KeySpec, ...] = (
         aliases=("GFLOW_DAEMON_PORT",),
     ),
     _k("mcp_no_spend", "GFLOW_MCP_NO_SPEND", "Run the MCP server in no-spend mode"),
-    _k(None, "GFLOW_CLI_PROJECT_NAME", "Default name for new projects"),
-    _k(None, "GFLOW_CLI_AUTH_BROWSER", "Browser strategy for `auth login`"),
-    _k(None, "GFLOW_CLI_LOG_REQUEST_HEADERS", "Log request header names"),
+    _k(None, "GFLOW_CLI_PROJECT_NAME", "Default name for new projects", file_effective=False),
+    _k(None, "GFLOW_CLI_AUTH_BROWSER", "Browser strategy for `auth login`", file_effective=False),
+    _k(None, "GFLOW_CLI_LOG_REQUEST_HEADERS", "Log request header names", file_effective=False),
     _k(
         None,
         "GFLOW_CLI_EXPERIMENTAL_TRANSPORTS",
