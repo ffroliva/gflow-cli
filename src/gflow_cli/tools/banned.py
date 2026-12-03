@@ -71,12 +71,14 @@ def strip_banned_keywords(
         if pattern.search(cleaned):
             removed.append(keyword)
             cleaned = pattern.sub("", cleaned)
+    if not removed:
+        return text, removed  # nothing removed: the model's text is returned untouched
     # Tidy separators left behind by removals.
     # 1. "word ," → "word,"  (space before comma)
     cleaned = _RE_TRAILING_SPACE_COMMA.sub(",", cleaned)
     # 2. Two or more consecutive commas (with optional whitespace) → single ", "
     #    e.g. ",," / ", ," / ",  ," / ", , ,"  — handles 3+ adjacent removals.
     cleaned = _RE_DOUBLE_COMMA.sub(", ", cleaned)
-    # 3. Collapse multiple spaces, strip leading/trailing separators.
-    cleaned = _RE_MULTI_SPACE.sub(" ", cleaned).strip(" ,")
-    return cleaned, removed
+    # 3. Collapse multiple spaces, strip separators left at the edges of each line.
+    cleaned = _RE_MULTI_SPACE.sub(" ", cleaned)
+    return "\n".join(line.strip(" ,") for line in cleaned.split("\n")).strip(), removed

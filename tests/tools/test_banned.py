@@ -69,3 +69,12 @@ class TestLineBreaksSurvive:
         cleaned, removed = strip_banned_keywords("Shot one, 8k  frame.\n\nShot two.", ("8k",))
         assert removed == ["8k"]
         assert cleaned == "Shot one, frame.\n\nShot two."
+
+    def test_a_removal_at_a_line_edge_leaves_no_dangling_comma(self) -> None:
+        text = "Panel 1: sky, 8k\nMasterpiece, wide shot\n\nPanel 3."
+        cleaned, _ = strip_banned_keywords(text, ("8k", "masterpiece"))
+        assert cleaned == "Panel 1: sky\nwide shot\n\nPanel 3."
+
+    def test_text_with_no_removal_is_returned_untouched(self) -> None:
+        text = "A sky,  wide.\tLocked off, and,"
+        assert strip_banned_keywords(text, ("xyz",)) == (text, [])
