@@ -96,6 +96,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Redacted history now stores a SHA-256 digest of each persisted free-text failure
+  detail in `operations.error_detail` (while keeping Flow enum `failure_reasons` and live
+  CLI/MCP replies readable). Previously, a failed reference lookup could save the requested
+  name and project catalog listing in SQLite ([#1680](https://github.com/ffroliva/gflow-cli/issues/1680)).
 - A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
   whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
   and tabs are tidied now (#1757).

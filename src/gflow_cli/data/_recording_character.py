@@ -208,7 +208,7 @@ class CharacterRecordingMixin(RecorderCore):
         through the same ``_classify_failure`` taxonomy as every other FAILED
         row, so nothing parallel can drift.
         """
-        error_type, error_detail = _classify_failure(exc)
+        error_type, error_detail = _classify_failure(exc, mode=self.prompt_mode)
         self.repository.update_operation_status(
             row_id, OperationStatus.FAILED, _now_utc_iso(), error_type, error_detail
         )
