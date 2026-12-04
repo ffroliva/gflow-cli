@@ -400,6 +400,8 @@ jobs:
       # aliases through the console script against a seeded catalog in the per-test home (#1195).
       # A ninth, test_image_aspect_dropdown_bdd.py, serves the image settings pane's aspect dropdown
       # from a local page and drives the model and aspect pickers against it (#1772).
+      # A tenth, test_closed_page_after_click_bdd.py, serves a composer whose submit button closes
+      # the page, and checks a page closed after the click is not a retryable closed browser (#1761).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -407,6 +409,7 @@ jobs:
           tests/e2e/test_account_chooser_e2e.py
           tests/e2e/test_blocking_dialog_dismissal_bdd.py
           tests/e2e/test_click_attribution_bdd.py
+          tests/e2e/test_closed_page_after_click_bdd.py
           tests/e2e/test_frame_picker_binding_bdd.py
           tests/e2e/test_image_aspect_dropdown_bdd.py
           tests/e2e/test_landing_state_diagnosis_bdd.py
@@ -417,7 +420,7 @@ jobs:
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
         if: matrix.shard == 'e2e'
-        run: uv run python scripts/ci/check_test_count.py pytest-e2e-hermetic.xml 17
+        run: uv run python scripts/ci/check_test_count.py pytest-e2e-hermetic.xml 20
 
       # `.coverage` is a dotfile, which upload-artifact skips unless told otherwise.
       - name: Upload shard report + coverage data

@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such an error in a submitted segment's poll or in the `on_submitted` hook keeps the
   finished segments and the credits spent instead of ending the run unhandled
   ([#1761](https://github.com/ffroliva/gflow-cli/issues/1761)).
+- On flow.google.com, a browser page that closes after the video or image submit click and
+  before Flow's reply is read now exits `9` (`TransportTimeoutError`) with `charged: maybe`,
+  `retryable: false` and `next_action: reconcile`, instead of exiting `15`
+  (`BrowserSessionClosedError`, retryable), which invited a second billed submit. The
+  observer also ends its reply wait when the page closes instead of waiting out the reply
+  budget (60 s for a video, 180 s for an image). A page that closes before the click still
+  exits `15`. A hermetic browser test serves a composer whose submit button closes the page
+  (`tests/e2e/test_closed_page_after_click_bdd.py`, in CI)
+  ([#1761](https://github.com/ffroliva/gflow-cli/issues/1761)).
 
 ## [0.113.0] — 2026-12-04
 

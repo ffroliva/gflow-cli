@@ -236,6 +236,12 @@ place today:
   as a partial result (exit 21). The chain records the accepted link at
   `.gflow-pending-<media_id>.mp4` in its output directory, and `--resume-from` refuses to
   continue until that file exists: download the accepted clip to that path, then resume.
+  On flow.google.com, a browser page that closes after the submit click and before Flow's
+  reply is read (in the click itself, the project listing read, or the reply wait), for a
+  video or an image, reads `TransportTimeoutError` (exit 9) with `charged: maybe`,
+  `retryable: false` and `next_action: reconcile`, not `BrowserSessionClosedError` (exit
+  15): no media id is known yet, but Flow may have accepted the submit (#1761). A page that
+  closes before the click submitted nothing and stays exit 15, retryable.
   Any other failure at or after the click keeps the class default. On the labs
   (`labs.google`) composer, a selector drift found while
   configuring settings, the prompt, navigation, video settings, the video editor mode or
