@@ -649,7 +649,10 @@ def check_model_catalog(
     if not diffs:
         return [_finding(_MODEL_CATALOG, "pass", f"{len(families)} families, all mapped")]
     lines = "; ".join(d.line for d in diffs)
-    if all(d.kind is model_catalog.Drift.PRICE for d in diffs):
+    # An unreadable cost is a catalog shape change, which a newer gflow fixes: not a price.
+    if all(
+        d.kind is model_catalog.Drift.PRICE and not d.line.endswith("unreadable") for d in diffs
+    ):
         summary = (
             f"Flow's credit prices changed ({lines}); --max-credits still caps by Flow's quote"
         )

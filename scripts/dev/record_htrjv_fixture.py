@@ -106,7 +106,8 @@ def main() -> None:
     dated = [(f[0], f[6]) for f in families if len(f) > 6 and f[6]]
     print(f"wrote {len(families)} families to {args.out}; with a retirement date: {dated}")
     today = datetime.now(UTC).date()
-    for diff in classify_catalog(parse_htrjv_families(families), today=today):
+    # The untrimmed payload: the trimmed families drop the costs the comparison reads.
+    for diff in classify_catalog(parse_htrjv_families(payload), today=today):
         print(f"drift ({diff.kind}): {diff.line}")
 
 

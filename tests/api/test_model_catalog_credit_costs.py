@@ -142,22 +142,6 @@ def test_a_tracked_key_gone_from_the_catalog_is_not_a_price_change() -> None:
     assert _price_lines(families) == []
 
 
-def test_an_unreadable_cost_slot_on_a_tracked_key_is_reported_not_dropped() -> None:
-    payload = json.loads(json.dumps(_fixture()["families"]))
-
-    def poison(node: Any) -> None:
-        if isinstance(node, list):
-            if node and node[0] == "macaron_cookie_t2v_8s" and len(node) > 4:
-                node[4][0] = [1, [[None, None]]]
-            for child in node:
-                poison(child)
-
-    poison(payload)
-    assert _price_lines(parse_htrjv_families(payload)) == [
-        "credit cost of macaron_cookie_t2v_8s (tier 1) unreadable"
-    ]
-
-
 def _reshaped(mutate: Any) -> list[ModelFamily]:
     """The recorded families with ``mutate`` applied to the macaron_cookie_t2v_8s usage entry."""
     payload = json.loads(json.dumps(_fixture()["families"]))
@@ -186,6 +170,17 @@ _ALL_TIERS = [
             lambda n: n[4].__setitem__(0, [1, [[None, 24]], "meta"]),
             _ALL_TIERS[:1],
             id="extra-trailing-field",
+        ),
+        pytest.param(
+            lambda n: n[4].__setitem__(0, [1, [[None, None]]]), _ALL_TIERS[:1], id="null-credits"
+        ),
+        pytest.param(
+            lambda n: n[4].__setitem__(0, [1, [["promo", 24]]]), _ALL_TIERS[:1], id="labelled-cost"
+        ),
+        pytest.param(
+            lambda n: n[4].__setitem__(0, [1, [[None, 24], [None, 99]]]),
+            _ALL_TIERS[:1],
+            id="two-costs",
         ),
         pytest.param(lambda n: n[4].__setitem__(0, [1]), _ALL_TIERS[:1], id="bare-tier"),
         pytest.param(lambda n: n[4].__setitem__(0, "slot"), _ALL_TIERS[:1], id="non-list-slot"),

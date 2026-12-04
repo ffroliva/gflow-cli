@@ -37,7 +37,7 @@ from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import VideoModel
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
 log = structlog.get_logger(__name__)
 
@@ -385,24 +385,23 @@ def _tier_cost(slot: object) -> tuple[int, int | None] | None:
         return None
     body = _as_list(pair[1]) or []
     first = _as_list(body[0]) if body else None
-    if first is not None and len(first) == 2 and type(first[1]) is int:
-        return pair[0], first[1]
+    if len(body) == 1 and first is not None and len(first) == 2 and first[0] is None:
+        if type(first[1]) is int:
+            return pair[0], first[1]
     if body == [None, []]:
         return pair[0], None
     return None
 
 
-def _cost_slots(node: list[object]) -> Iterator[tuple[str, object]]:
+def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
+    costs: list[tuple[str, int, int | None]] = []
     for usage in (_as_list(u) for u in _as_list(node[1]) or []):
         if not usage or not isinstance(usage[0], str) or len(usage) <= _COST_SLOT:
             continue
         for slot in _as_list(usage[_COST_SLOT]) or []:
-            yield usage[0], slot
-
-
-def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
-    found = ((key, _tier_cost(slot)) for key, slot in _cost_slots(node))
-    return tuple((key, *cost) for key, cost in found if cost is not None)
+            if (cost := _tier_cost(slot)) is not None:
+                costs.append((usage[0], *cost))
+    return tuple(costs)
 
 
 def parse_htrjv_families(payload: object) -> list[ModelFamily]:

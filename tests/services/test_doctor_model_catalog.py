@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -79,21 +80,36 @@ def test_a_family_flow_added_is_info_not_a_warning(read: _Read) -> None:
     assert "gflow update" in finding.remediation
 
 
+def _lite_costs(slots: list[Any]) -> list[Any]:
+    """The recorded catalog with Veo 3.1 Lite's usage entry carrying ``slots``."""
+    priced = [["veo_3_1_t2v_lite", None, None, None, slots]]
+    return [[*f[:1], priced, *f[2:]] if f[3] == "veo_3_1_lite" else f for f in _recorded()]  # type: ignore[index]
+
+
 def test_a_credit_price_change_is_info_naming_it(read: _Read) -> None:
     """#1555: gflow caps by Flow's own quote, so a price change informs and never warns."""
-    priced = [["veo_3_1_t2v_lite", None, None, None, [[1, [[None, 12]]]]]]
-    read.payload = [
-        [[*f[:1], priced, *f[2:]] if f[3] == "veo_3_1_lite" else f for f in _recorded()]  # type: ignore[index]
-    ]
+    read.payload = [_lite_costs([[1, [[None, 12]]], [2, [[None, 10]]], [3, [[None, 5]]]])]
 
     [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
 
     assert finding.severity == "info"
-    assert "credit cost of veo_3_1_t2v_lite (tier 1) changed 10 -> 12" in finding.summary
-    assert "difference(s) from gflow's model mapping" not in finding.summary
-    assert "Flow's credit prices changed" in finding.summary
-    assert "--max-credits" in finding.summary
+    assert finding.summary == (
+        "Flow's credit prices changed (credit cost of veo_3_1_t2v_lite (tier 1) changed "
+        "10 -> 12); --max-credits still caps by Flow's quote"
+    )
     assert "gflow update" not in finding.remediation
+
+
+def test_an_unreadable_credit_price_is_not_called_a_price_change(read: _Read) -> None:
+    """#1555: a cost gflow could not read is a catalog shape change: point at gflow update."""
+    read.payload = [_lite_costs([[1, [[None, 10]]], [2, [[None, 10]]]])]
+
+    [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+
+    assert finding.severity == "info"
+    assert "credit cost of veo_3_1_t2v_lite (tier 3) unreadable" in finding.summary
+    assert "Flow's credit prices changed" not in finding.summary
+    assert "gflow update" in finding.remediation
 
 
 def test_a_price_change_beside_a_removed_family_keeps_the_warning(read: _Read) -> None:
