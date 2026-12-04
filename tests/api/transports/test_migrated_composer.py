@@ -4623,7 +4623,9 @@ async def test_a_finished_clip_with_no_url_is_read_from_its_own_route(
 
     asked: dict[str, str] = {}
 
-    async def read_clip(_page: Any, *, project_id: str, media_id: str) -> tuple[str, bytes]:
+    async def read_clip(
+        _page: Any, *, project_id: str, media_id: str, workflow_id: str | None = None
+    ) -> tuple[str, bytes]:
         asked.update(project_id=project_id, media_id=media_id)
         return WF_OURS, b"\0\0\0\0ftypmp42"
 
@@ -4658,7 +4660,9 @@ async def test_a_billed_clip_that_cannot_be_read_says_recover_it_never_re_run(
     from gflow_cli.api.transports.batchexecute import GenerationRecord
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
-    async def read_clip(_page: Any, *, project_id: str, media_id: str) -> tuple[str, bytes]:
+    async def read_clip(
+        _page: Any, *, project_id: str, media_id: str, workflow_id: str | None = None
+    ) -> tuple[str, bytes]:
         raise failure
 
     monkeypatch.setattr(migrated_recover, "read_clip", read_clip)
@@ -4668,6 +4672,29 @@ async def test_a_billed_clip_that_cannot_be_read_says_recover_it_never_re_run(
     assert ei.value.retryable is False and ei.value.media_id == MEDIA_OURS
     assert f"gflow data download {MEDIA_OURS}" in ei.value.remediation_hint
     assert "Do not re-generate" in ei.value.remediation_hint
+
+
+async def test_a_billed_clip_is_read_at_the_version_the_run_made_1352(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An extended clip's route also lists its older versions; the run's own workflow is
+    the clip it paid for."""
+    from gflow_cli.api.transports import migrated_recover
+    from gflow_cli.api.transports.batchexecute import GenerationRecord
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    asked: dict[str, Any] = {}
+
+    async def read_clip(_page: Any, **kw: Any) -> tuple[str, bytes]:
+        asked.update(kw)
+        return kw["workflow_id"], b"clip"
+
+    monkeypatch.setattr(migrated_recover, "read_clip", read_clip)
+    body = await MigratedComposer.clip_bytes(
+        FakePage(), GenerationRecord(WF_OURS, PROJ_UUID, MEDIA_OURS, 3)
+    )
+    assert body == b"clip"
+    assert asked == {"project_id": PROJ_UUID, "media_id": MEDIA_OURS, "workflow_id": WF_OURS}
 
 
 def test_an_asb_preview_is_not_a_clip_on_any_host() -> None:
@@ -5372,7 +5399,9 @@ async def test_a_billed_clip_unreadable_under_another_engine_says_recover_it_148
 
     _with_other_engine(monkeypatch)
 
-    async def read_clip(_page: Any, *, project_id: str, media_id: str) -> tuple[str, bytes]:
+    async def read_clip(
+        _page: Any, *, project_id: str, media_id: str, workflow_id: str | None = None
+    ) -> tuple[str, bytes]:
         raise _OtherEngineError("goto: Timeout 30000ms exceeded")
 
     monkeypatch.setattr(migrated_recover, "read_clip", read_clip)

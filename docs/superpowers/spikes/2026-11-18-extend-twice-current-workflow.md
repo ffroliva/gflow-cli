@@ -51,3 +51,5 @@ aborted before Flow sees it.
   video URL, pick a clip's record by media id from the clip route's own `as29s` reply,
   not from this listing; whether that reply also lists one record per extend was not
   measured here ([#1352](https://github.com/ffroliva/gflow-cli/issues/1352)).
+  Answered: it lists more than one, an older version first
+  ([2026-12-04 spike](2026-12-04-as29s-records-for-extended-clips.md)).

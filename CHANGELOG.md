@@ -96,6 +96,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `gflow data download`, `gflow data media --check`, and the download fallback of a
+  finished generation now read an extended clip's current version on flow.google.com. The
+  clip's route answers with an `as29s` record for more than one version, an older one
+  first, so the first record could be an earlier, shorter file. The current version is the one the run made,
+  or the one the project listing's media entry names
+  ([#1352](https://github.com/ffroliva/gflow-cli/issues/1352),
+  [spike](docs/superpowers/spikes/2026-12-04-as29s-records-for-extended-clips.md)).
 - An image `@Name` mention of a character the project does not hold ends in `reference-not-found`
   (exit 32, nothing submitted) on the direct route too. When the character catalog could not be
   read, the run reached the direct route, whose own project read found no match and handed the

@@ -227,6 +227,17 @@ def find_record(node: object, want: tuple[int, str] | None = None) -> list[Any] 
     return None
 
 
+def current_workflow(payload: Any, media_id: str) -> str | None:
+    """The workflow a ``Zzl0ze`` listing's media entry (payload slot 1) names as the clip's
+    current version (slot 3, item 4). An extended clip has one record per version (#1346)."""
+    entries = _at(payload, 1)
+    for entry in cast("list[Any]", entries) if isinstance(entries, list) else []:
+        current = _at(entry, 3, 4)
+        if _at(entry, 0) == media_id and isinstance(current, str):
+            return current
+    return None
+
+
 def _walk_lists(node: object) -> list[list[Any]]:
     items = _as_list(node)
     if items is None:
