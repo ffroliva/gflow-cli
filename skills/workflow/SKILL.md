@@ -3,11 +3,9 @@ name: workflow
 version: "1.0"
 description: >
   Use when handed a gflow-cli GitHub issue number, a pull request number, or a
-  feature request, and the whole development lifecycle should run from it —
-  "work issue #N", "take PR #N", "build X". The single entry point: it gathers
-  context, decides whether the problem is valid, picks the lane (bug, feature,
-  pull request) and drives the existing /gflow: skills in order, spec first,
-  test first, each with its gate. It routes; it never restates the skills it calls.
+  feature request to carry from start to finish — "work issue #N", "fix #N",
+  "take PR #N", "get PR #N merged", "add option X", "build X" — or when resuming
+  such a run, or unsure which /gflow: skill comes next.
 ---
 
 # `workflow` — one entry point from an issue, a PR or a request to a reviewable PR
@@ -58,6 +56,9 @@ copy them here — a second copy of a checklist drifts.
    excluded. Run `gh pr list --state all --search "<N>"`,
    `gh issue view <N> --json closedByPullRequestsReferences` and
    `git ls-remote --heads origin | grep -i "<N>"`, and grep `CHANGELOG.md` for `#<N>`.
+   For a free-text request, run the same searches on its two or three key terms
+   (`gh issue list --state all --search`, `gh pr list --state all --search`); a matching
+   issue becomes the run's input.
    A **merged** PR that fixes it ends the run with the `FIXED-IN-RELEASE` row of
    Phase 1; an **open** PR or a pushed branch owned by someone else stops the run until
    it is reconciled.
@@ -73,15 +74,16 @@ copy them here — a second copy of a checklist drifts.
 
 | Input | Skill | Continue when | Stop when |
 |---|---|---|---|
-| Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG`, or `LIKELY-BUG / NEEDS-E2E` with the fix verifiable here or its gap a named external blocker → Bug lane | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `NEEDS-E2E` with no way to verify — the drafted reply goes to the maintainer, nothing is posted |
+| Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG` → Bug lane. `LIKELY-BUG / NEEDS-E2E` **whose assessment names the cause at `<file>:<line>`** → Bug lane, with the external blocker carried into the PR, which says `Refs #N`, not `Closes #N` | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `LIKELY-BUG / NEEDS-E2E` with no cause at `<file>:<line>` — the drafted reply (naming the diagnostic that would decide it) goes to the maintainer, nothing is posted |
 | Any issue already fixed (Phase 0 found the merged PR) | — | — | `FIXED-IN-RELEASE`: draft a reply asking the reporter to confirm on the release that carries the fix |
 | Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
-| Pull request | run issue-assessment on the linked issue (the PR body when none), then the premise check below | the PR addresses a valid problem → PR lane | it solves a different problem, or the linked issue fails this gate |
+| Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, then the premise check below | the PR addresses a valid problem → PR lane | it solves a different problem, or the linked issue fails its row |
 
 **Bug or feature?** The issue's labels decide (`bug`, `enhancement`); without one, the
 issue template it was filed with; without either, whether it reports behaviour that
 differs from the documented behaviour (bug) or asks for behaviour nobody documented
-(feature). A comment that raises a **new symptom** becomes its own issue (drafted, not
+(feature). A request for an option, command or MCP field that does not exist is a
+feature. A comment that raises a **new symptom** becomes its own issue (drafted, not
 posted); it does not widen this run.
 
 **The premise check** (features and PRs): restate the problem in one sentence, find
@@ -169,4 +171,5 @@ worktree clean: no untracked scratch files outside `.local/`.
 | Copying a skill's steps into the run | Load the skill and follow it; this file only orders them |
 | Treating a skipped phase as done | A skip is a log entry with a reason, not an artifact |
 | Calling the run finished at "tests pass" | The run finishes at a PR with its gates and its e2e result, or a named blocker |
-| Merging or marking ready "to save time" | Outside the envelope; a human does both |
+| Merging because the request says "get it merged" or "CI is green" | Outside the envelope; the run ends at the PR and a human merges |
+| Reading "just go", "it's tiny" or "skip the ceremony" as permission to skip a gate | Urgency changes nothing here: the gate's own "Runs when" column decides |

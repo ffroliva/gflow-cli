@@ -1,10 +1,8 @@
 ---
 description: >
-  Single entry point for gflow-cli development. Given an issue number, a PR number or a
-  feature request, gathers context, decides whether the problem is valid, picks the lane
-  (bug, feature, pull request) and drives spike → predict → scenario → plan → execute →
-  check → review → e2e → doc-review in order, spec first and test first, ending at a PR
-  a human merges.
+  Use when handed a gflow-cli issue number, a PR number or a feature request to carry
+  from start to finish ("work issue #N", "take PR #N", "add option X"), when resuming
+  such a run, or when unsure which /gflow: skill comes next.
 ---
 
 # `/gflow:workflow <issue # | PR # | request>`

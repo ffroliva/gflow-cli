@@ -12,7 +12,7 @@ This directory ships installable agent skill docs for `gflow-cli`. Each `SKILL.m
 | status | [`status/SKILL.md`](status/SKILL.md) | 1.0 |
 | issue-assessment | [`issue-assessment/SKILL.md`](issue-assessment/SKILL.md) | — |
 | issue-resolve | [`issue-resolve/SKILL.md`](issue-resolve/SKILL.md) | — |
-| workflow | [`workflow/SKILL.md`](workflow/SKILL.md) | 1.0 |
+| workflow | [`workflow/SKILL.md`](workflow/SKILL.md) + [`tasks.json`](workflow/tasks.json) | 1.0 |
 | check | [`check/SKILL.md`](check/SKILL.md) | 1.0 |
 | changelog | [`changelog/SKILL.md`](changelog/SKILL.md) | 1.0 |
 | known-issues | [`known-issues/SKILL.md`](known-issues/SKILL.md) | 1.0 |
