@@ -333,3 +333,73 @@ def test_the_prerelease_classification_has_exactly_one_definition() -> None:
         "release.yml: the prerelease expression is inlined on a step as well as being a "
         "job output — one definition, or the two copies will drift"
     )
+
+
+def _coverage_floor_from_ci() -> int:
+    """The integer ``--fail-under=N`` floor ``ci.yml`` enforces on combined coverage."""
+    ci = _load(WORKFLOWS / "ci.yml")
+    test_313 = (ci.get("jobs") or {}).get("test-313")
+    assert test_313 is not None, "ci.yml: no 'test-313' job"
+    commands = " ".join(
+        str(step.get("run", ""))
+        for step in (test_313.get("steps") or [])
+        if isinstance(step, dict) and "coverage report" in str(step.get("run", ""))
+    )
+    match = re.search(r"--fail-under=(\d+)\b", commands)
+    assert match is not None, (
+        "ci.yml: test-313 'coverage report' step must enforce a --fail-under=N floor"
+    )
+    return int(match.group(1))
+
+
+def test_ci_enforces_the_90_percent_coverage_floor() -> None:
+    """CI's combined coverage step must hard-fail below 90%."""
+    assert _coverage_floor_from_ci() >= 90
+
+
+def test_skills_and_docs_match_ci_coverage_floor_and_target() -> None:
+    """Skills and canonical docs must stay in lockstep with CI's coverage floor and 95% target."""
+    floor = _coverage_floor_from_ci()
+
+    sonar_skill = (ROOT / "skills" / "sonar" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"new_coverage < {floor}%" in sonar_skill
+    assert "95%" in sonar_skill
+    assert "new_coverage < 80%" not in sonar_skill
+
+    check_skill = (ROOT / "skills" / "check" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"--cov-fail-under={floor}" in check_skill
+    assert "95%" in check_skill
+
+    plan_skill = (ROOT / "skills" / "plan" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"≥ {floor}% coverage" in plan_skill
+    assert "95%" in plan_skill
+
+    workflow_skill = (ROOT / "skills" / "workflow" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"{floor}%" in workflow_skill
+    assert "95%" in workflow_skill
+
+    floor_re = re.compile(rf"\b{floor}\s*%")
+    target_re = re.compile(r"\b95\s*%")
+    for rel in (
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "docs/GITHUB.md",
+        "docs/DEVELOPMENT.md",
+        "docs/AGENT_GUIDE.md",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert floor_re.search(text), f"{rel} must document the {floor}% coverage floor"
+        assert target_re.search(text), f"{rel} must document the 95% coverage target"
+
+    stale_80_re = re.compile(r"\b80\s*%")
+    for rel in (
+        "skills/sonar/SKILL.md",
+        "skills/check/SKILL.md",
+        "skills/plan/SKILL.md",
+        "AGENTS.md",
+        "docs/GITHUB.md",
+        "docs/DEVELOPMENT.md",
+        "docs/AGENT_GUIDE.md",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert not stale_80_re.search(text), f"{rel} still states a stale 80% coverage floor"

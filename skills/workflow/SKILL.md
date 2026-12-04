@@ -183,7 +183,7 @@ issue as its input: step 0, then step 2 (predict); step 1 only when its "Runs wh
 | 7 | [pr-council-review](../pr-council-review/SKILL.md) in branch mode (its § 8; `/gflow:branch-review` in Claude Code) | always; also `/code-review` and `/ponytail-review` at xhigh in fresh agents where the harness provides them | consensus GREEN on the current head; after fixing findings test first, the council runs again. The council's own questions to the maintainer (dismissing a YELLOW, spending credits) are `PAUSED` points in the run log |
 | 8 | `pytest -m e2e` → [live-verify](../live-verify/SKILL.md) | a Flow surface was touched | the e2e result, or the named blocker |
 | 9 | doc audit: [doc-review](../doc-review/SKILL.md) § 4 (links), § 4c (code↔docs parity) and § 5 (skill files) — the sections that run off a release branch | docs or operator-facing behaviour changed | findings fixed |
-| 10 | open a **draft** PR into `develop` (`Closes #N`, or `Refs #N` when step 8 recorded a blocker), then [sonar](../sonar/SKILL.md), then [The merge gate](#the-merge-gate) | always | draft PR open, SonarCloud gate green; merged only if the gate passes |
+| 10 | open a **draft** PR into `develop` (`Closes #N`, or `Refs #N` when step 8 recorded a blocker), then [sonar](../sonar/SKILL.md), then [The merge gate](#the-merge-gate) | always | draft PR open, SonarCloud gate green (≥ 90% coverage floor, 95% target); merged only if the gate passes |
 
 **Step 5 — execution.** When the plan has several independent tasks and the harness
 provides the `plan-orchestrator` and `execute-orchestrated` skills, hand the reviewed
@@ -250,8 +250,8 @@ In order:
    does; a fix is a commit, so the council runs again on the new head.
 3. **Check every line:**
    - The council verdict on `REVIEWED_SHA` is GREEN, and the PR head is still `REVIEWED_SHA`.
-   - Every required check passed, and SonarCloud is green, or skipped only on a fork PR
-     that R6 admits.
+   - Every required check passed, and SonarCloud is green (≥ 90% coverage floor,
+     95% target), or skipped only on a fork PR that R6 admits.
    - The Iron Law holds: the e2e run **passed**, or its external blocker is named in the PR.
    - The PR targets `develop` and is not a release PR (release PRs follow
      [release](../release/SKILL.md) and are never squashed).

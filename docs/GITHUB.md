@@ -126,10 +126,11 @@ ran on success would let a failed shard merge green.
 
 ## SonarCloud Quality Gate
 
-The gate is evaluated on **new code** (changed lines vs `main`, per
-`sonar.newCode.referenceBranch`). Conditions: new-code coverage ≥ 80 %,
-reliability / security / maintainability rating A, duplicated lines ≤ 3 %, and
-all new security hotspots reviewed.
+The project uses the custom quality gate **`Pristine (AAA, 90% coverage)`** (evaluated on
+both **new code** — changed lines vs `main`, per `sonar.newCode.referenceBranch` — and
+overall code). Conditions: new-code coverage ≥ 90 % and overall coverage ≥ 90 %
+(**target 95 %**), reliability / security / maintainability rating A (new and overall),
+duplicated lines ≤ 3 %, and all new security hotspots reviewed.
 
 **The gate blocks CI.** `sonar-project.properties` sets
 `sonar.qualitygate.wait=true`, so the scanner polls for the verdict and the
@@ -150,7 +151,7 @@ new-code coverage below the gate:
 
 Excluded files are **still analysed** for bugs and code smells — only the
 coverage metric ignores them. Everything else (CLI, data layer, helpers, REST
-plumbing) must hit 80 % on changed lines: add unit tests, don't widen the
+plumbing) must hit 90 % on changed lines (target 95 %): add unit tests, don't widen the
 exclusion list.
 
 ### Reading a red gate

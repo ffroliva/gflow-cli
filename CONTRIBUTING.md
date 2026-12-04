@@ -203,11 +203,11 @@ cost table, and run commands.
 ### Coverage targets
 
 - **`src/gflow_cli/cli.py`, `src/gflow_cli/cli_image.py`, `src/gflow_cli/cli_video.py`**: 70%+ (CLI plumbing — some Click branches are hard to unit-test)
-- **`src/gflow_cli/api/`**: 90%+ (the meat — every captured route has a contract test)
-- **`src/gflow_cli/auth.py`, `config.py`, `paths.py`, `profile_store.py`**: 80%+
-- **Overall**: 80%+
+- **`src/gflow_cli/api/`**: 90%+ (target 95% — every captured route has a contract test)
+- **`src/gflow_cli/auth.py`, `config.py`, `paths.py`, `profile_store.py`**: 90%+
+- **Overall and new code**: 90%+ (target 95%)
 
-`uv run pytest --cov=gflow_cli --cov-fail-under=80` enforces the floor. Don't merge below it.
+`uv run pytest --cov=gflow_cli --cov-fail-under=90` enforces the floor locally, and CI enforces `--fail-under=90` on combined shard coverage. Don't merge below it.
 
 ## Quality gates (run before commit)
 
@@ -261,10 +261,10 @@ contributor is blocked for lacking the plugin.
 
 On top of the twelve gates, CI runs a **SonarCloud** analysis whose quality gate must be
 **green** before a PR is merge-ready — the target is **zero new issues** on changed code
-(new bugs, vulnerabilities, and code smells = 0; coverage of new lines ≥ 80%; security
-hotspots reviewed = 100%). The local `--cov-fail-under=80` gate already pre-empts the
-coverage condition, so if your tests are green locally you have usually cleared the part
-of the gate you can run yourself.
+(new and overall bugs, vulnerabilities, and code smells = rating A; new-code and overall
+coverage ≥ 90%, **target 95%**; duplicated lines ≤ 3%; security hotspots reviewed = 100%).
+The local `--cov-fail-under=90` gate already pre-empts the coverage floor, so if your
+tests are green locally you have usually cleared the part of the gate you can run yourself.
 
 SonarCloud is **server-side and maintainer-run**: it needs a repo secret (`SONAR_TOKEN`)
 that, for security, GitHub does **not** share with pull requests from forks. So **on a
