@@ -1504,11 +1504,12 @@ class AgentOnlyComposer(_AgentSettingsMixin):
         )
         run.seen_before = frozenset(baseline)
         if kind == "video":
-            media = await self._await_video(
-                page, run, count, baseline, baseline_head, on_first_media, read_listing
-            )
-            self.quoted_credits = run.quoted_credits
-            return media
+            try:
+                return await self._await_video(
+                    page, run, count, baseline, baseline_head, on_first_media, read_listing
+                )
+            finally:  # a failure after the gate still reports its quote (#1761)
+                self.quoted_credits = run.quoted_credits
         return await self._await_images(page, run, count, baseline)
 
     async def _await_video(

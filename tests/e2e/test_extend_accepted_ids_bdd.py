@@ -127,7 +127,8 @@ def _extend(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
         ],
     )  # fmt: skip
     assert result.exit_code == 1, result.output[-1500:]  # the accepted-submit wrapper (#1698)
-    world["problem"] = _json_with(result.output, "completed_media_ids")
+    # The `--json` envelope's error, not the `error_raised` log line: only it has `retryable`.
+    world["problem"] = _json_with(result.output, "retryable")
 
 
 @then(

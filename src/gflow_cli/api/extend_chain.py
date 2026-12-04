@@ -104,7 +104,7 @@ def _submit_failure(exc: GFlowError | ValueError, completed: list[str]) -> GFlow
 
 def _poll_failure(exc: Exception, *, segment: int, media_id: str) -> GFlowError:
     error: GFlowError
-    if not isinstance(exc, GFlowError):  # ValueError, or any untyped failure (#1761)
+    if isinstance(exc, ValueError):  # the parser's malformed reply
         error = WireFormatError(
             str(exc) or type(exc).__name__,
             remediation_hint=(
@@ -113,7 +113,9 @@ def _poll_failure(exc: Exception, *, segment: int, media_id: str) -> GFlowError:
             ),
         )
         error.__cause__ = exc
-        error.retryable = False  # Flow took the segment: a re-run may bill it again
+    elif not isinstance(exc, GFlowError):  # any other untyped failure (#1761)
+        error = GFlowError(detail=str(exc) or type(exc).__name__)
+        error.__cause__ = exc
     else:
         error = exc
     if not error.operation_id:

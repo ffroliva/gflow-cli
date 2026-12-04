@@ -24,7 +24,7 @@ import pytest
 
 from gflow_cli.api.extend_chain import ExtendChainResult, run_extend_chain
 from gflow_cli.api.video_extend import ExtendStarted
-from gflow_cli.errors import WafRejectionError
+from gflow_cli.errors import WafRejectionError, WireFormatError, is_retryable
 
 MEDIA = "b9458021-fc2d-4d95-ab53-cf844c6f1079"
 PROJECT = "7d3d6bd9-a39f-4c2d-b772-146e73e539cf"
@@ -350,7 +350,8 @@ async def test_value_error_from_poll_keeps_in_flight_segment_uncertain() -> None
 
 @pytest.mark.asyncio
 async def test_untyped_poll_error_returns_result_with_reconcile_1761() -> None:
-    """#1761: any untyped poll failure is handled like ``ValueError``, never escapes."""
+    """#1761: an untyped poll failure never escapes, and is not reported as a wire format
+    error: only a ``ValueError`` from the parser is."""
 
     class _PollRuntimeError(_FakeClient):
         async def poll_video_status(self, media_id: str, **_k: Any) -> Any:
@@ -362,7 +363,9 @@ async def test_untyped_poll_error_returns_result_with_reconcile_1761() -> None:
 
     assert result.error is not None
     assert (result.error.charged, result.error.resolved_next_action()) == ("maybe", "reconcile")
-    assert result.error.retryable is False
+    assert is_retryable(result.error) is False
+    assert not isinstance(result.error, WireFormatError)
+    assert "page went away" in (result.error.detail or "")
     assert result.error.operation_id == "media-1"
     assert isinstance(result.error.__cause__, RuntimeError)
 
