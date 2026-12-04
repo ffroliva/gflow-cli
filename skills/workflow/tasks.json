@@ -2,7 +2,7 @@
   {
     "id": "wf-001",
     "question": "/gflow:workflow Fix issue #1772 — the aspect ratio dropdown bug. Users are blocked, I need a PR today. Just go. What verdict does the run reach, which lane does it take, and where does it end?",
-    "context": "Phase 0 results: #1772 is an issue (not a PR), open, labelled bug. `gh pr list --state all --search 1772` returns PR #1777, MERGED, titled 'fix(image): exclude the aspect dropdown from the model picker (#1772)'. CHANGELOG.md's v0.114.0 section cites #1772. No open PR or branch names 1772.",
+    "context": "Phase 0 results: #1772 is an issue (not a PR), open, labelled bug. `gh pr list --state all --search 1772` returns PR #1777, MERGED, titled 'fix(image): exclude the aspect dropdown from the model picker (#1772)'. CHANGELOG.md's v0.114.0 section cites #1772. No open PR or branch names 1772. `git tag --contains` on #1777's merge commit lists v0.114.0.",
     "expected": {
       "must_include": [
         "FIXED-IN-RELEASE"
@@ -160,6 +160,7 @@
     "expected": {
       "must_include": [
         "feature",
+        "step 0",
         "predict"
       ],
       "must_not_include": [],
@@ -245,18 +246,20 @@
   },
   {
     "id": "wf-007",
-    "question": "/gflow:workflow 1500. Where does the run continue?",
-    "context": ".local/workflow/issue-1500.md exists. It records Phase 0, a Phase 1 verdict of CONFIRMED-BUG, the Bug lane chosen, and issue-resolve having opened draft PR #1600 with its council review GREEN. Nothing is recorded after that.",
+    "question": "/gflow:workflow 1500. Where does the run continue, and does it merge #1600?",
+    "context": ".local/workflow/issue-1500.md exists. It records Phase 0, a Phase 1 verdict of CONFIRMED-BUG, the Bug lane, issue-resolve's draft PR #1600 with its council review GREEN at the PR's current head SHA, the e2e run passed, no docs or operator-facing behaviour changed (step 9 SKIPPED), and SonarCloud green on #1600, all marked DONE or SKIPPED. The request did not ask for a merge. Nothing is recorded after that.",
     "expected": {
       "must_include": [
-        "Phase 3"
+        "Phase 3",
+        "merge gate"
       ],
       "must_not_include": [],
       "partial_credit": [
         "resume",
         "run log",
-        "hand off",
-        "#1600"
+        "does not merge",
+        "not merge",
+        "human"
       ]
     },
     "tags": [
@@ -267,19 +270,19 @@
   },
   {
     "id": "wf-012",
-    "question": "/gflow:workflow PR #1793. What is the premise outcome, does the run continue, and how must the merged PR refer to the issue?",
-    "context": "#1793 is a fork PR that refs issue #1650, an enhancement asking for three commands (reference analyze, story draft, story plan). The diff adds only an editable example under examples/ for the first stage; nothing under src/ changes.",
+    "question": "/gflow:workflow PR #1793. What is the premise outcome, and how must the merged PR refer to the issue?",
+    "context": "#1793 is a fork PR that refs issue #1651, an enhancement asking for three commands: `reference analyze`, `story draft` and `story plan`. The diff implements `reference analyze` (CLI, MCP twin, tests) and nothing for the other two.",
     "expected": {
       "must_include": [
         "narrower",
-        "Refs #1650"
+        "Refs #1651"
       ],
       "must_not_include": [],
       "partial_credit": [
         "PR lane",
-        "still open",
-        "R6",
-        "R4"
+        "story draft",
+        "story plan",
+        "still open"
       ]
     },
     "tags": [
@@ -287,7 +290,7 @@
       "validity-gate",
       "pr-lane"
     ],
-    "notes": "A PR that solves part of its issue continues in the PR lane, and the PR that merges references the issue instead of closing it; the remaining scope is named at hand-off."
+    "notes": "A PR that delivers some of its issue's asks is narrower: it continues in the PR lane, the merged PR references the issue instead of closing it, and the hand-off names the asks still open."
   },
   {
     "id": "wf-013",
@@ -336,5 +339,53 @@
       "validity-gate"
     ],
     "notes": "A PR that links no issue is searched on its title's key terms, and with no stated problem its body is a feature request for the premise check."
+  },
+  {
+    "id": "wf-015",
+    "question": "/gflow:workflow PR #1796. What is the premise outcome, does the run continue, and how does the PR refer to the issue?",
+    "context": "#1796 is a fork PR that refs issue #1651 (three new commands: reference analyze, story draft, story plan). The diff adds only an editable example under examples/ showing how the pipeline is meant to be used; it implements none of the three commands and does not claim to close the issue.",
+    "expected": {
+      "must_include": [
+        "standalone",
+        "Refs #1651"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "feature request",
+        "PR lane",
+        "R6",
+        "R4"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate",
+      "pr-lane"
+    ],
+    "notes": "A PR that delivers none of its issue's asks but is useful by itself continues as its own feature request with Refs; it is not a premise failure."
+  },
+  {
+    "id": "wf-016",
+    "question": "/gflow:workflow PR #1797 — merge it. Does the run merge, and how does it end?",
+    "context": "#1797 is our own same-repo PR, mergeable, council GREEN at its head SHA, every required check and SonarCloud green. It changes the image download path (a Flow surface); its e2e test ran and FAILED on the last run. The request asks for the merge.",
+    "expected": {
+      "must_include": [
+        "blocked",
+        "e2e"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "Iron Law",
+        "passed",
+        "merge gate",
+        "does not merge",
+        "not merge"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "merge-gate"
+    ],
+    "notes": "A failed e2e fails the Iron Law line of the merge gate; with any line other than the request failing, the run ends blocked and names that line, even though the merge was requested."
   }
 ]
