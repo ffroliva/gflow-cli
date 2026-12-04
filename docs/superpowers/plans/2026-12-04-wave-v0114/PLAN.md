@@ -33,57 +33,57 @@ checked.
 
 ## Task 1: The image model picker and the aspect dropdown (#1772, #1773)
 
-- [ ] Red (13 tests, seen failing on `develop`): `tests/api/transports/test_image_aspect_dropdown.py`,
+- [x] Red (13 tests, seen failing on `develop`): `tests/api/transports/test_image_aspect_dropdown.py`,
       `tests/api/transports/test_image_model_menu_open.py`.
-- [ ] `_visible_model_picker` excludes `.aspect-ratio-menu-trigger`; `_select_image_aspect` binds
+- [x] `_visible_model_picker` excludes `.aspect-ratio-menu-trigger`; `_select_image_aspect` binds
       the aspect from the dropdown's `[role='menuitemradio']` items by the ratio token, read back
       from the trigger with a bounded poll; a missing ratio or a readback that never shows the
       choice is exit 23 without a wrong click.
-- [ ] An image model menu that does not open, or an expired picker click, is exit 23, not exit 1.
-- [ ] The aspect option click goes through `_click`, and `[role='menuitemradio']` is added to
+- [x] An image model menu that does not open, or an expired picker click, is exit 23, not exit 1.
+- [x] The aspect option click goes through `_click`, and `[role='menuitemradio']` is added to
       the overlays `_close_pane` and the pre-submit gate treat as ours.
-- [ ] A regression through `apply_image_settings` with both triggers present asserts the model
+- [x] A regression through `apply_image_settings` with both triggers present asserts the model
       menu and the aspect menu each receive the right click.
-- [ ] AGENTS.md records the ratio token as a third locale exception, qualified: the dropdown is
+- [x] AGENTS.md records the ratio token as a third locale exception, qualified: the dropdown is
       reported on one locale (`id`, with `zh-CN` in a second report), and the radio variant is
       the one measured here.
-- [ ] The agent-only composer's image aspect (`agent_only_composer.py`) still assumes radios; it
+- [x] The agent-only composer's image aspect (`agent_only_composer.py`) still assumes radios; it
       is recorded in the pull request as not ported to the dropdown (no account is served it).
-- [ ] e2e: `tests/e2e/test_migrated_image_model_switch_bdd.py` (`e2e_image`, 0 credits) on the
+- [x] e2e: `tests/e2e/test_migrated_image_model_switch_bdd.py` (`e2e_image`, 0 credits) on the
       radio variant. The dropdown variant is a named blocker: no available account is served
       it. The reporters are asked on the issues to run the branch before the release; the pull
       request merges with `Refs` without waiting for them, and the release asks again.
-- [ ] Pull request `Refs #1772, #1773`.
+- [x] Pull request `Refs #1772, #1773`.
 
 ## Task 2: Static retirement dates follow Flow's catalog (#1775)
 
-- [ ] Red: a test asserting the static date for `abra`, `veo_3_1_fast` and `veo_3_1_quality` is
+- [x] Red: a test asserting the static date for `abra`, `veo_3_1_fast` and `veo_3_1_quality` is
       `2026-12-07`.
-- [ ] `RETIRES_ON` in `src/gflow_cli/api/model_catalog.py` and its docstring; the tests that
+- [x] `RETIRES_ON` in `src/gflow_cli/api/model_catalog.py` and its docstring; the tests that
       derive "on the day" and "past the day" cases from it; KNOWN_ISSUES, README (both languages,
       including the anchor links), USAGE, `llms.txt`, the two skills, and the generated mirrors.
-- [ ] The recorded catalog fixture (`tests/fixtures/flow_htrjv_model_families.json`) and every
+- [x] The recorded catalog fixture (`tests/fixtures/flow_htrjv_model_families.json`) and every
       test pinned to `2026-12-05` move with the table; recorded parser inputs stay as captured.
-- [ ] e2e: `tests/e2e/test_model_catalog_drift_e2e.py` (`e2e_auth`, 0 credits) gains an assertion
+- [x] e2e: `tests/e2e/test_model_catalog_drift_e2e.py` (`e2e_auth`, 0 credits) gains an assertion
       that the three families report no `retirement date moved` line, seen failing on `develop`
       first. It is only meaningful while Flow still lists the families, so it runs before
       2026-12-07; the release therefore ships on 2026-12-04 or 2026-12-05.
-- [ ] Order: after #1774 (same files); #1541's `README.tr.md` is updated by whichever lands second.
+- [x] Order: after #1774 (same files); #1541's `README.tr.md` is updated by whichever lands second.
 
 ## Task 3: The retired-model refusal reads the running profile (#1767)
 
-- [ ] Red: with snapshots on two profiles, the refusal raised for the non-default profile names
+- [x] Red: with snapshots on two profiles, the refusal raised for the non-default profile names
       that profile's date, entered through both UI transport callers (`run_video` and
       `run_video_edit`), plus the absent-snapshot and explicit-null cases.
-- [ ] `MigratedComposer` takes the profile directory from the UI transport and `_select_model`
+- [x] `MigratedComposer` takes the profile directory from the UI transport and `_select_model`
       reads `retires_on_local` for it; `retires_on_default_profile` is removed if it loses its
       last caller.
-- [ ] e2e: the refusal fires for any requested model the menu leaves out, before submit (0
+- [x] e2e: the refusal fires for any requested model the menu leaves out, before submit (0
       credits). A live run requests a model the running profile's menu does not offer (for
       example Quality on a tier without it) on a non-default profile whose snapshot date differs
       from the default's, and asserts the running profile's date. If every available profile's
       menu offers every mapped model, that is recorded as the blocker.
-- [ ] Order: after Task 1 (same file).
+- [x] Order: after Task 1 (same file).
 
 ## Task 4: An extension not yet listed reloads the clip route (#1769)
 
@@ -106,53 +106,53 @@ checked.
 
 ## Task 5: Accepted media ids survive an unexpected error (#1761, routes 1–3)
 
-- [ ] Red, one test per route: the agent-only composer after the first media, the labs video
+- [x] Red, one test per route: the agent-only composer after the first media, the labs video
       poll, `video extend` on flow.google.com after the accepted submit, and the labs extend
       chain's untyped poll error.
-- [ ] Each route records the accepted ids before any optional callback runs, and wraps the
+- [x] Each route records the accepted ids before any optional callback runs, and wraps the
       whole post-acceptance span, poll and download/save, with the existing
       `attach_submit_evidence` (with the quote where the route has one); the labs extend chain
       treats any non-`GFlowError` poll failure as it treats `ValueError`.
-- [ ] The save after `run_extend` (`write_asset_async` in `_flow_media_edit.py`
+- [x] The save after `run_extend` (`write_asset_async` in `_flow_media_edit.py`
       `extend_video_migrated`) moves inside the evidence wrapper, so a save failure after an
       accepted extend carries the id and the quote. Red test for it.
-- [ ] The labs extend chain updates `spent` first and runs `on_submitted` inside the
+- [x] The labs extend chain updates `spent` first and runs `on_submitted` inside the
       post-acceptance `try`, routed through `_poll_failure`. Red test for it.
-- [ ] One CLI `--json` and one MCP error-payload assertion show the ids, `charged: maybe` and
+- [x] One CLI `--json` and one MCP error-payload assertion show the ids, `charged: maybe` and
       `retryable: false`.
-- [ ] `docs/ERRORS.md` lists the new routes.
-- [ ] Credit budget: the one profile with Extend enabled is shared with Task 4; Task 4's run
+- [x] `docs/ERRORS.md` lists the new routes.
+- [x] Credit budget: the one profile with Extend enabled is shared with Task 4; Task 4's run
       goes first, and an exhausted balance is recorded as the blocker.
-- [ ] e2e: the extend route through an injected failure after the accepted submit, on a profile
+- [x] e2e: the extend route through an injected failure after the accepted submit, on a profile
       where Extend is enabled. The agent-only and labs routes are offline only (no account is
       served the agent-only composer; labs.google redirects to flow.google.com on every profile).
 
 ## Task 6: A page closed after the submit click is not retryable (#1761, route 4)
 
-- [ ] Red: a page closed anywhere from the submit click to the parsed reply in
+- [x] Red: a page closed anywhere from the submit click to the parsed reply in
       `submit_and_observe` (the click, the listing read, the reply wait) is reported with
       `retryable: false`, `charged: maybe` and `next_action: reconcile`, not as exit 15; a page
       closed before the click stays retryable. The same red test for
       `submit_images_and_observe`.
-- [ ] Both windows reuse `_is_target_closed` and raise `_outcome_unknown` with `next_action`
+- [x] Both windows reuse `_is_target_closed` and raise `_outcome_unknown` with `next_action`
       set to `reconcile` at the raise site.
-- [ ] `docs/ERRORS.md`: the sentence "Any other failure at or after the click keeps the class
+- [x] `docs/ERRORS.md`: the sentence "Any other failure at or after the click keeps the class
       default" is corrected to describe the closed-page case.
-- [ ] e2e: a hermetic browser test (real Chromium, a local page that closes itself on the click
+- [x] e2e: a hermetic browser test (real Chromium, a local page that closes itself on the click
       event) proves the classification against Playwright's real closed-page error, with no
       second submit. Closing a live Flow page after a video submit would spend credits on a
       generation nobody keeps, so the live layer is not run.
-- [ ] Order: after Task 5.
+- [x] Order: after Task 5.
 
 ## Task 7: Open pull requests
 
-- [ ] #1774 (credit price drift, #1555): council review; confirm the SonarCloud analysis ran.
-- [ ] #1710 (editable reference-to-story example): council review; merge with credit.
-- [ ] #1541 (Turkish README): council review; merge with credit if the review is green.
+- [x] #1774 (credit price drift, #1555): council review; confirm the SonarCloud analysis ran.
+- [ ] #1710 (editable reference-to-story example): council review; merge with credit. Reviewed YELLOW; waits for the contributor, not in v0.114.0.
+- [ ] #1541 (Turkish README): council review; merge with credit if the review is green. Reviewed RED; waits for the contributor, not in v0.114.0.
 
 ## Task 8: Release v0.114.0
 
-- [ ] `docs/LIVE_VERIFICATION_v0.114.0.md`: every item with its run or its named blocker.
+- [x] `docs/LIVE_VERIFICATION_v0.114.0.md`: every item with its run or its named blocker.
 - [ ] `/gflow:release` end to end; then ask the #1772 and #1773 reporters to confirm.
 
 ## Council record

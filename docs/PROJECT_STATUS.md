@@ -6,7 +6,19 @@
 
 ## Current release
 
-**v0.113.0 — beta.** `gflow config` manages settings, `data media --check` asks Flow for a clip's state, and every download and failure path names the right clip.
+**v0.114.0 — beta.** Image runs reach the model picker on every settings-pane variant, an accepted video is never reported as safe to retry, and the doctor watches credit prices.
+
+**Added.**
+- **Credit price changes in `gflow doctor` (#1555).** `models.catalog_drift` reports a changed or unreadable credit cost per tier from Flow's own catalog, with no extra call.
+
+**Fixed.**
+- **Image model picker on the dropdown aspect variant (#1772, #1773).** The picker excludes the aspect dropdown; a menu that does not open exits 23 with the picker's label.
+- **An accepted video is reconciled, not retried (#1761).** An unexpected error after Flow accepted a video names the media id with `charged: maybe` and `next_action: reconcile`; a page closed after the submit click is no longer a retryable closed browser.
+- **Retirement dates (#1775, #1767).** The static date is 2026-12-07, as Flow's catalog reports; the composer's model refusal names the running profile's date.
+
+Full ledger: [LIVE_VERIFICATION_v0.114.0](LIVE_VERIFICATION_v0.114.0.md).
+
+<details><summary>v0.113.0 — gflow config, data media --check, the right clip on every failure path</summary>
 
 **Added.**
 - **`gflow config` (#1735).** `list | get | set | unset | path` read and change the `.env` files gflow loads, validate as start-up does, mask secrets and name where each value comes from; `gflow doctor` reports unknown `GFLOW_*` keys.
@@ -22,6 +34,8 @@
 - **A browser close before Create or during `project rename` is safe to retry (#1706);** `click>=8.2.0` is declared (#1680).
 
 Full ledger: [LIVE_VERIFICATION_v0.113.0](LIVE_VERIFICATION_v0.113.0.md).
+
+</details>
 
 <details><summary>v0.112.0 — movie runs over MCP, no double-billed scenes on resume</summary>
 
@@ -1255,6 +1269,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Image model picker on the dropdown aspect variant; accepted videos reconciled, not retried (incl. a page closed after the click); credit price drift in `gflow doctor`; retirement date 2026-12-07 and the running profile's date in the refusal | ✅ done (v0.114.0) |
 | `gflow config` (list/get/set/unset/path, validated, masked, origins; doctor unknown-key check); `data media --check` and `gflow_check_media`; model retirement dates from Flow's catalog; extended clips download their current version; accepted direct videos named on failure; missing `@mention` refused on the direct route; prompt-tool failures reported | ✅ done (v0.113.0) |
 | `gflow_movie_run` over MCP (manifest path or inline text with `run_id`, required cap, confined paths, per-scene status, resume without re-billing); movie scenes recorded when sent and when accepted; billed-but-undownloaded clips fetched on re-run and exit 80 on a partial movie run; no-spend from `.env`; documentation sections over MCP | ✅ done (v0.112.0) |
 | Agent guidance (session overview as MCP instructions, `gflow://docs` resources, a `docs` pointer on every error); `@Name` through the active character catalog on flow.google.com; image upload on flow.google.com; entity-only reference-to-video; accepted media ids in failure envelopes; upload-rights dialog fail-fast | ✅ done (v0.111.0) |
