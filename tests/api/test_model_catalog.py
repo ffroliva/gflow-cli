@@ -1,7 +1,7 @@
 """Model retirement and Flow's model catalog (#1375, slice 1).
 
-Flow lists three video model families as leaving on 2026-12-05 (the menu caption "Leaving 5
-Dec", and index 6 of the family entry in the ``HTrJv`` reply). gflow carries those dates
+Flow lists three video model families as leaving on 2026-12-07 (index 6 of the family entry in
+the ``HTrJv`` reply; it said 2026-12-05 until 2026-12-04, #1775). gflow carries those dates
 statically; these tests pin them and compare them, offline, with a recorded ``HTrJv``
 catalog (``tests/fixtures/flow_htrjv_model_families.json``). Only family keys and retirement
 dates are asserted: the usage slots (cost, duration, limits) rest on one capture.
@@ -19,17 +19,19 @@ from gflow_cli.api.video import VideoModel
 from tests._catalog_costs import recorded_families
 
 LEAVING = {VideoModel.OMNI_FLASH, VideoModel.VEO_3_1_FAST, VideoModel.VEO_3_1_QUALITY}
+_ON = date(2026, 12, 7)
 
 
 def _recorded() -> list[Any]:
     return recorded_families()
 
 
-def test_leaving_models_retire_on_2026_12_05() -> None:
+def test_leaving_models_retire_on_2026_12_07() -> None:
+    """Flow's catalog moved the date from 2026-12-05 to 2026-12-07 (measured 2026-12-04, #1775)."""
     from gflow_cli.api.model_catalog import retires_on
 
     for model in VideoModel:
-        expected = date(2026, 12, 5) if model in LEAVING else None
+        expected = _ON if model in LEAVING else None
         assert retires_on(model) == expected, model
 
 
@@ -58,7 +60,7 @@ def test_the_recorded_catalog_parses_into_families() -> None:
     assert (abra.display_name, abra.enabled, abra.retires_on) == (
         "Omni 1.1 Flash",
         True,
-        date(2026, 12, 5),
+        _ON,
     )
     assert families["macaron_cookie"].retires_on is None
 
@@ -134,8 +136,7 @@ def test_direct_transport_wire_names_are_the_catalog_keys() -> None:
         assert IMAGE_FAMILY[model][1] == wire, model
 
 
-_BEFORE = date(2026, 11, 27)  # before the 2026-12-05 retirement
-_ON = date(2026, 12, 5)
+_BEFORE = date(2026, 11, 27)  # before the 2026-12-07 retirement
 
 
 def _family(key: str, *, usages: tuple[str, ...] = (), when: date | None = None) -> Any:
@@ -170,7 +171,7 @@ def test_a_mapped_family_dropped_before_any_retirement_is_a_break() -> None:
 
 
 def test_the_retiring_families_dropped_on_their_date_are_retired_as_scheduled() -> None:
-    """2026-12-05: Flow drops abra, veo_3_1_fast and veo_3_1_quality. Expected, not a break."""
+    """2026-12-07: Flow drops abra, veo_3_1_fast and veo_3_1_quality. Expected, not a break."""
     gone = {"abra", "veo_3_1_fast", "veo_3_1_quality"}
     families = [f for f in _baseline() if f.key not in gone]
 
@@ -182,7 +183,7 @@ def test_the_retiring_families_dropped_on_their_date_are_retired_as_scheduled() 
 
 def test_a_retiring_family_dropped_before_its_grace_is_a_break() -> None:
     families = [f for f in _baseline() if f.key != "abra"]
-    assert _classify(families, today=date(2026, 12, 3)) == [
+    assert _classify(families, today=date(2026, 12, 5)) == [
         ("break", "removed family abra: gflow maps omni_flash")
     ]
 
@@ -237,15 +238,15 @@ def test_a_mapped_video_familys_new_later_or_withdrawn_date_is_information() -> 
     )
     assert _classify(families) == [
         ("added", "veo_3_1_lite: new retirement date 2027-01-31"),
-        ("added", "veo_3_1_fast: retirement date moved 2026-12-05 -> 2026-12-12"),
-        ("added", "veo_3_1_quality: retirement date 2026-12-05 withdrawn"),
+        ("added", "veo_3_1_fast: retirement date moved 2026-12-07 -> 2026-12-12"),
+        ("added", "veo_3_1_quality: retirement date 2026-12-07 withdrawn"),
     ]
 
 
 def test_a_mapped_video_familys_date_moved_earlier_is_a_break() -> None:
     families = _with_dates({"veo_3_1_fast": date(2026, 12, 1)})
     assert _classify(families) == [
-        ("break", "veo_3_1_fast: retirement date moved 2026-12-05 -> 2026-12-01")
+        ("break", "veo_3_1_fast: retirement date moved 2026-12-07 -> 2026-12-01")
     ]
 
 
@@ -279,8 +280,8 @@ def test_the_retirement_day_has_one_day_of_grace_for_the_local_clock() -> None:
     """Flow's date has no zone and ``date.today()`` is local: due - 1 day counts as retired."""
     gone = {"abra", "veo_3_1_fast", "veo_3_1_quality"}
     families = [f for f in _baseline() if f.key not in gone]
-    assert {k for k, _ in _classify(families, today=date(2026, 12, 4))} == {"retired"}
-    assert {k for k, _ in _classify(families, today=date(2026, 12, 3))} == {"break"}
+    assert {k for k, _ in _classify(families, today=date(2026, 12, 6))} == {"retired"}
+    assert {k for k, _ in _classify(families, today=date(2026, 12, 5))} == {"break"}
 
 
 # --- #1375 slice 2: snapshot and resolution value objects --------------------
@@ -316,7 +317,7 @@ def test_catalog_snapshot_round_trips_and_resolves_per_model_dates() -> None:
     assert res.retires_on(VideoModel.VEO_3_1_QUALITY) is None
     assert res.retires_on(VideoModel.VEO_3_1_LITE) == date(2027, 2, 1)
     # Absent family falls back to static table and reports static provenance for that model.
-    assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)
+    assert res.retires_on(VideoModel.OMNI_FLASH) == _ON
     assert res.model_provenance(VideoModel.VEO_3_1_FAST) == (
         CatalogSource.LIVE,
         "2026-12-03T21:00:00Z",

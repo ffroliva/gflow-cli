@@ -1,12 +1,14 @@
 """Model retirement and Flow's model catalog (#1375).
 
-Flow marks the model families it is retiring: the model menu captions them "Leaving 5 Dec",
-and its model catalog — the ``HTrJv`` batchexecute reply sent on every project load — carries
-the date. Each family there is ``[display_name, usages, enabled, family_key, alias, _,
-[year, month, day]]`` (measured 2026-11-19; the date slot is present on exactly the families the
-menu captions as leaving). Usage entries carry more (cost per tier, duration, limits); of those
-only the cost slot is read: its tier 1 and 2 credits per output equal Flow's pre-submit quote
-for every setting measured on 2026-12-04; tier 3 is unmeasured (:data:`CREDIT_COSTS`, #1555).
+Flow marks the model families it is retiring: the model menu captions them as leaving
+("Leaving 5 Dec" on 2026-11-19), and its model catalog — the ``HTrJv`` batchexecute reply sent
+on every project load — carries the date. Each family there is ``[display_name, usages,
+enabled, family_key, alias, _, [year, month, day]]`` (measured 2026-11-19; the date slot is
+present on exactly the families the menu captions as leaving; on 2026-12-04 the catalog moved
+the date to 2026-12-07, #1775). Usage entries carry more (cost per tier, duration, limits); of
+those only the cost slot is read: its tier 1 and 2 credits per output equal Flow's pre-submit
+quote for every setting measured on 2026-12-04; tier 3 is unmeasured (:data:`CREDIT_COSTS`,
+#1555).
 
 gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
@@ -45,12 +47,12 @@ SNAPSHOT_SCHEMA = 1
 SNAPSHOT_TTL = timedelta(hours=24)
 _FUTURE_SKEW = timedelta(minutes=5)
 
-#: When Flow retires a video model family, as its catalog and menu said on 2026-11-19.
+#: When Flow retires a video model family, as its catalog said on 2026-12-04 (#1775).
 RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
     {
-        VideoModel.OMNI_FLASH: date(2026, 12, 5),
-        VideoModel.VEO_3_1_FAST: date(2026, 12, 5),
-        VideoModel.VEO_3_1_QUALITY: date(2026, 12, 5),
+        VideoModel.OMNI_FLASH: date(2026, 12, 7),
+        VideoModel.VEO_3_1_FAST: date(2026, 12, 7),
+        VideoModel.VEO_3_1_QUALITY: date(2026, 12, 7),
     }
 )
 

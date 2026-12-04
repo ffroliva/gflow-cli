@@ -18,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still lists with no readable cost for a tier, whatever shape hid it, is reported as
   `credit cost of KEY (tier N) unreadable`, so a changed cost slot never reads as all mapped.
 
+### Fixed
+
+- On flow.google.com, `image t2i`/`i2i` through the composer no longer time out on accounts whose image settings pane renders the aspect ratio as a dropdown (`.aspect-ratio-menu-trigger`) ahead of the model picker. The model picker now excludes that trigger, and the aspect is chosen from the dropdown's `[role='menuitemradio']` items by the ratio token (`9:16`, `1:1`, ...), with the ligature radio kept for panes that render it; an aspect the dropdown does not list exits `23` without clicking another ratio ([#1772](https://github.com/ffroliva/gflow-cli/issues/1772), diagnosed by its reporter). The dropdown variant is not served to any account available to the maintainers, so it is verified by a hermetic browser test that serves the reported pane from a local page (`tests/e2e/test_image_aspect_dropdown_bdd.py`, in CI); on the radio variant, a live run bound Nano Banana Pro and then Nano Banana 2.1.
+- On flow.google.com, an image model menu that does not open after the settings pane's model picker is clicked, or a picker click that expires, now exits `23` (`UiSelectorDriftError`, nothing submitted) with the picker's current label, instead of exiting `1` with an unhandled Playwright `TimeoutError` and `charged: maybe`. The video model picker click reports the same way ([#1773](https://github.com/ffroliva/gflow-cli/issues/1773)). The reported timeout does not reproduce on build `20261203.00_p0` on the accounts available here: the menu opens and binds the model in both directions ([spike](docs/superpowers/spikes/2026-12-04-image-model-picker-1773.md)).
+- The static retirement date for Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality is
+  2026-12-07, the date Flow's live model catalog reports since 2026-12-04; it was 2026-12-05.
+  `gflow models`, `gflow_list_models` and the `model.retiring` warning fall back to it when
+  the live catalog cannot be read, and `gflow doctor`'s `models.catalog_drift` check compares
+  Flow's live catalog against it, so they no longer name a date two days early or report the
+  three families as a moved retirement date
+  ([#1775](https://github.com/ffroliva/gflow-cli/issues/1775)).
+
 ## [0.113.0] — 2026-12-04
 
 ### Added

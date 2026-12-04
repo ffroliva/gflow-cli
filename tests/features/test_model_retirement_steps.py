@@ -40,10 +40,10 @@ def _build(world: dict[str, Any]) -> None:
     world["catalog"] = {m["name"]: m for m in build_catalog()["video"]["models"]}
 
 
-@then("Veo 3.1 Fast, Veo 3.1 Quality and Omni 1.1 Flash carry retires_on 2026-12-05")
+@then("Veo 3.1 Fast, Veo 3.1 Quality and Omni 1.1 Flash carry retires_on 2026-12-07")
 def _leaving_dates(world: dict[str, Any]) -> None:
     for name in _LEAVING:
-        assert world["catalog"][name]["retires_on"] == "2026-12-05", name
+        assert world["catalog"][name]["retires_on"] == "2026-12-07", name
 
 
 @then("every other video model carries retires_on null")

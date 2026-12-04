@@ -47,7 +47,7 @@ async def test_a_retired_model_missing_from_the_menu_names_the_date_and_the_offe
 
     assert legacy_exit_code_for(err) == 11
     assert err.charged == "no"
-    assert "2026-12-05" in err.detail
+    assert "2026-12-07" in err.detail
     for name in _OFFERED:
         assert name in err.detail
 
@@ -93,7 +93,7 @@ async def test_the_refusal_reads_the_date_from_the_snapshot(
     err = await _refusal(monkeypatch, VideoModel.VEO_3_1_FAST, _OFFERED)
 
     assert "2026-12-19" in err.detail
-    assert "2026-12-05" not in err.detail
+    assert "2026-12-07" not in err.detail
 
 
 @pytest.mark.asyncio
@@ -107,4 +107,4 @@ async def test_the_refusal_names_no_date_when_the_snapshot_says_withdrawn(
     err = await _refusal(monkeypatch, VideoModel.VEO_3_1_QUALITY, _OFFERED)
 
     assert "leaving" not in err.detail
-    assert "2026-12-05" not in err.detail
+    assert "2026-12-07" not in err.detail
