@@ -111,8 +111,9 @@ copy them here — a second copy of a checklist drifts.
    (`gh issue list --state all --search`, `gh pr list --state all --search`). Exactly one
    open matching issue becomes the run's input; several pause the run for the maintainer
    to pick; none leaves the request as the input.
-   A **merged** PR that the issue's `closedByPullRequestsReferences` lists, or whose
-   CHANGELOG entry cites `#<N>`, ends the run at the already-fixed row of Phase 1; any
+   A **merged** PR that the issue's `closedByPullRequestsReferences` lists, whose body says `Closes #<N>`,
+   `Fixes #<N>` or `Resolves #<N>` (GitHub records those only on default-branch PRs, and
+   `develop` is not one), or whose CHANGELOG entry cites `#<N>`, ends the run at the already-fixed row of Phase 1; any
    other merged hit (the search is full-text) is context, not a fix. An
    **open** PR whose author is the maintainer becomes this run's PR-lane input; a pushed
    maintainer branch with no PR becomes the step-0 branch of its lane. Several such PRs or
@@ -134,7 +135,7 @@ copy them here — a second copy of a checklist drifts.
 | Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG` → Bug lane. `LIKELY-BUG / NEEDS-E2E` **whose assessment names the cause at `<file>:<line>`** → Bug lane, with the external blocker carried into the PR, which says `Refs #N`, not `Closes #N` | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `LIKELY-BUG / NEEDS-E2E` with no cause at `<file>:<line>` — the drafted reply (naming the diagnostic that would decide it) goes to the maintainer, nothing is posted |
 | Any issue already fixed (Phase 0 found the merged PR) | `git tag --contains <merge commit>` | — | a tag contains it → `FIXED-IN-RELEASE`: draft a reply asking the reporter to confirm on that release. No tag yet → `FIXED-ON-DEVELOP`: draft a reply saying the fix ships in the next release |
 | Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
-| Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, which decides only continue or stop, then the premise check below | the PR addresses a valid problem → PR lane, whatever lane the issue's row names | premise outcome **fails** → R1; or the linked issue fails its row |
+| Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, with the input PR excluded from its duplicate match, which decides only continue or stop, then the premise check below | the PR addresses a valid problem → PR lane, whatever lane the issue's row names | premise outcome **fails** → R1; or the linked issue fails its row |
 
 **Bug or feature?** Exactly one of the labels `bug` / `enhancement` decides; otherwise
 (both, or neither) the content does: a crash, a traceback, a wrong exit code, lost data,
@@ -254,7 +255,9 @@ contributor gets the credit:
    push it.
 2. Fix every must-fix finding test first; run [check](../check/SKILL.md).
 3. Open a draft PR into `develop` whose body opens with `Based on #<N> by @<author>` and
-   says `Closes #N`, or `Refs #N` when the premise outcome was narrower or standalone.
+   says `Closes #<issue>`, or `Refs #<issue>` when the premise outcome was narrower or
+   standalone, where `<issue>` is the issue the contributor's PR links; a PR that links
+   no issue gets neither line.
    Run the council on it, then [sonar](../sonar/SKILL.md). A takeover that added no
    commit keeps the original `REVIEWED_SHA`, recorded in the run log against the takeover
    PR; only sonar runs.

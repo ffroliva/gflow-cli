@@ -69,7 +69,7 @@ label.
 | Internal PR, all checks green | Review the diff, then squash merge to `develop` when approved. |
 | Forked PR, tests/gitleaks green, Sonar skipped | Review manually, then merge to `develop` if the change is low-risk and touches none of the paths that the "Recreate or cherry-pick" row below names. Sonar runs on trusted pushes after merge. Review findings are posted on the PR for the contributor to address. |
 | Forked PR, Sonar fails because `SONAR_TOKEN` is empty | Treat as CI configuration behavior, not a code finding. The Sonar job is skipped for forked PRs by design. |
-| Forked PR changes anything under `src/` or `.github/`, or `pyproject.toml` or `uv.lock`, or is large, auth/security-sensitive, or unclear | Recreate or cherry-pick the change onto a maintainer-owned branch and open an internal PR, crediting the contributor (`Based on #N by @user`), so full trusted CI, including Sonar, can run before merge. |
+| Forked PR changes anything under `src/` or `.github/`, or `pyproject.toml` or `uv.lock` | Recreate or cherry-pick the change onto a maintainer-owned branch and open an internal PR, crediting the contributor (`Based on #N by @user`), so full trusted CI, including Sonar, can run before merge. |
 | PR targets `main` | Ask the contributor to retarget to `develop`, or retarget it as maintainer if appropriate. Re-review after retargeting. |
 | Contributor metadata is unclear | Ask them to amend author identity and add DCO sign-off. Do not add `Signed-off-by:` for them. |
 | Contributor does not respond within 7 days of the posted findings | Do not merge unclear provenance. Close politely or recreate the fix on a maintainer branch with attribution such as `Reported-by: @user` or `Based on PR #N by @user`. |

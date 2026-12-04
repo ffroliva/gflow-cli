@@ -92,10 +92,10 @@ Present a numbered table, then **stop and ask** the user to pick a PR number. Do
 
 Pull in parallel via `ctx_batch_execute`:
 - `PR_META` → `gh pr view <N> --json title,body,author,baseRefName,headRefName,headRefOid,state,isDraft,additions,deletions,changedFiles,labels,files,statusCheckRollup`
-- `PR_DIFF` → `gh pr diff <N>`
+- `PR_DIFF` → `git diff origin/<base_branch>...<REVIEWED_SHA>`
 - `PR_CHECKS` → `gh pr checks <N>`
 - `CODERABBIT_CHECK` → `gh api "repos/{owner}/{repo}/commits/$REVIEWED_SHA/check-runs?check_name=CodeRabbit" --jq '.check_runs[] | {status, conclusion}'`
-- `TOUCHED_PATHS` → `gh pr view <N> --json files --jq '.files[].path' | sort -u`
+- `TOUCHED_PATHS` → `git diff --name-only origin/<base_branch>...<REVIEWED_SHA> | sort -u`
 - `RECENT_COMMITS` → `gh pr view <N> --json commits --jq '.commits[-5:] | .[] | "\(.oid[:7]) \(.messageHeadline)"'`
 - `PR_COMMENTS` → `gh pr view <N> --json comments --jq '.comments[] | "\(.createdAt) \(.author.login): \(.body)"'`
 - `BOT_REVIEWS` → `gh api repos/{owner}/{repo}/pulls/<N>/comments --paginate --jq '.[] | "\(.id) \(.in_reply_to_id // "-") \(.original_commit_id[:8]) \(.user.login) \(.path):\(.line // .original_line) \(.body)"'`
@@ -144,7 +144,7 @@ prompts of the dimensions that own that surface, as **required reading**:
 
 ```bash
 total=$(ls docs/superpowers/spikes/*.md | wc -l)
-gh pr diff <N> | grep -ohiE '/about|batchexecute|recaptcha|networkidle|SNlM0e|aisandbox[a-z-]*|agent-mode|referenceEntit[a-z]*|SignOutOptions|\bflow-[a-z-]+|ya29|SAPISID' \
+git diff origin/<base_branch>...<REVIEWED_SHA> | grep -ohiE '/about|batchexecute|recaptcha|networkidle|SNlM0e|aisandbox[a-z-]*|agent-mode|referenceEntit[a-z]*|SignOutOptions|\bflow-[a-z-]+|ya29|SAPISID' \
 | tr 'A-Z' 'a-z' | sort -u | while read -r t; do
     hits=$(grep -rli -- "$t" docs/superpowers/spikes/ 2>/dev/null)
     n=$(printf '%s\n' "$hits" | grep -c . )
@@ -269,7 +269,7 @@ The orchestrator's working tree is on `<base_branch>` (typically `develop`), NOT
 
 **Mandatory rules:**
 
-1. **For file inspection** — ALWAYS use `ctx_execute(language="shell", code="git show <REVIEWED_SHA>:<path>")`; the orchestrator has already fetched `pull/<N>/head`. For the diff itself, `gh pr diff <N>`. For metadata, `gh pr view <N> --json ...`. NEVER use `Read` on a repo file unless you have verified `git branch --show-current` returns `<head_branch>`.
+1. **For file inspection** — ALWAYS use `ctx_execute(language="shell", code="git show <REVIEWED_SHA>:<path>")`; the orchestrator has already fetched `pull/<N>/head`. For the diff itself, `git diff origin/<base_branch>...<REVIEWED_SHA>` (never `gh pr diff`, which reads the live head). For metadata, `gh pr view <N> --json ...`. NEVER use `Read` on a repo file unless you have verified `git branch --show-current` returns `<head_branch>`.
 
 2. **Verify-before-claim — applies to BEHAVIOR claims, not just file existence (v2.1 NEW):** any "feature/setting/marker/env-var is NOT present" or "is missing" or "is wrong" claim MUST be backed by an explicit `git show <REVIEWED_SHA>:<path> | grep <expected>` (or equivalent) that you ran. Quote the exact command + its output in your report. Do NOT rely on memory or summary; the v2 council had a real false-negative where D5 claimed "PR doesn't add addopts filter" because the agent assumed-not-verified — the addopts WAS added but the agent never ran `git show <SHA>:pyproject.toml`. Treat your own claims like a code reviewer: would this assertion survive a hostile re-review? If yes, ship it; if uncertain, re-verify.
 
@@ -561,8 +561,8 @@ All other sections (§ 3 Detect adaptive dimensions, § 4 Dispatch, § 5 Synthes
 |---|---|---|
 | Reviewed SHA | `gh pr view <N> --json headRefOid --jq '.headRefOid'` | `git rev-parse HEAD` |
 | Head branch name | `gh pr view <N> --json headRefName --jq '.headRefName'` | `git branch --show-current` |
-| Diff | `gh pr diff <N>` | `git diff <base>..HEAD` |
-| Changed files | `gh pr view <N> --json files --jq '.files[].path'` | `git diff --name-only <base>..HEAD` |
+| Diff | `git diff origin/<base_branch>...<REVIEWED_SHA>` | `git diff <base>..HEAD` |
+| Changed files | `git diff --name-only origin/<base_branch>...<REVIEWED_SHA>` | `git diff --name-only <base>..HEAD` |
 | Recent commits | `gh pr view <N> --json commits …` | `git log --oneline <base>..HEAD` |
 | PR metadata (title, body, labels, CI checks) | `gh pr view <N> --json …` | N/A — skip; use `git log <base>..HEAD` for narrative |
 | Output channel | terminal | terminal + optional `.planning/branch-review-<branch>-<ts>.md` (gitignored). **Never** posts to a PR. |

@@ -562,5 +562,33 @@ def test_issue_assessment_hands_a_pr_gate_back_to_the_pr_lane() -> None:
     assert "../workflow/SKILL.md" in hand_off and "PR lane" in hand_off
 
 
+def test_review_diff_is_pinned_to_the_reviewed_sha() -> None:
+    council = _text(_COUNCIL)
+    assert "gh pr diff <N>" not in council, "gh pr diff reads the live head, not REVIEWED_SHA"
+    assert "git diff origin/<base_branch>...<REVIEWED_SHA>" in council
+    assert "git diff --name-only origin/<base_branch>...<REVIEWED_SHA>" in council
+
+
+def test_pr_lane_issue_numbers_and_duplicates_do_not_point_at_the_pr_itself() -> None:
+    workflow = _text(_WORKFLOW)
+    lane = _flat(workflow)
+    # GitHub records closing keywords only on default-branch PRs; develop is not one.
+    assert "whose body says `Closes #<N>`" in lane
+    pr_row = next(line for line in workflow.splitlines() if line.startswith("| Pull request |"))
+    assert "input PR excluded" in pr_row
+    takeover = _flat(_section(workflow, "### Pull request lane"))
+    assert "`Closes #<issue>`" in takeover and "links no issue" in takeover
+
+
+def test_sonar_docs_name_the_pr_gate_scope() -> None:
+    dev = _flat(_text("docs/DEVELOPMENT.md"))
+    assert "new-code conditions only" in dev and "--fail-under=90" in dev
+    setup = _flat(_text("docs/superpowers/memory/sonarcloud-setup.md"))
+    assert "changed lines vs `main`" not in setup
+    rows = _text("docs/GITHUB.md").splitlines()
+    recreate = next(line for line in rows if line.startswith("| Forked PR changes anything"))
+    assert "large" not in recreate and "unclear" not in recreate
+
+
 def test_formal_docs_rule_is_project_policy() -> None:
     assert "## Documentation language" in _text("CONTRIBUTING.md")
