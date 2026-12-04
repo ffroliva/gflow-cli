@@ -126,9 +126,11 @@ ran on success would let a failed shard merge green.
 
 ## SonarCloud Quality Gate
 
-The project uses the custom quality gate **`Pristine (AAA, 90% coverage)`** (evaluated on
-both **new code** — changed lines vs `main`, per `sonar.newCode.referenceBranch` — and
-overall code). Conditions: new-code coverage ≥ 90 % and overall coverage ≥ 90 %
+The project uses the custom quality gate **`Pristine (AAA, 90% coverage)`** On a pull request
+it checks **new-code** conditions only, on the lines the PR changes against its target branch
+(`develop`); a branch analysis checks new code against `main`, per
+`sonar.newCode.referenceBranch`, and overall code too. Overall coverage on a PR is enforced by
+CI's `coverage report --fail-under=90` step. Conditions: new-code coverage ≥ 90 % and overall coverage ≥ 90 %
 (**target 95 %**), reliability / security / maintainability rating A (new and overall),
 duplicated lines ≤ 3 %, and all new security hotspots reviewed.
 

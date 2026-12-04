@@ -567,6 +567,8 @@ def test_review_diff_is_pinned_to_the_reviewed_sha() -> None:
     assert "gh pr diff <N>" not in council, "gh pr diff reads the live head, not REVIEWED_SHA"
     assert "git diff origin/<base_branch>...<REVIEWED_SHA>" in council
     assert "git diff --name-only origin/<base_branch>...<REVIEWED_SHA>" in council
+    # A stale origin/<base_branch> drags other people's develop commits into the diff.
+    assert "git fetch origin <base_branch> pull/<N>/head" in council
 
 
 def test_pr_lane_issue_numbers_and_duplicates_do_not_point_at_the_pr_itself() -> None:
@@ -578,6 +580,7 @@ def test_pr_lane_issue_numbers_and_duplicates_do_not_point_at_the_pr_itself() ->
     assert "input PR excluded" in pr_row
     takeover = _flat(_section(workflow, "### Pull request lane"))
     assert "`Closes #<issue>`" in takeover and "links no issue" in takeover
+    assert "Closes #N" not in takeover and "Refs #N" not in takeover
 
 
 def test_sonar_docs_name_the_pr_gate_scope() -> None:
@@ -585,9 +588,12 @@ def test_sonar_docs_name_the_pr_gate_scope() -> None:
     assert "new-code conditions only" in dev and "--fail-under=90" in dev
     setup = _flat(_text("docs/superpowers/memory/sonarcloud-setup.md"))
     assert "changed lines vs `main`" not in setup
+    assert "the PR's target branch" in setup
+    github = _flat(_text("docs/GITHUB.md"))
+    assert "changed lines vs `main`" not in github and "new-code** conditions only" in github
     rows = _text("docs/GITHUB.md").splitlines()
     recreate = next(line for line in rows if line.startswith("| Forked PR changes anything"))
-    assert "large" not in recreate and "unclear" not in recreate
+    assert recreate.split(" | ")[0].endswith("`pyproject.toml` or `uv.lock`"), recreate
 
 
 def test_formal_docs_rule_is_project_policy() -> None:
