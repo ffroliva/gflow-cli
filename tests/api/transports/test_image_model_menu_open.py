@@ -56,3 +56,16 @@ async def test_a_model_picker_click_that_expires_is_drift(select: str, model: An
     button.evaluate = AsyncMock(return_value={"visible": True, "enabled": True})
     with pytest.raises(UiSelectorDriftError, match="model picker"):
         await getattr(MigratedComposer(), select)(MagicMock(), pane, model)
+
+
+@pytest.mark.asyncio
+async def test_a_browser_closed_while_the_image_model_menu_opens_is_not_drift() -> None:
+    from playwright.async_api import Error as PlaywrightError
+
+    closed = PlaywrightError("Target page, context or browser has been closed")
+    page = MagicMock()
+    page.locator.return_value.first.wait_for = AsyncMock(side_effect=closed)
+    pane, _button = _pane_with_picker("arrow_drop_downNano Banana Pro")
+    with pytest.raises(PlaywrightError) as ei:
+        await MigratedComposer()._select_image_model(page, pane, ImageModel.NARWHAL)  # noqa: SLF001
+    assert ei.value is closed  # travels unchanged, so the session maps it to a closed browser

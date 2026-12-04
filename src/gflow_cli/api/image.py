@@ -191,7 +191,7 @@ def _saved_images_warnings(
             refs.add(hashlib.sha256(file.read_bytes()).hexdigest())
         except OSError:
             continue  # a reference gone since the upload has nothing to compare with
-    want = _ASPECT_TO_CLI.get(req.aspect)
+    want = ASPECT_TO_CLI.get(req.aspect)
     warnings: list[dict[str, Any]] = []
     for image, path in zip(images, saved_paths, strict=False):  # saved_paths is a prefix
         if is_cloud_path(path):  # shortcut: no read-back of an upload; check if users ask
@@ -360,7 +360,7 @@ _ASPECT_FROM_CLI: Mapping[str, Aspect] = MappingProxyType(
         "3:4": Aspect.PORTRAIT_THREE_FOUR,
     },
 )
-_ASPECT_TO_CLI: Mapping[Aspect, str] = MappingProxyType({v: k for k, v in _ASPECT_FROM_CLI.items()})
+ASPECT_TO_CLI: Mapping[Aspect, str] = MappingProxyType({v: k for k, v in _ASPECT_FROM_CLI.items()})
 
 _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
     {

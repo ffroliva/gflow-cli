@@ -202,9 +202,10 @@ the five other mirror axes), which no command here can check and no CI gate can 
   no ligature, only the ratio token (`9:16`) next to a translated word. It is reported on an
   `id`-locale and a `zh-CN`-locale account (#1772) and has not been observed on any account
   here, which are served the ligature radios. `_mc_settings_pane.aspect_token_pattern` matches
-  the ratio as a whole token; a miss raises exit 23 without clicking. The dropdown's shape is
-  pinned by a hermetic browser test (`tests/e2e/test_image_aspect_dropdown_bdd.py`), not by a
-  live capture.
+  the ratio as a whole token; a miss raises exit 23 without clicking an option. The dropdown's
+  shape is pinned by a hermetic browser test (`tests/e2e/test_image_aspect_dropdown_bdd.py`),
+  not by a live capture, so the exception is provisional: #1772 stays open until a capture from
+  such an account measures the token on two locales.
 
 - **Host-Membership Discipline**: say which host Flow **served**; never use host
   membership to assert a **capability**. "This account is migrated, therefore X is

@@ -101,6 +101,30 @@ async def test_an_aspect_option_click_that_expires_is_drift_not_a_raw_timeout() 
         await composer._select_image_aspect(page, pane, Aspect.PORTRAIT)  # noqa: SLF001
 
 
+@pytest.mark.asyncio
+async def test_an_aspect_menu_that_never_opens_is_drift_not_a_raw_timeout() -> None:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    pane, _trigger, page = _dropdown_pane("16:9")
+    items = page.locator(_mc_settings_pane.MENU_ITEM_RADIO)
+    items.first.wait_for = AsyncMock(side_effect=PlaywrightTimeoutError("Timeout 5000ms exceeded."))
+    with pytest.raises(UiSelectorDriftError, match="image aspect menu .* did not open"):
+        await MigratedComposer()._select_image_aspect(page, pane, Aspect.PORTRAIT)  # noqa: SLF001
+    items.nth.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_browser_closed_while_the_aspect_menu_opens_is_not_drift() -> None:
+    from playwright.async_api import Error as PlaywrightError
+
+    closed = PlaywrightError("Target page, context or browser has been closed")
+    pane, _trigger, page = _dropdown_pane("16:9")
+    page.locator(_mc_settings_pane.MENU_ITEM_RADIO).first.wait_for = AsyncMock(side_effect=closed)
+    with pytest.raises(PlaywrightError) as ei:
+        await MigratedComposer()._select_image_aspect(page, pane, Aspect.PORTRAIT)  # noqa: SLF001
+    assert ei.value is closed  # travels unchanged, so the session maps it to a closed browser
+
+
 def test_the_aspect_menu_is_one_of_our_blocking_overlays() -> None:
     page = MagicMock()
     MigratedComposer()._blocking_overlays(page)  # noqa: SLF001

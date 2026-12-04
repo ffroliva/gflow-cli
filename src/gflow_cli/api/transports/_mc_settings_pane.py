@@ -14,11 +14,12 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
+from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.image import ThinkingLevel
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_REMEDIATION,
     ASPECT_LIGATURE,
@@ -61,15 +62,8 @@ SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
 
 #: The dropdown's items carry no ligature, only the ratio token (`9:16`) beside a
 #: translated word (#1772, `id` locale): the same bar as the upscale resolution token
-#: (AGENTS.md). Matched as a whole token; a miss raises exit 23 without clicking.
+#: (AGENTS.md). Matched as a whole token; a miss raises exit 23 without clicking an option.
 MENU_ITEM_RADIO = "[role='menuitemradio']"
-IMAGE_ASPECT_TOKEN: dict[ImageAspect, str] = {
-    ImageAspect.PORTRAIT: "9:16",
-    ImageAspect.LANDSCAPE: "16:9",
-    ImageAspect.SQUARE: "1:1",
-    ImageAspect.LANDSCAPE_FOUR_THREE: "4:3",
-    ImageAspect.PORTRAIT_THREE_FOUR: "3:4",
-}
 
 
 def aspect_token_pattern(token: str) -> re.Pattern[str]:
@@ -652,15 +646,16 @@ class SettingsPaneMixin(EditorGateMixin):
         if not await trigger.count():
             await self._select(page, pane, axis="aspect", lig=IMAGE_ASPECT_LIGATURE[aspect])
             return
-        token = IMAGE_ASPECT_TOKEN[aspect]
+        token = ASPECT_TO_CLI[aspect]
         pattern = aspect_token_pattern(token)
         if pattern.search(await trigger.text_content() or ""):
+            log.info("migrated.image_aspect_already_selected", aspect=token, issue_ref="#1772")
             return
         await self._click(page, trigger, named="image aspect menu", timeout=4000)
         items = page.locator(MENU_ITEM_RADIO)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
-        except Exception as e:
+        except PlaywrightTimeoutError as e:
             raise UiSelectorDriftError(
                 detail=f"migrated host: image aspect menu ({MENU_ITEM_RADIO}) did not open "
                 "(host=migrated)",
@@ -714,7 +709,7 @@ class SettingsPaneMixin(EditorGateMixin):
         items = page.locator(MENU_ITEM)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
-        except Exception as e:
+        except PlaywrightTimeoutError as e:
             # #1773: a raw TimeoutError here exited 1 with `charged: maybe`; nothing
             # has been submitted yet, so it is drift (exit 23), as in `_select_model`.
             raise UiSelectorDriftError(

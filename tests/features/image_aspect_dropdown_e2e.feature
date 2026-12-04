@@ -18,7 +18,7 @@ Feature: The image settings pane with the aspect dropdown before the model picke
     Then the aspect dropdown shows "1:1"
     And nothing is raised
 
-  Scenario: An aspect the dropdown does not list is refused before any click
+  Scenario: An aspect the dropdown does not list is refused without clicking an option
     Given the image settings pane with a dropdown that lists only "16:9" and "21:9"
     When the driver binds the aspect "1:1"
     Then it fails with exit 23 naming the offered entries
