@@ -53,9 +53,14 @@ copy them here — a second copy of a checklist drifts.
    (`true` → PR lane input). Free text → feature lane with no issue.
 2. **Resume, do not restart.** If `.local/workflow/<ref>.md` exists, read it and continue
    at the first phase without an exit artifact.
-3. **Check what is already in flight** — open PRs and branches that name the same issue
-   (`gh pr list --search "<N>"`, `git ls-remote origin`). Another PR owning the work
-   stops the run until it is reconciled.
+3. **Check what is already in flight or done.** For a PR input, `<N>` here is the issue
+   it links (from its body or `closingIssuesReferences`), and the input PR itself is
+   excluded. Run `gh pr list --state all --search "<N>"`,
+   `gh issue view <N> --json closedByPullRequestsReferences` and
+   `git ls-remote --heads origin | grep -i "<N>"`, and grep `CHANGELOG.md` for `#<N>`.
+   A **merged** PR that fixes it ends the run with the `FIXED-IN-RELEASE` row of
+   Phase 1; an **open** PR or a pushed branch owned by someone else stops the run until
+   it is reconciled.
 4. **Gather context:** the issue or PR body and every comment, linked issues and PRs,
    [docs/INDEX.md](../../docs/INDEX.md) for the touched area, and
    [known-issues](../known-issues/SKILL.md) when auth or reCAPTCHA is involved. For a
@@ -68,9 +73,16 @@ copy them here — a second copy of a checklist drifts.
 
 | Input | Skill | Continue when | Stop when |
 |---|---|---|---|
-| Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG`, `LIKELY-BUG` → Bug lane | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX` — the drafted reply goes to the maintainer, nothing is posted |
+| Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG`, or `LIKELY-BUG / NEEDS-E2E` with the fix verifiable here or its gap a named external blocker → Bug lane | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `NEEDS-E2E` with no way to verify — the drafted reply goes to the maintainer, nothing is posted |
+| Any issue already fixed (Phase 0 found the merged PR) | — | — | `FIXED-IN-RELEASE`: draft a reply asking the reporter to confirm on the release that carries the fix |
 | Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
-| Pull request | the premise check below | the PR addresses a valid problem → PR lane | it solves a different problem, or the underlying issue fails this gate |
+| Pull request | run issue-assessment on the linked issue (the PR body when none), then the premise check below | the PR addresses a valid problem → PR lane | it solves a different problem, or the linked issue fails this gate |
+
+**Bug or feature?** The issue's labels decide (`bug`, `enhancement`); without one, the
+issue template it was filed with; without either, whether it reports behaviour that
+differs from the documented behaviour (bug) or asks for behaviour nobody documented
+(feature). A comment that raises a **new symptom** becomes its own issue (drafted, not
+posted); it does not widen this run.
 
 **The premise check** (features and PRs): restate the problem in one sentence, find
 where the code and the docs already handle it, and say what is missing. For a PR, re-read
@@ -79,7 +91,9 @@ the linked issue (or the PR body when there is none) and judge whether the chang
 [GITHUB § Scenario Matrix](../../docs/GITHUB.md#scenario-matrix).
 
 **Any claim that a Flow surface is broken, missing or impossible** — from the reporter
-or from your own reading — goes through [spike](../spike/SKILL.md) before a verdict.
+or from your own reading — goes through [spike](../spike/SKILL.md) before a verdict. When
+no account here can reach the surface, the verdict names that as its external blocker
+instead of guessing.
 
 **Exit:** a verdict in the run log, with its evidence.
 
@@ -92,38 +106,52 @@ Run [issue-resolve](../issue-resolve/SKILL.md) end to end. It owns the Bug Lane
 selector and schema changes, `/gflow:check`, the draft PR and the council review. Then
 continue at Phase 3.
 
+A confirmed bug that fails issue-resolve's
+[preconditions](../issue-resolve/SKILL.md#preconditions-all-required-before-any-code-change)
+because its fix is cross-cutting rather than localized goes to the feature lane, starting
+at step 2 (predict), with the issue as its input.
+
 ### Feature lane — spec-driven
 
 | # | Skill | Runs when | Exit artifact |
 |---|---|---|---|
+| 0 | isolate and claim, as in [issue-resolve § 1](../issue-resolve/SKILL.md#1-isolate-and-claim), on a `feature/<slug>` branch off `origin/develop` | always | branch pushed; the issue claimed, when there is one |
 | 1 | [spike](../spike/SKILL.md) | the Flow surface's behaviour is unmeasured or an absence is claimed | `docs/superpowers/spikes/<date>-<slug>.md` |
 | 2 | [predict](../predict/SKILL.md) | the change touches a transport, auth, selectors or a schema | GO / CAUTION (STOP ends the run) |
 | 3 | [scenario](../scenario/SKILL.md) | always | `Scenario:` blocks, bound per their surface |
-| 4 | [plan](../plan/SKILL.md) | always | `docs/superpowers/plans/<date>-<slug>/PLAN.md`, reviewed |
+| 4 | [plan](../plan/SKILL.md) | always | `docs/superpowers/plans/<date>-<slug>/PLAN.md`, **approved by the maintainer** — the run pauses here for that approval |
 | 5 | orchestrate *or* in-session | see below | every plan task checked |
 | 6 | [check](../check/SKILL.md) | always | all gates green |
 | 7 | [pr-council-review](../pr-council-review/SKILL.md) | always (pre-PR: `/gflow:branch-review`) | consensus GREEN, findings fixed test-first |
 | 8 | `pytest -m e2e` → [live-verify](../live-verify/SKILL.md) | a Flow surface was touched | the e2e result, or the named blocker |
 | 9 | [doc-review](../doc-review/SKILL.md), scoped to the changed docs | docs or operator-facing behaviour changed | verdict and fix list applied |
-| 10 | open the PR, then [sonar](../sonar/SKILL.md) | always | PR open, SonarCloud gate green |
+| 10 | open a **draft** PR into `develop`, then [sonar](../sonar/SKILL.md) | always | draft PR open, SonarCloud gate green |
 
 **Step 5 — execution.** When the plan has several independent tasks and the harness
 provides the `plan-orchestrator` and `execute-orchestrated` skills, hand the reviewed
 plan to `plan-orchestrator` (it builds the task ledger) and run it with
-`execute-orchestrated`. Otherwise execute in this session, one task at a time from
+`execute-orchestrated`. Before the handoff, commit the approved plan (its `## Task N`
+headings are the ledger's task list) and make it name `develop` as its base branch; the
+final PR still goes from the `feature/<slug>` branch of step 0, whatever integration
+branch the orchestrator uses internally. Otherwise execute in this session, one task at a time from
 [status](../status/SKILL.md), each test first. Either way the plan is frozen: a task that
 cannot be done as written goes back to step 4, not into an improvised change.
 
 A step skipped by its "Runs when" column is recorded in the run log with the reason.
-Skipping step 3, 4, 6, 7 or 10 is not available.
+Skipping step 0, 3, 4, 6, 7 or 10 is not available.
 
 ### Pull request lane
 
 1. [pr-council-review](../pr-council-review/SKILL.md) on the PR — it triages every review
    comment, including automated ones.
-2. Fix accepted findings test first on the PR's branch (for a fork PR, the maintainer
-   decides whether to take it over; see [GITHUB.md](../../docs/GITHUB.md)).
-3. [check](../check/SKILL.md), then steps 8–10 of the feature lane as they apply.
+2. **A fork PR pauses here** for the maintainer to choose, per
+   [GITHUB § Scenario Matrix](../../docs/GITHUB.md#scenario-matrix): review only, or take
+   it over on a same-repo `feature/` or `bugfix/` branch (SonarCloud skips fork PRs).
+   Record the choice in the run log.
+3. Fix accepted findings test first on the PR's branch, or the takeover branch.
+4. [check](../check/SKILL.md), then feature-lane steps 8 and 9 as they apply, then
+   [sonar](../sonar/SKILL.md) on the existing PR or the takeover PR (a takeover PR is a
+   draft).
 
 ## Phase 3 — Hand off
 
