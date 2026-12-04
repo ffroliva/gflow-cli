@@ -60,6 +60,17 @@ def test_each_verdict_is_one_finding(
     assert calls == [("alt", _PROJECT)]
 
 
+def test_unknown_composer_remediation_mentions_auth_open(
+    monkeypatch: pytest.MonkeyPatch, named_profile: None
+) -> None:
+    _stub_read(monkeypatch, "unknown")
+
+    [finding] = doctor.check_composer(get_settings(), _PROJECT, "alt")
+
+    assert finding.severity == "warn"
+    assert "gflow auth open" in finding.remediation
+
+
 def test_no_profile_is_a_warning_and_opens_no_browser(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _stub_read(monkeypatch, "classic")
 

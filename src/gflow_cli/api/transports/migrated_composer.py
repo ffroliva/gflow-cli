@@ -1030,8 +1030,11 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                     "If it reports no Google session, sign in: `gflow auth login "
                     "--browser chrome --profile <name>`. If it reports you are signed in, "
                     "Google may want the account to confirm its identity, which `gflow auth "
-                    "login` cannot clear: open Chrome by hand on the profile directory "
-                    '(chrome --user-data-dir="<profile dir>" https://flow.google.com/), click '
+                    "login` cannot clear: run `gflow auth open --profile <name>` (or open "
+                    'Chrome by hand: `chrome --user-data-dir="<profile dir>" '
+                    "--password-store=basic https://flow.google.com/` on Linux, adding "
+                    "`--use-mock-keychain` on macOS so Chrome reads gflow's saved sign-in, "
+                    "#222, #1787), click "
                     "through, finish Google's \"Confirm it's you\", wait for the app, close "
                     "Chrome and re-run. See KNOWN_ISSUES."
                 ),
