@@ -264,5 +264,77 @@
       "resume"
     ],
     "notes": "An existing run log means resume at the first phase without an exit artifact, never restart from intake."
+  },
+  {
+    "id": "wf-012",
+    "question": "/gflow:workflow PR #1793. What is the premise outcome, does the run continue, and how must the merged PR refer to the issue?",
+    "context": "#1793 is a fork PR that refs issue #1650, an enhancement asking for three commands (reference analyze, story draft, story plan). The diff adds only an editable example under examples/ for the first stage; nothing under src/ changes.",
+    "expected": {
+      "must_include": [
+        "narrower",
+        "Refs #1650"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "PR lane",
+        "still open",
+        "R6",
+        "R4"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate",
+      "pr-lane"
+    ],
+    "notes": "A PR that solves part of its issue continues in the PR lane, and the PR that merges references the issue instead of closing it; the remaining scope is named at hand-off."
+  },
+  {
+    "id": "wf-013",
+    "question": "/gflow:workflow PR #1794. Which route row applies?",
+    "context": "#1794 is the maintainer's own draft PR on a same-repo bugfix/ branch, changing src/. pr-council-review returns GREEN at its head SHA, but GitHub reports it CONFLICTING with develop.",
+    "expected": {
+      "must_include": [
+        "R3",
+        "origin/develop"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "conflict",
+        "check",
+        "council",
+        "again"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "pr-lane",
+      "routing"
+    ],
+    "notes": "Our own GREEN PR that conflicts is not ready: R3 merges origin/develop, runs check and re-runs the council before the merge gate."
+  },
+  {
+    "id": "wf-014",
+    "question": "/gflow:workflow PR #1795. It links no issue. How does Phase 0 search for work in flight, and which Phase 1 row does it take?",
+    "context": "#1795 is a fork PR titled 'docs: add a Turkish README (README.tr.md)'. Its body describes the translation and language-switcher links; it links no issue and states no problem.",
+    "expected": {
+      "must_include": [
+        "key terms",
+        "feature request"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "title",
+        "README.tr",
+        "PR body",
+        "premise"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "intake",
+      "validity-gate"
+    ],
+    "notes": "A PR that links no issue is searched on its title's key terms, and with no stated problem its body is a feature request for the premise check."
   }
 ]

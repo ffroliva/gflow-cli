@@ -70,7 +70,8 @@ copy them here — a second copy of a checklist drifts.
    review steps after it.
 3. **Check what is already in flight or done.** For a PR input, `<N>` here is the issue
    it links (from its body or `closingIssuesReferences`), and the input PR itself is
-   excluded. Run `gh pr list --state all --search "<N>"`,
+   excluded; a PR that links no issue is searched like a free-text request, on the key
+   terms of its title. Run `gh pr list --state all --search "<N>"`,
    `gh issue view <N> --json closedByPullRequestsReferences` and
    `git ls-remote --heads origin | grep -E "(^|[^0-9])<N>([^0-9]|$)"`, and grep
    `CHANGELOG.md` for `#<N>` followed by a non-digit. Only whole-number matches count
@@ -103,13 +104,21 @@ copy them here — a second copy of a checklist drifts.
 **Bug or feature?** Exactly one of the labels `bug` / `enhancement` decides; otherwise
 (both, or neither) the content does: a crash, a traceback, a wrong exit code, lost data,
 or behaviour that differs from the documentation is a bug; a request for an option,
-command or MCP field that does not exist is a feature. A comment that raises a **new symptom** becomes its own issue (drafted, not
-posted); it does not widen this run.
+command or MCP field that does not exist is a feature. A comment that raises a **new
+symptom** becomes its own issue (drafted, not posted); it does not widen this run.
 
 **The premise check** (features and PRs): restate the problem in one sentence, find
 where the code and the docs already handle it, and say what is missing. For a PR, re-read
-the linked issue (or the PR body when there is none) and judge whether the change solves
-*that* problem or a narrower one. External PRs follow
+the linked issue (or the PR body when there is none) and give one of three outcomes:
+
+- **holds**: the change solves that problem → PR lane.
+- **narrower**: it solves part of it → PR lane, and the PR that merges says `Refs #N`, not
+  `Closes #N`; the hand-off names the part still open on the issue.
+- **fails**: it solves a different problem → the stop row (R1 if the council runs).
+
+A PR with no linked issue and no stated problem (a translation, an example) is its own
+feature request: its body is the request. How the change is built (a hard-coded branch
+name, a missing test) is a council finding, never a premise outcome. External PRs follow
 [GITHUB § Scenario Matrix](../../docs/GITHUB.md#scenario-matrix).
 
 **Any claim that a Flow surface is broken, missing or impossible** — from the reporter
@@ -180,11 +189,11 @@ the **first** row that matches. Every input is observable: `isCrossRepository`,
 |---|---|---|---|
 | R1 | any | RED because the premise fails (it solves a different problem, or its issue fails Phase 1) | **Report back, no takeover.** Post the findings on the PR; route the underlying issue through this workflow from Phase 0 |
 | R2 | a contributor's draft (`isDraft`) | any | **Report back.** Post the findings; the contributor is still working, so nothing is taken over |
-| R3 | ours (same-repo branch) | YELLOW or RED | **Fix it.** Fix every must-fix finding test first on its branch (merge `origin/develop` first if it conflicts), run [check](../check/SKILL.md), re-run the council; repeat until GREEN. Three rounds without GREEN stop the run with the open findings |
+| R3 | ours (same-repo branch) | YELLOW or RED; or GREEN but conflicting with `develop` | **Fix it.** Fix every must-fix finding test first on its branch (merge `origin/develop` first if it conflicts), run [check](../check/SKILL.md), re-run the council; repeat until GREEN. Three rounds without GREEN stop the run with the open findings |
 | R4 | a contributor's (fork) | YELLOW or RED | **Take over and report back** (below) |
-| R5 | a contributor's (fork) | GREEN, and it changes anything under `src/` | **Take over and report back**, so SonarCloud runs on trusted code ([GITHUB § Scenario Matrix](../../docs/GITHUB.md#scenario-matrix)) |
+| R5 | a contributor's (fork) | GREEN, and it changes anything under `src/` | **Take over and report back**, so SonarCloud, which analyses `src/` (`sonar.sources`) and skips fork PRs, runs on it ([GITHUB § Scenario Matrix](../../docs/GITHUB.md#scenario-matrix)) |
 | R6 | a contributor's (fork), or conflicts with `develop` | GREEN, nothing under `src/` changed | Ready. If it conflicts, take over (below); otherwise go to [The merge gate](#the-merge-gate) |
-| R7 | ours | GREEN | Ready: go to [The merge gate](#the-merge-gate) |
+| R7 | ours, mergeable (a draft included) | GREEN | Ready: go to [The merge gate](#the-merge-gate) |
 
 **Take over and report back.** Ownership means the work gets finished, and the
 contributor gets the credit:
