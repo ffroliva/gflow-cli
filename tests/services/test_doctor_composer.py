@@ -69,6 +69,7 @@ def test_unknown_composer_remediation_mentions_auth_open(
 
     assert finding.severity == "warn"
     assert "gflow auth open" in finding.remediation
+    assert "close it" in finding.remediation
 
 
 def test_no_profile_is_a_warning_and_opens_no_browser(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -425,6 +425,48 @@ class TestProfileEngineDowngradeGuard:
         monkeypatch.setattr("gflow_cli.api._engine.active_engine", lambda: BrowserEngine.PATCHRIGHT)
         assert bm.installed_chromium_version() == "131.0.0.1"
 
+    def test_explicit_engine_checks_playwright_even_when_patchright_configured(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Playwright-only callers pass ``engine=BrowserEngine.PLAYWRIGHT`` so a
+        configured/missing patchright never skips the downgrade guard."""
+        import json as _json
+        import sys as _sys
+        import types
+
+        import gflow_cli.browser_manager as bm
+        from gflow_cli.config import BrowserEngine
+        from gflow_cli.errors import ProfileEngineDowngradeError
+
+        fake_pw_dir = tmp_path / "playwright"
+        (fake_pw_dir / "driver" / "package").mkdir(parents=True)
+        (fake_pw_dir / "driver" / "package" / "browsers.json").write_text(
+            _json.dumps({"browsers": [{"name": "chromium", "browserVersion": "140.0.0.1"}]}),
+            encoding="utf-8",
+        )
+        fake_pw = types.ModuleType("playwright")
+        fake_pw.__file__ = str(fake_pw_dir / "__init__.py")
+        monkeypatch.setitem(_sys.modules, "playwright", fake_pw)
+        monkeypatch.setitem(_sys.modules, "patchright", None)
+        monkeypatch.setattr("gflow_cli.api._engine.active_engine", lambda: BrowserEngine.PATCHRIGHT)
+
+        profile = tmp_path / "profile"
+        profile.mkdir()
+        (profile / "Last Version").write_text("141.0.0.1", encoding="utf-8")
+
+        assert bm.installed_chromium_version() is None
+        with pytest.raises(ProfileEngineDowngradeError):
+            bm.ensure_profile_engine_compatible(
+                profile,
+                channel=None,
+                engine=BrowserEngine.PLAYWRIGHT,
+            )
+        bm.ensure_profile_engine_compatible(
+            profile,
+            channel="chrome",
+            engine=BrowserEngine.PLAYWRIGHT,
+        )
+
 
 class TestLaunchSitesGuarded:
     def test_every_bundled_launch_site_calls_engine_guard(self) -> None:

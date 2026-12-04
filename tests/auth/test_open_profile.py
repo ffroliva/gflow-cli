@@ -17,6 +17,7 @@ from gflow_cli.auth.open_profile import (
     _wait_until_context_closed,
     open_profile_browser,
 )
+from gflow_cli.config import BrowserEngine
 from gflow_cli.errors import (
     AuthMissingError,
     ConfigurationError,
@@ -35,6 +36,8 @@ def _build_fake_playwright(
     order: list[str] | None = None,
     auto_close_after_goto: bool = True,
     launch_error: Exception | None = None,
+    goto_error: Exception | None = None,
+    stop_delay_s: float = 0.0,
 ) -> tuple[MagicMock, MagicMock, MagicMock, MagicMock]:
     """Build (async_playwright_factory, pw, ctx, page) doubles."""
     close_handlers: list[Callable[..., Any]] = []
@@ -50,14 +53,20 @@ def _build_fake_playwright(
         if event == "close":
             close_handlers.append(handler)
 
+    def _fire_close() -> None:
+        for handler in list(close_handlers):
+            handler()
+
     ctx.on = MagicMock(side_effect=_on)
+    ctx.fire_close = _fire_close
 
     async def _goto(*_args: Any, **_kwargs: Any) -> None:
         if order is not None:
             order.append("goto")
+        if goto_error is not None:
+            raise goto_error
         if auto_close_after_goto:
-            for handler in list(close_handlers):
-                handler()
+            _fire_close()
 
     page.goto = AsyncMock(side_effect=_goto)
 
@@ -73,19 +82,21 @@ def _build_fake_playwright(
         side_effect=launch_error,
     )
 
-    async def _aenter() -> MagicMock:
+    async def _start() -> MagicMock:
         if order is not None:
             order.append("start_driver")
         return pw
 
-    async def _aexit(*_args: object) -> bool:
+    async def _stop() -> None:
+        if stop_delay_s:
+            await asyncio.sleep(stop_delay_s)
         if order is not None:
             order.append("stop_driver")
-        return False
+
+    pw.stop = AsyncMock(side_effect=_stop)
 
     cm = MagicMock(name="cm")
-    cm.__aenter__ = AsyncMock(side_effect=_aenter)
-    cm.__aexit__ = AsyncMock(side_effect=_aexit)
+    cm.start = AsyncMock(side_effect=_start)
     return MagicMock(name="async_playwright", return_value=cm), pw, ctx, page
 
 
@@ -113,6 +124,7 @@ class TestValidateOpenUrl:
             "javascript:alert(1)",
             "file:///etc/passwd",
             "https://",
+            "https://[::1",
             "not-a-url",
             "",
         ],
@@ -215,6 +227,17 @@ class TestOpenProfileBrowser:
             order.append("release_lease")
             orig_release(self)
 
+        def tracked_guard(
+            profile: Path,
+            channel: str | None,
+            *,
+            engine: BrowserEngine | None = None,
+        ) -> None:
+            order.append("engine_guard")
+            assert profile == pdir
+            assert channel == "chrome"
+            assert engine is BrowserEngine.PLAYWRIGHT
+
         monkeypatch.setattr(ProfileLease, "acquire", tracked_acquire)
         monkeypatch.setattr(ProfileLease, "release", tracked_release)
         monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
@@ -224,6 +247,10 @@ class TestOpenProfileBrowser:
             patch(
                 "gflow_cli.auth.open_profile.is_playwright_chrome_channel_available",
                 return_value=True,
+            ),
+            patch(
+                "gflow_cli.auth.open_profile.ensure_profile_engine_compatible",
+                side_effect=tracked_guard,
             ),
             patch("gflow_cli.auth.strategies.async_playwright", ap),
             capture_logs() as logs,
@@ -249,8 +276,10 @@ class TestOpenProfileBrowser:
             timeout=60_000,
         )
         ctx.close.assert_awaited()
+        pw.stop.assert_awaited_once()
         assert order == [
             "acquire_lease",
+            "engine_guard",
             "start_driver",
             "goto",
             "close_context",
@@ -268,13 +297,21 @@ class TestOpenProfileBrowser:
         home, pdir = _make_profile(tmp_path, strategy=None)
         ap, pw, _ctx, page = _build_fake_playwright(auto_close_after_goto=True)
         monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
-        guard_calls: list[tuple[Path, str | None]] = []
+        guard_calls: list[tuple[Path, str | None, BrowserEngine | None]] = []
+
+        def record_guard(
+            p: Path,
+            c: str | None,
+            *,
+            engine: BrowserEngine | None = None,
+        ) -> None:
+            guard_calls.append((p, c, engine))
 
         with (
             patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
             patch(
                 "gflow_cli.auth.open_profile.ensure_profile_engine_compatible",
-                side_effect=lambda p, c: guard_calls.append((p, c)),
+                side_effect=record_guard,
             ),
             patch("gflow_cli.auth.strategies.async_playwright", ap),
         ):
@@ -282,7 +319,7 @@ class TestOpenProfileBrowser:
             mock_settings.return_value.lease_wait_seconds = 0.0
             await open_profile_browser(pdir, browser="auto")
 
-        assert guard_calls == [(pdir, None)]
+        assert guard_calls == [(pdir, None, BrowserEngine.PLAYWRIGHT)]
         assert pw.chromium.launch_persistent_context.call_args.kwargs["channel"] is None
         page.goto.assert_awaited_once_with(
             GEMINI_URL,
@@ -349,7 +386,7 @@ class TestOpenProfileBrowser:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         home, pdir = _make_profile(tmp_path, strategy=None)
-        ap, _pw, _ctx, _page = _build_fake_playwright(
+        ap, pw, _ctx, _page = _build_fake_playwright(
             launch_error=RuntimeError("ProcessSingleton: profile is in use")
         )
         monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
@@ -365,3 +402,71 @@ class TestOpenProfileBrowser:
             mock_settings.return_value.home = home
             mock_settings.return_value.lease_wait_seconds = 0.0
             await open_profile_browser(pdir, browser="internal")
+
+        pw.stop.assert_awaited_once()
+        with ProfileLease(pdir):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_driver_stop_timeout_is_bounded_and_releases_lease(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap, pw, ctx, _page = _build_fake_playwright(
+            auto_close_after_goto=True,
+            stop_delay_s=5.0,
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+        monkeypatch.setattr("gflow_cli.auth.open_profile.DRIVER_STOP_TIMEOUT_S", 0.05)
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            returned = await asyncio.wait_for(
+                open_profile_browser(pdir, browser="internal"),
+                timeout=1.0,
+            )
+
+        assert returned == pdir
+        ctx.close.assert_awaited_once()
+        pw.stop.assert_awaited_once()
+        with ProfileLease(pdir):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_recoverable_goto_error_keeps_browser_open_until_closed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap, pw, ctx, _page = _build_fake_playwright(
+            auto_close_after_goto=False,
+            goto_error=TimeoutError("net::ERR_TIMED_OUT"),
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+            capture_logs() as logs,
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            task = asyncio.create_task(open_profile_browser(pdir, browser="internal"))
+            await asyncio.sleep(0.05)
+            assert not task.done()
+            ctx.close.assert_not_awaited()
+
+            ctx.fire_close()
+            returned = await asyncio.wait_for(task, timeout=1.0)
+
+        assert returned == pdir
+        ctx.close.assert_awaited_once()
+        pw.stop.assert_awaited_once()
+        assert any(e["event"] == "auth_open_initial_navigation_failed" for e in logs)
+        with ProfileLease(pdir):
+            pass

@@ -10,7 +10,11 @@ import structlog
 from rich.console import Console
 from rich.markup import escape
 
-from gflow_cli.api._engine import CONTEXT_TEARDOWN_TIMEOUT_S, close_context_bounded
+from gflow_cli.api._engine import (
+    CONTEXT_TEARDOWN_TIMEOUT_S,
+    DRIVER_STOP_TIMEOUT_S,
+    close_context_bounded,
+)
 from gflow_cli.api._engine import run_teardown_step as _teardown_step
 from gflow_cli.auth.internal_chromium import GEMINI_URL, login_launch_kwargs
 from gflow_cli.browser_manager import (
@@ -19,7 +23,7 @@ from gflow_cli.browser_manager import (
     is_playwright_chrome_channel_available,
     profile_in_use_error,
 )
-from gflow_cli.config import Settings, get_settings
+from gflow_cli.config import BrowserEngine, Settings, get_settings
 from gflow_cli.errors import AuthMissingError, ConfigurationError, SecurityError
 from gflow_cli.profile_lease import ProfileLease
 
@@ -35,8 +39,11 @@ DEFAULT_OPEN_URL = GEMINI_URL
 def _validate_open_url(url: str) -> str:
     """Require an https:// URL with a non-empty host before navigating."""
     candidate = url.strip()
-    parsed = urllib.parse.urlparse(candidate)
-    if parsed.scheme.lower() != "https" or not parsed.netloc:
+    try:
+        parsed = urllib.parse.urlparse(candidate)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.scheme.lower() != "https" or not parsed.netloc:
         raise ConfigurationError(
             detail=f"Invalid --url {url!r}: expected an https:// URL.",
             remediation_hint=(
@@ -113,6 +120,53 @@ async def _wait_until_context_closed(ctx: Any, closed: asyncio.Event | None = No
             continue
 
 
+async def _navigate_initial_page(
+    page: Any,
+    ctx: Any,
+    closed: asyncio.Event,
+    target_url: str,
+) -> None:
+    """Navigate to ``target_url`` without closing the browser on recoverable load errors."""
+    try:
+        await page.goto(target_url, wait_until="domcontentloaded", timeout=60_000)
+    except Exception as exc:  # noqa: BLE001 - keep interactive window open on load/net errors
+        if closed.is_set() or not ctx.pages:
+            return
+        logger.warning(
+            "auth_open_initial_navigation_failed",
+            url=target_url,
+            error=str(exc),
+        )
+        _console.print(
+            f"[yellow]Initial navigation to {escape(target_url)} did not complete "
+            f"({escape(type(exc).__name__)}).[/yellow] The browser remains open so you "
+            "can retry or navigate manually; close it or press Ctrl-C when done."
+        )
+
+
+async def _close_open_session(ctx: Any, pw: Any) -> BaseException | None:
+    """Close the context and stop Playwright with bounded, shielded teardown steps."""
+    cancelled: BaseException | None = None
+    if ctx is not None:
+        cancelled = await _teardown_step(
+            close_context_bounded(ctx, owner="auth_open"),
+            timeout=CONTEXT_TEARDOWN_TIMEOUT_S,
+            owner="auth_open",
+            step="context_close",
+        )
+    if pw is not None:
+        cancelled = (
+            await _teardown_step(
+                pw.stop(),
+                timeout=DRIVER_STOP_TIMEOUT_S,
+                owner="auth_open",
+                step="driver_stop",
+            )
+            or cancelled
+        )
+    return cancelled
+
+
 async def open_profile_browser(
     profile_dir: Path,
     *,
@@ -132,49 +186,52 @@ async def open_profile_browser(
 
     target_url = _validate_open_url(url or DEFAULT_OPEN_URL)
     channel = _resolve_open_channel(profile_dir, browser)
-    ensure_profile_engine_compatible(profile_dir, channel)
 
-    logger.info(
-        "auth_open_started",
-        profile_dir=str(profile_dir),
-        channel=channel or "internal",
-        url=target_url,
-    )
-    _console.print(f"\nOpening profile browser at [cyan]{escape(target_url)}[/cyan]")
-    _console.print(f"  profile dir: {escape(str(profile_dir))}")
-    _console.print(
-        "[dim]Complete any manual steps, then close the browser window or press "
-        "Ctrl-C to release the profile lock.[/dim]\n"
-    )
+    async with ProfileLease(profile_dir):
+        ensure_profile_engine_compatible(
+            profile_dir,
+            channel,
+            engine=BrowserEngine.PLAYWRIGHT,
+        )
 
-    async with ProfileLease(profile_dir), async_playwright() as pw:
-        try:
-            ctx = await pw.chromium.launch_persistent_context(
-                **login_launch_kwargs(
-                    profile_dir,
-                    False,
-                    channel=channel,
-                    proxy=settings.browser_proxy,
-                ),
-            )
-        except Exception as exc:
-            if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
-                raise in_use from exc
-            raise
+        logger.info(
+            "auth_open_started",
+            profile_dir=str(profile_dir),
+            channel=channel or "internal",
+            url=target_url,
+        )
+        _console.print(f"\nOpening profile browser at [cyan]{escape(target_url)}[/cyan]")
+        _console.print(f"  profile dir: {escape(str(profile_dir))}")
+        _console.print(
+            "[dim]Complete any manual steps, then close the browser window or press "
+            "Ctrl-C to release the profile lock.[/dim]\n"
+        )
 
+        pw: Any = None
+        ctx: Any = None
         cancelled: BaseException | None = None
         try:
+            pw = await async_playwright().start()
+            try:
+                ctx = await pw.chromium.launch_persistent_context(
+                    **login_launch_kwargs(
+                        profile_dir,
+                        False,
+                        channel=channel,
+                        proxy=settings.browser_proxy,
+                    ),
+                )
+            except Exception as exc:
+                if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
+                    raise in_use from exc
+                raise
+
             closed = _attach_close_listener(ctx)
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
-            await page.goto(target_url, wait_until="domcontentloaded", timeout=60_000)
+            await _navigate_initial_page(page, ctx, closed, target_url)
             await _wait_until_context_closed(ctx, closed)
         finally:
-            cancelled = await _teardown_step(
-                close_context_bounded(ctx, owner="auth_open"),
-                timeout=CONTEXT_TEARDOWN_TIMEOUT_S,
-                owner="auth_open",
-                step="context_close",
-            )
+            cancelled = await _close_open_session(ctx, pw)
         if cancelled is not None:
             raise cancelled
 
