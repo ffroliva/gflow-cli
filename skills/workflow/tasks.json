@@ -98,7 +98,7 @@
       "merge-gate",
       "routing"
     ],
-    "notes": "Every merge-gate line holds except the first: the request never asked for a merge, so the run ends at a ready PR and a human merges."
+    "notes": "Every merge-gate line holds except the request line: the request never asked for a merge, so the run ends at a ready PR and a human merges."
   },
   {
     "id": "wf-011",
@@ -175,7 +175,7 @@
       "workflow",
       "lane-pick"
     ],
-    "notes": "A confirmed bug that fails issue-resolve's localized-scope precondition must not enter the Bug lane; it goes to the feature lane at predict."
+    "notes": "A confirmed bug that fails issue-resolve's localized-scope precondition does not enter the Bug lane; it enters the feature lane at step 0, then predict."
   },
   {
     "id": "wf-005",

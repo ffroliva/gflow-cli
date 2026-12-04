@@ -51,7 +51,8 @@ copy them here — a second copy of a checklist drifts.
   envelope or changes a route.
 - **A contributor's code runs only after the council has read it.** On a fork PR, the
   council's reviewers read the diff before its D0 gates run anything from the PR tree;
-  until then D0 takes the results from `gh pr checks`. The code's offline checks and
+  until then D0 takes its results from `scripts/ci/check_fork_pr_ci.py`, which runs from
+  the base checkout (`gh pr checks` cannot see a fork's runs). The code's offline checks and
   tests run in a separate worktree with `GFLOW_CLI_HOME` pointed at an empty temporary
   directory, so no saved profile is in reach; running it against a real Flow profile
   (e2e, live-verify) needs the maintainer's consent in this session.
@@ -79,7 +80,7 @@ copy them here — a second copy of a checklist drifts.
    `gh api repos/{owner}/{repo}/issues/<N> --jq '.pull_request != null'`
    (`true` → PR lane input). Free text → feature lane with no issue.
 2. **Resume, do not restart.** If the run log exists, continue at the first heading that
-   is not `DONE` or `SKIPPED`. A `PAUSED` heading asks its question again (plan approval,
+   is not `DONE` or `SKIPPED`, or else the step after the last `DONE` one. A `PAUSED` heading asks its question again (plan approval,
    for example). A recorded head SHA that is no longer the branch head re-opens the
    review steps after it.
 3. **Check what is already in flight or done.** For a PR input, `<N>` here is the issue
@@ -117,7 +118,7 @@ copy them here — a second copy of a checklist drifts.
 | Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG` → Bug lane. `LIKELY-BUG / NEEDS-E2E` **whose assessment names the cause at `<file>:<line>`** → Bug lane, with the external blocker carried into the PR, which says `Refs #N`, not `Closes #N` | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `LIKELY-BUG / NEEDS-E2E` with no cause at `<file>:<line>` — the drafted reply (naming the diagnostic that would decide it) goes to the maintainer, nothing is posted |
 | Any issue already fixed (Phase 0 found the merged PR) | `git tag --contains <merge commit>` | — | a tag contains it → `FIXED-IN-RELEASE`: draft a reply asking the reporter to confirm on that release. No tag yet → `FIXED-ON-DEVELOP`: draft a reply saying the fix ships in the next release |
 | Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
-| Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, then the premise check below | the PR addresses a valid problem → PR lane | it solves a different problem, or the linked issue fails its row |
+| Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, then the premise check below | the PR addresses a valid problem → PR lane | premise outcome **fails** → R1; or the linked issue fails its row |
 
 **Bug or feature?** Exactly one of the labels `bug` / `enhancement` decides; otherwise
 (both, or neither) the content does: a crash, a traceback, a wrong exit code, lost data,
@@ -228,7 +229,8 @@ contributor gets the credit:
    push it.
 2. Fix every must-fix finding test first; run [check](../check/SKILL.md).
 3. Open a draft PR into `develop` whose body opens with `Based on #<N> by @<author>` and
-   links the issue it closes. Run the council on it, then [sonar](../sonar/SKILL.md).
+   says `Closes #N`, or `Refs #N` when the premise outcome was narrower or standalone.
+   Run the council on it, then [sonar](../sonar/SKILL.md).
    From here the takeover PR is ours: R3 and R7 route it.
 4. **Post one comment on the original PR:** thanks, the council's findings, the link to
    the takeover PR, and that it will be closed as superseded when the takeover merges.
@@ -247,7 +249,10 @@ In order:
 1. **Promote.** Mark the PR ready if it is a draft; promotion starts the bot reviews.
 2. **Settle.** Wait until every required check has finished and the bot reviews have
    posted. Triage every bot comment as [pr-council-review](../pr-council-review/SKILL.md)
-   does; a fix is a commit, so the council runs again on the new head.
+   does; a fix is a commit, so the council runs again on the new head and the gate
+   restarts at step 2. A fix needed on a fork PR means taking it over (R4) first, since
+   the run cannot push to a fork. A branch-mode council verdict (feature-lane step 7)
+   is the `REVIEWED_SHA` of the PR opened from that head.
 3. **Check every line:**
    - The council verdict on `REVIEWED_SHA` is GREEN, and the PR head is still `REVIEWED_SHA`.
    - Every required check passed, and SonarCloud is green (≥ 90% coverage floor,
