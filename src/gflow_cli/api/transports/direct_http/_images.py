@@ -10,6 +10,7 @@ import uuid
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import unquote_plus
 
 import httpx
 import structlog
@@ -17,7 +18,7 @@ import structlog
 from gflow_cli.api.generation_route import IMAGE_WIRE_MODELS
 from gflow_cli.api.image import ImageRef, Model
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
-from gflow_cli.api.transports._mc_common import _first_uuid
+from gflow_cli.api.transports._mc_common import _first_uuid, _image_body_references
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
 from gflow_cli.api.transports.direct_http._gateway import (
     SubmitAttempt,
@@ -27,7 +28,7 @@ from gflow_cli.api.transports.direct_http._gateway import (
 from gflow_cli.api.transports.direct_http._session import _session_headers, _shell
 from gflow_cli.api.transports.frame_builder import build_maseq_body, build_ogiz0b_body
 from gflow_cli.api.transports.migrated_character import read_project
-from gflow_cli.errors import MediaUploadRejectedError, WireFormatError
+from gflow_cli.errors import MediaUploadRejectedError, ReferenceNotFoundError, WireFormatError
 from gflow_cli.paths import extension_from_magic
 
 if TYPE_CHECKING:
@@ -79,7 +80,9 @@ async def _resolve_character(
     - an id (``--reference-entity``) must be one the project holds; the chip uses Flow's
       name for it. A stale or foreign id falls back before any POST.
     - a bare mention carries only the name: exactly one character must match it by the
-      picker's rule (trimmed, case-insensitive), or the UI picker decides.
+      picker's rule (trimmed, case-insensitive). None is a refusal (exit 32), as the
+      catalog's own miss is (``services/mentions.py``): the picker could only commit a
+      same-named media asset, which it refuses too (#1682). Several: the UI picker decides.
     The project read also measured the difference live: with it the request was accepted,
     without it Flow refused an id-carrying request twice (exit 10, 2026-11-23).
     """
@@ -98,6 +101,14 @@ async def _resolve_character(
     else:  # the picker's own rule (_mc_mention.py): trimmed, case-insensitive, unique
         wanted = names[0].strip().casefold()
         matches = [c for c in project.characters if c.display_name.strip().casefold() == wanted]
+    if not matches and not request.reference_entities:
+        raise ReferenceNotFoundError(
+            detail=f"Character mention '@{names[0]}' was not found in this project's catalog.",
+            remediation_hint=(
+                "Nothing was submitted. Run `gflow character list --project <id>` to check "
+                "this project's character names."
+            ),
+        )
     if len(matches) != 1:
         raise not_sent(f"character_matches:{len(matches)}")
     log.info("direct.character_resolved", source="project_read")
@@ -146,11 +157,16 @@ async def run_direct_images(
             references=tuple((ref.name, ref.display_name) for ref in request.refs),
             characters=characters,
         )
+        # Read back from the body that is sent, as the UI submit guard does (#723, #1682).
+        media, entities = _image_body_references(unquote_plus(body)) or (set[str](), set[str]())
         log.info(
             "direct.frame_built",
             model=request.model.value,
             prompt_length=len(request.prompt),
             count=request.count,
+            body_media=len(media),
+            body_characters=len(entities),
+            entity_ids=sorted(entities),
         )
         headers = await _session_headers(page, profile_dir)
         post_started = time.perf_counter()

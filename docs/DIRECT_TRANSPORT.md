@@ -43,7 +43,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | One `--reference-entity` with its `--reference-entity-name`, count 1 to 4 | yes | live generations: 2, 3 and 4 entries returned 2, 3 and 4 images |
 | A local `--ref` file | no | the UI path uploads it, headless when the files are its only reason ([BROWSER_MODES](BROWSER_MODES.md)) |
 | A `gflow run` row with a `"ref"` or a character | no | whether the reference can be sent direct is known only once the referenced image exists in the project, after the route is chosen |
-| An `@Name` mention in the prompt | no | the UI picker resolves it |
+| An `@Name` mention of one character, with no other reference | yes | the name is matched (trimmed, case-insensitive) against the project read, then sent as a `--reference-entity` is; no match is `reference-not-found` (exit 32, nothing submitted); several matches go to the UI picker ([#1682](https://github.com/ffroliva/gflow-cli/issues/1682)) |
 | Any other model (`imagen4`) | no | wire name not captured |
 | Several refs, several characters, or a ref plus a character | no | not captured |
 | Agent-mode instructions, `--thinking-level`, or `--ui-mode agentic` | no | not captured |
@@ -99,7 +99,8 @@ command or job, and submits refused together share one relaunch.
 
 - Each catalog row carries `"transport": "direct_http"` in its `metadata_json`, with `route`,
   `visibility` and `retried`; the same three fields are in `--json` output and MCP results.
-- Log events: `direct.frame_built`, `direct.image_post`, `direct.upload`, `direct.video_post`,
+- Log events: `direct.frame_built` (for an image, also the media and character ids read back
+  from the body it sends: `body_media`, `body_characters`, `entity_ids`), `direct.image_post`, `direct.upload`, `direct.video_post`,
   `direct.video_poll`, `direct.upscale_post` (status and timings), `direct.indeterminate` (a
   failure after the send), `direct.fallback_to_ui` (reason), `direct.start_rate_high` (more than
   8 submits started within 120 s on one profile), `mint.rearmed` and `mint.retried`. Set

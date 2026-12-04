@@ -22,6 +22,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.errors import (
     MediaUploadRejectedError,
     NetworkError,
+    ReferenceNotFoundError,
     WafRejectionError,
     WireFormatError,
     exit_code_for,
@@ -1297,18 +1298,7 @@ async def test_a_bare_mention_is_resolved_to_the_project_character_id(
     assert images[0].transport == "direct_http"
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("names", [(), ("Skipper", "Skipper")])
-async def test_a_mention_with_no_or_several_matches_falls_back_before_any_post(
-    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, names: tuple[str, ...]
-) -> None:
-    monkeypatch.setattr(
-        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
-    )
-    monkeypatch.setattr(
-        "gflow_cli.api.transports.direct_http._images.read_project",
-        AsyncMock(return_value=_project_with(*names)),
-    )
+def _no_post_transport(transport: DirectHttpTransport) -> list[bool]:
     posts: list[bool] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -1319,13 +1309,107 @@ async def test_a_mention_with_no_or_several_matches_falls_back_before_any_post(
         )
 
     transport._http_transport = httpx.MockTransport(handler)
+    return posts
+
+
+@pytest.mark.asyncio
+async def test_a_mention_with_several_matches_falls_back_before_any_post(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._images.read_project",
+        AsyncMock(return_value=_project_with("Skipper", "Skipper")),
+    )
+    posts = _no_post_transport(transport)
     ui = _watch_ui(transport)
     req = GenerateImageRequest(prompt="Skipper on a pier", reference_entity_names=("Skipper",))
     with pytest.raises(DirectAttemptEnded) as ended:
         await transport.generate_images(project_id="proj-123", request=req)
-    assert ended.value.outcome == NotSent(f"character_matches:{len(names)}")
+    assert ended.value.outcome == NotSent("character_matches:2")
     assert ui == []  # the transport never runs the UI path; the loop does
     assert posts == []
+
+
+@pytest.mark.asyncio
+async def test_a_mention_the_project_read_lacks_is_refused_with_exit_32(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1682: the project read proves the name absent, so the UI picker is never driven.
+
+    A ``NotSent`` here made the retry loop fall back to the picker, whose miss on the CLI
+    ended in a ``Locator.click`` timeout instead of the typed refusal the catalog gives."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._images.read_project",
+        AsyncMock(return_value=_project_with("Mate")),
+    )
+    posts = _no_post_transport(transport)
+    ui = _watch_ui(transport)
+    req = GenerateImageRequest(
+        prompt="NoSuchName1333 by a window", reference_entity_names=("NoSuchName1333",)
+    )
+    with pytest.raises(ReferenceNotFoundError) as caught:
+        await transport.generate_images(project_id="proj-123", request=req)
+    assert exit_code_for(caught.value) == 32
+    assert "NoSuchName1333" in caught.value.detail
+    assert caught.value.charged == "no"
+    assert "gflow character list" in (caught.value.remediation_hint or "")
+    assert ui == []
+    assert posts == []
+
+
+@pytest.mark.asyncio
+async def test_a_stale_entity_id_still_falls_back_before_any_post(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An id the read does not hold is not refused here: the UI decides, as before."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._images.read_project",
+        AsyncMock(return_value=_project_with("Skipper")),
+    )
+    posts = _no_post_transport(transport)
+    req = GenerateImageRequest(
+        prompt="Skipper on a pier",
+        reference_entities=("entity-stale",),
+        reference_entity_names=("Skipper",),
+    )
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.generate_images(project_id="proj-123", request=req)
+    assert ended.value.outcome == NotSent("character_matches:0")
+    assert posts == []
+
+
+@pytest.mark.asyncio
+async def test_the_built_frame_reports_the_references_its_body_carries(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1682: the direct route's twin of ``migrated.image_submit_guarded``: the media and
+    character ids read back from the ogiZ0b body that is sent, not from the request."""
+    from structlog.testing import capture_logs
+
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._images.read_project",
+        AsyncMock(return_value=_project_with("Mate", "Skipper")),
+    )
+    transport._http_transport = _shell_and(httpx.Response(200, text=_valid_ogiz0b_text()))
+    req = GenerateImageRequest(prompt="Skipper on a pier", reference_entity_names=("Skipper",))
+    with capture_logs() as logs:
+        await transport.generate_images(project_id="proj-123", request=req)
+    built = [e for e in logs if e["event"] == "direct.frame_built"]
+    assert built, logs
+    assert (built[-1]["body_media"], built[-1]["body_characters"]) == (0, 1)
+    assert built[-1]["entity_ids"] == ["entity-1"]
 
 
 @pytest.mark.asyncio

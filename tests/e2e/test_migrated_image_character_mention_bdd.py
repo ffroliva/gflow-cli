@@ -12,6 +12,10 @@ media options share one DOM shape, and an image captioned with the character's n
 ranked above the character. Only the real composer shows whether the committed chip is
 still an entity and whether the ``ogiZ0b`` submit carries its id.
 
+A one-character text-to-image runs on the direct route, which resolves the name from
+the project read and posts the ``ogiZ0b`` itself; the steps then read the body it built
+(``direct.frame_built``) instead of the UI guard's (#1682).
+
 **Cost.** $0 in credits; two images from Flow's daily image quota. Each run adds images
 whose captions may start with the character's name — which is the case this protects.
 """
@@ -144,29 +148,40 @@ def _log_events(stderr: str) -> list[dict[str, Any]]:
     return events
 
 
-@then("the submit carried exactly the character and no other reference")
-def _cli_entity(world: dict[str, Any]) -> None:
-    events = _log_events(world["proc"].stderr)
+def _assert_body_carried(events: list[dict[str, Any]], *, media: int) -> None:
+    """The submitted ogiZ0b body carried exactly one CHARACTER and ``media`` images.
+
+    The body is the evidence on both routes (#1682): a character rides the entity slot and a
+    same-named media asset would ride the media slot, so ``(media, 1)`` read from the body
+    is what proves the character, not the asset, was bound. The UI route reads the body its
+    submit guard intercepted; the direct route reads the body it built and then posted.
+    """
+    if any(e.get("event") == "direct.image_post" for e in events):
+        built = [e for e in events if e.get("event") == "direct.frame_built"]
+        assert built, "the direct route posted without reporting its frame"
+        body = built[-1]
+        assert (body["body_media"], body["body_characters"]) == (media, 1), body
+        assert len(body["entity_ids"]) == 1 and body["entity_ids"][0], body
+        return
     attached = [e for e in events if e.get("event") == "migrated.character_entities_attached"]
-    assert attached, "no character was attached"
+    assert attached, "no character was attached on the UI route"
     entity_ids = attached[-1]["entity_ids"]
     assert len(entity_ids) == 1 and entity_ids[0], attached[-1]
     guarded = [e for e in events if e.get("event") == "migrated.image_submit_guarded"]
-    # The guard holds the ogiZ0b body to EXACTLY the expected references: "passed" with
-    # one character and no media means nothing leaked into the generation (#723).
+    # The guard holds the ogiZ0b body to EXACTLY the expected references: "passed" means
+    # nothing leaked into the generation (#723).
     assert guarded and guarded[-1]["outcome"] == "passed", guarded
-    assert (guarded[-1]["body_media"], guarded[-1]["body_characters"]) == (0, 1), guarded
+    assert (guarded[-1]["body_media"], guarded[-1]["body_characters"]) == (media, 1), guarded
+
+
+@then("the submit carried exactly the character and no other reference")
+def _cli_entity(world: dict[str, Any]) -> None:
+    _assert_body_carried(_log_events(world["proc"].stderr), media=0)
 
 
 @then("the submit carried exactly the uploaded image and the character")
 def _cli_entity_and_media(world: dict[str, Any]) -> None:
-    guarded = [
-        e
-        for e in _log_events(world["proc"].stderr)
-        if e.get("event") == "migrated.image_submit_guarded"
-    ]
-    assert guarded and guarded[-1]["outcome"] == "passed", guarded
-    assert (guarded[-1]["body_media"], guarded[-1]["body_characters"]) == (1, 1), guarded
+    _assert_body_carried(_log_events(world["proc"].stderr), media=1)
 
 
 @when(parsers.parse('the MCP image tool generates "{template}"'))
@@ -195,14 +210,4 @@ def _mcp_ok(world: dict[str, Any]) -> None:
     assert result["status"] == "completed", result
     files = [Path(p) for p in result["files"]]
     assert files and all(p.exists() and p.stat().st_size > 10_000 for p in files), files
-    attached = [
-        e
-        for e in world["capture"].entries
-        if e.get("event") == "migrated.character_entities_attached"
-    ]
-    assert attached and attached[-1]["entity_ids"][0], "the queued run attached no character"
-    guarded = [
-        e for e in world["capture"].entries if e.get("event") == "migrated.image_submit_guarded"
-    ]
-    assert guarded and guarded[-1]["outcome"] == "passed", guarded
-    assert (guarded[-1]["body_media"], guarded[-1]["body_characters"]) == (0, 1), guarded
+    _assert_body_carried(list(world["capture"].entries), media=0)
