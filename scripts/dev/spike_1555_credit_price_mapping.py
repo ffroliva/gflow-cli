@@ -4,9 +4,10 @@ PRE-REGISTERED READINGS (written before the live run):
 
 * ``HTrJv`` usage entries carry ``entry[4] = [[tier, [[null, cost]]], ...]``. For each
   selection below, the DOM quote equals the ``x1`` cost of the usage key that selection
-  bills under for exactly one tier on both profiles: the mapping holds for that selection.
-* A quote that matches no tier's cost, or matches different tiers across selections on one
-  profile, falsifies the mapping for that model.
+  bills under for at least one tier (several can tie, so the quote does not identify the
+  account's tier): the mapping holds for that selection.
+* A quote that matches no tier's cost, or shares no common tier across a profile's selections,
+  falsifies the mapping for that model.
 * A quote for count ``x2`` equal to twice the ``x1`` quote confirms the count multiplier;
   anything else is recorded as observed.
 * A selection whose control cannot be applied, or with no quote element, is UNMEASURED.
