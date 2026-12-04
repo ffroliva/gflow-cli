@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -217,6 +218,53 @@ def test_apply_tool_option_no_tools_is_identity() -> None:
     assert sent == "cat"
     assert original is None
     assert applied is None
+
+
+def test_apply_tool_option_forwards_storyboard_panels(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    apply = Mock(return_value=ExpansionResult("chase", "expanded", True))
+    monkeypatch.setattr(_cli_helpers, "apply_tool", apply)
+    _, _, applied = _cli_helpers.apply_tool_option(
+        "chase", ("storyboard:panels=6",), category="video", quiet=True
+    )
+    assert apply.call_args.args[2] == {"panels": "6"}
+    assert applied is not None and applied.params_dict() == {"panels": "6"}
+
+
+def test_apply_tool_option_validates_panels_before_expanding_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import click
+
+    from gflow_cli import _cli_helpers
+
+    apply = Mock()
+    monkeypatch.setattr(_cli_helpers, "apply_tool", apply)
+    with pytest.raises(click.UsageError, match="panels"):
+        _cli_helpers.apply_tool_option(
+            "chase", ("creative-director", "storyboard:panels=0"), category="video", quiet=True
+        )
+    apply.assert_not_called()
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "21", "99", "abc", "true"])
+def test_image_t2i_rejects_invalid_panels_before_generation_setup(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--tool", f"storyboard:panels={value}"]
+    )
+    assert result.exit_code == 2, result.output
+    assert "panels" in result.output
+    resolve_profile.assert_not_called()
 
 
 def test_apply_tool_option_warns_and_falls_back_when_expansion_fails(monkeypatch) -> None:

@@ -27,6 +27,40 @@ def test_build_instruction_appends_domain() -> None:
     assert len(instr) > len(base)
 
 
+@pytest.mark.parametrize("panels", [1, 6, 20])
+def test_build_instruction_requests_exact_panel_count(panels: int) -> None:
+    instruction = build_instruction(get_tool("storyboard").config, None, panels=panels)
+    assert instruction.endswith(f"Produce exactly {panels} panels.\n\nUser prompt: ")
+
+
+def test_storyboard_without_panels_keeps_template_default() -> None:
+    config = get_tool("storyboard").config
+    assert "default is 4" in config.system_template
+    assert build_instruction(config, None, panels=None) == config.system_template.rstrip() + (
+        "\n\nUser prompt: "
+    )
+
+
+@pytest.mark.parametrize("panels", [0, -1, 21, True, False, "abc", "4.5", 4.5])
+def test_build_instruction_rejects_invalid_panels(panels: object) -> None:
+    with pytest.raises(ValueError, match=r"panels.*1.*20"):
+        build_instruction(get_tool("storyboard").config, None, panels=panels)
+
+
+def test_apply_tool_sends_panel_count_in_model_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GFLOW_CLI_LLM_API_KEY", "test-key")
+    reset_settings()
+    reply = {"choices": [{"message": {"content": "A chase in six shots."}}]}
+    with patch("gflow_cli.tools.expander._default_transport", return_value=reply) as transport:
+        result = apply_tool(get_tool("storyboard"), "chase", {"panels": "6"}, category="video")
+
+    assert result.was_expanded
+    system, user = transport.call_args.args[1]["messages"]
+    assert system["role"] == "system"
+    assert "Produce exactly 6 panels." in system["content"]
+    assert user == {"role": "user", "content": "chase"}
+
+
 def test_apply_tool_unwraps_secret_llm_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     """The default-expander path must hand PromptExpander the RAW key string,
     not the SecretStr wrapper (issue #474) — otherwise the gateway would get
