@@ -260,3 +260,40 @@ def test_reference_definitions_and_markdown_escaped_destinations(
     )
     unresolved = list(_gen._unresolved_relative_links())
     assert unresolved == ["UNRESOLVED-LINK: website/docs/SYNTHETIC.md:2: missing.md"]
+
+
+def test_nested_parens_indented_code_block_boundaries_and_char_refs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "PLAN.md").touch()
+    (docs / "plan(v1(draft)).md").touch()
+    (docs / "café.md").touch()
+    (web / "café.md").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+
+    source = (
+        "    [IndentedCode](missing.md)\n\n"
+        "- `open\n"
+        "- [Plan](../PLAN.md) close`\n\n"
+        "[Nested](plan(v1(draft)).md) and [Entity](caf&eacute;.md#a--b)\n"
+    )
+    rendered = _gen.render("SYNTHETIC.md", source)
+    assert "    [IndentedCode](missing.md)" in rendered
+    assert "](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)" in rendered
+    assert (
+        "[Nested](https://github.com/ffroliva/gflow-cli/blob/main/docs/plan%28v1%28draft%29%29.md)"
+        in rendered
+    )
+    assert "[Entity](caf%C3%A9.md#a-b)" in rendered
+
+    (web / "SYNTHETIC.md").write_text(
+        "    [IndentedCode](missing.md)\n[Entity](caf&eacute;.md#a-b)\n",
+        encoding="utf-8",
+    )
+    assert list(_gen._unresolved_relative_links()) == []

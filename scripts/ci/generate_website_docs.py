@@ -18,6 +18,7 @@ Usage:
 
 from __future__ import annotations
 
+import html
 import posixpath
 import re
 import sys
@@ -107,10 +108,14 @@ def _source_for(dest_name: str) -> Path | None:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})(.*)")
-_MD_ESCAPE = re.compile(r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])")
+_INDENTED_CODE = re.compile(r"(?: {4}|\t)")
+_BLOCK_BREAK = re.compile(r"[ \t]*(?:\r?\n|$|#|(?:-|[*+]|\d+[.)])[ \t]|>|`{3,}|~{3,})")
+_MD_UNESCAPE = re.compile(
+    r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
+    r"|(&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
+)
 _TITLE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\((?:\\.|[^()\\])*\))'
-_DEST_PART = r"(?:<((?:[^>\n\\]|\\.)+)>|((?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))+))"
-_DESTINATION = re.compile(rf"\(\s*{_DEST_PART}(?:\s+{_TITLE})?\s*\)")
+_DEST_TAIL = re.compile(rf"(?:\s+{_TITLE})?\s*\)")
 _REF_DEF = re.compile(
     rf"(?m)^[ \t]{{0,3}}\[(?![ \t]*\])(?:[^\]\n\\]|\\[^\n])+\]:[ \t]*(?:\r?\n[ \t]*)?"
     rf"(?:<((?:[^>\n\\]|\\.)+)>|((?:[^\s\\]|\\.)+))(?:[ \t]+{_TITLE})?[ \t]*(?=$|\r?\n)"
@@ -118,7 +123,10 @@ _REF_DEF = re.compile(
 
 
 def _unescape_md(value: str) -> str:
-    return _MD_ESCAPE.sub(r"\1", value)
+    return _MD_UNESCAPE.sub(
+        lambda m: m[1] if m[1] is not None else html.unescape(m[2]),
+        value,
+    )
 
 
 def _mask_inline_code(text: str) -> str:
@@ -142,11 +150,9 @@ def _mask_inline_code(text: str) -> str:
         close_end = -1
         while j < n:
             if text[j] == "\n":
-                # CommonMark code spans cannot cross blank lines.
-                rest = text[j + 1 :]
-                if rest.startswith("\n") or re.match(r"[ \t]+\n", rest):
+                if _BLOCK_BREAK.match(text, j + 1):
                     break
-            if text[j] == "`":
+            elif text[j] == "`":
                 c_end = j
                 while c_end < n and text[c_end] == "`":
                     c_end += 1
@@ -167,11 +173,14 @@ def _mask_inline_code(text: str) -> str:
 
 
 def _mask_code(text: str) -> str:
-    """Hide code without shifting the positions of link destinations in the source."""
-    lines = []
+    """Hide fenced and indented code blocks and inline code spans without shifting indices."""
+    lines: list[str] = []
     fence = ""
+    prev_blank = True
+    in_indented = False
     for line in text.splitlines(keepends=True):
-        marker = _FENCE.match(line)
+        is_blank = not line.strip()
+        marker = _FENCE.match(line) if not in_indented else None
         inside = bool(fence)
         if marker:
             run, info = marker.groups()
@@ -179,8 +188,67 @@ def _mask_code(text: str) -> str:
                 fence = ""
             elif not fence and (run.startswith("~") or "`" not in info):
                 fence = run
-        lines.append(re.sub(r"[^\n]", " ", line) if inside or fence else line)
+        if inside or fence:
+            lines.append(re.sub(r"[^\n]", " ", line))
+            prev_blank = False
+            continue
+        if is_blank:
+            lines.append(line)
+            prev_blank = True
+            continue
+        if (prev_blank or in_indented) and _INDENTED_CODE.match(line):
+            in_indented = True
+            lines.append(re.sub(r"[^\n]", " ", line))
+        else:
+            in_indented = False
+            lines.append(line)
+        prev_blank = False
     return _mask_inline_code("".join(lines))
+
+
+def _parse_inline_destination(prose: str, pos: int) -> tuple[int, int, int] | None:
+    """Parse ``(dest [title])`` starting right after ``]``, handling nested parens."""
+    n = len(prose)
+    if pos >= n or prose[pos] != "(":
+        return None
+    i = pos + 1
+    while i < n and prose[i].isspace():
+        i += 1
+    if i >= n:
+        return None
+    if prose[i] == "<":
+        dest_start = i + 1
+        i = dest_start
+        while i < n and prose[i] not in ">\r\n":
+            i += 2 if prose[i] == "\\" else 1
+        if i >= n or prose[i] != ">":
+            return None
+        dest_end = i
+        i += 1
+    else:
+        dest_start = i
+        depth = 0
+        while i < n:
+            ch = prose[i]
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif ch.isspace() or ord(ch) < 32:
+                break
+            elif ch == "(":
+                depth += 1
+                i += 1
+            elif ch == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+                i += 1
+            else:
+                i += 1
+        if depth != 0 or i == dest_start:
+            return None
+        dest_end = i
+    tail = _DEST_TAIL.match(prose, i)
+    return (dest_start, dest_end, tail.end()) if tail else None
 
 
 def _is_relative_target(target: str) -> bool:
@@ -217,13 +285,13 @@ def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
             depth = 0
         elif kind == "]" and depth:
             depth -= 1
-            match = _DESTINATION.match(prose, tok_end)
-            if match:
-                dest_start, dest_end = match.span(1 if match[1] is not None else 2)
+            parsed = _parse_inline_destination(prose, tok_end)
+            if parsed is not None:
+                dest_start, dest_end, tail_end = parsed
                 target = text[dest_start:dest_end]
                 if _is_relative_target(target):
                     yield dest_start, dest_end, target
-                cursor = match.end()
+                cursor = tail_end
 
 
 def _site_files() -> set[str]:
