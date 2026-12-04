@@ -156,6 +156,25 @@ def test_build_chrome_args_headless_opens_flow_once() -> None:
     assert "--headless=new" in args
 
 
+@pytest.mark.parametrize(
+    ("platform", "expected_mock_keychain"),
+    [
+        ("darwin", True),
+        ("linux", False),
+        ("win32", False),
+    ],
+)
+def test_build_chrome_args_uses_mock_keychain_on_macos_only(
+    monkeypatch: pytest.MonkeyPatch, platform: str, expected_mock_keychain: bool
+) -> None:
+    """macOS Chrome ignores --password-store=basic and needs --use-mock-keychain (#1787)."""
+    monkeypatch.setattr("gflow_cli.auth.real_chrome.sys.platform", platform)
+    args = _build_chrome_args("chrome", Path("prof"), headless=False)
+    assert "--password-store=basic" in args
+    assert ("--use-mock-keychain" in args) is expected_mock_keychain
+    assert args[-1] == GEMINI_URL
+
+
 # ---------------------------------------------------------------------------
 # _await_chrome_close — cancellation terminates + reaps the child
 # ---------------------------------------------------------------------------

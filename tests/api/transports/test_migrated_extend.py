@@ -1856,6 +1856,7 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     assert "upload any video" not in hint
     assert "once per account" not in hint
     assert "--password-store=basic" in hint  # #222
+    assert "--use-mock-keychain" in hint  # #1787
     assert "macOS" in hint
     assert "gflow serve" in hint
     assert "gflow mcp run" in hint
