@@ -400,7 +400,7 @@ async def _prepare_video_composer(
     request: GenerateVideoRequest,
     project_id: str | None,
     unported: str | None,
-    composer: MigratedComposer | None = None,
+    composer: MigratedComposer,
 ) -> tuple[str, MigratedComposer, str]:
     from gflow_cli.api.transports import agent_only_composer as agent
 
@@ -415,7 +415,6 @@ async def _prepare_video_composer(
                 "--project <id> (see `gflow project list` / `gflow project create`)"
             ),
         )
-    composer = composer or MigratedComposer()
     with nothing_submitted():
         surface = await composer.ensure_editor_for(page, pid, needs_classic=needs_classic)
     if surface != "agent_only" and unported is not None:

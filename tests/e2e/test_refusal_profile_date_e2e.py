@@ -55,6 +55,8 @@ _MODELS = [
 @pytest.fixture
 def running(e2e_profile_dir: Path, e2e_env: dict[str, str]) -> Iterator[dict[str, Any]]:
     """A sentinel snapshot on the running profile, restored afterwards."""
+    if os.environ.get("GFLOW_CLI_E2E_RUN_VIDEO", "") != "1":
+        pytest.skip("set GFLOW_CLI_E2E_RUN_VIDEO=1 (capped at 1 credit; submits are aborted)")
     project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
     if not project:
         pytest.skip("set GFLOW_CLI_E2E_PROJECT to an existing flow.google.com project")
