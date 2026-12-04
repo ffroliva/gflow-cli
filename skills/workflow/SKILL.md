@@ -1,0 +1,144 @@
+---
+name: workflow
+version: "1.0"
+description: >
+  Use when handed a gflow-cli GitHub issue number, a pull request number, or a
+  feature request, and the whole development lifecycle should run from it —
+  "work issue #N", "take PR #N", "build X". The single entry point: it gathers
+  context, decides whether the problem is valid, picks the lane (bug, feature,
+  pull request) and drives the existing /gflow: skills in order, spec first,
+  test first, each with its gate. It routes; it never restates the skills it calls.
+---
+
+# `workflow` — one entry point from an issue, a PR or a request to a reviewable PR
+
+Every phase here is owned by another skill. This file says **which skill, in what
+order, what artifact proves it ran, and when the run stops.** The steps themselves live
+in the linked skills; the pipeline and its continuation table live in
+[AGENTS.md § Standard Workflow Sequence](../../AGENTS.md#standard-workflow-sequence);
+the bug route lives in [issue-resolve § The Bug Lane](../issue-resolve/SKILL.md). Do not
+copy them here — a second copy of a checklist drifts.
+
+## Standing rules — every phase, every lane
+
+- **Spec before code.** The spec is the `Scenario:` blocks from
+  [scenario](../scenario/SKILL.md) and the tasks in the [plan](../plan/SKILL.md). No
+  production code is written before both exist, except in the Bug Lane, whose
+  regression test is its spec.
+- **Test first.** A failing test that fails for the expected reason precedes every
+  change; then the smallest change that passes it. Where the harness provides an
+  engineering-standards mode (for example `/ub-mode`), load it before the first edit.
+- **Hexagonal boundaries.** Domain logic stays free of Playwright, HTTP and file I/O;
+  Flow, the browser and the filesystem stay behind adapters. YAGNI is a review
+  dimension (D14 in [pr-council-review](../pr-council-review/SKILL.md)), not a taste.
+- **The two laws hold unchanged:** the Iron Law (a touched Flow surface gets its e2e
+  run, or a named external blocker) and MCP parity (every CLI capability has an MCP
+  twin or a recorded reason) — [AGENTS.md § Working discipline](../../AGENTS.md#working-discipline--verify-before-you-act).
+- **The action envelope is inherited, never relaxed:**
+  [issue-resolve § Autonomy envelope](../issue-resolve/SKILL.md#autonomy-envelope-the-action-contract).
+  The run ends at a pull request a human merges. It never merges, never marks a PR
+  ready, never pushes to `main` or `develop`, and never spends Veo credits without the
+  maintainer's explicit consent in this session.
+- **A STOP from any skill ends the run.** Report it with its artifact; do not route
+  around it.
+- **Keep a run log** at `.local/workflow/<ref>.md` (`<ref>` = `issue-N`, `pr-N` or a
+  slug; `.local/` is excluded from git). Append one entry per phase: the verdict, the
+  artifact path, each decision with its reason, each dead end, each skipped phase with
+  its reason. The log is what makes the run resumable.
+
+## Phase 0 — Intake
+
+1. **Classify the argument.** A number is an issue or a PR; ask GitHub which:
+   `gh api repos/{owner}/{repo}/issues/<N> --jq '.pull_request != null'`
+   (`true` → PR lane input). Free text → feature lane with no issue.
+2. **Resume, do not restart.** If `.local/workflow/<ref>.md` exists, read it and continue
+   at the first phase without an exit artifact.
+3. **Check what is already in flight** — open PRs and branches that name the same issue
+   (`gh pr list --search "<N>"`, `git ls-remote origin`). Another PR owning the work
+   stops the run until it is reconciled.
+4. **Gather context:** the issue or PR body and every comment, linked issues and PRs,
+   [docs/INDEX.md](../../docs/INDEX.md) for the touched area, and
+   [known-issues](../known-issues/SKILL.md) when auth or reCAPTCHA is involved. For a
+   request that may already be served, search the command surface first
+   (`docs/USAGE.md`, `docs/CAPABILITIES.md`, `gflow --help --json`).
+
+**Exit:** the run log exists with the input, its type, and the in-flight result.
+
+## Phase 1 — Is the problem valid? (gate)
+
+| Input | Skill | Continue when | Stop when |
+|---|---|---|---|
+| Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG`, `LIKELY-BUG` → Bug lane | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX` — the drafted reply goes to the maintainer, nothing is posted |
+| Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
+| Pull request | the premise check below | the PR addresses a valid problem → PR lane | it solves a different problem, or the underlying issue fails this gate |
+
+**The premise check** (features and PRs): restate the problem in one sentence, find
+where the code and the docs already handle it, and say what is missing. For a PR, re-read
+the linked issue (or the PR body when there is none) and judge whether the change solves
+*that* problem or a narrower one. External PRs follow
+[GITHUB § Scenario Matrix](../../docs/GITHUB.md#scenario-matrix).
+
+**Any claim that a Flow surface is broken, missing or impossible** — from the reporter
+or from your own reading — goes through [spike](../spike/SKILL.md) before a verdict.
+
+**Exit:** a verdict in the run log, with its evidence.
+
+## Phase 2 — Run the lane
+
+### Bug lane
+
+Run [issue-resolve](../issue-resolve/SKILL.md) end to end. It owns the Bug Lane
+(spike → root cause → BDD → TDD → fix → e2e), its predict gate for transport, auth,
+selector and schema changes, `/gflow:check`, the draft PR and the council review. Then
+continue at Phase 3.
+
+### Feature lane — spec-driven
+
+| # | Skill | Runs when | Exit artifact |
+|---|---|---|---|
+| 1 | [spike](../spike/SKILL.md) | the Flow surface's behaviour is unmeasured or an absence is claimed | `docs/superpowers/spikes/<date>-<slug>.md` |
+| 2 | [predict](../predict/SKILL.md) | the change touches a transport, auth, selectors or a schema | GO / CAUTION (STOP ends the run) |
+| 3 | [scenario](../scenario/SKILL.md) | always | `Scenario:` blocks, bound per their surface |
+| 4 | [plan](../plan/SKILL.md) | always | `docs/superpowers/plans/<date>-<slug>/PLAN.md`, reviewed |
+| 5 | orchestrate *or* in-session | see below | every plan task checked |
+| 6 | [check](../check/SKILL.md) | always | all gates green |
+| 7 | [pr-council-review](../pr-council-review/SKILL.md) | always (pre-PR: `/gflow:branch-review`) | consensus GREEN, findings fixed test-first |
+| 8 | `pytest -m e2e` → [live-verify](../live-verify/SKILL.md) | a Flow surface was touched | the e2e result, or the named blocker |
+| 9 | [doc-review](../doc-review/SKILL.md), scoped to the changed docs | docs or operator-facing behaviour changed | verdict and fix list applied |
+| 10 | open the PR, then [sonar](../sonar/SKILL.md) | always | PR open, SonarCloud gate green |
+
+**Step 5 — execution.** When the plan has several independent tasks and the harness
+provides the `plan-orchestrator` and `execute-orchestrated` skills, hand the reviewed
+plan to `plan-orchestrator` (it builds the task ledger) and run it with
+`execute-orchestrated`. Otherwise execute in this session, one task at a time from
+[status](../status/SKILL.md), each test first. Either way the plan is frozen: a task that
+cannot be done as written goes back to step 4, not into an improvised change.
+
+A step skipped by its "Runs when" column is recorded in the run log with the reason.
+Skipping step 3, 4, 6, 7 or 10 is not available.
+
+### Pull request lane
+
+1. [pr-council-review](../pr-council-review/SKILL.md) on the PR — it triages every review
+   comment, including automated ones.
+2. Fix accepted findings test first on the PR's branch (for a fork PR, the maintainer
+   decides whether to take it over; see [GITHUB.md](../../docs/GITHUB.md)).
+3. [check](../check/SKILL.md), then steps 8–10 of the feature lane as they apply.
+
+## Phase 3 — Hand off
+
+Report, from the run log: the input and its verdict, every phase with its artifact or its
+recorded skip reason, what was verified by a run and what is blocked (and by what), the
+PR link, and the next phase named by the
+[Pipeline Continuation Mandate](../../AGENTS.md#pipeline-continuation-mandate). Leave the
+worktree clean: no untracked scratch files outside `.local/`.
+
+## Common mistakes
+
+| Mistake | Correction |
+|---|---|
+| Writing code before the verdict | Phase 1 is a gate; an invalid issue has no fix |
+| Copying a skill's steps into the run | Load the skill and follow it; this file only orders them |
+| Treating a skipped phase as done | A skip is a log entry with a reason, not an artifact |
+| Calling the run finished at "tests pass" | The run finishes at a PR with its gates and its e2e result, or a named blocker |
+| Merging or marking ready "to save time" | Outside the envelope; a human does both |
