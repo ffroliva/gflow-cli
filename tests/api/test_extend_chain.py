@@ -24,7 +24,7 @@ import pytest
 
 from gflow_cli.api.extend_chain import ExtendChainResult, run_extend_chain
 from gflow_cli.api.video_extend import ExtendStarted
-from gflow_cli.errors import WafRejectionError
+from gflow_cli.errors import WafRejectionError, WireFormatError, is_retryable
 
 MEDIA = "b9458021-fc2d-4d95-ab53-cf844c6f1079"
 PROJECT = "7d3d6bd9-a39f-4c2d-b772-146e73e539cf"
@@ -346,6 +346,55 @@ async def test_value_error_from_poll_keeps_in_flight_segment_uncertain() -> None
     assert result.error.operation_id == "media-1"
     assert "retry" not in (result.error.remediation_hint or "").lower()
     assert isinstance(result.error.__cause__, ValueError)
+
+
+@pytest.mark.asyncio
+async def test_untyped_poll_error_returns_result_with_reconcile_1761() -> None:
+    """#1761: an untyped poll failure never escapes, and is not reported as a wire format
+    error: only a ``ValueError`` from the parser is."""
+
+    class _PollRuntimeError(_FakeClient):
+        async def poll_video_status(self, media_id: str, **_k: Any) -> Any:
+            raise RuntimeError("page went away")
+
+    result = await run_extend_chain(
+        _PollRuntimeError(), media_id=MEDIA, project_id=PROJECT, scene_id=SCENE, prompts=["a"]
+    )
+
+    assert result.error is not None
+    assert (result.error.charged, result.error.resolved_next_action()) == ("maybe", "reconcile")
+    assert is_retryable(result.error) is False
+    assert not isinstance(result.error, WireFormatError)
+    assert "page went away" in (result.error.detail or "")
+    assert result.error.operation_id == "media-1"
+    assert isinstance(result.error.__cause__, RuntimeError)
+
+
+@pytest.mark.asyncio
+async def test_a_failing_on_submitted_keeps_the_segments_and_the_spend_1761() -> None:
+    """#1761: the recorder hook fails after Flow took segment 2; nothing billed is lost."""
+    calls: list[str] = []
+
+    def on_submitted(started: ExtendStarted) -> None:
+        calls.append(started.media_id)
+        if len(calls) == 2:
+            raise RuntimeError("recorder broke")
+
+    result = await run_extend_chain(
+        _FakeClient(),
+        media_id=MEDIA,
+        project_id=PROJECT,
+        scene_id=SCENE,
+        prompts=["a", "b"],
+        on_submitted=on_submitted,
+    )
+
+    assert result.error is not None
+    assert result.completed_media_ids == [calls[0]]
+    assert result.credits_spent == 20
+    assert result.error.operation_id == calls[1]
+    assert (result.error.charged, result.error.resolved_next_action()) == ("yes", "reconcile")
+    assert result.error.retryable is False
 
 
 @pytest.mark.asyncio

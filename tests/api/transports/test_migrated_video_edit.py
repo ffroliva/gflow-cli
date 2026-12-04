@@ -141,7 +141,7 @@ def composer(monkeypatch: pytest.MonkeyPatch, files: dict[str, Path]) -> MagicMo
 
     fake.submit_and_observe = AsyncMock(side_effect=submit)
     fake.download = AsyncMock(return_value=files["out"])
-    monkeypatch.setattr(edit_mod, "MigratedComposer", lambda: fake)
+    monkeypatch.setattr(edit_mod, "MigratedComposer", lambda **_: fake)
     monkeypatch.setattr(
         edit_mod,
         "upload_video_for_mention",

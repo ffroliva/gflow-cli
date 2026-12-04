@@ -374,6 +374,10 @@ log = structlog.get_logger(__name__)
 class MigratedComposer(SubmitObserveMixin):
     """Settings → prompt → submit → observe, against the migrated editor."""
 
+    def __init__(self, profile_dir: Path | None = None) -> None:
+        # #1767: the running profile, whose catalog snapshot dates a model refusal.
+        self._profile_dir = profile_dir
+
 
 # Moved bodies call MigratedComposer.fetch_mp4(...) and tests patch the class.
 _mc_media.MigratedComposer = MigratedComposer
@@ -396,7 +400,7 @@ async def _prepare_video_composer(
     request: GenerateVideoRequest,
     project_id: str | None,
     unported: str | None,
-    composer: MigratedComposer | None = None,
+    composer: MigratedComposer,
 ) -> tuple[str, MigratedComposer, str]:
     from gflow_cli.api.transports import agent_only_composer as agent
 
@@ -411,7 +415,6 @@ async def _prepare_video_composer(
                 "--project <id> (see `gflow project list` / `gflow project create`)"
             ),
         )
-    composer = composer or MigratedComposer()
     with nothing_submitted():
         surface = await composer.ensure_editor_for(page, pid, needs_classic=needs_classic)
     if surface != "agent_only" and unported is not None:
@@ -530,6 +533,7 @@ async def run_video(
     poll_timeout_s: float,
     download: bool,
     on_started: VideoStartedCallback | None,
+    profile_dir: Path | None = None,
 ) -> VideoResult:
     """The migrated-host twin of the labs ``_generate_video_locked`` tail: same
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
@@ -545,7 +549,7 @@ async def run_video(
     """
     unported = _unported_form(request)
     pid, composer, surface = await _prepare_video_composer(
-        page, request, project_id, unported, MigratedComposer()
+        page, request, project_id, unported, MigratedComposer(profile_dir=profile_dir)
     )
     log.info("migrated.dispatch", project_id=pid, mode=request.mode.value)
     if surface == "agent_only":
