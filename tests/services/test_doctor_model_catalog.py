@@ -81,6 +81,19 @@ def test_a_family_flow_added_is_info_not_a_warning(read: _Read) -> None:
     assert "gflow update" in finding.remediation
 
 
+def test_a_credit_price_change_is_info_naming_it(read: _Read) -> None:
+    """#1555: gflow caps by Flow's own quote, so a price change informs and never warns."""
+    priced = [["veo_3_1_t2v_lite", None, None, None, [[1, [[None, 12]]]]]]
+    read.payload = [
+        [[*f[:1], priced, *f[2:]] if f[3] == "veo_3_1_lite" else f for f in _recorded()]  # type: ignore[index]
+    ]
+
+    [finding] = doctor.check_model_catalog(_on())  # type: ignore[arg-type]
+
+    assert finding.severity == "info"
+    assert "credit cost of veo_3_1_t2v_lite (tier 1) changed 10 -> 12" in finding.summary
+
+
 def test_a_family_flow_removed_is_a_warning(read: _Read) -> None:
     read.payload = [[f for f in _recorded() if f[3] != "veo_3_1_lite"]]  # type: ignore[index]
 

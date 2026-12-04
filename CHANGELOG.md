@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gflow doctor`'s `models.catalog_drift` check reports a changed credit price as `info`
+  (`credit cost of KEY (tier N) changed WAS -> NOW`), with no extra Flow call: each usage
+  entry of Flow's `HTrJv` model catalog carries its credit cost per tier, and on 2026-12-04
+  that cost times the output count equalled Flow's pre-submit quote for all 23 measured
+  settings (Omni 1.2 Flash, Omni 1.1 Flash, Veo 3.1 Lite, Fast and Quality) on two accounts
+  ([#1555](https://github.com/ffroliva/gflow-cli/issues/1555)).
+
 ## [0.113.0] — 2026-12-04
 
 ### Added

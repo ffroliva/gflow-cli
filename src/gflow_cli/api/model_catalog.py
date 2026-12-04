@@ -4,8 +4,9 @@ Flow marks the model families it is retiring: the model menu captions them "Leav
 and its model catalog — the ``HTrJv`` batchexecute reply sent on every project load — carries
 the date. Each family there is ``[display_name, usages, enabled, family_key, alias, _,
 [year, month, day]]`` (measured 2026-11-19; the date slot is present on exactly the families the
-menu captions as leaving). Usage entries carry more (cost per tier, duration, limits), but only
-the family fields are relied on: the usage slots were read from one capture.
+menu captions as leaving). Usage entries carry more (cost per tier, duration, limits); of those
+only the cost slot is read: its credits per output equal Flow's pre-submit quote for every
+setting measured on 2026-12-04 (:data:`CREDIT_COSTS`, #1555).
 
 gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
@@ -19,6 +20,7 @@ the test suite, Flow's live reply in ``gflow doctor`` (check ``models.catalog_dr
 family is either mapped (:data:`FAMILY_KEY`, :data:`IMAGE_FAMILY`) or listed in
 :data:`IGNORED_FAMILIES` with its reason. Video usage keys are not mapped one by one: gflow
 selects a video model by family, so only the image keys gflow sends on the wire are checked.
+A tracked key whose credit cost moved is reported as :attr:`Drift.PRICE`, never as a break.
 """
 
 from __future__ import annotations
@@ -95,7 +97,37 @@ IGNORED_FAMILIES: Mapping[str, str] = MappingProxyType(
     }
 )
 
+#: Credits per output by Flow's tier id, for the usage keys whose pre-submit quote was measured
+#: equal to these catalog costs (23 settings x 2 accounts, 2026-12-04; #1555,
+#: ``tests/fixtures/flow_credit_quotes.json``). ``None``: the tier is not offered that key.
+CREDIT_COSTS: Mapping[str, Mapping[int, int | None]] = MappingProxyType(
+    {
+        "macaron_cookie_t2v_3s_360p": {1: 3, 2: 3, 3: 3},
+        "macaron_cookie_t2v_4s_360p": {1: 4, 2: 4, 3: 4},
+        "macaron_cookie_t2v_6s_360p": {1: 6, 2: 6, 3: 6},
+        "macaron_cookie_t2v_8s_360p": {1: 8, 2: 8, 3: 8},
+        "macaron_cookie_t2v_10s_360p": {1: 10, 2: 10, 3: 10},
+        "macaron_cookie_t2v_3s": {1: 9, 2: 9, 3: 9},
+        "macaron_cookie_t2v_4s": {1: 12, 2: 12, 3: 12},
+        "macaron_cookie_t2v_6s": {1: 18, 2: 18, 3: 18},
+        "macaron_cookie_t2v_8s": {1: 24, 2: 24, 3: 24},
+        "macaron_cookie_t2v_10s": {1: 30, 2: 30, 3: 30},
+        "abra_t2v_4s_360p": {1: 4, 2: 4, 3: 4},
+        "abra_t2v_6s_360p": {1: 5, 2: 5, 3: 5},
+        "abra_t2v_8s_360p": {1: 6, 2: 6, 3: 6},
+        "abra_t2v_10s_360p": {1: 7, 2: 7, 3: 7},
+        "abra_t2v_4s": {1: 7, 2: 7, 3: 7},
+        "abra_t2v_6s": {1: 10, 2: 10, 3: 10},
+        "abra_t2v_8s": {1: 12, 2: 12, 3: 12},
+        "abra_t2v_10s": {1: 15, 2: 15, 3: 15},
+        "veo_3_1_t2v_lite": {1: 10, 2: 10, 3: 5},
+        "veo_3_1_t2v_fast": {1: 20, 2: 20, 3: None},
+        "veo_3_1_t2v": {1: 100, 2: 100, 3: 100},
+    }
+)
+
 _DATE_SLOT = 6
+_COST_SLOT = 4  # in a usage entry: [[tier, [[null, credits]]], ...]
 
 
 def retires_on(model: VideoModel) -> date | None:
@@ -115,6 +147,9 @@ class ModelFamily:
     #: ``False`` when the date slot is missing or unparseable, so ``retires_on=None`` there
     #: means "unknown", not "Flow withdrew the date" (only a present, literally null slot does).
     date_readable: bool = True
+    #: ``(usage_key, tier, credits)`` per readable cost slot; ``credits`` is ``None`` where the
+    #: tier is not offered that key (#1555).
+    costs: tuple[tuple[str, int, int | None], ...] = ()
 
 
 class CatalogSource(StrEnum):
@@ -342,6 +377,31 @@ def _usage_keys(node: list[object]) -> tuple[str, ...]:
     return tuple(str(usage[0]) for usage in entries if usage and isinstance(usage[0], str))
 
 
+def _tier_cost(slot: object) -> tuple[int, int | None] | None:
+    """One ``[tier, [[null, credits]]]`` slot; ``[tier, [null, []]]`` is a tier not offered."""
+    pair = _as_list(slot)
+    if pair is None or len(pair) != 2 or type(pair[0]) is not int:
+        return None
+    body = _as_list(pair[1]) or []
+    first = _as_list(body[0]) if body else None
+    if first is not None and len(first) == 2 and type(first[1]) is int:
+        return pair[0], first[1]
+    if body == [None, []]:
+        return pair[0], None
+    return None
+
+
+def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
+    found: list[tuple[str, int, int | None]] = []
+    for usage in (_as_list(u) for u in _as_list(node[1]) or []):
+        if not usage or not isinstance(usage[0], str) or len(usage) <= _COST_SLOT:
+            continue
+        for slot in _as_list(usage[_COST_SLOT]) or []:
+            if (cost := _tier_cost(slot)) is not None:
+                found.append((usage[0], *cost))
+    return tuple(found)
+
+
 def parse_htrjv_families(payload: object) -> list[ModelFamily]:
     """Every model family in an ``HTrJv`` payload (or a list of family entries), in order.
 
@@ -364,6 +424,7 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
                     retires_on=when,
                     usages=_usage_keys(node),
                     date_readable=readable,
+                    costs=_usage_costs(node),
                 )
             )
             return
@@ -397,6 +458,7 @@ class Drift(StrEnum):
     ADDED = "added"  # news with no mapping: a new family or key, a video date new/later/withdrawn
     RETIRED = "retired"  # a mapped video family gone from one day before its retirement date
     IGNORED = "ignored"  # a family gflow deliberately does not use changed
+    PRICE = "price"  # a tracked key's credit cost changed (#1555): Flow's own quote still caps
     BREAK = "break"  # a mapped family, key or date changed before it was due to
 
 
@@ -473,4 +535,22 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
         else:
             kind = Drift.IGNORED if family.key in IGNORED_FAMILIES else Drift.ADDED
         diffs.append(Difference(kind, _date_change(family.key, was, family.retires_on)))
-    return diffs
+    return diffs + _price_changes(families)
+
+
+def _credits(value: int | None) -> str:
+    return "not offered" if value is None else str(value)
+
+
+def _price_changes(families: Sequence[ModelFamily]) -> list[Difference]:
+    """Each tracked key's cost per tier against :data:`CREDIT_COSTS`; absent ones are skipped."""
+    live = {(key, tier): credits for f in families for key, tier, credits in f.costs}
+    return [
+        Difference(
+            Drift.PRICE,
+            f"credit cost of {key} (tier {tier}) changed {_credits(was)} -> {_credits(now)}",
+        )
+        for key, tiers in CREDIT_COSTS.items()
+        for tier, was in tiers.items()
+        if (key, tier) in live and (now := live[key, tier]) != was
+    ]
