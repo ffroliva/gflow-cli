@@ -91,7 +91,8 @@ checked.
       version and a second load listing the extension; `read_clip` returns the extension after
       two loads.
 - [ ] Also red: a listing that never shows the named version ends at the deadline with no
-      other version taken, and stays bounded when the listing grace is zero.
+      other version taken, and stays bounded when the listing grace is zero; and a stale reply
+      from load 1, or an unrelated frame, arriving on load 2 does not start load 2's grace.
 - [ ] `_As29sWatch` resets its grace timer per load, and ends a load that lists records but not
       the named version once the grace has passed, so the existing loop reloads, paced so a zero
       grace cannot spin. It applies only when a version is named and a URL is required (the
@@ -112,6 +113,11 @@ checked.
       whole post-acceptance span, poll and download/save, with the existing
       `attach_submit_evidence` (with the quote where the route has one); the labs extend chain
       treats any non-`GFlowError` poll failure as it treats `ValueError`.
+- [ ] The save after `run_extend` (`write_asset_async` in `_flow_media_edit.py`
+      `extend_video_migrated`) moves inside the evidence wrapper, so a save failure after an
+      accepted extend carries the id and the quote. Red test for it.
+- [ ] The labs extend chain updates `spent` first and runs `on_submitted` inside the
+      post-acceptance `try`, routed through `_poll_failure`. Red test for it.
 - [ ] One CLI `--json` and one MCP error-payload assertion show the ids, `charged: maybe` and
       `retryable: false`.
 - [ ] `docs/ERRORS.md` lists the new routes.
@@ -123,12 +129,15 @@ checked.
 
 ## Task 6: A page closed after the submit click is not retryable (#1761, route 4)
 
-- [ ] Red: a page closed during the submit click in `submit_and_observe` is reported with
+- [ ] Red: a page closed anywhere from the submit click to the parsed reply in
+      `submit_and_observe` (the click, the listing read, the reply wait) is reported with
       `retryable: false`, `charged: maybe` and `next_action: reconcile`, not as exit 15; a page
-      closed before the click stays retryable.
-- [ ] The window reuses `_is_target_closed` and raises `_outcome_unknown` with `next_action`
-      set to `reconcile` at the raise site. The image twin (`submit_images_and_observe`) is
-      included when it shares the code; otherwise it is filed.
+      closed before the click stays retryable. The same red test for
+      `submit_images_and_observe`.
+- [ ] Both windows reuse `_is_target_closed` and raise `_outcome_unknown` with `next_action`
+      set to `reconcile` at the raise site.
+- [ ] `docs/ERRORS.md`: the sentence "Any other failure at or after the click keeps the class
+      default" is corrected to describe the closed-page case.
 - [ ] e2e: a hermetic browser test (real Chromium, a local page that closes itself on the click
       event) proves the classification against Playwright's real closed-page error, with no
       second submit. Closing a live Flow page after a video submit would spend credits on a
@@ -182,3 +191,24 @@ Seats: Claude (`general-purpose` agent), Codex (`codex exec -s read-only`), Anti
     `submit_images_and_observe`, and update `docs/ERRORS.md` (the "any other failure keeps the
     class default" sentence).
 - Codex: re-run (the first round-2 call read no prompt); verdict recorded below when it lands.
+- Codex (re-run): GO, no remaining blocking findings.
+
+### Round 3 (2026-12-04)
+
+- Antigravity: GO-WITH-CHANGES: its round-2 items were recorded but not yet in the Task 4-6
+  checklists, and Task 4 lacked a test for a stale or unrelated frame on a later load. All
+  folded into the checklists above.
+
+### Round 4 (2026-12-04)
+
+- Antigravity: GO. Every seat has now returned GO: Claude (round 2), Codex (round 2 re-run),
+  Antigravity (round 4).
+
+## Execution notes
+
+- Task 4 (#1769): a live run with a 120 s wait made 16 route loads without the extension being
+  listed. A later read showed that the versions a load lists arrive together, and that Flow's
+  delay before listing a new version varies from about 50 s to more than three minutes
+  (`docs/superpowers/spikes/2026-12-04-extend-version-listing-lag.md`). The task leaves
+  v0.114.0 as a draft pull request; #1769 stays open until the slow case has a contract and
+  extend credits allow a measurement.
