@@ -264,16 +264,16 @@ gflow auth login --browser chrome
 | 类型 | 模型 | 别名 | 最长时长 / 参考图 |
 |---|---|---|---|
 | 视频 | Omni 1.2 Flash | `omni-1.2` | 15 秒，7 张参考图 |
-| 视频 | Omni Flash (1.1) | `omni-flash` | 10 秒，7 张参考图；Flow 将于 2026-12-05 停用 |
-| 视频 | Veo 3.1 Quality | `veo-quality` | 8 秒；Flow 将于 2026-12-05 停用 |
-| 视频 | Veo 3.1 Fast | `veo-fast` | 8 秒，3 张参考图；Flow 将于 2026-12-05 停用 |
+| 视频 | Omni Flash (1.1) | `omni-flash` | 10 秒，7 张参考图；Flow 将于 2026-12-07 停用 |
+| 视频 | Veo 3.1 Quality | `veo-quality` | 8 秒；Flow 将于 2026-12-07 停用 |
+| 视频 | Veo 3.1 Fast | `veo-fast` | 8 秒，3 张参考图；Flow 将于 2026-12-07 停用 |
 | 视频 | Veo 3.1 Lite | `veo-lite` | 8 秒，3 张参考图 |
 | 图片 | Nano Banana 2.1 | `nano2` | 10 张参考图 |
 | 图片 | Nano Banana Pro | `nano-pro` | 10 张参考图 |
 | 图片 | Nano Banana 2 Lite | `nano2-lite` | 3 张参考图 |
 | 图片 | Imagen 4（不在 Flow 自己的菜单中） | `imagen4` | 3 张参考图 |
 
-对于 Flow 将于 2026-12-05 停用的三个模型，请改用 `veo-lite` 或 `omni-1.2`（[已知问题](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-05)）。
+对于 Flow 将于 2026-12-07 停用的三个模型，请改用 `veo-lite` 或 `omni-1.2`（[已知问题](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。
 
 视频支持 16:9 和 9:16；图片支持 16:9、4:3、1:1、3:4 和 9:16。你的账号能看到哪些模型和时长取决于你的 Flow 套餐；`gflow capabilities` 会报告当前安装能驱动的功能。
 

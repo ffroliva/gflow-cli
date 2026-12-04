@@ -75,6 +75,7 @@ from gflow_cli.api.transports.migrated_composer import (
     VIDEO_MODEL_MENU_MATCHERS,
     ModelMenuMatcher,
     _raise_if_out_of_credits,  # pyright: ignore[reportPrivateUsage]
+    attach_submit_evidence,
 )
 from gflow_cli.api.video import Aspect, Mode, VideoModel, VideoResult, VideoStarted, VideoStatus
 from gflow_cli.errors import (
@@ -1503,11 +1504,12 @@ class AgentOnlyComposer(_AgentSettingsMixin):
         )
         run.seen_before = frozenset(baseline)
         if kind == "video":
-            media = await self._await_video(
-                page, run, count, baseline, baseline_head, on_first_media, read_listing
-            )
-            self.quoted_credits = run.quoted_credits
-            return media
+            try:
+                return await self._await_video(
+                    page, run, count, baseline, baseline_head, on_first_media, read_listing
+                )
+            finally:  # a failure after the gate still reports its quote (#1761)
+                self.quoted_credits = run.quoted_credits
         return await self._await_images(page, run, count, baseline)
 
     async def _await_video(
@@ -1956,27 +1958,38 @@ async def run_agent_video(
         confirm="always" if request.max_credits is not None else confirm,
     )
 
+    started_ids: list[str] = []
+
     def started(media_id: str) -> object:
+        started_ids.append(media_id)  # before the callback: Flow may bill this clip (#1761)
         if on_started is None:
             return None
         return on_started(VideoStarted(media_id=media_id, project_id=project_id))
 
     try:
-        (media,) = await composer.generate(
-            page,
-            compose_video_directive(
-                request.prompt, request.duration, _VIDEO_ASPECT_LABEL[request.aspect]
-            ),
-            kind="video",
-            count=1,
-            budget_s=poll_timeout_s,
-            max_credits=request.max_credits,
-            on_first_media=started,
-            read_listing=lambda budget_s: read_project_listing(page, project_id, budget_s=budget_s),
+        try:
+            (media,) = await composer.generate(
+                page,
+                compose_video_directive(
+                    request.prompt, request.duration, _VIDEO_ASPECT_LABEL[request.aspect]
+                ),
+                kind="video",
+                count=1,
+                budget_s=poll_timeout_s,
+                max_credits=request.max_credits,
+                on_first_media=started,
+                read_listing=lambda budget_s: read_project_listing(
+                    page, project_id, budget_s=budget_s
+                ),
+            )
+        finally:
+            await _restore_quietly(composer, page, snapshot)
+        local_path = await download_video(page, media.src, media.uuid, save) if download else None
+    except Exception as exc:
+        attach_submit_evidence(
+            exc, quoted_credits=getattr(composer, "quoted_credits", None), started_ids=started_ids
         )
-    finally:
-        await _restore_quietly(composer, page, snapshot)
-    local_path = await download_video(page, media.src, media.uuid, save) if download else None
+        raise
     return VideoResult(
         status=VideoStatus(media_id=media.uuid, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
         local_path=local_path,

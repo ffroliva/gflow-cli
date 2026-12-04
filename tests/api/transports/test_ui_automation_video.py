@@ -714,6 +714,28 @@ class TestGenerateVideoGuards:
         await transport.generate_video(request=req, download=False)
 
     @pytest.mark.asyncio
+    async def test_poll_error_after_parse_names_the_media_1761(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1761: Flow accepted the submit, so an untyped poll failure names the media."""
+        transport = UiAutomationTransport()
+        transport._page = _mock_async_page()
+        transport._setup_done = True
+        monkeypatch.setattr(transport, "_enter_editor", AsyncMock())
+        monkeypatch.setattr(transport, "_send_prompt", AsyncMock())
+        monkeypatch.setattr(transport, "_dismiss_blocking_overlays", AsyncMock())
+        _stub_video_helpers(
+            monkeypatch,
+            generate_resp={"status": 200, "url": _T2V_URL, "body": {"media": [{"name": "v"}]}},
+        )
+        boom = RuntimeError("status listener broke")
+        monkeypatch.setattr(VideoGenerationMixin, "_poll_video_status", AsyncMock(side_effect=boom))
+        with pytest.raises(RuntimeError) as info:
+            await transport.generate_video(request=GenerateVideoRequest(prompt="x"), download=False)
+        assert info.value is boom
+        assert getattr(boom, "completed_media_ids", None) == ["v"]
+
+    @pytest.mark.asyncio
     async def test_i2v_routes_to_frames_and_attach(self, monkeypatch: pytest.MonkeyPatch) -> None:
         transport = UiAutomationTransport()
         transport._page = _mock_async_page()

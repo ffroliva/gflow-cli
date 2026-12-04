@@ -186,7 +186,7 @@ async def test_resolve_catalog_reads_live_maps_index_6_and_caches_snapshot(
 
     assert first.source is CatalogSource.LIVE
     assert first.observed_at == _T0
-    assert first.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)
+    assert first.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 7)
     assert first.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
     assert first.retires_on(VideoModel.VEO_3_1_QUALITY) is None
     assert first.retires_on(VideoModel.VEO_3_1_LITE) == date(2027, 2, 1)
@@ -220,8 +220,8 @@ async def test_only_a_null_date_slot_withdraws_a_date_unreadable_ones_keep_the_s
 
     for now in (_T0, _T0 + timedelta(hours=1)):  # the live read, then the snapshot
         res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=now)
-        assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)  # "abra": string
-        assert res.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 5)  # short row
+        assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 7)  # "abra": string
+        assert res.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 7)  # short row
         assert res.retires_on(VideoModel.VEO_3_1_QUALITY) is None  # withdrawn
         assert res.model_provenance(VideoModel.OMNI_FLASH) == (CatalogSource.STATIC, None)
 
@@ -237,7 +237,7 @@ async def test_a_payload_with_no_readable_date_slot_is_not_recorded(
     res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
 
     assert res.source is CatalogSource.STATIC
-    assert res.retires_on(VideoModel.VEO_3_1_QUALITY) == date(2026, 12, 5)
+    assert res.retires_on(VideoModel.VEO_3_1_QUALITY) == date(2026, 12, 7)
     assert not (pdir / svc.SNAPSHOT_FILENAME).exists()
 
 
@@ -290,7 +290,7 @@ async def test_refresh_failure_falls_back_to_fresh_snapshot_then_static(
     )
     assert expired.source is CatalogSource.STATIC
     assert expired.observed_at is None
-    assert expired.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 5)
+    assert expired.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 7)
 
 
 @pytest.mark.asyncio
@@ -315,7 +315,7 @@ async def test_wire_errors_fall_back_to_static_without_browser(
     resolved = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
     assert resolved.source is CatalogSource.STATIC
     assert resolved.observed_at is None
-    assert resolved.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)
+    assert resolved.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 7)
 
 
 @pytest.mark.asyncio
@@ -393,7 +393,7 @@ def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
 
     # Without snapshot -> static.
     assert svc.retires_on_local(VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0) == date(
-        2026, 12, 5
+        2026, 12, 7
     )
 
     # With fresh snapshot -> snapshot value.
@@ -417,5 +417,5 @@ def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
     # Expired snapshot -> static fallback.
     assert svc.retires_on_local(
         VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0 + timedelta(hours=25)
-    ) == date(2026, 12, 5)
+    ) == date(2026, 12, 7)
     assert os.environ.get("GFLOW_CLI_WIRE_READS") == "0"

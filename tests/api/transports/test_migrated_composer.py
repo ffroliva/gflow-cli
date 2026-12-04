@@ -29,7 +29,12 @@ from structlog.testing import capture_logs
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.transports import _mc_submit_observe, _mc_upload_frame, migrated_composer
+from gflow_cli.api.transports import (
+    _mc_common,
+    _mc_submit_observe,
+    _mc_upload_frame,
+    migrated_composer,
+)
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
 from gflow_cli.errors import (
     EXIT_CODE_MAP,
@@ -616,7 +621,7 @@ class FakePage:
         self.keyboard = FakeKeyboard(self)
         self.gotos: list[str] = []
         self.selector_calls: list[str] = []
-        self._handlers: dict[str, list[Any]] = {"response": [], "request": []}
+        self._handlers: dict[str, list[Any]] = {"response": [], "request": [], "close": []}
         self._pending_lig: re.Pattern[str] | None = None
         # (url, text) or (url, text, http_status) — the status defaults to 200, so an
         # existing 2-tuple keeps working and a non-200 reply is expressible.
@@ -763,6 +768,8 @@ class FakePage:
             if scope is not None and scope.items and scope.items[0] != "pane":
                 return FakeLocator(self, "group", [])  # a menu pane has no option groups
             return FakeLocator(self, "group", list(dom.groups) if dom.pane_open else [])
+        if css == _mc_common.IMAGE_ASPECT_MENU_TRIGGER:
+            return FakeLocator(self, "aspect-trigger", [])  # the radio variant (#1772)
         if css == "[role='radio']":
             if scope is not None and scope.items and scope.items[0] != "pane":
                 return FakeLocator(self, "radio", [])
@@ -780,10 +787,11 @@ class FakePage:
 
             loc.filter = _filter  # type: ignore[method-assign]
             return loc
-        if css == "button":
-            # only ever narrowed by a ligature: arrow_drop_down (model) or arrow_forward (submit)
+        if css in ("button", f"button:not({_mc_common.IMAGE_ASPECT_MENU_TRIGGER})"):
+            # only ever narrowed by a ligature: arrow_drop_down (model) or arrow_forward (submit);
+            # this pane has no aspect dropdown, so the picker's exclusion changes nothing (#1772)
             return _ButtonLocator(self)
-        if css == "[role='radiogroup'], [role='menuitem']":
+        if css == "[role='radiogroup'], [role='menuitem'], [role='menuitemradio']":
             # `_close_pane` narrows to overlays that are OURS — the settings pane and the
             # model menu — so a snackbar or tooltip in the same CDK container is left
             # alone. Marker locator; the pane filter below decides per overlay.

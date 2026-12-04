@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from gflow_cli.api.transports.agent_only_composer import gate_quoted_credits
@@ -389,3 +391,28 @@ async def test_agent_video_with_pending_clip_but_no_approved_gate_stops_immediat
         await composer._await_video(page, run, 1, set(), None, AsyncMock(), None)
     assert caught.value.charged == "maybe"
     assert caught.value.next_action == "reconcile"
+
+
+@pytest.mark.asyncio
+async def test_agent_video_failure_after_the_quote_keeps_the_quote_1761(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure after the gate quoted the run still reports that quote (#1761)."""
+    from unittest.mock import AsyncMock
+
+    from gflow_cli.api.transports import agent_only_composer as agent
+
+    composer = agent.AgentOnlyComposer()
+    monkeypatch.setattr(composer, "_open_chat", AsyncMock())
+    monkeypatch.setattr(composer, "_gate_baseline", AsyncMock(return_value=0))
+    monkeypatch.setattr(composer, "_video_baseline", AsyncMock(return_value=(set(), None)))
+    monkeypatch.setattr(composer, "_submit", AsyncMock())
+
+    async def quoted_then_failed(_page: Any, run: Any, *_: Any) -> None:
+        run.quoted_credits = 20
+        raise RuntimeError("download broke after the gate was approved")
+
+    monkeypatch.setattr(composer, "_await_video", quoted_then_failed)
+    with pytest.raises(RuntimeError):
+        await composer.generate(object(), "x", kind="video", count=1, budget_s=60)  # type: ignore[arg-type]
+    assert composer.quoted_credits == 20
