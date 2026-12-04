@@ -1,0 +1,1062 @@
+{
+ "_comment": "Flow's pre-submit credit quote (settings pane, x count) beside the HTrJv cost slot of the usage key each selection bills under, trimmed to those keys (#1555). Written by scripts/dev/spike_1555_credit_price_mapping.py --write-fixture.",
+ "recorded": "2026-12-04",
+ "accounts": [
+  {
+   "account": "A",
+   "quotes": [
+    {
+     "selection": "omni-1.2 3s 360p",
+     "key": "macaron_cookie_t2v_3s_360p",
+     "count": 1,
+     "quote": 3
+    },
+    {
+     "selection": "omni-1.2 4s 360p",
+     "key": "macaron_cookie_t2v_4s_360p",
+     "count": 1,
+     "quote": 4
+    },
+    {
+     "selection": "omni-1.2 6s 360p",
+     "key": "macaron_cookie_t2v_6s_360p",
+     "count": 1,
+     "quote": 6
+    },
+    {
+     "selection": "omni-1.2 8s 360p",
+     "key": "macaron_cookie_t2v_8s_360p",
+     "count": 1,
+     "quote": 8
+    },
+    {
+     "selection": "omni-1.2 10s 360p",
+     "key": "macaron_cookie_t2v_10s_360p",
+     "count": 1,
+     "quote": 10
+    },
+    {
+     "selection": "omni-1.2 3s 720p",
+     "key": "macaron_cookie_t2v_3s",
+     "count": 1,
+     "quote": 9
+    },
+    {
+     "selection": "omni-1.2 4s 720p",
+     "key": "macaron_cookie_t2v_4s",
+     "count": 1,
+     "quote": 12
+    },
+    {
+     "selection": "omni-1.2 6s 720p",
+     "key": "macaron_cookie_t2v_6s",
+     "count": 1,
+     "quote": 18
+    },
+    {
+     "selection": "omni-1.2 8s 720p",
+     "key": "macaron_cookie_t2v_8s",
+     "count": 1,
+     "quote": 24
+    },
+    {
+     "selection": "omni-1.2 10s 720p",
+     "key": "macaron_cookie_t2v_10s",
+     "count": 1,
+     "quote": 30
+    },
+    {
+     "selection": "omni-1.2 8s 720p x2",
+     "key": "macaron_cookie_t2v_8s",
+     "count": 2,
+     "quote": 48
+    },
+    {
+     "selection": "omni-flash 4s 360p",
+     "key": "abra_t2v_4s_360p",
+     "count": 1,
+     "quote": 4
+    },
+    {
+     "selection": "omni-flash 6s 360p",
+     "key": "abra_t2v_6s_360p",
+     "count": 1,
+     "quote": 5
+    },
+    {
+     "selection": "omni-flash 8s 360p",
+     "key": "abra_t2v_8s_360p",
+     "count": 1,
+     "quote": 6
+    },
+    {
+     "selection": "omni-flash 10s 360p",
+     "key": "abra_t2v_10s_360p",
+     "count": 1,
+     "quote": 7
+    },
+    {
+     "selection": "omni-flash 4s 720p",
+     "key": "abra_t2v_4s",
+     "count": 1,
+     "quote": 7
+    },
+    {
+     "selection": "omni-flash 6s 720p",
+     "key": "abra_t2v_6s",
+     "count": 1,
+     "quote": 10
+    },
+    {
+     "selection": "omni-flash 8s 720p",
+     "key": "abra_t2v_8s",
+     "count": 1,
+     "quote": 12
+    },
+    {
+     "selection": "omni-flash 10s 720p",
+     "key": "abra_t2v_10s",
+     "count": 1,
+     "quote": 15
+    },
+    {
+     "selection": "veo-lite default",
+     "key": "veo_3_1_t2v_lite",
+     "count": 1,
+     "quote": 10
+    },
+    {
+     "selection": "veo-lite x2",
+     "key": "veo_3_1_t2v_lite",
+     "count": 2,
+     "quote": 20
+    },
+    {
+     "selection": "veo-fast default",
+     "key": "veo_3_1_t2v_fast",
+     "count": 1,
+     "quote": 20
+    },
+    {
+     "selection": "veo-quality default",
+     "key": "veo_3_1_t2v",
+     "count": 1,
+     "quote": 100
+    }
+   ]
+  },
+  {
+   "account": "B",
+   "quotes": [
+    {
+     "selection": "omni-1.2 3s 360p",
+     "key": "macaron_cookie_t2v_3s_360p",
+     "count": 1,
+     "quote": 3
+    },
+    {
+     "selection": "omni-1.2 4s 360p",
+     "key": "macaron_cookie_t2v_4s_360p",
+     "count": 1,
+     "quote": 4
+    },
+    {
+     "selection": "omni-1.2 6s 360p",
+     "key": "macaron_cookie_t2v_6s_360p",
+     "count": 1,
+     "quote": 6
+    },
+    {
+     "selection": "omni-1.2 8s 360p",
+     "key": "macaron_cookie_t2v_8s_360p",
+     "count": 1,
+     "quote": 8
+    },
+    {
+     "selection": "omni-1.2 10s 360p",
+     "key": "macaron_cookie_t2v_10s_360p",
+     "count": 1,
+     "quote": 10
+    },
+    {
+     "selection": "omni-1.2 3s 720p",
+     "key": "macaron_cookie_t2v_3s",
+     "count": 1,
+     "quote": 9
+    },
+    {
+     "selection": "omni-1.2 4s 720p",
+     "key": "macaron_cookie_t2v_4s",
+     "count": 1,
+     "quote": 12
+    },
+    {
+     "selection": "omni-1.2 6s 720p",
+     "key": "macaron_cookie_t2v_6s",
+     "count": 1,
+     "quote": 18
+    },
+    {
+     "selection": "omni-1.2 8s 720p",
+     "key": "macaron_cookie_t2v_8s",
+     "count": 1,
+     "quote": 24
+    },
+    {
+     "selection": "omni-1.2 10s 720p",
+     "key": "macaron_cookie_t2v_10s",
+     "count": 1,
+     "quote": 30
+    },
+    {
+     "selection": "omni-1.2 8s 720p x2",
+     "key": "macaron_cookie_t2v_8s",
+     "count": 2,
+     "quote": 48
+    },
+    {
+     "selection": "omni-flash 4s 360p",
+     "key": "abra_t2v_4s_360p",
+     "count": 1,
+     "quote": 4
+    },
+    {
+     "selection": "omni-flash 6s 360p",
+     "key": "abra_t2v_6s_360p",
+     "count": 1,
+     "quote": 5
+    },
+    {
+     "selection": "omni-flash 8s 360p",
+     "key": "abra_t2v_8s_360p",
+     "count": 1,
+     "quote": 6
+    },
+    {
+     "selection": "omni-flash 10s 360p",
+     "key": "abra_t2v_10s_360p",
+     "count": 1,
+     "quote": 7
+    },
+    {
+     "selection": "omni-flash 4s 720p",
+     "key": "abra_t2v_4s",
+     "count": 1,
+     "quote": 7
+    },
+    {
+     "selection": "omni-flash 6s 720p",
+     "key": "abra_t2v_6s",
+     "count": 1,
+     "quote": 10
+    },
+    {
+     "selection": "omni-flash 8s 720p",
+     "key": "abra_t2v_8s",
+     "count": 1,
+     "quote": 12
+    },
+    {
+     "selection": "omni-flash 10s 720p",
+     "key": "abra_t2v_10s",
+     "count": 1,
+     "quote": 15
+    },
+    {
+     "selection": "veo-lite default",
+     "key": "veo_3_1_t2v_lite",
+     "count": 1,
+     "quote": 10
+    },
+    {
+     "selection": "veo-lite x2",
+     "key": "veo_3_1_t2v_lite",
+     "count": 2,
+     "quote": 20
+    },
+    {
+     "selection": "veo-fast default",
+     "key": "veo_3_1_t2v_fast",
+     "count": 1,
+     "quote": 20
+    },
+    {
+     "selection": "veo-quality default",
+     "key": "veo_3_1_t2v",
+     "count": 1,
+     "quote": 100
+    }
+   ]
+  }
+ ],
+ "families": [
+  [
+   "Omni 1.2 Flash",
+   [
+    [
+     "macaron_cookie_t2v_4s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         12
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         12
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         12
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_6s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         18
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         18
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         18
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_8s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         24
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         24
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         24
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_10s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         30
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         30
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         30
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_3s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         9
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         9
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         9
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_4s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         4
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         4
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         4
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_6s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         6
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         6
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         6
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_8s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         8
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         8
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         8
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_10s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "macaron_cookie_t2v_3s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         3
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         3
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         3
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   true,
+   "macaron_cookie"
+  ],
+  [
+   "Omni 1.1 Flash",
+   [
+    [
+     "abra_t2v_4s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         7
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         7
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         7
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_6s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_8s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         12
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         12
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         12
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_10s",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         15
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         15
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         15
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_4s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         4
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         4
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         4
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_6s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         5
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         5
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         5
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_8s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         6
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         6
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         6
+        ]
+       ]
+      ]
+     ]
+    ],
+    [
+     "abra_t2v_10s_360p",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         7
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         7
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         7
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   true,
+   "abra"
+  ],
+  [
+   "Veo 3.1 - Lite",
+   [
+    [
+     "veo_3_1_t2v_lite",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         10
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         5
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   true,
+   "veo_3_1_lite"
+  ],
+  [
+   "Veo 3.1 - Fast",
+   [
+    [
+     "veo_3_1_t2v_fast",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         20
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         20
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        null,
+        []
+       ]
+      ]
+     ]
+    ]
+   ],
+   true,
+   "veo_3_1_fast"
+  ],
+  [
+   "Veo 3.1 - Quality",
+   [
+    [
+     "veo_3_1_t2v",
+     null,
+     null,
+     null,
+     [
+      [
+       1,
+       [
+        [
+         null,
+         100
+        ]
+       ]
+      ],
+      [
+       2,
+       [
+        [
+         null,
+         100
+        ]
+       ]
+      ],
+      [
+       3,
+       [
+        [
+         null,
+         100
+        ]
+       ]
+      ]
+     ]
+    ]
+   ],
+   true,
+   "veo_3_1_quality"
+  ]
+ ]
+}

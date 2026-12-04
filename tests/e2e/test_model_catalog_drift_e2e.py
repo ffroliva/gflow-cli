@@ -47,7 +47,7 @@ def test_doctor_compares_the_live_model_catalog(
     assert not check["summary"].startswith("skipped"), check
     if check["severity"] == "pass":
         assert check["summary"].endswith("families, all mapped"), check
-    else:
+    elif not check["summary"].startswith("Flow's credit prices changed"):  # #1555 price-only
         assert "difference(s) from gflow's model mapping" in check["summary"], check
     # #1775: gflow's static retirement dates agree with Flow's for every family that has one.
     assert "retirement date moved" not in check["summary"], check
