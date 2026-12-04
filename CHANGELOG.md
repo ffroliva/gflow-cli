@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `gflow video extend` (and its MCP twin `gflow_extend_video`) on flow.google.com no longer
+  exits 6 when Flow's finished reply names no video URL and the clip's route still lists
+  only the version before the extension. The download fallback now re-opens the route,
+  within the same 45-second wait, until the extension's own version is listed, and never
+  saves an older version in its place. A load that lists records but not that version ends
+  after the listing grace (and at least half a second); these reloads do not count against
+  the three loads allowed for a lost status reply, and `gflow data media --check` is
+  unchanged (#1769).
+
 ## [0.113.0] — 2026-12-04
 
 ### Added

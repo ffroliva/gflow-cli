@@ -67,8 +67,13 @@ SIGNED_URL_WAIT_S = 45.0
 
 #: Route loads within :data:`SIGNED_URL_WAIT_S` (#1484). ``as29s`` is sent once as the clip
 #: route loads; if Chrome evicts that reply body, an already loaded page will not send a
-#: second ``as29s`` without re-opening the route.
+#: second ``as29s`` without re-opening the route. Reloads for a version not listed yet
+#: (#1769) are not counted here: the wait's deadline bounds them.
 _SIGNED_URL_ATTEMPTS = 3
+
+#: The shortest a load lasts before it is re-opened for a version not listed yet (#1769),
+#: so a zero listing grace cannot turn the reloads into a spin.
+_RELOAD_FLOOR_S = 0.5
 
 #: Timeout for the first load of the clip route; the wait budget starts after it.
 _NAVIGATION_TIMEOUT_S = 90.0
@@ -107,11 +112,17 @@ class _As29sWatch:
     workflow_id: str | None = None
     #: The first record per workflow, in the order read.
     candidates: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
-    #: When the first record arrived, for the grace of :data:`_LISTING_GRACE_S`.
+    #: When the current load read its first record, for the grace of :data:`_LISTING_GRACE_S`.
     first_record_at: float | None = None
+    #: When the current load began, for :data:`_RELOAD_FLOOR_S`.
+    loaded_at: float = 0.0
     found: dict[str, Any] = field(default_factory=dict[str, Any])
     attempt: int = 0
     unreadable_on: int = 0
+    #: The load that listed records but not the named version once its grace passed (#1769).
+    unlisted_on: int = 0
+    #: Loads re-opened for a version not listed yet; they do not spend the lost-body attempts.
+    unlisted_reloads: int = 0
     #: Status codes of the ``as29s`` error replies read: a failed lookup, not absence.
     error_codes: list[int | None] = field(default_factory=list[int | None])
     #: Seconds spent, navigation included, once :func:`_watch_clip_route` returns.
@@ -121,8 +132,17 @@ class _As29sWatch:
 
     @property
     def waiting(self) -> bool:
-        """Still no record, and the current load has not lost its ``as29s`` body."""
-        return not self.found and self.unreadable_on != self.attempt
+        """Still no record, and the current load has neither lost its ``as29s`` body nor
+        listed only other versions of the clip than the named one."""
+        return not self.found and self.attempt not in (self.unreadable_on, self.unlisted_on)
+
+    def begin_load(self, now: float) -> None:
+        """Start the next load: its grace runs from its own first record (#1769)."""
+        if self.unlisted_on and self.unlisted_on == self.attempt:
+            self.unlisted_reloads += 1
+        self.attempt += 1
+        self.loaded_at = now
+        self.first_record_at = None
 
     def on_request(self, request: Any) -> None:
         if "as29s" in str(getattr(request, "url", "")):
@@ -144,8 +164,10 @@ class _As29sWatch:
         for rpcid, payload in parse_frames(text):
             if self.workflow_id is None and rpcid == LISTING_RPC:
                 self.workflow_id = current_workflow(payload, self.media_id)
-        _collect(text, media_id=self.media_id, into=self.candidates, require_url=self.require_url)
-        if self.candidates and self.first_record_at is None:
+        read = _collect(
+            text, media_id=self.media_id, into=self.candidates, require_url=self.require_url
+        )
+        if read and load == self.attempt and self.first_record_at is None:
             self.first_record_at = asyncio.get_running_loop().time()
         if self.workflow_id in self.candidates:
             self.found = self.candidates[self.workflow_id]
@@ -155,11 +177,20 @@ class _As29sWatch:
 
         A version the caller named stays strict for the download: another version of the
         clip is a different file. The status check takes any record, which shows the clip
-        exists."""
-        if self.found or not self.candidates or self.first_record_at is None:
+        exists.
+
+        Right after an extend the route can list only the older versions (#1769): a load
+        that read records but not the named one ends once its grace has passed, and no
+        sooner than :data:`_RELOAD_FLOOR_S` after it began, so the caller re-opens the
+        route. ``SIGNED_URL_WAIT_S`` still bounds the whole wait."""
+        if self.found or not self.candidates:
             return
-        named = self.workflow_id is not None
-        if (named and self.require_url) or now - self.first_record_at < grace_s:
+        since = None if self.first_record_at is None else now - self.first_record_at
+        if self.workflow_id is not None and self.require_url:
+            if since is not None and since >= grace_s and now - self.loaded_at >= _RELOAD_FLOOR_S:
+                self.unlisted_on = self.attempt
+            return
+        if grace_s and (since is None or since < grace_s):
             return
         self.found = next(iter(self.candidates.values()))
         log.info(
@@ -218,16 +249,17 @@ async def _watch_clip_route(
     try:
         # Total time is capped at the first navigation's timeout plus ``wait_s``: the wait
         # starts once the route has loaded, and a reload spends what is left of it.
-        while not watch.found and watch.attempt < _SIGNED_URL_ATTEMPTS:
+        while not watch.found and watch.attempt - watch.unlisted_reloads < _SIGNED_URL_ATTEMPTS:
             nav_timeout_s = _NAVIGATION_TIMEOUT_S if deadline is None else deadline - loop.time()
             if nav_timeout_s <= 0:
                 break
-            watch.attempt += 1
+            watch.begin_load(loop.time())
             log.info(
                 "migrated.recover_navigate",
                 project_id=project_id,
                 media_id=media_id,
                 attempt=watch.attempt,
+                unlisted_reloads=watch.unlisted_reloads,
             )
             url = _clip_url(project_id, media_id)
             if not await _open_route(
@@ -241,7 +273,8 @@ async def _watch_clip_route(
             if deadline is None:
                 deadline = loop.time() + wait_s
             # A healthy load keeps the whole remaining budget: re-opening the route would
-            # cancel an as29s still in flight. Only an observed unreadable body reloads.
+            # cancel an as29s still in flight. Only an observed unreadable body reloads, or
+            # a load that listed other versions than the named one (#1769).
             await watch.wait_out(page, deadline)
     finally:
         page.remove_listener("request", watch.on_request)
@@ -334,9 +367,13 @@ async def read_clip_record(
 
 def _collect(
     text: str, *, media_id: str, into: dict[str, dict[str, Any]], require_url: bool = True
-) -> None:
+) -> int:
     """Keep, per workflow, the first status record for *media_id* (with a URL, unless
-    ``require_url`` is off). An extended clip lists one workflow per version (#1352)."""
+    ``require_url`` is off). An extended clip lists one workflow per version (#1352).
+
+    Returns how many such records *text* carried, repeats included: a reload that lists
+    the same older version again still read a record (#1769)."""
+    read = 0
     for rpcid, payload in parse_frames(text):
         # Only the clip route's own status reply: the project load's `Zzl0ze` listing
         # carries this clip's record too, with an unsigned lh3 URL that answers 302
@@ -351,6 +388,7 @@ def _collect(
             continue
         if require_url and not record.video_url:
             continue
+        read += 1
         into.setdefault(
             record.workflow_id,
             {
@@ -361,6 +399,7 @@ def _collect(
                 "record": record,
             },
         )
+    return read
 
 
 async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_id: str) -> bytes:

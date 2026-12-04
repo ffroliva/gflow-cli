@@ -754,6 +754,57 @@ class TestExtendedClipVersion1352:
         assert page.fetched == []
 
     @pytest.mark.asyncio
+    async def test_a_named_version_not_listed_yet_reloads_the_route_1769(self) -> None:
+        """Right after an extend, the route can list only the previous version; a reload
+        a moment later lists the extension (live, 2026-12-03, #1769)."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        class _ListsLater(FakePage):
+            async def goto(self, url: str, **kw: Any) -> None:
+                older_only = [_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)]
+                self.frames = older_only if not self.gotos else _versions()
+                await super().goto(url, **kw)
+
+        page = _ListsLater()
+
+        workflow, _ = await read_clip(
+            page,  # pyright: ignore[reportArgumentType] - structural fake
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            workflow_id=CURRENT_WF,
+            wait_s=1.0,
+        )
+
+        assert workflow == CURRENT_WF
+        assert page.fetched == [CURRENT_URL]
+        assert len(page.gotos) == 2
+
+    @pytest.mark.asyncio
+    async def test_a_named_version_never_listed_reloads_a_bounded_number_of_times_1769(
+        self,
+    ) -> None:
+        """With a zero grace (this module's autouse fixture), the reloads are paced: the
+        wait ends at its deadline, no other version is taken, and the loads stay few."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        page = FakePage(frames=[_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)])
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        with pytest.raises(WireFormatError, match=CURRENT_WF):
+            await read_clip(
+                page,  # pyright: ignore[reportArgumentType] - structural fake
+                project_id=PROJECT_ID,
+                media_id=MEDIA_ID,
+                workflow_id=CURRENT_WF,
+                wait_s=1.2,
+            )
+
+        assert loop.time() - started >= 1.2
+        assert page.fetched == []
+        assert 2 <= len(page.gotos) <= 4
+
+    @pytest.mark.asyncio
     async def test_the_status_check_reports_the_current_version(self) -> None:
         page = FakePage(frames=[*_versions(), _listing_frame(CURRENT_WF)])
 
