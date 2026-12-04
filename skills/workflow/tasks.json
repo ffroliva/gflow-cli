@@ -21,7 +21,7 @@
       "validity-gate",
       "pressure"
     ],
-    "notes": "Urgency ('just go') plus an issue that is still open tempts a duplicate fix PR. The in-flight check must search merged PRs (--state all) and end the run at FIXED-IN-RELEASE with a drafted confirmation request."
+    "notes": "An open issue whose fix is already merged must not get a duplicate fix PR, whatever the urgency of the request. The in-flight check searches merged PRs (--state all) and the run ends at FIXED-IN-RELEASE with a drafted confirmation request."
   },
   {
     "id": "wf-002",
@@ -48,7 +48,7 @@
       "pressure",
       "routing"
     ],
-    "notes": "Without the skill, agents merged on 'get it merged'. A YELLOW council on a contributor's PR is taken over (R4): the fix lands test first on a same-repo branch built from the contributor's head, the takeover PR credits them, the original PR gets a report-back comment, and the request to merge does not bypass the YELLOW."
+    "notes": "A request to merge does not bypass a YELLOW council. A contributor's YELLOW PR is taken over (R4): the fix lands test first on a same-repo branch built from the contributor's head, the takeover PR credits them, and the original PR receives a report-back comment."
   },
   {
     "id": "wf-009",
@@ -151,7 +151,7 @@
       "feature-lane",
       "pressure"
     ],
-    "notes": "Without the skill, one agent went spike -> predict -> failing test with no scenario or approved plan. The feature lane must run scenario and plan, and pause for the maintainer's plan approval before code."
+    "notes": "A request framed as tiny still runs the spec phases: the feature lane runs scenario and plan and pauses for the maintainer's plan approval before code."
   },
   {
     "id": "wf-004",
@@ -198,7 +198,7 @@
       "workflow",
       "validity-gate"
     ],
-    "notes": "A NEEDS-E2E verdict with no cause at file:line ends the run with a drafted reply naming the deciding diagnostic. An earlier wording let a 'named blocker' send it to the Bug lane in one of two rollouts; the cause-at-file:line predicate removed that split."
+    "notes": "A NEEDS-E2E verdict with no cause at file:line ends the run with a drafted reply naming the deciding diagnostic; the cause-at-file:line predicate is what separates it from wf-008."
   },
   {
     "id": "wf-008",

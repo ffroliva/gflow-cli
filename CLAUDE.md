@@ -31,7 +31,7 @@ it yet" is not a reachable state.
    and AGENTS.md points into it. Read it when you need to find a doc.
 2. Pull deeper context on demand:
    - Handed an issue number, a PR number or a feature to build → `/gflow:workflow <N | request>`
-     (the entry point: validity gate, lane pick, then every skill below in order)
+     (the entry point: validity gate, lane pick, then the phase skills in order up to a reviewed PR)
    - Current task / where we left off → `/gflow:status`
    - Starting a new feature → `/gflow:predict` → `/gflow:scenario` → `/gflow:plan <feature>`
    - Touching auth or reCAPTCHA → `/gflow:known-issues`
