@@ -15,7 +15,7 @@ from gflow_cli.mcp.tasks_extension import TasksExtension
 from gflow_cli.mcp.tools import server, task_payload
 from gflow_cli.worker.queue import QueueRepository
 
-_RETIRING = {"type": "model_retiring", "model": "veo_3_1_fast", "retires_on": "2026-12-05"}
+_RETIRING = {"type": "model_retiring", "model": "veo_3_1_fast", "retires_on": "2026-12-07"}
 
 
 def _store(tmp_path: Path, model: object, status: str = "completed") -> DataStore:

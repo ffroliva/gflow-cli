@@ -3,7 +3,8 @@
 Doctor runs as a real subprocess with the direct read switched on. The check must have
 read and compared the catalog: ``pass`` (no drift), ``warn`` (a breaking difference) or
 ``info`` naming the differences (only additions, scheduled retirements or ignored families).
-A ``skipped`` info means nothing was read, which proves nothing, so it fails here.
+A ``skipped`` info means nothing was read, which proves nothing, so it fails here. No
+``retirement date moved`` line may name a family gflow lists as leaving (#1775).
 
 Opt-in: ``-m e2e_auth`` with ``GFLOW_CLI_E2E_PROFILE`` set. **Cost: zero.** One shell GET, one
 ``nzlxg`` balance read and one ``HTrJv`` catalog read; no browser, nothing generated.
@@ -48,3 +49,7 @@ def test_doctor_compares_the_live_model_catalog(
         assert check["summary"].endswith("families, all mapped"), check
     else:
         assert "difference(s) from gflow's model mapping" in check["summary"], check
+    # #1775: gflow's static retirement dates agree with Flow's for the three leaving families.
+    # Meaningful only while Flow still lists them (before 2026-12-07).
+    for key in ("abra", "veo_3_1_fast", "veo_3_1_quality"):
+        assert f"{key}: retirement date moved" not in check["summary"], check

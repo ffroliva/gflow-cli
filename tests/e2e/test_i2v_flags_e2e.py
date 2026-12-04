@@ -27,7 +27,7 @@ Criteria covered:
 
 I2V-FLAG-1 to 3 pass neither ``--model`` nor ``--duration``: they run on the i2v
 default, ``veo-lite``, because the frame flags are their subject (#1375 moved them off
-omni-flash, which Flow retires on 2026-12-05). I2V-FLAG-4 is about omni-flash itself and
+omni-flash, which Flow retires on 2026-12-07). I2V-FLAG-4 is about omni-flash itself and
 skips from that day. Since #451/#288 the Veo 3.1 models render no duration control at
 all, so ``--duration`` without an Omni ``--model`` fails before any browser work. These
 tests once carried a bare ``--duration 4`` for months after that shipped and would all

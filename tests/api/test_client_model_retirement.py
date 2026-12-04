@@ -48,7 +48,7 @@ def _today(monkeypatch: pytest.MonkeyPatch, day: date) -> None:
 
 @pytest.mark.parametrize(
     ("day", "past"),
-    [(date(2026, 12, 4), False), (date(2026, 12, 5), True), (date(2027, 1, 1), True)],
+    [(date(2026, 12, 6), False), (date(2026, 12, 7), True), (date(2027, 1, 1), True)],
     ids=["before", "on-the-day", "after"],
 )
 async def test_a_leaving_model_warns_before_submit_and_is_never_refused(
@@ -63,7 +63,7 @@ async def test_a_leaving_model_warns_before_submit_and_is_never_refused(
         )
     events = [e for e in logs if e["event"] == "model.retiring"]
     assert [(e["model"], e["retires_on"], e["past"]) for e in events] == [
-        ("veo_3_1_fast", "2026-12-05", past)
+        ("veo_3_1_fast", "2026-12-07", past)
     ]
     assert events[0]["log_level"] == "warning"
     assert transport.warnings_before_submit == [1]  # warned first, then submitted

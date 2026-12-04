@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The static retirement date for Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality is
+  2026-12-07, the date Flow's live model catalog reports since 2026-12-04; it was 2026-12-05.
+  `gflow models`, `gflow_list_models`, the `model.retiring` warning and `gflow doctor`'s
+  `models.catalog_drift` check use it whenever the live catalog cannot be read, so they no
+  longer name a date two days early or report the three families as a moved retirement date
+  ([#1775](https://github.com/ffroliva/gflow-cli/issues/1775)).
+
 ## [0.113.0] — 2026-12-04
 
 ### Added

@@ -948,7 +948,7 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 > per-command cap; defaults to `GFLOW_CLI_MAX_CREDITS`).
 >
 > **Leaving models (#1375).** Flow retires `omni-flash` (Omni 1.1 Flash), `veo-fast` and
-> `veo-quality` on 2026-12-05. `gflow models` shows the date in its `retires on` column, and a
+> `veo-quality` on 2026-12-07. `gflow models` shows the date in its `retires on` column, and a
 > run on one of them logs a `model.retiring` warning on stderr (MCP: a `warnings` entry). gflow
 > keeps accepting them: once Flow's menu stops offering one, the run stops before submit,
 > charged nothing (on flow.google.com's composer, exit 11 with a message naming the date). Use
