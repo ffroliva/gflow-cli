@@ -9,22 +9,20 @@ dates are asserted: the usage slots (cost, duration, limits) rest on one capture
 
 from __future__ import annotations
 
-import json
+from dataclasses import replace
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from gflow_cli.api.video import VideoModel
+from tests._catalog_costs import recorded_families
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
 LEAVING = {VideoModel.OMNI_FLASH, VideoModel.VEO_3_1_FAST, VideoModel.VEO_3_1_QUALITY}
 
 
 def _recorded() -> list[Any]:
-    families: list[Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))["families"]
-    return families
+    return recorded_families()
 
 
 def test_leaving_models_retire_on_2026_12_05() -> None:
@@ -226,10 +224,7 @@ def test_an_unmapped_key_inside_an_image_family_is_added() -> None:
 
 
 def _with_dates(moved: dict[str, date | None]) -> list[Any]:
-    return [
-        _family(f.key, usages=f.usages, when=moved[f.key]) if f.key in moved else f
-        for f in _baseline()
-    ]
+    return [replace(f, retires_on=moved[f.key]) if f.key in moved else f for f in _baseline()]
 
 
 def test_a_mapped_video_familys_new_later_or_withdrawn_date_is_information() -> None:

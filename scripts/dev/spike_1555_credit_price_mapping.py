@@ -3,9 +3,9 @@
 PRE-REGISTERED READINGS (written before the live run):
 
 * ``HTrJv`` usage entries carry ``entry[4] = [[tier, [[null, cost]]], ...]``. For each
-  selection below, the DOM quote equals the ``x1`` cost of the usage key that selection
-  bills under for at least one tier (several can tie, so the quote does not identify the
-  account's tier): the mapping holds for that selection.
+  selection below, the DOM quote equals the count times the ``x1`` cost of the usage key
+  that selection bills under, for at least one tier common to all of a profile's selections
+  (several can tie, so the quotes do not identify the account's tier): the mapping holds.
 * A quote that matches no tier's cost, or shares no common tier across a profile's selections,
   falsifies the mapping for that model.
 * A quote for count ``x2`` equal to twice the ``x1`` quote confirms the count multiplier;

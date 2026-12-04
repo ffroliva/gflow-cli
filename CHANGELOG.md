@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry of Flow's `HTrJv` model catalog carries its credit cost per tier, and on 2026-12-04
   that cost times the output count equalled Flow's pre-submit quote for all 23 measured
   settings (Omni 1.2 Flash, Omni 1.1 Flash, Veo 3.1 Lite, Fast and Quality) on two accounts
-  ([#1555](https://github.com/ffroliva/gflow-cli/issues/1555)).
+  ([#1555](https://github.com/ffroliva/gflow-cli/issues/1555)). A tracked key that the catalog
+  still lists with no readable cost for a tier, whatever shape hid it, is reported as
+  `credit cost of KEY (tier N) unreadable`, so a changed cost slot never reads as all mapped.
 
 ## [0.113.0] — 2026-12-04
 

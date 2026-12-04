@@ -58,11 +58,8 @@ def _costs_readable(run: dict[str, Any]) -> None:
 
 @then("gflow doctor names exactly the tracked costs that differ, as information")
 def _doctor_names_price_drift(run: dict[str, Any]) -> None:
-    expected = [
-        d.line
-        for d in classify_catalog(run["families"], today=date.today())
-        if d.kind is Drift.PRICE
-    ]
+    diffs = classify_catalog(run["families"], today=date.today())
+    expected = [d.line for d in diffs if d.kind is Drift.PRICE]
     proc = subprocess.run(  # noqa: S603 - our own CLI, fixed arguments
         [sys.executable, "-m", "gflow_cli", "doctor", "--json"],
         capture_output=True,
@@ -77,3 +74,5 @@ def _doctor_names_price_drift(run: dict[str, Any]) -> None:
     for line in expected:
         assert line in check["summary"], (line, check)
     assert check["summary"].count("credit cost of ") == len(expected), check
+    if expected and len(expected) == len(diffs):  # price-only: information, never a warning
+        assert check["severity"] == "info", check

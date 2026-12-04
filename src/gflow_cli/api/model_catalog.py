@@ -151,8 +151,6 @@ class ModelFamily:
     #: ``(usage_key, tier, credits)`` per readable cost slot; ``credits`` is ``None`` where the
     #: tier is not offered that key (#1555).
     costs: tuple[tuple[str, int, int | None], ...] = ()
-    #: ``(usage_key, tier)`` whose cost slot is present but of an unknown shape (#1555).
-    unreadable_costs: tuple[tuple[str, int], ...] = ()
 
 
 class CatalogSource(StrEnum):
@@ -407,18 +405,6 @@ def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
     return tuple((key, *cost) for key, cost in found if cost is not None)
 
 
-def _unreadable_costs(node: list[object]) -> tuple[tuple[str, int], ...]:
-    """``(usage_key, tier)`` of a cost slot whose tier is readable but whose cost is not."""
-    return tuple(
-        (key, pair[0])
-        for key, slot in _cost_slots(node)
-        if _tier_cost(slot) is None
-        and (pair := _as_list(slot))
-        and len(pair) == 2
-        and type(pair[0]) is int
-    )
-
-
 def parse_htrjv_families(payload: object) -> list[ModelFamily]:
     """Every model family in an ``HTrJv`` payload (or a list of family entries), in order.
 
@@ -442,7 +428,6 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
                     usages=_usage_keys(node),
                     date_readable=readable,
                     costs=_usage_costs(node),
-                    unreadable_costs=_unreadable_costs(node),
                 )
             )
             return
@@ -561,20 +546,24 @@ def _credits(value: int | None) -> str:
 
 
 def _price_changes(families: Sequence[ModelFamily]) -> list[Difference]:
-    """Each tracked key's cost per tier against :data:`CREDIT_COSTS`; absent ones are skipped."""
+    """Each tracked key's cost per tier against :data:`CREDIT_COSTS`.
+
+    A key absent from the catalog is skipped. A listed key with no parsed cost for a tier is
+    unreadable, whatever shape hid it: a parsed ``None`` (not offered) is a reading, a missing
+    pair is not.
+    """
+    listed = {key for f in families for key in f.usages}
     live = {(key, tier): credits for f in families for key, tier, credits in f.costs}
-    unreadable = [
-        Difference(Drift.PRICE, f"credit cost of {key} (tier {tier}) unreadable")
-        for f in families
-        for key, tier in f.unreadable_costs
-        if tier in CREDIT_COSTS.get(key, {})
-    ]
-    return unreadable + [
-        Difference(
-            Drift.PRICE,
-            f"credit cost of {key} (tier {tier}) changed {_credits(was)} -> {_credits(now)}",
-        )
-        for key, tiers in CREDIT_COSTS.items()
-        for tier, was in tiers.items()
-        if (key, tier) in live and (now := live[key, tier]) != was
-    ]
+    diffs: list[Difference] = []
+    for key, tiers in CREDIT_COSTS.items():
+        for tier, was in tiers.items() if key in listed else ():
+            if (key, tier) not in live:
+                diffs.append(
+                    Difference(Drift.PRICE, f"credit cost of {key} (tier {tier}) unreadable")
+                )
+            elif (now := live[key, tier]) != was:
+                change = f"changed {_credits(was)} -> {_credits(now)}"
+                diffs.append(
+                    Difference(Drift.PRICE, f"credit cost of {key} (tier {tier}) {change}")
+                )
+    return diffs

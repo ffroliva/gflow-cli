@@ -80,10 +80,15 @@ def test_the_parser_reads_an_unoffered_tier_and_skips_a_malformed_slot() -> None
     assert family.costs == (("k_t2v_4s", 1, None), ("k_t2v_4s", 2, 12))
 
 
-def test_a_catalog_without_cost_slots_reports_no_price_change() -> None:
+def test_a_catalog_whose_tracked_keys_carry_no_cost_slot_reports_each_cost_unreadable() -> None:
+    """A cost slot Flow moved for every key at once must not read as "all mapped" either."""
     families = parse_htrjv_families(json.loads(FAMILIES.read_text(encoding="utf-8"))["families"])
     assert all(not family.costs for family in families)
-    assert classify_catalog(families, today=_TODAY) == []
+    assert _price_lines(families) == [
+        f"credit cost of {key} (tier {tier}) unreadable"
+        for key, tiers in CREDIT_COSTS.items()
+        for tier in tiers
+    ]
 
 
 def _with_cost(key: str, tier: int, credits: int | None) -> list[ModelFamily]:
@@ -127,7 +132,11 @@ def test_a_newly_offered_tier_is_price_information() -> None:
 
 def test_a_tracked_key_gone_from_the_catalog_is_not_a_price_change() -> None:
     families = [
-        replace(f, costs=tuple(c for c in f.costs if c[0] != "abra_t2v_4s"))
+        replace(
+            f,
+            usages=tuple(u for u in f.usages if u != "abra_t2v_4s"),
+            costs=tuple(c for c in f.costs if c[0] != "abra_t2v_4s"),
+        )
         for f in parse_htrjv_families(_fixture()["families"])
     ]
     assert _price_lines(families) == []
@@ -147,3 +156,45 @@ def test_an_unreadable_cost_slot_on_a_tracked_key_is_reported_not_dropped() -> N
     assert _price_lines(parse_htrjv_families(payload)) == [
         "credit cost of macaron_cookie_t2v_8s (tier 1) unreadable"
     ]
+
+
+def _reshaped(mutate: Any) -> list[ModelFamily]:
+    """The recorded families with ``mutate`` applied to the macaron_cookie_t2v_8s usage entry."""
+    payload = json.loads(json.dumps(_fixture()["families"]))
+
+    def walk(node: Any) -> None:
+        if isinstance(node, list):
+            if node and node[0] == "macaron_cookie_t2v_8s" and len(node) > 4:
+                mutate(node)
+                return
+            for child in node:
+                walk(child)
+
+    walk(payload)
+    return parse_htrjv_families(payload)
+
+
+_ALL_TIERS = [
+    f"credit cost of macaron_cookie_t2v_8s (tier {tier}) unreadable" for tier in (1, 2, 3)
+]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "expected"),
+    [
+        pytest.param(
+            lambda n: n[4].__setitem__(0, [1, [[None, 24]], "meta"]),
+            _ALL_TIERS[:1],
+            id="extra-trailing-field",
+        ),
+        pytest.param(lambda n: n[4].__setitem__(0, [1]), _ALL_TIERS[:1], id="bare-tier"),
+        pytest.param(lambda n: n[4].__setitem__(0, "slot"), _ALL_TIERS[:1], id="non-list-slot"),
+        pytest.param(lambda n: n.__setitem__(4, "costs"), _ALL_TIERS, id="non-list-cost-slot"),
+        pytest.param(lambda n: n.__delitem__(slice(4, None)), _ALL_TIERS, id="no-cost-slot"),
+    ],
+)
+def test_every_unparseable_cost_shape_on_a_tracked_key_is_unreadable(
+    mutate: Any, expected: list[str]
+) -> None:
+    """#1555: a reshaped cost slot must never read as "all mapped"."""
+    assert _price_lines(_reshaped(mutate)) == expected

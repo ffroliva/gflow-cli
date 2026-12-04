@@ -28,7 +28,7 @@ observed integers in `HTrJv` but did not establish what they mean.
 | Reading | Observed |
 |---|---|
 | Each quote equals the `x1` cost of the selection's usage key after dividing by the count, for at least one common tier per account (tiers 1 and 2 match every quote; the quotes do not identify an account's tier): the mapping holds. | **Yes: 23/23 selections on both accounts.** |
-| A quote matches no tier, or matches different tiers on one account: the mapping fails for that model. | No. |
+| A quote matches no tier, or an account's quotes share no common tier: the mapping fails for that account. | No. |
 | An `x2` quote equals twice the `x1` quote. | Yes (Omni 1.2 8s 720p: 24 → 48; Veo 3.1 Lite: 10 → 20). |
 | A selection could not be applied or showed no quote: unmeasured. | None. |
 | The balance changed or a billed request was attempted: safety failure. | No (balances equal before and after; aborted list empty). |

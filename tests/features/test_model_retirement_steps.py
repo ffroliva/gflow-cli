@@ -7,9 +7,7 @@ no scenario depends on the wall clock.
 
 from __future__ import annotations
 
-import json
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,10 +16,10 @@ from structlog.testing import capture_logs
 
 from gflow_cli.api.video import VideoModel
 from gflow_cli.cli_models import build_catalog
+from tests._catalog_costs import recorded_families
 
 scenarios("model_retirement.feature")
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
 _RECORDED = date(2026, 11, 19)  # the fixture's capture day, before any retirement
 _BY_LABEL = {
     "Veo 3.1 Fast": VideoModel.VEO_3_1_FAST,
@@ -98,7 +96,7 @@ def _not_warned(world: dict[str, Any]) -> None:
 def _recorded(world: dict[str, Any]) -> None:
     from gflow_cli.api.model_catalog import parse_htrjv_families
 
-    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))["families"]
+    payload = recorded_families()
     world["families"] = {family.key: family for family in parse_htrjv_families(payload)}
 
 
