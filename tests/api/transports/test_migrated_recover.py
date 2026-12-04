@@ -12,9 +12,11 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
+from gflow_cli.api.transports import migrated_recover
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.transports.migrated_recover import (
     MIGRATED_CLIP_URL,
@@ -844,3 +846,31 @@ class TestExtendedClipVersion1352:
         clip = await _recover(page, tmp_path)
 
         assert clip.workflow_id == CURRENT_WF
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("workflow_id", "expected"),
+    [
+        ("wf-extension", migrated_recover.NAMED_VERSION_WAIT_S),
+        (None, migrated_recover.SIGNED_URL_WAIT_S),
+    ],
+)
+async def test_a_named_version_waits_longer_than_an_unnamed_read_1769(
+    monkeypatch: pytest.MonkeyPatch, workflow_id: str | None, expected: float
+) -> None:
+    """Live, 2026-12-04: Flow listed an extension's version about 50 s after its reply, past
+    the 45 s that suits an unnamed read; a run that names its version waits longer (#1769)."""
+    seen: list[float] = []
+
+    async def capture(*_args: Any, wait_s: float, **_kwargs: Any) -> dict[str, Any]:
+        seen.append(wait_s)
+        raise RuntimeError("stop after the budget is read")
+
+    monkeypatch.setattr(migrated_recover, "_await_signed_record", capture)
+    with pytest.raises(RuntimeError, match="stop after"):
+        await migrated_recover.read_clip(
+            MagicMock(), project_id="p", media_id="m", workflow_id=workflow_id
+        )
+    assert seen == [expected]
+    assert migrated_recover.NAMED_VERSION_WAIT_S > 2 * 50
