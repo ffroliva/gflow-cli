@@ -609,7 +609,7 @@ def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     # In place only on an explicit IS_FORK=0; unset falls to the worktree.
     assert '"$IS_FORK" = 0' in snippet and "isCrossRepository" in council
     # A dirty tree would gate uncommitted edits, not REVIEWED_SHA.
-    assert "git status --porcelain --untracked-files=no" in snippet
+    assert '[ -z "$(git status --porcelain)" ]' in snippet
     branch_preflight = _flat(_section(council, "### Pre-flight (replaces § 0 steps 1, 3, 4)"))
     assert "Set `IS_FORK=0`" in branch_preflight
     assert "git cat-file -e <REVIEWED_SHA>^{commit}" in council
