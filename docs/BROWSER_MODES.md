@@ -51,6 +51,7 @@ browser has been measured, so `auto` runs them headless.
 | Command | Browser mode in v0.112.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
+| `auth open` | headed | Interactive browser session on an existing profile without auto-closing ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788)) |
 | `image batch` | headed | The stay-mounted UI batch drives the composer; on an account served flow.google.com, gflow cannot drive it yet in either mode (exit 36, [#639](https://github.com/ffroliva/gflow-cli/issues/639)), so headless is unmeasured |
 | `image upscale --scale 2k` | headed | Headless was refused on one of two accounts while headed passed: after a day of runs, `SPrCad` answered `PUBLIC_ERROR_UNUSUAL_ACTIVITY` to three headless 2K upscales and accepted the headed one (unbilled); the other account passed both ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). `--scale 4k` (Ultra) follows the same path and stays headed |
 | `movie run` (with characters or instruction cards) | headed | Characters are created or attached and instruction cards are synced in Flow's UI, which is not measured headless; scene requests carry no resolution, so no scene goes direct |
