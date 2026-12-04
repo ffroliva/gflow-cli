@@ -18,9 +18,12 @@ Usage:
 
 from __future__ import annotations
 
+import posixpath
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 _REPO = Path(__file__).resolve().parents[2]
 _DOCS = _REPO / "docs"
@@ -59,17 +62,6 @@ TOKEN_SUBS: tuple[tuple[re.Pattern[str], str], ...] = (
 # maintainer's email in SECURITY's reporting table becomes actionable GitHub
 # private-reporting steps, not a placeholder address.
 FILE_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
-    # The RPC catalog is a contributor reference and is not mirrored; link it on GitHub.
-    "E2E_TESTING.md": (
-        (
-            "](FLOW_WIRE_RPCS.md)",
-            "](https://github.com/ffroliva/gflow-cli/blob/main/docs/FLOW_WIRE_RPCS.md)",
-        ),
-        (
-            "](superpowers/spikes/",
-            "](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/",
-        ),
-    ),
     # The privacy notice must name its controller; the site names the public handle, not
     # the private name the token pass would otherwise mangle into "your.name Oliva".
     "TELEMETRY.md": (
@@ -114,51 +106,96 @@ def _source_for(dest_name: str) -> Path | None:
     return None
 
 
-_GITHUB_DOCS_BLOB = "https://github.com/ffroliva/gflow-cli/blob/main/docs/"
+_FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})(.*)")
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.DOTALL)
+_DESTINATION = re.compile(r"\(\s*(?:<([^>\n]+)>|((?:[^\s()]|\([^()\s]*\))+))(?=\s|\))")
 
 
-def _rewrite_root_doc_links(text: str) -> str:
-    """Repo-root canonical files (KNOWN_ISSUES.md) link sibling docs as
-    ``docs/X.md``; mirrored into ``website/docs/`` that resolves to a
-    nonexistent ``docs/docs/`` path (#507). Targets that are themselves
-    mirrored become sibling-relative links; everything else (release
-    evidence, recon specs, plans — deliberately unpublished) becomes an
-    absolute GitHub link so the published page never 404s."""
+def _mask_code(text: str) -> str:
+    """Hide code without shifting the positions of link destinations in the source."""
+    lines = []
+    fence = ""
+    for line in text.splitlines(keepends=True):
+        marker = _FENCE.match(line)
+        inside = bool(fence)
+        if marker:
+            run, info = marker.groups()
+            if fence and run.startswith(fence) and not info.strip():
+                fence = ""
+            elif not fence and (run.startswith("~") or "`" not in info):
+                fence = run
+        lines.append(re.sub(r"[^\n]", " ", line) if inside or fence else line)
+    return _CODE_SPAN.sub(lambda m: " " * len(m[0]), "".join(lines))
 
-    def repl(match: re.Match[str]) -> str:
-        target = match.group(1)
-        path_part = target.split("#", 1)[0]
-        if "/" not in path_part and (_WEB / path_part).is_file():
-            return f"]({target})"
-        return f"]({_GITHUB_DOCS_BLOB}{target})"
 
-    return re.sub(r"\]\(docs/([^)]+)\)", repl, text)
+def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
+    """Yield (start, end, target), including both destinations in a linked image."""
+    prose = _mask_code(text)
+    depth = 0
+    for bracket in re.finditer(r"\\[\\\[\]]|\[|\]|\n[ \t]*\n", prose):
+        if bracket[0] == "[":
+            depth += 1
+        elif bracket[0].startswith("\n"):
+            depth = 0
+        elif bracket[0] == "]" and depth:
+            depth -= 1
+            match = _DESTINATION.match(prose, bracket.end())
+            if match:
+                start, end = match.span(1 if match[1] is not None else 2)
+                target = text[start:end]
+                if not target.startswith("/") and not urlsplit(target).scheme:
+                    yield start, end, target
+
+
+def _site_files() -> set[str]:
+    # URLs are case-sensitive even on Windows (docs/INDEX.md and the bespoke index.md).
+    return {p.relative_to(_WEB).as_posix() for p in _WEB.rglob("*") if p.is_file()}
+
+
+def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Path, Path]) -> str:
+    url = urlsplit(target)
+    site_path = url.path
+    if site_path:
+        canonical = (source_dir / unquote(site_path)).resolve()
+        destination = published.get(canonical)
+        if destination is not None:
+            site_path = quote(posixpath.relpath(destination.as_posix(), dest_dir.as_posix()))
+        elif canonical.exists():
+            if not canonical.is_relative_to(_REPO):
+                return target
+            kind = "tree" if canonical.is_dir() else "blob"
+            path = quote(canonical.relative_to(_REPO).as_posix())
+            suffix = target.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
+            return f"https://github.com/ffroliva/gflow-cli/{kind}/main/{path}{suffix}"
+        elif (dest_dir / unquote(site_path)).resolve() not in published:
+            return target  # Leave the unresolved destination intact for --check.
+    return url._replace(path=site_path, fragment=re.sub("-{2,}", "-", url.fragment)).geturl()
 
 
 def render(dest_name: str, source_text: str) -> str:
-    """Apply per-file overrides, root-link rewriting, then the global token map."""
+    """Apply per-file overrides, resolve published links, then anonymize."""
     text = source_text
     for old, new in FILE_OVERRIDES.get(dest_name, ()):
         if old not in text:
             msg = f"{dest_name}: override target not found (canonical changed?): {old[:60]!r}"
             raise ValueError(msg)
         text = text.replace(old, new)
-    if _source_for(dest_name) == _REPO / dest_name:
-        text = _rewrite_root_doc_links(text)
-    else:
-        # docs/X.md links a mirrored root file as ../NAME.md; on the site it is a sibling.
-        text = re.sub(
-            r"\]\(\.\./([^/)#?]+\.md)",
-            lambda m: f"]({m.group(1)}" if (_WEB / m.group(1)).is_file() else m.group(0),
-            text,
-        )
-    # MkDocs' toc slug collapses a run of hyphens that GitHub keeps (`Ports & adapters` is
-    # `ports--adapters` on GitHub, `ports-adapters` on the site). Relative links only.
-    text = re.sub(
-        r"\]\((?!https?:)([^)#\s]*)#([^)\s]+)\)",
-        lambda m: f"]({m.group(1)}#{re.sub('-{2,}', '-', m.group(2))})",
-        text,
-    )
+    source = _source_for(dest_name) or _DOCS / dest_name
+    dest_dir = (_WEB / dest_name).parent
+    published: dict[Path, Path] = {}
+    for name in _site_files():
+        destination = _WEB / name
+        published[destination] = destination
+        if canonical := _source_for(name):
+            published[canonical] = destination
+    pieces = []
+    previous = 0
+    for start, end, target in _relative_links(text):
+        pieces.append(text[previous:start])
+        pieces.append(_site_link(target, source.parent, dest_dir, published))
+        previous = end
+    pieces.append(text[previous:])
+    text = "".join(pieces)
     for pattern, repl in TOKEN_SUBS:
         text = pattern.sub(repl, text)
     return text
@@ -171,7 +208,7 @@ def _mirrored_targets() -> list[Path]:
     for path in sorted(_WEB.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in (".md", ".html"):
             continue
-        if _source_for(path.name) is not None:
+        if _source_for(path.relative_to(_WEB).as_posix()) is not None:
             targets.append(path)
     return targets
 
@@ -197,14 +234,27 @@ def _nav_orphans() -> list[str]:
     return sorted(p.name for p in _WEB.glob("*.md") if p.name not in nav and p.name != "index.md")
 
 
+def _unresolved_relative_links() -> Iterator[str]:
+    site_files = _site_files()
+    for page in sorted(_WEB.rglob("*.md")):
+        text = page.read_text(encoding="utf-8")
+        for start, _, target in _relative_links(text):
+            path = unquote(urlsplit(target).path)
+            parent = page.parent.relative_to(_WEB).as_posix()
+            if path and posixpath.normpath(posixpath.join(parent, path)) not in site_files:
+                line = text.count("\n", 0, start) + 1
+                yield f"UNRESOLVED-LINK: {page.relative_to(_REPO).as_posix()}:{line}: {target}"
+
+
 def main(argv: list[str]) -> int:
     check = "--check" in argv
     drift: list[str] = []
     written = 0
     for dest in _mirrored_targets():
-        source = _source_for(dest.name)
+        name = dest.relative_to(_WEB).as_posix()
+        source = _source_for(name)
         assert source is not None  # _mirrored_targets guarantees it
-        rendered = render(dest.name, source.read_text(encoding="utf-8"))
+        rendered = render(name, source.read_text(encoding="utf-8"))
         current = dest.read_text(encoding="utf-8")
         if rendered == current:
             continue
@@ -216,7 +266,8 @@ def main(argv: list[str]) -> int:
 
     if check:
         orphans = _nav_orphans()
-        if drift or orphans:
+        unresolved = list(_unresolved_relative_links())
+        if drift or orphans or unresolved:
             if drift:
                 print("website/docs mirror is stale — regenerate with:")
                 print("  python scripts/ci/generate_website_docs.py")
@@ -224,6 +275,8 @@ def main(argv: list[str]) -> int:
                     print(f"  DRIFT: {d}")
             for o in orphans:
                 print(f"  NAV-ORPHAN: {o} is published but absent from website/mkdocs.yml nav")
+            for problem in unresolved:
+                print(problem)
             return 1
         print(f"website/docs mirror in sync ({len(_mirrored_targets())} files), nav complete.")
         return 0

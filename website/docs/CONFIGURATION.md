@@ -624,7 +624,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_FLOW_HOST`
 
-**What:** Which Flow frontend gflow drives. Google has moved Flow from `labs.google/fx/tools/flow` onto `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) — measured 2026-09-14, the old labs URL answers **HTTP 308 Permanent Redirect** on every account we tested. The two are the same product (the new frontend's own root element is `aisandbox-root`) on different widget toolkits and different wire protocols, so each has its own driver. Which host you are served does **not** tell you which capabilities work — see [the survey](../docs/superpowers/spikes/2026-09-14-two-domain-protocol-survey.md).
+**What:** Which Flow frontend gflow drives. Google has moved Flow from `labs.google/fx/tools/flow` onto `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) — measured 2026-09-14, the old labs URL answers **HTTP 308 Permanent Redirect** on every account we tested. The two are the same product (the new frontend's own root element is `aisandbox-root`) on different widget toolkits and different wire protocols, so each has its own driver. Which host you are served does **not** tell you which capabilities work — see [the survey](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-09-14-two-domain-protocol-survey.md).
 **Values:**
 - `auto` (default) — **`flow.google.com` is the default host for every video request it can serve today** (`video t2v`, `video i2v` from local files or same-`--project` catalogued image UUIDs (#1542), and local-file `video r2v`; with no `--project` and no `GFLOW_CLI_PROJECT`, one is created first, #864). Image requests use the migrated composer for `image t2i` and local-file `image i2i` where `flow.google.com` is what Flow serves, and stay on labs where labs is. A request the new host cannot serve keeps the labs driver where labs is what Flow serves; where flow.google.com is, there is no labs fallback and unsupported forms exit 36/11 before submit.
 - `flow.google.com` — force the migrated composer for everything, including what it cannot serve yet (those requests then exit 36/11 instead of falling back).
@@ -754,7 +754,7 @@ Variables already set in the actual environment always beat both `.env` files. A
 
 An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), on stderr, naming the key as written, its value (masked for a secret), the file or the environment that holds it, and the command that repairs it; `--json` prints one Problem Details object with `key` and `origin`. `gflow config` still runs so the value can be repaired. See [Troubleshooting](#troubleshooting).
 
-Use [`.env.template`](../.env.template) as your starting point:
+Use [`.env.template`](https://github.com/ffroliva/gflow-cli/blob/main/.env.template) as your starting point:
 
 ```bash
 cp .env.template .env

@@ -2,7 +2,7 @@
 
 Living list of behaviour that's broken, surprising, or limited by design — alongside workarounds and a pointer to the issue / version where each is tracked or resolved.
 
-> Pair with [CHANGELOG.md](CHANGELOG.md) (what shipped per version) and [DISCLAIMER.md](DISCLAIMER.md) (legal/scope limits).
+> Pair with [CHANGELOG.md](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md) (what shipped per version) and [DISCLAIMER.md](https://github.com/ffroliva/gflow-cli/blob/main/DISCLAIMER.md) (legal/scope limits).
 
 ## Conventions
 
@@ -794,8 +794,7 @@ endpoint, a different surface from the `labs.google` tRPC API.
 > because it sends cookies but not that token. The `gflow scene` groundwork now
 > fetches+caches the token and attaches the Bearer to the **`page.request` REST
 > path** (`_post_json` / `_patch_json`, host-scoped to `aisandbox-pa`) so
-> `uploadImage` / `scenes` / `commit` authenticate — see
-> [`docs/superpowers/plans/2026-05-31-l0-bearer-pivot.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/plans/2026-05-31-l0-bearer-pivot.md).
+> `uploadImage` / `scenes` / `commit` authenticate.
 > **Live-verified 2026-05-31:** REST `uploadImage` returns 200
 > (`tests/e2e/test_aisandbox_auth_live.py`, credit-free).
 > **Liberating follow-up:** the same Bearer likely unlocks the `evaluate_fetch`

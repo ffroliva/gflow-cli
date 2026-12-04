@@ -2,15 +2,15 @@
 
 > **Status:** SHIPPED (live-verified 2026-06-02) · **Issue:** [#145](https://github.com/ffroliva/gflow-cli/issues/145) · **Branch:** `feature/character-creation`
 > **Living document.** Evolve this as the feature and Flow's API evolve. Raw capture provenance lives in
-> [`CHARACTER_RECON.md`](CHARACTER_RECON.md); the cross-feature decision lens is
-> [the REST-path capability matrix](#capability-cost).
+> [`CHARACTER_RECON.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/CHARACTER_RECON.md); the cross-feature decision lens is
+> [the REST-path capability matrix](#3-capability-cost).
 > **Credit:** pattern-references @kittinan's avatar PR #123 (attach-flow idiom + CLI scaffolding shape) — but
 > built **greenfield off `develop`, NOT stacked on #123** (that branch is CONFLICTING and likeness-specific;
 > see [Design decisions](#11-design-decisions-post-predict)).
 
 > **Shipped scope:** `gflow character create` + `list` + `show` + `voices` + `rm`. Name-based reuse via
 > `@Name` prompt mentions is **shipped** (v0.40.0, [#344](https://github.com/ffroliva/gflow-cli/issues/344))
-> for both `image` and `video` paths — see [REFERENCE_STRATEGIES](REFERENCE_STRATEGIES.md). An explicit
+> for both `image` and `video` paths — see [REFERENCE_STRATEGIES](https://github.com/ffroliva/gflow-cli/blob/main/docs/REFERENCE_STRATEGIES.md). An explicit
 > `--character <id>` **flag** on `gflow video` (a separate, repeatable-ref delivery mechanism) remains
 > **not yet implemented** — see [Backlog](#14-backlog-not-yet-implemented).
 
@@ -310,7 +310,7 @@ is **shipped** (see the table below).
 | `gflow video … --character <id>` *(repeatable → multi-ref, explicit flag)* | **not yet implemented** (Phase 3) — `referenceEntities` on `video:batchAsyncGenerateVideoReferenceImages` |
 | `gflow character rm` (`--id`/`--name`) | On `flow.google.com`, moves the character to the project's Trash. Restore it from Trash in Flow. On `labs.google`, deletes the character through `flow:batchDeleteAssets`. Neither action spends credits. |
 | `gflow image … --character <id>` *(explicit flag)* | id-based reuse **shipped** as `gflow image t2i/i2i --reference-entity <id>` (wire captured 2026-06-08, `api/image.py`) |
-| `@Name` in a t2i/i2i/video prompt | name-based mention resolution **shipped v0.40.0 (#344)** — resolves to the staged character entity, works on both image and video paths (on flow.google.com, video `@Name` works on `r2v` alongside a `--ref` or `--reference-entity`; other video modes on that host refuse character references before submit, exit 36); see [REFERENCE_STRATEGIES](REFERENCE_STRATEGIES.md) |
+| `@Name` in a t2i/i2i/video prompt | name-based mention resolution **shipped v0.40.0 (#344)** — resolves to the staged character entity, works on both image and video paths (on flow.google.com, video `@Name` works on `r2v` alongside a `--ref` or `--reference-entity`; other video modes on that host refuse character references before submit, exit 36); see [REFERENCE_STRATEGIES](https://github.com/ffroliva/gflow-cli/blob/main/docs/REFERENCE_STRATEGIES.md) |
 
 All commands take **`--project <id>` (required)** — every endpoint (`createEntity`, `projectInitialData`,
 reuse) is project-scoped; mirrors `gflow scene` / `gflow data` ergonomics. Use `--id`/`--name` flags, never a
@@ -344,7 +344,7 @@ never hard-code wire names in user-facing help — see [[cli-model-aliases-verif
 - **Data layer.** Persist `entityId`, `workflowId`s, `primaryMediaId`s, voice, personality so a character is
   recoverable and reusable across sessions (mirrors the scene persistence + migration pattern).
 - **Docs are first-class.** This document is the living spec; update it in the same PR as any behavioural
-  change. Indexed in [`docs/INDEX.md`](INDEX.md).
+  change. Indexed in [`docs/INDEX.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/INDEX.md).
 
 ## 10. Open items
 
@@ -426,7 +426,7 @@ convenience later.
 > Two of three generative routes accept a `TokenMinter` token. Treat the wall as a **per-route measurement**,
 > never an inherited assumption — and re-measure before citing it. The `batchGenerateImages` 403 has not been
 > re-tested since 2026-06-02 and may itself be stale.
-> Evidence: [superpowers/spikes/2026-08-31-veo-extend-route-recon.md](superpowers/spikes/2026-08-31-veo-extend-route-recon.md).
+> Evidence: [superpowers/spikes/2026-08-31-veo-extend-route-recon.md](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-08-31-veo-extend-route-recon.md).
 - **✅ Decision = Option B (UI-driven generation; structural ops stay REST).** Generation (character image
   create AND video reuse) **must** ride Flow's native UI so Flow's JS issues the WAF-valid request, which
   gflow passive-captures — identical mechanism to the existing `generate_image`/`generate_video`. Revised
@@ -573,7 +573,7 @@ The following are explicitly **out of the shipped scope** and tracked for future
   (`services/mentions.py`), on both image and video paths for character references. The image-path wire
   shape (`gflow image t2i/i2i --reference-entity <id>`) shipped earlier (live capture 2026-06-08,
   `api/image.py`; asserted by `_assert_image_entities_attached`). See
-  [REFERENCE_STRATEGIES](REFERENCE_STRATEGIES.md) for the decision guide across all three mechanisms.
+  [REFERENCE_STRATEGIES](https://github.com/ffroliva/gflow-cli/blob/main/docs/REFERENCE_STRATEGIES.md) for the decision guide across all three mechanisms.
   (`gflow character rm` is now shipped, #150.)
 - **Set the Flow editor title field** so the editor isn't "Untitled Character" (see [§13.1 Known issues](#131-known-issues)).
   Investigate either the UI title box (with a Ctrl+A merge-bug workaround) or finding the dedicated title

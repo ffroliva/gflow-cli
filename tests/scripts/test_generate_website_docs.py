@@ -102,7 +102,7 @@ def test_a_docs_link_to_a_mirrored_root_file_becomes_a_sibling_link() -> None:
     so `../` would leave the docs tree (PR #1237 review). Fragment and query survive."""
     out = _gen.render("USAGE.md", "see [KI](../KNOWN_ISSUES.md#a-b) and [C](../CHANGELOG.md)")
     assert "](KNOWN_ISSUES.md#a-b)" in out
-    assert "](../CHANGELOG.md)" in out  # not mirrored: left as it was
+    assert "](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md)" in out
 
 
 def test_a_relative_anchor_takes_the_mkdocs_slug() -> None:
@@ -113,3 +113,93 @@ def test_a_relative_anchor_takes_the_mkdocs_slug() -> None:
     assert "](#ports-adapters)" in out
     assert "](USER_GUIDE.md#a-b)" in out
     assert "](https://github.com/x#a--b)" in out
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "expected"),
+    [
+        ("SYNTHETIC.md", "../PLAN.md#phase--7", "blob/main/PLAN.md#phase--7"),
+        ("USAGE.md", "../src/gflow_cli/cli.py", "blob/main/src/gflow_cli/cli.py"),
+        ("USAGE.md", "../src/gflow_cli/mcp/", "tree/main/src/gflow_cli/mcp"),
+        ("USAGE.md", "FLOW_WIRE_RPCS.md", "blob/main/docs/FLOW_WIRE_RPCS.md"),
+        (
+            "USAGE.md",
+            "superpowers/spikes/2026-11-10-rpc-descriptor-churn.md",
+            "blob/main/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md",
+        ),
+        ("KNOWN_ISSUES.md", "PLAN.md", "blob/main/PLAN.md"),
+        (
+            "KNOWN_ISSUES.md",
+            "docs/INDEX.md#topic--shortcuts",
+            "blob/main/docs/INDEX.md#topic--shortcuts",
+        ),
+    ],
+)
+def test_repository_links_use_the_canonical_target(source: str, target: str, expected: str) -> None:
+    assert _gen.render(source, f"[`ref`]({target})") == (
+        f"[`ref`](https://github.com/ffroliva/gflow-cli/{expected})"
+    )
+
+
+def test_root_source_links_to_mirrored_page_and_site_asset() -> None:
+    text = "[Guide](docs/USER_GUIDE.md?q=1#a--b) [CSS](website/docs/stylesheets/extra.css)"
+    assert _gen.render("KNOWN_ISSUES.md", text) == (
+        "[Guide](USER_GUIDE.md?q=1#a-b) [CSS](stylesheets/extra.css)"
+    )
+
+
+def test_nested_site_assets_resolve_relative_to_the_published_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    for base in (docs, web):
+        (base / "images").mkdir(parents=True)
+        (base / "images" / "diagram.svg").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+    text = "![diagram](../images/diagram.svg#a--b) and [missing](absent.md#a--b)"
+    assert _gen.render("guides/example.md", text) == (
+        "![diagram](../images/diagram.svg#a-b) and [missing](absent.md#a--b)"
+    )
+
+
+def test_link_examples_in_inline_code_and_fences_are_literal() -> None:
+    example = "[plan](../PLAN.md) [anchor](#a--b)"
+    literal = (
+        f"`{example}` and ``a ` {example}``\n"
+        f"````md\n```\n{example}\n````\n"
+        f"> ~~~markdown\n> {example}\n> ~~~~\n"
+    )
+    assert _gen.render("USAGE.md", literal + "[`real`](#a--b)") == literal + "[`real`](#a-b)"
+
+
+@pytest.mark.parametrize(
+    "scheme", ["http", "https", "mailto", "tel", "data", "gflow", "capabilities"]
+)
+def test_non_file_schemes_keep_their_fragments(scheme: str) -> None:
+    text = f"[example]({scheme}:example#a--b)"
+    assert _gen.render("SYNTHETIC.md", text) == text
+
+
+def test_check_reports_unresolved_links_on_bespoke_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    web = tmp_path / "website" / "docs"
+    web.mkdir(parents=True)
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", tmp_path / "docs")
+    monkeypatch.setattr(_gen, "_WEB", web)
+    (web.parent / "private.txt").touch()
+    (web / "index.md").write_text(
+        "```md\n[example](missing.md)\n```\n`[example](missing.md)`\n"
+        "[bad](missing.md#a--b) and [outside](../private.txt)\n[case](INDEX.md)\n",
+        encoding="utf-8",
+    )
+    assert _gen.main(["--check"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "UNRESOLVED-LINK: website/docs/index.md:5: missing.md#a--b",
+        "UNRESOLVED-LINK: website/docs/index.md:5: ../private.txt",
+        "UNRESOLVED-LINK: website/docs/index.md:6: INDEX.md",
+    ]

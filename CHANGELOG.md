@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Published documentation now links to GitHub for repository files and directories outside
+  the site mirror. CI reports broken relative links with their page and line number (#1755).
+
 ## [0.114.0] — 2026-12-04
 
 ### Added
