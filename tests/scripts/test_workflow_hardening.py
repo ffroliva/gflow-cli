@@ -456,7 +456,7 @@ def test_fork_routes_report_back_unless_a_takeover_is_needed() -> None:
     _, r4_council, r4 = table["R4"][1]
     assert r4_council == "YELLOW or RED"
     assert r4.index("Report back and wait") < r4.index("Take over and report back")
-    assert "`src/`" in r4 and "7 days" in r4 and "nothing is re-posted" in r4
+    assert "7 days" in r4 and "nothing is re-posted" in r4
     _, r5_council, _ = table["R5"][1]
     # Every input is observable: R5 names its paths, never "another sensitive path".
     for path in ("`src/`", "`.github/`", "`pyproject.toml`", "`uv.lock`"):
@@ -467,8 +467,14 @@ def test_fork_routes_report_back_unless_a_takeover_is_needed() -> None:
     assert "route it as R4" in r6, "an R6 finding goes to the contributor, not a takeover"
     github = _flat(_text("docs/GITHUB.md"))
     assert "7 days" in github and "`src/`" in github
-    recreate = next(line for line in github.splitlines() if "Recreate or cherry-pick" in line)
+    rows = _text("docs/GITHUB.md").splitlines()
+    recreate = next(line for line in rows if line.startswith("| Forked PR changes anything"))
     assert "`.github/`" in recreate and "`pyproject.toml`" in recreate
+    # R4 and the Common mistakes row take over on R5's paths, not on `src/` alone.
+    assert "R5's paths" in r4
+    workflow = _text("skills/workflow/SKILL.md").splitlines()
+    mistake = next(line for line in workflow if line.startswith("| Taking over every YELLOW"))
+    assert "R5's paths" in mistake
 
 
 def test_fork_gate_snippet_and_e2e_exemption_do_not_contradict_their_rules() -> None:
