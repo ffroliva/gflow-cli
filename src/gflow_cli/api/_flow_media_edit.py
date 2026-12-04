@@ -587,6 +587,7 @@ class MediaEditSurface(GenerationSurface):
         :mod:`gflow_cli.api.transports.migrated_extend`. Returns the outcome and the
         written mp4 (``None`` when the generation did not finish).
         """
+        from gflow_cli.api.transports.migrated_composer import attach_submit_evidence
         from gflow_cli.api.transports.migrated_extend import (
             require_migrated_host,
             run_extend,
@@ -620,6 +621,20 @@ class MediaEditSurface(GenerationSurface):
                 )
             finally:
                 self._checkin_page(page)
+            if outcome.video is None:
+                return outcome, None
+            try:
+                target = self._write_target(out_path)
+                await write_asset_async(target, outcome.video)
+            except Exception as exc:
+                # The extension exists on Flow: name it, so a retry does not bill it (#1761).
+                attach_submit_evidence(
+                    exc,
+                    quoted_credits=outcome.quoted_credits,
+                    started_ids=[outcome.record.media_id],
+                )
+                raise
+            return outcome, target
         except Exception as exc:
             if isinstance(exc, WafRejectionError) and self.headless:
                 # #1554: never retried here (the page may have sent a billed submit), but a
@@ -629,8 +644,3 @@ class MediaEditSurface(GenerationSurface):
                     "retry with --browser-visibility headed (MCP browser_visibility='headed')."
                 )
             await self._raise_with_incident(exc, phase="video_extend")
-        if outcome.video is None:
-            return outcome, None
-        target = self._write_target(out_path)
-        await write_asset_async(target, outcome.video)
-        return outcome, target

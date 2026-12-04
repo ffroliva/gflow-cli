@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flow's live catalog against it, so they no longer name a date two days early or report the
   three families as a moved retirement date
   ([#1775](https://github.com/ffroliva/gflow-cli/issues/1775)).
+- A video that Flow accepted, and whose run then failed with an unexpected error (in the
+  poll, the download, the read of the clip's bytes, or the local save), is now reported with
+  the accepted media id in `completed_media_ids`, `charged: maybe`, `retryable: false` and
+  `next_action: reconcile` in CLI `--json`, MCP and worker errors. This covers the
+  agent-only composer, the labs composer and `video extend` on flow.google.com; the classic
+  composer, `video edit` and the direct transport already did it. On the labs extend chain,
+  such an error in a submitted segment's poll or in the `on_submitted` hook keeps the
+  finished segments and the credits spent instead of ending the run unhandled
+  ([#1761](https://github.com/ffroliva/gflow-cli/issues/1761)).
 
 ## [0.113.0] — 2026-12-04
 

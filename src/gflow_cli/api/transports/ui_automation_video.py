@@ -724,26 +724,35 @@ class VideoGenerationMixin(FrameAttachMixin):
                 VideoGenerationMixin._parse_generate_response(generate_resp)
             )
 
-            if on_started is not None:
-                started = VideoStarted(
-                    media_id=media_name,
-                    project_id=project_id,
-                    flow_operation_id=flow_operation_id,
-                    workflow_id=workflow_id,
-                )
-                await VideoGenerationMixin._fire_on_started(on_started, started)
+            try:
+                if on_started is not None:
+                    started = VideoStarted(
+                        media_id=media_name,
+                        project_id=project_id,
+                        flow_operation_id=flow_operation_id,
+                        workflow_id=workflow_id,
+                    )
+                    await VideoGenerationMixin._fire_on_started(on_started, started)
 
-            status = await VideoGenerationMixin._poll_video_status(
-                page,
-                status_captured,
-                media_name,
-                timeout_s=poll_timeout_s,
-            )
-            local_path = (
-                await self._download_video(status.media_id, out_dir, page)
-                if download and status.succeeded
-                else None
-            )
+                status = await VideoGenerationMixin._poll_video_status(
+                    page,
+                    status_captured,
+                    media_name,
+                    timeout_s=poll_timeout_s,
+                )
+                local_path = (
+                    await self._download_video(status.media_id, out_dir, page)
+                    if download and status.succeeded
+                    else None
+                )
+            except Exception as exc:
+                # Flow accepted the submit: name the media so nothing resubmits it (#1761).
+                from gflow_cli.api.transports.migrated_composer import (  # noqa: PLC0415
+                    attach_submit_evidence,
+                )
+
+                attach_submit_evidence(exc, quoted_credits=None, started_ids=[media_name])
+                raise
             return VideoResult(
                 status=status,
                 local_path=local_path,

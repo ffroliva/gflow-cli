@@ -26,7 +26,7 @@ from gflow_cli.errors import (
     TransportTimeoutError,
     WireFormatError,
 )
-from gflow_cli.json_output import exit_code_for
+from gflow_cli.json_output import error_payload, exit_code_for
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -545,9 +545,113 @@ async def test_the_clip_editor_guards_the_late_promo_before_it_loads(
 async def test_an_echo_of_the_source_workflow_is_a_failure(driver: dict[str, Any]) -> None:
     driver["workflow"] = WF  # the reply names the SOURCE clip's workflow
     page = _Page(_zzl0ze())
-    with pytest.raises(WireFormatError, match="source clip"):
+    with pytest.raises(WireFormatError, match="source clip") as info:
         await _run(page)
     assert page.routes == []  # the guard is removed on the failure path too
+    assert getattr(info.value, "completed_media_ids", None) is None  # the source is not new
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["observe", "clip_bytes"])
+async def test_untyped_error_after_started_names_the_extension_1761(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    """#1761: once Flow accepted the extend, an untyped failure names the extension."""
+    boom = RuntimeError("collection broke")
+
+    async def observe(_self: Any, _page: Any, **kwargs: Any) -> GenerationRecord:
+        kwargs["on_started"](VideoStarted(media_id=NEW_MEDIA, workflow_id=NEW_WF))
+        raise boom
+
+    async def fetch(_page: Any, _record: Any) -> bytes:
+        raise boom
+
+    if stage == "observe":
+        monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
+    else:
+        monkeypatch.setattr(mx.MigratedComposer, "fetch_mp4", staticmethod(fetch))
+    page = _Page(_zzl0ze())
+    with pytest.raises(RuntimeError) as info:
+        await _run(page)
+    assert info.value is boom
+    assert getattr(boom, "completed_media_ids", None) == [NEW_MEDIA]
+    assert page.routes == []
+
+
+@pytest.mark.asyncio
+async def test_cli_json_and_mcp_name_the_accepted_extension_1761(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1761: through the session, both envelopes name the extension as maybe-charged."""
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.config import Settings
+    from gflow_cli.mcp.tools import _gflow_error_dict  # pyright: ignore[reportPrivateUsage]
+
+    async def observe(_self: Any, _page: Any, **kwargs: Any) -> GenerationRecord:
+        kwargs["on_started"](VideoStarted(media_id=NEW_MEDIA, workflow_id=NEW_WF))
+        raise RuntimeError("collection broke")
+
+    async def inputs_ok(**_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(mx.MigratedComposer, "submit_and_observe", observe)
+    monkeypatch.setattr(mx, "require_migrated_host", lambda _route: None)
+    monkeypatch.setattr(mx, "validate_extend_inputs", inputs_ok)
+    client = FlowApiClient(profile_dir=tmp_path / "profile", settings=Settings(home=tmp_path))
+    page = _Page(_zzl0ze())
+
+    async def checkout() -> Any:
+        return page
+
+    monkeypatch.setattr(client, "_checkout_page", checkout)
+    monkeypatch.setattr(client, "_checkin_page", lambda _p: None)
+    with pytest.raises(GFlowError) as info:
+        await client.extend_video_migrated(
+            project_id=PID, media_id=MEDIA, prompt="keep going", out_path=tmp_path / "x.mp4"
+        )
+    cli, mcp = error_payload(info.value)["error"], _gflow_error_dict(info.value)
+    for envelope in (cli, mcp):
+        assert envelope["completed_media_ids"] == [NEW_MEDIA]
+        assert (envelope["charged"], envelope["retryable"], envelope["next_action"]) == (
+            "maybe",
+            False,
+            "reconcile",
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_save_failure_after_the_extend_names_the_extension_1761(
+    driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1761: writing the finished extension locally fails; the error still names it."""
+    from gflow_cli.api import _flow_media_edit
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.config import Settings
+
+    async def inputs_ok(**_k: Any) -> None:
+        return None
+
+    async def failing_write(*_a: Any, **_k: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mx, "require_migrated_host", lambda _route: None)
+    monkeypatch.setattr(mx, "validate_extend_inputs", inputs_ok)
+    monkeypatch.setattr(_flow_media_edit, "write_asset_async", failing_write)
+    client = FlowApiClient(profile_dir=tmp_path / "profile", settings=Settings(home=tmp_path))
+    page = _Page(_zzl0ze())
+
+    async def checkout() -> Any:
+        return page
+
+    monkeypatch.setattr(client, "_checkout_page", checkout)
+    monkeypatch.setattr(client, "_checkin_page", lambda _p: None)
+    with pytest.raises(GFlowError) as info:
+        await client.extend_video_migrated(
+            project_id=PID, media_id=MEDIA, prompt="keep going", out_path=tmp_path / "x.mp4"
+        )
+    problem = error_payload(info.value)["error"]
+    assert problem["completed_media_ids"] == [NEW_MEDIA]
+    assert (problem["charged"], problem["retryable"]) == ("maybe", False)
 
 
 class _Route:

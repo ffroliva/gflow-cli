@@ -27,7 +27,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `next_action` | yes | What a caller should do (values below) |
 | `operation_id` | no | The local job or media id, when one exists, so a follow-up can find it |
 | `retry_after` | no | Seconds to wait, when Flow said so and `next_action` is `retry_after` |
-| `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic composer, `video edit`, or the direct transport |
+| `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic or agent-only composer, `video edit`, `video extend`, the labs composer, or the direct transport |
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
 | `docs` | yes (on RFC 9457 errors) | Offline documentation pointer for the failure's topic (`gflow docs <topic>` on CLI `--json` and worker envelopes; `gflow://docs/<topic>` on MCP) ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)) |
@@ -59,7 +59,10 @@ link reads `yes` / `reconcile`. A `labs.google` extend result carries the typed 
 `charged` and `next_action`
 ([#1416](https://github.com/ffroliva/gflow-cli/issues/1416)): extend input refused
 before the submit reads `no` / `fix_input`, and a submitted segment that did not finish
-reads `maybe` / `reconcile`, with that segment's media id as `operation_id`. When that
+reads `maybe` / `reconcile`, with that segment's media id as `operation_id`; an unexpected
+error in that segment's poll or in the library caller's `on_submitted` hook is reported the
+same way, is not retryable, and never ends the run unhandled
+([#1761](https://github.com/ffroliva/gflow-cli/issues/1761)). When that
 segment's poll fails with `reauth` or `fix_input` advice, the advice is kept, `charged`
 stays `maybe` (`yes` once a segment finished) and `retryable` is `false`. A failed
 flow.google.com extend reads `maybe` / `reconcile`.
@@ -215,7 +218,9 @@ place today:
   judgment outranks any refusal and reads `maybe` / `reconcile`. Every submit frame of a
   batched request is checked. A refusal of a request that is not a submit waits up to
   1 s for the run's own submit before it reads `no`. If collection fails after Flow accepted
-  a video on the classic composer or through `video edit`, the error reads `maybe` /
+  a video on the classic or agent-only composer, on the labs composer, or through
+  `video edit` or `video extend` on flow.google.com (in the poll, the download, the read
+  of the clip's bytes, or the local save of an extension), the error reads `maybe` /
   `reconcile` (a finished clip whose download failed keeps `yes`) and names the accepted
   clip in `completed_media_ids`. A `reauth` or `fix_input` action is kept. Unexpected
   failures with accepted media report `retryable: false` in CLI, MCP, and worker errors,
