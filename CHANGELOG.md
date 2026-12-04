@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.113.0] — 2026-12-04
+
 ### Added
 
 - `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report Flow's own generation state and the local copy state without downloading media or spending credits. A clip on disk reads `stored` even when its download first failed; a record with no status reads `unknown`; a reply the browser could not read on any load, or an error reply in place of a record, is an error, never "not found". A clip in Flow's Trash still reads `generated`, since Trash keeps it restorable. `gflow data download` and `gflow_download_media` on a profile with no saved session now report a typed `auth-missing` error (CLI exit `8`, previously `2`) instead of ending the MCP server process ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
@@ -8028,7 +8030,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.113.0...HEAD
+[0.113.0]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0

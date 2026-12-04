@@ -6,6 +6,25 @@
 
 ## Current release
 
+**v0.113.0 — beta.** `gflow config` manages settings, `data media --check` asks Flow for a clip's state, and every download and failure path names the right clip.
+
+**Added.**
+- **`gflow config` (#1735).** `list | get | set | unset | path` read and change the `.env` files gflow loads, validate as start-up does, mask secrets and name where each value comes from; `gflow doctor` reports unknown `GFLOW_*` keys.
+- **`gflow data media MEDIA_ID --check` and `gflow_check_media` (#897).** Flow's own generation state and the local copy state, with no download and no credits.
+- **Model retirement dates from Flow's catalog (#1375)** in `gflow models` and `gflow_list_models`; `gflow download` and `gflow generations` aliases (#1746); `gflow capabilities --profile` with `host_observed`.
+
+**Changed.**
+- **Prompt tools (#1720, #1721, #1757).** `creative-director` and `storyboard` require camera position and movement per shot; a tool failure is reported instead of returning the input with exit 0; rewritten prompts keep their line breaks.
+
+**Fixed.**
+- **An extended clip downloads its current version (#1352),** never the first `as29s` record.
+- **A direct video that fails after Flow accepted it names the clip (#1701);** a missing image `@mention` on the direct route ends in reference-not-found, exit 32 (#1682).
+- **A browser close before Create or during `project rename` is safe to retry (#1706);** `click>=8.2.0` is declared (#1680).
+
+Full ledger: [LIVE_VERIFICATION_v0.113.0](LIVE_VERIFICATION_v0.113.0.md).
+
+<details><summary>v0.112.0 — movie runs over MCP, no double-billed scenes on resume</summary>
+
 **v0.112.0 — beta.** A movie manifest runs over MCP, and a resumed movie run never bills an unchanged scene twice.
 
 **Added.**
@@ -23,6 +42,8 @@
 - **Chrome's translate offer stays closed in generation profiles (#1695),** remediation text for exits 14, 18 and 39 matches where they are raised (#1702), accepted video ids survive an unexpected collection error (#1698), and error pointers name the page that explains them (#1686).
 
 Full ledger: [LIVE_VERIFICATION_v0.112.0](LIVE_VERIFICATION_v0.112.0.md).
+
+</details>
 
 <details><summary>v0.111.0 — agent guidance, @Name on flow.google.com, accepted-submit failures name the clip</summary>
 
@@ -1234,6 +1255,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| `gflow config` (list/get/set/unset/path, validated, masked, origins; doctor unknown-key check); `data media --check` and `gflow_check_media`; model retirement dates from Flow's catalog; extended clips download their current version; accepted direct videos named on failure; missing `@mention` refused on the direct route; prompt-tool failures reported | ✅ done (v0.113.0) |
 | `gflow_movie_run` over MCP (manifest path or inline text with `run_id`, required cap, confined paths, per-scene status, resume without re-billing); movie scenes recorded when sent and when accepted; billed-but-undownloaded clips fetched on re-run and exit 80 on a partial movie run; no-spend from `.env`; documentation sections over MCP | ✅ done (v0.112.0) |
 | Agent guidance (session overview as MCP instructions, `gflow://docs` resources, a `docs` pointer on every error); `@Name` through the active character catalog on flow.google.com; image upload on flow.google.com; entity-only reference-to-video; accepted media ids in failure envelopes; upload-rights dialog fail-fast | ✅ done (v0.111.0) |
 | Zero Veo balance read as 0 with an exit-37 refusal before a direct video send; extend, reference-to-video and image-to-image commit only the requested local reference; the nightly drift check grades the video model picker; quieter flow.google.com auth success; film image recipe (#1632 #1626 #622 #1400 #1624 #1627 #1533 #1511) | ✅ done (v0.110.0) |
