@@ -390,6 +390,42 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
 
 
 @spends_credits(False)
+@auth.command("open")
+@click.option(
+    "--profile",
+    default=None,
+    help="Profile name. Defaults to the resolved default profile.",
+)
+@click.option(
+    "--browser",
+    default="auto",
+    type=click.Choice(["auto", "chrome", "internal"], case_sensitive=False),
+    help="Browser strategy ('auto' matches the profile's saved strategy).",
+)
+@click.option(
+    "--url",
+    default=None,
+    help="Initial https:// URL to open (defaults to Google Flow).",
+)
+def auth_open(profile: str | None, browser: str, url: str | None) -> None:
+    """Open an existing profile's browser for manual steps without auto-closing."""
+    from gflow_cli.errors import GFlowError, exit_code_for
+
+    name = profile or _resolve_or_exit()
+    try:
+        pdir = asyncio.run(auth_mod.open_browser(name, browser=browser.lower(), url=url))
+    except KeyboardInterrupt:
+        console.print("\n[dim]Browser closed; profile lock released.[/dim]")
+        sys.exit(130)
+    except GFlowError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        if e.remediation_hint:
+            console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
+        sys.exit(exit_code_for(e))
+    console.print(f"[green]Browser closed.[/green] Profile released: {escape(str(pdir))}")
+
+
+@spends_credits(False)
 @auth.command("status")
 @click.option("--profile", default=None)
 def auth_status(profile: str | None) -> None:
