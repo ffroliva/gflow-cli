@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A usage error found while a generation command runs (an unknown `--tool`, a tool that does
+  not support the generation category, an unknown tool option or style) now exits with code 2
+  and the usage message, as other usage errors do. It previously exited with code 1 and an
+  "Unexpected error" report ([#1754](https://github.com/ffroliva/gflow-cli/issues/1754)).
+
+### Fixed
+
+- The storyboard tool now sends the requested panel count to the model for inline `--tool`,
+  standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
+  and defaults to 4 (#1754).
+
 ## [0.114.0] — 2026-12-04
 
 ### Added

@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 if TYPE_CHECKING:
     from gflow_cli.tools.spec import ToolConfig, ToolSpec
@@ -78,6 +79,22 @@ class ToolInvocation(BaseModel):
     model_config = ConfigDict(frozen=True)
     name: str = Field(pattern=r"^[a-z0-9-]+$")
     options: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _normalize_panels(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            return value
+        options = cast("dict[str, object]", value)
+        if "panels" not in options:
+            return options
+        from gflow_cli.tools.runtime import parse_panels_option
+
+        try:
+            panels = parse_panels_option(options["panels"])
+        except ValueError as exc:
+            raise PydanticCustomError("invalid_panels", "{reason}", {"reason": str(exc)}) from exc
+        return {**options, "panels": str(panels)}
 
     def to_spec(self) -> str:
         if not self.options:

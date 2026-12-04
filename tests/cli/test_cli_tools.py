@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 from click.testing import CliRunner
 
@@ -18,6 +20,35 @@ def test_tools_show_lists_styles() -> None:
     )
     assert result.exit_code == 0
     assert "cinema" in result.output.lower()
+
+
+def test_tools_run_forwards_storyboard_panels(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.tools.expander import ExpansionResult
+
+    apply = Mock(return_value=ExpansionResult("chase", "expanded", True))
+    monkeypatch.setattr("gflow_cli.cli_tools.apply_tool", apply)
+    result = CliRunner().invoke(main, ["tools", "run", "storyboard", "chase", "--panels", "6"])
+    assert result.exit_code == 0, result.output
+    assert apply.call_args.args[1:] == ("chase", {"panels": "6"})
+
+
+@pytest.mark.parametrize(
+    ("tool", "count", "message"),
+    [
+        ("storyboard", "0", "1<=x<=20"),
+        ("storyboard", "21", "1<=x<=20"),
+        ("creative-director", "6", "does not support"),
+    ],
+)
+def test_tools_run_rejects_panels_before_expansion(
+    monkeypatch: pytest.MonkeyPatch, tool: str, count: str, message: str
+) -> None:
+    apply = Mock()
+    monkeypatch.setattr("gflow_cli.cli_tools.apply_tool", apply)
+    result = CliRunner().invoke(main, ["tools", "run", tool, "chase", "--panels", count])
+    assert result.exit_code == 2, result.output
+    assert "panels" in result.output and message in result.output
+    apply.assert_not_called()
 
 
 def test_tools_run_json_when_unconfigured_fails(

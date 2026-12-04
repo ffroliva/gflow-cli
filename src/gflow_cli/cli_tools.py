@@ -14,7 +14,8 @@ from gflow_cli._cli_helpers import (
     spends_credits,
 )
 from gflow_cli.tools.registry import get_tool, iter_tools
-from gflow_cli.tools.runtime import apply_tool
+from gflow_cli.tools.runtime import MAX_PANELS, MIN_PANELS, apply_tool
+from gflow_cli.tools.spec import ToolSpec
 
 console = Console()
 
@@ -89,34 +90,56 @@ def show_tool(name: str) -> None:
 @click.argument("name")
 @click.argument("text")
 @click.option("--style", default=None, help="Domain style mode (see `tools show`).")
+@click.option(
+    "--panels",
+    type=click.IntRange(min=MIN_PANELS, max=MAX_PANELS),
+    default=None,
+    help="Number of storyboard panels (default 4).",
+)
 @output_format_option(allow_id=False, help="Output format (json|table).")
 def run_tool(
     name: str,
     text: str,
     style: str | None,
+    panels: int | None,
     as_json: bool,
     output_format: str = "table",
 ) -> None:
     """Run a prompt tool on TEXT and print the rewritten prompt."""
     run_with_handlers(
-        lambda: _run_tool(name, text, style, as_json, output_format),
+        lambda: _run_tool(name, text, style, panels, as_json, output_format),
         cli_command="tools run",
         as_json=as_json or output_format == OutputFormat.JSON.value,
         output_format=output_format,
     )
 
 
+def _run_options(
+    spec: ToolSpec, name: str, style: str | None, panels: int | None
+) -> dict[str, str]:
+    """Build the tool options from ``--style`` and ``--panels``."""
+    options = {"style": style} if style else {}
+    if panels is not None:
+        if "panels" not in spec.options_schema:
+            raise click.UsageError(
+                f"tool {name!r} does not support --panels; valid options: "
+                f"{sorted(spec.options_schema)}"
+            )
+        options["panels"] = str(panels)
+    return options
+
+
 async def _run_tool(
     name: str,
     text: str,
     style: str | None,
+    panels: int | None,
     as_json: bool,
     output_format: str,
 ) -> None:
     """Run a tool inside the shared CLI error boundary."""
     spec = get_tool(name)
-    options = {"style": style} if style else {}
-    result = apply_tool(spec, text, options)
+    result = apply_tool(spec, text, _run_options(spec, name, style, panels))
     if not result.was_expanded:
         from gflow_cli.errors import ConfigurationError, NetworkError
         from gflow_cli.tools.expander import FRAME_FAILURE
