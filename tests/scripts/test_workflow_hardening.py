@@ -406,83 +406,141 @@ def test_skills_and_docs_match_ci_coverage_floor_and_target() -> None:
 
 
 # --- /gflow:workflow routing and isolation ----------------------------------
-# Wording locks for the workflow skill and the skills and docs it cites. The
-# markdown is hard-wrapped, so every assert runs on whitespace-normalised text.
-
-
-def _flat(rel: str) -> str:
-    return " ".join((ROOT / rel).read_text(encoding="utf-8").split())
-
+# Structural locks for the workflow skill and the skills and docs it cites. The
+# markdown is hard-wrapped, so prose asserts run on whitespace-normalised text.
 
 _WORKFLOW = "skills/workflow/SKILL.md"
 _COUNCIL = "skills/pr-council-review/SKILL.md"
 
 
-def _route_rows() -> list[str]:
-    text = (ROOT / _WORKFLOW).read_text(encoding="utf-8")
-    return re.findall(r"^\| (R\d+[a-z]?) \|", text, flags=re.MULTILINE)
+def _text(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
 
 
-def test_fork_pr_takeover_only_when_needed() -> None:
-    """A fork PR is taken over only for a src/ change or after a stated wait; else report back."""
-    wf = _flat(_WORKFLOW)
-    assert "report back and wait" in wf.lower()
-    assert wf.count("7 days") == 1, "the waiting period is stated once"
-    assert "take it over (R4)" not in wf
-    assert "Asking a contributor to fix a YELLOW or RED finding and waiting" not in wf
-    assert "Based on #<N> by @<author>" in wf
-    github = _flat("docs/GITHUB.md")
-    assert "7 days" in github
-    assert "`src/`" in github, "GITHUB § Scenario Matrix names the src/ takeover trigger"
+def _flat(text: str) -> str:
+    return " ".join(text.split())
 
 
-def test_parked_own_draft_routes_ahead_of_r3() -> None:
-    rows = _route_rows()
-    assert "R2a" in rows
-    assert rows.index("R2a") < rows.index("R3")
-    wf = _flat(_WORKFLOW)
-    assert "external blocker" in wf.split("| R2a |", 1)[1].split("| R3 |", 1)[0]
+def _section(text: str, heading: str) -> str:
+    """The body under ``heading`` up to the next heading of the same or higher level."""
+    level = len(heading) - len(heading.lstrip("#"))
+    start = text.index(heading + "\n")
+    stop = re.compile(rf"^#{{1,{level}}} ", flags=re.MULTILINE)
+    match = stop.search(text, start + len(heading) + 1)
+    return text[start : match.start() if match else len(text)]
+
+
+def _route_table() -> dict[str, tuple[int, list[str]]]:
+    """Route id -> (row position, [who, council, route]) from the PR lane's table."""
+    lane = _section(_text(_WORKFLOW), "### Pull request lane")
+    rows = re.findall(r"^\| (R\d+[a-z]?) \| (.+) \|$", lane, flags=re.MULTILINE)
+    return {rid: (i, [c.strip() for c in rest.split(" | ")]) for i, (rid, rest) in enumerate(rows)}
+
+
+def test_route_rows_keep_their_order() -> None:
+    table = _route_table()
+    order = sorted(table, key=lambda rid: table[rid][0])
+    assert order == ["R1", "R2", "R2a", "R3", "R4", "R5", "R6", "R7"]
+
+
+def test_parked_draft_excludes_a_draft_blocked_only_on_its_e2e_run() -> None:
+    who, council, route = _route_table()["R2a"][1]
+    assert "external blocker" in who and "remaining fix" in who
+    assert "e2e" in who and "not parked" in who and "R7" in who
+    assert council == "not run"
+    assert "PAUSED" in route and "predict" in route
+
+
+def test_fork_routes_report_back_unless_a_takeover_is_needed() -> None:
+    table = _route_table()
+    _, r4_council, r4 = table["R4"][1]
+    assert r4_council == "YELLOW or RED"
+    assert r4.index("Report back and wait") < r4.index("Take over and report back")
+    assert "`src/`" in r4 and "7 days" in r4 and "nothing is re-posted" in r4
+    _, r5_council, _ = table["R5"][1]
+    assert "`src/`" in r5_council and "`.github/`" in r5_council
+    _, r6_council, r6 = table["R6"][1]
+    assert "R5's paths" in r6_council
+    assert "route it as R4" in r6, "an R6 finding goes to the contributor, not a takeover"
+    github = _flat(_text("docs/GITHUB.md"))
+    assert "7 days" in github and "`src/`" in github
+
+
+def test_merge_gate_pins_the_sha_and_never_bypasses() -> None:
+    gate = _flat(_section(_text(_WORKFLOW), "### The merge gate"))
+    assert "--match-head-commit <REVIEWED_SHA>" in gate
+    for match in re.finditer(r"--admin", gate):
+        assert gate[max(0, match.start() - 8) : match.start()].endswith("never `"), gate
+    sonar = [s for s in re.split(r"(?<=\.)\s", gate) if "SonarCloud" in s and "skipped" in s]
+    assert sonar and all("fork PR that R6 admits" in s for s in sonar)
+    assert "skipped by its Runs-when column" in gate
 
 
 def test_a_posted_maintainer_verdict_at_the_head_is_reused() -> None:
-    wf = _flat(_WORKFLOW)
-    assert "at its current head SHA" in wf
-    assert "do not re-run it" in wf
-    assert "never a contributor's or a bot's" in wf
+    lane = _flat(_section(_text(_WORKFLOW), "### Pull request lane"))
+    assert "at its current head SHA" in lane and "do not re-run it" in lane
+    assert "`OWNER`" in lane and "never a contributor's or a bot's" in lane
 
 
-def test_contributor_code_runs_isolated_from_profiles_and_secrets() -> None:
-    wf = _flat(_WORKFLOW)
-    assert "`GFLOW_CLI_HOME` and `GFLOW_CLI_OUTPUT_DIR`" in wf
-    assert "no secret" in wf and "`.env`" in wf
+def test_iron_law_is_stated_once_and_cited() -> None:
+    agents = _text("AGENTS.md")
+    assert "IF YOU TOUCHED A COMMAND, A FEATURE, OR A FLOW SURFACE," in agents
+    assert "external service" not in _flat(
+        _section(agents, "### The Iron Law — done means verified by a run")
+    )
+    workflow = _text(_WORKFLOW)
+    standing = _flat(_section(workflow, "## Standing rules — every phase, every lane"))
+    assert "Iron Law and MCP parity, as [AGENTS.md" in standing
+    step8 = next(line for line in workflow.splitlines() if line.startswith("| 8 |"))
+    assert "a command, feature or Flow surface whose behaviour changed" in step8
 
 
-def test_premise_check_and_hand_off_wording() -> None:
-    wf = _flat(_WORKFLOW)
-    assert "three outcomes" not in wf
-    assert "one of four outcomes" in wf
-    assert "## Phase 3 — PAUSED" in wf
-    assert "skipped by its Runs-when column" in wf
-    assert "no AI attribution" in wf
-    assert ".claude/worktrees/" in wf
-    assert "_wt/" not in wf.replace("`_wt/`", ""), "a worktree path outside the ignored ones"
+def test_contributor_code_isolation_does_not_overclaim() -> None:
+    standing = _flat(_section(_text(_WORKFLOW), "## Standing rules — every phase, every lane"))
+    assert "`GFLOW_CLI_HOME` and `GFLOW_CLI_OUTPUT_DIR`" in standing
+    assert "no secret" in standing and "`.env`" in standing
+    assert "only stops accidental use" in standing and "`conftest.py`" in standing
+    assert "no saved profile or credential is in reach" not in standing
+    assert "never dropped" not in standing, "the agent-cap rule lives in pr-council-review"
 
 
-def test_council_reads_fork_heads_and_orders_d0_after_the_reviewers() -> None:
-    council = _flat(_COUNCIL)
-    assert "origin/<head_branch>" not in council
-    assert "origin/$head_branch" not in council
-    assert "origin/<head>" not in council
+def _d0_step() -> str:
+    preflight = _section(_text(_COUNCIL), "## 0 · Pre-flight")
+    return preflight[preflight.index("6. **Mechanical CI gate") :]
+
+
+def test_fork_d0_runs_no_pr_tree_code_before_dispatch() -> None:
+    step = _flat(_d0_step())
+    head = step[: step.index("```")]
+    assert "runs BEFORE dispatch)" not in head
+    fork = next(s for s in re.split(r"(?<=\.)\s", head) if s.startswith("**On a fork PR"))
+    before, _, after = fork.partition("before dispatch")
+    assert "check_fork_pr_ci.py" in before and "gh pr checks" in before
+    for tree_gate in ("ruff", "check_doc_links", "check_repo_hygiene", "uv run"):
+        assert tree_gate not in before
+    assert "after the reviewers report" in after
+    assert "workflow § Standing rules" in head
+    assert "gate the head locally, before" not in step
+
+
+def test_council_reads_fork_heads_by_sha() -> None:
+    council = _text(_COUNCIL)
+    for stale in ("origin/<head_branch>", "origin/$head_branch", "origin/<head>"):
+        assert stale not in council
     assert "pull/<N>/head" in council
-    assert "original_commit_id" in council
-    assert "after the reviewers report" in council
-    assert "cannot read counts as failed" in council
-    assert "never dropped" in council
+    assert r"\(.original_commit_id[:8])" in council
+    assert "never dropped" in _flat(_section(council, "## 4 · Dispatch the council"))
 
 
 def test_issue_assessment_hands_a_pr_gate_back_to_the_pr_lane() -> None:
-    assert "PR lane" in _flat("skills/issue-assessment/SKILL.md")
+    hand_off = _flat(
+        _section(
+            _text("skills/issue-assessment/SKILL.md"),
+            "### 6. Hand-off decision (graded, not a hard stop)",
+        )
+    )
+    assert "../workflow/SKILL.md" in hand_off and "PR lane" in hand_off
 
 
 def test_formal_docs_rule_is_project_policy() -> None:
-    assert "third person" in _flat("CONTRIBUTING.md")
+    assert "## Documentation language" in _text("CONTRIBUTING.md")
