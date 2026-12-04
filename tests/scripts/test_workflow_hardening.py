@@ -565,8 +565,13 @@ def test_issue_assessment_hands_a_pr_gate_back_to_the_pr_lane() -> None:
 def test_review_diff_is_pinned_to_the_reviewed_sha() -> None:
     council = _text(_COUNCIL)
     assert "gh pr diff <N>" not in council, "gh pr diff reads the live head, not REVIEWED_SHA"
-    assert "git diff origin/<base_branch>...<REVIEWED_SHA>" in council
-    assert "git diff --name-only origin/<base_branch>...<REVIEWED_SHA>" in council
+    # The base is pinned too: a later fetch must not move it mid-review.
+    assert "BASE_SHA=$(git rev-parse origin/<base_branch>)" in council
+    assert "origin/<base_branch>...<REVIEWED_SHA>" not in council
+    assert "git diff <BASE_SHA>...<REVIEWED_SHA>" in council
+    assert "git diff --name-only <BASE_SHA>...<REVIEWED_SHA>" in council
+    for row in ("`git diff <base>..HEAD`", "`git diff --name-only <base>..HEAD`"):
+        assert row not in council, "branch mode diffs the pinned SHA too"
     # A stale origin/<base_branch> drags other people's develop commits into the diff.
     assert "git fetch origin <base_branch> pull/<N>/head" in council
 
@@ -602,6 +607,8 @@ def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     # A fork's scripts never run in the primary checkout, even when HEAD matches.
     # In place only on an explicit IS_FORK=0; unset falls to the worktree.
     assert '"$IS_FORK" = 0' in snippet and "isCrossRepository" in council
+    branch_preflight = _flat(_section(council, "### Pre-flight (replaces § 0 steps 1, 3, 4)"))
+    assert "Set `IS_FORK=0`" in branch_preflight
     assert "git cat-file -e <REVIEWED_SHA>^{commit}" in council
     assert "unless you have verified `git branch --show-current`" not in council
     memory = _text("docs/superpowers/memory/pr-council-review-stale-tree-reads.md")
@@ -614,6 +621,7 @@ def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
 def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
     step = _flat(_text(_WORKFLOW))
     assert "git merge-base --is-ancestor <merge commit> origin/develop" in step
+    assert "after `git fetch origin develop --tags`" in step
 
 
 def test_formal_docs_rule_is_project_policy() -> None:
