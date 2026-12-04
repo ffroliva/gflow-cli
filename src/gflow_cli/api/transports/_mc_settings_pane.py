@@ -8,20 +8,24 @@ credit-quote helpers that the Extend popover reuses (#1249, #1577).
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
 import structlog
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.credit_cap import enforce_credit_cap, parse_credit_quote
+from gflow_cli.api.image import ASPECT_TO_CLI, ThinkingLevel
+from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.image import ThinkingLevel
 from gflow_cli.api.transports._mc_common import (
     AGENT_MODE_REMEDIATION,
     ASPECT_LIGATURE,
     FRAMES_LIGATURE,
     IMAGE_ASPECT_LIGATURE,
+    IMAGE_ASPECT_MENU_TRIGGER,
     IMAGE_MODEL_MENU_MATCHERS,
     INGREDIENTS_LIGATURE,
     MENU_ITEM,
@@ -55,6 +59,16 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 #: The generation settings pane, which holds the duration slider and the quote label.
 SETTINGS_PANE = ".cdk-overlay-pane flow-prompt-box-settings"
+
+#: The dropdown's items carry no ligature, only the ratio token (`9:16`) beside a
+#: translated word (#1772, `id` locale): the same bar as the upscale resolution token
+#: (AGENTS.md). Matched as a whole token; a miss raises exit 23 without clicking an option.
+MENU_ITEM_RADIO = "[role='menuitemradio']"
+
+
+def aspect_token_pattern(token: str) -> re.Pattern[str]:
+    """``token`` as a whole ratio: ``1:1`` must not match inside ``21:1`` or ``1:16``."""
+    return re.compile(rf"(?<![\d:]){re.escape(token)}(?![\d:])")
 
 
 #: The duration control, in the generation settings and in the Extend popover alike.
@@ -230,12 +244,7 @@ class SettingsPaneMixin(EditorGateMixin):
             await self._select_image_model(page, pane, request.model)
             if request.thinking_level is not None:
                 await self._select_image_thinking_level(page, pane, request.thinking_level)
-            await self._select(
-                page,
-                pane,
-                axis="aspect",
-                lig=IMAGE_ASPECT_LIGATURE[request.aspect],
-            )
+            await self._select_image_aspect(page, pane, request.aspect)
             await self._select(page, pane, axis="count", text=f"x{request.count}")
             log.info(
                 "migrated.image_settings_applied",
@@ -390,7 +399,9 @@ class SettingsPaneMixin(EditorGateMixin):
         which cover the composer or answer to Escape. An unrelated toast visible at the
         wrong moment would otherwise burn both escapes and abort a run that was fine.
         """
-        return page.locator(VISIBLE_OVERLAY).filter(has=page.locator(f"{RADIOGROUP}, {MENU_ITEM}"))
+        return page.locator(VISIBLE_OVERLAY).filter(
+            has=page.locator(f"{RADIOGROUP}, {MENU_ITEM}, {MENU_ITEM_RADIO}")
+        )
 
     async def _close_pane(self, page: Page, *, strict: bool = True) -> None:
         """Dismiss every visible settings/menu overlay, and verify that none is left.
@@ -587,7 +598,7 @@ class SettingsPaneMixin(EditorGateMixin):
             # live run needed a separate $0 probe to answer exactly that.
             log.info("migrated.model_already_selected", model=current, requested=model.value)
             return
-        await button.click(timeout=4000)
+        await self._click(page, button, named="model picker", timeout=4000)
         items = page.locator(MENU_ITEM)
         try:
             await items.first.wait_for(state="visible", timeout=5000)
@@ -629,6 +640,53 @@ class SettingsPaneMixin(EditorGateMixin):
         await items.nth(hits[0]).click(timeout=4000)
         log.info("migrated.model_selected", model=offered[hits[0]], requested=model.value)
 
+    async def _select_image_aspect(self, page: Page, pane: Any, aspect: ImageAspect) -> None:
+        """Bind the aspect: a ligature radio, or the ratio-token dropdown (#1772)."""
+        trigger = pane.locator(IMAGE_ASPECT_MENU_TRIGGER).first
+        if not await trigger.count():
+            await self._select(page, pane, axis="aspect", lig=IMAGE_ASPECT_LIGATURE[aspect])
+            return
+        token = ASPECT_TO_CLI[aspect]
+        pattern = aspect_token_pattern(token)
+        if pattern.search(await trigger.text_content() or ""):
+            log.info("migrated.image_aspect_already_selected", aspect=token, issue_ref="#1772")
+            return
+        await self._click(page, trigger, named="image aspect menu", timeout=4000)
+        items = page.locator(MENU_ITEM_RADIO)
+        try:
+            await items.first.wait_for(state="visible", timeout=5000)
+        except PlaywrightTimeoutError as e:
+            raise UiSelectorDriftError(
+                detail=f"migrated host: image aspect menu ({MENU_ITEM_RADIO}) did not open "
+                "(host=migrated)",
+            ) from e
+        offered = [text.strip() for text in await items.all_text_contents()]
+        hits = [i for i, text in enumerate(offered) if pattern.search(text)]
+        if len(hits) != 1:
+            await page.keyboard.press("Escape")
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: image aspect {token} matched {len(hits)} entries in the "
+                    f"aspect menu; offered: {', '.join(offered)} (host=migrated)"
+                ),
+            )
+        await self._click(page, items.nth(hits[0]), named="image aspect option", timeout=4000)
+        # The clicked item detaches when the menu closes, so the trigger is read back (#1772).
+        shown = ""
+        for _ in range(10):
+            shown = await trigger.text_content() or ""
+            if pattern.search(shown):
+                break
+            await asyncio.sleep(0.2)
+        else:
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: the aspect menu shows {shown.strip()!r} after choosing "
+                    f"{token} (host=migrated)"
+                ),
+            )
+        log.info("migrated.image_aspect_selected", aspect=token, issue_ref="#1772")
+
     async def _select_image_model(self, page: Page, pane: Any, model: ImageModel) -> None:
         matcher = IMAGE_MODEL_MENU_MATCHERS.get(model)
         if matcher is None:
@@ -647,9 +705,19 @@ class SettingsPaneMixin(EditorGateMixin):
         if matcher.matches(current):
             log.info("migrated.image_model_already_selected", model=current, requested=model.value)
             return
-        await button.click(timeout=4000)
+        await self._click(page, button, named="image model picker", timeout=4000)
         items = page.locator(MENU_ITEM)
-        await items.first.wait_for(state="visible", timeout=5000)
+        try:
+            await items.first.wait_for(state="visible", timeout=5000)
+        except PlaywrightTimeoutError as e:
+            # #1773: a raw TimeoutError here exited 1 with `charged: maybe`; nothing
+            # has been submitted yet, so it is drift (exit 23), as in `_select_model`.
+            raise UiSelectorDriftError(
+                detail=(
+                    f"migrated host: image model menu ({MENU_ITEM}) did not open after "
+                    f"clicking the picker showing {current!r} (host=migrated)"
+                ),
+            ) from e
         offered = [text.strip() for text in await items.all_text_contents()]
         hits = matcher.hits(offered)
         if len(hits) != 1:

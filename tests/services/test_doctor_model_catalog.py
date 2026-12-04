@@ -162,11 +162,11 @@ def test_a_proxy_refusal_is_info_with_a_catalog_hint(monkeypatch: pytest.MonkeyP
 
 
 def test_the_retirements_flow_scheduled_are_info_on_the_day(read: _Read) -> None:
-    """2026-12-05: Flow drops the three retiring video families. Not exit 33 on every install."""
+    """2026-12-07: Flow drops the three retiring video families. Not exit 33 on every install."""
     gone = {"abra", "veo_3_1_fast", "veo_3_1_quality"}
     read.payload = [[f for f in _recorded() if f[3] not in gone]]  # type: ignore[index]
 
-    [finding] = doctor.check_model_catalog(_on(), today=date(2026, 12, 5))  # type: ignore[arg-type]
+    [finding] = doctor.check_model_catalog(_on(), today=date(2026, 12, 7))  # type: ignore[arg-type]
 
     assert finding.severity == "info"
     assert "removed family abra" in finding.summary

@@ -365,7 +365,12 @@ async def _visible_model_picker(page: Page, pane: Any, *, what: str) -> Any:
     its text read: that text "matched" the requested model, so the run went on and billed
     whatever Flow had bound (#788). A hidden control is refused, never read.
     """
-    button = pane.locator("button").filter(has=_ligature(page, "arrow_drop_down")).first
+    # Not the aspect dropdown, an `arrow_drop_down` trigger `.first` clicked (#1772, #1773).
+    button = (
+        pane.locator(f"button:not({IMAGE_ASPECT_MENU_TRIGGER})")
+        .filter(has=_ligature(page, "arrow_drop_down"))
+        .first
+    )
     try:
         await button.wait_for(state="visible", timeout=4000)
     except Exception:
@@ -592,6 +597,8 @@ IMAGE_ASPECT_LIGATURE: dict[ImageAspect, str] = {
 #: 2026-09-17, when ``crop_portrait`` (3:4) appeared between ``crop_square`` and
 #: ``crop_9_16`` (scripts/dev/spike_migrated_aspect_radios.py, #864).
 IMAGE_ASPECT_LIGATURE_MEASURED: frozenset[ImageAspect] = frozenset(IMAGE_ASPECT_LIGATURE)
+#: The image pane's aspect dropdown, rendered on some accounts before the model picker (#1772).
+IMAGE_ASPECT_MENU_TRIGGER = ".aspect-ratio-menu-trigger"
 IMAGE_MODEL_MENU_MATCHERS: dict[ImageModel, ModelMenuMatcher] = {
     # Exact enough to exclude the separate "Nano Banana 2 Lite" entry without
     # depending on the decorative banana glyph that precedes both live labels.
