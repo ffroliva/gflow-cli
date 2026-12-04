@@ -18,13 +18,12 @@ This is a serious quality bug — false RED verdicts erode trust in the council.
 
    > **CRITICAL — file reading rule:** The orchestrator's working tree is on `develop`, not the PR HEAD. **Do NOT use `Read` on files in the primary checkout — that returns the develop copy and produces false positives.** Instead:
    > - For diff content: `git diff origin/<base_branch>...<REVIEWED_SHA>` via `ctx_execute` (after `git fetch origin <base_branch> pull/<N>/head`).
-   > - For unchanged-context inspection of a file as it WILL look post-merge: `git show origin/<head-branch>:<path>` via `ctx_execute`.
+   > - For unchanged-context inspection of a file as it WILL look post-merge: `git show <REVIEWED_SHA>:<path>` via `ctx_execute`.
    > - For PR metadata: `gh pr view <N> --json files,body,...`.
-   > - Only use `Read` if you have first verified you are on the PR head branch (`git branch --show-current`).
 
-2. Add a Phase 0 preflight assertion: orchestrator captures `head_branch = gh pr view <N> --json headRefName --jq '.headRefName'` and explicitly passes it to each sub-agent.
+2. Add a Phase 0 preflight assertion: orchestrator captures `REVIEWED_SHA = gh pr view <N> --json headRefOid --jq '.headRefOid'` and explicitly passes it to each sub-agent.
 
-3. Per-dimension prompt updates: every "Read the unchanged surrounding code with Read" instruction becomes "use `git show origin/<head>:<path>` via `ctx_execute`."
+3. Per-dimension prompt updates: every "Read the unchanged surrounding code with Read" instruction becomes "use `git show <REVIEWED_SHA>:<path>` via `ctx_execute`."
 
 **Related — also fixed in the same PR:**
 - Dimension → specialized agent/skill mapping (current `general-purpose` for all 7 agents misses `security-review`, `code-review`, `review`, `verify` built-ins). See [[pr-council-review-portability-backlog]] Phase A.

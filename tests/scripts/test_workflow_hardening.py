@@ -596,5 +596,25 @@ def test_sonar_docs_name_the_pr_gate_scope() -> None:
     assert recreate.split(" | ")[0].endswith("`pyproject.toml` or `uv.lock`"), recreate
 
 
+def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
+    council = _text(_COUNCIL)
+    snippet = council.split("```bash", 1)[1].split("```", 1)[0]
+    # A fork's scripts never run in the primary checkout, even when HEAD matches.
+    # In place only on an explicit IS_FORK=0; unset falls to the worktree.
+    assert '"$IS_FORK" = 0' in snippet and "isCrossRepository" in council
+    assert "git cat-file -e <REVIEWED_SHA>^{commit}" in council
+    assert "unless you have verified `git branch --show-current`" not in council
+    memory = _text("docs/superpowers/memory/pr-council-review-stale-tree-reads.md")
+    # The incident narrative may quote the old command; the instructions may not.
+    assert "origin/<head" not in memory.split("1. Update", 1)[1]
+    setup = _flat(_text("docs/superpowers/memory/sonarcloud-setup.md"))
+    assert "a release PR targets `main`" in setup
+
+
+def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
+    step = _flat(_text(_WORKFLOW))
+    assert "git merge-base --is-ancestor <merge commit> origin/develop" in step
+
+
 def test_formal_docs_rule_is_project_policy() -> None:
     assert "## Documentation language" in _text("CONTRIBUTING.md")
