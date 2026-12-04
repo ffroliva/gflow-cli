@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gflow doctor`'s `models.catalog_drift` check reports a changed credit price as `info`
+  (`credit cost of KEY (tier N) changed WAS -> NOW`), with no extra Flow call: each usage
+  entry of Flow's `HTrJv` model catalog carries its credit cost per tier, and on 2026-12-04
+  that cost times the output count equalled Flow's pre-submit quote for all 23 measured
+  settings (Omni 1.2 Flash, Omni 1.1 Flash, Veo 3.1 Lite, Fast and Quality) on two accounts
+  ([#1555](https://github.com/ffroliva/gflow-cli/issues/1555)). A tracked key that the catalog
+  still lists with no readable cost for a tier, whatever shape hid it, is reported as
+  `credit cost of KEY (tier N) unreadable`, so a changed cost slot never reads as all mapped.
+
 ### Fixed
 
 - On flow.google.com, `image t2i`/`i2i` through the composer no longer time out on accounts whose image settings pane renders the aspect ratio as a dropdown (`.aspect-ratio-menu-trigger`) ahead of the model picker. The model picker now excludes that trigger, and the aspect is chosen from the dropdown's `[role='menuitemradio']` items by the ratio token (`9:16`, `1:1`, ...), with the ligature radio kept for panes that render it; an aspect the dropdown does not list exits `23` without clicking another ratio ([#1772](https://github.com/ffroliva/gflow-cli/issues/1772), diagnosed by its reporter). The dropdown variant is not served to any account available to the maintainers, so it is verified by a hermetic browser test that serves the reported pane from a local page (`tests/e2e/test_image_aspect_dropdown_bdd.py`, in CI); on the radio variant, a live run bound Nano Banana Pro and then Nano Banana 2.1.
