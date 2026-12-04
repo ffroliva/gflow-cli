@@ -107,8 +107,63 @@ def _source_for(dest_name: str) -> Path | None:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})(.*)")
-_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n).)*?(?<!`)\1(?!`)", re.DOTALL)
-_DESTINATION = re.compile(r"\(\s*(?:<([^>\n]+)>|((?:[^\s()]|\([^()\s]*\))+))(?=\s|\))")
+_MD_ESCAPE = re.compile(r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])")
+_TITLE = r'(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\((?:\\.|[^()\\])*\))'
+_DEST_PART = r"(?:<((?:[^>\n\\]|\\.)+)>|((?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.)*\))+))"
+_DESTINATION = re.compile(rf"\(\s*{_DEST_PART}(?:\s+{_TITLE})?\s*\)")
+_REF_DEF = re.compile(
+    rf"(?m)^[ \t]{{0,3}}\[(?![ \t]*\])(?:[^\]\n\\]|\\[^\n])+\]:[ \t]*(?:\r?\n[ \t]*)?"
+    rf"(?:<((?:[^>\n\\]|\\.)+)>|((?:[^\s\\]|\\.)+))(?:[ \t]+{_TITLE})?[ \t]*(?=$|\r?\n)"
+)
+
+
+def _unescape_md(value: str) -> str:
+    return _MD_ESCAPE.sub(r"\1", value)
+
+
+def _mask_inline_code(text: str) -> str:
+    """Replace inline code spans with spaces while respecting backslash-escaped backticks."""
+    out = list(text)
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch != "`":
+            i += 1
+            continue
+        run_end = i
+        while run_end < n and text[run_end] == "`":
+            run_end += 1
+        tick_len = run_end - i
+        j = run_end
+        close_end = -1
+        while j < n:
+            if text[j] == "\n":
+                # CommonMark code spans cannot cross blank lines.
+                rest = text[j + 1 :]
+                if rest.startswith("\n") or re.match(r"[ \t]+\n", rest):
+                    break
+            if text[j] == "`":
+                c_end = j
+                while c_end < n and text[c_end] == "`":
+                    c_end += 1
+                if c_end - j == tick_len:
+                    close_end = c_end
+                    break
+                j = c_end
+                continue
+            j += 1
+        if close_end > 0:
+            for k in range(i, close_end):
+                if out[k] != "\n":
+                    out[k] = " "
+            i = close_end
+        else:
+            i = run_end
+    return "".join(out)
 
 
 def _mask_code(text: str) -> str:
@@ -125,26 +180,50 @@ def _mask_code(text: str) -> str:
             elif not fence and (run.startswith("~") or "`" not in info):
                 fence = run
         lines.append(re.sub(r"[^\n]", " ", line) if inside or fence else line)
-    return _CODE_SPAN.sub(lambda m: " " * len(m[0]), "".join(lines))
+    return _mask_inline_code("".join(lines))
+
+
+def _is_relative_target(target: str) -> bool:
+    return not target.startswith("/") and not urlsplit(target).scheme
 
 
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
-    """Yield (start, end, target), including both destinations in a linked image."""
+    """Yield (start, end, target) for inline links, linked images, and reference definitions."""
     prose = _mask_code(text)
+    tokens: list[tuple[int, int, str, int | None, int | None]] = []
+    for match in _REF_DEF.finditer(prose):
+        group = 1 if match[1] is not None else 2
+        s, e = match.span(group)
+        tokens.append((match.start(), match.end(), "ref", s, e))
+    for match in re.finditer(r"\\[^\n]|\[|\]|\n[ \t]*\n", prose):
+        tokens.append((match.start(), match.end(), match[0], None, None))
+    tokens.sort(key=lambda item: item[0])
+
     depth = 0
-    for bracket in re.finditer(r"\\[\\\[\]]|\[|\]|\n[ \t]*\n", prose):
-        if bracket[0] == "[":
-            depth += 1
-        elif bracket[0].startswith("\n"):
+    cursor = 0
+    for tok_start, tok_end, kind, ref_s, ref_e in tokens:
+        if tok_start < cursor:
+            continue
+        if kind == "ref":
+            assert ref_s is not None and ref_e is not None
+            target = text[ref_s:ref_e]
+            if _is_relative_target(target):
+                yield ref_s, ref_e, target
+            cursor = tok_end
             depth = 0
-        elif bracket[0] == "]" and depth:
+        elif kind == "[":
+            depth += 1
+        elif kind.startswith("\n"):
+            depth = 0
+        elif kind == "]" and depth:
             depth -= 1
-            match = _DESTINATION.match(prose, bracket.end())
+            match = _DESTINATION.match(prose, tok_end)
             if match:
-                start, end = match.span(1 if match[1] is not None else 2)
-                target = text[start:end]
-                if not target.startswith("/") and not urlsplit(target).scheme:
-                    yield start, end, target
+                dest_start, dest_end = match.span(1 if match[1] is not None else 2)
+                target = text[dest_start:dest_end]
+                if _is_relative_target(target):
+                    yield dest_start, dest_end, target
+                cursor = match.end()
 
 
 def _site_files() -> set[str]:
@@ -156,7 +235,8 @@ def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Pa
     url = urlsplit(target)
     site_path = url.path
     if site_path:
-        canonical = (source_dir / unquote(site_path)).resolve()
+        decoded_path = unquote(_unescape_md(site_path))
+        canonical = (source_dir / decoded_path).resolve()
         destination = published.get(canonical)
         if destination is not None:
             site_path = quote(posixpath.relpath(destination.as_posix(), dest_dir.as_posix()))
@@ -167,7 +247,7 @@ def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Pa
             path = quote(canonical.relative_to(_REPO).as_posix())
             suffix = target.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
             return f"https://github.com/ffroliva/gflow-cli/{kind}/main/{path}{suffix}"
-        elif (dest_dir / unquote(site_path)).resolve() not in published:
+        elif (dest_dir / decoded_path).resolve() not in published:
             return target  # Leave the unresolved destination intact for --check.
     return url._replace(path=site_path, fragment=re.sub("-{2,}", "-", url.fragment)).geturl()
 
@@ -239,7 +319,7 @@ def _unresolved_relative_links() -> Iterator[str]:
     for page in sorted(_WEB.rglob("*.md")):
         text = page.read_text(encoding="utf-8")
         for start, _, target in _relative_links(text):
-            path = unquote(urlsplit(target).path)
+            path = unquote(_unescape_md(urlsplit(target).path))
             parent = page.parent.relative_to(_WEB).as_posix()
             if path and posixpath.normpath(posixpath.join(parent, path)) not in site_files:
                 line = text.count("\n", 0, start) + 1

@@ -203,3 +203,60 @@ def test_check_reports_unresolved_links_on_bespoke_pages(
         "UNRESOLVED-LINK: website/docs/index.md:5: ../private.txt",
         "UNRESOLVED-LINK: website/docs/index.md:6: INDEX.md",
     ]
+
+
+def test_escaped_backticks_and_link_titles_do_not_hide_or_invent_links(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "PLAN.md").touch()
+    (web / "USER_GUIDE.md").touch()
+    (docs / "USER_GUIDE.md").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+
+    text = (
+        r"Escaped \` [Plan](../PLAN.md) \` and "
+        r'[Guide](USER_GUIDE.md "See [missing](missing.md)").'
+    )
+    rendered = _gen.render("GUIDE.md", text)
+    assert "](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)" in rendered
+    assert "[missing](missing.md)" in rendered
+    (web / "GUIDE.md").write_text(rendered, encoding="utf-8")
+    assert _gen.main(["--check"]) == 0
+
+
+def test_reference_definitions_and_markdown_escaped_destinations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "PLAN.md").touch()
+    (docs / "part(1).md").touch()
+    (web / "part(1).md").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+
+    source = (
+        "[Plan][p] [Escaped](part\\(1\\).md#a--b) [Pct](part%281%29.md#a--b)\n\n"
+        "[p]: ../PLAN.md#s--1\n"
+        "[e]: part\\(1\\).md#a--b\n"
+    )
+    rendered = _gen.render("SYNTHETIC.md", source)
+    assert "[p]: https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md#s--1" in rendered
+    assert "[Escaped](part%281%29.md#a-b)" in rendered
+    assert "[Pct](part%281%29.md#a-b)" in rendered
+    assert "[e]: part%281%29.md#a-b" in rendered
+    (web / "SYNTHETIC.md").write_text(
+        "[Escaped](part\\(1\\).md#a-b)\n[bad]: missing.md\n",
+        encoding="utf-8",
+    )
+    unresolved = list(_gen._unresolved_relative_links())
+    assert unresolved == ["UNRESOLVED-LINK: website/docs/SYNTHETIC.md:2: missing.md"]

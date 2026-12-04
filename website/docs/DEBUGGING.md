@@ -45,7 +45,7 @@ Confirm by checking for `ui_automation.image_mode_entered` in the log; if it
 is missing, the mode switch did not run.  If `image_mode_entered` is present
 but `batch_response_seen` is still missing, the remaining hypothesis is the
 historical UI-flake noted in
-[`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/LIVE_VERIFICATION_v0.7.0.md#open-follow-ups)
+[`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/LIVE_VERIFICATION_v0.7.0.md#open-follow-ups-not-blocking-v070)
 (transient overlay swallowed the arrow-forward click).
 
 **Two extra artifact file names worth searching for in the out dir** when the
