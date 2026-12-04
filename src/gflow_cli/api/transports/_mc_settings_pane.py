@@ -48,9 +48,11 @@ from gflow_cli.api.transports._mc_common import (
 from gflow_cli.api.transports._mc_editor_gate import EditorGateMixin
 from gflow_cli.api.video import I2V_DEFAULT_MODEL, Mode, VideoModel
 from gflow_cli.errors import ConfigurationError, UiSelectorDriftError
-from gflow_cli.services.model_catalog import retires_on_default_profile
+from gflow_cli.services.model_catalog import retires_on_local
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.async_api import Locator, Page
 
     from gflow_cli.api.image import GenerateImageRequest
@@ -133,6 +135,8 @@ async def _read_credit_quote(page: Page, max_credits: int | None) -> int | None:
 
 class SettingsPaneMixin(EditorGateMixin):
     """Settings pane interaction, models, aspects, and durations."""
+
+    _profile_dir: Path | None = None
 
     # --- settings ---------------------------------------------------------------
 
@@ -616,7 +620,7 @@ class SettingsPaneMixin(EditorGateMixin):
         if not hits:
             await page.keyboard.press("Escape")
             # #1375: stated whatever today's date is, since Flow may move the day.
-            when = retires_on_default_profile(model)
+            when = retires_on_local(model, profile_dir=self._profile_dir)
             leaving = f"; Flow listed it as leaving on {when.isoformat()}" if when else ""
             raise ConfigurationError(
                 detail=(
