@@ -314,6 +314,7 @@ class VideoGenerationMixin(FrameAttachMixin):
                     download=download,
                     on_started=on_started,
                     on_checkpoint=on_checkpoint,
+                    profile_dir=self._profile_dir,
                 )
             except Exception:
                 self._deferred_park_pending = True
@@ -836,6 +837,7 @@ class VideoGenerationMixin(FrameAttachMixin):
                     poll_timeout_s=poll_timeout_s,
                     download=download,
                     on_started=on_started,
+                    profile_dir=self._profile_dir,
                 )
             except Exception:
                 # #792: do NOT park here. The bundle is staged from THIS page by

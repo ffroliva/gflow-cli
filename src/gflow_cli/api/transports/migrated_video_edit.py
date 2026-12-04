@@ -863,10 +863,11 @@ async def run_video_edit(  # noqa: PLR0913
     download: bool,
     on_started: VideoStartedCallback | None,
     on_checkpoint: GenerationCheckpointObserver | None = None,
+    profile_dir: Path | None = None,
 ) -> VideoResult:
     """Drive a single video-to-video edit (local file or existing ``MEDIA_ID``)."""
     await validate_edit_inputs(request)
-    composer = MigratedComposer()
+    composer = MigratedComposer(profile_dir=profile_dir)
     clip_editor = request.source_video is None
     log.info(
         "migrated_video_edit.dispatch",

@@ -594,3 +594,35 @@ async def test_a_video_drift_after_the_click_still_reports_maybe_charged(
     with pytest.raises(UiSelectorDriftError) as info:
         await _run(_req())
     assert info.value.charged == "maybe"
+
+
+async def test_the_composer_run_receives_the_running_profile_dir(
+    harness: dict[str, Any],
+) -> None:
+    """#1767: the model refusal dates a model from the profile the run uses."""
+    harness["transport"]._profile_dir = Path("profiles/other")  # noqa: SLF001
+    await harness["transport"].generate_video(request=_req(), project_id="p1")
+    assert harness["run_video"][0][1]["profile_dir"] == Path("profiles/other")
+
+
+async def test_the_edit_run_receives_the_running_profile_dir(
+    harness: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.api.video import EditVideoRequest
+
+    seen: dict[str, Any] = {}
+
+    async def _run_video_edit(_p: Any, _request: Any, **kw: Any) -> VideoResult:
+        seen.update(kw)
+        return _result()
+
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_video_edit.run_video_edit", _run_video_edit
+    )
+    harness["page"].url = _MIGRATED
+    harness["transport"]._profile_dir = Path("profiles/other")  # noqa: SLF001
+    request = EditVideoRequest(
+        prompt="make it dusk", source_media_id="0b3f5a8e-1c2d-4e6f-9a7b-8c9d0e1f2a3b"
+    )
+    await harness["transport"].edit_video(request=request, project_id="p1")
+    assert seen["profile_dir"] == Path("profiles/other")

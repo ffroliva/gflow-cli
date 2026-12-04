@@ -374,6 +374,10 @@ log = structlog.get_logger(__name__)
 class MigratedComposer(SubmitObserveMixin):
     """Settings → prompt → submit → observe, against the migrated editor."""
 
+    def __init__(self, profile_dir: Path | None = None) -> None:
+        # #1767: the running profile, whose catalog snapshot dates a model refusal.
+        self._profile_dir = profile_dir
+
 
 # Moved bodies call MigratedComposer.fetch_mp4(...) and tests patch the class.
 _mc_media.MigratedComposer = MigratedComposer
@@ -530,6 +534,7 @@ async def run_video(
     poll_timeout_s: float,
     download: bool,
     on_started: VideoStartedCallback | None,
+    profile_dir: Path | None = None,
 ) -> VideoResult:
     """The migrated-host twin of the labs ``_generate_video_locked`` tail: same
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
@@ -545,7 +550,7 @@ async def run_video(
     """
     unported = _unported_form(request)
     pid, composer, surface = await _prepare_video_composer(
-        page, request, project_id, unported, MigratedComposer()
+        page, request, project_id, unported, MigratedComposer(profile_dir=profile_dir)
     )
     log.info("migrated.dispatch", project_id=pid, mode=request.mode.value)
     if surface == "agent_only":
