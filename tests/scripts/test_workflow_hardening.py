@@ -614,6 +614,11 @@ def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     branch_preflight = _flat(_section(council, "### Pre-flight (replaces § 0 steps 1, 3, 4)"))
     assert "Set `IS_FORK=0`" in branch_preflight
     assert "BASE_SHA=$(git rev-parse <base>)" in branch_preflight
+    # A two-dot diff shows the base's newer commits as reversed hunks.
+    assert "git diff <BASE_SHA>..<REVIEWED_SHA>" not in council
+    assert "git diff --name-only <BASE_SHA>..<" not in council
+    assert "git diff --quiet <base>..HEAD" not in council
+    assert "git rev-list --count <base>..HEAD" in branch_preflight
     assert (
         "<base>..<REVIEWED_SHA>" not in council
         and "<base>..HEAD`" not in council.split("### Pre-flight (replaces", 1)[0]
