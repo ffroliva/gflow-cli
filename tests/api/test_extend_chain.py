@@ -349,6 +349,52 @@ async def test_value_error_from_poll_keeps_in_flight_segment_uncertain() -> None
 
 
 @pytest.mark.asyncio
+async def test_untyped_poll_error_returns_result_with_reconcile_1761() -> None:
+    """#1761: any untyped poll failure is handled like ``ValueError``, never escapes."""
+
+    class _PollRuntimeError(_FakeClient):
+        async def poll_video_status(self, media_id: str, **_k: Any) -> Any:
+            raise RuntimeError("page went away")
+
+    result = await run_extend_chain(
+        _PollRuntimeError(), media_id=MEDIA, project_id=PROJECT, scene_id=SCENE, prompts=["a"]
+    )
+
+    assert result.error is not None
+    assert (result.error.charged, result.error.resolved_next_action()) == ("maybe", "reconcile")
+    assert result.error.retryable is False
+    assert result.error.operation_id == "media-1"
+    assert isinstance(result.error.__cause__, RuntimeError)
+
+
+@pytest.mark.asyncio
+async def test_a_failing_on_submitted_keeps_the_segments_and_the_spend_1761() -> None:
+    """#1761: the recorder hook fails after Flow took segment 2; nothing billed is lost."""
+    calls: list[str] = []
+
+    def on_submitted(started: ExtendStarted) -> None:
+        calls.append(started.media_id)
+        if len(calls) == 2:
+            raise RuntimeError("recorder broke")
+
+    result = await run_extend_chain(
+        _FakeClient(),
+        media_id=MEDIA,
+        project_id=PROJECT,
+        scene_id=SCENE,
+        prompts=["a", "b"],
+        on_submitted=on_submitted,
+    )
+
+    assert result.error is not None
+    assert result.completed_media_ids == [calls[0]]
+    assert result.credits_spent == 20
+    assert result.error.operation_id == calls[1]
+    assert (result.error.charged, result.error.resolved_next_action()) == ("yes", "reconcile")
+    assert result.error.retryable is False
+
+
+@pytest.mark.asyncio
 async def test_first_submit_wire_error_does_not_claim_completed_segments() -> None:
     from gflow_cli.errors import WireFormatError
 

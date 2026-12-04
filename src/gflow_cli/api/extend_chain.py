@@ -102,17 +102,18 @@ def _submit_failure(exc: GFlowError | ValueError, completed: list[str]) -> GFlow
     return exc
 
 
-def _poll_failure(exc: GFlowError | ValueError, *, segment: int, media_id: str) -> GFlowError:
+def _poll_failure(exc: Exception, *, segment: int, media_id: str) -> GFlowError:
     error: GFlowError
-    if isinstance(exc, ValueError):
+    if not isinstance(exc, GFlowError):  # ValueError, or any untyped failure (#1761)
         error = WireFormatError(
-            str(exc),
+            str(exc) or type(exc).__name__,
             remediation_hint=(
                 "The segment's completion is unknown. Check the scene on Flow before "
                 "running the chain again."
             ),
         )
         error.__cause__ = exc
+        error.retryable = False  # Flow took the segment: a re-run may bill it again
     else:
         error = exc
     if not error.operation_id:
@@ -218,9 +219,6 @@ async def run_extend_chain(  # noqa: PLR0913
                 error=error,
             )
 
-        # Billed now — record before the long wait, never after.
-        if on_submitted is not None:
-            on_submitted(started)
         spent += started.unit_cost or 0
         logger.info(
             "extend_segment_started",
@@ -232,8 +230,12 @@ async def run_extend_chain(  # noqa: PLR0913
         )
 
         try:
+            # Billed now — record before the long wait, never after; a failing hook is
+            # reported like a failed poll, so the segment and the spend are kept (#1761).
+            if on_submitted is not None:
+                on_submitted(started)
             await client.poll_video_status(started.media_id, project_id=project_id)
-        except (GFlowError, ValueError) as exc:
+        except Exception as exc:  # noqa: BLE001 - Flow took the segment: report, never escape
             error = _poll_failure(exc, segment=index + 1, media_id=started.media_id)
             # The in-flight segment's outcome is unknown (docs/ERRORS.md: maybe / reconcile);
             # only a segment that already finished proves billed work.

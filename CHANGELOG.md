@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A video that Flow accepted on the agent-only composer, on the labs composer, or through
+  `video extend` on flow.google.com, and whose run then failed with an unexpected error
+  (in the poll, the download, the read of the clip's bytes, or, for `video extend`, the
+  local save of the finished clip), is now reported with the
+  accepted media id in `completed_media_ids`, `charged: maybe`, `retryable: false` and
+  `next_action: reconcile` in CLI `--json`, MCP and worker errors, as the classic composer,
+  `video edit` and the direct transport already were. The accepted id is recorded before
+  any caller callback runs, so a failing callback, or none at all, no longer loses it. On
+  the labs extend chain, an unexpected error in a submitted segment's poll or in the
+  caller's `on_submitted` hook is reported like a malformed poll reply (`maybe` /
+  `reconcile`, the segment's media id as `operation_id`, not retryable) with the segments
+  already finished and the credits already spent, instead of ending the run unhandled. The `video extend` route is covered by an e2e that
+  injects a failure after the accepted submit; the agent-only and labs routes are tested
+  offline only, because no account is served the agent-only composer and labs.google
+  redirects to flow.google.com on every profile tested. A page closed during the submit
+  click is not covered yet
+  ([#1761](https://github.com/ffroliva/gflow-cli/issues/1761)).
+
 ## [0.113.0] — 2026-12-04
 
 ### Added
