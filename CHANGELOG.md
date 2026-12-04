@@ -104,6 +104,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings. `docs/TOOLS.md` lists `image generate`, `video generate` and `video edit` among
   the commands that take `--tool`, and says the spec is checked while options are parsed,
   including under `video chain --dry-run`.
+- **On macOS, gflow's own Chrome launch keeps the saved sign-in readable
+  ([#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).** The bare Chrome that
+  `gflow auth login` falls back to when Playwright cannot drive it now passes `--use-mock-keychain`
+  next to `--password-store=basic`, as Playwright's own launch does, so Chrome does not seal
+  or read the profile's cookies with the macOS Keychain. The manual Chrome steps for the video
+  consent dialog and Google's "Confirm it's you" page name the same flags.
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`

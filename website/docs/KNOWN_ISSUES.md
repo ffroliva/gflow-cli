@@ -109,6 +109,8 @@ the profile directory yourself:
 
 ```bash
 "<chrome.exe>" --user-data-dir="<GFLOW_CLI_HOME profile dir, e.g. …/profile_<name>>" --password-store=basic https://flow.google.com/
+# On macOS, also add --use-mock-keychain so Chrome decrypts Playwright-sealed cookies (#1787):
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="<GFLOW_CLI_HOME profile dir, e.g. …/profile_<name>>" --password-store=basic --use-mock-keychain https://flow.google.com/
 ```
 
 Click the landing page's main button, complete "Confirm it's you", wait for the Flow editor, then
