@@ -151,7 +151,12 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
     """
     from playwright.async_api import Error as PlaywrightError
 
-    from gflow_cli.api.transports._common import FLOW_URL, flow_host_kind, flow_landing_kind
+    from gflow_cli.api.transports._common import (
+        FLOW_URL,
+        flow_host_kind,
+        flow_landing_kind,
+        record_observed_host,
+    )
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
         channel_for_profile,
@@ -209,6 +214,7 @@ async def renew_profile(profile_dir: Path, *, source: str = "renew") -> RenewRes
                         host=flow_host_kind(page.url),
                         landing=landing,
                     )
+                    record_observed_host(profile_dir, page.url)
                 except PlaywrightError as exc:
                     logger.warning(
                         "auth_renew_navigation_error", source=source, error=type(exc).__name__

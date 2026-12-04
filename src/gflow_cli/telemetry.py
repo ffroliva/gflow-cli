@@ -50,6 +50,8 @@ def _debug(event: str, **kw: str) -> None:
 _RETAIN_WEEKS = 53
 _TRANSITION_WINDOW_S = 30 * 60
 DB_FILE = "telemetry.db"
+CANONICAL_PATH_ATTR = "gflow_canonical_path"
+ARGV_META = "telemetry_argv"  # ctx.meta key: the root's argv, kept by CountingGroup
 OFF_FILE = "telemetry.off"
 CONSENT_FILE = "telemetry.consent"
 SCHEMA = 1
@@ -647,6 +649,11 @@ def _option_argv_width(group: click.Group, arg: str) -> int:
     return 1
 
 
+def command_name(root: click.Group, argv: Sequence[str]) -> str:
+    """The command *argv* runs, as telemetry records it: an alias as its own command."""
+    return _command_path(root, argv)[0]
+
+
 def _command_path(root: click.Group, argv: Sequence[str]) -> tuple[str, click.Command]:
     group: click.Group = root
     leaf: click.Command = root
@@ -674,7 +681,8 @@ def _command_path(root: click.Group, argv: Sequence[str]) -> tuple[str, click.Co
     if not path:
         command_name = "gflow" if root.name in (None, "main") else root.name
         return command_name, root
-    return " ".join(path), leaf
+    # A CLI alias can also live under a different parent (e.g. generations show).
+    return getattr(leaf, CANONICAL_PATH_ATTR, " ".join(path)), leaf
 
 
 def _option_aliases(leaf: click.Command) -> dict[str, str]:
@@ -707,11 +715,11 @@ class CountingGroup(click.Group):
     """Click root group that records command names and registered flag names."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        ctx.meta["telemetry_argv"] = list(args)
+        ctx.meta[ARGV_META] = list(args)
         return super().parse_args(ctx, args)
 
     def invoke(self, ctx: click.Context) -> object:
-        argv = ctx.meta.get("telemetry_argv", [])
+        argv = ctx.meta.get(ARGV_META, [])
         command, flags = leaf_and_flags(self, argv)
         started = time.monotonic()
         outcome = "0"
@@ -916,15 +924,15 @@ def _detect_storage() -> str:
 
 
 def _catalog_db_path() -> Path:
-    if env := os.environ.get("GFLOW_CLI_DB_PATH"):
-        return Path(env)
+    from gflow_cli import paths
+
+    if env := paths.env_db_path():
+        return env
     try:
         from gflow_cli.config import get_settings
 
         return get_settings().resolved_db_path()
     except Exception:
-        from gflow_cli import paths
-
         return paths.database_path(_resolve_home())
 
 

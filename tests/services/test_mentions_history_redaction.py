@@ -9,12 +9,14 @@ request — a resolved ``@Name``, the by-name image fallback, or an explicit
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import structlog
 
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import GeneratedImage, ProjectInfo
@@ -24,10 +26,11 @@ from gflow_cli.api.video import Aspect as VideoAspect
 from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoStarted
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.data.models import OperationKind
-from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
+from gflow_cli.data.redaction import PromptMode
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import ConfigurationError, GFlowError, WireFormatError
 from gflow_cli.services.mentions import resolve_and_apply
 
 _NAME = "Zephyrine"
@@ -35,6 +38,40 @@ _ENTITY = "00000000-0000-4000-8000-0000000000aa"
 _PROJECT = "proj-redact"
 
 Source = Literal["catalog", "fallback", "explicit"]
+
+
+@pytest.mark.parametrize("mode", ["store", "redacted"])
+def test_failed_mention_detail_in_history(tmp_path: Path, mode: PromptMode) -> None:
+    error = ConfigurationError("Unknown mention '@雪狐'. Available assets: Zephyrine, Blue Heron")
+    _check_failed_mention_history(tmp_path, mode, error)
+
+
+def _check_failed_mention_history(tmp_path: Path, mode: PromptMode, error: GFlowError) -> None:
+    detail = error.detail
+    request = GenerateImageRequest(prompt="@雪狐 walks", reference_entity_names=("Zephyrine",))
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        record_failed_operation_safe(
+            OperationRecorder(DataRepository(store), prompt_mode=mode),
+            logger=structlog.get_logger(),
+            profile_name="default",
+            profile_dir=tmp_path / "profile",
+            command="image t2i",
+            mode=OperationKind.T2I,
+            exc=error,
+            request=request,
+        )
+        (row,) = store.conn.execute("SELECT * FROM operations WHERE status='failed'")
+        assert row["error_type"] == error.problem_type.rsplit("/", 1)[-1]
+        if mode == "redacted":
+            assert row["error_detail"] == "sha256:" + hashlib.sha256(detail.encode()).hexdigest()
+            dump = "\n".join(store.conn.iterdump())
+            for name in ("Zephyrine", "Blue Heron", "雪狐"):
+                assert name not in dump
+                assert name not in str(json.loads(row["metadata_json"] or "{}"))
+        else:
+            assert row["error_detail"] == detail
+            assert row["prompt"] == request.prompt
+        assert error.to_problem_details()["detail"] == detail
 
 
 def _client(tmp_path: Path) -> FlowApiClient:

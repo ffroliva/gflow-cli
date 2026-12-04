@@ -505,6 +505,111 @@ def test_data_media_reports_an_unknown_id(empty_db: Path) -> None:
     assert result.exit_code == 16, result.output
 
 
+# ─── data media --check (#897) ───────────────────────────────────────────────
+
+
+def _fake_check(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
+    """Stub the service so the CLI layer is tested without a browser."""
+    from gflow_cli.services.media_recovery import MediaCheck
+
+    seen: list[str | None] = []
+
+    async def _fake(*, media_id: str, profile: str | None) -> MediaCheck:
+        seen.append(profile)
+        return MediaCheck(
+            media_id=media_id,
+            profile_name="alice",
+            project_id="flow-proj-alice-000",
+            state="failed",
+            flow_status=4,
+            workflow_id="wf-42",
+            failure_message="Flow failed the generation (code 13): Generation job failed",
+            local_state="pending",
+            catalog_status="pending",
+            local_files=(),
+        )
+
+    monkeypatch.setattr("gflow_cli.cli_data.check_media", _fake)
+    return seen
+
+
+@pytest.mark.parametrize("fmt", [["-o", "json"], ["--json"]])
+def test_data_media_check_emits_flows_answer_as_json_897(
+    monkeypatch: pytest.MonkeyPatch, fmt: list[str]
+) -> None:
+    seen = _fake_check(monkeypatch)
+
+    result = CliRunner().invoke(
+        main, ["data", "media", "vid-1", "--check", "--profile", "alice", *fmt]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {
+        "media_id": "vid-1",
+        "state": "failed",
+        "profile": "alice",
+        "project_id": "flow-proj-alice-000",
+        "workflow_id": "wf-42",
+        "flow_status": 4,
+        "failure_message": "Flow failed the generation (code 13): Generation job failed",
+        "local_state": "pending",
+        "catalog_status": "pending",
+        "local_files": [],
+    }
+    assert seen == ["alice"]
+
+
+def test_data_media_check_prints_a_table_897(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_check(monkeypatch)
+
+    result = CliRunner().invoke(main, ["data", "media", "vid-1", "--check", "-o", "table"])
+
+    assert result.exit_code == 0, result.output
+    assert "failed" in result.output
+    assert "failure_message" in result.output
+    assert "Generation job" in result.output
+
+
+@pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"]])
+def test_data_media_json_without_check_is_a_usage_error_897(
+    seeded_db: Path, fmt: list[str]
+) -> None:
+    """Finding 4: a usage error (exit 2) as one JSON document, not UnexpectedError/1."""
+    result = CliRunner().invoke(main, ["data", "media", "vid-media-alice-0", *fmt])
+
+    assert result.exit_code == 2, result.output
+    payload = json.loads(result.output)
+    assert "--check" in json.dumps(payload)
+    assert "Unexpected" not in json.dumps(payload)
+
+
+def test_data_media_check_refuses_an_id_under_two_profiles_897(seeded_db: Path) -> None:
+    """Finding 7: cross-profile ambiguity under --check is the shared exit-16 error,
+    reported before any browser opens."""
+    from gflow_cli.data.store import DataStore
+
+    with DataStore.open(seeded_db) as store:
+        store.conn.execute(
+            "INSERT INTO assets (id, profile_name, flow_project_id, flow_media_id, kind,"
+            " status, created_at)"
+            " VALUES ('dup', 'bob', 'flow-proj-bob-000', 'vid-media-alice-0', 'video',"
+            " 'ready', '2026-09-17T00:00:00Z')"
+        )
+        store.conn.commit()
+
+    result = CliRunner().invoke(main, ["data", "media", "vid-media-alice-0", "--check", "--json"])
+
+    assert result.exit_code == 16, result.output
+    assert "multiple profiles" in result.output
+
+
+def test_data_media_check_reports_an_unknown_id_897(empty_db: Path) -> None:
+    """No catalog row means no project id to build the clip route from: exit 16."""
+    result = CliRunner().invoke(main, ["data", "media", "nope", "--check"])
+
+    assert result.exit_code == 16, result.output
+
+
 # ---------------------------------------------------------------------------
 # gflow data stats — Task 4 (#1164)
 # ---------------------------------------------------------------------------

@@ -79,6 +79,29 @@ def test_parser_tolerates_a_changed_date_slot(slot6: object) -> None:
     assert (family.key, family.retires_on) == ("veo_3_1_fast", None)
 
 
+@pytest.mark.parametrize(
+    ("row_tail", "readable"),
+    [
+        ([None, None, "2026-12-05"], False),
+        ([None, None, [2026, 12]], False),
+        ([None, None, [2026, 13, 40]], False),
+        ([None], False),  # a short row: the slot is missing
+        ([None, None, None], True),  # Flow sent the slot, and it is null: no date
+        ([None, None, [2026, 12, 5]], True),
+    ],
+    ids=["string", "two-ints", "impossible", "short-row", "explicit-null", "date"],
+)
+def test_parser_tells_an_unreadable_date_slot_from_a_null_one(
+    row_tail: list[object], readable: bool
+) -> None:
+    """Only a present, literally null slot says Flow withdrew a date (#1375)."""
+    from gflow_cli.api.model_catalog import parse_htrjv_families
+
+    entry = ["Veo 3.1 - Fast", [["veo_3_1_t2v_fast"]], True, "veo_3_1_fast", *row_tail]
+    (family,) = parse_htrjv_families([entry])
+    assert family.date_readable is readable
+
+
 def test_parser_ignores_payloads_with_no_families() -> None:
     from gflow_cli.api.model_catalog import parse_htrjv_families
 
@@ -263,3 +286,102 @@ def test_the_retirement_day_has_one_day_of_grace_for_the_local_clock() -> None:
     families = [f for f in _baseline() if f.key not in gone]
     assert {k for k, _ in _classify(families, today=date(2026, 12, 4))} == {"retired"}
     assert {k for k, _ in _classify(families, today=date(2026, 12, 3))} == {"break"}
+
+
+# --- #1375 slice 2: snapshot and resolution value objects --------------------
+
+
+def test_catalog_snapshot_round_trips_and_resolves_per_model_dates() -> None:
+    from datetime import UTC, datetime
+
+    from gflow_cli.api.model_catalog import (
+        CatalogResolution,
+        CatalogSnapshot,
+        CatalogSource,
+        FamilySnapshot,
+        parse_htrjv_families,
+    )
+
+    observed = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
+    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=observed)
+    reloaded = CatalogSnapshot.from_dict(snap.to_dict())
+    assert reloaded == snap
+
+    # Custom snapshot: moved date, withdrawn date, new date, and an absent family (abra).
+    custom = CatalogSnapshot(
+        observed_at=observed,
+        families=(
+            FamilySnapshot("veo_3_1_fast", date(2026, 12, 19)),
+            FamilySnapshot("veo_3_1_quality", None),
+            FamilySnapshot("veo_3_1_lite", date(2027, 2, 1)),
+        ),
+    )
+    res = CatalogResolution(source=CatalogSource.LIVE, observed_at=observed, snapshot=custom)
+    assert res.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert res.retires_on(VideoModel.VEO_3_1_QUALITY) is None
+    assert res.retires_on(VideoModel.VEO_3_1_LITE) == date(2027, 2, 1)
+    # Absent family falls back to static table and reports static provenance for that model.
+    assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 5)
+    assert res.model_provenance(VideoModel.VEO_3_1_FAST) == (
+        CatalogSource.LIVE,
+        "2026-12-03T21:00:00Z",
+    )
+    assert res.model_provenance(VideoModel.OMNI_FLASH) == (CatalogSource.STATIC, None)
+    assert res.provenance_dict() == {"source": "live", "observed_at": "2026-12-03T21:00:00Z"}
+
+
+def test_catalog_snapshot_from_dict_rejects_malformed_shapes() -> None:
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+
+    assert CatalogSnapshot.from_dict("not-a-dict") is None
+    assert (
+        CatalogSnapshot.from_dict(
+            {"schema": 2, "observed_at": "2026-12-03T21:00:00Z", "families": []}
+        )
+        is None
+    )
+    assert (
+        CatalogSnapshot.from_dict(
+            {
+                "schema": 1,
+                "observed_at": "bad-ts",
+                "families": [{"key": "abra", "enabled": True, "retires_on": None}],
+            }
+        )
+        is None
+    )
+    assert (
+        CatalogSnapshot.from_dict(
+            {"schema": 1, "observed_at": "2026-12-03T21:00:00Z", "families": []}
+        )
+        is None
+    )
+    assert (
+        CatalogSnapshot.from_dict(
+            {
+                "schema": 1,
+                "observed_at": "2026-12-03T21:00:00Z",
+                "families": [{"key": "abra", "enabled": True, "retires_on": "not-a-date"}],
+            }
+        )
+        is None
+    )
+
+
+def test_snapshot_rejects_observed_at_that_overflows_utc_conversion() -> None:
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+
+    doc = {
+        "schema": 1,
+        "observed_at": "0001-01-01T00:00:00+01:00",
+        "families": [{"key": "abra", "retires_on": None}],
+    }
+    assert CatalogSnapshot.from_dict(doc) is None
+
+
+def test_snapshot_family_without_retires_on_key_is_invalid() -> None:
+    from gflow_cli.api.model_catalog import CatalogSnapshot
+
+    base = {"schema": 1, "observed_at": "2026-12-03T21:00:00Z"}
+    assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra"}]}) is None
+    assert CatalogSnapshot.from_dict({**base, "families": [{"key": "abra", "retires_on": None}]})

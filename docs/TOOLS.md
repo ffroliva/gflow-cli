@@ -87,9 +87,42 @@ $ gflow tools run creative-director "a cat" --json
 any style. (Gating happens only on the real generation commands, where the command knows whether
 it is producing an image or a video — see §4.)
 
-The JSON shape is `{name, original, expanded, was_expanded}`. `was_expanded` is `false` when the
-tool left the prompt unchanged (e.g. no endpoint configured, network fault — tools are **never fatal**,
-see §6).
+The JSON shape is `{name, original, expanded, was_expanded}`. A successful `tools run` always
+reports `was_expanded: true`: when the tool cannot expand the prompt, standalone `tools run` fails
+instead of printing the original text. An inline `--tool` on a generation command is different —
+there the prompt is sent unchanged with a warning, because tools are **never fatal** (see §6).
+
+Standalone `tools run` reports an unconfigured LLM as `ConfigurationError` (exit 11) with the
+settings to configure. Network, HTTP and timeout failures are `NetworkError` (exit 6). The call
+never reaches Flow, so the error always carries `charged: no`. Its `next_action` is `fix_input`
+when the LLM endpoint refuses the request (a bad key, an unserved model: HTTP 4xx other than 408
+and 429) and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx.
+
+### Camera position and movement per shot
+
+Two built-in tools instruct the model to state the camera explicitly, so the result can be
+blocked in a previs tool or handed to a video model as a shot contract:
+
+- **`creative-director`** — for a video target the rewrite names the camera position, angle,
+  framing, lens, movement with its speed and direction (or "locked off"), and focus. See
+  [PROMPT_EXPANSION.md §3](PROMPT_EXPANSION.md#3-the-five-component-formula).
+- **`storyboard`** — every panel names its framing, camera position and angle, lens, and what
+  the take emphasizes; for a video target it also names the movement and speed (or "locked
+  off") and the duration in seconds, and for an image target it leaves movement and duration
+  out. Consecutive panels differ in shot scale or angle so the cut reads as a cut, and screen
+  direction is kept across panels. The output is plain paragraphs separated by a blank line,
+  with no labels. The default is 4 panels; `--tool storyboard:panels=N` is accepted as an
+  option, but the value does not reach the model yet, so ask for the panel count in the
+  prompt.
+
+The target comes from the command: `gflow video …` sends `Target medium: video` and
+`gflow image …` sends `Target medium: image`. `gflow tools run` has no target, so the model
+applies a video camera contract only when the prompt itself is for a video clip or shot.
+
+The target line is a bare label added to every tool's instruction when the command has a target;
+it asks for nothing by itself. The camera rules, and what each target changes, are the
+`system_template` of each tool's TOML under `src/gflow_cli/tools/builtin/`;
+`tests/tools/test_builtin_camera_contract.py` pins them.
 
 ---
 
@@ -203,7 +236,8 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 [`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
 
 1. **`build_instruction(config, style, category)`** — starts from `config.system_template`,
-   appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
+   appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
+   given, appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
    `"\n\nUser prompt: "` marker **exactly once**. An unknown style is ignored with a
    `tool_unknown_style` warning (never fatal).
 2. **`apply_tool(spec, prompt, options, *, category, expander)`** — builds the instruction, calls
@@ -212,10 +246,11 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 3. If the prompt was rewritten, **`strip_banned_keywords`** removes any banned terms (using the
    tool's own `banned_keywords` list) and logs `tool_banned_keywords_stripped`.
 
-**Never fatal.** Missing API key, a rate limit, a network error, an empty or quote-only response —
-any of these degrades gracefully to the original prompt (`was_expanded=False`). A tool can never
-abort a generation. See [PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract) for the
-Creative Director specifics.
+**Generation fallback.** Missing API key, a rate limit, a network error, an empty or quote-only
+response degrades to the original prompt (`was_expanded=False`) and emits a stderr warning; an MCP
+generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
+generation. `gflow tools run` reports a typed error because expansion is its only job. See
+[PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract).
 
 ---
 

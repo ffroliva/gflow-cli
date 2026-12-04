@@ -148,6 +148,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
     """
 
     _page: Page | None
+    _profile_dir: Path | None
     name = "ui_automation"
 
     # ------------------------------------------------------------------
@@ -171,6 +172,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
         if self._setup_done:
             return
 
+        self._profile_dir = profile_dir
         if page is not None:
             # Shared-page path: caller owns Playwright lifecycle.
             self._page = page
@@ -212,8 +214,6 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
         pw: Any = await pw_cm.__aenter__()
         ctx = None
         try:
-            import os
-
             from gflow_cli.browser_manager import (
                 browser_proxy_kwargs,
                 channel_for_profile,
@@ -238,7 +238,7 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
                 str(profile_dir),
                 headless=False,
                 viewport=cast("ViewportSize", _VIEWPORT),
-                locale=os.getenv("GFLOW_CLI_LOCALE", "en-US"),
+                locale=get_settings().locale,
                 channel=channel,
                 args=[
                     "--disable-blink-features=AutomationControlled",

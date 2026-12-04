@@ -26,9 +26,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from gflow_cli._cli_helpers import safe_path_text
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.profile_store import ProfileMeta
+from gflow_cli.services.config_store import env_paths
 from gflow_cli.services.doctor import DoctorReport, Finding, run_all
 from tests.fixtures.doctor_env import CHECK_IDS
 
@@ -620,6 +622,96 @@ def test_browser_proxy_unset_is_a_pass(
     [row] = [f for f in report.findings if f.check == "env.browser_proxy"]
     assert row.severity == "pass"
     assert "GFLOW_CLI_BROWSER_PROXY" in row.summary
+
+
+# ---------------------------------------------------------------------------
+# env.unknown_keys (#1726)
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_keys_flag_each_key_and_file_never_the_value(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    local = Path.cwd() / ".env"
+    home = env_paths()[0]
+    home.parent.mkdir(parents=True, exist_ok=True)
+    local.write_text("GFLOW_CLI_MAX_CREDIT=sk-local-secret\nOTHER=1\n", encoding="utf-8")
+    home.write_text("FLOW_CLI_TYPO=sk-home-secret\n", encoding="utf-8")
+    report = run_all(_clean_db(tmp_path), get_settings())
+    rows = [f for f in report.findings if f.check == "env.unknown_keys"]
+    assert [f.severity for f in rows] == ["warn", "warn"]
+    for row, key, path in zip(
+        rows, ("GFLOW_CLI_MAX_CREDIT", "FLOW_CLI_TYPO"), (local, home), strict=True
+    ):
+        assert key in row.summary
+        assert safe_path_text(path) in row.summary
+    # #1735: `gflow config unset` removes an unknown key from the file that holds it.
+    assert rows[0].remediation.endswith("gflow config unset GFLOW_CLI_MAX_CREDIT --local")
+    assert rows[1].remediation.endswith("gflow config unset FLOW_CLI_TYPO")
+    assert "secret" not in repr(report)
+    assert report.overall_status == "issues"
+
+
+def test_unknown_key_with_shell_syntax_is_quoted_in_the_repair_command(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    # The dotenv reader accepts any non-space key, so a copied command must not run `id`.
+    (Path.cwd() / ".env").write_text("GFLOW_CLI_OLD$(id)=x\n", encoding="utf-8")
+    report = run_all(_clean_db(tmp_path), get_settings())
+    [row] = _flagged(report, "env.unknown_keys")
+    assert row.remediation.endswith("gflow config unset 'GFLOW_CLI_OLD$(id)' --local")
+
+
+def test_unreadable_dotenv_file_is_a_fail_finding(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    settings = get_settings()  # cached before the file turns unreadable
+    (Path.cwd() / ".env").write_bytes(b"\xff\xfe\x00")
+    report = run_all(_clean_db(tmp_path), settings)
+    [row] = _flagged(report, "env.unknown_keys")
+    assert row.severity == "fail"
+    assert "ConfigurationError" in row.summary
+
+
+def test_home_key_in_home_env_is_flagged_as_no_effect_without_echoing_value(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+) -> None:
+    """#1746: GFLOW_CLI_HOME in <home>/.env has no effect; doctor flags it (names only)."""
+    home = env_paths()[0]
+    home.parent.mkdir(parents=True, exist_ok=True)
+    home.write_text("GFLOW_CLI_HOME=/secret-relocated-home\n", encoding="utf-8")
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    [row] = _flagged(report, "env.unknown_keys")
+    assert row.severity == "warn"
+    assert "GFLOW_CLI_HOME" in row.summary
+    assert safe_path_text(home) in row.summary
+    assert "no effect" in row.summary
+    assert "gflow config unset GFLOW_CLI_HOME" in row.remediation
+    assert "secret-relocated-home" not in repr(report)
+    assert report.overall_status == "issues"
+
+
+def test_home_key_in_local_env_is_not_flagged(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """./.env legitimately sets GFLOW_CLI_HOME; doctor must not flag it."""
+    moved = tmp_path / "moved-home"
+    moved.mkdir()
+    (Path.cwd() / ".env").write_text(f"GFLOW_CLI_HOME={moved}\n", encoding="utf-8")
+    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    reset_settings()
+
+    report = run_all(_clean_db(tmp_path), get_settings())
+
+    assert not _flagged(report, "env.unknown_keys")
 
 
 # ---------------------------------------------------------------------------

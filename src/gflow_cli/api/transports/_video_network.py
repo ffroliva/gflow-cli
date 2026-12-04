@@ -51,6 +51,7 @@ class FlowNetworkMixin:
     """Entity interception, status polling and clip download."""
 
     _page: Page | None
+    _profile_dir: Path | None
     _setup_done: bool
     _generate_lock: asyncio.Lock
     _out_dir: Path | None

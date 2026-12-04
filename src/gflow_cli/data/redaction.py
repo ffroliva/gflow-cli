@@ -150,15 +150,18 @@ def redact_metadata(value: Any) -> Any:
     return value
 
 
-def redact_error_detail(detail: str) -> str:
-    """Scrub a free-text error detail before it is persisted to the DB (#341).
+def redact_error_detail(detail: str, *, mode: PromptMode = "store") -> str:
+    """Protect a free-text error detail before it is persisted to the DB (#341, #1680).
 
-    Applied to ``GFlowError.to_problem_details()['detail']`` on the FAILED
-    operation write path. Scrubs bearer/SAPISIDHASH/cookie-pair secrets, URL credentials,
+    Redacted history hashes the entire detail because arbitrary prose can include
+    prompt-derived names and catalog listings. In store mode and for diagnostics,
+    this scrubs bearer/SAPISIDHASH/cookie-pair secrets, URL credentials,
     flow.google.com's ``at`` XSRF value and ``0cAF…`` / ``03AF…`` reCAPTCHA tokens, and account
     addresses; drops URLs carrying signed-query material and ``lh*…/asb/`` capability
     links; and truncates post-redaction as defense-in-depth against a scrub bypass.
     """
+    if mode == "redacted":
+        return "sha256:" + hashlib.sha256(detail.encode("utf-8", errors="replace")).hexdigest()
     return scrub_secrets(detail)[:ERROR_DETAIL_MAX_CHARS]
 
 

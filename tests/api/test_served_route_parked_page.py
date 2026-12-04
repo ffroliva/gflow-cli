@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.config import Settings
+from gflow_cli.profile_store import read_observed_host
 
 
 def _client(tmp_path: Path, url: str, parked: bool, flow_host: str = "auto") -> FlowApiClient:
@@ -34,6 +35,24 @@ def test_a_page_never_parked_keeps_the_old_answer(tmp_path: Path) -> None:
 def test_a_live_flow_page_still_decides(tmp_path: Path) -> None:
     client = _client(tmp_path, "https://labs.google/fx/tools/flow", parked=True)
     assert client.served_route(prefer_migrated=False) == "labs"
+
+
+def test_a_parked_page_records_no_host_observation(tmp_path: Path) -> None:
+    # The synthetic flow.google.com URL is a routing stand-in, not something Flow served.
+    client = _client(tmp_path, "about:blank", parked=True)
+    client.profile_dir.mkdir()
+    client.served_route(prefer_migrated=False)
+    assert read_observed_host(client.profile_dir) is None
+
+
+def test_a_served_flow_app_page_records_the_host(tmp_path: Path) -> None:
+    # One chokepoint for every generation path: image, video, upscale, extend, edit.
+    client = _client(tmp_path, "https://flow.google.com/project/p1", parked=False)
+    client.profile_dir.mkdir()
+    client.served_route(prefer_migrated=False)
+    observed = read_observed_host(client.profile_dir)
+    assert observed is not None
+    assert observed.host == "flow.google.com"
 
 
 def test_the_labs_kill_switch_still_blocks_a_parked_migrated_page(tmp_path: Path) -> None:

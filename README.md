@@ -94,7 +94,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `telemetry status` | none | Local settings and one weekly upload (every `telemetry` subcommand) |
 | `update` | none | Runs the installer |
-| `models list` | none | Static model catalog (also `models show`) |
+| `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |
 | `capabilities` | none | Static capability report |
 | `cancel` | none | Local job queue |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
@@ -111,7 +111,7 @@ An independent project, not affiliated with Google. It works on your own signed-
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **31 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Agent surface** | **32 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
 | **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
 | **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Imagen 4 |
@@ -185,7 +185,7 @@ gflow auth login --browser chrome
 gflow auth status
 gflow credits user          # Veo credit balance (no browser when the direct read is on and the saved session is accepted; spends nothing)
 gflow capabilities          # what gflow can drive here: yes/no/partial per capability (no call to Flow)
-gflow models list           # image and video models, aliases, durations (no call to Flow)
+gflow models list           # image and video models, aliases, durations, live or static retirement dates (no browser, no spend)
 gflow doctor                # read-only pre-flight check; exit 33 means it found something to fix, not a crash
 # Every error says whether Flow may have charged you and what to do next: docs/ERRORS.md
 
@@ -220,7 +220,7 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 
 ## Which Google Flow models does gflow-cli support?
 
-`gflow models list` prints the full list from the installed version (including `veo-lite-lp`, a lower-priority Veo 3.1 Lite), with no call to Flow. Its `retires on` column shows the models Flow has said it will retire.
+`gflow models list` prints the full list from the installed version (including `veo-lite-lp`, a lower-priority Veo 3.1 Lite). Its `retires on` column reads retirement dates from Flow's live model catalog (page-free, cached 24 h per profile; pass `--refresh` to re-read) when a saved session is available, falling back to the built-in static dates with no browser and no spend.
 
 | Kind | Model | Alias | Max length / refs |
 |---|---|---|---|
@@ -254,7 +254,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (31 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (32 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |

@@ -7,6 +7,155 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.113.0] — 2026-12-04
+
+### Added
+
+- `gflow data media MEDIA_ID --check [--json]` and MCP tool `gflow_check_media` report Flow's own generation state and the local copy state without downloading media or spending credits. A clip on disk reads `stored` even when its download first failed; a record with no status reads `unknown`; a reply the browser could not read on any load, or an error reply in place of a record, is an error, never "not found". A clip in Flow's Trash still reads `generated`, since Trash keeps it restorable. `gflow data download` and `gflow_download_media` on a profile with no saved session now report a typed `auth-missing` error (CLI exit `8`, previously `2`) instead of ending the MCP server process ([#897](https://github.com/ffroliva/gflow-cli/issues/897)).
+- `gflow models [list|show]` and MCP `gflow_list_models` now read video model retirement
+  dates from Flow's live `HTrJv` model catalog (family index 6) without starting a browser,
+  caching parsed family fields (`key`, `retires_on`) per profile under
+  `GFLOW_CLI_HOME` for 24 hours with owner-only permissions and atomic writes, and falling
+  back to the static table when unavailable ([#1375](https://github.com/ffroliva/gflow-cli/issues/1375)).
+  Both CLI (`--profile`, `--refresh`) and MCP (`profile`, `refresh`) record provenance
+  (`provenance: {"source": "live" | "static", "observed_at": ...}` and per-video
+  `retires_on_source` / `retires_on_observed_at`) in JSON output. Generation paths consult
+  at most the local per-profile snapshot and never hit the network or launch a browser for
+  catalog reads. `gflow doctor`'s `models.catalog_drift` check refreshes the local snapshot
+  when its live read succeeds.
+- `gflow config list | get | set | unset | path` reads and changes settings in the `.env`
+  files gflow loads (`<home>/.env`, and `./.env` with `--local`), with validation, masked
+  secrets, and the origin of each value on request
+  ([#1726](https://github.com/ffroliva/gflow-cli/issues/1726)). A secret is read from a hidden
+  prompt or `--stdin`, never from the command line. `GFLOW_CLI_PROFILE` and
+  `GFLOW_CLI_TELEMETRY` are delegated to `gflow auth use` and `gflow telemetry on|off`.
+  `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS` and
+  `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS` stay environment-only. Every `.env` file the command
+  writes is owner-only (`0600`, or a user-only ACL on Windows) and replaced atomically. The MCP
+  twin is the read-only resource `gflow://config`; writes are CLI-only. New e2e marker
+  `e2e_config`.
+- `gflow download MEDIA_ID` aliases `gflow data download`. Use `gflow generations list`,
+  `show`, and `purge` for `gflow data list`, `media`, and `prune` with the same flags and
+  output ([#1195](https://github.com/ffroliva/gflow-cli/issues/1195)).
+- `gflow capabilities` accepts `--profile NAME` and adds `host_observed`
+  (`{host, observed_at, age_seconds}` or `null`) to the JSON capability document, mirrored
+  by MCP resources `capabilities://self` (default/active profile) and
+  `capabilities://self/{profile}` ([#1212](https://github.com/ffroliva/gflow-cli/issues/1212)).
+  Commands that already observe the host Flow served (generation, `credits`, `auth renew`,
+  `auth status`, `doctor`, `media trash`/`restore`) record `{host, observed_at}` per profile
+  in `.gflow_observed_host`; `host` still reports the `GFLOW_CLI_FLOW_HOST` setting, an
+  offline run never claims an unobserved host, and capability values are never inferred from
+  `host_observed`.
+
+### Changed
+
+- Model retirement dates read from Flow's catalog can now differ from the built-in table: a date
+  Flow reports replaces the static one, and a slot Flow sends as null removes it. A missing or
+  unreadable slot keeps the static date. Scripts that branch on `retires_on` in `gflow models`
+  or `gflow_list_models` output should expect either (#1375).
+- Prompt-tool timeouts are configurable with `GFLOW_CLI_LLM_TIMEOUT` and
+  `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`; tool TOMLs can override `config.timeout`. `gflow tools run`
+  renders failures as Problem Details in JSON and a concise text error; missing LLM configuration
+  exits 11 with settings remediation, while request failures exit 6 with `charged: no` and a
+  `next_action` of `fix_input` (the endpoint refused the request) or `retry` (timeout, 5xx).
+  `gflow config set` accepts both timeout keys. Generation `--tool` fallbacks distinguish missing
+  configuration from failed requests in stderr and MCP task replies, including replies of a task
+  that fails before submit and of `gflow_edit_video` (#1721).
+
+- The `creative-director` and `storyboard` prompt tools now require camera position and
+  camera movement per shot
+  ([#1720](https://github.com/ffroliva/gflow-cli/issues/1720)). `creative-director` adds a
+  Camera component for video prompts (position, angle, framing, lens, movement with speed
+  and direction or "locked off", focus) next to Composition. `storyboard` requires every
+  panel to state framing, camera position and angle, lens, movement and speed (or "locked
+  off"), duration in seconds, and emphasis, uses a shot-scale coverage ladder, requires
+  consecutive panels to contrast in scale or angle, and keeps screen direction. The output
+  format is unchanged. Generation commands tell the model the target medium (`Target medium:
+  video` or `image`), so movement and duration are required for a video target only and an
+  image target states camera position and framing only; `gflow tools run` has no target and
+  keeps the untargeted instruction.
+- `GFLOW_CLI_LOCALE` is now read from the `.env` files as well as the environment. Before,
+  a `GFLOW_CLI_LOCALE` line in a `.env` was ignored.
+- `gflow doctor` reports a new check, `env.unknown_keys`: a `GFLOW_*` or `FLOW_CLI_*` key
+  in `<home>/.env` or `./.env` that nothing reads is a warning (names only, never values),
+  so `gflow doctor` exits `33` where it exited `0` before.
+- `gflow config` reports what applies as well as what is stored
+  ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)). `get KEY` prints the applied
+  value and exits `1` with empty stdout when no value applies; `get --json` exits `0` for a
+  known key with `state`, `value`, `effective` and `via`, and `list --json` rows carry them too, as does
+  `gflow://config`. A deprecated key prints its stored value and a note naming what it
+  applies as; a key set only by a deprecated key is listed as
+  `GFLOW_CLI_BROWSER_VISIBILITY=headless   (from GFLOW_CLI_HEADLESS)`. A stored value the key
+  refuses applies nowhere: `get` exits `1` and its note names the value and the reason. `list`
+  ends with a count line, and `unset` removes an unknown `GFLOW_*` or `FLOW_CLI_*` key that
+  `list` reports. In `GFLOW_CLI_LLM_BASE_URL` and `GFLOW_CLI_STORAGE_URI`, everything before
+  the last `@` of the URL is hidden (`https://••••@host`), so a `user:password@` never prints.
+- An invalid value in a `.env` file or the environment now stops a command with the key as
+  written, its value (masked for a secret), the file or environment holding it, and the
+  exact `gflow config set` / `unset` command that repairs it, on stderr; `--json` prints one
+  Problem Details object with `key` and `origin`. The exit code (`11`) and problem type are
+  unchanged ([#1735](https://github.com/ffroliva/gflow-cli/issues/1735)).
+
+### Fixed
+
+- `gflow data download`, `gflow data media --check`, and the download fallback of a
+  finished generation now read an extended clip's current version on flow.google.com. The
+  clip's route answers with an `as29s` record for more than one version, an older one
+  first, so the first record could be an earlier, shorter file. The current version is the one the run made,
+  or the one the project listing's media entry names
+  ([#1352](https://github.com/ffroliva/gflow-cli/issues/1352),
+  [spike](docs/superpowers/spikes/2026-12-04-as29s-records-for-extended-clips.md)).
+- An image `@Name` mention of a character the project does not hold ends in `reference-not-found`
+  (exit 32, nothing submitted) on the direct route too. When the character catalog could not be
+  read, the run reached the direct route, whose own project read found no match and handed the
+  name to the browser's `@` picker; on the CLI that ended in a `Locator.click` timeout. The
+  direct route's `direct.frame_built` log event now reports the media and character ids read
+  back from the request body it sends, as the UI route's submit guard does (#1682).
+- Redacted history now stores a SHA-256 digest of each persisted free-text failure
+  detail in `operations.error_detail` (while keeping Flow enum `failure_reasons` and live
+  CLI/MCP replies readable). Previously, a failed reference lookup could save the requested
+  name and project catalog listing in SQLite ([#1680](https://github.com/ffroliva/gflow-cli/issues/1680)).
+- A prompt tool's output keeps its line breaks. Tidying a rewritten prompt collapsed every run of
+  whitespace into one space, so `storyboard` returned its panels as a single paragraph; only spaces
+  and tabs are tidied now (#1757).
+- A direct video that fails after Flow accepted its submit now names the accepted clip
+  ([#1701](https://github.com/ffroliva/gflow-cli/issues/1701)). On the direct transport, the
+  default route for a video with no credit cap, a status-poll timeout, a refusal on a later
+  read, a failed download or an unexpected error before the clip was saved used to end
+  with `next_action: reconcile` but no media id. The error now lists the accepted clip in
+  `completed_media_ids` and in `detail`, reads `charged: maybe` (`yes` when the clip finished
+  and only its download failed) and is not retryable, in
+  the CLI `--json` output, the MCP error reply and the worker row, as the classic composer
+  already did. `gflow data download <media_id>` saves the clip without a new submit.
+  Marking an accepted submit as possibly billed no longer weakens a known charge: a
+  finished clip whose download failed keeps `charged: yes` on every route.
+- The declared dependency range is now `click>=8.2.0`. gflow did not import on Click 8.1.x,
+  which the old `click>=8.1.0` floor allowed. CI now also installs every direct dependency
+  at its declared floor on Python 3.11
+  ([#1731](https://github.com/ffroliva/gflow-cli/issues/1731)).
+- The default remediation of `ConfigurationError` named a command that never existed; it
+  now names `gflow config list --show-origin`.
+- A browser close before the Create click or during a standalone `project rename`
+  on flow.google.com returns a retryable browser-session error with no credits
+  charged. If Create may have reached Flow, the error asks callers to check for
+  the original project before retrying. A close during the follow-up rename
+  names the project to reuse ([#1706](https://github.com/ffroliva/gflow-cli/issues/1706)).
+- `GFLOW_CLI_HOME` set inside `<home>/.env` is now ignored by `Settings` as well as
+  `config._resolve_home()`, so profiles, `config.toml`, the database, the `.env` files, and
+  telemetry always resolve under one home (`env` > `./.env` > platform default), and
+  `gflow doctor` (`env.unknown_keys`) flags an ineffective `GFLOW_CLI_HOME` line in
+  `<home>/.env` alongside `gflow config get GFLOW_CLI_HOME`. An empty or blank path setting
+  (`GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_HAR_PATH=`, `GFLOW_CLI_HOME=`)
+  now means unset (its default, or none for `GFLOW_CLI_HAR_PATH`) instead of resolving to
+  the working directory ([#1746](https://github.com/ffroliva/gflow-cli/issues/1746)).
+  **Migration:** an installation whose `<home>/.env` sets `GFLOW_CLI_HOME=B`, with profiles
+  logged in under `B`, no longer finds them: move that setting to the environment or `./.env`,
+  or move the contents of `B` into the home.
+
+### Documentation
+
+- `docs/ARCHITECTURE.md` now documents the UI driver (`FlowUiDriver`, `get_ui_driver`), mode-control (`mode_control`, `UiMode`, `ensure_media_mode`, `ensure_agent_mode`), and MCP `no_spend` / `auth_status` boundaries, and refreshes the top-level module inventory against `src/gflow_cli/` ([#531](https://github.com/ffroliva/gflow-cli/issues/531)). The remaining Windows profile paths in `docs/SECURITY.md` and `docs/medium_tutorial.md` include the `ffroliva` author segment, and worked profile examples in `docs/AUTHENTICATION.md` use consistent placeholder accounts across canonical and mirrored docs.
+
 ## [0.112.0] — 2026-12-03
 
 ### Changed
@@ -7881,7 +8030,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.113.0...HEAD
+[0.113.0]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...v0.112.0
 [0.111.0]: https://github.com/ffroliva/gflow-cli/compare/v0.110.0...v0.111.0
 [0.110.0]: https://github.com/ffroliva/gflow-cli/compare/v0.109.0...v0.110.0

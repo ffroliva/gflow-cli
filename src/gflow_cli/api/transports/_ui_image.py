@@ -157,7 +157,12 @@ class ImageGenerationMixin(CharacterGenerationMixin):
             self._raise_if_torn_down()
             page: Page = self._page
             await self.park_deferred_page()
-            route = migrated_route(page.url, get_settings().flow_host, prefer_migrated=True)
+            route = migrated_route(
+                page.url,
+                get_settings().flow_host,
+                prefer_migrated=True,
+                profile_dir=self._profile_dir,
+            )
             if route == "labs":
                 return None
             if route == "blocked":
@@ -219,14 +224,18 @@ class ImageGenerationMixin(CharacterGenerationMixin):
         await self.park_deferred_page()
         flow_host = get_settings().flow_host
         prefer = migrated_images_prefer(request, page_url=page.url, project_id=project_id)
-        route = migrated_route(page.url, flow_host, prefer_migrated=prefer)
+        route = migrated_route(
+            page.url, flow_host, prefer_migrated=prefer, profile_dir=self._profile_dir
+        )
         if route == "labs":
             await self._enter_editor(page, out_dir, project_id=project_id)
             # Dismiss any Flow changelog / "What's new" overlay that may be on top
             # of the editor before we click into settings / submit (#26).
             await self._dismiss_blocking_overlays(page, out_dir)
             prefer = migrated_images_prefer(request, page_url=page.url, project_id=project_id)
-            route = migrated_route(page.url, flow_host, prefer_migrated=prefer)
+            route = migrated_route(
+                page.url, flow_host, prefer_migrated=prefer, profile_dir=self._profile_dir
+            )
         if route == "blocked":
             raise_if_migrated(page, at="image_flow_host_kill_switch")
         self.last_image_route = route

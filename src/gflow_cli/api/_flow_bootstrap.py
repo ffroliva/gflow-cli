@@ -19,6 +19,7 @@ from gflow_cli.api._flow_session import FlowSession
 from gflow_cli.api.transports._common import (
     await_url_settled,
     flow_host_kind,
+    record_observed_host,
     safe_page_url,
 )
 from gflow_cli.auth.internal_chromium import GOOGLE_REJECTED_BROWSER_ROUTE
@@ -232,6 +233,7 @@ class AccountBootstrap(FlowSession):
             self._account_locale, from_url = await self._resolve_account_locale(
                 self._page, settle=False
             )
+        record_observed_host(self.profile_dir, getattr(self._page, "url", None))
         if not settle:
             # Kept (not merged into account_locale_state) because field reports key
             # on this event to tell "the settle was skipped" from "it timed out".

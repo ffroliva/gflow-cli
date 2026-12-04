@@ -21,7 +21,7 @@ Five outcomes. Like every canary state they gate nothing:
 Only ``live`` rows of the table are checked; a table that loses rows fails loudly.
 
 The real nightly (``write=True``) archives each new build's full descriptor inventory, one
-JSON per build label, under ``tmp/rpc-inventory/`` (gitignored, local, never committed),
+JSON per build label, under ``~/.gflow-canary/rpc-inventory/`` (local, outside the checkout),
 with the ids added and removed against the previously first-seen build: the data spike S3
 (#1223) reads. A ``--dry-run`` or a standalone run of this file shows the same diff but writes
 nothing, so it cannot use up a new build's diff before a published comment reports it. A
@@ -47,7 +47,9 @@ from urllib.parse import urljoin, urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CATALOG = REPO_ROOT / "docs" / "FLOW_WIRE_RPCS.md"
-ARCHIVE_DIR = REPO_ROOT / "tmp" / "rpc-inventory"
+#: Outside the checkout: the remedy for a broken canary clone is a re-clone (#1747), and
+#: a re-clone must not take the archive with it. Same home as run_canary.CANARY_HOME.
+ARCHIVE_DIR = Path.home() / ".gflow-canary" / "rpc-inventory"
 SHELL = "https://flow.google.com/"
 FEATURE_MODULES = ("XRV0Af", "wO1vlb", "wj3Fuc", "zxMy9c")
 UA = (

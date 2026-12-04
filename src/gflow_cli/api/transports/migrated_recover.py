@@ -20,6 +20,10 @@ pass an ``ftyp`` magic-byte test and are *not* the asset the user paid for. Savi
 silently is the failure class of #281, so a mismatch is a hard error here, never a
 warning.
 
+The same ``as29s`` read answers ``gflow data media --check`` (#897) through
+:func:`read_clip_record`: it returns the decoded record whether the clip is done, running
+or failed, and stops before any transfer.
+
 This module deliberately touches no DOM: no selector, no menu, no tile. Flow's grid is
 virtualized (~13 rendered tiles against 183 records on the measured project), so a
 tile-based approach cannot reach an older clip at all, and every text label it would
@@ -38,7 +42,14 @@ import structlog
 
 from gflow_cli.api import _engine
 from gflow_cli.api.transports._common import get_signed_media, retry_the_recovery_hint
-from gflow_cli.api.transports.batchexecute import generation_record, parse_frames
+from gflow_cli.api.transports._mc_common import LISTING_RPC
+from gflow_cli.api.transports.batchexecute import (
+    GenerationRecord,
+    current_workflow,
+    generation_record,
+    parse_frames,
+    rpc_errors,
+)
 from gflow_cli.exceptions import WireFormatError
 from gflow_cli.paths import validate_job_id
 
@@ -64,6 +75,10 @@ _NAVIGATION_TIMEOUT_S = 90.0
 
 _ROUTE = "batchexecute:as29s"
 
+#: How long a record found with no known version waits for the listing that names the
+#: clip's current one (#1352). The route brought the listing on every load measured.
+_LISTING_GRACE_S = 5.0
+
 
 @dataclass(frozen=True)
 class RecoveredClip:
@@ -84,9 +99,23 @@ class _As29sWatch:
     """Collects this clip's ``as29s`` record and notes which load lost its body."""
 
     media_id: str
+    #: The download needs a signed URL; the status check (#897) takes any record.
+    require_url: bool = True
+    #: The clip's version to take: the caller's, else the one the route's ``Zzl0ze``
+    #: listing names current. An extended clip's route replies with an older version's
+    #: record first (#1352).
+    workflow_id: str | None = None
+    #: The first record per workflow, in the order read.
+    candidates: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
+    #: When the first record arrived, for the grace of :data:`_LISTING_GRACE_S`.
+    first_record_at: float | None = None
     found: dict[str, Any] = field(default_factory=dict[str, Any])
     attempt: int = 0
     unreadable_on: int = 0
+    #: Status codes of the ``as29s`` error replies read: a failed lookup, not absence.
+    error_codes: list[int | None] = field(default_factory=list[int | None])
+    #: Seconds spent, navigation included, once :func:`_watch_clip_route` returns.
+    elapsed_s: float = 0.0
     #: The load each as29s request was sent on; a loss belongs to that load.
     sent_on: dict[Any, int] = field(default_factory=dict[Any, int])
 
@@ -111,13 +140,42 @@ class _As29sWatch:
             if "as29s" in url and load == self.attempt:
                 self.unreadable_on = load
             return
-        _collect(text, media_id=self.media_id, into=self.found)
+        self.error_codes += [e.code for e in rpc_errors(text) if e.rpcid == "as29s"]
+        for rpcid, payload in parse_frames(text):
+            if self.workflow_id is None and rpcid == LISTING_RPC:
+                self.workflow_id = current_workflow(payload, self.media_id)
+        _collect(text, media_id=self.media_id, into=self.candidates, require_url=self.require_url)
+        if self.candidates and self.first_record_at is None:
+            self.first_record_at = asyncio.get_running_loop().time()
+        if self.workflow_id in self.candidates:
+            self.found = self.candidates[self.workflow_id]
+
+    def settle(self, now: float, *, grace_s: float) -> None:
+        """Take the first record once no version can be known in time (as before #1352).
+
+        A version the caller named stays strict for the download: another version of the
+        clip is a different file. The status check takes any record, which shows the clip
+        exists."""
+        if self.found or not self.candidates or self.first_record_at is None:
+            return
+        named = self.workflow_id is not None
+        if (named and self.require_url) or now - self.first_record_at < grace_s:
+            return
+        self.found = next(iter(self.candidates.values()))
+        log.info(
+            "migrated.recover_version_unresolved",
+            media_id=self.media_id,
+            workflow_id=self.found["workflow_id"],
+            records=len(self.candidates),
+        )
 
     async def wait_out(self, page: Page, deadline: float) -> None:
         """Wait while this load can still bring the record, or until ``deadline``."""
         loop = asyncio.get_running_loop()
         while self.waiting and loop.time() < deadline:
-            await page.wait_for_timeout(500)
+            self.settle(loop.time(), grace_s=_LISTING_GRACE_S)
+            if not self.found:
+                await page.wait_for_timeout(500)
 
 
 async def _open_route(
@@ -135,16 +193,23 @@ async def _open_route(
     return True
 
 
-async def _await_signed_record(
-    page: Page, *, media_id: str, project_id: str, wait_s: float
-) -> dict[str, Any]:
-    """Open the clip's route and return the first status record Flow reports for it.
+async def _watch_clip_route(
+    page: Page,
+    *,
+    media_id: str,
+    project_id: str,
+    wait_s: float,
+    require_url: bool,
+    workflow_id: str | None = None,
+) -> _As29sWatch:
+    """Open the clip's route and collect Flow's status record for its current version.
 
-    The app fetches the clip's status on ``as29s`` as the route loads; that reply is the
-    only source of a freshly signed URL, because signed URLs expire and are therefore
-    never persisted in the catalog.
+    The one read behind both the download and the status check (#897): the app fetches
+    the clip's status on ``as29s`` as the route loads. With ``require_url`` only a record
+    carrying a signed URL counts (signed URLs expire, so they are never persisted in the
+    catalog); without it, a running or failed record is the answer.
     """
-    watch = _As29sWatch(media_id)
+    watch = _As29sWatch(media_id, require_url=require_url, workflow_id=workflow_id)
     loop = asyncio.get_running_loop()
     started = loop.time()
     deadline: float | None = None
@@ -181,8 +246,25 @@ async def _await_signed_record(
     finally:
         page.remove_listener("request", watch.on_request)
         page.remove_listener("response", watch.on_response)
+        watch.elapsed_s = loop.time() - started
+    watch.settle(loop.time(), grace_s=0.0)  # the wait is over: no listing is coming
+    return watch
 
+
+async def _await_signed_record(
+    page: Page, *, media_id: str, project_id: str, wait_s: float, workflow_id: str | None
+) -> dict[str, Any]:
+    """The status record with a signed URL for this clip's current version; raises if none."""
+    watch = await _watch_clip_route(
+        page,
+        media_id=media_id,
+        project_id=project_id,
+        wait_s=wait_s,
+        require_url=True,
+        workflow_id=workflow_id,
+    )
     if not watch.found:
+        version = f" (version {workflow_id})" if workflow_id else ""
         # #877: the class-default remediation on WireFormatError is written for
         # generation payloads — "check request payload parameters or retry with a
         # simpler prompt text" — and this command has neither a payload nor a prompt.
@@ -190,8 +272,8 @@ async def _await_signed_record(
         # so the remaining causes really are about the clip.
         raise WireFormatError(
             detail=(
-                f"migrated host: no signed media URL for {media_id} after {watch.attempt} "
-                f"load(s) of its clip route ({loop.time() - started:.0f}s including "
+                f"migrated host: no signed media URL for {media_id}{version} after "
+                f"{watch.attempt} load(s) of its clip route ({watch.elapsed_s:.0f}s including "
                 f"navigation; {wait_s:.0f}s wait once the route loaded)."
             ),
             remediation_hint=(
@@ -206,8 +288,55 @@ async def _await_signed_record(
     return watch.found
 
 
-def _collect(text: str, *, media_id: str, into: dict[str, Any]) -> None:
-    """Record the first frame that is a status record for *media_id* with a URL."""
+async def read_clip_record(
+    page: Page, *, project_id: str, media_id: str, wait_s: float = SIGNED_URL_WAIT_S
+) -> GenerationRecord | None:
+    """Flow's own record for a clip, whatever its state, or ``None`` when none arrives.
+
+    An ``as29s`` error reply with no record raises :class:`WireFormatError`.
+
+    The same route load and ``as29s`` read as the download (#897), stopped before the
+    transfer: no bytes are fetched and no other request is made. ``None`` means Flow sent
+    no record for this media id in this project within the wait (trashed, another
+    project's id, or a reply the browser lost on every load).
+    """
+    watch = await _watch_clip_route(
+        page, media_id=media_id, project_id=project_id, wait_s=wait_s, require_url=False
+    )
+    if not watch.found and watch.unreadable_on:  # a lost reply is not "no record" (#1484)
+        raise WireFormatError(
+            detail=(
+                f"migrated host: unreadable status reply for {media_id} after "
+                f"{watch.attempt} load(s) ({watch.elapsed_s:.0f}s including navigation)."
+            ),
+            remediation_hint=(
+                "Flow's status reply could not be read. If the clip is visible and "
+                "playable, re-run once: the record is fetched as the route loads and "
+                "a slow load can miss the window."
+            ),
+            route=_ROUTE,
+        )
+    if not watch.found and watch.error_codes:
+        raise WireFormatError(
+            detail=(
+                f"migrated host: Flow answered the status lookup for {media_id} with an "
+                f"error (code {watch.error_codes[-1]})."
+            ),
+            remediation_hint=(
+                "This does not show whether the clip exists. Open the project in Flow "
+                "to check it, or run the check again later. No credits are spent."
+            ),
+            route=_ROUTE,
+        )
+    record = watch.found.get("record")
+    return record if isinstance(record, GenerationRecord) else None
+
+
+def _collect(
+    text: str, *, media_id: str, into: dict[str, dict[str, Any]], require_url: bool = True
+) -> None:
+    """Keep, per workflow, the first status record for *media_id* (with a URL, unless
+    ``require_url`` is off). An extended clip lists one workflow per version (#1352)."""
     for rpcid, payload in parse_frames(text):
         # Only the clip route's own status reply: the project load's `Zzl0ze` listing
         # carries this clip's record too, with an unsigned lh3 URL that answers 302
@@ -220,15 +349,18 @@ def _collect(text: str, *, media_id: str, into: dict[str, Any]) -> None:
             # Most frames on a project load are not generation records. A frame that
             # does not decode is not evidence about THIS media id.
             continue
-        if not record.video_url:
+        if require_url and not record.video_url:
             continue
-        into.update(
-            url=record.video_url,
-            size=record.size_bytes,
-            workflow_id=record.workflow_id,
-            rpcid=rpcid,
+        into.setdefault(
+            record.workflow_id,
+            {
+                "url": record.video_url,
+                "size": record.size_bytes,
+                "workflow_id": record.workflow_id,
+                "rpcid": rpcid,
+                "record": record,
+            },
         )
-        return
 
 
 async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_id: str) -> bytes:
@@ -273,15 +405,22 @@ async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_i
 
 
 async def read_clip(
-    page: Page, *, project_id: str, media_id: str, wait_s: float = SIGNED_URL_WAIT_S
+    page: Page,
+    *,
+    project_id: str,
+    media_id: str,
+    workflow_id: str | None = None,
+    wait_s: float = SIGNED_URL_WAIT_S,
 ) -> tuple[str, bytes]:
     """(workflow id, verified bytes) of a finished clip, read through its own route.
 
-    The route replaces the page, so only call this once the generation is over. Raises
-    :class:`WireFormatError` when no signed URL comes or the bytes are not the asset.
+    ``workflow_id`` names the version to read (a run knows the one it made); without it,
+    the clip's current version as Flow's listing names it (#1352). The route replaces the
+    page, so only call this once the generation is over. Raises :class:`WireFormatError`
+    when no signed URL comes or the bytes are not the asset.
     """
     found = await _await_signed_record(
-        page, media_id=media_id, project_id=project_id, wait_s=wait_s
+        page, media_id=media_id, project_id=project_id, wait_s=wait_s, workflow_id=workflow_id
     )
     body = await _fetch_verified(
         page, url=str(found["url"]), expected=found.get("size"), media_id=media_id

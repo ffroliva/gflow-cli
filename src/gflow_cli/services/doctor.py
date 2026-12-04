@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import shlex
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -46,7 +47,7 @@ import structlog
 
 # _cli_helpers is imported as a module (not `from ... import safe_path_text`)
 # so tests patching gflow_cli._cli_helpers.safe_path_text reach this layer.
-from gflow_cli import _cli_helpers, browser_manager, profile_store
+from gflow_cli import _cli_helpers, browser_manager, paths, profile_store
 from gflow_cli.api import flow_wire, model_catalog
 from gflow_cli.data.store import DataStore, inspect_schema
 from gflow_cli.errors import (
@@ -57,6 +58,8 @@ from gflow_cli.errors import (
     SecurityError,
 )
 from gflow_cli.redaction import redact_sensitive_text
+from gflow_cli.services import config_store
+from gflow_cli.services import model_catalog as model_catalog_svc
 
 if TYPE_CHECKING:
     import sqlite3
@@ -70,6 +73,7 @@ Severity = Literal["pass", "info", "warn", "fail"]
 
 _WIRE_READ = "auth.wire_read"
 _MODEL_CATALOG = "models.catalog_drift"
+_UNKNOWN_KEYS = "env.unknown_keys"
 
 #: Frozen v1 check inventory — mirrored by tests/fixtures/doctor_env.py.
 CHECK_IDS: tuple[str, ...] = (
@@ -83,6 +87,7 @@ CHECK_IDS: tuple[str, ...] = (
     "env.deprecated_vars",
     "env.browsers_missing",
     "env.browser_proxy",
+    _UNKNOWN_KEYS,
     "auth.files_present",
     _WIRE_READ,
     _MODEL_CATALOG,
@@ -454,8 +459,8 @@ def _check_deprecated_vars(settings: Settings) -> list[Finding]:
                     remediation,
                 )
             )
-    env_db = os.environ.get("GFLOW_CLI_DB_PATH")
-    if env_db and Path(env_db).expanduser().resolve() != settings.resolved_db_path().resolve():
+    env_db = paths.env_db_path()
+    if env_db and env_db.expanduser().resolve() != settings.resolved_db_path().resolve():
         findings.append(
             _finding(
                 "env.deprecated_vars",
@@ -495,6 +500,35 @@ def _check_browser_proxy(settings: Settings) -> list[Finding]:
             "sign in, renew and generate through this same proxy, and point HTTPS_PROXY at it too",
         )
     ]
+
+
+def _check_unknown_keys() -> list[Finding]:
+    """Flag gflow-looking keys in either .env file that nothing reads (#1726), plus
+    ``GFLOW_CLI_HOME`` in ``<home>/.env`` (#1746); names only."""
+    local = config_store.env_paths()[1]
+    findings = [
+        _finding(
+            _UNKNOWN_KEYS,
+            "warn",
+            f"unknown key {key} in {_cli_helpers.safe_path_text(Path(path))}",
+            f"correct its spelling (`gflow config list --all` lists the keys) or remove it: "
+            f"gflow config unset {shlex.quote(key)}{' --local' if Path(path) == local else ''}",
+        )
+        for key, path in config_store.unknown_keys()
+    ]
+    home_env = config_store.ineffective_home_env_path()
+    if home_env is not None:
+        findings.append(
+            _finding(
+                _UNKNOWN_KEYS,
+                "warn",
+                f"GFLOW_CLI_HOME in {_cli_helpers.safe_path_text(home_env)} has no effect"
+                " (the home is resolved before that file is read)",
+                "remove it with `gflow config unset GFLOW_CLI_HOME`; set GFLOW_CLI_HOME"
+                " in the environment or ./.env (--local) instead",
+            )
+        )
+    return findings
 
 
 def _check_auth_files_present() -> list[Finding]:
@@ -595,8 +629,9 @@ def check_model_catalog(
     name, hint = _default_profile(profile)
     if name is None:
         return [_finding(_MODEL_CATALOG, "info", "skipped: no profile to read with", hint)]
+    profile_dir = settings.profile_subdir(name)
     try:
-        payload = asyncio.run(flow_wire.read_model_catalog(settings.profile_subdir(name)))
+        payload = asyncio.run(flow_wire.read_model_catalog(profile_dir))
     except flow_wire.WireReadUnavailable as exc:
         hint = _CATALOG_HINTS.get(exc.reason.value, "")
         return [_finding(_MODEL_CATALOG, "info", f"skipped: catalog read {exc.reason}", hint)]
@@ -609,6 +644,7 @@ def check_model_catalog(
         log.warning("doctor.catalog_read_unexpected", error_type=type(exc).__name__)
         return [_finding(_MODEL_CATALOG, "info", "skipped: catalog read unexpected")]
     families = model_catalog.parse_htrjv_families(payload)
+    model_catalog_svc.record_families(profile_dir, families)
     diffs = model_catalog.classify_catalog(families, today=today or date.today())
     if not diffs:
         return [_finding(_MODEL_CATALOG, "pass", f"{len(families)} families, all mapped")]
@@ -759,6 +795,7 @@ def run_all(
             ("env.deprecated_vars", lambda: _check_deprecated_vars(settings)),
             ("env.browsers_missing", _check_browsers_missing),
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
+            (_UNKNOWN_KEYS, _check_unknown_keys),
             ("auth.files_present", _check_auth_files_present),
             (_WIRE_READ, lambda: _check_wire_read(settings)),
             (_MODEL_CATALOG, lambda: check_model_catalog(settings)),

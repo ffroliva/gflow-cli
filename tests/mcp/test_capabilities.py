@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ import pytest
 from click.testing import CliRunner
 
 from gflow_cli import cli_capabilities as caps
+from gflow_cli import profile_store as ps
 from gflow_cli.cli import main
 from tests.mcp._cli_tree import cli_leaves
 
@@ -69,6 +71,11 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "character rm": None,
     "character show": None,
     "character voices": None,
+    "config get": None,
+    "config list": None,
+    "config path": None,
+    "config set": None,
+    "config unset": None,
     "data errors export": None,
     "data errors prune": None,
     "data list errors": None,
@@ -231,14 +238,113 @@ def test_host_follows_the_flow_host_setting(monkeypatch: pytest.MonkeyPatch) -> 
     assert caps.current_capabilities()["host"] == "flow.google.com"
 
 
+# --- host_observed (#1212) ------------------------------------------------------------
+
+
+def test_build_capabilities_host_observed_defaults_to_none() -> None:
+    doc = caps.build_capabilities("auto")
+    assert "host_observed" in doc
+    assert doc["host_observed"] is None
+
+
+def test_build_capabilities_reports_observed_host_and_age_without_changing_capabilities() -> None:
+    observed_at = datetime(2026, 12, 3, 20, 0, 0, tzinfo=UTC)
+    now = observed_at + timedelta(seconds=125)
+    obs = ps.ObservedHost(host="flow.google.com", observed_at=observed_at)
+
+    without = caps.build_capabilities("auto")
+    with_obs = caps.build_capabilities("auto", host_observed=obs, now=now)
+
+    # host stays the setting; capabilities and notes are never inferred from observation.
+    assert with_obs["host"] == "auto"
+    assert with_obs["capabilities"] == without["capabilities"]
+    assert with_obs["notes"] == without["notes"]
+    assert with_obs["host_observed"] == {
+        "host": "flow.google.com",
+        "observed_at": "2026-12-03T20:00:00Z",
+        "age_seconds": 125,
+    }
+
+
+def test_build_capabilities_clamps_negative_age_seconds_to_zero() -> None:
+    observed_at = datetime(2026, 12, 3, 20, 5, 0, tzinfo=UTC)
+    now = observed_at - timedelta(seconds=30)
+    obs = ps.ObservedHost(host="labs.google", observed_at=observed_at)
+
+    doc = caps.build_capabilities("labs.google", host_observed=obs, now=now)
+    assert doc["host"] == "labs.google"
+    assert doc["host_observed"] == {
+        "host": "labs.google",
+        "observed_at": "2026-12-03T20:05:00Z",
+        "age_seconds": 0,
+    }
+
+
+def test_cli_capabilities_profile_reports_observed_host_or_null() -> None:
+    pdir = ps.profile_dir("denon82")
+    pdir.mkdir(parents=True)
+    observed_at = datetime(2026, 12, 3, 19, 0, 0, tzinfo=UTC)
+    ps.write_observed_host(pdir, "flow.google.com", observed_at=observed_at)
+
+    # Observed profile
+    res_obs = CliRunner().invoke(main, ["capabilities", "--profile", "denon82", "--json"])
+    assert res_obs.exit_code == 0, res_obs.output
+    doc_obs = json.loads(res_obs.stdout)
+    assert doc_obs["host"] == "auto"
+    assert doc_obs["host_observed"]["host"] == "flow.google.com"
+    assert doc_obs["host_observed"]["observed_at"] == "2026-12-03T19:00:00Z"
+    assert isinstance(doc_obs["host_observed"]["age_seconds"], int)
+    assert doc_obs["host_observed"]["age_seconds"] >= 0
+
+    # Unobserved profile never claims a host
+    ps.profile_dir("other").mkdir(parents=True)
+    res_unobs = CliRunner().invoke(main, ["capabilities", "--profile", "other", "--json"])
+    assert res_unobs.exit_code == 0, res_unobs.output
+    doc_unobs = json.loads(res_unobs.stdout)
+    assert doc_unobs["host"] == "auto"
+    assert doc_unobs["host_observed"] is None
+
+
+def test_cli_capabilities_rejects_invalid_profile_name() -> None:
+    result = CliRunner().invoke(main, ["capabilities", "--profile", "../evil", "--json"])
+    assert result.exit_code != 0
+
+
+@pytest.mark.parametrize("extra", [["--json"], []], ids=["json", "table"])
+def test_cli_capabilities_refuses_a_profile_that_does_not_exist(extra: list[str]) -> None:
+    """Same refusal as every other profile command: exit 2, no document (not exit 0 + null)."""
+    result = CliRunner().invoke(main, ["capabilities", "--profile", "nope", *extra])
+    assert result.exit_code == 2, result.output
+    if extra:
+        payload = json.loads(result.stdout)
+        assert payload["status"] == "fail"
+        assert payload["error"]["class"] == "ProfileDirectoryNotFound"
+        assert "nope" in payload["error"]["detail"]
+        assert "capabilities" not in payload
+    else:
+        assert "No session for profile 'nope'" in result.output
+
+
+def test_cli_table_shows_observed_host_when_recorded() -> None:
+    pdir = ps.profile_dir("alice")
+    pdir.mkdir(parents=True)
+    ps.write_observed_host(
+        pdir, "flow.google.com", observed_at=datetime(2026, 12, 3, 19, 0, 0, tzinfo=UTC)
+    )
+
+    result = CliRunner().invoke(main, ["capabilities", "--profile", "alice"])
+    assert result.exit_code == 0, result.output
+    assert "flow.google.com" in result.output
+
+
 # --- the two surfaces -----------------------------------------------------------------
 
 
-async def _read_resource(mcp_server: Any) -> dict[str, Any]:
+async def _read_resource(mcp_server: Any, uri: str = "capabilities://self") -> dict[str, Any]:
     from mcp import Client
 
     async with Client(mcp_server, mode="2026-07-28") as client:
-        read = await client.read_resource("capabilities://self")
+        read = await client.read_resource(uri)
     return json.loads(read.contents[0].text)  # pyright: ignore[reportAttributeAccessIssue]
 
 
@@ -254,6 +360,66 @@ async def test_cli_json_and_mcp_resource_serialize_identically(mcp_server: Any) 
     text = read.contents[0].text  # pyright: ignore[reportAttributeAccessIssue]
 
     assert result.stdout.strip() == text.strip()
+
+
+@pytest.mark.asyncio
+async def test_cli_and_mcp_profile_capabilities_match_with_observation(
+    mcp_server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdir = ps.profile_dir("denon82")
+    pdir.mkdir(parents=True)
+    fixed_now = datetime(2026, 12, 3, 20, 10, 0, tzinfo=UTC)
+    ps.write_observed_host(pdir, "flow.google.com", observed_at=fixed_now - timedelta(seconds=42))
+    monkeypatch.setattr(caps, "_utc_now", lambda: fixed_now)
+
+    # Named profile: CLI --profile == MCP capabilities://self/{profile}
+    cli_res = CliRunner().invoke(main, ["capabilities", "--profile", "denon82", "--json"])
+    assert cli_res.exit_code == 0, cli_res.output
+    mcp_doc = await _read_resource(mcp_server, "capabilities://self/denon82")
+    assert json.loads(cli_res.stdout) == mcp_doc
+    assert mcp_doc["host_observed"] == {
+        "host": "flow.google.com",
+        "observed_at": "2026-12-03T20:09:18Z",
+        "age_seconds": 42,
+    }
+
+    # Unobserved named profile: host_observed is null on both surfaces
+    ps.profile_dir("fresh").mkdir(parents=True)
+    cli_other = CliRunner().invoke(main, ["capabilities", "--profile", "fresh", "--json"])
+    assert cli_other.exit_code == 0, cli_other.output
+    mcp_other = await _read_resource(mcp_server, "capabilities://self/fresh")
+    assert json.loads(cli_other.stdout) == mcp_other
+    assert mcp_other["host_observed"] is None
+
+    # Default profile (GFLOW_CLI_PROFILE): CLI bare == MCP capabilities://self
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "denon82")
+    cli_default = CliRunner().invoke(main, ["capabilities", "--json"])
+    assert cli_default.exit_code == 0, cli_default.output
+    mcp_default = await _read_resource(mcp_server, "capabilities://self")
+    assert json.loads(cli_default.stdout) == mcp_default
+    assert mcp_default["host_observed"]["host"] == "flow.google.com"
+
+
+@pytest.mark.asyncio
+async def test_mcp_capabilities_profile_rejects_invalid_name(mcp_server: Any) -> None:
+    from mcp import Client
+    from mcp.shared.exceptions import MCPError
+
+    async with Client(mcp_server, mode="2026-07-28") as client:
+        with pytest.raises(MCPError):
+            await client.read_resource("capabilities://self/..bad")
+
+
+@pytest.mark.asyncio
+async def test_mcp_capabilities_profile_refuses_a_profile_that_does_not_exist(
+    mcp_server: Any,
+) -> None:
+    from mcp import Client
+    from mcp.shared.exceptions import MCPError
+
+    async with Client(mcp_server, mode="2026-07-28") as client:
+        with pytest.raises(MCPError):
+            await client.read_resource("capabilities://self/nope")
 
 
 @pytest.mark.asyncio
@@ -290,8 +456,8 @@ def test_capabilities_doc_json_block_matches_the_code() -> None:
     doc = json.loads(re.sub(r',\s*"notes":.*\}\s*$', "}", block.group(1), flags=re.DOTALL))
     expected = caps.build_capabilities("auto")
     assert doc["capabilities"] == expected["capabilities"]
-    assert {k: doc[k] for k in ("schema", "adapter", "host")} == {
-        k: expected[k] for k in ("schema", "adapter", "host")
+    assert {k: doc[k] for k in ("schema", "adapter", "host", "host_observed")} == {
+        k: expected[k] for k in ("schema", "adapter", "host", "host_observed")
     }
 
 

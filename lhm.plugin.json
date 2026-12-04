@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.112.0",
+  "version": "0.113.0",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -858,6 +858,35 @@
           "media_id"
         ],
         "title": "gflow_download_mediaArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_check_media",
+      "description": "Check a catalogued video media ID against Flow's own generation record without downloading the clip. Reports Flow's state and any existing local files.",
+      "inputSchema": {
+        "properties": {
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          }
+        },
+        "required": [
+          "media_id"
+        ],
+        "title": "gflow_check_mediaArguments",
         "type": "object"
       }
     },

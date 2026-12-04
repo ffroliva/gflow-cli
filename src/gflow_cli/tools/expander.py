@@ -145,6 +145,13 @@ class LlmHttpError(Exception):
         super().__init__(f"LLM API returned HTTP {status}: {detail}".rstrip(": "))
 
 
+NOT_CONFIGURED = "prompt-tool LLM is not configured"
+"""The ``failure_reason`` of a result that never attempted a call."""
+
+FRAME_FAILURE = "prompt-tool input could not be processed (frame extraction failed)"
+"""The ``failure_reason`` when a video or URL yielded no frames to send."""
+
+
 @dataclass(frozen=True)
 class ExpansionResult:
     """Outcome of an expansion attempt.
@@ -157,6 +164,14 @@ class ExpansionResult:
     original: str
     expanded: str
     was_expanded: bool
+    failure_reason: str | None = None
+    #: HTTP status the endpoint answered with; ``None`` for a timeout or connection fault.
+    failure_status: int | None = None
+
+    @property
+    def not_configured(self) -> bool:
+        """No call was attempted because no key or endpoint is set."""
+        return self.failure_reason == NOT_CONFIGURED
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -253,6 +268,7 @@ class PromptExpander:
         self._max_output_chars = max_output_chars
         self._sleep = sleep
         self._clock = clock
+        self._failure_status: int | None = None
         self._transport: Transport
         if transport is not None:
             self._transport = transport
@@ -263,7 +279,7 @@ class PromptExpander:
                 return _default_transport(url, payload, timeout, key)
 
             self._transport = _bound
-        if self._is_configured:
+        if self.is_configured:
             # Audit trail: prompts and, for multimodal tools, base64-encoded
             # image bytes leave the machine for this host. Host only — a path or
             # query could carry a token.
@@ -273,7 +289,7 @@ class PromptExpander:
             )
 
     @property
-    def _is_configured(self) -> bool:
+    def is_configured(self) -> bool:
         """Whether to attempt a call at all.
 
         A key is enough (``base_url`` defaults to Google's compat endpoint), and
@@ -294,6 +310,7 @@ class PromptExpander:
         and network fault tolerance. Never raises — callers treat ``None`` as
         a signal to fall back to the original prompt.
         """
+        self._failure_status = None
         start = self._clock()
         delay = 1.0
         for attempt in range(self._max_retries + 1):
@@ -314,6 +331,7 @@ class PromptExpander:
                         return None
                     delay = next_delay
                     continue
+                self._failure_status = exc.status
                 # The body is attacker-influenced: a hostile or debug-mode
                 # gateway can echo our own Authorization header back in its
                 # error text, so redact before it reaches the log.
@@ -366,25 +384,41 @@ class PromptExpander:
             "prompt_expander_not_configured",
             reason="set GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL",
         )
-        return ExpansionResult(original=prompt, expanded=prompt, was_expanded=False)
+        return ExpansionResult(
+            original=prompt,
+            expanded=prompt,
+            was_expanded=False,
+            failure_reason=NOT_CONFIGURED,
+        )
 
     def _finish(self, prompt: str, expanded: str | None, event: str) -> ExpansionResult:
         """Clean, truncate and wrap a raw model response."""
         if not expanded:
-            return ExpansionResult(prompt, prompt, was_expanded=False)
+            return ExpansionResult(
+                prompt,
+                prompt,
+                was_expanded=False,
+                failure_reason="prompt-tool LLM request failed",
+                failure_status=self._failure_status,
+            )
         cleaned = _clean(expanded)[: self._max_output_chars]
         if not cleaned:
             # Whitespace/quote-only candidate cleans to empty. Returning it
             # would feed an empty prompt to the generator and abort a valid
             # run — fall back to the original to honor the "never fatal" contract.
             log.warning("prompt_expander_empty_response")
-            return ExpansionResult(prompt, prompt, was_expanded=False)
+            return ExpansionResult(
+                prompt,
+                prompt,
+                was_expanded=False,
+                failure_reason="prompt-tool LLM returned no usable text",
+            )
         log.info(event, original_len=len(prompt), expanded_len=len(cleaned), model=self._model)
         return ExpansionResult(prompt, cleaned, was_expanded=True)
 
     def expand(self, prompt: str) -> ExpansionResult:
         """Return an :class:`ExpansionResult`. Never raises for API/network faults."""
-        if not self._is_configured:
+        if not self.is_configured:
             return self._not_configured(prompt)
 
         truncated = prompt[: self._max_input_chars]
@@ -395,7 +429,7 @@ class PromptExpander:
 
     def expand_multimodal(self, prompt: str, image_paths: list[str]) -> ExpansionResult:
         """Expand a prompt using multimodal input (e.g. video frames or images)."""
-        if not self._is_configured:
+        if not self.is_configured:
             return self._not_configured(prompt)
 
         parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]

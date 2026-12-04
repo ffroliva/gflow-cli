@@ -74,8 +74,15 @@ gflow credits list [--refresh] [--json]                   # all saved profiles; 
 
 # What this gflow can drive (no call to Flow; yes/no/partial/unknown per key, notes on partial).
 # cancel.server and idempotent_submit are "no": a submitted generation runs and may still be charged.
-# MCP twin: resource capabilities://self (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
-gflow capabilities [--json]
+# MCP twin: resources capabilities://self and capabilities://self/{profile} (same document; generation is "no" on a no-spend server). Keys: docs/CAPABILITIES.md
+gflow capabilities [--profile NAME] [--json]
+
+# Catalog aliases
+gflow generations list images --json                      # gflow data list images (also videos)
+gflow generations show MEDIA_ID                           # gflow data media
+gflow data media MEDIA_ID --check -o json                 # Flow status: generated, running, failed, or not found
+gflow download MEDIA_ID --out DIR                         # gflow data download (video)
+gflow generations purge --dry-run                          # preview gflow data prune
 
 # Image generation (Imagen / Nano Banana)
 gflow image upload <path> [--project ID] [--json]         # → media id (both Flow hosts)
@@ -174,6 +181,13 @@ gflow telemetry on
 gflow telemetry off [--delete]
 gflow telemetry status [--json]
 gflow telemetry show
+
+# Read and change settings in the .env files gflow loads (credit-free; MCP twin: resource gflow://config, read-only)
+gflow config list [--show-origin] [--all] [--json]       # secrets masked; unknown GFLOW_* keys listed by name
+gflow config get KEY [--show-origin] [--json]           # exit 1, empty stdout when no value applies; --json: exit 0, state/value/effective (null)
+gflow config set KEY [VALUE] [--local] [--stdin]         # <home>/.env, or ./.env with --local; a secret: omit VALUE or --stdin
+gflow config unset KEY [--local]                        # also removes an unknown GFLOW_* key that list reports
+gflow config path [--local]
 
 # Abort a queued job (local only; MCP twin: tasks/cancel). No --profile: task ids are global
 gflow cancel TASK_ID [--json]   # not yet submitted -> cancelled, exit 0, nothing charged;
@@ -342,7 +356,7 @@ The `gflow-cli` supports a 3-layer pipeline for persistent generation context (A
 
 - **Video costs Flow credits.** Video generation draws down the balance shown by `gflow credits`; image generation uses separate per-model daily quotas. Confirm before running batches.
 - **Not for production-grade SLAs.** gflow-cli reverse-engineers a private Google API. It can break without notice. For production, use the [official Gen AI SDK](https://github.com/googleapis/python-genai).
-- **Don't share auth profiles.** The Playwright profile dir lives at the per-OS user-data location (Windows: `%LOCALAPPDATA%\gflow-cli\profile_*`; macOS: `~/Library/Application Support/gflow-cli/profile_*`; Linux: `~/.local/share/gflow-cli/profile_*`) and contains Google session cookies — treat as secrets.
+- **Don't share auth profiles.** The Playwright profile dir lives at the per-OS user-data location (Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli\profile_*`; macOS: `~/Library/Application Support/gflow-cli/profile_*`; Linux: `~/.local/share/gflow-cli/profile_*`) and contains Google session cookies — treat as secrets.
 - **Same profile can't run in parallel.** Chromium refuses two persistent contexts on the same profile dir; use different `--profile` names for parallel work.
 - **Respect Google's [Generative AI Prohibited Use Policy](https://policies.google.com/terms/generative-ai/use-policy).** Don't generate content that would get the user's Google account banned.
 

@@ -86,6 +86,7 @@ CLI_TO_MCP: dict[str, str] = {
     # recover an asset the user already paid for. An agent whose generation died at the
     # download is stranded exactly as a CLI user is, so this one is NOT exempt (#865).
     "data download": "gflow_download_media",
+    "data media": "gflow_check_media",
     "data stats": "gflow_usage_stats",
     "image upscale": "gflow_upscale_image",
     "video upscale": "gflow_upscale_video",
@@ -115,7 +116,21 @@ _MCP_EXEMPT: dict[str, str] = {
     # Not a gap: the twin is a resource, not a tool (a document an agent reads before
     # planning, like gflow://docs/*). tests/mcp/test_capabilities.py holds the two
     # surfaces to the same JSON document (#1197).
-    "capabilities": "twin is the MCP resource capabilities://self (same document, #1197)",
+    "capabilities": (
+        "twin is the MCP resources capabilities://self and capabilities://self/{profile} "
+        "(same document, #1197, #1212)"
+    ),
+    "config list": "twin is the MCP resource gflow://config",
+    "config get": "twin is the MCP resource gflow://config",
+    "config path": "twin is the MCP resource gflow://config",
+    "config set": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config set` (#1726)"
+    ),
+    "config unset": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config unset` (#1726)"
+    ),
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
@@ -154,7 +169,6 @@ _MCP_EXEMPT: dict[str, str] = {
     "data list images": "local catalog maintenance — not yet ported",
     "data list profiles": "local catalog maintenance — not yet ported",
     "data list videos": "local catalog maintenance — not yet ported",
-    "data media": "local catalog maintenance — not yet ported",
     "data prune": "destructive local cleanup — deliberately CLI-only",
     "data sync": "browser-driving reconciliation; MCP exposure deferred (#543)",
     "telemetry status": "same state and report returned by gflow_usage_stats",
@@ -341,6 +355,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
+    "data media:check": "gflow_check_media always performs the check, so it needs no flag",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
     "image t2i:continue_on_error": "batch-only semantics — see `image t2i:prompts`",

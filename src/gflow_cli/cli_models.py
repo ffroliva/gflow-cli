@@ -10,6 +10,7 @@ show <id>` prints one catalog entry, the same object `gflow_list_models` carries
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, cast
 
 import click
@@ -23,6 +24,7 @@ from gflow_cli.api import model_catalog
 from gflow_cli.api import video as video_api
 from gflow_cli.docs_catalog import closest_matches
 from gflow_cli.image_batch import ALLOWED_MODELS as _IMAGE_CLI_MODELS
+from gflow_cli.services.model_catalog import resolve_catalog
 
 console = Console()
 
@@ -51,8 +53,11 @@ _VIDEO_CLI_MODELS: tuple[str, ...] = (
 _VIDEO_CLI_ASPECTS: tuple[str, ...] = ("9:16", "16:9")
 
 
-def build_catalog() -> dict[str, Any]:
+def build_catalog(
+    resolution: model_catalog.CatalogResolution | None = None,
+) -> dict[str, Any]:
     """Assemble the image + video model/aspect catalog (pure, no I/O)."""
+    resolved = resolution or model_catalog.CatalogResolution.static()
     image_models = [
         {
             "name": m.value,
@@ -67,19 +72,24 @@ def build_catalog() -> dict[str, Any]:
     image_aspects = [
         {"ratio": ratio, "wire": wire} for ratio, wire in image_api.aspect_choices().items()
     ]
-    video_models = [
-        {
-            "name": m.value,
-            # Only aliases the `--model` Choice accepts, mapped back to this model.
-            "aliases": [a for a in _VIDEO_CLI_MODELS if video_api.VideoModel.from_cli(a) is m],
-            "ref_cap": video_api.reference_cap_for(m),  # applies to r2v
-            "max_duration": video_api.max_duration_for(m),
-            "durations": list(video_api.duration_choices_for(m)),
-            # #1375: the day Flow retires this model (ISO date), or null.
-            "retires_on": (day.isoformat() if (day := model_catalog.retires_on(m)) else None),
-        }
-        for m in video_api.VideoModel
-    ]
+    video_models: list[dict[str, Any]] = []
+    for m in video_api.VideoModel:
+        day = resolved.retires_on(m)
+        source, observed_at = resolved.model_provenance(m)
+        video_models.append(
+            {
+                "name": m.value,
+                # Only aliases the `--model` Choice accepts, mapped back to this model.
+                "aliases": [a for a in _VIDEO_CLI_MODELS if video_api.VideoModel.from_cli(a) is m],
+                "ref_cap": video_api.reference_cap_for(m),  # applies to r2v
+                "max_duration": video_api.max_duration_for(m),
+                "durations": list(video_api.duration_choices_for(m)),
+                # #1375: the day Flow retires this model (ISO date), or null, plus provenance.
+                "retires_on": day.isoformat() if day else None,
+                "retires_on_source": source.value,
+                "retires_on_observed_at": observed_at,
+            }
+        )
     # Only aspects the `--aspect` Choice accepts (see _VIDEO_CLI_ASPECTS).
     video_aspects = [
         {"ratio": ratio, "wire": wire}
@@ -93,32 +103,72 @@ def build_catalog() -> dict[str, Any]:
             "aspects": video_aspects,
             "tiers": [t.value for t in video_api.Tier],
         },
+        "provenance": resolved.provenance_dict(),
     }
 
 
 _format_flag = output_format_option(help="Output format (json|table|id).")
+_profile_flag = click.option(
+    "--profile",
+    default=None,
+    help="Profile for live retirement dates from Flow's model catalog (falls back to static).",
+)
+_refresh_flag = click.option(
+    "--refresh",
+    is_flag=True,
+    default=False,
+    help="Bypass the 24 h local snapshot and read Flow's live catalog (no browser, no spend).",
+)
 
 
 @spends_credits(False)
 @click.group("models", invoke_without_command=True)
 @_format_flag
+@_profile_flag
+@_refresh_flag
 @click.pass_context
-def models(ctx: click.Context, output_format: str, as_json: bool) -> None:
+def models(
+    ctx: click.Context,
+    output_format: str,
+    as_json: bool,
+    profile: str | None,
+    refresh: bool,
+) -> None:
     """List the image + video models, their aliases, and reference caps.
 
     Bare `gflow models` is `gflow models list`.
     """
     if ctx.invoked_subcommand is None:
-        ctx.invoke(models_list, output_format=output_format, as_json=as_json)
+        ctx.invoke(
+            models_list,
+            output_format=output_format,
+            as_json=as_json,
+            profile=profile,
+            refresh=refresh,
+        )
 
 
 @spends_credits(False)
 @models.command("list")
 @_format_flag
+@_profile_flag
+@_refresh_flag
 @click.pass_context
-def models_list(ctx: click.Context, output_format: str, as_json: bool) -> None:
+def models_list(
+    ctx: click.Context,
+    output_format: str,
+    as_json: bool,
+    profile: str | None,
+    refresh: bool,
+) -> None:
     """List the image + video models, their aliases, and reference caps."""
-    catalog = build_catalog()
+    resolved = asyncio.run(
+        resolve_catalog(
+            profile=_effective_profile(ctx, profile),
+            refresh=_effective_refresh(ctx, refresh),
+        )
+    )
+    catalog = build_catalog(resolved)
     fmt = output_format if output_format != "table" else (_group_format(ctx) or output_format)
     if fmt == "json":
         json_output.emit(catalog)
@@ -137,10 +187,27 @@ def models_list(ctx: click.Context, output_format: str, as_json: bool) -> None:
 @models.command("show")
 @click.argument("model_id")
 @_format_flag
+@_profile_flag
+@_refresh_flag
 @click.pass_context
-def models_show(ctx: click.Context, model_id: str, output_format: str, as_json: bool) -> None:
+def models_show(
+    ctx: click.Context,
+    model_id: str,
+    output_format: str,
+    as_json: bool,
+    profile: str | None,
+    refresh: bool,
+) -> None:
     """Show one model by name or any spelling `--model` accepts."""
-    catalog = build_catalog()
+    # A typo exits 2 before any catalog read (which can be a network call).
+    find_model(build_catalog(model_catalog.CatalogResolution.static()), model_id)
+    resolved = asyncio.run(
+        resolve_catalog(
+            profile=_effective_profile(ctx, profile),
+            refresh=_effective_refresh(ctx, refresh),
+        )
+    )
+    catalog = build_catalog(resolved)
     kind, entry = find_model(catalog, model_id)
     fmt = output_format if output_format != "table" else (_group_format(ctx) or output_format)
     if fmt == "json":
@@ -162,6 +229,22 @@ def _group_format(ctx: click.Context) -> str | None:
     if ctx.parent.params.get("json_alias") or ctx.parent.params.get("as_json"):
         return "json"
     return parent_fmt
+
+
+def _effective_profile(ctx: click.Context, profile: str | None) -> str | None:
+    if profile is not None:
+        return profile
+    if ctx.parent:
+        parent_profile = ctx.parent.params.get("profile")
+        if isinstance(parent_profile, str):
+            return parent_profile
+    return None
+
+
+def _effective_refresh(ctx: click.Context, refresh: bool) -> bool:
+    if refresh:
+        return True
+    return bool(ctx.parent and ctx.parent.params.get("refresh"))
 
 
 def _resolve(model_id: str) -> tuple[str, str] | None:
@@ -214,6 +297,8 @@ _LABELS = {
     "max_duration": "max dur (s)",
     "durations": "durations (s)",
     "retires_on": "retires on",
+    "retires_on_source": "retires source",
+    "retires_on_observed_at": "observed at",
 }
 
 
@@ -259,3 +344,10 @@ def _render_catalog(catalog: dict[str, Any]) -> None:
         console.print(table)
         ratios = ", ".join(a["ratio"] for a in section["aspects"])
         console.print(f"  aspects: {ratios}\n")
+    provenance = catalog.get("provenance")
+    if isinstance(provenance, dict):
+        prov = cast("dict[str, Any]", provenance)
+        source = prov.get("source", "static")
+        observed_at = prov.get("observed_at")
+        suffix = f" (observed {observed_at})" if observed_at else ""
+        console.print(f"  retirement dates: {source}{suffix}\n")

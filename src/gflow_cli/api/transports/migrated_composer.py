@@ -45,6 +45,8 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
+from gflow_cli.api._engine import retryable_engine_errors
+from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import (
     CreditsInfo,
     GeneratedImage,
@@ -53,7 +55,8 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
-from gflow_cli.api.transports import _mc_media, _mc_submit_observe, migrated_existing_frames
+from gflow_cli.api.submit_policy import mark_possibly_billed
+from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
     flow_landing_kind,
@@ -337,6 +340,7 @@ from gflow_cli.api.video import (
     VideoStatus,
 )
 from gflow_cli.errors import (
+    BrowserSessionClosedError,
     ConfigurationError,
     FlowAppError,
     FlowHostMigratedError,
@@ -506,7 +510,7 @@ def attach_submit_evidence(
     """Mark a failed submit with its quote and the media ids Flow accepted (it may bill).
 
     Once Flow accepted the submit, a retry submits again and may bill again, so the
-    error stops being retryable whatever its class says, as ``_note_finished`` does; an
+    error stops being retryable whatever its class says, as ``submit_policy.note_finished`` does; an
     action only the user can take (``reauth``, ``fix_input``) is kept (#1416).
     """
     if quoted_credits is not None:
@@ -514,7 +518,7 @@ def attach_submit_evidence(
     if started_ids:
         setattr(exc, "completed_media_ids", list(started_ids))  # noqa: B010
         if isinstance(exc, GFlowError):
-            _mc_submit_observe.mark_possibly_billed(exc)
+            mark_possibly_billed(exc)
 
 
 async def run_video(
@@ -759,6 +763,12 @@ async def run_images(
 
 #: How long a timed-out Create click waits for a late ``jHPbke`` before calling it unsent.
 CREATE_LATE_REQUEST_GRACE_S = 1.0
+_CREATE_RECOVERY_HINT = (
+    "Create was attempted, so Flow may have made this project. Open https://flow.google.com/ "
+    "and look for the newest project (it may still carry Flow's default name) before "
+    "re-running, since a re-run can create a duplicate. If it is there, pass its id with "
+    "--project <id>."
+)
 
 
 async def _click_create(page: Page, button: Locator) -> None:
@@ -797,6 +807,36 @@ async def _click_create_once(page: Page, button: Locator) -> None:
             ) from e
 
 
+async def _recover_created_project(
+    page: Page,
+    before: str,
+    deadline: float,
+    original_error: RpcResponseUnavailableError | TransportTimeoutError,
+) -> list[object]:
+    """Read back a possible create from navigation, without another click."""
+    unknown = _write_outcome_unknown(original_error, CREATE_PROJECT_RPC, _CREATE_RECOVERY_HINT)
+    try:
+        await page.wait_for_url(
+            lambda url: _navigated_project_id(str(url), before) is not None,
+            timeout=int(max(deadline - time.monotonic(), NAVIGATION_GRACE_S) * 1000),
+        )
+    except Exception:  # noqa: BLE001 - no verified project means uncertain outcome
+        raise unknown from original_error
+    project_id = _navigated_project_id(str(page.url), before)
+    if project_id is None:
+        raise unknown from original_error
+    try:
+        persisted_title, _ = await _project_snapshot(page, project_id)
+    except Exception:  # noqa: BLE001 - no verified project means no recovery
+        raise unknown from original_error
+    log.info(
+        "migrated.project_create_recovered",
+        project_id=project_id,
+        after=type(original_error).__name__,
+    )
+    return [project_id, [persisted_title]]
+
+
 async def create_project(
     page: Page, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
 ) -> ProjectInfo:
@@ -806,16 +846,27 @@ async def create_project(
     Once Create is clicked, a failure never reads as retryable: a lost or late reply is
     recovered from Flow's navigation to the new project, or is "outcome unknown" (#1037).
     Leaves ``page`` on the new project, which is where every caller goes next."""
-    await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
-    await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    button = await _wait_anchor(
-        page,
-        NEW_PROJECT_BUTTON,
-        named="new-project button",
-        requested=MIGRATED_ROOT_URL,
-        at="migrated.create_project",
-        timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
-    )
+    try:
+        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+        await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        button = await _wait_anchor(
+            page,
+            NEW_PROJECT_BUTTON,
+            named="new-project button",
+            requested=MIGRATED_ROOT_URL,
+            at="migrated.create_project",
+            timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
+        )
+    except retryable_engine_errors() as exc:
+        if _is_target_closed(exc):
+            # Create has not been clicked, so there is no write to reconcile.
+            raise BrowserSessionClosedError(
+                "The browser closed before Flow's Create was clicked; no project was created.",
+                remediation_hint="Re-run the command.",
+                charged="no",
+                retryable=True,
+            ) from exc
+        raise
     before = str(page.url)
     deadline = time.monotonic() + timeout_s
     try:
@@ -827,37 +878,16 @@ async def create_project(
             write=True,
         )
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
-        # Create was clicked, so Flow may have made the project. The response event
-        # precedes Angular's navigation on a successful create: observe that navigation,
-        # never click Create a second time.
-        unknown = _write_outcome_unknown(
-            original_error,
-            CREATE_PROJECT_RPC,
-            "Create was already clicked, so Flow may have made this project. Open "
-            "https://flow.google.com/ and look for the newest project (it may still carry "
-            "Flow's default name) before re-running: a re-run makes a second project. "
-            "If it is there, pass its id with --project <id>.",
-        )
-        try:
-            await page.wait_for_url(
-                lambda url: _navigated_project_id(str(url), before) is not None,
-                timeout=int(max(deadline - time.monotonic(), NAVIGATION_GRACE_S) * 1000),
-            )
-        except Exception:  # noqa: BLE001 - no verified project means uncertain outcome
-            raise unknown from original_error
-        created_id = _navigated_project_id(str(page.url), before)
-        if created_id is None:
-            raise unknown from original_error
-        try:
-            persisted_title, _ = await _project_snapshot(page, created_id)
-        except Exception:  # noqa: BLE001 - no verified project means no recovery
-            raise unknown from original_error
-        payload = [created_id, [persisted_title]]
-        log.info(
-            "migrated.project_create_recovered",
-            project_id=created_id,
-            after=type(original_error).__name__,
-        )
+        payload = await _recover_created_project(page, before, deadline, original_error)
+    except retryable_engine_errors() as exc:
+        if not _is_target_closed(exc):
+            raise
+        # The click may have reached Flow before Playwright lost the target.
+        raise RpcResponseUnavailableError(
+            detail="The browser closed during the project create attempt.",
+            route=f"batchexecute:{CREATE_PROJECT_RPC}",
+            remediation_hint=_CREATE_RECOVERY_HINT,
+        ) from exc
     reply = _as_list_any(payload)
     project_id: object = reply[0] if reply else None
     if not isinstance(project_id, str) or not UUID_RE.fullmatch(project_id):
@@ -869,7 +899,16 @@ async def create_project(
     names = _as_list_any(reply[1]) if len(reply) > 1 else []
     created: object = names[0] if names else None
     if title and created != title:
-        await rename_project(page, project_id, title, timeout_s=timeout_s)
+        try:
+            await rename_project(page, project_id, title, timeout_s=timeout_s)
+        except retryable_engine_errors() as exc:
+            if not _is_target_closed(exc):
+                raise
+            raise RpcResponseUnavailableError(
+                detail="Flow created the project before the browser closed during rename.",
+                route=f"batchexecute:{RENAME_PROJECT_RPC}",
+                remediation_hint=f"Reuse the existing project with --project {project_id}.",
+            ) from exc
         created = title
     return ProjectInfo(project_id=project_id, title=str(created or ""))
 

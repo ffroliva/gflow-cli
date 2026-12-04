@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import shlex
 from collections.abc import Generator
 from pathlib import Path
@@ -11,6 +12,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from gflow_cli import config
 from gflow_cli.cli import main
+from gflow_cli.data.store import DataStore
 from gflow_cli.services.mentions import AssetIndex
 
 scenarios("asset_tagging.feature")
@@ -161,6 +163,12 @@ def _no_assets(active_index: dict[str, Any]) -> None:
     active_index["index"] = AssetIndex([], [])
 
 
+@given("operation history is redacted")
+def _redacted_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", "redacted")
+    config.reset_settings()
+
+
 @given('a project with two characters named "Zoro"')
 def _two_zoros(active_index: dict[str, Any]) -> None:
     entities = [
@@ -249,6 +257,13 @@ def _command_should_succeed(cli_result_holder: dict[str, Any]) -> None:
 
         traceback.print_exception(*res.exc_info)
     assert res.exit_code == 0, f"Command failed: {res.output}"
+
+
+@then(parsers.parse('history should store only the digest of "{detail}"'))
+def _history_detail(detail: str) -> None:
+    with DataStore.open(config.get_settings().resolved_db_path()) as store:
+        (row,) = store.conn.execute("SELECT error_detail FROM operations WHERE status='failed'")
+        assert row["error_detail"] == "sha256:" + hashlib.sha256(detail.encode()).hexdigest()
 
 
 @then(parsers.parse('the output should contain "{text}"'))

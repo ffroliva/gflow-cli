@@ -24,6 +24,8 @@ Inspect capabilities, schemas, and active models offline before building prompts
 | Search all bundled docs by line | `gflow docs --search "<terms>"` | *(CLI-only; reads wheel-bundled `docs/`)* |
 | Known issues index / section | `gflow docs known-issues` | `gflow://docs/known-issues` / `.../{slug}` |
 
+Use `gflow generations list images` or `videos` to find a media ID, `generations show` to inspect it, and `generations purge --dry-run` to preview stale file records. These alias `data list`, `data media`, and `data prune`. For video recovery, `gflow download MEDIA_ID` aliases `gflow data download MEDIA_ID` (MCP `gflow_download_media`).
+
 **Preflight auth without spending credits:** call `gflow auth status --json` / `gflow_auth_status` before paid work. Authentication itself (`gflow auth login --browser chrome`) is interactive CLI-only.
 
 **Model deprecation check:** inspect `retires_on` in `gflow models list --json` or `gflow_list_models` and prefer models where `retires_on` is `null` (such as `veo-lite` or `omni-1.2-flash` when listed).
@@ -37,7 +39,7 @@ Inspect capabilities, schemas, and active models offline before building prompts
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
 - **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
-- **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; recover missing IDs with `gflow data download <media_id>` / `gflow_download_media` instead of regenerating. `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
+- **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; save missing images from the Flow project (`gflow download` / `gflow_download_media` currently recover videos only). `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
 - **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; runs in a headed Chrome session by default).
 
 ### Videos
