@@ -107,7 +107,8 @@ def _reconcile(world: dict[str, Any]) -> None:
     assert isinstance(error, GFlowError), f"expected a gflow error, got {error!r}"
     assert not isinstance(error, BrowserSessionClosedError)
     assert EXIT_CODE_MAP[type(error)] == 9, type(error)
-    assert (error.charged, error.retryable, error.next_action) == ("maybe", False, "reconcile")
+    emitted = error.to_problem_details()["next_action"]  # what every surface emits
+    assert (error.charged, error.retryable, emitted) == ("maybe", False, "reconcile")
     assert "page closed after submit was clicked" in (error.detail or ""), error.detail
     assert world["elapsed"] < _FAST_S, f"the reply wait outlived the page: {world['elapsed']}"
 

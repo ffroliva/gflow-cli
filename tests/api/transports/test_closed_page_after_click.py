@@ -19,7 +19,8 @@ from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.image import GenerateImageRequest
-from gflow_cli.api.transports import _mc_submit_observe
+from gflow_cli.api.transports import _mc_common, _mc_submit_observe
+from gflow_cli.api.transports._mc_common import IMAGE_SUBMIT_RPC
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import GFlowError
 
@@ -56,18 +57,28 @@ class _Button:
             raise PlaywrightError(CLOSED)
         if self._page.close_at == "after_click":
             # The click lands, then the page closes: only its `close` event says so.
-            for handler in list(self._page.handlers.get("close", [])):
-                handler(self._page)
+            self._page.fire_close()
         if self._page.close_at == "listing":
             # The submit reply body is lost, so the run reads the project listing.
             for handler in self._page.handlers.get("response", []):
                 await handler(_LostReply())
+        if self._page.close_at == "lost_then_closed":
+            # The image reply body is lost, then the page closes before recovery reads it.
+            for handler in self._page.handlers.get("response", []):
+                await handler(_LostReply(_IMAGE_URL))
+            self._page.fire_close()
+
+
+_VIDEO_URL = "https://flow.google.com/_/batchexecute?rpcids=eb1hJf"
+_IMAGE_URL = f"https://flow.google.com/_/batchexecute?rpcids={IMAGE_SUBMIT_RPC}"
 
 
 class _LostReply:
-    url = "https://flow.google.com/_/batchexecute?rpcids=eb1hJf"
     status = 200
     request = None
+
+    def __init__(self, url: str = _VIDEO_URL) -> None:
+        self.url = url
 
     async def text(self) -> str:
         raise PlaywrightError("Network.getResponseBody: No resource with given identifier")
@@ -75,6 +86,8 @@ class _LostReply:
 
 class _Page:
     """Just enough Page for the submit observers; no MagicMock (truthy attributes)."""
+
+    url = f"https://flow.google.com/project/{PROJECT}"
 
     def __init__(self, close_at: str) -> None:
         self.close_at = close_at
@@ -86,6 +99,10 @@ class _Page:
 
     def on(self, event: str, handler: Any) -> None:
         self.handlers.setdefault(event, []).append(handler)
+
+    def fire_close(self) -> None:
+        for handler in list(self.handlers.get("close", [])):
+            handler(self)
 
     def remove_listener(self, event: str, handler: Any) -> None:
         self.handlers[event].remove(handler)
@@ -99,8 +116,10 @@ class _Page:
 
 @pytest.fixture
 def composer(monkeypatch: pytest.MonkeyPatch) -> MigratedComposer:
-    async def closed_listing(*_: object, **__: object) -> Any:
-        raise PlaywrightError(CLOSED)
+    async def closed_listing(_self: object, page: _Page, *_: object, **__: object) -> Any:
+        # As in production: a closed page makes the listing read return None, not raise.
+        page.fire_close()
+        return None
 
     async def no_grid(_page: object) -> None:
         return None
@@ -110,6 +129,7 @@ def composer(monkeypatch: pytest.MonkeyPatch) -> MigratedComposer:
     # Short enough that a red run ends; long enough that waiting it out fails `_FAST_S`.
     monkeypatch.setattr(_mc_submit_observe, "SUBMIT_REPLY_BUDGET_S", BUDGET_S)
     monkeypatch.setattr(_mc_submit_observe, "IMAGE_REPLY_BUDGET_S", BUDGET_S)
+    monkeypatch.setattr(_mc_common, "IMAGE_RECOVERY_S", BUDGET_S)
     return MigratedComposer()
 
 
@@ -117,7 +137,7 @@ def _assert_reconcile(error: BaseException) -> None:
     assert isinstance(error, GFlowError), type(error)
     assert error.retryable is False
     assert error.charged == "maybe"
-    assert error.next_action == "reconcile"
+    assert error.to_problem_details()["next_action"] == "reconcile"  # what every surface emits
     assert "page closed after submit was clicked" in (error.detail or "")
 
 
@@ -159,7 +179,7 @@ async def test_a_page_closed_before_the_video_click_stays_a_closed_browser(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("close_at", ["click", "after_click"])
+@pytest.mark.parametrize("close_at", ["click", "after_click", "lost_then_closed"])
 async def test_a_page_closed_after_the_image_click_reads_reconcile(
     composer: MigratedComposer, monkeypatch: pytest.MonkeyPatch, close_at: str
 ) -> None:

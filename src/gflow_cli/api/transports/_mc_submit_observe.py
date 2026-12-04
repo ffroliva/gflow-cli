@@ -1196,7 +1196,7 @@ class SubmitObserveMixin(MentionMixin):
                     verdicts,
                     submit_left,
                     closed,
-                    (result, body_lost),
+                    (result,),  # a lost body is no reply: a closed page still ends the run
                     accepted=_accepted(result, _image_ids),
                 )
                 if body_lost.done():
