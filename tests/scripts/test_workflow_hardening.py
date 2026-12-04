@@ -567,6 +567,7 @@ def test_review_diff_is_pinned_to_the_reviewed_sha() -> None:
     assert "gh pr diff <N>" not in council, "gh pr diff reads the live head, not REVIEWED_SHA"
     # The base is pinned too: a later fetch must not move it mid-review.
     assert "BASE_SHA=$(git rev-parse origin/<base_branch>)" in council
+    assert "(base SHA: `<BASE_SHA>`)" in council, "reviewers must be handed the pinned base"
     assert "origin/<base_branch>...<REVIEWED_SHA>" not in council
     assert "git diff <BASE_SHA>...<REVIEWED_SHA>" in council
     assert "git diff --name-only <BASE_SHA>...<REVIEWED_SHA>" in council

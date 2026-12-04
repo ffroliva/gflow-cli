@@ -262,7 +262,7 @@ You are one of <N> parallel reviewers on a council reviewing PR #<N> of `gflow-c
 Your dimension is **<DIMENSION NAME>**. Other agents handle <other dimensions> — do NOT duplicate their work.
 
 **PR head branch:** `<head_branch>` (head SHA: `<head_sha>`).
-**Base branch:** `<base_branch>`.
+**Base branch:** `<base_branch>` (base SHA: `<BASE_SHA>`).
 
 **🚨 CRITICAL — file reading + verification rules (v2 stale-tree-reads fix + v2.1 verify-before-claim):**
 
