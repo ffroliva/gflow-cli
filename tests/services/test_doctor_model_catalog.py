@@ -92,6 +92,10 @@ def test_a_credit_price_change_is_info_naming_it(read: _Read) -> None:
 
     assert finding.severity == "info"
     assert "credit cost of veo_3_1_t2v_lite (tier 1) changed 10 -> 12" in finding.summary
+    assert "difference(s) from gflow's model mapping" not in finding.summary
+    assert "Flow's credit prices changed" in finding.summary
+    assert "--max-credits" in finding.summary
+    assert "gflow update" not in finding.remediation
 
 
 def test_a_family_flow_removed_is_a_warning(read: _Read) -> None:

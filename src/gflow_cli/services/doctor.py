@@ -648,9 +648,13 @@ def check_model_catalog(
     diffs = model_catalog.classify_catalog(families, today=today or date.today())
     if not diffs:
         return [_finding(_MODEL_CATALOG, "pass", f"{len(families)} families, all mapped")]
-    summary = f"{len(diffs)} difference(s) from gflow's model mapping: " + "; ".join(
-        d.line for d in diffs
-    )
+    lines = "; ".join(d.line for d in diffs)
+    if all(d.kind is model_catalog.Drift.PRICE for d in diffs):
+        summary = (
+            f"Flow's credit prices changed ({lines}); --max-credits still caps by Flow's quote"
+        )
+        return [_finding(_MODEL_CATALOG, "info", summary)]
+    summary = f"{len(diffs)} difference(s) from gflow's model mapping: {lines}"
     severity = "warn" if any(d.kind is model_catalog.Drift.BREAK for d in diffs) else "info"
     update = "gflow may be behind Flow's model list; check for a newer gflow: gflow update --check"
     return [_finding(_MODEL_CATALOG, severity, summary, update)]

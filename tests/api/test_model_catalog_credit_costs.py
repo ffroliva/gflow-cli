@@ -47,11 +47,14 @@ def test_each_measured_quote_is_count_times_one_tiers_catalog_cost() -> None:
     for account in doc["accounts"]:
         models = {row["key"].split("_t2v")[0] for row in account["quotes"]}
         assert len(models) >= 2
+        for row in account["quotes"]:
+            assert {1, 2, 3} <= costs[row["key"]].keys(), f"{row['key']}: a tier is missing"
         tiers = {
             tier
             for tier in (1, 2, 3)
             if all(
-                row["quote"] == row["count"] * (costs[row["key"]][tier] or -1)
+                row["quote"] == row["count"] * (costs[row["key"]][tier] or 0)
+                and costs[row["key"]][tier] is not None
                 for row in account["quotes"]
             )
         }
@@ -128,3 +131,19 @@ def test_a_tracked_key_gone_from_the_catalog_is_not_a_price_change() -> None:
         for f in parse_htrjv_families(_fixture()["families"])
     ]
     assert _price_lines(families) == []
+
+
+def test_an_unreadable_cost_slot_on_a_tracked_key_is_reported_not_dropped() -> None:
+    payload = json.loads(json.dumps(_fixture()["families"]))
+
+    def poison(node: Any) -> None:
+        if isinstance(node, list):
+            if node and node[0] == "macaron_cookie_t2v_8s" and len(node) > 4:
+                node[4][0] = [1, [[None, None]]]
+            for child in node:
+                poison(child)
+
+    poison(payload)
+    assert _price_lines(parse_htrjv_families(payload)) == [
+        "credit cost of macaron_cookie_t2v_8s (tier 1) unreadable"
+    ]

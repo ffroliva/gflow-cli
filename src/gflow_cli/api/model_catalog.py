@@ -5,8 +5,8 @@ and its model catalog — the ``HTrJv`` batchexecute reply sent on every project
 the date. Each family there is ``[display_name, usages, enabled, family_key, alias, _,
 [year, month, day]]`` (measured 2026-11-19; the date slot is present on exactly the families the
 menu captions as leaving). Usage entries carry more (cost per tier, duration, limits); of those
-only the cost slot is read: its credits per output equal Flow's pre-submit quote for every
-setting measured on 2026-12-04 (:data:`CREDIT_COSTS`, #1555).
+only the cost slot is read: its tier 1 and 2 credits per output equal Flow's pre-submit quote
+for every setting measured on 2026-12-04; tier 3 is unmeasured (:data:`CREDIT_COSTS`, #1555).
 
 gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
 (:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
@@ -37,7 +37,7 @@ from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import VideoModel
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
 log = structlog.get_logger(__name__)
 
@@ -97,9 +97,10 @@ IGNORED_FAMILIES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-#: Credits per output by Flow's tier id, for the usage keys whose pre-submit quote was measured
-#: equal to these catalog costs (23 settings x 2 accounts, 2026-12-04; #1555,
-#: ``tests/fixtures/flow_credit_quotes.json``). ``None``: the tier is not offered that key.
+#: Credits per output by Flow's tier id for the tracked usage keys. Tiers 1 and 2 were measured
+#: equal to Flow's pre-submit quote (23 settings x 2 accounts, 2026-12-04; #1555,
+#: ``tests/fixtures/flow_credit_quotes.json``); tier 3 is copied from the
+#: catalog, unmeasured. ``None``: the tier is not offered that key.
 CREDIT_COSTS: Mapping[str, Mapping[int, int | None]] = MappingProxyType(
     {
         "macaron_cookie_t2v_3s_360p": {1: 3, 2: 3, 3: 3},
@@ -150,6 +151,8 @@ class ModelFamily:
     #: ``(usage_key, tier, credits)`` per readable cost slot; ``credits`` is ``None`` where the
     #: tier is not offered that key (#1555).
     costs: tuple[tuple[str, int, int | None], ...] = ()
+    #: ``(usage_key, tier)`` whose cost slot is present but of an unknown shape (#1555).
+    unreadable_costs: tuple[tuple[str, int], ...] = ()
 
 
 class CatalogSource(StrEnum):
@@ -391,15 +394,29 @@ def _tier_cost(slot: object) -> tuple[int, int | None] | None:
     return None
 
 
-def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
-    found: list[tuple[str, int, int | None]] = []
+def _cost_slots(node: list[object]) -> Iterator[tuple[str, object]]:
     for usage in (_as_list(u) for u in _as_list(node[1]) or []):
         if not usage or not isinstance(usage[0], str) or len(usage) <= _COST_SLOT:
             continue
         for slot in _as_list(usage[_COST_SLOT]) or []:
-            if (cost := _tier_cost(slot)) is not None:
-                found.append((usage[0], *cost))
-    return tuple(found)
+            yield usage[0], slot
+
+
+def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
+    found = ((key, _tier_cost(slot)) for key, slot in _cost_slots(node))
+    return tuple((key, *cost) for key, cost in found if cost is not None)
+
+
+def _unreadable_costs(node: list[object]) -> tuple[tuple[str, int], ...]:
+    """``(usage_key, tier)`` of a cost slot whose tier is readable but whose cost is not."""
+    return tuple(
+        (key, pair[0])
+        for key, slot in _cost_slots(node)
+        if _tier_cost(slot) is None
+        and (pair := _as_list(slot))
+        and len(pair) == 2
+        and type(pair[0]) is int
+    )
 
 
 def parse_htrjv_families(payload: object) -> list[ModelFamily]:
@@ -425,6 +442,7 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
                     usages=_usage_keys(node),
                     date_readable=readable,
                     costs=_usage_costs(node),
+                    unreadable_costs=_unreadable_costs(node),
                 )
             )
             return
@@ -486,7 +504,7 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     date has no zone and ``today`` is local), or a mapped video family's retirement date
     moved earlier. Everything else is information: an added family or key, a video date
     that is new, later or withdrawn, a scheduled retirement, a change to an
-    :data:`IGNORED_FAMILIES` entry.
+    :data:`IGNORED_FAMILIES` entry, a changed or unreadable credit price line (``PRICE``).
     """
     if not families:
         line = "Flow's catalog reply held no model families (its format changed)"
@@ -545,7 +563,13 @@ def _credits(value: int | None) -> str:
 def _price_changes(families: Sequence[ModelFamily]) -> list[Difference]:
     """Each tracked key's cost per tier against :data:`CREDIT_COSTS`; absent ones are skipped."""
     live = {(key, tier): credits for f in families for key, tier, credits in f.costs}
-    return [
+    unreadable = [
+        Difference(Drift.PRICE, f"credit cost of {key} (tier {tier}) unreadable")
+        for f in families
+        for key, tier in f.unreadable_costs
+        if tier in CREDIT_COSTS.get(key, {})
+    ]
+    return unreadable + [
         Difference(
             Drift.PRICE,
             f"credit cost of {key} (tier {tier}) changed {_credits(was)} -> {_credits(now)}",

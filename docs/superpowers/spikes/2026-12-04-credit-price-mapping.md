@@ -27,7 +27,7 @@ observed integers in `HTrJv` but did not establish what they mean.
 
 | Reading | Observed |
 |---|---|
-| Each quote equals the `x1` cost of the selection's usage key for exactly one tier on both accounts: the mapping holds. | **Yes: 23/23 selections on both accounts.** |
+| Each quote equals the `x1` cost of the selection's usage key for tiers 1 and 2 on both accounts (they are equal for every selection): the mapping holds. | **Yes: 23/23 selections on both accounts.** |
 | A quote matches no tier, or matches different tiers on one account: the mapping fails for that model. | No. |
 | An `x2` quote equals twice the `x1` quote. | Yes (Omni 1.2 8s 720p: 24 → 48; Veo 3.1 Lite: 10 → 20). |
 | A selection could not be applied or showed no quote: unmeasured. | None. |
@@ -45,12 +45,12 @@ slot per tier:
 
 The integer is the credit cost of one output on that tier. `[tier, [null, []]]` marks a key
 the tier is not offered: on tier 1 every Omni 1.2 key above 10 s carries it, which agrees with
-no account here being able to select more than 10 s.
+no account tested being able to select more than 10 s.
 
 The tier ids (1, 2, 3) are Flow's own; which plan each id stands for is not established. Both
 accounts quoted the costs of tier 1 and tier 2, which agree on every measured key. Tier 3
 differs on Veo 3.1 Lite (5 instead of 10) and Veo 3.1 Fast (not offered on the base key;
-`_ultra` keys at 10), and is unmeasured: no account here is on it.
+`_ultra` keys at 10), and is unmeasured: no account tested is on it.
 
 ## Observed matrix
 

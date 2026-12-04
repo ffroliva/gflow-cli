@@ -33,7 +33,9 @@ def run() -> dict[str, Any]:
 
 
 @given("a signed-in profile with the direct read on")
-def _direct_read(e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, run: dict[str, Any]):
+def _direct_read(
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch, run: dict[str, Any]
+) -> None:
     monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
     monkeypatch.setenv("GFLOW_CLI_PROFILE", os.environ["GFLOW_CLI_E2E_PROFILE"].strip())
     run["profile_dir"] = e2e_profile_dir
