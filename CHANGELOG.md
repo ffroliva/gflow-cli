@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, `RealChromeStrategy._build_chrome_args` (passive-capture Chrome fallback) now passes `--use-mock-keychain` alongside `--password-store=basic`, matching Playwright's Chromium launcher so fallback Chrome launches do not query the real macOS Keychain and wipe Playwright-sealed cookies; updated `VIDEO_CONSENT_REMEDIATION` and `KNOWN_ISSUES.md` manual Chrome guidance accordingly ([#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).
+
 ## [0.114.0] — 2026-12-04
 
 ### Added
