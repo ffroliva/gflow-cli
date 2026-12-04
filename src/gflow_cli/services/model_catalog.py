@@ -242,9 +242,3 @@ async def resolve_catalog(
         if live is not None:
             return live
     return _snapshot_resolution(cached)
-
-
-def retires_on_default_profile(model: VideoModel) -> date | None:
-    """Snapshot-aware retirement date for the default profile, no network: for error text."""
-    profile_dir = _profile_dir_for(None, get_settings())
-    return resolve_local_catalog(profile_dir).retires_on(model)
