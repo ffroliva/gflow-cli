@@ -20,6 +20,7 @@ from gflow_cli.api.video import VideoModel
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
 LEAVING = {VideoModel.OMNI_FLASH, VideoModel.VEO_3_1_FAST, VideoModel.VEO_3_1_QUALITY}
+_ON = date(2026, 12, 7)
 
 
 def _recorded() -> list[Any]:
@@ -138,7 +139,6 @@ def test_direct_transport_wire_names_are_the_catalog_keys() -> None:
 
 
 _BEFORE = date(2026, 11, 27)  # before the 2026-12-07 retirement
-_ON = date(2026, 12, 7)
 
 
 def _family(key: str, *, usages: tuple[str, ...] = (), when: date | None = None) -> Any:

@@ -49,7 +49,5 @@ def test_doctor_compares_the_live_model_catalog(
         assert check["summary"].endswith("families, all mapped"), check
     else:
         assert "difference(s) from gflow's model mapping" in check["summary"], check
-    # #1775: gflow's static retirement dates agree with Flow's for the three leaving families.
-    # Meaningful only while Flow still lists them (before 2026-12-07).
-    for key in ("abra", "veo_3_1_fast", "veo_3_1_quality"):
-        assert f"{key}: retirement date moved" not in check["summary"], check
+    # #1775: gflow's static retirement dates agree with Flow's for every family that has one.
+    assert "retirement date moved" not in check["summary"], check
