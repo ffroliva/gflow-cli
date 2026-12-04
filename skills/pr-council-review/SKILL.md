@@ -37,7 +37,8 @@ with a logged justification (§ 5 step 8).
    # set to empty temporary directories and no secrets in the environment.
    # Run at REVIEWED_SHA. A same-repo PR whose HEAD is already there (your own
    # just-pushed PR, or branch-review mode) runs in place; anything else, a fork PR
-   # or an unset IS_FORK, gets a separate worktree, so its scripts never touch this checkout.
+   # or an unset IS_FORK, gets a separate worktree, so its scripts do not run in this checkout's
+   # working tree. A worktree is not a sandbox: read the code first, per workflow § Standing rules.
    # A tree with uncommitted or untracked files does too, so D0 gates REVIEWED_SHA, not the edits:
    if [ "$(git rev-parse HEAD)" = "$REVIEWED_SHA" ] && [ "$IS_FORK" = 0 ] \
       && [ -z "$(git status --porcelain)" ]; then dir=.; else \
@@ -272,7 +273,7 @@ The orchestrator's working tree is on `<base_branch>` (typically `develop`), NOT
 
 **Mandatory rules:**
 
-1. **For file inspection** — ALWAYS use `ctx_execute(language="shell", code="git show <REVIEWED_SHA>:<path>")`; the orchestrator has already fetched `pull/<N>/head`. For the diff itself, the translation table's Diff row for this mode: in PR mode `git diff <BASE_SHA>...<REVIEWED_SHA>` (never `gh pr diff`, which reads the live head), in branch mode `git diff <base>..<REVIEWED_SHA>`. For metadata, `gh pr view <N> --json ...`. NEVER use `Read` on a repo file: a checkout on the right branch can still hold uncommitted or newer edits.
+1. **For file inspection** — ALWAYS use `ctx_execute(language="shell", code="git show <REVIEWED_SHA>:<path>")`; the orchestrator has already fetched `pull/<N>/head`. For the diff itself, the translation table's Diff row for this mode: in PR mode `git diff <BASE_SHA>...<REVIEWED_SHA>` (never `gh pr diff`, which reads the live head), in branch mode `git diff <BASE_SHA>..<REVIEWED_SHA>`. For metadata, `gh pr view <N> --json ...`. NEVER use `Read` on a repo file: a checkout on the right branch can still hold uncommitted or newer edits.
 
 2. **Verify-before-claim — applies to BEHAVIOR claims, not just file existence (v2.1 NEW):** any "feature/setting/marker/env-var is NOT present" or "is missing" or "is wrong" claim MUST be backed by an explicit `git show <REVIEWED_SHA>:<path> | grep <expected>` (or equivalent) that you ran. Quote the exact command + its output in your report. Do NOT rely on memory or summary; the v2 council had a real false-negative where D5 claimed "PR doesn't add addopts filter" because the agent assumed-not-verified — the addopts WAS added but the agent never ran `git show <SHA>:pyproject.toml`. Treat your own claims like a code reviewer: would this assertion survive a hostile re-review? If yes, ship it; if uncertain, re-verify.
 
@@ -564,10 +565,10 @@ All other sections (§ 3 Detect adaptive dimensions, § 4 Dispatch, § 5 Synthes
 |---|---|---|
 | Reviewed SHA | `gh pr view <N> --json headRefOid --jq '.headRefOid'` | `git rev-parse HEAD` |
 | Head branch name | `gh pr view <N> --json headRefName --jq '.headRefName'` | `git branch --show-current` |
-| Diff | `git diff <BASE_SHA>...<REVIEWED_SHA>` | `git diff <base>..<REVIEWED_SHA>` |
-| Changed files | `git diff --name-only <BASE_SHA>...<REVIEWED_SHA>` | `git diff --name-only <base>..<REVIEWED_SHA>` |
-| Recent commits | `gh pr view <N> --json commits …` | `git log --oneline <base>..HEAD` |
-| PR metadata (title, body, labels, CI checks) | `gh pr view <N> --json …` | N/A — skip; use `git log <base>..HEAD` for narrative |
+| Diff | `git diff <BASE_SHA>...<REVIEWED_SHA>` | `git diff <BASE_SHA>..<REVIEWED_SHA>` |
+| Changed files | `git diff --name-only <BASE_SHA>...<REVIEWED_SHA>` | `git diff --name-only <BASE_SHA>..<REVIEWED_SHA>` |
+| Recent commits | `gh pr view <N> --json commits …` | `git log --oneline <BASE_SHA>..<REVIEWED_SHA>` |
+| PR metadata (title, body, labels, CI checks) | `gh pr view <N> --json …` | N/A — skip; use `git log <BASE_SHA>..<REVIEWED_SHA>` for narrative |
 | Output channel | terminal | terminal + optional `.planning/branch-review-<branch>-<ts>.md` (gitignored). **Never** posts to a PR. |
 
 ### Pre-flight (replaces § 0 steps 1, 3, 4)
@@ -577,7 +578,7 @@ Steps that stay: § 0 step 2 (`AGENTS.md` AND `CLAUDE.md` exist). Step 5 (REVIEW
 1. `git rev-parse --is-inside-work-tree` returns true. Otherwise: *"Not in a git repo."*
 2. `current_branch = git branch --show-current`. Must be non-empty AND not `main` AND not `develop`. If empty (detached HEAD) or matches a protected branch, refuse with: *"Branch-review is for feature branches. For a PR, run `/gflow:pr-council-review <N>`. For ad-hoc audit, check out a feature branch first."*
 3. `git diff --quiet <base>..HEAD` — exit code MUST be non-zero (there must be a diff). If exit code is zero (no diff), exit with: *"No commits ahead of `<base>` — nothing to review."*
-4. `REVIEWED_SHA = git rev-parse HEAD` — pin up front and pass to every dispatched agent. Set `IS_FORK=0`: the branch is your own, so the D0 gate runs in place.
+4. `REVIEWED_SHA = git rev-parse HEAD` — pin up front and pass to every dispatched agent. Set `IS_FORK=0`: the branch is your own, so the D0 gate runs in place. Pin the base too, `BASE_SHA=$(git rev-parse <base>)`, so every diff and log uses one change set.
 5. PR-draft check (§ 0 step 4) is skipped — there is no PR yet.
 
 ### Sub-agent file reads
