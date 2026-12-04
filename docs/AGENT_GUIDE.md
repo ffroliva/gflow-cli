@@ -13,7 +13,7 @@
 
 These are non-negotiable. They override default agent behavior where conflicts exist.
 
-- **TDD before code.** Write a failing test, then the minimum production code to make it pass, then refactor. Coverage floor: 80% overall. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+- **TDD before code.** Write a failing test, then the minimum production code to make it pass, then refactor. Coverage floor: 90% overall and on new code (target: 95%). See [CONTRIBUTING.md](../CONTRIBUTING.md).
 - **Documentation is first-class.** Any user-facing, operator-facing, architecture, configuration, workflow, or agent-rule change must update the matching docs, changelog/release note when relevant, and docs index if a new doc is added. If no docs change, record the reason in the PR/checklist. `scripts/ci/check_doc_links.py` must pass before merge.
 - **No raw `print()` or `import logging` in `src/`.** Structured logging via `structlog` only.
 - **No secrets in commits.** `.env`, `.env.local` and `$GFLOW_CLI_HOME/.env` are all gitignored; never commit any of them. Note gflow only READS `.env` (CWD and home) — see [CONFIGURATION.md](CONFIGURATION.md). `pre-commit` hooks run `detect-secrets` on staged content.
@@ -46,7 +46,7 @@ The `gflow` CLI exposes these command groups (full reference in [docs/USAGE.md](
 Before merge, verify each item and record the evidence in the PR or final handoff:
 
 - **Scope complete:** issue acceptance criteria are met, and any deferred item is named with an issue or follow-up.
-- **Tests prove behavior:** behavior changes have focused tests, and the full non-live suite passes with coverage at or above 80%.
+- **Tests prove behavior:** behavior changes have focused tests, and the full non-live suite passes with coverage at or above 90% (target: 95%).
 - **Documentation is current:** user-facing, operator-facing, architecture, configuration, workflow, and agent-rule changes update the matching docs; new docs are linked from `docs/INDEX.md`; `scripts/ci/check_doc_links.py` passes.
 - **Quality gates pass:** repo hygiene, documentation links, ruff check, ruff format check, pyright, and pytest all pass from a clean checkout-equivalent state.
 - **Operational risks are explicit:** live/e2e gaps, credit-spending tests, auth/browser limitations, and platform caveats are called out instead of hidden.
@@ -79,7 +79,7 @@ doc changes. Everything else: assess before you build.
 | No `print()` in `src/` | ruff `T20` (`tests/**`, `scripts/**` exempt) | **hard** (CI lint) |
 | Doc links resolve | `scripts/ci/check_doc_links.py` | **hard** (CI) |
 | No tracked artefacts / hardcoded paths | `scripts/ci/check_repo_hygiene.py` | **hard** (CI + pre-commit) |
-| Coverage ≥ 80% | `pytest --cov-fail-under` / SonarCloud | **hard** (CI) |
+| Coverage ≥ 90% (target 95%) | `coverage report --fail-under=90` / SonarCloud | **hard** (CI) |
 | Signed tags | release workflow | **hard** (CI) |
 | Material-path list ↔ SKILL §1 in sync | `test_material_list_sync_passes_on_real_skill` | **hard** (CI) |
 | Conventional branch prefix | `check_repo_hygiene.py::_check_branch_name` | **advisory** (warns; never blocks — platforms create `claude/*` / `dependabot/*` branches, and it no-ops in CI's detached-HEAD checkout) |

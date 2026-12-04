@@ -333,3 +333,313 @@ def test_the_prerelease_classification_has_exactly_one_definition() -> None:
         "release.yml: the prerelease expression is inlined on a step as well as being a "
         "job output — one definition, or the two copies will drift"
     )
+
+
+def _coverage_floor_from_ci() -> int:
+    """The integer ``--fail-under=N`` floor ``ci.yml`` enforces on combined coverage."""
+    ci = _load(WORKFLOWS / "ci.yml")
+    test_313 = (ci.get("jobs") or {}).get("test-313")
+    assert test_313 is not None, "ci.yml: no 'test-313' job"
+    commands = " ".join(
+        str(step.get("run", ""))
+        for step in (test_313.get("steps") or [])
+        if isinstance(step, dict) and "coverage report" in str(step.get("run", ""))
+    )
+    match = re.search(r"--fail-under=(\d+)\b", commands)
+    assert match is not None, (
+        "ci.yml: test-313 'coverage report' step must enforce a --fail-under=N floor"
+    )
+    return int(match.group(1))
+
+
+def test_ci_enforces_the_90_percent_coverage_floor() -> None:
+    """CI's combined coverage step must hard-fail below 90%."""
+    assert _coverage_floor_from_ci() >= 90
+
+
+def test_skills_and_docs_match_ci_coverage_floor_and_target() -> None:
+    """Skills and canonical docs must stay in lockstep with CI's coverage floor and 95% target."""
+    floor = _coverage_floor_from_ci()
+
+    sonar_skill = (ROOT / "skills" / "sonar" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"new_coverage < {floor}%" in sonar_skill
+    assert "95%" in sonar_skill
+    assert "new_coverage < 80%" not in sonar_skill
+
+    check_skill = (ROOT / "skills" / "check" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"--cov-fail-under={floor}" in check_skill
+    assert "95%" in check_skill
+
+    plan_skill = (ROOT / "skills" / "plan" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"≥ {floor}% coverage" in plan_skill
+    assert "95%" in plan_skill
+
+    workflow_skill = (ROOT / "skills" / "workflow" / "SKILL.md").read_text(encoding="utf-8")
+    assert f"{floor}%" in workflow_skill
+    assert "95%" in workflow_skill
+
+    floor_re = re.compile(rf"\b{floor}\s*%")
+    target_re = re.compile(r"\b95\s*%")
+    for rel in (
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "docs/GITHUB.md",
+        "docs/DEVELOPMENT.md",
+        "docs/AGENT_GUIDE.md",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert floor_re.search(text), f"{rel} must document the {floor}% coverage floor"
+        assert target_re.search(text), f"{rel} must document the 95% coverage target"
+
+    stale_80_re = re.compile(r"\b80\s*%")
+    for rel in (
+        "skills/sonar/SKILL.md",
+        "skills/check/SKILL.md",
+        "skills/plan/SKILL.md",
+        "AGENTS.md",
+        "docs/GITHUB.md",
+        "docs/DEVELOPMENT.md",
+        "docs/AGENT_GUIDE.md",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert not stale_80_re.search(text), f"{rel} still states a stale 80% coverage floor"
+
+
+# --- /gflow:workflow routing and isolation ----------------------------------
+# Structural locks for the workflow skill and the skills and docs it cites. The
+# markdown is hard-wrapped, so prose asserts run on whitespace-normalised text.
+
+_WORKFLOW = "skills/workflow/SKILL.md"
+_COUNCIL = "skills/pr-council-review/SKILL.md"
+
+
+def _text(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _section(text: str, heading: str) -> str:
+    """The body under ``heading`` up to the next heading of the same or higher level."""
+    level = len(heading) - len(heading.lstrip("#"))
+    start = text.index(heading + "\n")
+    stop = re.compile(rf"^#{{1,{level}}} ", flags=re.MULTILINE)
+    match = stop.search(text, start + len(heading) + 1)
+    return text[start : match.start() if match else len(text)]
+
+
+def _route_table() -> dict[str, tuple[int, list[str]]]:
+    """Route id -> (row position, [who, council, route]) from the PR lane's table."""
+    lane = _section(_text(_WORKFLOW), "### Pull request lane")
+    rows = re.findall(r"^\| (R\d+[a-z]?) \| (.+) \|$", lane, flags=re.MULTILINE)
+    return {rid: (i, [c.strip() for c in rest.split(" | ")]) for i, (rid, rest) in enumerate(rows)}
+
+
+def test_route_rows_keep_their_order() -> None:
+    table = _route_table()
+    order = sorted(table, key=lambda rid: table[rid][0])
+    assert order == ["R1", "R2", "R2a", "R3", "R4", "R5", "R6", "R7"]
+
+
+def test_parked_draft_excludes_a_draft_blocked_only_on_its_e2e_run() -> None:
+    who, council, route = _route_table()["R2a"][1]
+    assert "external blocker" in who and "remaining fix" in who
+    assert "e2e" in who and "not parked" in who and "R7" in who
+    assert council == "not run"
+    assert "PAUSED" in route and "predict" in route
+
+
+def test_fork_routes_report_back_unless_a_takeover_is_needed() -> None:
+    table = _route_table()
+    _, r4_council, r4 = table["R4"][1]
+    assert r4_council == "YELLOW or RED"
+    assert r4.index("Report back and wait") < r4.index("Take over and report back")
+    assert "7 days" in r4 and "nothing is re-posted" in r4
+    _, r5_council, _ = table["R5"][1]
+    # Every input is observable: R5 names its paths, never "another sensitive path".
+    for path in ("`src/`", "`.github/`", "`pyproject.toml`", "`uv.lock`"):
+        assert path in r5_council, path
+    assert "another" not in r5_council
+    _, r6_council, r6 = table["R6"][1]
+    assert "R5's paths" in r6_council
+    assert "route it as R4" in r6, "an R6 finding goes to the contributor, not a takeover"
+    github = _flat(_text("docs/GITHUB.md"))
+    assert "7 days" in github and "`src/`" in github
+    rows = _text("docs/GITHUB.md").splitlines()
+    recreate = next(line for line in rows if line.startswith("| Forked PR changes anything"))
+    assert "`.github/`" in recreate and "`pyproject.toml`" in recreate
+    # R4 and the Common mistakes row take over on R5's paths, not on `src/` alone.
+    assert "R5's paths" in r4
+    workflow = _text("skills/workflow/SKILL.md").splitlines()
+    mistake = next(line for line in workflow if line.startswith("| Taking over every YELLOW"))
+    assert "R5's paths" in mistake
+
+
+def test_fork_gate_snippet_and_e2e_exemption_do_not_contradict_their_rules() -> None:
+    council = _text("skills/pr-council-review/SKILL.md")
+    snippet = council.split("```bash", 1)[1].split("```", 1)[0]
+    assert "GFLOW_CLI_HOME" in snippet and "GFLOW_CLI_OUTPUT_DIR" in snippet
+    assert "`tests/`.:" not in council
+    agents = _flat(_text("AGENTS.md"))
+    assert "exit-code plumbing)" not in agents, "an exit code is command behaviour"
+
+
+def test_merge_gate_pins_the_sha_and_never_bypasses() -> None:
+    gate = _flat(_section(_text(_WORKFLOW), "### The merge gate"))
+    assert "--match-head-commit <REVIEWED_SHA>" in gate
+    for match in re.finditer(r"--admin", gate):
+        assert gate[max(0, match.start() - 8) : match.start()].endswith("never `"), gate
+    sonar = [s for s in re.split(r"(?<=\.)\s", gate) if "SonarCloud" in s and "skipped" in s]
+    assert sonar and all("fork PR that R6 admits" in s for s in sonar)
+    assert "skipped by its Runs-when column" in gate
+
+
+def test_a_posted_maintainer_verdict_at_the_head_is_reused() -> None:
+    lane = _flat(_section(_text(_WORKFLOW), "### Pull request lane"))
+    assert "at its current head SHA" in lane and "do not re-run it" in lane
+    assert "`OWNER`" in lane and "never a contributor's or a bot's" in lane
+
+
+def test_iron_law_is_stated_once_and_cited() -> None:
+    agents = _text("AGENTS.md")
+    assert "IF YOU TOUCHED A COMMAND, A FEATURE, OR A FLOW SURFACE," in agents
+    assert "external service" not in _flat(
+        _section(agents, "### The Iron Law — done means verified by a run")
+    )
+    workflow = _text(_WORKFLOW)
+    standing = _flat(_section(workflow, "## Standing rules — every phase, every lane"))
+    assert "Iron Law and MCP parity, as [AGENTS.md" in standing
+    step8 = next(line for line in workflow.splitlines() if line.startswith("| 8 |"))
+    assert "a command, feature or Flow surface whose behaviour changed" in step8
+
+
+def test_contributor_code_isolation_does_not_overclaim() -> None:
+    standing = _flat(_section(_text(_WORKFLOW), "## Standing rules — every phase, every lane"))
+    assert "`GFLOW_CLI_HOME` and `GFLOW_CLI_OUTPUT_DIR`" in standing
+    assert "no secret" in standing and "`.env`" in standing
+    assert "only stops accidental use" in standing and "`conftest.py`" in standing
+    assert "no saved profile or credential is in reach" not in standing
+    assert "never dropped" not in standing, "the agent-cap rule lives in pr-council-review"
+
+
+def _d0_step() -> str:
+    preflight = _section(_text(_COUNCIL), "## 0 · Pre-flight")
+    return preflight[preflight.index("6. **Mechanical CI gate") :]
+
+
+def test_fork_d0_runs_no_pr_tree_code_before_dispatch() -> None:
+    step = _flat(_d0_step())
+    head = step[: step.index("```")]
+    assert "runs BEFORE dispatch)" not in head
+    fork = next(s for s in re.split(r"(?<=\.)\s", head) if s.startswith("**On a fork PR"))
+    before, _, after = fork.partition("before dispatch")
+    assert "check_fork_pr_ci.py" in before and "gh pr checks" in before
+    for tree_gate in ("ruff", "check_doc_links", "check_repo_hygiene", "uv run"):
+        assert tree_gate not in before
+    assert "after the reviewers report" in after
+    assert "workflow § Standing rules" in head
+    assert "gate the head locally, before" not in step
+
+
+def test_council_reads_fork_heads_by_sha() -> None:
+    council = _text(_COUNCIL)
+    for stale in ("origin/<head_branch>", "origin/$head_branch", "origin/<head>"):
+        assert stale not in council
+    assert "pull/<N>/head" in council
+    assert r"\(.original_commit_id[:8])" in council
+    assert "never dropped" in _flat(_section(council, "## 4 · Dispatch the council"))
+
+
+def test_issue_assessment_hands_a_pr_gate_back_to_the_pr_lane() -> None:
+    hand_off = _flat(
+        _section(
+            _text("skills/issue-assessment/SKILL.md"),
+            "### 6. Hand-off decision (graded, not a hard stop)",
+        )
+    )
+    assert "../workflow/SKILL.md" in hand_off and "PR lane" in hand_off
+
+
+def test_review_diff_is_pinned_to_the_reviewed_sha() -> None:
+    council = _text(_COUNCIL)
+    assert "gh pr diff <N>" not in council, "gh pr diff reads the live head, not REVIEWED_SHA"
+    # The base is pinned too: a later fetch must not move it mid-review.
+    assert "BASE_SHA=$(git rev-parse origin/<base_branch>)" in council
+    assert "(base SHA: `<BASE_SHA>`)" in council, "reviewers must be handed the pinned base"
+    assert "origin/<base_branch>...<REVIEWED_SHA>" not in council
+    assert "git diff <BASE_SHA>...<REVIEWED_SHA>" in council
+    assert "git diff --name-only <BASE_SHA>...<REVIEWED_SHA>" in council
+    for row in ("`git diff <base>..HEAD`", "`git diff --name-only <base>..HEAD`"):
+        assert row not in council, "branch mode diffs the pinned SHA too"
+    # A stale origin/<base_branch> drags other people's develop commits into the diff.
+    assert "git fetch origin <base_branch> pull/<N>/head" in council
+
+
+def test_pr_lane_issue_numbers_and_duplicates_do_not_point_at_the_pr_itself() -> None:
+    workflow = _text(_WORKFLOW)
+    lane = _flat(workflow)
+    # GitHub records closing keywords only on default-branch PRs; develop is not one.
+    assert "whose body says `Closes #<N>`" in lane
+    pr_row = next(line for line in workflow.splitlines() if line.startswith("| Pull request |"))
+    assert "input PR excluded" in pr_row
+    takeover = _flat(_section(workflow, "### Pull request lane"))
+    assert "`Closes #<issue>`" in takeover and "links no issue" in takeover
+    assert "Closes #N" not in takeover and "Refs #N" not in takeover
+
+
+def test_sonar_docs_name_the_pr_gate_scope() -> None:
+    dev = _flat(_text("docs/DEVELOPMENT.md"))
+    assert "new-code conditions only" in dev and "--fail-under=90" in dev
+    setup = _flat(_text("docs/superpowers/memory/sonarcloud-setup.md"))
+    assert "changed lines vs `main`" not in setup
+    assert "the PR's target branch" in setup
+    github = _flat(_text("docs/GITHUB.md"))
+    assert "changed lines vs `main`" not in github and "new-code** conditions only" in github
+    rows = _text("docs/GITHUB.md").splitlines()
+    recreate = next(line for line in rows if line.startswith("| Forked PR changes anything"))
+    assert recreate.split(" | ")[0].endswith("`pyproject.toml` or `uv.lock`"), recreate
+
+
+def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
+    council = _text(_COUNCIL)
+    snippet = council.split("```bash", 1)[1].split("```", 1)[0]
+    # A fork's scripts never run in the primary checkout, even when HEAD matches.
+    # In place only on an explicit IS_FORK=0; unset falls to the worktree.
+    assert '"$IS_FORK" = 0' in snippet and "isCrossRepository" in council
+    # A dirty tree would gate uncommitted edits, not REVIEWED_SHA.
+    assert '[ -z "$(git status --porcelain)" ]' in snippet
+    assert "never touch this checkout" not in snippet and "not a sandbox" in snippet
+    branch_preflight = _flat(_section(council, "### Pre-flight (replaces § 0 steps 1, 3, 4)"))
+    assert "Set `IS_FORK=0`" in branch_preflight
+    assert "BASE_SHA=$(git rev-parse <base>)" in branch_preflight
+    # A two-dot diff shows the base's newer commits as reversed hunks.
+    assert "git diff <BASE_SHA>..<REVIEWED_SHA>" not in council
+    assert "git diff --name-only <BASE_SHA>..<" not in council
+    assert "git diff --quiet <base>..HEAD" not in council
+    assert "git rev-list --count <base>..HEAD" in branch_preflight
+    assert (
+        "<base>..<REVIEWED_SHA>" not in council
+        and "<base>..HEAD`" not in council.split("### Pre-flight (replaces", 1)[0]
+    )
+    assert "git cat-file -e <REVIEWED_SHA>^{commit}" in council
+    assert "unless you have verified `git branch --show-current`" not in council
+    memory = _text("docs/superpowers/memory/pr-council-review-stale-tree-reads.md")
+    # The incident narrative may quote the old command; the instructions may not.
+    assert "origin/<head" not in memory.split("1. Update", 1)[1]
+    setup = _flat(_text("docs/superpowers/memory/sonarcloud-setup.md"))
+    assert "a release PR targets `main`" in setup
+    assert "overall conditions apply to branch analysis" in setup
+
+
+def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
+    step = _flat(_text(_WORKFLOW))
+    assert "git merge-base --is-ancestor <merge commit> origin/develop" in step
+    assert "after `git fetch origin develop --tags`" in step
+    # Without the operand, git tag --contains tests HEAD, not the fix.
+    assert "`git tag --contains <merge commit> --list 'v*'`" in step, "only release tags count"
+
+
+def test_formal_docs_rule_is_project_policy() -> None:
+    assert "## Documentation language" in _text("CONTRIBUTING.md")
