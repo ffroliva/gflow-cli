@@ -559,3 +559,23 @@ def test_handle_gflow_error_without_remediation_hint(capsys: pytest.CaptureFixtu
     assert "Error" in captured.out
     assert "No remediation" in captured.out
     assert "->" not in captured.out
+
+
+def test_run_with_handlers_lets_usage_errors_exit_2() -> None:
+    """An unknown ``--tool`` found inside a generation command is a usage error (exit 2),
+    not an unexpected one (exit 1)."""
+    import click
+    from click.testing import CliRunner
+
+    from gflow_cli._cli_helpers import run_with_handlers
+
+    async def _unknown_tool() -> None:
+        raise click.UsageError("tool 'nope' is not registered")
+
+    @click.command()
+    def cmd() -> None:
+        run_with_handlers(_unknown_tool, cli_command="image t2i")
+
+    result = CliRunner().invoke(cmd, [])
+    assert result.exit_code == 2, result.output
+    assert "tool 'nope' is not registered" in result.output

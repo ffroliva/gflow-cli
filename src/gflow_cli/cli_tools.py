@@ -15,6 +15,7 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.tools.registry import get_tool, iter_tools
 from gflow_cli.tools.runtime import MAX_PANELS, MIN_PANELS, apply_tool
+from gflow_cli.tools.spec import ToolSpec
 
 console = Console()
 
@@ -113,6 +114,21 @@ def run_tool(
     )
 
 
+def _run_options(
+    spec: ToolSpec, name: str, style: str | None, panels: int | None
+) -> dict[str, str]:
+    """Build the tool options from ``--style`` and ``--panels``."""
+    options = {"style": style} if style else {}
+    if panels is not None:
+        if "panels" not in spec.options_schema:
+            raise click.UsageError(
+                f"tool {name!r} does not support --panels; valid options: "
+                f"{sorted(spec.options_schema)}"
+            )
+        options["panels"] = str(panels)
+    return options
+
+
 async def _run_tool(
     name: str,
     text: str,
@@ -123,15 +139,7 @@ async def _run_tool(
 ) -> None:
     """Run a tool inside the shared CLI error boundary."""
     spec = get_tool(name)
-    options = {"style": style} if style else {}
-    if panels is not None:
-        if "panels" not in spec.options_schema:
-            raise click.UsageError(
-                f"tool {name!r} does not support --panels; valid options: "
-                f"{sorted(spec.options_schema)}"
-            )
-        options["panels"] = str(panels)
-    result = apply_tool(spec, text, options)
+    result = apply_tool(spec, text, _run_options(spec, name, style, panels))
     if not result.was_expanded:
         from gflow_cli.errors import ConfigurationError, NetworkError
         from gflow_cli.tools.expander import FRAME_FAILURE
