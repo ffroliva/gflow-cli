@@ -458,12 +458,26 @@ def test_fork_routes_report_back_unless_a_takeover_is_needed() -> None:
     assert r4.index("Report back and wait") < r4.index("Take over and report back")
     assert "`src/`" in r4 and "7 days" in r4 and "nothing is re-posted" in r4
     _, r5_council, _ = table["R5"][1]
-    assert "`src/`" in r5_council and "`.github/`" in r5_council
+    # Every input is observable: R5 names its paths, never "another sensitive path".
+    for path in ("`src/`", "`.github/`", "`pyproject.toml`", "`uv.lock`"):
+        assert path in r5_council, path
+    assert "another" not in r5_council
     _, r6_council, r6 = table["R6"][1]
     assert "R5's paths" in r6_council
     assert "route it as R4" in r6, "an R6 finding goes to the contributor, not a takeover"
     github = _flat(_text("docs/GITHUB.md"))
     assert "7 days" in github and "`src/`" in github
+    recreate = next(line for line in github.splitlines() if "Recreate or cherry-pick" in line)
+    assert "`.github/`" in recreate and "`pyproject.toml`" in recreate
+
+
+def test_fork_gate_snippet_and_e2e_exemption_do_not_contradict_their_rules() -> None:
+    council = _text("skills/pr-council-review/SKILL.md")
+    snippet = council.split("```bash", 1)[1].split("```", 1)[0]
+    assert "GFLOW_CLI_HOME" in snippet and "GFLOW_CLI_OUTPUT_DIR" in snippet
+    assert "`tests/`.:" not in council
+    agents = _flat(_text("AGENTS.md"))
+    assert "exit-code plumbing)" not in agents, "an exit code is command behaviour"
 
 
 def test_merge_gate_pins_the_sha_and_never_bypasses() -> None:
