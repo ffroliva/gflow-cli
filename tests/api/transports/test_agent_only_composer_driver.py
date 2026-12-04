@@ -1059,6 +1059,45 @@ async def test_run_agent_video_reports_the_clip_early_and_returns_it(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["generate", "download"])
+async def test_untyped_error_after_first_media_names_the_clip_1761(
+    page: Page, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    """#1761: once the clip appeared, an untyped failure names it, with no callback set."""
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.setenv("GFLOW_CLI_AGENT_CONFIRM", "account")
+    reset_settings()
+    await _load(page, kind="video", optionEarly=True)
+    boom = RuntimeError("collection broke")
+    clip = "00000000-0000-4000-8000-000000000100"
+
+    async def failing_generate(_self: Any, *_a: Any, on_first_media: Any, **_k: Any) -> Any:
+        on_first_media(clip)
+        raise boom
+
+    async def failing_download(*_a: Any, **_k: Any) -> Any:
+        raise boom
+
+    if stage == "generate":
+        monkeypatch.setattr(aoc.AgentOnlyComposer, "generate", failing_generate)
+    else:
+        monkeypatch.setattr(aoc, "download_video", failing_download)
+    with pytest.raises(RuntimeError) as info:
+        await aoc.run_agent_video(
+            page,
+            video_api.GenerateVideoRequest(prompt="x"),
+            project_id="p1",
+            save=AsyncMock(),
+            poll_timeout_s=10,
+            download=True,
+            on_started=None,
+        )
+    assert info.value is boom
+    assert getattr(boom, "completed_media_ids", None) == [clip]
+
+
+@pytest.mark.asyncio
 async def test_a_failed_restore_is_logged_and_never_hides_the_result(
     page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -60,7 +60,7 @@
     "_select_video_model": "staticmethod (page: 'Page', model: 'VideoModel', *, out_dir: 'Path | None') -> 'None' sha=754e9fc31c71dc4c",
     "_set_output_count": "staticmethod (page: 'Page', n: 'int', *, out_dir: 'Path | None' = None) -> 'None' sha=6fc43c077201cd8b",
     "_strip_flow_branding": "staticmethod (title: 'str') -> 'str' sha=0368315f8468fb23",
-    "_submit_and_poll": "function (self, page: 'Page', request: 'GenerateVideoRequest', is_i2v_with_frames: 'bool', effective_model: 'VideoModel | None', project_id: 'str | None', out_dir: 'Path | None', poll_timeout_s: 'float', download: 'bool', on_started: 'VideoStartedCallback | None', ui_driver: 'Any') -> 'VideoResult' sha=5fcd42a9e831e4fa",
+    "_submit_and_poll": "function (self, page: 'Page', request: 'GenerateVideoRequest', is_i2v_with_frames: 'bool', effective_model: 'VideoModel | None', project_id: 'str | None', out_dir: 'Path | None', poll_timeout_s: 'float', download: 'bool', on_started: 'VideoStartedCallback | None', ui_driver: 'Any') -> 'VideoResult' sha=c1beddb920aa5e76",
     "_switch_to_video_mode": "staticmethod (page: 'Page', *, out_dir: 'Path | None') -> 'None' sha=e94976b647d3b196",
     "_switch_video_sub_mode": "staticmethod (page: 'Page', sub: 'str', *, out_dir: 'Path | None') -> 'None' sha=39f30e15f06362bc",
     "_sync_picker_project": "staticmethod (page: 'Page', *, out_dir: 'Path | None' = None, project_name: 'str | None' = None) -> 'None' sha=90f50f16f5aad73f",

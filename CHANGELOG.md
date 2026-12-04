@@ -7,11 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gflow doctor`'s `models.catalog_drift` check reports a changed credit price as `info`
+  (`credit cost of KEY (tier N) changed WAS -> NOW`), with no extra Flow call: each usage
+  entry of Flow's `HTrJv` model catalog carries its credit cost per tier, and on 2026-12-04
+  that cost times the output count equalled Flow's pre-submit quote for all 23 measured
+  settings (Omni 1.2 Flash, Omni 1.1 Flash, Veo 3.1 Lite, Fast and Quality) on two accounts
+  ([#1555](https://github.com/ffroliva/gflow-cli/issues/1555)). A tracked key that the catalog
+  still lists with no readable cost for a tier, whatever shape hid it, is reported as
+  `credit cost of KEY (tier N) unreadable`, so a changed cost slot never reads as all mapped.
+
 ### Fixed
 
 - On flow.google.com, the exit-11 refusal for a model the composer's menu does not offer now names the retirement date from the catalog snapshot of the profile the run uses, for `video t2v`/`i2v`/`r2v` and `video edit` (CLI and MCP). It previously read the default profile's snapshot, so a run on another profile could state a date that profile's catalog does not carry, or one Flow had withdrawn for it. When the running profile has no fresh snapshot the static table's date is named, as before for a profile with no snapshot. The exit code, `charged: no` and the remediation are unchanged ([#1767](https://github.com/ffroliva/gflow-cli/issues/1767)).
 - On flow.google.com, `image t2i`/`i2i` through the composer no longer time out on accounts whose image settings pane renders the aspect ratio as a dropdown (`.aspect-ratio-menu-trigger`) ahead of the model picker. The model picker now excludes that trigger, and the aspect is chosen from the dropdown's `[role='menuitemradio']` items by the ratio token (`9:16`, `1:1`, ...), with the ligature radio kept for panes that render it; an aspect the dropdown does not list exits `23` without clicking another ratio ([#1772](https://github.com/ffroliva/gflow-cli/issues/1772), diagnosed by its reporter). The dropdown variant is not served to any account available to the maintainers, so it is verified by a hermetic browser test that serves the reported pane from a local page (`tests/e2e/test_image_aspect_dropdown_bdd.py`, in CI); on the radio variant, a live run bound Nano Banana Pro and then Nano Banana 2.1.
 - On flow.google.com, an image model menu that does not open after the settings pane's model picker is clicked, or a picker click that expires, now exits `23` (`UiSelectorDriftError`, nothing submitted) with the picker's current label, instead of exiting `1` with an unhandled Playwright `TimeoutError` and `charged: maybe`. The video model picker click reports the same way ([#1773](https://github.com/ffroliva/gflow-cli/issues/1773)). The reported timeout does not reproduce on build `20261203.00_p0` on the accounts available here: the menu opens and binds the model in both directions ([spike](docs/superpowers/spikes/2026-12-04-image-model-picker-1773.md)).
+- The static retirement date for Omni 1.1 Flash, Veo 3.1 Fast and Veo 3.1 Quality is
+  2026-12-07, the date Flow's live model catalog reports since 2026-12-04; it was 2026-12-05.
+  `gflow models`, `gflow_list_models` and the `model.retiring` warning fall back to it when
+  the live catalog cannot be read, and `gflow doctor`'s `models.catalog_drift` check compares
+  Flow's live catalog against it, so they no longer name a date two days early or report the
+  three families as a moved retirement date
+  ([#1775](https://github.com/ffroliva/gflow-cli/issues/1775)).
+- A video that Flow accepted, and whose run then failed with an unexpected error (in the
+  poll, the download, the read of the clip's bytes, or the local save), is now reported with
+  the accepted media id in `completed_media_ids`, `charged: maybe`, `retryable: false` and
+  `next_action: reconcile` in CLI `--json`, MCP and worker errors. This covers the
+  agent-only composer, the labs composer and `video extend` on flow.google.com; the classic
+  composer, `video edit` and the direct transport already did it. On the labs extend chain,
+  such an error in a submitted segment's poll or in the `on_submitted` hook keeps the
+  finished segments and the credits spent instead of ending the run unhandled
+  ([#1761](https://github.com/ffroliva/gflow-cli/issues/1761)).
 
 ## [0.113.0] — 2026-12-04
 
