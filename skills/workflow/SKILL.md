@@ -115,7 +115,8 @@ copy them here — a second copy of a checklist drifts.
    `Fixes #<N>` or `Resolves #<N>` (GitHub records those only on default-branch PRs, and
    `develop` is not one), or whose CHANGELOG entry cites `#<N>`, ends the run at the already-fixed row of Phase 1,
    provided its merge commit reached `develop` or a tag (after `git fetch origin develop --tags`:
-   `git merge-base --is-ancestor <merge commit> origin/develop`, `git tag --contains`); any
+   `git merge-base --is-ancestor <merge commit> origin/develop`, or a non-empty
+   `git tag --contains <merge commit>`); any
    other merged hit (the search is full-text) is context, not a fix. An
    **open** PR whose author is the maintainer becomes this run's PR-lane input; a pushed
    maintainer branch with no PR becomes the step-0 branch of its lane. Several such PRs or

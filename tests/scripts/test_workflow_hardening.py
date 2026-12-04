@@ -608,6 +608,8 @@ def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     # A fork's scripts never run in the primary checkout, even when HEAD matches.
     # In place only on an explicit IS_FORK=0; unset falls to the worktree.
     assert '"$IS_FORK" = 0' in snippet and "isCrossRepository" in council
+    # A dirty tree would gate uncommitted edits, not REVIEWED_SHA.
+    assert "git status --porcelain --untracked-files=no" in snippet
     branch_preflight = _flat(_section(council, "### Pre-flight (replaces § 0 steps 1, 3, 4)"))
     assert "Set `IS_FORK=0`" in branch_preflight
     assert "git cat-file -e <REVIEWED_SHA>^{commit}" in council
@@ -617,12 +619,15 @@ def test_council_reads_and_gates_only_the_reviewed_sha() -> None:
     assert "origin/<head" not in memory.split("1. Update", 1)[1]
     setup = _flat(_text("docs/superpowers/memory/sonarcloud-setup.md"))
     assert "a release PR targets `main`" in setup
+    assert "overall conditions apply to branch analysis" in setup
 
 
 def test_already_fixed_needs_the_fix_on_develop_or_a_tag() -> None:
     step = _flat(_text(_WORKFLOW))
     assert "git merge-base --is-ancestor <merge commit> origin/develop" in step
     assert "after `git fetch origin develop --tags`" in step
+    # Without the operand, git tag --contains tests HEAD, not the fix.
+    assert "`git tag --contains <merge commit>`" in step
 
 
 def test_formal_docs_rule_is_project_policy() -> None:

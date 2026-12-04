@@ -37,8 +37,10 @@ with a logged justification (§ 5 step 8).
    # set to empty temporary directories and no secrets in the environment.
    # Run at REVIEWED_SHA. A same-repo PR whose HEAD is already there (your own
    # just-pushed PR, or branch-review mode) runs in place; anything else, a fork PR
-   # or an unset IS_FORK, gets a separate worktree, so its scripts never touch this checkout:
-   if [ "$(git rev-parse HEAD)" = "$REVIEWED_SHA" ] && [ "$IS_FORK" = 0 ]; then dir=.; else \
+   # or an unset IS_FORK, gets a separate worktree, so its scripts never touch this checkout.
+   # A tree with uncommitted tracked edits does too, so D0 gates REVIEWED_SHA, not the edits:
+   if [ "$(git rev-parse HEAD)" = "$REVIEWED_SHA" ] && [ "$IS_FORK" = 0 ] \
+      && [ -z "$(git status --porcelain --untracked-files=no)" ]; then dir=.; else \
      dir=$(mktemp -d); git worktree add --detach "$dir" "$REVIEWED_SHA"; fi
    ( cd "$dir" && uv run ruff check src tests \
        && uv run ruff format --check src tests \
