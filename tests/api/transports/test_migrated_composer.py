@@ -621,7 +621,7 @@ class FakePage:
         self.keyboard = FakeKeyboard(self)
         self.gotos: list[str] = []
         self.selector_calls: list[str] = []
-        self._handlers: dict[str, list[Any]] = {"response": [], "request": []}
+        self._handlers: dict[str, list[Any]] = {"response": [], "request": [], "close": []}
         self._pending_lig: re.Pattern[str] | None = None
         # (url, text) or (url, text, http_status) — the status defaults to 200, so an
         # existing 2-tuple keeps working and a non-200 reply is expressible.
