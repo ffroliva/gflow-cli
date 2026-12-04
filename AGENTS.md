@@ -271,7 +271,10 @@ captured, and it cannot prove the surface an agent or a user actually calls is w
 the code under test. Everything not exercised is unknown, and unknown ships as a bug.
 
 If no e2e test covers the change, **write one** — that is part of the change, not
-follow-up work. For a bug, the lane that gets you there — spike → debug → BDD → TDD →
+follow-up work. "A command" here means one whose behaviour depends on an external
+service — Flow, or an LLM or TTS endpoint — so its run goes against that service; a
+change that calls no external service (docs, help text, exit-code plumbing) is out of
+scope, as § Testing instructions says. For a bug, the lane that gets you there — spike → debug → BDD → TDD →
 fix → e2e, and which steps a given bug may skip — is
 [`skills/issue-resolve/SKILL.md`](skills/issue-resolve/SKILL.md) § The Bug Lane. It is
 written once, there; this section states the law, that one states the route.

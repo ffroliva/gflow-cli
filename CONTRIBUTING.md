@@ -296,6 +296,15 @@ gate blocks this.
 5. **Update `CHANGELOG.md`** under `[Unreleased] → Added`.
 6. **Document** the route in the README's Architecture section if it's a new capability.
 
+## Documentation language
+
+The repository is public, so everything committed is project documentation: docs,
+specs, plans, scenarios, changelog entries, issue and PR text, and commit messages are
+written formally and neutrally, in the third person and present tense, for a reader
+with no access to the conversation that produced them. A design decision is recorded as
+decision, rationale and consequences, not as who decided it. Working notes, review
+trails and private research stay out of the tree (`.local/` is git-ignored for them).
+
 ## Commit messages
 
 Follow [Conventional Commits 1.0](https://www.conventionalcommits.org/):

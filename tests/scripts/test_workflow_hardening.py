@@ -403,3 +403,86 @@ def test_skills_and_docs_match_ci_coverage_floor_and_target() -> None:
     ):
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert not stale_80_re.search(text), f"{rel} still states a stale 80% coverage floor"
+
+
+# --- /gflow:workflow routing and isolation ----------------------------------
+# Wording locks for the workflow skill and the skills and docs it cites. The
+# markdown is hard-wrapped, so every assert runs on whitespace-normalised text.
+
+
+def _flat(rel: str) -> str:
+    return " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+
+
+_WORKFLOW = "skills/workflow/SKILL.md"
+_COUNCIL = "skills/pr-council-review/SKILL.md"
+
+
+def _route_rows() -> list[str]:
+    text = (ROOT / _WORKFLOW).read_text(encoding="utf-8")
+    return re.findall(r"^\| (R\d+[a-z]?) \|", text, flags=re.MULTILINE)
+
+
+def test_fork_pr_takeover_only_when_needed() -> None:
+    """A fork PR is taken over only for a src/ change or after a stated wait; else report back."""
+    wf = _flat(_WORKFLOW)
+    assert "report back and wait" in wf.lower()
+    assert wf.count("7 days") == 1, "the waiting period is stated once"
+    assert "take it over (R4)" not in wf
+    assert "Asking a contributor to fix a YELLOW or RED finding and waiting" not in wf
+    assert "Based on #<N> by @<author>" in wf
+    github = _flat("docs/GITHUB.md")
+    assert "7 days" in github
+    assert "`src/`" in github, "GITHUB § Scenario Matrix names the src/ takeover trigger"
+
+
+def test_parked_own_draft_routes_ahead_of_r3() -> None:
+    rows = _route_rows()
+    assert "R2a" in rows
+    assert rows.index("R2a") < rows.index("R3")
+    wf = _flat(_WORKFLOW)
+    assert "external blocker" in wf.split("| R2a |", 1)[1].split("| R3 |", 1)[0]
+
+
+def test_a_posted_maintainer_verdict_at_the_head_is_reused() -> None:
+    wf = _flat(_WORKFLOW)
+    assert "at its current head SHA" in wf
+    assert "do not re-run it" in wf
+    assert "never a contributor's or a bot's" in wf
+
+
+def test_contributor_code_runs_isolated_from_profiles_and_secrets() -> None:
+    wf = _flat(_WORKFLOW)
+    assert "`GFLOW_CLI_HOME` and `GFLOW_CLI_OUTPUT_DIR`" in wf
+    assert "no secret" in wf and "`.env`" in wf
+
+
+def test_premise_check_and_hand_off_wording() -> None:
+    wf = _flat(_WORKFLOW)
+    assert "three outcomes" not in wf
+    assert "one of four outcomes" in wf
+    assert "## Phase 3 — PAUSED" in wf
+    assert "skipped by its Runs-when column" in wf
+    assert "no AI attribution" in wf
+    assert ".claude/worktrees/" in wf
+    assert "_wt/" not in wf.replace("`_wt/`", ""), "a worktree path outside the ignored ones"
+
+
+def test_council_reads_fork_heads_and_orders_d0_after_the_reviewers() -> None:
+    council = _flat(_COUNCIL)
+    assert "origin/<head_branch>" not in council
+    assert "origin/$head_branch" not in council
+    assert "origin/<head>" not in council
+    assert "pull/<N>/head" in council
+    assert "original_commit_id" in council
+    assert "after the reviewers report" in council
+    assert "cannot read counts as failed" in council
+    assert "never dropped" in council
+
+
+def test_issue_assessment_hands_a_pr_gate_back_to_the_pr_lane() -> None:
+    assert "PR lane" in _flat("skills/issue-assessment/SKILL.md")
+
+
+def test_formal_docs_rule_is_project_policy() -> None:
+    assert "third person" in _flat("CONTRIBUTING.md")
