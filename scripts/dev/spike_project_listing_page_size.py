@@ -47,7 +47,7 @@ async def main() -> None:
     ap.add_argument("--profile", required=True)
     a = ap.parse_args()
     profile_dir = get_settings().profile_subdir(a.profile)
-    ua = fw._user_agent(profile_dir)  # noqa: SLF001
+    ua = fw.user_agent(profile_dir)
     cookies = fw.read_cookies_for(profile_dir)
     assert ua and cookies, "no UA or cookies for this profile"
     headers = {
@@ -61,7 +61,7 @@ async def main() -> None:
         timeout=httpx.Timeout(60, connect=5),
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
     ) as client:
-        tokens = await fw._shell_tokens(client, profile_dir, headers)  # noqa: SLF001
+        tokens = await fw.shell_tokens(client, profile_dir, headers)
         w = spike1227.Wire(client, tokens, headers)
 
         for size in (100, 200, 500, 1000):
