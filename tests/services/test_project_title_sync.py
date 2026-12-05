@@ -1,0 +1,319 @@
+"""Project title sync from Flow's ``UpteDb`` listing (#1799, wire platform phase 2, Task 7).
+
+The page reader is a fake (the port); the catalog is a real SQLite store, so the #1022
+COALESCE rules are exercised as written, not mocked.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.data.models import ProjectRecord
+from gflow_cli.data.repository import DataRepository
+from gflow_cli.data.store import DataStore
+from gflow_cli.errors import (
+    AuthExpiredError,
+    ConfigurationError,
+    NetworkError,
+    RateLimitError,
+)
+from gflow_cli.services import project_title_sync as sync
+from gflow_cli.services.project_title_sync import MAX_TITLE_PAGES, sync_project_titles
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Iterator[DataRepository]:
+    with DataStore.open(tmp_path / "catalog.db") as store:
+        r = DataRepository(store)
+        for name in ("alice", "bob"):
+            r.upsert_profile(name, tmp_path / name)
+        yield r
+
+
+def _project(
+    repo: DataRepository, pid: str, title: str, *, profile: str = "alice", source: str = "cli"
+) -> None:
+    repo.upsert_project(
+        ProjectRecord(
+            id=str(uuid.uuid4()),
+            profile_name=profile,
+            flow_project_id=pid,
+            title=title,
+            source=source,
+            created_at="2026-12-01T00:00:00.000Z",
+        )
+    )
+
+
+def _row(pid: str, title: Any) -> list[Any]:
+    return [pid, [title, None, [1700000000]]]
+
+
+class _Pages:
+    """A scripted Flow listing: ``pages[token]`` is the frame answered for that token."""
+
+    def __init__(self, pages: dict[str | None, Any]) -> None:
+        self.pages = pages
+        self.tokens: list[str | None] = []
+
+    async def __call__(self, token: str | None) -> Any:
+        self.tokens.append(token)
+        answer = self.pages[token]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+# --- the rename lands; nothing else moves -------------------------------------------------
+
+
+async def test_a_project_renamed_in_flow_gets_its_new_title(repo: DataRepository) -> None:
+    _project(repo, "p1", "Old title", source="gflow-cli")
+    read = _Pages({None: [[_row("p1", "New title")]]})
+
+    summary = await sync_project_titles(read, repo, "alice")
+
+    record = repo.get_project("alice", "p1")
+    assert record is not None
+    assert record.title == "New title"
+    assert record.source == "gflow-cli"  # source and created_at keep their own rules
+    assert record.created_at == "2026-12-01T00:00:00.000Z"
+    assert (summary.titles_written, summary.projects_listed, summary.pages) == (1, 1, 1)
+    assert not summary.truncated
+
+
+async def test_a_later_run_placeholder_does_not_overwrite_the_synced_title(
+    repo: DataRepository,
+) -> None:
+    """#1022: a run's placeholder title never replaces a stored title, synced ones included."""
+    _project(repo, "p1", "Old title")
+    await sync_project_titles(_Pages({None: [[_row("p1", "Renamed in Flow")]]}), repo, "alice")
+
+    _project(repo, "p1", "gflow-cli video", source="cli")
+
+    record = repo.get_project("alice", "p1")
+    assert record is not None
+    assert record.title == "Renamed in Flow"
+
+
+async def test_projects_missing_from_the_catalog_are_not_inserted(repo: DataRepository) -> None:
+    _project(repo, "p1", "Same")
+    read = _Pages({None: [[_row("p1", "Same"), _row("stranger", "Not ours")]]})
+
+    summary = await sync_project_titles(read, repo, "alice")
+
+    assert repo.get_project("alice", "stranger") is None
+    assert repo.get_project(None, "stranger") is None
+    assert summary.titles_written == 0  # an unchanged title is not a write
+    assert summary.projects_listed == 2
+
+
+async def test_only_this_profiles_rows_change(repo: DataRepository) -> None:
+    _project(repo, "p1", "Bob's title", profile="bob")
+
+    await sync_project_titles(_Pages({None: [[_row("p1", "Flow title")]]}), repo, "alice")
+
+    record = repo.get_project("bob", "p1")
+    assert record is not None
+    assert record.title == "Bob's title"
+
+
+async def test_project_filter_limits_the_rows_written(repo: DataRepository) -> None:
+    _project(repo, "p1", "a")
+    _project(repo, "p2", "b")
+    read = _Pages({None: [[_row("p1", "A"), _row("p2", "B")]]})
+
+    summary = await sync_project_titles(read, repo, "alice", project_ids=("p2",))
+
+    assert [repo.get_project("alice", p).title for p in ("p1", "p2")] == ["a", "B"]  # type: ignore[union-attr]
+    assert summary.titles_written == 1
+
+
+async def test_dry_run_counts_but_writes_nothing(repo: DataRepository) -> None:
+    _project(repo, "p1", "Old")
+
+    summary = await sync_project_titles(
+        _Pages({None: [[_row("p1", "New")]]}), repo, "alice", dry_run=True
+    )
+
+    record = repo.get_project("alice", "p1")
+    assert record is not None
+    assert record.title == "Old"
+    assert summary.titles_written == 1
+
+
+async def test_titles_are_scrubbed_and_blank_or_malformed_rows_are_skipped(
+    repo: DataRepository,
+) -> None:
+    for pid in ("p1", "p2", "p3"):
+        _project(repo, pid, "keep")
+    rows = [_row("p1", "\x1b[31mRed\x07"), _row("p2", "   "), _row("p3", None), "junk", [5, ["x"]]]
+
+    summary = await sync_project_titles(_Pages({None: [rows]}), repo, "alice")
+
+    titles = [repo.get_project("alice", p).title for p in ("p1", "p2", "p3")]  # type: ignore[union-attr]
+    assert titles == ["[31mRed", "keep", "keep"]
+    assert summary.titles_written == 1
+
+
+# --- paging stops -------------------------------------------------------------------------
+
+
+async def test_paging_follows_the_token_and_stops_at_the_last_page(repo: DataRepository) -> None:
+    _project(repo, "p2", "old")
+    read = _Pages(
+        {
+            None: [[_row("p1", "one")], "tok-1", "other"],
+            "tok-1": [[_row("p2", "two")]],  # the last page: no token
+        }
+    )
+
+    summary = await sync_project_titles(read, repo, "alice")
+
+    assert read.tokens == [None, "tok-1"]
+    assert (summary.pages, summary.projects_listed, summary.titles_written) == (2, 2, 1)
+    assert not summary.truncated
+
+
+async def test_an_empty_page_ends_the_listing(repo: DataRepository) -> None:
+    read = _Pages({None: [[_row("p1", "one")], "tok-1"], "tok-1": []})
+
+    summary = await sync_project_titles(read, repo, "alice")
+
+    assert read.tokens == [None, "tok-1"]
+    assert summary.pages == 2
+
+
+async def test_a_repeated_token_stops_paging(repo: DataRepository) -> None:
+    read = _Pages(
+        {
+            None: [[_row("p1", "one")], "tok-1"],
+            "tok-1": [[_row("p2", "two")], "tok-1"],  # Flow hands back the same token
+        }
+    )
+
+    summary = await sync_project_titles(read, repo, "alice")
+
+    assert read.tokens == [None, "tok-1"]
+    assert summary.truncated  # the listing did not end on its own
+
+
+async def test_paging_stops_at_the_page_cap_and_says_so(repo: DataRepository) -> None:
+    class _Endless:
+        calls = 0
+
+        async def __call__(self, token: str | None) -> Any:
+            self.calls += 1
+            return [[_row(f"p{self.calls}", "t")], f"tok-{self.calls}"]
+
+    read = _Endless()
+
+    summary = await sync_project_titles(read, repo, "alice")
+
+    assert read.calls == MAX_TITLE_PAGES
+    assert summary.pages == MAX_TITLE_PAGES
+    assert summary.truncated
+
+
+# --- the direct read is unavailable: say so, change nothing ------------------------------
+
+
+async def test_a_failure_on_a_later_page_writes_nothing(repo: DataRepository) -> None:
+    _project(repo, "p1", "Old")
+    read = _Pages(
+        {
+            None: [[_row("p1", "New")], "tok-1"],
+            "tok-1": WireReadUnavailable(WireFallbackReason.NETWORK),
+        }
+    )
+
+    with pytest.raises(WireReadUnavailable):
+        await sync_project_titles(read, repo, "alice")
+
+    record = repo.get_project("alice", "p1")
+    assert record is not None
+    assert record.title == "Old"
+
+
+@pytest.mark.parametrize(
+    ("reason", "error"),
+    [
+        (WireFallbackReason.SIGNED_OUT_SHELL, AuthExpiredError),
+        (WireFallbackReason.HTTP_401, AuthExpiredError),
+        (WireFallbackReason.REDIRECT, AuthExpiredError),
+        (WireFallbackReason.NETWORK, NetworkError),
+        (WireFallbackReason.PROXY_CONFIGURED, ConfigurationError),
+        (WireFallbackReason.UNPARSEABLE, ConfigurationError),
+    ],
+)
+async def test_an_unavailable_direct_read_maps_to_a_typed_error_that_charged_nothing(
+    repo: DataRepository,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: WireFallbackReason,
+    error: type[Exception],
+) -> None:
+    _project(repo, "p1", "Old")
+
+    async def _refuse(*_a: object, **_k: object) -> object:
+        raise WireReadUnavailable(reason)
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_page", _refuse)
+
+    with pytest.raises(error) as exc:
+        await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=True)
+
+    assert exc.value.charged == "no"  # type: ignore[attr-defined]
+    assert reason.value in str(exc.value)
+    assert repo.get_project("alice", "p1").title == "Old"  # type: ignore[union-attr]
+
+
+async def test_wire_reads_switched_off_refuses_without_a_read(
+    repo: DataRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _never(*_a: object, **_k: object) -> object:
+        raise AssertionError("no read may be sent while GFLOW_CLI_WIRE_READS is off")
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_page", _never)
+
+    with pytest.raises(ConfigurationError) as exc:
+        await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=False)
+    assert "GFLOW_CLI_WIRE_READS" in (exc.value.remediation_hint or "")
+
+
+async def test_a_throttle_window_propagates_unchanged(
+    repo: DataRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _throttled(*_a: object, **_k: object) -> object:
+        raise RateLimitError("HTTP 429", status=429, route="credits_wire", retry_after=30.0)
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_page", _throttled)
+
+    with pytest.raises(RateLimitError):
+        await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=True)
+
+
+async def test_the_flow_reader_passes_each_token_to_the_wire(
+    repo: DataRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(repo, "p1", "Old")
+    seen: list[tuple[Path, str | None]] = []
+
+    async def _page(profile_dir: Path, token: str | None, **_k: object) -> object:
+        seen.append((profile_dir, token))
+        return [[_row("p1", "New")], "t2"] if token is None else [[]]
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_page", _page)
+
+    summary = await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=True)
+
+    assert seen == [(tmp_path, None), (tmp_path, "t2")]
+    assert summary.titles_written == 1
