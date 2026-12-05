@@ -128,11 +128,15 @@ def _unescape_md(value: str) -> str:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
-# The opener headers superfences accepts, as measured: a language, then {attrs} or its own options.
-# A header it rejects is text; one it accepts that this misses is scanned as prose, loudly.
+# The opener headers superfences accepts, as measured: a language, then {attrs} or only its own
+# options with valid values. A header it rejects is text. A header read differently from the
+# renderer shifts how the fences after it pair, so the grammar follows the renderer exactly.
 _FENCE_INFO = re.compile(
-    r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?"
-    r"(?:[ \t]*\{[^\n]*\}|(?:[ \t]+(?:title|linenums|hl_lines)=([\"'])[^\n]*?\1)*)[ \t]*"
+    r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?:[ \t]*(?:"
+    r"title=(?:\"[^\"\n]*\"|'[^'\n]*')"
+    r"|hl_lines=([\"'])\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*\1"
+    r"|linenums=([\"'])\d+(?:[ \t]+\d+)*\2"
+    r"))*)[ \t]*"
 )
 # A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
 # a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
@@ -140,7 +144,8 @@ _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE = re.compile(
     r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+))"
-    r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?[ \t]*\)"
+    # A title ends at the first closing quote followed by ")", so it may hold quotes and ")".
+    r"(?:\s+(?:\"[^\n]*?\"|'[^\n]*?'))?[ \t]*\)"
 )
 # A definition ends at its optional title; text after the destination makes the line prose.
 _REF_DEF = re.compile(

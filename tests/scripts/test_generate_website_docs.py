@@ -360,6 +360,10 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         ("[a]: A.md (see (x))\n", ["A.md"]),
         ("[a]: A.md (see [d](B.md))\n", ["A.md"]),
         ('[a]: A.md "t"   \n', ["A.md"]),
+        # An inline title ends at the first quote followed by ")", as the renderer reads it.
+        ('x [l](A.md "a "b" c") y\n', ["A.md"]),
+        ('[l](A.md "a) b") [m](B.md)\n', ["A.md", "B.md"]),
+        ('[l](A.md "t") and [m](B.md "u")\n', ["A.md", "B.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
@@ -416,6 +420,13 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ('```py title="a b"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ("```{.py}\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
         ("```c++ hl_lines='1'\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
+        # Option values are checked too, and options need no space before them.
+        ('```py hl_lines="abc"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('```py linenums="abc"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('```py title="a" b"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('```py hl_lines="1 2-3"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        ('```title="x"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        ('```py title="a"linenums="1"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:
