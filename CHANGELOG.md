@@ -11,13 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
   sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
-  a Markdown body and a prefilled `issues/new` URL; GitHub's form shows the body before
-  anything is filed. The body holds allow-listed manifest fields only, each checked by type,
-  enum or pattern: versions, OS, the command and its flag names (never values), the error
-  class, exit code and the Flow host served. The exception text, prompts, paths, ids and
-  artifacts never reach it. An unsafe incident id exits 2 before any read; no bundle, or a
+  a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
+  review before anything is filed. The body holds allow-listed manifest fields only, each
+  checked against the values gflow writes: versions, OS, the command and its flag names (never values), the error
+  class, exit code and the Flow host served. The exception text, prompts, paths, project and
+  media ids and artifacts never reach it; the incident id is a local correlation id. An unsafe incident id exits 2 before any read; no bundle, or a
   linked incidents folder, exits 11 naming `GFLOW_CLI_INCIDENT_CAPTURE`. `--json` returns
-  `{status, title, body, url, url_truncated}`, and the MCP twin `gflow_feedback` returns the
+  `{status, title, body, url}`, and the MCP twin `gflow_feedback` returns the
   same draft with no way to file it. The incident manifest gains two optional fields, `host`
   and `flags`; older bundles render them as unknown
   ([#1803](https://github.com/ffroliva/gflow-cli/issues/1803)).

@@ -219,7 +219,9 @@ def lists_fields(case: dict[str, Any]) -> None:
 @then("the output ends with an issues/new URL")
 def ends_with_url(case: dict[str, Any]) -> None:
     last = case["result"].output.strip().splitlines()[-1]
-    assert last.startswith("https://github.com/ffroliva/gflow-cli/issues/new?title=")
+    assert last.startswith(
+        "https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title="
+    )
 
 
 @then("the JSON document has a title, a body and a url")
@@ -245,11 +247,11 @@ def json_command(case: dict[str, Any], command: str) -> None:
     assert f"- Command: `{command}`" in body
 
 
-@then("it receives exactly title, body, url and url_truncated besides the status")
+@then("it receives exactly title, body and url besides the status")
 def tool_shape(case: dict[str, Any]) -> None:
     reply = case["tool"]
     assert reply["status"] == "ok"
-    assert set(reply) == {"status", "title", "body", "url", "url_truncated"}
+    assert set(reply) == {"status", "title", "body", "url"}
     assert str(case["home"]) not in json.dumps(reply)
 
 

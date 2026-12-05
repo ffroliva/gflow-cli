@@ -56,7 +56,7 @@ Feature: gflow feedback
   Scenario: The MCP twin returns the draft only
     Given an incident captured from a failure whose text holds secrets, after "video t2v --json"
     When an agent calls gflow_feedback with no arguments
-    Then it receives exactly title, body, url and url_truncated besides the status
+    Then it receives exactly title, body and url besides the status
     And the draft holds none of the seeded secrets
     And the tool has no parameter that files an issue
 

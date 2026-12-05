@@ -1,42 +1,75 @@
 """Draft a GitHub issue from an incident manifest (#1803). Pure: no I/O.
 
-The draft is built from an allow-list. Each rendered value is checked by type,
-enum or pattern, and anything else renders ``unknown``. No free text from the
-failure reaches it: the exception message, the redacted or not, can hold a
-prompt, a local path, a project or media id or a character name.
+The draft is built from an allow-list that checks content, not only shape: each rendered
+value must be one gflow itself writes (a closed enum, a class gflow defines, the grammar
+of ``telemetry.crash_key``, the incident id ``IncidentRecorder`` mints), and anything else
+renders ``unknown``. A tampered manifest therefore cannot carry a prompt, a local path, a
+project or media id, a token or a character name into the draft.
 """
 
 from __future__ import annotations
 
+import builtins
+import functools
+import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import asdict, dataclass
 from typing import cast
 from urllib.parse import urlencode
 
 from gflow_cli.config import Provider
 
 ISSUES_NEW_URL = "https://github.com/ffroliva/gflow-cli/issues/new"
-MAX_URL_LENGTH = 8000  # GitHub and browsers accept longer, but proxies and shells may not
-TRUNCATION_MARKER = "\n\n(truncated: run `gflow feedback` for the full draft)"
+FORM_TEMPLATE = "bug_report.yml"  # an issue form: prefilled by field id, not by ``body``
 UNKNOWN = "unknown"
 
 _OS_FAMILIES = frozenset({"Windows", "Linux", "Darwin"})
-_HOSTS = frozenset({"labs", "flow"})  # telemetry.note_host's closed enum
+# telemetry.note_host's closed enum, mapped to the form's ``host`` dropdown options.
+_HOST_OPTIONS = {"flow": "flow.google.com", "labs": "labs.google"}
 _PROVIDERS = frozenset(p.value for p in Provider)
+# The transports' ``name``s, which ``FlowApiClient`` records on the recorder.
+_TRANSPORTS = frozenset({"direct_http", "ui_automation", "evaluate_fetch", "bearer", "sapisidhash"})
+# Every ``phase`` a capture call passes (client.py, _flow_session.py, _flow_workspace.py).
+_PHASES = frozenset(
+    {
+        "profile_lease",
+        "browser_launch",
+        "project.create",
+        "project.rename",
+        "image_generation",
+        "image_batch",
+        "image_upscale",
+        "character_generation",
+        "video_generation",
+        "video_extend",
+        "video_edit",
+        "video_upscale",
+    }
+)
 _MAX_FLAGS = 30
+_CRASH_KEY_CAP = 200  # telemetry.crash_key cuts its key at this length
 
-_INCIDENT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")
-_VERSION_RE = re.compile(r"[0-9][0-9A-Za-z.+-]{0,39}")
+_UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+# ``<correlation id>-<10 hex fingerprint>``: the CLI's uuid4, resolve_correlation_id's
+# 12-hex fallback, or the worker's ``wk-<task id>``.
+_INCIDENT_ID_RE = re.compile(rf"(?:{_UUID4}|[0-9a-f]{{12}}|wk-{_UUID4})-[0-9a-f]{{10}}")
+# PEP 440 public version, optional local segment; no ``-``, so no UUID matches.
+_VERSION_RE = re.compile(
+    r"\d{1,4}(?:\.\d{1,6}){0,3}(?:(?:a|b|rc)\d{1,4})?(?:\.post\d{1,4})?(?:\.dev\d{1,6})?"
+    r"(?:\+(?:[a-z0-9]{1,30}(?:\.[a-z0-9]{1,30}){0,3})?)?"
+)
 _COMMAND_RE = re.compile(r"[a-z][a-z0-9-]{0,24}(?: [a-z][a-z0-9-]{0,24}){0,3}")
 _FLAG_RE = re.compile(r"--?[a-z0-9][a-z0-9-]{0,40}")
-_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
-_PROBLEM_TYPE_RE = re.compile(
-    r"https://gflow-cli\.dev/errors/[a-z0-9-]{1,64}|unexpected|about:blank"
+_UTC_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?\+00:00")
+_CLASS = r"[A-Za-z_][A-Za-z0-9_]{0,63}"
+# crash_key's frame tokens: ``<third-party package>`` or ``<module>:<qualname>``.
+_FRAME = (
+    r"(?:<[A-Za-z_][A-Za-z0-9_]{0,40}>|[a-z_][a-z0-9_.]{0,80}:[A-Za-z_<][A-Za-z0-9_.<>]{0,120})"
 )
-_TOKEN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
-_FINGERPRINT_RE = re.compile(r"[A-Za-z0-9_ .:<>-]{1,200}")
+_HEAD = rf"(?P<cls>{_CLASS})(?: from (?P<cause>{_CLASS}))?"
+_FINGERPRINT_RE = re.compile(rf"{_HEAD}(?: at other| <- {_FRAME}(?: <- {_FRAME}){{0,6}})")
+_CUT_FINGERPRINT_RE = re.compile(rf"{_HEAD}(?: <- {_FRAME}){{0,6}}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,31 +79,39 @@ class FeedbackDraft:
     title: str
     body: str
     url: str
-    url_truncated: bool
 
     def as_dict(self) -> dict[str, object]:
-        return {
-            "title": self.title,
-            "body": self.body,
-            "url": self.url,
-            "url_truncated": self.url_truncated,
-        }
+        return asdict(self)
 
 
-def build_draft(
-    manifest: Mapping[str, object], *, max_url_length: int = MAX_URL_LENGTH
-) -> FeedbackDraft:
-    """The issue title, body and prefilled ``issues/new`` URL for one incident manifest."""
+def build_draft(manifest: Mapping[str, object]) -> FeedbackDraft:
+    """The issue title, body and prefilled Bug report form URL for one incident manifest."""
     error = _mapping(manifest.get("error"))
     environment = _mapping(manifest.get("environment"))
     command = _match(_COMMAND_RE, manifest.get("command"))
-    error_class = _match(_IDENTIFIER_RE, error.get("class"))
+    flags = manifest.get("flags")
+    error_class = _known_class(error.get("class"))
     exit_code = _exit_code(error.get("exit_code"))
+    version = _match(_VERSION_RE, manifest.get("cli_version"))
+    python = _match(_VERSION_RE, manifest.get("python_version"))
+    os_family = _enum(_OS_FAMILIES, manifest.get("os_family"))
+    browser = _browser_mode(environment.get("headless"))
+    provider = _enum(_PROVIDERS, environment.get("provider"))
+    host = _enum(frozenset(_HOST_OPTIONS), manifest.get("host"))
+    transport = _enum(_TRANSPORTS, manifest.get("transport"))
+    problem_type = _enum(_problem_types(), error.get("problem_type"))
+    retryable = _yes_no(error.get("retryable"))
+    phase = _enum(_PHASES, error.get("phase"))
+    fingerprint = _fingerprint(manifest.get("fingerprint"))
+    incident = _match(_INCIDENT_ID_RE, manifest.get("incident_id"))
+    created = _utc(manifest.get("created_utc"))
+
     title = f"{command}: {error_class} (exit {exit_code})"
     body = "\n".join(
         [
             "<!-- Drafted by `gflow feedback` from local incident metadata. It holds no",
-            "     prompt, path, id, token or error text. Review it before you submit. -->",
+            "     prompt, path, project or media id, token or error text; the incident id",
+            "     is a local correlation id. Review it before you submit. -->",
             "",
             "## What happened",
             "",
@@ -79,39 +120,108 @@ def build_draft(
             "",
             "## Environment",
             "",
-            f"- gflow-cli: {_match(_VERSION_RE, manifest.get('cli_version'))}",
-            f"- Python: {_match(_VERSION_RE, manifest.get('python_version'))}",
-            f"- OS: {_enum(_OS_FAMILIES, manifest.get('os_family'))}",
-            f"- Browser: {_browser_mode(environment.get('headless'))}, "
-            f"provider {_enum(_PROVIDERS, environment.get('provider'))}",
-            f"- Flow host: {_enum(_HOSTS, manifest.get('host'))}",
+            f"- gflow-cli: {version}",
+            f"- Python: {python}",
+            f"- OS: {os_family}",
+            f"- Browser: {browser}, provider {provider}",
+            f"- Flow host: {host}",
             "",
             "## Failure",
             "",
-            f"- Command: `{command}` with {_flags(manifest.get('flags'))}",
-            f"- Transport: {_match(_IDENTIFIER_RE, manifest.get('transport'))}",
-            f"- Error: `{error_class}` ({_match(_PROBLEM_TYPE_RE, error.get('problem_type'))})",
-            f"- Outcome: exit code {exit_code}, retryable: {_yes_no(error.get('retryable'))}",
-            f"- Phase / route: {_match(_TOKEN_RE, error.get('phase'))} / "
-            f"{_route(error.get('route'))}",
-            f"- Fingerprint: `{_match(_FINGERPRINT_RE, manifest.get('fingerprint'))}`",
-            f"- Incident: `{_match(_INCIDENT_ID_RE, manifest.get('incident_id'))}` at "
-            f"{_utc(manifest.get('created_utc'))} (the bundle stays on this machine)",
+            f"- Command: `{command}` with {_flags_text(flags)}",
+            f"- Transport: {transport}",
+            f"- Error: `{error_class}` ({problem_type})",
+            f"- Outcome: exit code {exit_code}, retryable: {retryable}",
+            f"- Phase / route: {phase} / -",  # every capture call leaves the route empty
+            f"- Fingerprint: `{fingerprint}`",
+            f"- Incident: `{incident}` at {created} (the bundle stays on this machine)",
             "",
         ]
     )
-    url, truncated = _issue_url(title, body, max_url_length)
-    return FeedbackDraft(title=title, body=body, url=url, url_truncated=truncated)
+    valid_flags = _valid_flags(flags)
+    command_line = " ".join(["gflow", command, *(valid_flags or [])])
+    problem = {
+        "exit_code": int(exit_code) if exit_code != UNKNOWN else UNKNOWN,
+        "type": problem_type,
+        "class": error_class,
+        "retryable": retryable,
+        "phase": phase,
+        "transport": transport,
+        "browser": browser,
+        "provider": provider,
+        "fingerprint": fingerprint,
+        "incident": incident,
+        "created_utc": created,
+    }
+    fields = {
+        "template": FORM_TEMPLATE,
+        "title": title,
+        "version": f"gflow-cli {version}",
+        "os": f"{os_family} (Python {python})",
+        "command": f"{command_line}\n# flag names only; their values are left out",
+        "expected_actual": (
+            f"Expected: \nActual: `gflow {command}` failed with {error_class} (exit {exit_code})."
+        ),
+        "problem": json.dumps(problem, indent=2),
+    }
+    if host in _HOST_OPTIONS:
+        fields["host"] = _HOST_OPTIONS[host]
+    return FeedbackDraft(title=title, body=body, url=f"{ISSUES_NEW_URL}?{urlencode(fields)}")
 
 
-def _issue_url(title: str, body: str, max_length: int) -> tuple[str, bool]:
-    cut = len(body)
-    while True:
-        shown = body if cut == len(body) else body[:cut] + TRUNCATION_MARKER
-        url = f"{ISSUES_NEW_URL}?{urlencode({'title': title, 'body': shown})}"
-        if len(url) <= max_length or cut == 0:
-            return url, cut < len(body)
-        cut = max(0, cut - (len(url) - max_length))
+@functools.cache
+def _gflow_errors() -> tuple[type[BaseException], ...]:
+    from gflow_cli.errors import EXIT_CODE_MAP, GFlowError
+
+    seen: set[type[BaseException]] = {GFlowError}
+    stack: list[type[BaseException]] = [GFlowError]
+    while stack:
+        for sub in stack.pop().__subclasses__():
+            if sub not in seen:
+                seen.add(sub)
+                stack.append(sub)
+    return tuple(seen | set(EXIT_CODE_MAP))
+
+
+@functools.cache
+def _known_classes() -> frozenset[str]:
+    # The recorder captures gflow's own errors and any unexpected Exception, so a
+    # builtin exception class can reach it; third-party classes render ``unknown``.
+    builtin = {
+        name
+        for name, value in vars(builtins).items()
+        if isinstance(value, type) and issubclass(value, Exception)
+    }
+    return frozenset({cls.__name__ for cls in _gflow_errors()} | builtin)
+
+
+@functools.cache
+def _problem_types() -> frozenset[str]:
+    types = {getattr(cls, "problem_type", None) for cls in _gflow_errors()}
+    return frozenset({t for t in types if isinstance(t, str)} | {"unexpected"})
+
+
+def _known_class(value: object) -> str:
+    return value if isinstance(value, str) and value in _known_classes() else UNKNOWN
+
+
+def _fingerprint(value: object) -> str:
+    if not isinstance(value, str):
+        return UNKNOWN
+    if _classes_known(_FINGERPRINT_RE.fullmatch(value)):
+        return value
+    if len(value) == _CRASH_KEY_CAP and " <- " in value:
+        # crash_key cut the key mid-frame: keep the frames before the cut.
+        kept = value.rsplit(" <- ", 1)[0]
+        if _classes_known(_CUT_FINGERPRINT_RE.fullmatch(kept)):
+            return f"{kept} <- ..."
+    return UNKNOWN
+
+
+def _classes_known(match: re.Match[str] | None) -> bool:
+    if match is None:
+        return False
+    return all(c is None or c in _known_classes() for c in (match["cls"], match["cause"]))
 
 
 def _mapping(value: object) -> Mapping[str, object]:
@@ -143,30 +253,26 @@ def _browser_mode(headless: object) -> str:
     return "headless" if headless else "headed"
 
 
-def _route(value: object) -> str:
-    return "-" if value in ("", None) else _match(_TOKEN_RE, value)
+def _utc(value: object) -> str:
+    stamp = _match(_UTC_RE, value)
+    return stamp if stamp == UNKNOWN else stamp[:19] + "Z"
 
 
-def _flags(value: object) -> str:
-    if value is None:
-        return "no flags recorded"
+def _valid_flags(value: object) -> list[str] | None:
     if not isinstance(value, list):
-        return f"flags {UNKNOWN}"
+        return None
     flags = cast("list[object]", value)
     if len(flags) > _MAX_FLAGS or not all(_match(_FLAG_RE, f) != UNKNOWN for f in flags):
+        return None
+    return cast("list[str]", flags)
+
+
+def _flags_text(value: object) -> str:
+    if value is None:
+        return "no flags recorded"
+    flags = _valid_flags(value)
+    if flags is None:
         return f"flags {UNKNOWN}"
     if not flags:
         return "no flags"
     return "flags " + ", ".join(f"`{f}`" for f in flags)
-
-
-def _utc(value: object) -> str:
-    if not isinstance(value, str) or len(value) > 40:
-        return UNKNOWN
-    try:
-        stamp = datetime.fromisoformat(value)
-    except ValueError:
-        return UNKNOWN
-    if stamp.tzinfo is None:
-        return UNKNOWN
-    return stamp.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

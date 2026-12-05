@@ -10,7 +10,7 @@
 | Symptom | First thing to try | Read |
 |---|---|---|
 | Any operational failure (crash, drift, timeout, WAF, lock) | Open the incident bundle path printed with the error | [Automatic incident bundles](#automatic-incident-bundles) |
-| Filing a bug after a failure | `gflow feedback` prints an issue draft and a prefilled GitHub URL, and sends nothing | [Filing an issue from a bundle](#filing-an-issue-from-a-bundle-gflow-feedback) |
+| Filing a bug after a failure | `gflow feedback` prints an issue draft and a URL to the prefilled Bug report form, and sends nothing | [Filing an issue from a bundle](#filing-an-issue-from-a-bundle-gflow-feedback) |
 | `gflow image t2i` hangs ≥ 3 min then fails with `TimeoutError` | Re-run with `--verbose` and grep for `batch_response_seen` | [Listener log keys](#listener--http-layer-debugging) |
 | `aspect_ratio_set_failed` warning then wrong-aspect output | The aspect-tab selector cascade missed; capture a DOM snapshot of the gen-settings panel | [Inspecting Flow's live UI](#inspecting-flows-live-ui) |
 | `UnicodeEncodeError: 'charmap' codec can't encode` on Windows | Set `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8="1"`) before any `gflow` invocation | [Windows console](#windows-console-encoding) |
@@ -161,27 +161,31 @@ event.
 ### Filing an issue from a bundle: `gflow feedback`
 
 `gflow feedback` drafts a GitHub issue from the newest complete bundle, or from
-`gflow feedback <incident-id>`. It prints a title, a Markdown body and a prefilled
-`https://github.com/ffroliva/gflow-cli/issues/new?title=...&body=...` URL. It sends
-nothing, starts no process and does not open a browser: opening the URL shows the body in
-GitHub's form, where it is reviewed and edited before anything is filed. `--json` returns
-`{status, title, body, url, url_truncated}`; the MCP tool `gflow_feedback` returns the
-same draft and has no parameter that files it. Both spend 0 credits and need no Flow
-account.
+`gflow feedback <incident-id>`. It prints a title, a Markdown body for copy-paste and a URL
+that opens the repository's **Bug report** form, prefilled
+(`https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title=...`, one
+query parameter per form field: version, OS, command, host, expected vs actual, problem
+details). It sends nothing, starts no process and does not open a browser: opening the URL
+shows the form, where everything is reviewed and edited before anything is filed. `--json`
+returns `{status, title, body, url}`; the MCP tool `gflow_feedback` returns the same draft
+and has no parameter that files it. Both spend 0 credits and need no Flow account.
 
-The draft carries allow-listed manifest fields only, each checked by type, enum or
-pattern, and a value that fails its check renders `unknown`:
+The draft carries allow-listed manifest fields only, and each value is checked against what
+gflow itself writes, not only its shape: a closed enum (OS, provider, host, transport,
+phase), an error class and problem type gflow defines (or a builtin exception class), the
+grammar of the crash fingerprint, the incident id format, a PEP 440 version. A value that
+fails its check renders `unknown`, so a hand-edited manifest cannot carry a prompt, a path,
+an id or a name into the draft.
 
 | Section | Fields |
 |---|---|
 | Environment | gflow-cli and Python versions, OS family, headless or headed, provider, the Flow host served (`labs`, `flow` or `unknown`) |
-| Failure | the command path and its flag **names** (never values), transport, error class, problem type, exit code, retryable, phase, route, crash fingerprint, incident id and time |
+| Failure | the command path and its flag **names** (never values), transport, error class, problem type, exit code, retryable, phase, crash fingerprint, incident id and time |
 
 The exception text never reaches the draft, redacted or not: it can hold a prompt, a local
 path, a project or media id or a character name. Nor do artifacts: attach `ui.json`,
-`network.json` or a screenshot only after reviewing them. A URL longer than 8,000
-characters carries a shortened body (`url_truncated: true`); paste the full printed body
-into the form instead.
+`network.json` or a screenshot only after reviewing them. The incident id is shown: it is a
+local correlation id that names the bundle on this machine, not a project or media id.
 
 | Exit | Meaning |
 |---|---|

@@ -137,7 +137,9 @@ def test_the_installed_cli_drafts_feedback_from_a_real_bundle(sandbox: Sandbox) 
     assert doc["title"] == "video t2v: UiSelectorDriftError (exit 23)"
     assert "`video t2v` with flags `--project`, `--json`" in doc["body"]
     assert "Flow host: flow" in doc["body"]
-    assert doc["url"].startswith("https://github.com/ffroliva/gflow-cli/issues/new?title=")
+    assert doc["url"].startswith(
+        "https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title="
+    )
     assert text.strip().splitlines()[-1] == doc["url"]
 
 

@@ -2405,18 +2405,18 @@ These commands spend no credits and make no network requests themselves. The upl
 ## `gflow feedback`
 
 Drafts a GitHub issue from the newest complete incident bundle, or from the bundle with
-`INCIDENT_ID`, and prints the title, the Markdown body and a prefilled `issues/new` URL.
-It sends nothing, starts no process and opens no browser; opening the URL shows the body in
-GitHub's form, where it is reviewed before anything is filed. 0 credits, no Flow account.
+`INCIDENT_ID`, and prints the title, the Markdown body and a URL that opens the
+repository's Bug report form, prefilled. It sends nothing, starts no process and opens no
+browser; the form is reviewed before anything is filed. 0 credits, no Flow account.
 
 ```text
 gflow feedback [INCIDENT_ID] [--json]
 ```
 
 The body holds allow-listed manifest fields only: versions, OS, the command and its flag
-names (never values), the error class, exit code and the Flow host served. A value that
-fails its type or pattern check renders `unknown`. `--json` returns
-`{status, title, body, url, url_truncated}`; the MCP twin `gflow_feedback` returns the same
+names (never values), the error class, exit code and the Flow host served, never a project
+or media id; the incident id is a local correlation id. A value gflow does not write (outside
+its enum, class set or pattern) renders `unknown`. `--json` returns `{status, title, body, url}`; the MCP twin `gflow_feedback` returns the same
 draft. Exit 2: unsafe incident id, nothing read. Exit 11: no complete bundle, or a linked
 incidents folder, with a message naming `GFLOW_CLI_INCIDENT_CAPTURE`. Details:
 [DEBUGGING § Filing an issue from a bundle](DEBUGGING.md#filing-an-issue-from-a-bundle-gflow-feedback).
