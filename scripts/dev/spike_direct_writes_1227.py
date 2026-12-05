@@ -42,13 +42,17 @@ the first cut or refused, each read back through ``ngNC2``. At the limit it repe
 emoji and a ZWJ sequence, so a cut title's length is known in code points, UTF-16 units and
 UTF-8 bytes. Titles are synthetic (``spike1227-`` then filler); only lengths are printed.
 ``--keep`` leaves the project for the character-name arm, writing its id under ``OUT``.
+``--create-limits`` creates one project per 10,000-code-point title (ASCII, then ending in a
+ZWJ sequence) with ``jHPbke``, compares the reply, ``ngNC2`` and ``UpteDb`` titles with the
+request, and deletes each project before the next create.
 
 The whole run holds the profile's ``ProfileLease``, so no other gflow process (or Chrome
 launch) uses the profile meanwhile.
 
 Usage:
     python scripts/dev/spike_direct_writes_1227.py --profile denon82 [--cleanup-only]
-    python scripts/dev/spike_direct_writes_1227.py --profile denon82 --limits [--keep]
+    python scripts/dev/spike_direct_writes_1227.py --profile <profile> --limits [--keep]
+    python scripts/dev/spike_direct_writes_1227.py --profile <profile> --create-limits
 """
 
 from __future__ import annotations
@@ -71,6 +75,8 @@ from gflow_cli.profile_lease import ProfileLease
 
 OUT = Path("scripts/dev/_spike_out/1227")
 PREFIX = "spike1227-"
+# astral: 1 code point, 2 UTF-16 units, 4 bytes; ZWJ (woman technologist): 3 cp, 5 units
+ASTRAL, ZWJ = "\U0001f600", "\U0001f469" + chr(0x200D) + "\U0001f4bb"
 
 
 class Wire:
@@ -138,20 +144,52 @@ async def title_of(w: Wire, pid: str) -> tuple[dict[str, Any], str | None]:
     return r, (frame[1][0] if isinstance(frame, list) and len(frame) > 1 and frame[1] else None)
 
 
+async def create(w: Wire, title: str) -> tuple[dict[str, Any], str | None, str | None]:
+    """``jHPbke``: the raw result, the new project id and the title in the reply."""
+    r = await w.call("jHPbke", ["projects/*", [None, [title]], [None, 22]])
+    frame = r["frame"] if isinstance(r["frame"], list) else []
+    pid = frame[0] if frame else None
+    reply = frame[1][0] if len(frame) > 1 and frame[1] else None
+    return r, pid, reply
+
+
+async def rename(w: Wire, pid: str, title: str) -> tuple[dict[str, Any], str | None]:
+    """``o8DA4``: the raw result and the title in the reply."""
+    r = await w.call(
+        "o8DA4",
+        [f"projects/{pid}", [title], [["project_title"]], [None, 22]],
+        f"/project/{pid}",
+    )
+    reply = r["frame"][0] if isinstance(r["frame"], list) and r["frame"] else None
+    return r, reply
+
+
+async def delete_project(w: Wire, pid: str) -> bool:
+    """Delete one known project; proven only if ``ngNC2`` no longer returns its title."""
+    r = await w.call("QI2zvc", [f"projects/{pid}"])
+    report("QI2zvc delete", r, project=short(pid), reply=str(r["frame"])[:40])
+    read, still = await title_of(w, pid)
+    print(
+        json.dumps(
+            {
+                "after_delete": short(pid),
+                "ngNC2_status": read["status"],
+                "ngNC2_errors": read["errors"],
+                "ngNC2_title": still is not None,
+            }
+        )
+    )
+    return r["status"] == 200 and not r["errors"] and read["status"] == 200 and still is None
+
+
 async def delete_all_spike_projects(w: Wire) -> bool:
     gone = True
     for pid, title in await listing(w):
         if title.startswith(PREFIX):
-            r = await w.call("QI2zvc", [f"projects/{pid}"])
-            report("QI2zvc delete", r, project=short(pid), reply=str(r["frame"])[:40])
-            _, still = await title_of(w, pid)
+            deleted = await delete_project(w, pid)
             in_list = any(p == pid for p, _ in await listing(w))
-            print(
-                json.dumps(
-                    {"after_delete": short(pid), "ngNC2_title": bool(still), "in_UpteDb": in_list}
-                )
-            )
-            gone = gone and not in_list
+            print(json.dumps({"after_delete": short(pid), "in_UpteDb": in_list}))
+            gone = gone and deleted and not in_list
     return gone
 
 
@@ -166,22 +204,24 @@ def units(text: str) -> dict[str, int]:
 
 def filler(length: int, tail: str = "") -> str:
     """``PREFIX`` + ASCII filler + ``tail``, ``length`` code points in all."""
+    assert length >= len(PREFIX) + len(tail)
     return PREFIX + "x" * (length - len(PREFIX) - len(tail)) + tail
 
 
-async def probe(w: Wire, pid: str, title: str, label: str) -> str:
-    """Rename to ``title``, read it back, and classify: whole, cut, refused or unchanged."""
+def stop_if_throttled(r: dict[str, Any]) -> None:
+    if r["status"] == 429 or "UNUSUAL" in json.dumps(r["errors"]).upper():
+        raise SystemExit("rate limited or unusual activity: stopping")
+
+
+async def probe(w: Wire, pid: str, title: str, label: str, before: str) -> tuple[str, str | None]:
+    """Rename to ``title``, read it back and classify it; also returns the stored title."""
     await asyncio.sleep(1.5)
-    before = (await title_of(w, pid))[1]
-    r = await w.call(
-        "o8DA4",
-        [f"projects/{pid}", [title], [["project_title"]], [None, 22]],
-        f"/project/{pid}",
-    )
-    stored = (await title_of(w, pid))[1] or ""
-    reply = (r["frame"] or [None])[0] if isinstance(r["frame"], list) else None
+    r, reply = await rename(w, pid, title)
+    stored = (await title_of(w, pid))[1]
     if r["errors"] or r["status"] != 200:
         outcome = "refused"
+    elif stored is None:
+        outcome = "unreadable"
     elif stored == title:
         outcome = "whole"
     elif stored == before:
@@ -194,19 +234,27 @@ async def probe(w: Wire, pid: str, title: str, label: str) -> str:
         label=label,
         sent=units(title),
         outcome=outcome,
-        stored=units(stored),
-        stored_is_prefix=title.startswith(stored),
-        reply=units(reply) if isinstance(reply, str) else None,
+        stored=None if stored is None else units(stored),
+        stored_is_prefix=None if stored is None else title.startswith(stored),
+        reply=None if reply is None else units(reply),
+        reply_match=reply == title,
     )
-    if r["status"] == 429 or "UNUSUAL" in json.dumps(r["errors"]).upper():
-        raise SystemExit("rate limited or unusual activity: stopping")
-    return outcome
+    stop_if_throttled(r)
+    return outcome, stored
 
 
-async def measure_limits(w: Wire, pid: str) -> None:
+async def measure_limits(w: Wire, pid: str, current: str) -> None:
+    async def whole(title: str, label: str) -> bool:
+        nonlocal current
+        outcome, stored = await probe(w, pid, title, label, current)
+        if outcome == "unreadable":
+            raise SystemExit("stored title unreadable: stopping")
+        current = stored if stored is not None else current
+        return outcome == "whole"
+
     lo, hi = 0, None
     for n in (100, 255, 256, 1_000, 10_000):
-        if await probe(w, pid, filler(n), f"ascii-{n}") == "whole":
+        if await whole(filler(n), f"ascii-{n}"):
             lo = n
         else:
             hi = n
@@ -216,28 +264,56 @@ async def measure_limits(w: Wire, pid: str) -> None:
         # no bisect; the Unicode cases below then show only how emoji and ZWJ round-trip
     while hi is not None and hi - lo > 1:
         mid = (lo + hi) // 2
-        if await probe(w, pid, filler(mid), f"bisect-{mid}") == "whole":
+        if await whole(filler(mid), f"bisect-{mid}"):
             lo = mid
         else:
             hi = mid
     if hi is not None:
         print(json.dumps({"ascii_whole_max": lo, "ascii_first_not_whole": hi}))
-    if lo < len(PREFIX) + 10:
+    if lo < len(PREFIX) + 20:
         return  # too short for the Unicode cases below
-    # astral: 1 code point, 2 UTF-16 units, 4 bytes; zwj (woman technologist): 3 cp, 5 units
-    astral, zwj = "\U0001f600", "\U0001f469" + chr(0x200D) + "\U0001f4bb"
     cases = {
         # lo code points, 10 astral: whole -> code points; cut -> UTF-16 units or bytes
-        "astral-cp-at-limit": filler(lo, astral * 10),
+        "astral-cp-at-limit": filler(lo, ASTRAL * 10),
         # lo UTF-16 units (lo-10 code points): whole under either; cut -> bytes
-        "astral-utf16-at-limit": filler(lo - 10, astral * 10),
+        "astral-utf16-at-limit": filler(lo - 10, ASTRAL * 10),
         # a ZWJ sequence ending at lo-1 code points but lo+1 UTF-16 units: a cut splits it
-        "zwj-straddling-limit": filler(lo - 1, zwj),
+        "zwj-straddling-limit": filler(lo - 1, ZWJ),
         # lo code points, lo+2 units, ending in the ZWJ sequence
-        "zwj-within-limit": filler(lo, zwj),
+        "zwj-within-limit": filler(lo, ZWJ),
     }
     for label, title in cases.items():
-        await probe(w, pid, title, label)
+        await whole(title, label)
+
+
+async def measure_create_limits(w: Wire) -> None:
+    for label, title in (("ascii", filler(10_000)), ("zwj", filler(10_000, ZWJ))):
+        await asyncio.sleep(1.5)
+        pid = None
+        try:
+            r, pid, reply = await create(w, title)
+            stored = (await title_of(w, pid))[1] if pid else None
+            listed = next((t for p, t in await listing(w) if p == pid), None)
+            report(
+                "jHPbke limit",
+                r,
+                label=label,
+                project=short(pid),
+                sent=units(title),
+                reply=None if reply is None else units(reply),
+                reply_match=reply == title,
+                ngNC2=None if stored is None else units(stored),
+                ngNC2_match=stored == title,
+                UpteDb=None if listed is None else units(listed),
+                UpteDb_match=listed == title,
+            )
+            stop_if_throttled(r)
+        finally:
+            # No id means an ambiguous create: fall back to the listing sweep.
+            ok = await (delete_project(w, pid) if pid else delete_all_spike_projects(w))
+            print(json.dumps({"cleanup_ok": ok}))
+            if not ok:
+                raise SystemExit("delete not proven: stopping")
 
 
 async def main() -> None:
@@ -246,6 +322,7 @@ async def main() -> None:
     ap.add_argument("--cleanup-only", action="store_true")
     ap.add_argument("--limits", action="store_true", help="#1808: measure the title limit")
     ap.add_argument("--keep", action="store_true", help="leave the project; id goes to OUT")
+    ap.add_argument("--create-limits", action="store_true", help="#1808: long titles on create")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     profile_dir = get_settings().profile_subdir(a.profile)
@@ -283,12 +360,15 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
             print(json.dumps({"cleanup_ok": await delete_all_spike_projects(w)}))
             return
 
+        if a.create_limits:
+            await measure_create_limits(w)
+            return
+
         # Cleanup runs however the create-to-rename flow ends, so no spike project is left.
+        pid = None
         try:
             title = f"{PREFIX}{secrets.token_hex(3)}"
-            r = await w.call("jHPbke", ["projects/*", [None, [title]], [None, 22]])
-            frame = r["frame"]
-            pid = frame[0] if r["has_frame"] and isinstance(frame, list) and frame else None
+            r, pid, _ = await create(w, title)
             _, read_title = await title_of(w, pid) if pid else (None, None)
             listed = any(p == pid and t == title for p, t in await listing(w))
             report(
@@ -301,30 +381,30 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
             if not pid:
                 return
             if a.limits:
-                await measure_limits(w, pid)
+                await measure_limits(w, pid, title)
                 if a.keep:
                     (OUT / "kept_project_id.txt").write_text(pid, encoding="utf-8")
                     print(json.dumps({"kept": short(pid)}))
                 return
 
             new_title = f"{title}-renamed"
-            r = await w.call(
-                "o8DA4",
-                [f"projects/{pid}", [new_title], [["project_title"]], [None, 22]],
-                f"/project/{pid}",
-            )
+            r, reply = await rename(w, pid, new_title)
             _, read_title = await title_of(w, pid)
             listed = any(p == pid and t == new_title for p, t in await listing(w))
             report(
                 "o8DA4 rename",
                 r,
-                reply_title_match=(r["frame"] or [None])[0] == new_title,
+                reply_title_match=reply == new_title,
                 ngNC2_title_match=read_title == new_title,
                 in_UpteDb=listed,
             )
         finally:
             if not a.keep:
-                print(json.dumps({"cleanup_ok": await delete_all_spike_projects(w)}))
+                # --limits knows its id, so it does not depend on page 1 of the listing.
+                ok = await (
+                    delete_project(w, pid) if a.limits and pid else delete_all_spike_projects(w)
+                )
+                print(json.dumps({"cleanup_ok": ok}))
 
 
 if __name__ == "__main__":
