@@ -6,11 +6,12 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
 from gflow_cli.cli import main
 
@@ -159,7 +160,7 @@ class _RecordingClient:
 
     async def create_project(self, *, title: str) -> Any:
         self.created.append(title)
-        return MagicMock(project_id=_PID)
+        return ProjectInfo(project_id=_PID, title=title)
 
     async def edit_video(self, **kwargs: Any) -> VideoResult:
         self.edits.append(kwargs)

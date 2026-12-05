@@ -1308,11 +1308,13 @@ To make that the default, set **`GFLOW_CLI_PROJECT=<id>`** in the environment or
 `video t2v`/`i2v`/`r2v`, `gflow run` and the MCP generate tools then generate into that
 project whenever no project is named, and print `Using the default project <id>
 (GFLOW_CLI_PROJECT).` on stderr. `--project` (or `"project"` in a `gflow run` config)
-and `--project-name`, which asks for a new named project, both win over it. It never
-applies where `--project` names the project that owns existing media (`video extend`,
-`image`/`video upscale`) or is required (`scene`, `character`, `instructions`), and
-`image batch`, which has no `--project`, still creates its own (`image upload` follows
-the pin). A
+and `--project-name`, which asks for a new named project, both win over it. For
+`video extend` and `video edit` on a Flow media id, the project the local catalog records
+for that media wins over the pin, which applies only when the catalog has no project for
+it; a local source file follows the pin. It never applies where `--project` names the
+project that owns existing media (`image`/`video upscale`) or is required (`scene`,
+`character`, `instructions`), and `image batch`, which has no `--project`, still creates
+its own (`image upload` follows the pin). A
 `GFLOW_CLI_PROJECT_NAME` set in the environment names the pinned project rather than
 asking for a new one. Project
 ids belong to one Google account, so a pin the local catalog records only under another
@@ -1331,12 +1333,44 @@ gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
 
-On `flow.google.com`, a newly created project can keep its saved title when the
-rename reply is unavailable and gflow can still verify that project. The command
-warns about the title and continues with the same project ID; `image t2i` and
-`image i2i` add `{"type": "project_title_unconfirmed", "project_id": ...,
-"saved_title": ..., "message": ...}` to their `--json` `warnings`. A standalone `project rename`
-still requires confirmation of the requested title.
+On `flow.google.com`, a project can keep a title other than the one requested. A newly
+created project continues under Flow's title when the title reply is unavailable and gflow
+can still verify the project, or when the reply names another title and a readback
+confirms it. A standalone `project rename` continues only in the second case; a rename
+whose reply is lost still requires confirmation of the requested title. The command warns
+about the title and continues with the same project ID. The warning is
+`{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
+"message": ...}`. Every command that creates a project under a requested title reports it:
+
+| Command | When it creates the project | Where the warning goes |
+|---|---|---|
+| `project create` | always | `--json` `warnings`, console line |
+| `image t2i`, `image i2i` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `image upload` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `video t2v`, `i2v`, `r2v` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `video extend`, `video edit` | a local source file, no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `gflow run`, multi-prompt `image t2i` | no `--project`, `GFLOW_CLI_PROJECT` or config `project` | console line under the summary table |
+
+Without `--project-name`, a video command titles the project it creates from the prompt (`video t2v "a sunset"` asks for `a-sunset`), so the warning can
+appear without `--project-name`. A run whose title Flow kept adds no
+`project_title_unconfirmed` warning; other warnings, such as an aspect warning, are unaffected.
+
+A command that fails after Flow created or renamed its project still reports the title:
+`project create` and `project rename` when the catalog write fails, `image upload` when the
+upload fails, and the video commands (`t2v`, `i2v`, `r2v`, `extend`, `edit`). Under
+`--json` the error object carries the same list as a `warnings` member, including the
+`UnexpectedError` object of an error gflow did not classify, whose details stay private
+and whose exit code stays 1; the console prints the line before the error. When the batch
+of `gflow run` or a multi-prompt `image t2i` raises, the line is printed before the error.
+Under `-o id`, stdout stays the bare id, the warning goes to stderr, and the exit code is
+unchanged.
+
+`project rename` returns the title Flow saved and catalogues that title, not the requested
+one. When they differ, `--json` carries `"title"` with Flow's title and the same warning,
+the console prints it, and `-o id` writes it to stderr. On `flow.google.com`, a rename
+reply naming another title is accepted only when the project's saved title reads back the
+same; otherwise it is a wire-format error. A rename whose reply is lost still requires
+confirmation of the requested title.
 
 ## Batch video generation (shell loop)
 

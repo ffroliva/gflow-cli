@@ -20,6 +20,7 @@ import pytest
 from click.testing import CliRunner
 from structlog.testing import capture_logs
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.cli_video import video
 
 
@@ -71,6 +72,7 @@ def test_a_locked_catalog_after_success_is_a_warning_not_a_failed_run(
         patch("gflow_cli.api.client.FlowApiClient.__aexit__", new_callable=AsyncMock),
     ):
         client = MagicMock(spec=FlowApiClient)
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.generate_video = generate_video
         enter.return_value = client
         with capture_logs() as logs:

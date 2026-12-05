@@ -69,8 +69,17 @@ from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
+    from collections.abc import (
+        Callable,
+        Coroutine,
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
+    from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.video import GenerateVideoRequest
@@ -103,14 +112,18 @@ __all__ = [
     "_resolve_profile",
     "_validate_project_id",
     "apply_tool_option",
+    "attach_result_warnings",
     "BridgeCommand",
     "bridge_params",
     "cli_leaves",
     "command_tree",
     "help_json_path",
     "default_project",
+    "ensure_project",
     "out_file_option",
     "output_format_option",
+    "print_result_warnings",
+    "reported_on_failure",
     "run_with_handlers",
     "safe_path_text",
     "slugify_project_name",
@@ -443,6 +456,47 @@ def slugify_project_name(prompt: str | None, prefix: str = "gflow") -> str:
 
     slug = slug[:40].rstrip("-")
     return slug or f"{prefix}-project"
+
+
+async def ensure_project(
+    client: FlowApiClient, project_id: str | None, title: str
+) -> tuple[str, list[dict[str, str]]]:
+    """The project a command runs in, and the result warnings from creating it (#1804).
+
+    ``project_id`` as given; else a new project titled ``title``, whose
+    ``project_title_unconfirmed`` warning is returned when Flow kept another title."""
+    if project_id is not None:
+        return project_id, []
+    created = await client.create_project(title=title)
+    return created.project_id, created.title_warnings()
+
+
+def attach_result_warnings(exc: BaseException, warnings: list[dict[str, str]]) -> None:
+    """#1804/#1820: *exc*, gflow's own or not, carries ``warnings`` (if any) to the error output."""
+    if not warnings:
+        return
+    try:
+        exc.result_warnings = warnings  # type: ignore[attr-defined]
+    except (AttributeError, TypeError):  # __slots__/immutable exceptions
+        pass
+
+
+@contextlib.contextmanager
+def reported_on_failure(warnings: list[dict[str, str]]) -> Generator[None]:
+    """#1804: an error raised inside carries ``warnings`` to the CLI's error output."""
+    try:
+        yield
+    except Exception as exc:
+        attach_result_warnings(exc, warnings)
+        raise
+
+
+def print_result_warnings(console: Console, warnings: Iterable[Mapping[str, Any]]) -> None:
+    """#1804: one yellow console line per result warning, the text ``image t2i`` prints."""
+    from gflow_cli.api.image import describe_result_warning
+
+    for warning in warnings:
+        console.print(escape(describe_result_warning(warning)), style="yellow")
 
 
 _TOOL_OPTION_HELP = (
@@ -998,6 +1052,7 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
 
     emit_error_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, exc.result_warnings or [])  # #1804
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
     if exc.remediation_hint:
         console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")
@@ -1031,6 +1086,7 @@ def _handle_unhandled_error(exc: BaseException, *, cli_command: str, stderr: boo
     """
     emit_unhandled_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, getattr(exc, "result_warnings", None) or [])  # #1820
     if get_settings().debug_traceback:
         console.print(
             "[yellow]GFLOW_CLI_DEBUG_TRACEBACK is set — the output below may "
@@ -1238,7 +1294,9 @@ def run_with_handlers(
             debug_exc = e if get_settings().debug_traceback else None
             json_output.emit(
                 json_output.unexpected_payload(
-                    debug=debug_exc, incident_ref=getattr(e, "incident_ref", None)
+                    debug=debug_exc,
+                    incident_ref=getattr(e, "incident_ref", None),
+                    warnings=getattr(e, "result_warnings", None),
                 )
             )
             sys.exit(1)
