@@ -17,6 +17,7 @@ from gflow_cli._cli_helpers import (
     _validate_project_id,
     output_format_option,
     print_result_warnings,
+    reported_on_failure,
     run_with_handlers,
     spends_credits,
 )
@@ -164,16 +165,17 @@ async def _run_create_project(
 ) -> tuple[str, str, list[dict[str, str]]]:
     async with FlowApiClient(profile_dir=provider_dir) as client:
         info = await client.create_project(title=title)
-        repo = DataRepository(DataStore.open(_db_path()))
-        repo.upsert_profile(profile_name, provider_dir)
-        rec = ProjectRecord(
-            id=str(uuid.uuid4()),
-            profile_name=profile_name,
-            flow_project_id=info.project_id,
-            title=info.title,
-            source="gflow-cli",
-        )
-        repo.upsert_project(rec)
+        with reported_on_failure(info.title_warnings()):  # Flow's create already happened
+            repo = DataRepository(DataStore.open(_db_path()))
+            repo.upsert_profile(profile_name, provider_dir)
+            rec = ProjectRecord(
+                id=str(uuid.uuid4()),
+                profile_name=profile_name,
+                flow_project_id=info.project_id,
+                title=info.title,
+                source="gflow-cli",
+            )
+            repo.upsert_project(rec)
         return info.project_id, info.title, info.title_warnings()
 
 
@@ -230,9 +232,10 @@ async def _run_rename_project(
     """Rename the project and catalog the title Flow saved, which may not be ``new_title``."""
     async with FlowApiClient(profile_dir=provider_dir) as client:
         renamed = await client.rename_project(project_id, new_title)
-        repo = DataRepository(DataStore.open(_db_path()))
-        repo.upsert_profile(profile_name, provider_dir)
-        repo.update_project_title(profile_name, project_id, renamed.title)
+        with reported_on_failure(renamed.title_warnings()):  # Flow's rename already happened
+            repo = DataRepository(DataStore.open(_db_path()))
+            repo.upsert_profile(profile_name, provider_dir)
+            repo.update_project_title(profile_name, project_id, renamed.title)
         return renamed
 
 

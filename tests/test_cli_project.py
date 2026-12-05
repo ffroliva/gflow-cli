@@ -260,6 +260,45 @@ def test_project_rename_stores_and_reports_the_title_flow_kept(
     assert rec.title == "Flow kept this"
 
 
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize("command", ["create", "rename"])
+def test_a_catalog_failure_after_flow_saved_still_reports_the_title(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, as_json: bool
+) -> None:
+    """#1804: Flow's write completed, so a failing catalog write keeps the title warning."""
+    from gflow_cli.api.image import describe_result_warning
+    from gflow_cli.errors import DataStoreError
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    kept = ProjectInfo("proj-100", "Flow kept this", title_unconfirmed=True)
+    mock_client = AsyncMock()
+    mock_client.create_project.return_value = kept
+    mock_client.rename_project.return_value = kept
+    mock_client.__aenter__.return_value = mock_client
+    mock_client.__aexit__.return_value = False
+    args = (
+        ["project", "create", "--name", "Requested"]
+        if command == "create"
+        else ["project", "rename", "proj-100", "Requested"]
+    )
+
+    with (
+        patch("gflow_cli.cli_project.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_project._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_project._make_provider_dir", return_value=db_path.parent / "profile"),
+        patch("gflow_cli.cli_project.DataStore.open", side_effect=DataStoreError("catalog locked")),
+    ):
+        result = _split_runner().invoke(main, [*args, *(["--json"] if as_json else [])])
+
+    assert result.exit_code != 0, result.output
+    if as_json:
+        payload = json.loads(result.stdout)
+        assert payload["status"] == "fail"
+        assert payload["error"]["warnings"] == kept.title_warnings()
+    else:
+        assert describe_result_warning(kept.title_warnings()[0]) in " ".join(result.output.split())
+
+
 def test_project_rename_invalid_id(runner: CliRunner) -> None:
     result = runner.invoke(main, ["project", "rename", "bad/id", "New Title"])
     assert result.exit_code == 2
