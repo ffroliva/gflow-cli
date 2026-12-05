@@ -137,13 +137,12 @@ async def sync_project_titles(
     listed), then write the titles that changed, in one transaction."""
     wanted = set(project_ids) if project_ids else None
     titles, pages, truncated = await _collect(read_page, wanted, on_progress)
-    changed: dict[str, str] = {}
-    for pid, title in titles.items():
-        if wanted is not None and pid not in wanted:
-            continue
-        record = repo.get_project(profile_name, pid)
-        if record is not None and record.title != title:
-            changed[pid] = title
+    catalog = repo.project_titles(profile_name)  # one read, not one per listed project
+    changed = {
+        pid: title
+        for pid, title in titles.items()
+        if pid in catalog and catalog[pid] != title and (wanted is None or pid in wanted)
+    }
     if changed and not dry_run:
         repo.update_project_titles(profile_name, changed)
     written = len(changed)

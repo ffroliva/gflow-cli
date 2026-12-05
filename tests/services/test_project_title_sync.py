@@ -58,6 +58,15 @@ def _project(
     )
 
 
+def test_project_titles_reads_one_profiles_catalog_titles(repo: DataRepository) -> None:
+    _project(repo, "p1", "One")
+    _project(repo, "p2", "Two")
+    _project(repo, "p3", "Bob's", profile="bob")
+
+    assert repo.project_titles("alice") == {"p1": "One", "p2": "Two"}
+    assert repo.project_titles("nobody") == {}
+
+
 def _row(pid: str, title: Any) -> list[Any]:
     return [pid, [title, None, [1700000000]]]
 

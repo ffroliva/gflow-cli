@@ -100,6 +100,17 @@ class ProjectsRepo(RepositoryBase):
                     (title, profile_name, flow_project_id),
                 )
 
+    def project_titles(self, profile_name: str) -> dict[str, str | None]:
+        """Every ``{flow_project_id: title}`` the catalog holds for one profile, in one read."""
+        rows = self._store.conn.execute(
+            "SELECT flow_project_id, title FROM projects WHERE profile_name = ?",
+            (profile_name,),
+        ).fetchall()
+        return {
+            str(row["flow_project_id"]): str(row["title"]) if row["title"] is not None else None
+            for row in rows
+        }
+
     def get_project(
         self,
         profile_name: str | None,
