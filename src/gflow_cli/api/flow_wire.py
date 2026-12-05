@@ -4,7 +4,8 @@ The profile's saved cookies (``auth/cookies.read_cookies_for``) go on one GET of
 shell, which carries the page's ``at`` token (``SNlM0e``), session id (``FdrFJe``) and
 build label (``cfb2h``); batchexecute POSTs then execute RPC ``nzlxg`` (credit balance read,
 decoded by ``CreditsInfo.from_nzlxg``), ``HTrJv`` (the model catalog, #1550), ``UpteDb`` (one
-page of the project listing, #1799) or ``pGCYOe`` (media trash/restore mutations, #1363). Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221.
+page of the project listing, #1799) or ``pGCYOe`` (media trash/restore mutations, #1363).
+Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221.
 
 A failure raises :class:`WireReadUnavailable` carrying only an enum reason, and the caller
 (``services/credits.py`` or ``services/media_trash.py``; ``services/doctor.py`` skips its catalog
@@ -17,8 +18,8 @@ remediation hint without entering the credits throttle window. An RPC rejection 
 ``pGCYOe`` raises a typed ``FlowApiError`` rather than falling back.
 
 Nothing here retries a 4xx, follows a redirect, keeps a cookie Flow sets, or executes
-unallowed RPCs outside ``nzlxg``, ``HTrJv``, ``UpteDb`` and ``pGCYOe``. All state is per profile: one account's
-failure never affects another.
+unallowed RPCs outside ``nzlxg``, ``HTrJv``, ``UpteDb`` and ``pGCYOe``. All state is per profile:
+one account's failure never affects another.
 """
 
 from __future__ import annotations

@@ -51,12 +51,6 @@ from gflow_cli.observability import resolves_to_json
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
 # ``gflow_cli.cli_data.run_sync`` (same pattern as ``cli_doctor.run_all``).
 from gflow_cli.services.catalog_sync import ensure_prompts_stored, run_sync
-from gflow_cli.services.project_title_sync import (
-    MAX_TITLE_PAGES,
-    ROUTE as TITLE_SYNC_ROUTE,
-    TitleSyncSummary,
-    sync_titles_from_flow,
-)
 from gflow_cli.services.media_recovery import (
     _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
 )
@@ -65,6 +59,14 @@ from gflow_cli.services.media_recovery import (
     check_media,
     download_media,
     resolve_asset,
+)
+from gflow_cli.services.project_title_sync import (
+    MAX_TITLE_PAGES,
+    TitleSyncSummary,
+    sync_titles_from_flow,
+)
+from gflow_cli.services.project_title_sync import (
+    ROUTE as TITLE_SYNC_ROUTE,
 )
 from gflow_cli.telemetry import CANONICAL_PATH_ATTR
 
