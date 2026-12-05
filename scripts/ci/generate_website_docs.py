@@ -144,6 +144,8 @@ _AUTOLINK_OR_HTML = re.compile(
     r"(?:\s+[^\s\"'>/=]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?)*\s*/?)>"
 )
 _LINK_TOK = re.compile(r"\\[^\n]|!\[|\[|\]")
+_DEST_OPEN = re.compile(r"\]\(\s*$")
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 def _unescape_md(value: str) -> str:
@@ -515,7 +517,11 @@ def _mask_inline_code_and_html(block: str) -> str:
             i += 2
         elif ch == "`":
             i = _mask_code_span(block, out, i)
-        elif ch == "<" and (m := _AUTOLINK_OR_HTML.match(block, i)):
+        elif (
+            ch == "<"
+            and not _DEST_OPEN.search(block, 0, i)  # `](<dest>)` is a destination, not HTML.
+            and (m := _AUTOLINK_OR_HTML.match(block, i))
+        ):
             _blank_span(out, i, m.end())
             i = m.end()
         else:
@@ -576,7 +582,8 @@ def _parse_inline_destination(prose: str, pos: int) -> tuple[int, int, int] | No
 
 
 def _is_relative_target(target: str) -> bool:
-    return bool(target) and not target.startswith("/") and not urlsplit(target).scheme
+    # Regex, not urlsplit: urlsplit raises on a malformed authority such as `https://[x`.
+    return bool(target) and not target.startswith("/") and not _SCHEME.match(target)
 
 
 def _consume_ref_defs(
@@ -666,10 +673,11 @@ def _site_files() -> set[str]:
 
 
 def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Path, Path]) -> str:
-    url = urlsplit(target)
+    decoded = _unescape_md(target)  # Before splitting: `&#47;` holds a '#' that is not a fragment.
+    url = urlsplit(decoded)
     site_path = url.path
     if site_path:
-        decoded_path = unquote(_unescape_md(site_path))
+        decoded_path = unquote(site_path)
         canonical = (source_dir / decoded_path).resolve()
         destination = published.get(canonical)
         if destination is not None:
@@ -679,8 +687,9 @@ def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Pa
                 return target
             kind = "tree" if canonical.is_dir() else "blob"
             path = quote(canonical.relative_to(_REPO).as_posix())
-            suffix = target.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
-            return f"{_GITHUB_REPO}/{kind}/main/{path}{suffix}"
+            suffix = decoded.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
+            # develop: the default branch, which the site deploys from and this script checks.
+            return f"{_GITHUB_REPO}/{kind}/develop/{path}{suffix}"
         elif (dest_dir / decoded_path).resolve() not in published:
             return target  # Leave the unresolved destination intact for --check.
     return url._replace(path=site_path, fragment=re.sub("-{2,}", "-", url.fragment)).geturl()
@@ -753,7 +762,7 @@ def _unresolved_relative_links() -> Iterator[str]:
     for page in sorted(_WEB.rglob("*.md")):
         text = page.read_text(encoding="utf-8")
         for start, _, target in _relative_links(text):
-            path = unquote(_unescape_md(urlsplit(target).path))
+            path = unquote(urlsplit(_unescape_md(target)).path)
             parent = page.parent.relative_to(_WEB).as_posix()
             if path and posixpath.normpath(posixpath.join(parent, path)) not in site_files:
                 line = text.count("\n", 0, start) + 1

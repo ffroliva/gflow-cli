@@ -101,7 +101,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
 
 A live test can be written as Gherkin. This is the required form for a bug whose
 scenario can only happen in a browser — see
-[`skills/issue-resolve/SKILL.md`](https://github.com/ffroliva/gflow-cli/blob/main/skills/issue-resolve/SKILL.md) § The Bug Lane,
+[`skills/issue-resolve/SKILL.md`](https://github.com/ffroliva/gflow-cli/blob/develop/skills/issue-resolve/SKILL.md) § The Bug Lane,
 step 5. It needs **no new machinery**: pytest-bdd (already a dependency) converts every
 Gherkin tag into a pytest marker, so a tagged scenario is filtered by the same
 `addopts` and selected by the same `-m <tier>` as a hand-written e2e test.
@@ -389,7 +389,7 @@ prompts, URLs, or anything else from the served JavaScript.
 ## RPC drift check (#1218)
 
 Every canary comment ends with an `RPC-DRIFT` section. It checks that each id in
-[FLOW_WIRE_RPCS.md](https://github.com/ffroliva/gflow-cli/blob/main/docs/FLOW_WIRE_RPCS.md) is still in the JavaScript flow.google.com serves.
+[FLOW_WIRE_RPCS.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/FLOW_WIRE_RPCS.md) is still in the JavaScript flow.google.com serves.
 It fetches the public shell with **no cookies and no browser**, swaps the shell's
 `/_/js/` module list for the four feature modules, and looks for each id as a quoted
 literal. No RPC is sent, so billed submits are covered at $0. It needs no profile, so it
@@ -401,7 +401,7 @@ title.
 | `OK` | every catalogued id is present. An id found only in the shell's base bundle is listed as "not in the feature modules", never as gone | none |
 | `ID-GONE` | the bundle parsed (it holds descriptors) and catalogued ids are missing from it, even if all of them are | the named ids are missing from the four modules. First load a project page (the spike's `--page` arm) to rule out an id that moved to another module; if it is still absent, it was renamed or removed: update its row |
 | `MODULES-CHANGED` | the feature-module bundle answered 404 | the feature module names moved; relearn them from a project page (the spike's `--page` arm). Says nothing about any single id |
-| `PARSE-CHANGED` | the bundle answered 200 with no `{<key>:"<id>",…}` descriptor. The key is a minified name the check learns from where the catalogued ids sit (build `20261110.00_p0` renamed it `Xa` to `Wa`), so only a change of shape reads here: the 20260929 build held its ids in a constructor, `new _.Gx("<id>",…)`, which this check does not parse | the bundle format changed; the descriptor pattern needs re-deriving ([#1223 spike](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md)). Never reads as `OK` |
+| `PARSE-CHANGED` | the bundle answered 200 with no `{<key>:"<id>",…}` descriptor. The key is a minified name the check learns from where the catalogued ids sit (build `20261110.00_p0` renamed it `Xa` to `Wa`), so only a change of shape reads here: the 20260929 build held its ids in a constructor, `new _.Gx("<id>",…)`, which this check does not parse | the bundle format changed; the descriptor pattern needs re-deriving ([#1223 spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md)). Never reads as `OK` |
 | `INCONCLUSIVE` | nothing was measured: offline, a shell or bundle HTTP error other than a bundle 404 (429, 5xx), a redirect to a page without the app, no build label, a catalog that lost rows or has no `live` row, or the 120 s budget ran out | none; says nothing about Flow |
 
 One renamed module cannot pass for a missing id. On 2026-11-10 the server answered the
@@ -689,7 +689,7 @@ flow.google.com clip lands in that bucket (#1003).
 
 ## See also
 
-- [CONTRIBUTING.md § Test categories](https://github.com/ffroliva/gflow-cli/blob/main/CONTRIBUTING.md#test-categories)
+- [CONTRIBUTING.md § Test categories](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md#test-categories)
 - [DEVELOPMENT.md § E2e gate](DEVELOPMENT.md#e2e-gate-before-merging-develop-main)
 - [docs/DATA_LAYER.md](DATA_LAYER.md)
 - [docs/ARCHITECTURE.md § Testing topology](ARCHITECTURE.md#testing-topology)

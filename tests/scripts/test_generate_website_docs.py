@@ -102,7 +102,7 @@ def test_a_docs_link_to_a_mirrored_root_file_becomes_a_sibling_link() -> None:
     so `../` would leave the docs tree (PR #1237 review). Fragment and query survive."""
     out = _gen.render("USAGE.md", "see [KI](../KNOWN_ISSUES.md#a-b) and [C](../CHANGELOG.md)")
     assert "](KNOWN_ISSUES.md#a-b)" in out
-    assert "](https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md)" in out
+    assert "](https://github.com/ffroliva/gflow-cli/blob/develop/CHANGELOG.md)" in out
 
 
 def test_a_relative_anchor_takes_the_mkdocs_slug() -> None:
@@ -118,20 +118,20 @@ def test_a_relative_anchor_takes_the_mkdocs_slug() -> None:
 @pytest.mark.parametrize(
     ("source", "target", "expected"),
     [
-        ("SYNTHETIC.md", "../PLAN.md#phase--7", "blob/main/PLAN.md#phase--7"),
-        ("USAGE.md", "../src/gflow_cli/cli.py", "blob/main/src/gflow_cli/cli.py"),
-        ("USAGE.md", "../src/gflow_cli/mcp/", "tree/main/src/gflow_cli/mcp"),
-        ("USAGE.md", "FLOW_WIRE_RPCS.md", "blob/main/docs/FLOW_WIRE_RPCS.md"),
+        ("SYNTHETIC.md", "../PLAN.md#phase--7", "blob/develop/PLAN.md#phase--7"),
+        ("USAGE.md", "../src/gflow_cli/cli.py", "blob/develop/src/gflow_cli/cli.py"),
+        ("USAGE.md", "../src/gflow_cli/mcp/", "tree/develop/src/gflow_cli/mcp"),
+        ("USAGE.md", "FLOW_WIRE_RPCS.md", "blob/develop/docs/FLOW_WIRE_RPCS.md"),
         (
             "USAGE.md",
             "superpowers/spikes/2026-11-10-rpc-descriptor-churn.md",
-            "blob/main/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md",
+            "blob/develop/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md",
         ),
-        ("KNOWN_ISSUES.md", "PLAN.md", "blob/main/PLAN.md"),
+        ("KNOWN_ISSUES.md", "PLAN.md", "blob/develop/PLAN.md"),
         (
             "KNOWN_ISSUES.md",
             "docs/INDEX.md#topic--shortcuts",
-            "blob/main/docs/INDEX.md#topic--shortcuts",
+            "blob/develop/docs/INDEX.md#topic--shortcuts",
         ),
     ],
 )
@@ -224,7 +224,7 @@ def test_escaped_backticks_and_link_titles_do_not_hide_or_invent_links(
         r'[Guide](USER_GUIDE.md "See [missing](missing.md)").'
     )
     rendered = _gen.render("GUIDE.md", text)
-    assert "](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)" in rendered
+    assert "](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md)" in rendered
     assert "[missing](missing.md)" in rendered
     (web / "GUIDE.md").write_text(rendered, encoding="utf-8")
     assert _gen.main(["--check"]) == 0
@@ -250,7 +250,7 @@ def test_reference_definitions_and_markdown_escaped_destinations(
         "[e]: part\\(1\\).md#a--b\n"
     )
     rendered = _gen.render("SYNTHETIC.md", source)
-    assert "[p]: https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md#s--1" in rendered
+    assert "[p]: https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#s--1" in rendered
     assert "[Escaped](part%281%29.md#a-b)" in rendered
     assert "[Pct](part%281%29.md#a-b)" in rendered
     assert "[e]: part%281%29.md#a-b" in rendered
@@ -285,9 +285,9 @@ def test_nested_parens_indented_code_block_boundaries_and_char_refs(
     )
     rendered = _gen.render("SYNTHETIC.md", source)
     assert "    [IndentedCode](missing.md)" in rendered
-    assert "](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)" in rendered
+    assert "](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md)" in rendered
     assert (
-        "[Nested](https://github.com/ffroliva/gflow-cli/blob/main/docs/plan%28v1%28draft%29%29.md)"
+        "[Nested](https://github.com/ffroliva/gflow-cli/blob/develop/docs/plan%28v1%28draft%29%29.md)"
         in rendered
     )
     assert "[Entity](caf%C3%A9.md#a-b)" in rendered
@@ -314,7 +314,7 @@ def test_list_item_continuation_paragraph_links_are_rewritten_and_checked(
     ordered = "1.  Item\n\n    [Plan](../PLAN.md)\n"
     assert [t for _, _, t in _gen._relative_links(ordered)] == ["../PLAN.md"]
     assert _gen.render("SYNTHETIC.md", ordered) == (
-        "1.  Item\n\n    [Plan](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)\n"
+        "1.  Item\n\n    [Plan](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md)\n"
     )
 
     bullet = "- Item\n\n    [Plan](../PLAN.md)\n"
@@ -352,7 +352,7 @@ def test_fenced_code_block_after_indented_code_block_is_masked(
     with_after = f"{only_fence}[After](../PLAN.md)\n"
     assert [t for _, _, t in _gen._relative_links(with_after)] == ["../PLAN.md"]
     assert _gen.render("SYNTHETIC.md", with_after) == (
-        f"{only_fence}[After](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)\n"
+        f"{only_fence}[After](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md)\n"
     )
 
     no_blank = "    example\n```\n[Example](missing.md)\n```\n[After](../PLAN.md)\n"
@@ -425,3 +425,36 @@ def test_fenced_code_block_after_indented_code_block_is_masked(
 )
 def test_commonmark_container_fence_and_inline_edge_cases(source: str, expected: list[str]) -> None:
     assert [t for _, _, t in _gen._relative_links(source)] == expected
+
+
+def test_link_destination_edge_cases_are_rewritten_and_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "PLAN.md").touch()
+    (docs / "src").mkdir()
+    (docs / "USER_GUIDE.md").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+    gh = "https://github.com/ffroliva/gflow-cli"
+
+    # An angle-bracket destination is a link, not an HTML tag.
+    angle = "[Sources](<src>)\n"
+    assert [t for _, _, t in _gen._relative_links(angle)] == ["src"]
+    assert _gen.render("SYNTHETIC.md", angle) == f"[Sources](<{gh}/tree/develop/docs/src>)\n"
+
+    # A malformed external URL is skipped without aborting the scan.
+    bad_url = "[Draft](https://[example) then [Plan](../PLAN.md)\n"
+    assert [t for _, _, t in _gen._relative_links(bad_url)] == ["../PLAN.md"]
+
+    # Character references decode before the URL is split at '#'.
+    entity = "[Guide](..&#47;docs&#47;USER_GUIDE.md)\n"
+    assert _gen.render("SYNTHETIC.md", entity) == f"[Guide]({gh}/blob/develop/docs/USER_GUIDE.md)\n"
+    (web / "SYNTHETIC.md").write_text("[Guide](missing&#47;page.md)\n", encoding="utf-8")
+    assert list(_gen._unresolved_relative_links()) == [
+        "UNRESOLVED-LINK: website/docs/SYNTHETIC.md:1: missing&#47;page.md"
+    ]

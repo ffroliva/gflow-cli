@@ -171,7 +171,7 @@ place today:
   `PUBLIC_ERROR_UNUSUAL_ACTIVITY` is `WafRejectionError` (exit 10), never retryable, and its
   `charged` / `next_action` depend on the scale. The scales measured to spend no credits (1080p,
   720p and the 270p GIF for video, 2K for image;
-  [spike](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
+  [spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-29-export-billing-720p-270p.md)) read `no` / `wait`;
   4K (a 4K video bills on click; 4K image billing is unmeasured and treated
   the same), and a refusal on the `jwpduf` status poll, which
   runs after Flow accepted the export, read `maybe` / `reconcile`. No `retry_after` is given: no

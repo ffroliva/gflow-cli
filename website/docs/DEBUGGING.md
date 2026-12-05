@@ -2,7 +2,7 @@
 
 > Where to look and which tool to reach for when something breaks. Per-release
 > evidence (e.g. live verification runs) lives in sibling docs like
-> [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/LIVE_VERIFICATION_v0.7.0.md). This file is
+> [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md). This file is
 > evergreen.
 
 ## Quick reference
@@ -45,7 +45,7 @@ Confirm by checking for `ui_automation.image_mode_entered` in the log; if it
 is missing, the mode switch did not run.  If `image_mode_entered` is present
 but `batch_response_seen` is still missing, the remaining hypothesis is the
 historical UI-flake noted in
-[`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/LIVE_VERIFICATION_v0.7.0.md#open-follow-ups-not-blocking-v070)
+[`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md#open-follow-ups-not-blocking-v070)
 (transient overlay swallowed the arrow-forward click).
 
 **Two extra artifact file names worth searching for in the out dir** when the
@@ -275,7 +275,7 @@ For health probes from a worker process, use
 
 ## Reproducing image gen end-to-end
 
-See [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/LIVE_VERIFICATION_v0.7.0.md) for the
+See [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md) for the
 canonical example. Short form:
 
 ```bash
@@ -372,7 +372,7 @@ remediations. The most-hit categories:
 - [`AUTHENTICATION.md`](AUTHENTICATION.md) — sign-in flow details
 - [`DEVELOPMENT.md`](DEVELOPMENT.md) — branching, PRs, quality gates
 - [`USAGE.md`](USAGE.md) — CLI surface
-- [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/main/docs/LIVE_VERIFICATION_v0.7.0.md) —
+- [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md) —
   per-release end-to-end evidence
 - `/gflow:known-issues` — surface open known issues from the CLI
 - `/gflow:check` — local quality gate (lint, format, types, tests)
