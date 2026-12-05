@@ -170,7 +170,7 @@ def test_link_examples_in_inline_code_and_fences_are_literal() -> None:
     literal = (
         f"`{example}` and ``a ` {example}``\n"
         f"````md\n```\n{example}\n````\n"
-        f"> ~~~markdown\n> {example}\n> ~~~~\n"
+        f"> ~~~markdown\n> {example}\n> ~~~\n"
     )
     assert _gen.render("USAGE.md", literal + "[`real`](#a--b)") == literal + "[`real`](#a-b)"
 
@@ -354,6 +354,12 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         # Text after the destination makes the line prose, so its inline link is scanned.
         ("Text\n[g]: FOO.md [d](bar.md)\n", ["bar.md"]),
         ("[r]: FOO.md and [Broken](missing.md)\n", ["missing.md"]),
+        # Titles are greedy, as the renderer reads them: each line below is one definition.
+        ("[a]: A.md 'it's'\n", ["A.md"]),
+        ('[a]: A.md "a "b" c"\n', ["A.md"]),
+        ("[a]: A.md (see (x))\n", ["A.md"]),
+        ("[a]: A.md (see [d](B.md))\n", ["A.md"]),
+        ('[a]: A.md "t"   \n', ["A.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
@@ -390,9 +396,17 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ("<!--\n```markdown\n-->\n[L](FOO.md)\n", ["FOO.md"]),
         # Closed after the comment, superfences renders it as code, so the link inside is code.
         ("<!--\n```\n-->\n[X](missing.md)\n```\n\n[L](FOO.md)\n", ["FOO.md"]),
-        ("```\n~~~\n[X](missing.md)\n~~~\n[L](FOO.md)\n", ["FOO.md"]),
         ("```\n[X](missing.md)\n```\n```\n[L](FOO.md)\n", ["FOO.md"]),
         ("```[L](FOO.md)\n", ["FOO.md"]),
+        # Measured on the site's renderer: a fence closes only on the same marker at the same
+        # length, and after one that never closes, no later line opens a fence.
+        ("```\n~~~\n[X](B.md)\n~~~\n[L](A.md)\n", ["B.md", "A.md"]),
+        ("```\n[X](B.md)\n````\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        ("~~~~\n[X](B.md)\n~~~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        ("````\n[X](B.md)\n```\n````\n\n[L](A.md)\n", ["A.md"]),
+        ("``` `x` [L](A.md)\n\n```\n[M](B.md)\n```\n\n[N](C.md)\n", ["A.md", "C.md"]),
+        ("```\n[X](B.md)\n```\n\n```\n[Y](C.md)\n\n[L](A.md)\n", ["C.md", "A.md"]),
+        ("> ```\n> [X](B.md)\n> ```\n\n[L](A.md)\n", ["A.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:

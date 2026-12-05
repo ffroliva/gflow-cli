@@ -139,7 +139,8 @@ _INLINE = re.compile(
 # A definition ends at its optional title; text after the destination makes the line prose.
 _REF_DEF = re.compile(
     r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))"
-    r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$",
+    # Titles are greedy, as Python-Markdown reads them: "a "b" c" and (see (x)) are one title.
+    r"(?:[ \t]+(?:\"[^\n]*\"|'[^\n]*'|\([^\n]*\)))?[ \t]*$",
     re.MULTILINE,
 )
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
@@ -167,41 +168,28 @@ def _mask(text: str) -> str:
 
 
 def _mask_fences(lines: list[str]) -> str:
-    # The renderer shows a fence that never closes as text, so an opener masks only when a closing
-    # line follows: closers[i] is the longest bare ``` and ~~~ line after line i.
-    closers = [(0, 0)] * (len(lines) + 1)
-    for i in range(len(lines) - 1, -1, -1):
-        m = _FENCE.match(lines[i])
-        ticks, tildes = closers[i + 1]
-        if m and not lines[i][m.end() :].strip():
-            if m[1][0] == "`":
-                ticks = max(ticks, len(m[1]))
-            else:
-                tildes = max(tildes, len(m[1]))
-        closers[i] = (ticks, tildes)
+    # As the site's superfences measured: a fence closes only on a bare line of the same marker,
+    # same length; one that never closes renders as text, and no later line opens a fence.
     out: list[str] = []
-    fence = ""
-    for i, line in enumerate(lines):
-        m = _FENCE.match(line)
-        if fence:
-            if (
-                m
-                and m[1][0] == fence[0]
-                and len(m[1]) >= len(fence)
-                and not line[m.end() :].strip()
-            ):
-                fence = ""
-        elif (
-            m
-            and not (m[1][0] == "`" and "`" in line[m.end() :])
-            and closers[i + 1]["`~".index(m[1][0])] >= len(m[1])
-        ):
-            fence = m[1]
-        else:
-            out.append(line)
+    i = 0
+    while i < len(lines):
+        m = _FENCE.match(lines[i])
+        if not m or (m[1][0] == "`" and "`" in lines[i][m.end() :]):
+            out.append(lines[i])
+            i += 1
             continue
-        out.append(re.sub(r"[^\n]", " ", line))
+        end = next((j for j in range(i + 1, len(lines)) if _closes(lines[j], m[1])), None)
+        if end is None:
+            out.extend(lines[i:])
+            break
+        out.extend(re.sub(r"[^\n]", " ", line) for line in lines[i : end + 1])
+        i = end + 1
     return "".join(out)
+
+
+def _closes(line: str, fence: str) -> bool:
+    m = _FENCE.match(line)
+    return bool(m) and m[1] == fence and not line[m.end() :].strip()
 
 
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
