@@ -128,20 +128,22 @@ def _unescape_md(value: str) -> str:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
-# The opener headers superfences accepts, as measured: a language, then {attrs} or only its own
-# options with valid values. A header it rejects is text. A header read differently from the
-# renderer shifts how the fences after it pair, so the grammar follows the renderer's for every
-# header form the docs use. One known gap: superfences ignores a stray quote or digit after the
-# last option (title="a" "), which this grammar rejects.
+# A fence opens only on a header superfences accepts; a header it rejects is text, and reading
+# one differently shifts how the fences after it pair. Its two passes, ported: the header shape
+# (RE_NESTED_FENCE_START), a language and then {attrs} or options each ending at a space or the
+# end of the line, and then each option read again (RE_OPTIONS) and checked against the three
+# the site's highlighter accepts. Text between options that is not one is ignored.
 _FENCE_INFO = re.compile(
-    r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?:[ \t]*(?:"
-    # A bare title takes its own name as its value; linenums and hl_lines need one.
-    r"title(?:=(?:\"[^\"\n]*\"|'[^'\n]*')|(?=[ \t]|$))"
-    r"|hl_lines=([\"'])\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*\1"
-    # linenums is checked by prefix: a value that starts with a digit is accepted.
-    r"|linenums=([\"'])\d(?:(?!\2)[^\n])*\2"
-    r"))*)[ \t]*"
+    r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?P<options>(?:[ \t]*"
+    r"[a-zA-Z][a-zA-Z0-9_]*(?:=([\"']).*?\2)?(?=[ \t]|$))+))?[ \t]*"
 )
+_OPTION = re.compile(r"([a-zA-Z][a-zA-Z0-9_]*)(?:=([\"'])(.*?)\2)?")
+# A bare option takes its own name as its value; linenums is checked by prefix only.
+_OPTION_VALUE = {
+    "title": re.compile(""),
+    "hl_lines": re.compile(r"\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*$"),
+    "linenums": re.compile(r"\d"),
+}
 # A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
 # a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
 _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
@@ -197,7 +199,7 @@ def _mask_fences(lines: list[str]) -> str:
     i = 0
     while i < len(lines):
         m = _FENCE.match(view[i])
-        if not m or not _FENCE_INFO.fullmatch(view[i][m.end() :].rstrip("\r\n")):
+        if not m or not _opens_fence(view[i][m.end() :].rstrip("\r\n")):
             i += 1
             continue
         found = _fence_end(view, i, m)
@@ -208,6 +210,15 @@ def _mask_fences(lines: list[str]) -> str:
             out[i : end + 1] = (re.sub(r"[^\r\n]", " ", line) for line in lines[i : end + 1])
         i = end + 1
     return "".join(out)
+
+
+def _opens_fence(header: str) -> bool:
+    shape = _FENCE_INFO.fullmatch(header)
+    if not shape:
+        return False
+    # A repeated option keeps its last value, as superfences collects them into a dict.
+    values = {o[1]: o[3] if o[2] else o[1] for o in _OPTION.finditer(shape["options"] or "")}
+    return all(k in _OPTION_VALUE and _OPTION_VALUE[k].match(v) for k, v in values.items())
 
 
 def _fence_end(lines: list[str], start: int, opener: re.Match[str]) -> tuple[int, bool] | None:

@@ -481,6 +481,22 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ('```py hl_lines="1 2-3"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ('```title="x"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ('```py title="a"linenums="1"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        # Each option ends at a space or the end of the line; a value may run on to a later quote
+        # that does, and superfences then reads its options again and ignores what is not one.
+        ('~~~python hl_lines="1"title\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        ("~~~python title=\"a\"title='b'\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
+        ('~~~python linenums="1"title\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        ('~~~python title="a" - "\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('~~~python title="a" "title"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ("~~~python title='b'\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        # hl_lines must be whole numbers and ranges, not only start with a digit.
+        ('~~~python hl_lines="1x"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        ('~~~python hl_lines="1-2-3"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        # A repeated option keeps its last value.
+        ('~~~python hl_lines hl_lines="1"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('~~~python hl_lines="1" hl_lines\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        # A closing fence may carry trailing spaces or tabs.
+        ("~~~\n[x](B.md)\n~~~  \n\n[r](A.md)\n", ["A.md"]),
         # A bare title takes its own name as its value; bare linenums and hl_lines are refused.
         ("~~~python title\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
         ("~~~python linenums\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
