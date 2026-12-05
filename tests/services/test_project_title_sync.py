@@ -235,9 +235,7 @@ async def test_an_empty_first_page_is_an_account_with_no_projects(
     assert not summary.truncated
 
 
-@pytest.mark.parametrize(
-    "frame", ["rows", {}, {"rows": []}, [None, "tok-2"], ["rows", None]]
-)
+@pytest.mark.parametrize("frame", ["rows", {}, {"rows": []}, [None, "tok-2"], ["rows", None]])
 @pytest.mark.parametrize("first_page", [True, False])
 async def test_a_page_whose_rows_slot_is_not_a_list_is_unparseable(
     repo: DataRepository, frame: Any, first_page: bool

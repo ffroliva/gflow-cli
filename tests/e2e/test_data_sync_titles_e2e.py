@@ -8,9 +8,10 @@ asserts:
    Flow before that run, because a direct read records the host itself.
 2. A dry run over the whole listing reads ``ceil(listed / 100)`` pages (more than one when the
    account lists more than 100 projects), writes nothing and is not truncated.
-3. Seeded with one project Flow lists, under a stale title, a ``--project`` run reads one
-   page (the project is on page 1), takes Flow's title, and keeps ``source`` and
-   ``created_at`` (#1022); no other listed project is inserted. A second run writes nothing.
+3. Seeded with one project Flow lists, under a stale title, and with the host now pinned to
+   flow.google.com, a ``--project`` run reads one page (the project is on page 1), takes
+   Flow's title, and keeps ``source`` and ``created_at`` (#1022); no other listed project is
+   inserted. A second run writes nothing.
 4. With direct reads switched off (``GFLOW_CLI_WIRE_READS=0``) the command says so (exit 11,
    ``ConfigurationError``, ``charged: no``) and the stale title stays.
 
@@ -106,7 +107,9 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     observed = profile_store.observed_host_for(profile_name)  # a file read, no request
     if observed is None or observed.host != "flow.google.com":
         pytest.skip("the profile has not observed flow.google.com; run `gflow credits` once")
-    env = e2e_env | {"GFLOW_CLI_FLOW_HOST": "auto"}  # routing from the observation alone
+    # Routing from the observation alone: the host stays ``auto``. Direct reads are pinned on
+    # (off by default on macOS); that gate refuses on the title route, it does not pick it.
+    env = e2e_env | {"GFLOW_CLI_FLOW_HOST": "auto", "GFLOW_CLI_WIRE_READS": "1"}
     db = Path(e2e_env["GFLOW_CLI_DB_PATH"])
 
     # 1-2. The first request of the test: routing and paging, on an empty catalog.
@@ -138,6 +141,8 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
             )
         )
     args = ["data", "sync", "--names", "--json", "--project", project_id]
+    # Routing is asserted above; the runs below pin the host, so only the title route is tested.
+    env = env | {"GFLOW_CLI_FLOW_HOST": "flow.google.com"}
 
     # Unavailable first, so the stale title is still there to prove "changes nothing".
     off = _run(args, env | {"GFLOW_CLI_WIRE_READS": "0"})
