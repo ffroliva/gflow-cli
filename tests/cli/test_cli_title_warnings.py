@@ -369,3 +369,31 @@ def test_image_batches_report_a_title_flow_did_not_keep(
     assert result.exit_code == 0, result.output
     line = describe_result_warning(_project(True).title_warnings()[0])
     assert (line in " ".join(result.output.split())) is unconfirmed
+
+
+def test_t2v_id_output_keeps_stdout_bare_and_warns_on_stderr(tmp_path: Path) -> None:
+    """#1804: ``-o id`` prints only the media id; the title warning goes to stderr."""
+    import inspect
+
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.cli import main
+
+    client = MagicMock(spec=FlowApiClient)
+    client.create_project = AsyncMock(return_value=_project(True))
+    client.generate_video = AsyncMock(return_value=_result(tmp_path))
+    split = {"mix_stderr": False} if "mix_stderr" in inspect.signature(CliRunner).parameters else {}
+    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.data.recorder.OperationRecorder.open", return_value=FakeVideoRecorder()),
+        patch("gflow_cli.api.client.FlowApiClient.__aenter__", new_callable=AsyncMock) as enter,
+        patch("gflow_cli.api.client.FlowApiClient.__aexit__", AsyncMock(return_value=False)),
+    ):
+        enter.return_value = client
+        result = CliRunner(**split).invoke(main, [*args, "-o", "id"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "m1\n"
+    line = describe_result_warning(_project(True).title_warnings()[0])
+    assert line in " ".join(result.stderr.split())

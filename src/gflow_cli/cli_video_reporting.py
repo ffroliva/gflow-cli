@@ -96,6 +96,7 @@ def _emit_video_result(  # noqa: PLR0913
     st = result.status
     reasons = ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
     if output_format == OutputFormat.ID.value:
+        print_result_warnings(Console(stderr=True), warnings or [])  # stdout stays the id
         if not st.succeeded:
             Console(stderr=True).print(f"[red]{noun} failed:[/red] {escape(reasons)}")
             raise SystemExit(1)
@@ -384,6 +385,7 @@ def _report_migrated_extend(  # noqa: PLR0913
     ok = target is not None
     rendered = str(target) if target is not None else None
     if output_format == OutputFormat.ID.value:
+        print_result_warnings(Console(stderr=True), warnings or [])  # stdout stays the id
         if not ok:
             raise FlowApiError("Extend failed to render")
         click.echo(record.media_id)

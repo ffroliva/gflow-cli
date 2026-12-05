@@ -264,3 +264,63 @@ def test_project_rename_invalid_id(runner: CliRunner) -> None:
     result = runner.invoke(main, ["project", "rename", "bad/id", "New Title"])
     assert result.exit_code == 2
     assert "project id must be 1-128 chars" in result.output
+
+
+def _split_runner() -> CliRunner:
+    """A runner with stderr apart from stdout on every Click version pyproject allows."""
+    import inspect
+
+    if "mix_stderr" in inspect.signature(CliRunner.__init__).parameters:
+        return CliRunner(mix_stderr=False)  # type: ignore[call-arg]  # Click < 8.2
+    return CliRunner()
+
+
+@pytest.mark.parametrize("command", ["create", "rename"])
+def test_project_id_output_keeps_stdout_bare_and_warns_on_stderr(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """#1804: ``-o id`` prints only the id; a title Flow did not keep goes to stderr."""
+    from gflow_cli.api.image import describe_result_warning
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    kept = ProjectInfo("proj-100", "Flow kept this", title_unconfirmed=True)
+    mock_client = AsyncMock()
+    mock_client.create_project.return_value = kept
+    mock_client.rename_project.return_value = kept
+    mock_client.__aenter__.return_value = mock_client
+    args = (
+        ["project", "create", "--name", "Requested"]
+        if command == "create"
+        else ["project", "rename", "proj-100", "Requested"]
+    )
+
+    with (
+        patch("gflow_cli.cli_project.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_project._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_project._make_provider_dir", return_value=db_path.parent / "profile"),
+    ):
+        result = _split_runner().invoke(main, [*args, "-o", "id"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "proj-100\n"
+    assert describe_result_warning(kept.title_warnings()[0]) in " ".join(result.stderr.split())
+
+
+def test_project_create_prints_a_title_with_brackets_literally(
+    runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A title is text, not Rich markup."""
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    mock_client = AsyncMock()
+    mock_client.create_project.return_value = ProjectInfo("proj-200", "[draft] cut")
+    mock_client.__aenter__.return_value = mock_client
+
+    with (
+        patch("gflow_cli.cli_project.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_project._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_project._make_provider_dir", return_value=db_path.parent / "profile"),
+    ):
+        result = runner.invoke(main, ["project", "create", "--name", "[draft] cut"])
+
+    assert result.exit_code == 0, result.output
+    assert "(title: [draft] cut)" in result.output

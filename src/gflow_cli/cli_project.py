@@ -205,10 +205,11 @@ def create_subcommand(
             )
         elif output_format == "id":
             click.echo(project_id)
+            print_result_warnings(Console(stderr=True), title_warnings)  # stdout stays the id
         else:
             console.print(
                 f"[green]Project created:[/green] [bold]{project_id}[/bold] "
-                f"(title: {project_title})"
+                f"(title: {escape(project_title)})"
             )
             print_result_warnings(console, title_warnings)
 
@@ -263,6 +264,7 @@ def rename_subcommand(
             )
         elif output_format == "id":
             click.echo(project_id)
+            print_result_warnings(Console(stderr=True), title_warnings)  # stdout stays the id
         else:
             console.print(
                 f"[green]Renamed project[/green] [bold]{project_id}[/bold] "
