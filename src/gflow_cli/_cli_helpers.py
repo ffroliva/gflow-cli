@@ -108,6 +108,7 @@ __all__ = [
     "command_tree",
     "help_json_path",
     "default_project",
+    "ensure_project",
     "out_file_option",
     "output_format_option",
     "print_result_warnings",
@@ -443,6 +444,19 @@ def slugify_project_name(prompt: str | None, prefix: str = "gflow") -> str:
 
     slug = slug[:40].rstrip("-")
     return slug or f"{prefix}-project"
+
+
+async def ensure_project(
+    client: Any, project_id: str | None, title: str
+) -> tuple[str, list[dict[str, str]]]:
+    """The project a command runs in, and the result warnings from creating it (#1804).
+
+    ``project_id`` as given; else a new project titled ``title``, whose
+    ``project_title_unconfirmed`` warning is returned when Flow kept another title."""
+    if project_id is not None:
+        return project_id, []
+    created = await client.create_project(title=title)
+    return created.project_id, [*created.title_warnings()]
 
 
 def print_result_warnings(console: Console, warnings: list[dict[str, str]]) -> None:

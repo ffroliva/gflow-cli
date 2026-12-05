@@ -22,6 +22,7 @@ from gflow_cli._cli_helpers import (
     client_visibility,
     default_project,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     spends_credits,
     ui_surface_visibility,
@@ -167,6 +168,7 @@ async def _run_upload(
 
 
 def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: bool) -> None:
+    title_warnings = [*project.title_warnings()]  # #1804
     if as_json:
         ext = extension_from_magic(data[:12]) or ""  # validated: always a known image
         json_output.emit(
@@ -179,6 +181,7 @@ def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: boo
                 "display_name": asset.display_name,
                 "width": asset.width or None,  # null when the header is unreadable
                 "height": asset.height or None,
+                **({"warnings": title_warnings} if title_warnings else {}),
             }
         )
         return
@@ -188,6 +191,7 @@ def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: boo
         f"[dim]Dimensions:[/dim] {asset.width} x {asset.height}  "
         f"[dim]Project:[/dim] {project.project_id}",
     )
+    print_result_warnings(console, title_warnings)
 
 
 async def _upload(

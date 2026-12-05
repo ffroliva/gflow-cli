@@ -15,6 +15,7 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    ensure_project,
     no_max_credits_option,
     out_file_option,
     output_format_option,
@@ -93,12 +94,9 @@ async def _edit_and_report(
     title_warnings: list[dict[str, str]] = []  # #1804
     try:
         async with FlowApiClient(profile_dir=profile_dir, out_dir=out_dir) as client:
-            if project_id is None:
-                created = await client.create_project(
-                    title=project_name or slugify_project_name(request.prompt)
-                )
-                project_id = created.project_id
-                title_warnings = [*created.title_warnings()]
+            project_id, title_warnings = await ensure_project(
+                client, project_id, project_name or slugify_project_name(request.prompt)
+            )
 
             def on_started(started: VideoStarted) -> None:
                 started_media_ids.append(started.media_id)
