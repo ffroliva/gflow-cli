@@ -388,6 +388,8 @@ def test_a_link_outside_the_repository_is_left_as_written(
         # The renderer shows an unclosed fence as text, so it masks nothing.
         ("```\n[L](FOO.md)\n", ["FOO.md"]),
         ("<!--\n```markdown\n-->\n[L](FOO.md)\n", ["FOO.md"]),
+        # Closed after the comment, superfences renders it as code, so the link inside is code.
+        ("<!--\n```\n-->\n[X](missing.md)\n```\n\n[L](FOO.md)\n", ["FOO.md"]),
         ("```\n~~~\n[X](missing.md)\n~~~\n[L](FOO.md)\n", ["FOO.md"]),
         ("```\n[X](missing.md)\n```\n```\n[L](FOO.md)\n", ["FOO.md"]),
         ("```[L](FOO.md)\n", ["FOO.md"]),

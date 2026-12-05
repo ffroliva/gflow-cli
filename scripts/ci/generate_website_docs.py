@@ -158,8 +158,9 @@ def _mask(text: str) -> str:
     shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies,
     multi-line code spans and a ``](`` in prose with no link text are scanned as links, so a
     link-shaped example there is rewritten or fails ``--check`` loudly. Missed without a warning: a
-    link whose ``](`` and destination sit on two lines, parentheses nested three deep, and a fence
-    opened inside an HTML comment and closed after it. Upgrade only when a page needs one of these.
+    link whose ``](`` and destination sit on two lines, and parentheses nested three deep. Upgrade
+    only when a page needs one of these. A fence opened inside an HTML comment and closed after it
+    is masked on purpose: the site's superfences renders the lines between as a code block.
     """
     # Code spans first, so a backticked `<!--` does not open a comment.
     return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(text.splitlines(True))))
