@@ -336,6 +336,8 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         # A backticked comment opener does not open a comment.
         ("`<!--` [L](FOO.md) `-->`\n", ["FOO.md"]),
         ("<!-- [Hidden](missing.md) -->\n[L](FOO.md)\n", ["FOO.md"]),
+        # Text after a comment that closes mid-line is not a reference definition.
+        ("Text <!--\n--> [r]: missing.md\n[s]: FOO.md\n", ["FOO.md"]),
         ("> [r]: FOO.md\n", ["FOO.md"]),
         ("[Abs](/site/page.md) [L](FOO.md)\n", ["FOO.md"]),
     ],
@@ -367,6 +369,8 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ("``` `x` [L](FOO.md)\n[M](BAR.md)\n", ["FOO.md", "BAR.md"]),
         # A fence line with an info string does not close an open fence.
         ("```\n```py\n[X](missing.md)\n```\n[L](FOO.md)\n", ["FOO.md"]),
+        # A tilde fence does not close a backtick fence.
+        ("```\n~~~\n[X](missing.md)\n```\n[L](FOO.md)\n", ["FOO.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:
@@ -399,9 +403,9 @@ def test_file_lookups_are_case_exact_on_every_platform(
     (docs / "USAGE.md").touch()
     (web / "USAGE.md").touch()
     (tmp_path / "PLAN.md").touch()
-    # A case mismatch names no file on a case-sensitive host, so it is left for --check.
-    assert _gen.render("GUIDE.md", "[u](usage.md) [p](../plan.md)\n") == (
-        "[u](usage.md) [p](../plan.md)\n"
+    # A case mismatch or a trailing dot names no file on a case-sensitive host: left for --check.
+    assert _gen.render("GUIDE.md", "[u](usage.md) [p](../plan.md) [d](../PLAN.md.)\n") == (
+        "[u](usage.md) [p](../plan.md) [d](../PLAN.md.)\n"
     )
 
 
@@ -411,6 +415,32 @@ def test_an_unmirrored_image_links_to_the_raw_file(
     docs, _ = _site(tmp_path, monkeypatch)
     (docs / "assets").mkdir()
     (docs / "assets" / "shot.png").touch()
-    assert _gen.render("GUIDE.md", "![s](assets/shot.png)\n") == (
-        "![s](https://github.com/ffroliva/gflow-cli/raw/develop/docs/assets/shot.png)\n"
+    (docs / "assets" / "LOGO.PNG").touch()
+    raw = "https://github.com/ffroliva/gflow-cli/raw/develop/docs/assets"
+    assert _gen.render("GUIDE.md", "![s](assets/shot.png) ![l](assets/LOGO.PNG)\n") == (
+        f"![s]({raw}/shot.png) ![l]({raw}/LOGO.PNG)\n"
     )
+
+
+def test_links_are_rewritten_in_document_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _site(tmp_path, monkeypatch)
+    (tmp_path / "PLAN.md").touch()
+    plan = "https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md"
+    # A reference definition is found by a second pattern but must still land in place.
+    source = "[p]: ../PLAN.md\n\n[Plan](../PLAN.md#s)\n"
+    assert _gen.render("GUIDE.md", source) == f"[p]: {plan}\n\n[Plan]({plan}#s)\n"
+
+
+def test_check_line_numbers_and_percent_encoded_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, web = _site(tmp_path, monkeypatch)
+    (web / "MY PAGE.md").touch()
+    (web / "GUIDE.md").write_text(
+        "<!--\nnote\n-->\n[ok](MY%20PAGE.md)\n[bad](missing.md)\n", encoding="utf-8"
+    )
+    assert list(_gen._unresolved_relative_links()) == [
+        "UNRESOLVED-LINK: website/docs/GUIDE.md:5: missing.md"
+    ]

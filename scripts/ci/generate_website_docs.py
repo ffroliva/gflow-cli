@@ -143,7 +143,8 @@ _RAW_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
 
 
 def _blank(m: re.Match[str]) -> str:
-    return re.sub(r"[^\n]", " ", m[0])
+    # Newlines go too: a comment opened mid-line does not start a new line where it closes.
+    return " " * len(m[0])
 
 
 def _mask(text: str) -> str:
@@ -195,13 +196,12 @@ def _site_files() -> set[str]:
 
 
 def _existing(path: Path) -> Path | None:
-    """The resolved path if it exists as spelled. Windows matches names case-insensitively, but the
-    published site and Linux CI do not, so a spelling that differs only in case names no file."""
+    """The resolved path if it exists exactly as spelled. Windows also matches another case, an 8.3
+    short name or a trailing dot, which the published site and Linux CI do not, so those name no
+    file. ``_REPO`` is resolved and the repository tracks no symlinks, so a real file compares
+    equal."""
     resolved = path.resolve()
-    spelled = os.path.normpath(path)
-    if not resolved.exists() or (
-        str(resolved) != spelled and str(resolved).lower() == spelled.lower()
-    ):
+    if not resolved.exists() or str(resolved) != os.path.normpath(path):
         return None
     return resolved
 
