@@ -11,6 +11,11 @@ The anonymization map here is the sibling of the FORBIDDEN patterns in
 ``check_website_docs_pii.py``: this produces clean output, that proves it clean.
 Keep the two in sync.
 
+Relative links are resolved against the canonical file: a link to a published page becomes
+a site-relative path, and a link to any other repository file or directory becomes an absolute
+GitHub URL on ``develop``, the default branch. ``--check`` reports, as ``UNRESOLVED-LINK``, any
+published page that still holds a relative link resolving to no published file.
+
 Usage:
     python scripts/ci/generate_website_docs.py           # write the mirror
     python scripts/ci/generate_website_docs.py --check    # CI: check drift, orphans, links
@@ -19,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import html
+import os
 import posixpath
 import re
 import sys
@@ -132,6 +138,8 @@ _INLINE = re.compile(
 )
 _REF_DEF = re.compile(r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))", re.MULTILINE)
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+# Served with an image type from raw/; SVG is left out because GitHub serves it as plain text.
+_RAW_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
 
 
 def _blank(m: re.Match[str]) -> str:
@@ -186,25 +194,39 @@ def _site_files() -> set[str]:
     return {p.relative_to(_WEB).as_posix() for p in _WEB.rglob("*") if p.is_file()}
 
 
+def _existing(path: Path) -> Path | None:
+    """The resolved path if it exists as spelled. Windows matches names case-insensitively, but the
+    published site and Linux CI do not, so a spelling that differs only in case names no file."""
+    resolved = path.resolve()
+    spelled = os.path.normpath(path)
+    if not resolved.exists() or (
+        str(resolved) != spelled and str(resolved).lower() == spelled.lower()
+    ):
+        return None
+    return resolved
+
+
 def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Path, Path]) -> str:
     decoded = _unescape_md(target)  # Before splitting: `&#47;` holds a '#' that is not a fragment.
     url = urlsplit(decoded)
     site_path = url.path
     if site_path:
         decoded_path = unquote(site_path)
-        canonical = (source_dir / decoded_path).resolve()
-        destination = published.get(canonical)
+        canonical = _existing(source_dir / decoded_path)
+        destination = published.get(canonical) if canonical else None
         if destination is not None:
             site_path = quote(posixpath.relpath(destination.as_posix(), dest_dir.as_posix()))
-        elif canonical.exists():
+        elif canonical is not None:
             if not canonical.is_relative_to(_REPO):
                 return target
             kind = "tree" if canonical.is_dir() else "blob"
+            if canonical.suffix.lower() in _RAW_IMAGES:
+                kind = "raw"  # A blob URL is a GitHub page, which an image link cannot display.
             path = quote(canonical.relative_to(_REPO).as_posix())
             suffix = decoded.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
             # develop: the default branch, which the site deploys from and this script checks.
             return f"{_GITHUB_REPO}/{kind}/develop/{path}{suffix}"
-        elif (dest_dir / decoded_path).resolve() not in published:
+        elif _existing(dest_dir / decoded_path) not in published:
             return target  # Leave the unresolved destination intact for --check.
     return url._replace(path=site_path, fragment=re.sub("-{2,}", "-", url.fragment)).geturl()
 

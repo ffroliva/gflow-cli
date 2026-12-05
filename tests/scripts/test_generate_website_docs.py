@@ -358,3 +358,59 @@ def test_a_link_outside_the_repository_is_left_as_written(
     monkeypatch.setattr(_gen, "_WEB", web)
 
     assert _gen.render("SYNTHETIC.md", "[O](../../outside.md)\n") == "[O](../../outside.md)\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # A backtick fence whose info string holds a backtick is a code span line, not a fence.
+        ("``` `x` [L](FOO.md)\n[M](BAR.md)\n", ["FOO.md", "BAR.md"]),
+        # A fence line with an info string does not close an open fence.
+        ("```\n```py\n[X](missing.md)\n```\n[L](FOO.md)\n", ["FOO.md"]),
+    ],
+)
+def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:
+    assert [t for _, _, t in _gen._relative_links(source)] == expected
+
+
+def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+    return docs, web
+
+
+def test_a_link_to_a_site_only_page_keeps_its_path_and_takes_the_slug(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, web = _site(tmp_path, monkeypatch)
+    (web / "agents.md").touch()  # bespoke page, no canonical source
+    assert _gen.render("USAGE.md", "[A](agents.md#x--y)\n") == "[A](agents.md#x-y)\n"
+
+
+def test_file_lookups_are_case_exact_on_every_platform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs, web = _site(tmp_path, monkeypatch)
+    (docs / "USAGE.md").touch()
+    (web / "USAGE.md").touch()
+    (tmp_path / "PLAN.md").touch()
+    # A case mismatch names no file on a case-sensitive host, so it is left for --check.
+    assert _gen.render("GUIDE.md", "[u](usage.md) [p](../plan.md)\n") == (
+        "[u](usage.md) [p](../plan.md)\n"
+    )
+
+
+def test_an_unmirrored_image_links_to_the_raw_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs, _ = _site(tmp_path, monkeypatch)
+    (docs / "assets").mkdir()
+    (docs / "assets" / "shot.png").touch()
+    assert _gen.render("GUIDE.md", "![s](assets/shot.png)\n") == (
+        "![s](https://github.com/ffroliva/gflow-cli/raw/develop/docs/assets/shot.png)\n"
+    )
