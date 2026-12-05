@@ -157,8 +157,8 @@ _INLINE_DEST = (
     re.compile(r"\]\([ \t]*((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+)"),
 )
 _INLINE_CLOSE = re.compile(r"[ \t]*\)")
-# At most one line break before the title: a blank line ends the paragraph.
-_TITLE_OPEN = re.compile(r"(?:[ \t]+|[ \t]*(?:\r\n?|\n)[ \t]*)([\"'])")
+# Any whitespace before the title, but no blank line (spaces and tabs only): it ends the paragraph.
+_TITLE_OPEN = re.compile(r"(?:[^\S\r\n]|(?:\r\n?|\n)(?![ \t]*(?:[\r\n]|$)))+([\"'])")
 # A title ends at the first closing quote on its line followed by ")", so it may hold quotes and
 # ")". Every such end is found once and bisected: a lazy title regex would rescan the rest of
 # its line once per "](", which is quadratic on a line of unclosed titles.

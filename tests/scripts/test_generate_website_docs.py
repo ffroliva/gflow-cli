@@ -378,6 +378,11 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         ('[l](A.md\n\n"t [m](B.md)")\n', ["B.md"]),
         ('[l](A.md\n \n"t [m](B.md)")\n', ["B.md"]),
         ('[l](A.md \t\n\t"t [m](B.md)")\n', ["A.md"]),
+        ('[l](A.md\r\n\r\n"t [m](B.md)")\r\n', ["B.md"]),
+        # Any whitespace may precede the title, and a line of NBSP is not blank.
+        ('[l](A.md\xa0"t [m](B.md)")\n', ["A.md"]),
+        ('[l](A.md\x0c"t [m](B.md)")\n', ["A.md"]),
+        ('[l](A.md\n\xa0\n"t [m](B.md)")\n', ["A.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
