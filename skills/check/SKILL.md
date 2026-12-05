@@ -26,7 +26,7 @@ PYTHONUTF8=1 uv run python scripts/ci/generate_plugin_skills.py --check
 PYTHONUTF8=1 uv run python scripts/ci/check_commit_trailers.py
 ```
 
-`generate_website_docs.py --check` fails on either half of the published-site contract:
+`generate_website_docs.py --check` fails on any part of the published-site contract:
 
 - `DRIFT:` — canonical `docs/` changed but the `website/docs/` mirror was not
   regenerated. Fix with `uv run python scripts/ci/generate_website_docs.py` and
@@ -34,6 +34,9 @@ PYTHONUTF8=1 uv run python scripts/ci/check_commit_trailers.py
 - `NAV-ORPHAN:` — a page is published but no `nav:` entry in
   `website/mkdocs.yml` points at it, so it is live but unreachable. Add the
   entry under the right nav section.
+- `UNRESOLVED-LINK: <file>:<line>: <target>` — a published page holds a relative
+  link that resolves to no published file. Fix the link in the canonical doc and
+  regenerate; a link to an existing repository file is rewritten to GitHub.
 
 **1b. Surface blast radius — MCP↔CLI parity and the other mirrors** (read-only; MANDATORY whenever the change touches a CLI command, option, flag help text, exit code, or user-facing error string)
 

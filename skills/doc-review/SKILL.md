@@ -126,7 +126,7 @@ $env:PYTHONUTF8=1
 uv run python scripts/ci/generate_website_docs.py --check
 ```
 
-Expected: `website/docs mirror in sync (N files), nav complete.`
+Expected: `website/docs mirror in sync (N files), nav complete, relative links resolved.`
 
 - Any `DRIFT:` line is a **FAIL** — a canonical doc changed and the mirror was
   not regenerated. Fix it:
@@ -139,6 +139,10 @@ Expected: `website/docs mirror in sync (N files), nav complete.`
   entry in `website/mkdocs.yml` points at it, so it exists on the site only for
   whoever guesses the URL. Mirroring a doc and wiring it into the nav are two
   separate acts; add the entry under the right nav section and re-run.
+
+- Any `UNRESOLVED-LINK: <file>:<line>: <target>` line is a **FAIL** — a published
+  page links to a relative path that resolves to no published file, so it 404s on
+  the site. Fix the link in the canonical doc, regenerate, and re-run.
 
 **3. New canonical doc → decide explicitly whether it is published.** Not every
 doc belongs on the site (release evidence, recon specs, and plans generally do
