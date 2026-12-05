@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from click.testing import CliRunner
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.cli_image import image
 from gflow_cli.cli_video import video
 from gflow_cli.errors import WafRejectionError
@@ -62,6 +63,8 @@ def test_video_t2v_failure_persists_failed_operation(tmp_path: Path) -> None:
         from gflow_cli.api.client import FlowApiClient
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_video = fake_generate_video
         enter.return_value = fake_client
 
@@ -99,6 +102,8 @@ def test_image_t2i_failure_persists_failed_operation(tmp_path: Path) -> None:
         from gflow_cli.api.dto import ProjectInfo
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_image = fake_generate_image
         fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         enter.return_value = fake_client

@@ -23,6 +23,7 @@ from gflow_cli._cli_helpers import (
     apply_tool_option,
     browser_visibility_option,
     default_project,
+    ensure_project,
     no_max_credits_option,
     out_file_option,
     output_format_option,
@@ -323,14 +324,14 @@ async def _generate_and_report(
         console.print("[dim]Generating video — this takes ~2 minutes…[/dim]")
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         visibility = await video_client_visibility(settings, profile_dir, request=request)
         async with FlowApiClient(
             profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
         ) as client:
-            if project_id is None and project_name is not None:
-                p_info = await client.create_project(title=project_name)
-                project_id = p_info.project_id
+            if project_name is not None:
+                project_id, title_warnings = await ensure_project(client, project_id, project_name)
 
             # Resolve @-mentions and expand --tool specs (shared helper).
             from gflow_cli.services.mentions import resolve_and_apply
@@ -420,6 +421,7 @@ async def _generate_and_report(
         output_format=output_format,
         is_json=is_json,
         console=console,
+        warnings=title_warnings,
     )
 
 
@@ -2102,12 +2104,9 @@ async def _extend_migrated_session(  # noqa: PLR0913
     )
     visibility = ui_surface_visibility(get_settings(), "video extend")
     async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
-        resolved_project = project_id
-        if resolved_project is None:
-            created = await client.create_project(
-                title=project_name or slugify_project_name(prompt)
-            )
-            resolved_project = created.project_id
+        resolved_project, title_warnings = await ensure_project(
+            client, project_id, project_name or slugify_project_name(prompt)
+        )
         outcome, target = await client.extend_video_migrated(
             media_id=None if source_video is not None else media_id,
             source_video=source_video,
@@ -2150,6 +2149,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         as_json=as_json,
         output_format=output_format,
         visibility=visibility.value,
+        warnings=title_warnings,
     )
 
 

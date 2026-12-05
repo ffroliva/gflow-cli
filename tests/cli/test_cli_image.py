@@ -145,6 +145,25 @@ class TestImageUploadMigrated:
         client.upload_reference_in_place.assert_awaited_once_with(_PROJECT, png)
         client.upload_image.assert_not_called()  # the labs REST route is never tried
 
+    @pytest.mark.parametrize("unconfirmed", [True, False])
+    def test_a_new_project_titled_by_flow_is_reported(
+        self, runner: CliRunner, tmp_path: Path, unconfirmed: bool
+    ) -> None:
+        """#1804: ``--project`` omitted creates one; a title Flow did not keep is a warning."""
+        import json
+
+        from gflow_cli.api.dto import ProjectInfo
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        made = ProjectInfo(_PROJECT, "Flow default", title_unconfirmed=unconfirmed)
+        client.create_project = AsyncMock(return_value=made)
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--json")
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert payload.get("warnings", []) == made.title_warnings()
+
     def test_the_uploaded_id_round_trips_into_ref_in_the_same_project(
         self, runner: CliRunner, tmp_path: Path
     ) -> None:

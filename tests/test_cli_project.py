@@ -158,13 +158,33 @@ def test_project_create_json(
         assert payload["title"] == "JSON Project"
 
 
+def test_project_create_json_warns_when_flow_keeps_another_title(
+    runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    mock_client = AsyncMock()
+    mock_client.create_project.return_value = ProjectInfo(
+        project_id="proj-202", title="Flow default", title_unconfirmed=True
+    )
+    mock_client.__aenter__.return_value = mock_client
+    with (
+        patch("gflow_cli.cli_project.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_project._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_project._make_provider_dir", return_value=db_path.parent / "profile"),
+    ):
+        result = runner.invoke(main, ["project", "create", "--name", "Requested", "--json"])
+    payload = json.loads(result.output)
+    assert payload["warnings"][0]["type"] == "project_title_unconfirmed"
+    assert payload["warnings"][0]["saved_title"] == "Flow default"
+
+
 def test_project_rename_dual_side(
     runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
 
     mock_client = AsyncMock()
-    mock_client.rename_project.return_value = {"result": {"data": {"json": {}}}}
+    mock_client.rename_project.return_value = ProjectInfo("proj-100", "Renamed Project Title")
     mock_client.__aenter__.return_value = mock_client
 
     with (
@@ -190,7 +210,7 @@ def test_project_rename_json(
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
 
     mock_client = AsyncMock()
-    mock_client.rename_project.return_value = {"result": {"data": {"json": {}}}}
+    mock_client.rename_project.return_value = ProjectInfo("proj-100", "JSON Renamed")
     mock_client.__aenter__.return_value = mock_client
 
     with (
@@ -204,6 +224,40 @@ def test_project_rename_json(
         assert payload["status"] == "ok"
         assert payload["project_id"] == "proj-100"
         assert payload["title"] == "JSON Renamed"
+        assert "warnings" not in payload  # Flow kept the requested title
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_project_rename_stores_and_reports_the_title_flow_kept(
+    runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch, as_json: bool
+) -> None:
+    """#1804: Flow's title, not the requested one, is catalogued, and the request is flagged."""
+    from gflow_cli.api.image import describe_result_warning
+
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    kept = ProjectInfo("proj-100", "Flow kept this", title_unconfirmed=True)
+    mock_client = AsyncMock()
+    mock_client.rename_project.return_value = kept
+    mock_client.__aenter__.return_value = mock_client
+    args = ["project", "rename", "proj-100", "Requested", *(["--json"] if as_json else [])]
+
+    with (
+        patch("gflow_cli.cli_project.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_project._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_project._make_provider_dir", return_value=db_path.parent / "profile"),
+    ):
+        result = runner.invoke(main, args)
+
+    assert result.exit_code == 0, result.output
+    if as_json:
+        payload = json.loads(result.output)
+        assert payload["title"] == "Flow kept this"
+        assert payload["warnings"] == kept.title_warnings()
+    else:
+        assert describe_result_warning(kept.title_warnings()[0]) in " ".join(result.output.split())
+    rec = DataRepository(DataStore.open(db_path)).get_project("default", "proj-100")
+    assert rec is not None
+    assert rec.title == "Flow kept this"
 
 
 def test_project_rename_invalid_id(runner: CliRunner) -> None:

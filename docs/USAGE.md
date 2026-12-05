@@ -1332,10 +1332,18 @@ gflow project rename PROJ123 "Storyboard v2" [--json]
 
 On `flow.google.com`, a newly created project can keep its saved title when the
 rename reply is unavailable and gflow can still verify that project. The command
-warns about the title and continues with the same project ID; `image t2i` and
-`image i2i` add `{"type": "project_title_unconfirmed", "project_id": ...,
-"saved_title": ..., "message": ...}` to their `--json` `warnings`. A standalone `project rename`
-still requires confirmation of the requested title.
+warns about the title and continues with the same project ID. The warning is
+`{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
+"message": ...}`. Every command that creates a project adds it to its `--json`
+`warnings` and prints it as a yellow console line: `image t2i`, `image i2i`,
+`image upload` (without `--project`), `project create`, and `video t2v`, `i2v`
+and `r2v` with `--project-name`, `video extend` and `video edit` when they create the
+project. A run whose title Flow kept has no `warnings` key.
+
+`project rename` returns the title Flow's reply names and catalogues that title, not the
+requested one. When they differ, `--json` carries `"title"` with Flow's title and the same
+warning, and the console prints it. A rename whose reply is lost still requires
+confirmation of the requested title.
 
 ## Batch video generation (shell loop)
 

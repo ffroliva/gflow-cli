@@ -998,7 +998,9 @@ async def rename_project(
 
     ``timeout_s`` bounds the rename reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
     A lost or late reply is settled by reading the saved title back (#992, #1037).
-    Only creation may keep the saved title instead of confirming the requested name."""
+    Only creation may keep the saved title instead of confirming the requested name after a
+    lost reply. Returns the title Flow's reply names, which is ``title`` unless Flow kept
+    another (#1804); an empty or missing echo is a wire-format error."""
     target = MIGRATED_PROJECT_URL.format(project_id=project_id)
     if not is_at(getattr(page, "url", ""), target):
         await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
@@ -1047,11 +1049,18 @@ async def rename_project(
         payload = [saved]
     echo = _as_list_any(payload)
     echoed: object = echo[0] if echo else None
-    if echoed != title:
+    if not isinstance(echoed, str) or not echoed.strip():
         raise WireFormatError(
             detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
             route=f"batchexecute:{RENAME_PROJECT_RPC}",
         )
+    if echoed != title:  # #1804: Flow's own reply names the title it kept; the caller reports it
+        log.warning(
+            "migrated.project_title_unconfirmed",
+            project_id=project_id,
+            message="Flow echoed another title for the rename.",
+        )
+        return echoed
     log.info("migrated.project_renamed", project_id=project_id)
     return title
 

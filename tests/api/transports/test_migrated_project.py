@@ -546,11 +546,22 @@ async def test_rename_does_not_reload_a_project_page_already_open() -> None:
     assert page.gotos == []
 
 
-async def test_rename_echoing_another_title_is_a_wire_format_error() -> None:
+async def test_rename_echoing_another_title_returns_what_flow_saved() -> None:
+    """#1804: Flow's own echo is the saved title, so the caller reports it, not the request."""
     page = FakePage()
     page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["something else"]))
 
-    with pytest.raises(WireFormatError, match="something else"):
+    saved = await mc.rename_project(page, PID, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+
+    assert saved == "something else"
+
+
+@pytest.mark.parametrize("echo", [[], [""], ["  "], [None], [7]], ids=repr)
+async def test_rename_without_a_usable_echo_is_a_wire_format_error(echo: list[object]) -> None:
+    page = FakePage()
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", echo))
+
+    with pytest.raises(WireFormatError, match="echoed title"):
         await mc.rename_project(page, PID, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
 
 
