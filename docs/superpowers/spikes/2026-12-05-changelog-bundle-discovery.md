@@ -40,7 +40,7 @@ var yzb=[{title:"…",date:"12/4/2026",id:"2026-12-03-v0-…"}, …]
 
 - The variable name is minified and changes between builds.
 - The minifier sometimes breaks the line before `id:`.
-- Titles keep JavaScript escapes (`…`).
+- Titles keep JavaScript escapes (`\u2026`).
 - Dates are `M/D/YYYY`.
 
 A parser that allows whitespace between the keys reads 46 entries, with 46 distinct ids, matching
