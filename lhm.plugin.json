@@ -891,6 +891,28 @@
       }
     },
     {
+      "name": "gflow_feedback",
+      "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {title, body, url, url_truncated}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, id, token or error text. Reads local files only; sends nothing and cannot file the issue. Give the url to the user, who reviews the body in GitHub's form before submitting.",
+      "inputSchema": {
+        "properties": {
+          "incident_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Incident Id"
+          }
+        },
+        "title": "gflow_feedbackArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "gflow_upscale_image",
       "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). Spends no credits: image upscale is free.",
       "inputSchema": {

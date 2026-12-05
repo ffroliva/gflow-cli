@@ -19,6 +19,7 @@ from gflow_cli.diagnostics import (
 )
 from gflow_cli.errors import ConfigurationError
 
+UNSAFE_ID_MESSAGE = "incident id must be 1-80 letters, digits, '_' or '-'"
 _CAPTURE_HINT = (
     "gflow writes a bundle when a command fails on a captured error class while "
     "GFLOW_CLI_INCIDENT_CAPTURE is on (the default). Run the failing command again, "
@@ -33,8 +34,7 @@ def read_manifest(home: Path, incident_id: str | None = None) -> dict[str, objec
     when the folder is a link or holds no matching complete bundle.
     """
     if incident_id is not None and not _SAFE_INCIDENT_ID_RE.fullmatch(incident_id):
-        msg = f"unsafe incident id: {incident_id!r}"
-        raise ValueError(msg)
+        raise ValueError(UNSAFE_ID_MESSAGE)
     root = home / "incidents"
     if _is_reparse_point(home) or _is_reparse_point(root):
         raise ConfigurationError(
