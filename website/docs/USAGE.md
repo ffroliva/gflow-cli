@@ -1330,9 +1330,10 @@ gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
 
-On `flow.google.com`, a newly created project can keep its saved title when the
-rename reply is unavailable and gflow can still verify that project. The command
-warns about the title and continues with the same project ID. The warning is
+On `flow.google.com`, a newly created or renamed project can keep a title other than
+the one requested: the rename reply is unavailable and gflow can still verify the
+project, or Flow's rename reply names another title and a readback confirms it. The
+command warns about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
 "message": ...}`. Every command that creates a project under a requested title reports it:
 
@@ -1340,7 +1341,7 @@ warns about the title and continues with the same project ID. The warning is
 |---|---|---|
 | `project create` | always | `--json` `warnings`, console line |
 | `image t2i`, `image i2i` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
-| `image upload` | no `--project` | `--json` `warnings`, console line |
+| `image upload` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
 | `video t2v`, `i2v`, `r2v` | `--project-name` | `--json` `warnings`, console line |
 | `video extend`, `video edit` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
 | `gflow run`, multi-prompt `image t2i` | no `--project`, `GFLOW_CLI_PROJECT` or config `project` | console line under the summary table |
