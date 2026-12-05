@@ -136,7 +136,12 @@ _INLINE = re.compile(
     r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+))"
     r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?[ \t]*\)"
 )
-_REF_DEF = re.compile(r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))", re.MULTILINE)
+# A definition ends at its optional title; text after the destination makes the line prose.
+_REF_DEF = re.compile(
+    r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))"
+    r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$",
+    re.MULTILINE,
+)
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 # Served with an image type from raw/; SVG is left out because GitHub serves it as plain text.
 _RAW_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
@@ -161,9 +166,20 @@ def _mask(text: str) -> str:
 
 
 def _mask_fences(lines: list[str]) -> str:
+    # The renderer shows a fence that never closes as text, so an opener masks only when a closing
+    # line follows: closers[i] is the longest bare ``` and ~~~ line after line i.
+    closers = [(0, 0)] * (len(lines) + 1)
+    for i in range(len(lines) - 1, -1, -1):
+        m = _FENCE.match(lines[i])
+        ticks, tildes = closers[i + 1]
+        if m and not lines[i][m.end() :].strip():
+            if m[1][0] == "`":
+                ticks = max(ticks, len(m[1]))
+            else:
+                tildes = max(tildes, len(m[1]))
+        closers[i] = (ticks, tildes)
     out: list[str] = []
     fence = ""
-    opened = 0
     for i, line in enumerate(lines):
         m = _FENCE.match(line)
         if fence:
@@ -174,14 +190,16 @@ def _mask_fences(lines: list[str]) -> str:
                 and not line[m.end() :].strip()
             ):
                 fence = ""
-        elif m and not (m[1][0] == "`" and "`" in line[m.end() :]):
-            fence, opened = m[1], i
+        elif (
+            m
+            and not (m[1][0] == "`" and "`" in line[m.end() :])
+            and closers[i + 1]["`~".index(m[1][0])] >= len(m[1])
+        ):
+            fence = m[1]
         else:
             out.append(line)
             continue
         out.append(re.sub(r"[^\n]", " ", line))
-    if fence:  # The renderer shows an unclosed fence as text: scan on from its next line.
-        return "".join(out[:opened]) + lines[opened] + _mask_fences(lines[opened + 1 :])
     return "".join(out)
 
 
@@ -198,8 +216,13 @@ def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
         s, e = m.span(g)
         t = text[s:e]
         decoded = _unescape_md(t)  # `&#58;` and `&#47;` hide a scheme or a leading '/'.
-        if t and not decoded.startswith("/") and not _SCHEME.match(decoded):
-            hits.append((s, e, t))
+        if not t or decoded.startswith("/") or _SCHEME.match(decoded):
+            continue
+        try:
+            urlsplit(decoded)
+        except ValueError:  # Not a usable URL: leave it as written.
+            continue
+        hits.append((s, e, t))
     yield from sorted(hits)
 
 

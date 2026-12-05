@@ -318,6 +318,7 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
     for bad_url in (
         "[Draft](https://[example) then [Plan](../PLAN.md)\n",
         "[Draft](https&#58;//[example) then [Plan](../PLAN.md)\n",
+        "[Draft](&#32;//[example) then [Plan](../PLAN.md)\n",
     ):
         assert [t for _, _, t in _gen._relative_links(bad_url)] == ["../PLAN.md"]
         assert f"[Plan]({gh}/blob/develop/PLAN.md)" in _gen.render("SYNTHETIC.md", bad_url)
@@ -345,10 +346,14 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         ("> [r]: FOO.md\n", ["FOO.md"]),
         ("[Abs](/site/page.md) [L](FOO.md)\n", ["FOO.md"]),
         ("[Enc](&#47;site/page.md) [L](FOO.md)\n", ["FOO.md"]),
+        ("[M](mailto&#58;a@example.com) [L](FOO.md)\n", ["FOO.md"]),
         # Two levels of balanced parentheses stay in the destination.
         ("[L](a(b(c)).md)\n", ["a(b(c)).md"]),
         # A link-shaped title of a reference definition is not a second link.
         ('[g]: FOO.md "See [d](missing.md)"\n', ["FOO.md"]),
+        # Text after the destination makes the line prose, so its inline link is scanned.
+        ("Text\n[g]: FOO.md [d](bar.md)\n", ["bar.md"]),
+        ("[r]: FOO.md and [Broken](missing.md)\n", ["missing.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
@@ -384,10 +389,16 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ("```\n[L](FOO.md)\n", ["FOO.md"]),
         ("<!--\n```markdown\n-->\n[L](FOO.md)\n", ["FOO.md"]),
         ("```\n~~~\n[X](missing.md)\n~~~\n[L](FOO.md)\n", ["FOO.md"]),
+        ("```\n[X](missing.md)\n```\n```\n[L](FOO.md)\n", ["FOO.md"]),
+        ("```[L](FOO.md)\n", ["FOO.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:
     assert [t for _, _, t in _gen._relative_links(source)] == expected
+
+
+def test_many_unclosed_fences_do_not_exhaust_the_stack() -> None:
+    assert list(_gen._relative_links("```x\n" * 3000 + "[L](FOO.md)\n"))[0][2] == "FOO.md"
 
 
 def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
