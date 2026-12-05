@@ -429,6 +429,10 @@ def test_a_link_outside_the_repository_is_left_as_written(
         (">> ~~~\n     \n>  [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
         # Lines split on "\n" only, as Markdown splits them; a form feed is text.
         ("~~~\nfoo\x0c~~~\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        # Prefixes are measured in columns after tabs expand to stops of four, as Markdown does.
+        (">   ~~~\n>\t[x](B.md)\n>   ~~~\n\n[L](A.md)\n", ["A.md"]),
+        (">\t~~~\n>   [x](B.md)\n>   ~~~\n\n[L](A.md)\n", ["A.md"]),
+        ("  ~~~\n\t[x](B.md)\n  ~~~\n\n[L](A.md)\n", ["A.md"]),
         # A prefix one column shorter than the opener's abandons the fence, quoted or not.
         ("> ~~~\n>[X](B.md)\n> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
         (" ~~~\n[X](B.md)\n ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),

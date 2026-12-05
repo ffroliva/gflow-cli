@@ -188,15 +188,17 @@ def _mask(text: str) -> str:
 def _mask_fences(lines: list[str]) -> str:
     # Follows superfences' own scanner (search_nested): a fence is masked only once it closes. A
     # line that abandons it is consumed, and scanning resumes after it; a fence still open at the
-    # end of the file masks nothing.
+    # end of the file masks nothing. Markdown expands tabs to stops of four before superfences
+    # reads a line, so the rules read expanded copies and the masking keeps the original text.
     out = list(lines)
+    view = [line.expandtabs(4) for line in lines]
     i = 0
     while i < len(lines):
-        m = _FENCE.match(lines[i])
-        if not m or not _FENCE_INFO.fullmatch(lines[i][m.end() :].rstrip("\r\n")):
+        m = _FENCE.match(view[i])
+        if not m or not _FENCE_INFO.fullmatch(view[i][m.end() :].rstrip("\r\n")):
             i += 1
             continue
-        found = _fence_end(lines, i, m)
+        found = _fence_end(view, i, m)
         if found is None:
             break
         end, closed = found
@@ -208,7 +210,6 @@ def _mask_fences(lines: list[str]) -> str:
 
 def _fence_end(lines: list[str], start: int, opener: re.Match[str]) -> tuple[int, bool] | None:
     # The line that closes the fence (True) or abandons it (False); None if it runs to the end.
-    # shortcut: a tab in the prefix counts as one column, upgrade if a page indents with tabs.
     prefix = lines[start][: opener.start(1)]
     width, depth = len(prefix), prefix.count(">")
     closer = re.compile(re.escape(opener[1]) + r"[ \t]*$")
