@@ -648,12 +648,16 @@ class FlowWorker:
                 # Kept for the failure record below: the edit's prompt and model.
                 req = task.decoded.request if task.decoded is not None else None
                 run_clip_task = {
-                    "extend": self._run_video_extend_task,
+                    "extend": partial(
+                        self._run_video_extend_task,
+                        use_created_project=_use_created_project,
+                    ),
                     "edit": partial(
                         self._run_video_edit_task,
                         built_requests=built_requests,
-                        tool_warnings=pre_submit_warnings,
-                        save_tool_warnings=_save_pre_submit_warnings,
+                        pre_submit_warnings=pre_submit_warnings,
+                        save_pre_submit_warnings=_save_pre_submit_warnings,
+                        use_created_project=_use_created_project,
                     ),
                     "movie": self._run_movie_task,
                 }[task.task_type]
@@ -905,6 +909,7 @@ class FlowWorker:
         checkpoint_project_id: list[str | None],
         started_media_ids: list[str],
         observe_checkpoint: Callable[[GenerationCheckpoint], None],
+        use_created_project: Callable[[ProjectInfo], str],
     ) -> str:
         req = (
             cast("MigratedExtendRequest", task.decoded.request)
@@ -946,10 +951,11 @@ class FlowWorker:
             visibility=visibility,
         ) as client:
             if project_id is None:
-                created = await client.create_project(
-                    title=project_name or slugify_project_name(req.prompt)
+                project_id = use_created_project(
+                    await client.create_project(
+                        title=project_name or slugify_project_name(req.prompt)
+                    )
                 )
-                project_id = created.project_id
             checkpoint_project_id[0] = project_id
             resolved_project = str(project_id)
 
@@ -1018,8 +1024,9 @@ class FlowWorker:
         started_media_ids: list[str],
         observe_checkpoint: Callable[[GenerationCheckpoint], None],
         built_requests: list[Any],
-        tool_warnings: list[dict[str, str]],
-        save_tool_warnings: Callable[[], None],
+        pre_submit_warnings: list[dict[str, str]],
+        save_pre_submit_warnings: Callable[[], None],
+        use_created_project: Callable[[ProjectInfo], str],
     ) -> str:
         from gflow_cli._cli_helpers import apply_tool_option  # noqa: PLC0415
         from gflow_cli.api.transports.migrated_video_edit import (  # noqa: PLC0415
@@ -1051,10 +1058,10 @@ class FlowWorker:
                 tool_specs,
                 category="video",
                 quiet=True,
-                warning_sink=tool_warnings,
+                warning_sink=pre_submit_warnings,
             )
             req = replace(req, prompt=prompt_to_send, original_prompt=orig, tool=applied)
-            save_tool_warnings()
+            save_pre_submit_warnings()
         built_requests.append(req)
 
         def on_started(started: VideoStarted) -> None:
@@ -1077,10 +1084,11 @@ class FlowWorker:
             settings=settings,
         ) as client:
             if project_id is None:
-                created = await client.create_project(
-                    title=task.payload.get("project_name") or slugify_project_name(req.prompt)
+                project_id = use_created_project(
+                    await client.create_project(
+                        title=task.payload.get("project_name") or slugify_project_name(req.prompt)
+                    )
                 )
-                project_id = created.project_id
             checkpoint_project_id[0] = project_id
             result = await client.edit_video(
                 req=req,

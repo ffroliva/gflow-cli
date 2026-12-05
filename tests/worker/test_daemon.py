@@ -272,11 +272,16 @@ async def test_an_agent_supplied_project_name_becomes_the_created_project_title(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("title_unconfirmed", [False, True])
 async def test_an_agent_supplied_project_name_titles_the_video_project_too(
-    temp_db: DataStore,
+    temp_db: DataStore, title_unconfirmed: bool
 ) -> None:
     """#864: the MCP video tool writes ``project_name`` exactly as the image tool does,
-    and ``gflow video t2v --project-name`` honours it — the video branch read nothing."""
+    and ``gflow video t2v --project-name`` honours it — the video branch read nothing.
+    #1784: a title Flow did not confirm is reported as a task warning."""
+    from gflow_cli.api.dto import ProjectInfo
+    from gflow_cli.worker import codec
+
     repo = QueueRepository(temp_db)
     task = repo.enqueue_task(
         task_id="task-t2v-project-name",
@@ -287,7 +292,9 @@ async def test_an_agent_supplied_project_name_titles_the_video_project_too(
 
     worker = FlowWorker("default", str(temp_db.path))
     fake_client = FakeFlowApiClient()
-    fake_client.create_project.return_value = MagicMock(project_id="project-v", title="Client reel")
+    fake_client.create_project.return_value = ProjectInfo(
+        "project-v", "Client reel", title_unconfirmed=title_unconfirmed
+    )
     fake_client.generate_video.return_value = _completed_video_result("media-v")
 
     with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
@@ -295,6 +302,11 @@ async def test_an_agent_supplied_project_name_titles_the_video_project_too(
 
     fake_client.create_project.assert_awaited_once_with(title="Client reel")
     assert fake_client.generate_video.await_args.kwargs["project_id"] == "project-v"
+    completed = repo.get_task(task.task_id)
+    assert completed is not None and completed.status == "completed"
+    warnings = codec.task_warnings(completed).get("warnings", [])
+    unconfirmed = [w for w in warnings if w["type"] == "project_title_unconfirmed"]
+    assert [w["project_id"] for w in unconfirmed] == (["project-v"] if title_unconfirmed else [])
     worker.close()
 
 
