@@ -170,7 +170,11 @@ _MCP_EXEMPT: dict[str, str] = {
     "data list profiles": "local catalog maintenance — not yet ported",
     "data list videos": "local catalog maintenance — not yet ported",
     "data prune": "destructive local cleanup — deliberately CLI-only",
-    "data sync": "browser-driving reconciliation; MCP exposure deferred (#543)",
+    "data sync": (
+        "local catalog reconciliation, not yet ported like the other data commands: on "
+        "flow.google.com a direct paged UpteDb title read (#1799), on labs a browser-driving "
+        "listing read (#543)"
+    ),
     "telemetry status": "same state and report returned by gflow_usage_stats",
     "telemetry show": "same state and report returned by gflow_usage_stats",
     "telemetry on": "a person's choice about their own machine; an agent should not change it",
