@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   served is flow.google.com (`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` with that host
   observed for the profile); the labs sync is unchanged. Paging stops at the last page, on a
   repeated token, or at 50 pages, and the last two report `truncated: true` with a warning.
-  When the direct read is unavailable, the command says so and changes nothing: exit 3 when
-  the saved session is signed out, 6 on a network failure, 11 otherwise (for example
-  `GFLOW_CLI_WIRE_READS=0`), each with `charged: no`. It previously exited 7 on that host
-  (the retired labs listing answers 404). `--json` reports `mode: "titles"`. Media display
+  The titles are written in one transaction, and `--project` stops paging once every named
+  project is listed. When the direct read is unavailable, the command says so and changes
+  nothing: exit 3 when the saved session is signed out, 8 when the profile's cookies cannot
+  be read, 6 on a network failure, 1 when Flow refuses the read, 7 when its reply cannot be
+  read, 4 on a throttle, and 11 when direct reads are off or a proxy is configured, each with
+  `charged: no`. It previously exited 7 on that host (the retired labs listing answers 404);
+  under `auto` with no observed host that exit now suggests running `gflow credits` once. Text
+  mode prints `reading page N` per page on stderr. `--json` reports `mode: "titles"`. Media display
   names are not synced on flow.google.com yet ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
 
 - **A daily `flow-changelog` job opens one issue per new entry on

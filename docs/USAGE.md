@@ -2264,28 +2264,46 @@ listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
 read, no browser, and sets the stored title of every catalog project Flow lists.
 Flow's title wins; `source` and `created_at` keep their own rules, a project the
 catalog does not hold is never inserted, and an unchanged title is not counted.
-Every page is read before anything is written. Media display names and presence
+Every page is read before anything is written, and the titles are written in one
+transaction, so a failure on any page or row changes nothing. Media display names and presence
 are not synced on this host yet. The route follows the host Flow served:
 `GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
 last observed host is flow.google.com; otherwise the labs sync below runs.
-`--project` limits which catalog projects are written; `--limit`, `--since`,
-`--all` and `--max-projects` apply to the labs sync only.
+`--project` limits which catalog projects are written, and paging stops once
+every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
+apply to the labs sync only (their `--help` says so). Under `auto`, a profile
+with no observed host runs the labs sync; when that ends in exit `7` on an
+account Flow now serves on flow.google.com, the hint says to run `gflow credits`
+once, which records the host.
 
 - Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
   `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
-  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`. In
+  text mode, `reading page N` goes to stderr for each page; `--json` prints no
+  progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced.
+  a warning; projects past that point are not synced. An empty first page is an
+  account with no projects; an empty page after the first, or a page whose rows
+  are not a list, is an unreadable listing (`unparseable`, below).
 - When the direct read is unavailable, the command says so and changes nothing:
   signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
-  (`AuthExpiredError`, run `gflow auth renew`); a network failure is exit `6`
-  (`NetworkError`); any other reason, including `GFLOW_CLI_WIRE_READS=0` (the
-  macOS default) or a configured proxy, is exit `11` (`ConfigurationError`;
-  `gflow doctor` shows the direct read's health). Each reads `charged: no` and
-  names the reason in its detail. A throttle window is exit `4`
-  (`RateLimitError`), as for the credits read.
+  (`AuthExpiredError`, run `gflow auth renew`); an unreadable profile
+  (`store_unreadable`, `no_chrome_version`) is exit `8` (`AuthMissingError`); a
+  network failure is exit `6` (`NetworkError`); Flow refusing the read
+  (`http_400`, `http_error`, or an in-band status code, `rpc_error`) is exit `1`
+  (`FlowApiError`); a reply gflow cannot read (`unparseable`, `unexpected`) is
+  exit `7` (`WireFormatError`); `GFLOW_CLI_WIRE_READS=0` (the macOS default) or
+  a configured proxy is exit `11` (`ConfigurationError`; `gflow doctor` shows
+  the direct read's health). Each names the route `project_titles_wire`, reads
+  `charged: no` and names the reason in its detail. A throttle (HTTP 429, or the
+  in-band status code 8) is exit `4` (`RateLimitError`) and an HTTP 503 exit `6`
+  (`NetworkError`), both with this route and `charged: no`.
 - The read is fresh and uncached, and no generation command sends it.
+- A row whose title is missing, blank or only control characters is skipped, so it
+  never overwrites a stored title. Measured on 2026-12-05 over a 2,198-project
+  listing: every row carried a non-blank title; none was empty, equal to its
+  project id, or a placeholder such as "Untitled".
 
 ```text
 gflow data sync --names [OPTIONS]

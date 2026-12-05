@@ -63,6 +63,10 @@ read only:
   returns an empty frame, `[]`.
 - Flow answers each 100-row page in about 3 s (the cookie read takes about 0.1 s), against the
   5 s budget of the direct credits read.
+- Untitled projects: over the same 2,198-project listing, a read-only count found every row's
+  title slot a non-blank string; none was null, empty, whitespace, equal to or containing its
+  project id, or contained "untitled" in any case. No untitled placeholder was observed, so the
+  title sync keeps skipping a missing or blank title and needs no placeholder filter.
 
 ### 3. Changelog feed
 
