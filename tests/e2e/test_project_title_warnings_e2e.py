@@ -158,7 +158,7 @@ def _assert_project_titled_as_asked(
 
 @pytest.mark.e2e_auth
 def test_cli_video_t2v_project_name_creates_the_project_before_the_aborted_submit(
-    e2e_profile_dir: Path, auto_host: None, monkeypatch: pytest.MonkeyPatch
+    e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profile = _use_profile(monkeypatch)
     captured: list[str] = []
@@ -182,7 +182,6 @@ def test_cli_video_t2v_project_name_creates_the_project_before_the_aborted_submi
 def test_cli_video_edit_and_extend_create_the_project_before_the_aborted_submit(
     command: str,
     e2e_profile_dir: Path,
-    auto_host: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
