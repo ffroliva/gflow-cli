@@ -30,4 +30,6 @@ async def gflow_feedback(incident_id: str | None = None) -> dict[str, Any]:
         manifest = read_manifest(get_settings().home, incident_id)
     except ValueError as exc:
         return bad_param("Invalid incident id", f"{exc}.")
-    return {"status": "ok", **build_draft(manifest).as_dict()}
+    from gflow_cli.cli_feedback import feedback_catalog  # the CLI tree is the catalog's source
+
+    return {"status": "ok", **build_draft(manifest, feedback_catalog()).as_dict()}

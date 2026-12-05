@@ -172,10 +172,12 @@ and has no parameter that files it. Both spend 0 credits and need no Flow accoun
 
 The draft carries allow-listed manifest fields only, and each value is checked against what
 gflow itself writes, not only its shape: a closed enum (OS, provider, host, transport,
-phase), an error class and problem type gflow defines (or a builtin exception class), the
-grammar of the crash fingerprint, the incident id format, a PEP 440 version. A value that
-fails its check renders `unknown`, so a hand-edited manifest cannot carry a prompt, a path,
-an id or a name into the draft.
+phase), an error class and problem type gflow defines (or a builtin exception class), a
+command path from gflow's own command tree, the incident id format, a PEP 440 version. A
+flag renders only if it is an option of that command; any other flag is dropped. A crash
+fingerprint renders only if every frame names a gflow module and a function or class that
+module defines, or an installed package. A value that fails its check renders `unknown`, so
+a hand-edited manifest cannot carry a prompt, a path, an id or a name into the draft.
 
 | Section | Fields |
 |---|---|

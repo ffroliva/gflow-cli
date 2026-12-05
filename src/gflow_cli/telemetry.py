@@ -701,6 +701,11 @@ def _option_aliases(leaf: click.Command) -> dict[str, str]:
     }
 
 
+def recordable_flags(command: click.Command) -> frozenset[str]:
+    """Every flag name ``leaf_and_flags`` can record for *command*."""
+    return frozenset(_option_aliases(command).values())
+
+
 def _used_flag_names(argv: Sequence[str], aliases: dict[str, str]) -> list[str]:
     flags: list[str] = []
     for arg in argv:
