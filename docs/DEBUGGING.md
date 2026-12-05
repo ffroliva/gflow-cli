@@ -164,8 +164,9 @@ event.
 `gflow feedback <incident-id>`. It prints a title, a Markdown body for copy-paste and a URL
 that opens the repository's **Bug report** form, prefilled
 (`https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title=...`, one
-query parameter per form field: version, OS, command, host, expected vs actual, problem
-details). It sends nothing, starts no process and does not open a browser: opening the URL
+query parameter per text field: version, OS, command, expected vs actual, problem
+details; GitHub does not prefill the form's dropdowns, so the Flow host is in the problem
+details and the install method, surface and host are chosen in the form). It sends nothing, starts no process and does not open a browser: opening the URL
 shows the form, where everything is reviewed and edited before anything is filed. `--json`
 returns `{status, title, body, url}`; the MCP tool `gflow_feedback` returns the same draft
 and has no parameter that files it. Both spend 0 credits and need no Flow account.

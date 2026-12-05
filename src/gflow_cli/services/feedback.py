@@ -27,7 +27,7 @@ FORM_TEMPLATE = "bug_report.yml"  # an issue form: prefilled by field id, not by
 UNKNOWN = "unknown"
 
 _OS_FAMILIES = frozenset({"Windows", "Linux", "Darwin"})
-# telemetry.note_host's closed enum, mapped to the form's ``host`` dropdown options.
+# telemetry.note_host's closed enum, shown as the host names the form's ``host`` field lists.
 _HOST_OPTIONS = {"flow": "flow.google.com", "labs": "labs.google"}
 _PROVIDERS = frozenset(p.value for p in Provider)
 # The transports' ``name``s, which ``FlowApiClient`` records on the recorder.
@@ -169,6 +169,7 @@ def build_draft(manifest: Mapping[str, object], catalog: CliCatalog) -> Feedback
         "transport": transport,
         "browser": browser,
         "provider": provider,
+        "host": _HOST_OPTIONS.get(host, UNKNOWN),
         "fingerprint": fingerprint,
         "incident": incident,
         "created_utc": created,
@@ -184,8 +185,8 @@ def build_draft(manifest: Mapping[str, object], catalog: CliCatalog) -> Feedback
         ),
         "problem": json.dumps(problem, indent=2),
     }
-    if host in _HOST_OPTIONS:
-        fields["host"] = _HOST_OPTIONS[host]
+    # No ``host`` key: GitHub fills input and textarea fields from the URL, never a dropdown
+    # (observed on the live Bug report form, 2026-12-05), so the host rides in ``problem``.
     return FeedbackDraft(title=title, body=body, url=f"{ISSUES_NEW_URL}?{urlencode(fields)}")
 
 

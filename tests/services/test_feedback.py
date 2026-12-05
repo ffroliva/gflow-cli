@@ -466,7 +466,6 @@ def test_the_form_fields_carry_the_draft() -> None:
 
     assert query["version"] == "gflow-cli 0.112.0"
     assert query["os"] == "Windows (Python 3.13.1)"
-    assert query["host"] == "flow.google.com"
     assert query["command"].startswith("gflow video t2v --model --json\n")
     assert "UiSelectorDriftError" in query["expected_actual"]
     problem = json.loads(query["problem"])
@@ -476,13 +475,20 @@ def test_the_form_fields_carry_the_draft() -> None:
     assert problem["incident"] == _INCIDENT_ID
 
 
-def test_the_host_option_is_one_the_form_offers() -> None:
+def test_no_query_key_targets_a_form_dropdown() -> None:
+    # GitHub fills an issue form's input and textarea fields from the URL, never a dropdown
+    # (observed on the live Bug report form, 2026-12-05): a dropdown key is silently dropped.
     form = yaml.safe_load(_FORM.read_text(encoding="utf-8"))
-    (host,) = (item for item in form["body"] if item.get("id") == "host")
+    dropdowns = {item["id"] for item in form["body"] if item.get("type") == "dropdown"}
 
-    for kind in ("flow", "labs"):
-        (chosen,) = _query(_draft(_manifest(host=kind)).url)["host"]
-        assert chosen in host["attributes"]["options"]
+    for kind in ("flow", "labs", None):
+        assert not set(_query(_draft(_manifest(host=kind)).url)) & dropdowns
+
+
+def test_the_host_rides_in_the_problem_details() -> None:
+    for kind, shown in (("flow", "flow.google.com"), ("labs", "labs.google")):
+        query = _query(_draft(_manifest(host=kind)).url)
+        assert json.loads(query["problem"][0])["host"] == shown
 
 
 def test_the_worst_case_manifest_stays_well_under_a_safe_url_length() -> None:
