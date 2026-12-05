@@ -1334,15 +1334,30 @@ On `flow.google.com`, a newly created project can keep its saved title when the
 rename reply is unavailable and gflow can still verify that project. The command
 warns about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
-"message": ...}`. Every command that creates a project adds it to its `--json`
-`warnings` and prints it as a yellow console line: `image t2i`, `image i2i`,
-`image upload` (without `--project`), `project create`, and `video t2v`, `i2v`
-and `r2v` with `--project-name`, `video extend` and `video edit` when they create the
-project. A run whose title Flow kept has no `warnings` key.
+"message": ...}`. Every command that creates a project under a requested title reports it:
 
-`project rename` returns the title Flow's reply names and catalogues that title, not the
-requested one. When they differ, `--json` carries `"title"` with Flow's title and the same
-warning, and the console prints it. A rename whose reply is lost still requires
+| Command | When it creates the project | Where the warning goes |
+|---|---|---|
+| `project create` | always | `--json` `warnings`, console line |
+| `image t2i`, `image i2i` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `image upload` | no `--project` | `--json` `warnings`, console line |
+| `video t2v`, `i2v`, `r2v` | `--project-name` | `--json` `warnings`, console line |
+| `video extend`, `video edit` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `gflow run`, multi-prompt `image t2i` | no `--project`, `GFLOW_CLI_PROJECT` or config `project` | console line under the summary table |
+
+A video command without `--project-name` and without a project asks for no title, so
+there is nothing to report. A run whose title Flow kept has no `warnings` key.
+
+A video command (`t2v`, `i2v`, `r2v`, `extend`, `edit`) that fails after creating its
+project still reports the title: under `--json` the error object carries the same list as
+a `warnings` member, and the console prints the line before the error. Under `-o id`,
+stdout stays the bare id, the warning goes to stderr, and the exit code is unchanged.
+
+`project rename` returns the title Flow saved and catalogues that title, not the requested
+one. When they differ, `--json` carries `"title"` with Flow's title and the same warning,
+the console prints it, and `-o id` writes it to stderr. On `flow.google.com`, a rename
+reply naming another title is accepted only when the project's saved title reads back the
+same; otherwise it is a wire-format error. A rename whose reply is lost still requires
 confirmation of the requested title.
 
 ## Batch video generation (shell loop)

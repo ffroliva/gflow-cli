@@ -7,18 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Every command that creates or renames a Flow project reports when Flow saves a
-  different title from the requested one (#1804): `project create`, `project rename`,
-  `image upload`, `video t2v`/`i2v`/`r2v` with `--project-name`, `video extend` and
-  `video edit` add the `project_title_unconfirmed` warning to their `--json` `warnings`
-  and print it on the console; a run whose title Flow kept has no `warnings` key.
-- `project rename` catalogues the title Flow saved, not the requested one, and
-  `FlowApiClient.rename_project` returns it as a `ProjectInfo`. A rename that Flow
-  answers with a different non-empty title is reported instead of failing as a
-  wire-format error; an empty or missing reply is still one.
-
 ### Added
 
 - **A daily `flow-changelog` job opens one issue per new entry on
@@ -38,9 +26,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not support the generation category, an unknown tool option or style) now exits with code 2
   and the usage message, as other usage errors do. It previously exited with code 1 and an
   "Unexpected error" report ([#1754](https://github.com/ffroliva/gflow-cli/issues/1754)).
+- `FlowApiClient.rename_project` returns a `ProjectInfo` with the title Flow saved, and
+  `title_unconfirmed` set when it is not the requested one, instead of the reply object
+  ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)).
 
 ### Fixed
 
+- Every command that creates or renames a Flow project reports when Flow saves a
+  different title from the requested one, with the `project_title_unconfirmed` warning
+  ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,
+  `project rename`, `image upload` without `--project`, `video t2v`/`i2v`/`r2v` with
+  `--project-name`, and `video extend` and `video edit` when they create the project add it
+  to their `--json` `warnings` and print it on the console. `gflow run` and a multi-prompt
+  `image t2i` print it under their summary table. A video command that fails after creating
+  its project carries it as a `warnings` member of the `--json` error object, or prints it
+  before the error. Under `-o id`, stdout stays the bare id and the warning goes to stderr.
+  A run whose title Flow kept has no `warnings` key.
+- `project rename` catalogues the title Flow saved, not the requested one. On
+  flow.google.com, a rename reply naming another non-empty title is reported once the
+  project's saved title reads back the same; a reply the readback does not confirm, or an
+  empty or missing one, is still a wire-format error.
 - On `flow.google.com`, a new project can keep its saved title when Flow's
   rename reply is missing and readback confirms the project. Generation uses that
   project and warns about the title: `image t2i`/`i2i --json` and the MCP image,
