@@ -121,15 +121,15 @@ that file does, so it spends nothing.
 
 ## Task 4: Count Flow reads, then decide the read cache (#1801)
 
-- [ ] List every path a Flow read takes: `flow_wire._execute_direct_rpc`, the `_gateway`
+- [x] List every path a Flow read takes: `flow_wire._execute_direct_rpc`, the `_gateway`
       sender, `_get_json` and every `page.request` call, and the RPCs Flow's own page sends
       while gflow drives it.
-- [ ] Count per command, keyed by RPC id and route, with gflow-sent and page-sent reads apart:
+- [x] Count per command, keyed by RPC id and route, with gflow-sent and page-sent reads apart:
       a counter on gflow's senders and a network listener on the page. Check one command's
       totals against a HAR of the same run; a mismatch fails the task.
-- [ ] Commands measured at 0 credits: the read commands, `image t2i`, and the video commands
+- [x] Commands measured at 0 credits: the read commands, `image t2i`, and the video commands
       with the submit aborted before it leaves the browser.
-- [ ] Decision record in `docs/superpowers/spikes/` with the counts: one cache port, keyed by
+- [x] Decision record in `docs/superpowers/spikes/` with the counts: one cache port, keyed by
       profile, host, RPC id and a canonical hash of the request, with writes invalidating by
       RPC id and project id; or aligned TTL rules for the existing per-read caches. No cached
       value feeds a `--max-credits` decision beyond the staleness it tolerates. An
