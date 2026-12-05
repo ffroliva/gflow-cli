@@ -1162,8 +1162,9 @@ async def _project_snapshot(
     """Read persisted project state in a fresh tab without resetting the composer."""
     probe = await page.context.new_page()
     try:
+        target = MIGRATED_PROJECT_URL.format(project_id=project_id)
         await probe.goto(
-            MIGRATED_PROJECT_URL.format(project_id=project_id),
+            target,
             wait_until="domcontentloaded",
             timeout=45_000,
         )
@@ -1198,7 +1199,11 @@ async def _project_snapshot(
             await probe.wait_for_timeout(1000)
             await probe.reload(wait_until="domcontentloaded", timeout=15_000)
             await field.wait_for(state="visible", timeout=15_000)
-        return await field.input_value(), tiles
+        title = await field.input_value()
+        if not is_at(probe.url, target):
+            msg = "Project readback did not stay on the requested project."
+            raise WireFormatError(detail=msg, charged="no")  # a readback bills nothing (#1784)
+        return title, tiles
     finally:
         await probe.close()
         await page.bring_to_front()  # the composer's typing and `@` picker need focus
@@ -1650,9 +1655,10 @@ def _write_outcome_unknown(
     error: TransportTimeoutError | RpcResponseUnavailableError, rpcid: str, hint: str
 ) -> RpcResponseUnavailableError:
     """A write whose request was sent but whose result nobody saw: exit 7, never retried
-    (the class is outside ``RETRYABLE_ERRORS``)."""
+    (the class is outside ``RETRYABLE_ERRORS``). Only project writes use it, and they bill
+    nothing (#1784)."""
     return RpcResponseUnavailableError(
-        detail=error.detail, route=f"batchexecute:{rpcid}", remediation_hint=hint
+        detail=error.detail, route=f"batchexecute:{rpcid}", remediation_hint=hint, charged="no"
     )
 
 

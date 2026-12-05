@@ -1057,8 +1057,9 @@ def _build_video_media_inputs(
         "the reCAPTCHA token; other shapes open a visible browser (browser_visibility "
         "overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
-        "to warnings, and a saved image off the requested aspect, identical to a reference "
-        "or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file."
+        "to warnings, a saved image off the requested aspect, identical to a reference or under "
+        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved "
+        "under another title adds project_title_unconfirmed."
     ),
 )
 @_guarded
@@ -1292,7 +1293,7 @@ async def gflow_generate_image(
         "catalog records in project with a caption; it is bound on the UI path with no upload, "
         "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
         "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
-        "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
+        "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),
 )
 @_guarded

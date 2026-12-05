@@ -1330,6 +1330,13 @@ gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
 
+On `flow.google.com`, a newly created project can keep its saved title when the
+rename reply is unavailable and gflow can still verify that project. The command
+warns about the title and continues with the same project ID; `image t2i` and
+`image i2i` add `{"type": "project_title_unconfirmed", "project_id": ...,
+"saved_title": ..., "message": ...}` to their `--json` `warnings`. A standalone `project rename`
+still requires confirmation of the requested title.
+
 ## Batch video generation (shell loop)
 
 `gflow video` has no `batch` subcommand — a manifest-driven video runner
@@ -2792,7 +2799,8 @@ use. When set:
   aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
   a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
   and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each
-  entry carries the image's `media_name` and joins the same `warnings` list; without
+  entry carries the image's `media_name` and joins the same `warnings` list, after a
+  `project_title_unconfirmed` entry when a project gflow created kept another title; without
   `--json` it is a yellow line under the table, and `gflow run` / `gflow image batch`
   add it to the row. A check never fails the run and never moves or deletes the file.
   Single-prompt only — `--json` rejects

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A daily `flow-changelog` job opens one issue per new entry on
+  flow.google.com/changelogs.** Flow announces model, composer and settings changes there,
+  often before a gflow command breaks on them. The entries ship in the public shell bundle,
+  so the job reads them with no account and no browser
+  ([spike](docs/superpowers/spikes/2026-12-05-changelog-bundle-discovery.md)). Entries that
+  existed when the job started are in a committed baseline; each later entry gets one
+  `flow-changelog` issue, keyed by the entry's id, and is never announced twice, even after
+  its issue is closed, as long as the issue keeps its label and its id marker. A bundle that
+  stops parsing, or more than five new entries at once, fails the run. `workflow_dispatch` with
+  `dry_run` prints the plan only ([#1800](https://github.com/ffroliva/gflow-cli/issues/1800)).
+
 ### Changed
 
 - A usage error found while a generation command runs (an unknown `--tool`, a tool that does
@@ -18,9 +31,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Published documentation now links to GitHub's default branch (`develop`) for repository
   files and directories outside the site mirror. CI reports broken relative links with their page and line number (#1755).
+- On `flow.google.com`, a new project can keep its saved title when Flow's
+  rename reply is missing and readback confirms the project. Generation uses that
+  project and warns about the title: `image t2i`/`i2i --json` and the MCP image,
+  extend and edit tasks, and video tasks given `project_name`, carry a
+  `project_title_unconfirmed` warning naming the saved title. If readback fails, the rename error explains
+  how to reuse the project and reports no generation charge. A browser error during that rename
+  (a timeout as well as a closed browser) now also ends in that error (exit 7, not retried),
+  so a retry cannot create a second project ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - The storyboard tool now sends the requested panel count to the model for inline `--tool`,
   standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
   and defaults to 4 (#1754).
+- `gflow video extend` (and its MCP twin `gflow_extend_video`) on flow.google.com now saves
+  the extension when Flow's finished reply names no video URL and one of its loads of the
+  clip's route lists the extension's version within 120 seconds (previously 45). The download
+  fallback re-opens the route until that version is listed, and never saves an older version
+  in its place. When no load within the wait lists it, the command still exits 6. A load that lists records but not
+  that version ends after the listing grace (and at least half a second); these reloads do
+  not count against the three loads allowed for a lost status reply, and
+  `gflow data media --check` is unchanged (#1769).
 
 ## [0.114.0] — 2026-12-04
 

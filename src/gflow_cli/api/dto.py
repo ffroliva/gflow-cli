@@ -9,7 +9,7 @@ KeyErrors leak.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 if TYPE_CHECKING:
@@ -109,6 +109,23 @@ class ProjectInfo:
 
     project_id: str
     title: str
+    title_unconfirmed: bool = field(default=False, repr=False, compare=False)
+
+    def title_warnings(self) -> list[dict[str, str]]:
+        """#1784: the result warning for a project Flow saved under another title, else none."""
+        if not self.title_unconfirmed:
+            return []
+        return [
+            {
+                "type": "project_title_unconfirmed",
+                "project_id": self.project_id,
+                "saved_title": self.title,
+                "message": (
+                    "Flow did not confirm the requested title; "
+                    f"the project is saved as {self.title!r}."
+                ),
+            }
+        ]
 
     @classmethod
     def from_create_response(cls, data: dict[str, Any]) -> ProjectInfo:

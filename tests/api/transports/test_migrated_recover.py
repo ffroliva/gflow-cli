@@ -12,9 +12,11 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
+from gflow_cli.api.transports import migrated_recover
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.transports.migrated_recover import (
     MIGRATED_CLIP_URL,
@@ -754,6 +756,89 @@ class TestExtendedClipVersion1352:
         assert page.fetched == []
 
     @pytest.mark.asyncio
+    async def test_a_named_version_not_listed_yet_reloads_the_route_1769(self) -> None:
+        """Right after an extend, the route can list only the previous version; a reload
+        a moment later lists the extension (live, 2026-12-03, #1769)."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        class _ListsLater(FakePage):
+            async def goto(self, url: str, **kw: Any) -> None:
+                older_only = [_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)]
+                self.frames = older_only if not self.gotos else _versions()
+                await super().goto(url, **kw)
+
+        page = _ListsLater()
+
+        workflow, _ = await read_clip(
+            page,  # pyright: ignore[reportArgumentType] - structural fake
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            workflow_id=CURRENT_WF,
+            wait_s=1.0,
+        )
+
+        assert workflow == CURRENT_WF
+        assert page.fetched == [CURRENT_URL]
+        assert len(page.gotos) == 2
+
+    @pytest.mark.asyncio
+    async def test_an_unlisted_third_load_after_two_lost_replies_still_reloads_1769(
+        self,
+    ) -> None:
+        """Two loads lose their reply, the third lists only the older version: that reload
+        is free, so a fourth load runs and reads the extension (review of #1780)."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        class _LostLostOlderThenListed(FakePage):
+            async def goto(self, url: str, **kw: Any) -> None:
+                if len(self.gotos) < 2:
+                    self.gotos.append(url)
+                    for handler in list(self._handlers):
+                        await handler(_Unreadable())
+                    return
+                older_only = [_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)]
+                self.frames = older_only if len(self.gotos) == 2 else _versions()
+                await super().goto(url, **kw)
+
+        page = _LostLostOlderThenListed()
+
+        workflow, _ = await read_clip(
+            page,  # pyright: ignore[reportArgumentType] - structural fake
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            workflow_id=CURRENT_WF,
+            wait_s=2.0,
+        )
+
+        assert workflow == CURRENT_WF
+        assert len(page.gotos) == 4
+
+    @pytest.mark.asyncio
+    async def test_a_named_version_never_listed_reloads_a_bounded_number_of_times_1769(
+        self,
+    ) -> None:
+        """With a zero grace (this module's autouse fixture), the reloads are paced: the
+        wait ends at its deadline, no other version is taken, and the loads stay few."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        page = FakePage(frames=[_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)])
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+
+        with pytest.raises(WireFormatError, match=CURRENT_WF):
+            await read_clip(
+                page,  # pyright: ignore[reportArgumentType] - structural fake
+                project_id=PROJECT_ID,
+                media_id=MEDIA_ID,
+                workflow_id=CURRENT_WF,
+                wait_s=1.2,
+            )
+
+        assert loop.time() - started >= 1.2
+        assert page.fetched == []
+        assert 2 <= len(page.gotos) <= 4
+
+    @pytest.mark.asyncio
     async def test_the_status_check_reports_the_current_version(self) -> None:
         page = FakePage(frames=[*_versions(), _listing_frame(CURRENT_WF)])
 
@@ -793,3 +878,25 @@ class TestExtendedClipVersion1352:
         clip = await _recover(page, tmp_path)
 
         assert clip.workflow_id == CURRENT_WF
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("workflow_id", ["wf-extension", None])
+async def test_a_read_keeps_the_short_wait_unless_the_caller_asks_1769(
+    monkeypatch: pytest.MonkeyPatch, workflow_id: str | None
+) -> None:
+    """Live, 2026-12-04: Flow listed an extension's version about 50 s after its reply, so
+    extend asks for :data:`NAMED_VERSION_WAIT_S`; every other read, named or not, keeps the
+    45 s it had (#1769)."""
+    seen: list[float] = []
+
+    async def capture(*_args: Any, wait_s: float, **_kwargs: Any) -> dict[str, Any]:
+        seen.append(wait_s)
+        raise RuntimeError("stop after the budget is read")
+
+    monkeypatch.setattr(migrated_recover, "_await_signed_record", capture)
+    with pytest.raises(RuntimeError, match="stop after"):
+        await migrated_recover.read_clip(
+            MagicMock(), project_id="p", media_id="m", workflow_id=workflow_id
+        )
+    assert seen == [migrated_recover.SIGNED_URL_WAIT_S]

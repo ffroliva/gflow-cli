@@ -513,3 +513,69 @@ async def test_worker_extend_credit_cap_error_persists_exit_45(
         assert row.error is not None
         assert row.error["exit_code"] == 45
         assert row.error["charged"] == "no"
+
+
+@pytest.mark.asyncio
+async def test_worker_extend_warns_when_flow_kept_another_project_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1784: an extend task that creates its project reports a title Flow did not confirm."""
+    from gflow_cli.api.dto import ProjectInfo
+
+    db_path = tmp_path / "gflow.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    class _Client:
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+        async def create_project(self, *, title: str) -> ProjectInfo:
+            return ProjectInfo(PROJECT, "Flow default", title_unconfirmed=True)
+
+        async def extend_video_migrated(self, **kwargs: Any) -> tuple[ExtendOutcome, Any]:
+            assert kwargs["project_id"] == PROJECT
+            rec = GenerationRecord(workflow_id="wf", project_id=PROJECT, media_id=MEDIA, status=3)
+            outcome = ExtendOutcome(
+                record=rec,
+                video=b"\x00\x00\x00\x18ftypmp42\x00\x00",
+                model_key="macaron_cookie_extend_4s",
+                aspect="16:9",
+                scene_id=None,
+                quoted_credits=12,
+                source_media_id=MEDIA,
+            )
+            return outcome, tmp_path / "extended.mp4"
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "ext-title",
+            "default",
+            "extend",
+            {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_name": "Reel"},
+        )
+        claimed = q.claim_task("ext-title", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=_Client()):
+            await worker.process_task(claimed)
+        done = worker.repo.get_task("ext-title")
+    finally:
+        worker.close()
+
+    assert done is not None and done.status == "completed"
+    warned = [
+        w["project_id"]
+        for w in codec.task_warnings(done).get("warnings", [])
+        if w["type"] == "project_title_unconfirmed"
+    ]
+    assert warned == [PROJECT]
