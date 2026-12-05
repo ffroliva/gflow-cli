@@ -6,11 +6,9 @@ follows no link and opens nothing before the incident id is validated.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from pathlib import Path
-from typing import cast
 
 from gflow_cli.diagnostics import (
     _SAFE_INCIDENT_ID_RE,  # pyright: ignore[reportPrivateUsage]
@@ -53,15 +51,14 @@ def read_manifest(home: Path, incident_id: str | None = None) -> dict[str, objec
 
 
 def _bundles(root: Path) -> list[Path]:
-    """Bundle folders one level under each day folder; links at either level are skipped."""
+    """Bundle folders one level under each day folder; links at either level are skipped,
+    and so is a day folder that cannot be listed, so it hides no other day's bundles."""
+    return [bundle for day in _subdirs(root) for bundle in _subdirs(day)]
+
+
+def _subdirs(folder: Path) -> list[Path]:
     try:
-        days = [day for day in root.iterdir() if not _is_reparse_point(day) and day.is_dir()]
-        return [
-            bundle
-            for day in days
-            for bundle in day.iterdir()
-            if not _is_reparse_point(bundle) and bundle.is_dir()
-        ]
+        return [p for p in folder.iterdir() if not _is_reparse_point(p) and p.is_dir()]
     except OSError:
         return []
 
@@ -73,10 +70,6 @@ def _named(bundle_name: str, incident_id: str) -> bool:
 
 
 def _complete_manifest(bundle: Path) -> dict[str, object] | None:
-    if os.path.lexists(bundle / ".pending") or not _valid_manifest(bundle):
+    if os.path.lexists(bundle / ".pending"):
         return None
-    try:
-        parsed: object = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return cast("dict[str, object]", parsed) if isinstance(parsed, dict) else None
+    return _valid_manifest(bundle)  # one bounded read, no link followed

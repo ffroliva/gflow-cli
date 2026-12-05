@@ -148,3 +148,57 @@ def test_a_linked_day_or_bundle_folder_is_not_followed(tmp_path: Path) -> None:
     _link(home / "incidents" / "2026-12-06", elsewhere / "incidents" / "2026-12-05")
 
     assert read_manifest(home)["incident_id"] == "real"
+
+
+def test_an_unreadable_day_folder_does_not_hide_the_other_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _bundle(tmp_path, "20261204T090000Z-old-abc123", day="2026-12-04", manifest=_manifest("old"))
+    unreadable = _bundle(tmp_path, "20261205T090000Z-new-abc123", manifest=_manifest("new")).parent
+    real_iterdir = Path.iterdir
+
+    def iterdir(self: Path):  # type: ignore[no-untyped-def]
+        if self == unreadable:
+            raise PermissionError(13, "denied")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+
+    assert read_manifest(tmp_path)["incident_id"] == "old"
+
+
+def test_the_manifest_is_read_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _bundle(tmp_path, "20261205T090000Z-only-abc123", manifest=_manifest("only"))
+    reads: list[Path] = []
+    real_read_text = Path.read_text
+
+    def read_text(self: Path, *args: object, **kwargs: object) -> str:
+        reads.append(self)
+        return real_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+
+    assert read_manifest(tmp_path)["incident_id"] == "only"
+    assert [path.name for path in reads] == ["manifest.json"]
+
+
+@pytest.mark.parametrize("incident_id", ["\u00e9t\u00e9", "\u0663\u0664", "id\u0660"])
+def test_a_non_ascii_incident_id_is_refused_before_any_read(
+    tmp_path: Path, incident_id: str
+) -> None:
+    with pytest.raises(ValueError, match="letters, digits"):
+        read_manifest(tmp_path, incident_id)
+
+
+@pytest.mark.parametrize(
+    "incident_id",
+    [
+        "0f1e2d3c-4b5a-4968-8776-655443322110-a1b2c3d4e5",
+        "0f1e2d3c4b5a-a1b2c3d4e5",
+        "wk-0f1e2d3c-4b5a-4968-8776-655443322110-a1b2c3d4e5",
+    ],
+)
+def test_every_incident_id_the_recorder_mints_is_still_safe(incident_id: str) -> None:
+    from gflow_cli.diagnostics import _SAFE_INCIDENT_ID_RE  # pyright: ignore[reportPrivateUsage]
+
+    assert _SAFE_INCIDENT_ID_RE.fullmatch(incident_id)

@@ -493,7 +493,7 @@ class ListenerBookkeeping:
 _PENDING_MARKER_SCHEMA = "gflow-incident-pending-v1"
 _PENDING_MARKER_CAP_BYTES = 4096
 _CREATE_RETRIES = 3
-_SAFE_INCIDENT_ID_RE = re.compile(r"[\w\-]{1,80}")
+_SAFE_INCIDENT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")  # ASCII: \w admits any letter
 _SAFE_ARTIFACT_RE = re.compile(r"[\w\-.]{1,64}(?:/[\w\-.]{1,64})?")
 
 
@@ -1751,38 +1751,38 @@ def _candidate(bundle: Path, *, marker_mtime: float = 0.0) -> _RetentionCandidat
     )
 
 
-def _valid_manifest(bundle: Path) -> bool:
-    """Bounded parse + exact schema/artifact-set validation (S37)."""
+def _valid_manifest(bundle: Path) -> dict[str, object] | None:
+    """Bounded parse + exact schema/artifact-set validation (S37); the parsed manifest, or None."""
     manifest = bundle / "manifest.json"
     try:
         st = os.lstat(manifest)
     except OSError:
-        return False
+        return None
     if stat_module.S_ISLNK(st.st_mode) or st.st_size > _MANIFEST_PARSE_CAP_BYTES:
-        return False
+        return None
     try:
         parsed: object = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
-    if (
-        not isinstance(parsed, dict)
-        or cast("dict[str, object]", parsed).get("schema") != "gflow-incident-v1"
-    ):
-        return False
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    document = cast("dict[str, object]", parsed)
+    if document.get("schema") != "gflow-incident-v1":
+        return None
     # Exact artifact universe: any unknown entry → not ours → untouched.
     try:
         for entry in bundle.iterdir():
             if entry.is_dir():
                 if entry.name != "sensitive" or _is_reparse_point(entry):
-                    return False
+                    return None
                 for sub in entry.iterdir():
                     if not sub.is_file() or sub.name not in _ALLOWED_SENSITIVE_FILES:
-                        return False
+                        return None
             elif entry.name not in _ALLOWED_TOP_FILES:
-                return False
+                return None
     except OSError:
-        return False
-    return True
+        return None
+    return document
 
 
 def _safe_delete_bundle(bundle: Path, root_resolved: Path) -> int:

@@ -250,7 +250,7 @@ class FlowWorker:
         # strictly sequentially in this loop, so the cross-task-leakage concern
         # that keeps binding out of concurrent async tasks (spec C6) does not
         # apply; the sanitized task id makes bundles joinable to queue rows.
-        safe_task_id = re.sub(r"[^\w-]", "-", task.task_id)[:40] or "task"
+        safe_task_id = re.sub(r"[^A-Za-z0-9_-]", "-", task.task_id)[:40] or "task"
         structlog.contextvars.bind_contextvars(
             correlation_id=f"wk-{safe_task_id}",
             cli_command=f"worker {task.task_type}",
