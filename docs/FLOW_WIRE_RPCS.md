@@ -102,6 +102,7 @@ not driven.
 | Every commit and CI run | Every RPC id constant in `src/` has a row | `tests/test_flow_wire_rpcs_catalog.py` |
 | A spike sees an id that matters | Add a row with its evidence, or list it below | the spike skill |
 | Every night | Check every id in this table against the served JS with no cookies and no browser, record the build label, and archive the build's full descriptor list with what changed since the last build | the canary's `RPC-DRIFT` section (`scripts/canary/rpc_drift.py`, #1218); see [E2E_TESTING.md](E2E_TESTING.md#rpc-drift-check-1218) |
+| Every day | Read the entries of `flow.google.com/changelogs` from the cookieless shell bundle and open one `flow-changelog` issue per new entry; an entry announcing a model, composer or wire change is the earliest warning of a change to this table | the `flow-changelog` job (`.github/workflows/flow-changelog-watch.yml`, `scripts/ci/flow_changelog_watch.py`, #1800); see the [bundle-discovery spike](superpowers/spikes/2026-12-05-changelog-bundle-discovery.md) |
 | `RPC-DRIFT` reports `ID-GONE` | First confirm with a page load (the served-JS spike's arm 2) that the id did not move to a module outside the four. If it is still absent, set `Status` to `gone` or `renamed -> X`, fill `Renamed from` on the new row, and update `Last verified` | a maintainer, from the canary comment. The canary never edits this file. |
 
 The served app holds about 267 ids in the RPC descriptor shape (`{Wa:"<id>",hb:…,Za:!0,Xa:…,kb:…}`

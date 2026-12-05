@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A daily `flow-changelog` job opens one issue per new entry on
+  flow.google.com/changelogs.** Flow announces model, composer and settings changes there,
+  often before a gflow command breaks on them. The entries ship in the public shell bundle,
+  so the job reads them with no account and no browser
+  ([spike](docs/superpowers/spikes/2026-12-05-changelog-bundle-discovery.md)). Entries that
+  existed when the job started are in a committed baseline; each later entry gets one
+  `flow-changelog` issue, keyed by the entry's id, and is never announced twice, even after
+  its issue is closed. A bundle that stops parsing fails the run. `workflow_dispatch` with
+  `dry_run` prints the plan only ([#1800](https://github.com/ffroliva/gflow-cli/issues/1800)).
+
 ### Changed
 
 - A usage error found while a generation command runs (an unknown `--tool`, a tool that does
