@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `project create` reports when Flow saves a different title from the requested
-  one, including in JSON output (#1804).
+- Every command that creates or renames a Flow project reports when Flow saves a
+  different title from the requested one (#1804): `project create`, `project rename`,
+  `image upload`, `video t2v`/`i2v`/`r2v` with `--project-name`, `video extend` and
+  `video edit` add the `project_title_unconfirmed` warning to their `--json` `warnings`
+  and print it on the console; a run whose title Flow kept has no `warnings` key.
+- `project rename` catalogues the title Flow saved, not the requested one, and
+  `FlowApiClient.rename_project` returns it as a `ProjectInfo`. A rename that Flow
+  answers with a different non-empty title is reported instead of failing as a
+  wire-format error; an empty or missing reply is still one.
 
 ### Added
 
