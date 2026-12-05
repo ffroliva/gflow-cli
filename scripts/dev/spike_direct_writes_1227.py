@@ -50,7 +50,7 @@ The whole run holds the profile's ``ProfileLease``, so no other gflow process (o
 launch) uses the profile meanwhile.
 
 Usage:
-    python scripts/dev/spike_direct_writes_1227.py --profile denon82 [--cleanup-only]
+    python scripts/dev/spike_direct_writes_1227.py --profile <profile> [--cleanup-only]
     python scripts/dev/spike_direct_writes_1227.py --profile <profile> --limits [--keep]
     python scripts/dev/spike_direct_writes_1227.py --profile <profile> --create-limits
 """
@@ -182,7 +182,7 @@ async def delete_project(w: Wire, pid: str) -> bool:
             }
         )
     )
-    absent = all(code == 5 for code, _ in read["errors"])
+    absent = bool(read["errors"]) and all(code == 5 for code, _ in read["errors"])
     return (
         r["status"] == 200
         and not r["errors"]
@@ -349,6 +349,8 @@ async def main() -> None:
 
 async def run(a: argparse.Namespace, profile_dir: Path) -> None:
     ua = fw._user_agent(profile_dir)  # noqa: SLF001
+    # One kept id per profile: a second profile must not overwrite the first one's id.
+    kept_path = OUT / f"kept_project_id_{profile_dir.name}.txt"
     cookies = fw.read_cookies_for(profile_dir)
     assert ua and cookies, "no UA or cookies for this profile"
     headers = {
@@ -374,7 +376,7 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
             )
         )
         if a.cleanup_only:
-            kept_id_file = OUT / "kept_project_id.txt"
+            kept_id_file = kept_path
             kept_id = (
                 kept_id_file.read_text(encoding="utf-8").strip() if kept_id_file.exists() else ""
             )
@@ -395,7 +397,7 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
             title = f"{PREFIX}{secrets.token_hex(3)}"
             r, pid, _ = await create(w, title)
             if pid and a.keep:
-                (OUT / "kept_project_id.txt").write_text(pid, encoding="utf-8")
+                kept_path.write_text(pid, encoding="utf-8")
             _, read_title = await title_of(w, pid) if pid else (None, None)
             listed = any(p == pid and t == title for p, t in await listing(w))
             report(
