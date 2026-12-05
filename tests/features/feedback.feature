@@ -1,6 +1,6 @@
 Feature: gflow feedback
   The feedback command drafts a GitHub issue from the newest local incident bundle.
-  It renders allow-listed metadata only, sends nothing, and never files the issue.
+  It renders allow-listed metadata only, sends no incident data, and never files the issue.
 
   Scenario: Secrets seeded into a failure never reach the feedback draft
     Given an incident captured from a failure whose text holds secrets, after "video t2v <secret> --project <project> --json"

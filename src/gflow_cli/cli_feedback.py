@@ -1,6 +1,6 @@
 """``gflow feedback [INCIDENT_ID]``: draft a GitHub issue from a local incident bundle (#1803).
 
-It sends nothing and files nothing. It prints the draft and a URL that opens the
+It sends no incident data and files nothing. It prints the draft and a URL that opens the
 repository's Bug report form prefilled; the user reviews it before submitting. The MCP twin is
 ``gflow_feedback``.
 """

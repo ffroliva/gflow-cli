@@ -10,7 +10,7 @@
 | Symptom | First thing to try | Read |
 |---|---|---|
 | Any operational failure (crash, drift, timeout, WAF, lock) | Open the incident bundle path printed with the error | [Automatic incident bundles](#automatic-incident-bundles) |
-| Filing a bug after a failure | `gflow feedback` prints an issue draft and a URL to the prefilled Bug report form, and sends nothing | [Filing an issue from a bundle](#filing-an-issue-from-a-bundle-gflow-feedback) |
+| Filing a bug after a failure | `gflow feedback` prints an issue draft and a URL to the prefilled Bug report form, and sends no incident data | [Filing an issue from a bundle](#filing-an-issue-from-a-bundle-gflow-feedback) |
 | `gflow image t2i` hangs ≥ 3 min then fails with `TimeoutError` | Re-run with `--verbose` and grep for `batch_response_seen` | [Listener log keys](#listener--http-layer-debugging) |
 | `aspect_ratio_set_failed` warning then wrong-aspect output | The aspect-tab selector cascade missed; capture a DOM snapshot of the gen-settings panel | [Inspecting Flow's live UI](#inspecting-flows-live-ui) |
 | `UnicodeEncodeError: 'charmap' codec can't encode` on Windows | Set `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8="1"`) before any `gflow` invocation | [Windows console](#windows-console-encoding) |
@@ -166,7 +166,7 @@ that opens the repository's **Bug report** form, prefilled
 (`https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title=...`, one
 query parameter per text field: version, OS, command, expected vs actual, problem
 details; GitHub does not prefill the form's dropdowns, so the Flow host is in the problem
-details and the install method, surface and host are chosen in the form). It sends nothing, starts no process and does not open a browser: opening the URL
+details and the install method, surface and host are chosen in the form). It sends no incident data, starts no process for the draft and does not open a browser (as with any command, the weekly usage upload may run when telemetry is on and one is due): opening the URL
 shows the form, where everything is reviewed and edited before anything is filed. `--json`
 returns `{status, title, body, url}`; the MCP tool `gflow_feedback` returns the same draft
 and has no parameter that files it. Both spend 0 credits and need no Flow account.

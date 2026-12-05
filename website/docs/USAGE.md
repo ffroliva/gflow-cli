@@ -73,7 +73,7 @@ Commands:
   mcp       MCP server over stdio (run) + client-config generator (setup).
   serve     MCP server over Streamable HTTP at /mcp.
   update    Upgrade gflow-cli in place via uv tool / pipx / pip (--check to only report).
-  feedback  Draft a GitHub issue from the newest local incident bundle (sends nothing).
+  feedback  Draft a GitHub issue from the newest local incident bundle (sends no incident data).
 ```
 
 Global flags:
@@ -2406,7 +2406,7 @@ These commands spend no credits and make no network requests themselves. The upl
 
 Drafts a GitHub issue from the newest complete incident bundle, or from the bundle with
 `INCIDENT_ID`, and prints the title, the Markdown body and a URL that opens the
-repository's Bug report form, prefilled. It sends nothing, starts no process and opens no
+repository's Bug report form, prefilled. It sends no incident data, starts no process for the draft and opens no
 browser; the form is reviewed before anything is filed. 0 credits, no Flow account.
 
 ```text

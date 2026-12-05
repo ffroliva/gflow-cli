@@ -121,6 +121,8 @@ def test_keys_outside_the_allow_list_never_render() -> None:
         ({"flags": "--prompt secret"}, "secret"),
         ({"cli_version": "0.1 alice@example.com"}, "alice"),
         ({"python_version": "/home/bob/python"}, "bob"),
+        ({"cli_version": "0.112.0+maria"}, "maria"),
+        ({"python_version": "3.13.1+maria"}, "maria"),
         ({"os_family": "Windows alice"}, "alice"),
         ({"host": "flow.google.com/project/9f0c"}, "9f0c"),
         ({"transport": "browser secret"}, "secret"),
@@ -257,6 +259,13 @@ def test_a_flag_entry_that_is_not_a_string_is_dropped() -> None:
 
 def test_a_flag_of_another_command_is_dropped() -> None:
     assert "with no flags recorded" in _draft(_manifest(command="docs", flags=["--model"])).body
+
+
+@pytest.mark.parametrize("frame", ["maria:<module>", "maria:<locals>.<lambda>"])
+def test_a_marker_frame_of_an_unknown_module_renders_unknown(frame: str) -> None:
+    body = _draft(_manifest(fingerprint=f"KeyError <- {frame}")).body
+
+    assert "Fingerprint: `unknown`" in body and "maria" not in body
 
 
 def test_a_fingerprint_longer_than_crash_key_writes_renders_unknown() -> None:
@@ -494,7 +503,7 @@ def test_the_host_rides_in_the_problem_details() -> None:
 def test_the_worst_case_manifest_stays_well_under_a_safe_url_length() -> None:
     catalog = feedback_catalog()
     command, flags = max(catalog.commands.items(), key=lambda item: len(" ".join(item[1])))
-    version = "9999.999999.999999.999999rc9999.post9999.dev999999+" + ".".join(["z" * 30] * 4)
+    version = "9999.999999.999999.999999rc9999.post9999.dev999999"
     manifest = _manifest(
         cli_version=version,
         python_version=version,

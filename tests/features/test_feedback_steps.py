@@ -60,7 +60,9 @@ def case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, 
     monkeypatch.setenv("GFLOW_CLI_UPDATE_CHECK", "0")
     monkeypatch.setenv("GFLOW_CLI_TELEMETRY", "0")
     reset_settings()
-    yield {"home": home, "tmp": tmp_path}
+    # Tripwires record before raising: a best-effort ``except Exception`` could swallow the
+    # raise, so every command and tool call below also asserts this list is empty.
+    yield {"home": home, "tmp": tmp_path, "blocked": []}
     reset_settings()
 
 
@@ -118,17 +120,20 @@ def tampered_manifest(case: dict[str, Any], key: str, command: str) -> None:
 
 
 @given("network connections, subprocesses and the web browser are forbidden")
-def forbid_side_channels(monkeypatch: pytest.MonkeyPatch) -> None:
+def forbid_side_channels(case: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     real_connect = socket.socket.connect
+    blocked: list[str] = case["blocked"]
 
     def loopback_only(self: socket.socket, address: Any) -> None:
         # asyncio's Windows event loop pairs two loopback sockets; nothing else may connect.
         if not (isinstance(address, tuple) and address[0] in ("127.0.0.1", "::1")):
-            raise AssertionError(f"network connection attempted: {address!r}")
+            blocked.append(f"network connection attempted: {address!r}")
+            raise AssertionError(blocked[-1])
         real_connect(self, address)
 
     def forbidden(*_args: object, **_kwargs: object) -> Any:
-        raise AssertionError("a forbidden side channel was used")
+        blocked.append("a forbidden side channel was used")
+        raise AssertionError(blocked[-1])
 
     monkeypatch.setattr(socket.socket, "connect", loopback_only)
     monkeypatch.setattr(socket, "create_connection", forbidden)
@@ -141,9 +146,12 @@ def forbid_side_channels(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @given("the filesystem must not be read")
-def forbid_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+def forbid_reads(case: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    blocked: list[str] = case["blocked"]
+
     def forbidden(*_args: object, **_kwargs: object) -> Any:
-        raise AssertionError("the incidents folder was read")
+        blocked.append("the incidents folder was read")
+        raise AssertionError(blocked[-1])
 
     monkeypatch.setattr(incident_reader, "_bundles", forbidden)
     monkeypatch.setattr(incident_reader, "_is_reparse_point", forbidden)
@@ -167,16 +175,19 @@ def linked_incidents(case: dict[str, Any]) -> None:
 def run_command(case: dict[str, Any], command: str) -> None:
     argv = command.split()[1:]  # a plain split keeps a backslash in an id literal
     case["result"] = CliRunner().invoke(main, argv, catch_exceptions=False)
+    assert not case["blocked"]
 
 
 @when("an agent calls gflow_feedback with no arguments")
 def call_tool(case: dict[str, Any]) -> None:
     case["tool"] = asyncio.run(gflow_feedback())
+    assert not case["blocked"]
 
 
 @when(parsers.parse('an agent calls gflow_feedback with the incident id "{incident_id}"'))
 def call_tool_with_id(case: dict[str, Any], incident_id: str) -> None:
     case["tool"] = asyncio.run(gflow_feedback(incident_id=incident_id))
+    assert not case["blocked"]
 
 
 @then(parsers.parse("the exit code is {code:d}"))

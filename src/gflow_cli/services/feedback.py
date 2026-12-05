@@ -55,10 +55,10 @@ _UUID4 = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 # ``<correlation id>-<10 hex fingerprint>``: the CLI's uuid4, resolve_correlation_id's
 # 12-hex fallback, or the worker's ``wk-<task id>``.
 _INCIDENT_ID_RE = re.compile(rf"(?:{_UUID4}|[0-9a-f]{{12}}|wk-{_UUID4})-[0-9a-f]{{10}}")
-# PEP 440 public version, optional local segment; no ``-``, so no UUID matches.
+# PEP 440 public version; no ``-``, so no UUID matches, and no ``+`` local label, which is
+# free text (``0.112.0+maria``) that gflow's static version never carries.
 _VERSION_RE = re.compile(
     r"\d{1,4}(?:\.\d{1,6}){0,3}(?:(?:a|b|rc)\d{1,4})?(?:\.post\d{1,4})?(?:\.dev\d{1,6})?"
-    r"(?:\+(?:[a-z0-9]{1,30}(?:\.[a-z0-9]{1,30}){0,3})?)?"
 )
 _UTC_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{6})?\+00:00")
 _CLASS = r"[A-Za-z_][A-Za-z0-9_]{0,63}"
@@ -253,7 +253,9 @@ def _frame_known(frame: str, catalog: CliCatalog) -> bool:
     if frame.startswith("<"):
         return frame[1:-1] in catalog.packages
     module, _, qualname = frame.partition(":")
-    defined = catalog.frames.get(module, frozenset())
+    if module not in catalog.frames:  # a marker-only qualname must not vouch for its module
+        return False
+    defined = catalog.frames[module]
     parts = qualname.split(".")
     return bool(_FUNCTION_RE.fullmatch(parts[-1])) and all(
         part in defined or part in _QUALNAME_MARKERS for part in parts
