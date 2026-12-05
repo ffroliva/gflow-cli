@@ -38,7 +38,7 @@ copy them here — a second copy of a checklist drifts.
   including when the Bug lane runs issue-resolve: it widens that envelope to `feature/`
   and `docs/` branches, the report-back comment, marking a PR ready and merging through
   [The merge gate](#the-merge-gate); it narrows it by drafting reporter replies instead
-  of posting them. It never pushes to `main` or `develop`, and never spends Veo credits
+  of posting them, except the closing reply on an issue Phase 1 finds already fixed. It never pushes to `main` or `develop`, and never spends Veo credits
   without the maintainer's explicit consent in this session.
 - **A STOP verdict ends the run**: predict's STOP, a Phase 1 stop row, a merge-gate line
   that fails. Report it with its artifact; do not route around it. A linked skill's own
@@ -78,7 +78,9 @@ copy them here — a second copy of a checklist drifts.
 - **Public actions are exactly these:** the claim comment on an issue, pushed
   `feature/` / `bugfix/` / `docs/` branches, draft PRs, the report-back comment on a
   contributor's PR, closing a PR the takeover superseded, replies to review comments on a
-  PR the run opened, and a merge through the merge gate. Replies to reporters, and to
+  PR the run opened, a merge through the merge gate, and the closing reply plus close of an
+  issue Phase 1 finds already fixed (standing approval: no question to the maintainer, no
+  `PAUSED`). Other replies to reporters, and to
   reviews on a PR the run did not open, are drafted for the maintainer, never posted. PR
   bodies carry no AI attribution: a squash merge copies the body into the commit.
 - **Keep a run log** at `<main>/.local/workflow/<ref>.md`, where `<main>` is the main
@@ -136,7 +138,7 @@ copy them here — a second copy of a checklist drifts.
 | Input | Skill | Continue when | Stop when |
 |---|---|---|---|
 | Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG` → Bug lane. `LIKELY-BUG / NEEDS-E2E` **whose assessment names the cause at `<file>:<line>`** → Bug lane, with the external blocker carried into the PR, which says `Refs #N`, not `Closes #N` | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `LIKELY-BUG / NEEDS-E2E` with no cause at `<file>:<line>` — the drafted reply (naming the diagnostic that would decide it) goes to the maintainer, nothing is posted |
-| Any issue already fixed (Phase 0 found the merged PR) | `git tag --contains <merge commit>` | — | a tag contains it → `FIXED-IN-RELEASE`: draft a reply asking the reporter to confirm on that release. No tag yet → `FIXED-ON-DEVELOP`: draft a reply saying the fix ships in the next release |
+| Any issue already fixed (Phase 0 found the merged PR) | `git tag --contains <merge commit>` | — | a tag contains it → `FIXED-IN-RELEASE`: the reply names that release and the fixing PR, and asks the reporter to reopen if it still fails on it. No tag yet → `FIXED-ON-DEVELOP`: the reply names the fixing PR and says the fix ships in the next release. **Either way, close the issue now** with that reply (`gh issue close <N> --reason completed --comment ...`), without asking: the approval is standing. Tell the maintainer in one line that it was closed and why, log it, then continue to Phase 3 |
 | Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
 | Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, with the input PR excluded from its duplicate match, which decides only continue or stop, then the premise check below | the PR addresses a valid problem → PR lane, whatever lane the issue's row names | premise outcome **fails** → R1; or the linked issue fails its row |
 
@@ -323,6 +325,7 @@ pending question or wait; a later run resumes there.
 | Mistake | Correction |
 |---|---|
 | Writing code before the verdict | Phase 1 is a gate; an invalid issue has no fix |
+| Drafting a reply and asking before closing an already-fixed issue | Close it with the reply, say so in one line, continue: the approval is standing |
 | Copying a skill's steps into the run | Load the skill and follow it; this file only orders them |
 | Treating a skipped phase as done | A skip is a log entry with a reason, not an artifact |
 | Calling the run finished at "tests pass" | The run finishes at a PR with its gates and its e2e result, or a named blocker |
