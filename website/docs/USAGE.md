@@ -1330,6 +1330,11 @@ gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
 
+On `flow.google.com`, a newly created project can keep its saved title when the
+rename reply is unavailable and gflow can still verify that project. The command
+warns about the title and continues with the same project ID. A standalone
+`project rename` still requires confirmation of the requested title.
+
 ## Batch video generation (shell loop)
 
 `gflow video` has no `batch` subcommand — a manifest-driven video runner

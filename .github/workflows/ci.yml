@@ -402,6 +402,7 @@ jobs:
       # from a local page and drives the model and aspect pickers against it (#1772).
       # A tenth, test_closed_page_after_click_bdd.py, serves a composer whose submit button closes
       # the page, and checks a page closed after the click is not a retryable closed browser (#1761).
+      # The project title readback test intercepts creation and drops the rename reply (#1784).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -416,6 +417,7 @@ jobs:
           tests/e2e/test_no_spend_e2e.py
           tests/e2e/test_config_e2e.py
           tests/e2e/test_catalog_aliases_e2e.py
+          tests/e2e/test_unconfirmed_project_title_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

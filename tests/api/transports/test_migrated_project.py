@@ -16,7 +16,14 @@ from typing import Any
 import pytest
 
 from gflow_cli.api.transports import migrated_composer as mc
-from gflow_cli.errors import TransportTimeoutError, UiSelectorDriftError, WireFormatError
+from gflow_cli.errors import (
+    FlowAppError,
+    RpcResponseUnavailableError,
+    TransportTimeoutError,
+    UiSelectorDriftError,
+    WireFormatError,
+    is_retryable,
+)
 
 PID = "57c099ee-a5d6-4e2d-83c9-0346f9644b09"
 
@@ -130,6 +137,9 @@ class FakePage:
         self.locator_handlers_disabled = False  # a promo the handler cannot close
         self.keyboard = self
 
+    def is_closed(self) -> bool:
+        return False
+
     async def add_locator_handler(self, locator: _Loc, handler: Any, **_: Any) -> None:
         if not self.locator_handlers_disabled:
             self.locator_handlers[locator.sel] = handler
@@ -207,6 +217,91 @@ async def test_create_skips_rename_when_the_reply_already_carries_the_title() ->
 
     assert info.title == "my film"
     assert page.filled is None
+
+
+@pytest.mark.parametrize("redirect_at", ["navigation", "fill"])
+async def test_create_does_not_submit_rename_from_another_project(
+    monkeypatch: pytest.MonkeyPatch, redirect_at: str
+) -> None:
+    page = _page_creating()
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["wanted"]))
+    target = mc.MIGRATED_PROJECT_URL.format(project_id=PID)
+    other = mc.MIGRATED_PROJECT_URL.format(project_id="22222222-2222-4222-8222-222222222222")
+    if redirect_at == "navigation":
+        page.navigate_on_create = other
+        original_goto = page.goto
+
+        async def redirected_goto(url: str, **kwargs: Any) -> None:
+            await original_goto(other if url == target else url, **kwargs)
+
+        monkeypatch.setattr(page, "goto", redirected_goto)
+    else:
+        original_fill = _Loc.fill
+
+        async def fill_then_redirect(locator: _Loc, value: str, **kwargs: Any) -> None:
+            await original_fill(locator, value, **kwargs)
+            page.url = other
+
+        monkeypatch.setattr(_Loc, "fill", fill_then_redirect)
+
+    with pytest.raises(WireFormatError) as exc:
+        await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+    assert PID in exc.value.remediation_hint
+    assert len(page.action_timeouts) == (1 if redirect_at == "fill" else 0)
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+
+
+@pytest.mark.parametrize("reply_is_unreadable", [False, True])
+async def test_create_keeps_verified_project_when_only_the_title_is_unconfirmed(
+    monkeypatch: pytest.MonkeyPatch, reply_is_unreadable: bool
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from structlog.testing import capture_logs
+
+    page = _page_creating(title="Flow default")
+    if reply_is_unreadable:
+        page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), None)
+    readback = AsyncMock(return_value=("Flow default", []))
+    monkeypatch.setattr(mc, "_project_snapshot", readback)
+
+    with capture_logs() as logs:
+        info = await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert (info.project_id, info.title) == (PID, "Flow default")
+    assert info.title_unconfirmed
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+    assert len(page.action_timeouts) == 2  # one fill, one Enter
+    readback.assert_awaited_once_with(page, PID)
+    assert any(
+        event["event"] == "migrated.project_title_unconfirmed" and event["log_level"] == "warning"
+        for event in logs
+    )
+
+
+@pytest.mark.parametrize("readback_title", [None, "Flow default", "wanted"])
+async def test_create_stops_without_a_usable_project_after_rename(
+    monkeypatch: pytest.MonkeyPatch, readback_title: str | None
+) -> None:
+    page = _page_creating()
+
+    async def readback(*_args: Any) -> tuple[str, list[dict[str, str]]]:
+        if readback_title is not None:
+            page.url = mc.MIGRATED_ROOT_URL
+            return readback_title, []
+        raise RuntimeError("project could not be read")
+
+    monkeypatch.setattr(mc, "_project_snapshot", readback)
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert exc.value.charged == "no"
+    assert exc.value.next_action == "reconcile"
+    assert not is_retryable(exc.value)
+    assert PID in exc.value.remediation_hint
+    assert page.clicks == [mc.NEW_PROJECT_BUTTON]
 
 
 async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
@@ -389,6 +484,22 @@ async def test_rename_without_the_title_input_is_drift() -> None:
 
     with pytest.raises(UiSelectorDriftError, match="title"):
         await mc.rename_project(page, PID, "t", timeout_s=0.1)  # type: ignore[arg-type]
+
+
+async def test_standalone_rename_keeps_the_known_landing_diagnosis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    page = FakePage(url="https://flow.google.com/about")
+    page.present[mc.PROJECT_TITLE_INPUT] = False
+    monkeypatch.setattr(page, "goto", AsyncMock())
+
+    with pytest.raises(FlowAppError) as exc:
+        await mc.rename_project(page, PID, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reauth")
+    assert not page.action_timeouts
 
 
 def test_anchors_are_structural_not_labels() -> None:
@@ -612,10 +723,12 @@ class _Probe:
     def __init__(self, reads: list[list[dict[str, str]]], title: str) -> None:
         self.reads, self.title = reads, title
         self.gotos: list[str] = []
+        self.url = "about:blank"
         self.reloads = 0
         self.closed = False
 
     async def goto(self, url: str, **_: Any) -> None:
+        self.url = url
         self.gotos.append(url)
 
     def locator(self, _sel: str) -> _Field:
@@ -778,6 +891,7 @@ async def test_rename_timeout_without_proof_is_outcome_unknown(
     with pytest.raises(RpcResponseUnavailableError, match=mc.RENAME_PROJECT_RPC) as exc:
         await mc.rename_project(page, PID, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
     assert not is_retryable(exc.value)
+    assert exc.value.charged == "no"
     assert PID in exc.value.remediation_hint
 
 

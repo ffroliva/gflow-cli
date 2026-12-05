@@ -218,8 +218,20 @@ async def test_a_short_reply_keeps_the_numbered_output_file(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("project_name", "saved_title", "title_unconfirmed"),
+    [
+        ("Client pitch deck", "Client pitch deck", False),
+        ("Client pitch deck", "Flow default", True),
+        (None, "gflow-cli Dec 05, 09:00 PM", False),
+        (None, "Flow default", True),
+    ],
+)
 async def test_an_agent_supplied_project_name_becomes_the_created_project_title(
     temp_db: DataStore,
+    project_name: str | None,
+    saved_title: str,
+    title_unconfirmed: bool,
 ) -> None:
     """#628: the daemon must read the key the MCP tool actually writes.
 
@@ -229,25 +241,33 @@ async def test_an_agent_supplied_project_name_becomes_the_created_project_title(
     ever written — so the name was dropped on every call and each fresh project was
     created as the hardcoded fallback instead.
     """
+    from gflow_cli.api.dto import ProjectInfo
+    from gflow_cli.worker import codec
+
     repo = QueueRepository(temp_db)
     task = repo.enqueue_task(
         task_id="task-project-name",
         profile_name="default",
         task_type="t2i",
-        payload={"prompt": "a lighthouse", "count": 2, "project_name": "Client pitch deck"},
+        payload={"prompt": "a lighthouse", "count": 2, "project_name": project_name},
     )
 
     worker = FlowWorker("default", str(temp_db.path))
     fake_client = FakeFlowApiClient()
-    fake_client.create_project.return_value = MagicMock(
-        project_id="project-abc", title="Client pitch deck"
+    fake_client.create_project.return_value = ProjectInfo(
+        "project-abc", saved_title, title_unconfirmed=title_unconfirmed
     )
     fake_client.generate_images_batch.return_value = [FakeGeneratedImage(media_name="media-1")]
 
     with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake_client):
         await worker.process_task(task)
 
-    fake_client.create_project.assert_awaited_once_with(title="Client pitch deck")
+    fake_client.create_project.assert_awaited_once_with(title=project_name)
+    assert fake_client.generate_images_batch.await_args.kwargs["project_id"] == "project-abc"
+    completed = repo.get_task(task.task_id)
+    assert completed is not None and completed.status == "completed"
+    warning_types = [w["type"] for w in codec.task_warnings(completed).get("warnings", [])]
+    assert ("project_title_unconfirmed" in warning_types) == title_unconfirmed
     worker.close()
 
 

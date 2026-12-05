@@ -849,6 +849,7 @@ async def create_project(
     ``timeout_s`` bounds the create reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
     Once Create is clicked, a failure never reads as retryable: a lost or late reply is
     recovered from Flow's navigation to the new project, or is "outcome unknown" (#1037).
+    If only the rename was unconfirmed, a verified new project can keep its saved title.
     Leaves ``page`` on the new project, which is where every caller goes next."""
     try:
         await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
@@ -904,7 +905,9 @@ async def create_project(
     created: object = names[0] if names else None
     if title and created != title:
         try:
-            await rename_project(page, project_id, title, timeout_s=timeout_s)
+            created = await rename_project(
+                page, project_id, title, timeout_s=timeout_s, allow_saved_title=True
+            )
         except retryable_engine_errors() as exc:
             if not _is_target_closed(exc):
                 raise
@@ -912,18 +915,38 @@ async def create_project(
                 detail="Flow created the project before the browser closed during rename.",
                 route=f"batchexecute:{RENAME_PROJECT_RPC}",
                 remediation_hint=f"Reuse the existing project with --project {project_id}.",
+                charged="no",
             ) from exc
-        created = title
-    return ProjectInfo(project_id=project_id, title=str(created or ""))
+    return ProjectInfo(
+        project_id=project_id,
+        title=str(created or ""),
+        title_unconfirmed=bool(title and created != title),
+    )
+
+
+def _require_rename_page(page: Page, target: str, project_id: str) -> None:
+    if not is_at(page.url, target):
+        raise WireFormatError(
+            detail="Flow left the requested project before its title could be saved.",
+            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+            charged="no",
+            remediation_hint=f"Check the title at {target} and reuse --project {project_id}.",
+        )
 
 
 async def rename_project(
-    page: Page, project_id: str, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
-) -> None:
+    page: Page,
+    project_id: str,
+    title: str,
+    *,
+    timeout_s: float = PAGE_RPC_TIMEOUT_S,
+    allow_saved_title: bool = False,
+) -> str:
     """Rename a project through its header title on flow.google.com.
 
     ``timeout_s`` bounds the rename reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
-    A lost or late reply is settled by reading the saved title back (#992, #1037)."""
+    A lost or late reply is settled by reading the saved title back (#992, #1037).
+    Only creation may keep the saved title instead of confirming the requested name."""
     target = MIGRATED_PROJECT_URL.format(project_id=project_id)
     if not is_at(getattr(page, "url", ""), target):
         await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
@@ -936,16 +959,21 @@ async def rename_project(
         at="migrated.rename_project",
         timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
     )
+    _require_rename_page(page, target, project_id)
 
-    if await field.input_value() == title:
-        persisted_title, _ = await _project_snapshot(page, project_id)
-        if persisted_title == title:
-            log.info("migrated.project_title_unchanged", project_id=project_id)
-            return
+    if (
+        await field.input_value() == title
+        and (await _project_snapshot(page, project_id))[0] == title
+    ):
+        _require_rename_page(page, target, project_id)
+        log.info("migrated.project_title_unchanged", project_id=project_id)
+        return title
 
     async def submit() -> None:
         try:
+            _require_rename_page(page, target, project_id)
             await field.fill(title, timeout=15_000)
+            _require_rename_page(page, target, project_id)
             await field.press("Enter", timeout=15_000)
         except PlaywrightTimeoutError as e:
             raise UiSelectorDriftError(
@@ -959,19 +987,34 @@ async def rename_project(
     try:
         payload = await rpc_reply(page, RENAME_PROJECT_RPC, submit, timeout_s=timeout_s, write=True)
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
-        unknown = _write_outcome_unknown(
-            original_error,
-            RENAME_PROJECT_RPC,
-            f"The rename was sent but not confirmed. Project {project_id} exists; open it "
-            "on https://flow.google.com/ to check its title, and reuse it with "
-            f"--project {project_id} rather than creating another.",
+        unknown = RpcResponseUnavailableError(
+            detail=original_error.detail,
+            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+            remediation_hint=(
+                f"The rename was sent but not confirmed. Check the title at {target} "
+                f"and reuse the project with --project {project_id}."
+            ),
+            charged="no",
         )
         try:
             persisted_title, _ = await _project_snapshot(page, project_id)
         except Exception:  # noqa: BLE001 - no readback means the outcome stays unknown
             raise unknown from original_error
-        if persisted_title != title:
+        project_page_unavailable = allow_saved_title and (
+            page.is_closed() or not is_at(page.url, target)
+        )
+        title_unconfirmed = persisted_title != title
+        if project_page_unavailable or (
+            title_unconfirmed and (not allow_saved_title or not persisted_title.strip())
+        ):
             raise unknown from original_error
+        if title_unconfirmed:
+            log.warning(
+                "migrated.project_title_unconfirmed",
+                project_id=project_id,
+                message="The new project is available under its saved title.",
+            )
+            return persisted_title
         payload = [persisted_title]
         log.info(
             "migrated.project_rename_recovered",
@@ -986,6 +1029,7 @@ async def rename_project(
             route=f"batchexecute:{RENAME_PROJECT_RPC}",
         )
     log.info("migrated.project_renamed", project_id=project_id)
+    return title
 
 
 #: The app's own balance read: no arguments, fired on every load of the app (#795).

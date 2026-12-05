@@ -181,7 +181,7 @@ async def _run_create_project(
 def create_subcommand(
     title: str | None, profile: str | None, output_format: str, as_json: bool
 ) -> None:
-    """Create a fresh Flow project with dual-side title synchronization."""
+    """Create a fresh Flow project and report its saved title."""
     profile_name = _resolve_profile(profile)
     provider_dir = _make_provider_dir(profile_name)
 

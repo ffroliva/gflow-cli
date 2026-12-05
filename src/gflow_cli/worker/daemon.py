@@ -266,7 +266,7 @@ class FlowWorker:
         # Mutable holder so the observer sees the project id once it is resolved —
         # an image task may auto-create its Flow project inside the client block.
         checkpoint_project_id: list[str | None] = [task.payload.get("project_id")]
-        tool_warnings: list[dict[str, str]] = []
+        pre_submit_warnings: list[dict[str, str]] = []
 
         def save_checkpoint(
             phase: str,
@@ -295,7 +295,7 @@ class FlowWorker:
                     workflow_ids=workflow_ids,
                     catalog_operation_id=catalog_operation_id,
                     missing_media_ids=missing_media_ids,
-                    result_warnings=[*(result_warnings or ()), *tool_warnings],
+                    result_warnings=[*(result_warnings or ()), *pre_submit_warnings],
                 )
             except Exception as exc:
                 logger.warning(
@@ -305,18 +305,30 @@ class FlowWorker:
                     exc_info=exc,
                 )
 
-        def _save_tool_warnings() -> None:
-            """Persist a prompt-tool fallback now: a task that fails before the submit
-            checkpoint (or between it and the next one) must still reply with it."""
-            if tool_warnings:
+        def _save_pre_submit_warnings() -> None:
+            """Keep these warnings even if the task fails before submitting."""
+            if pre_submit_warnings:
                 save_checkpoint("claimed", may_have_spent=False)
+
+        def _use_created_project(project: ProjectInfo) -> str:
+            checkpoint_project_id[0] = project.project_id
+            if project.title_unconfirmed is True:
+                pre_submit_warnings.append(
+                    {
+                        "type": "project_title_unconfirmed",
+                        "project_id": project.project_id,
+                        "message": "Flow created the project under a different title.",
+                    }
+                )
+                _save_pre_submit_warnings()
+            return project.project_id
 
         observe_checkpoint = self._checkpoint_observer(
             task.task_id,
             claimant,
             checkpoint_project_id,
             save_checkpoint,
-            result_warnings=tool_warnings,
+            result_warnings=pre_submit_warnings,
         )
 
         # Pre-submit checkpoint: nothing spent yet. A crash/cancel before the
@@ -375,17 +387,13 @@ class FlowWorker:
                         # the CLI); this read was `project_title`, which nothing has ever
                         # written, so every agent-supplied name was silently dropped (#628).
                         project_title = task.payload.get("project_name", "gflow-cli images")
-                        project_created = False
+                        project_created = not project_id
                         if project_id:
                             project_flow_id = project_id
                             project = ProjectInfo(project_id=project_id, title=project_title)
                         else:
                             project = await client.create_project(title=project_title)
-                            project_flow_id = project.project_id
-                            project_created = True
-                        # Now that the project is resolved, the observer can persist
-                        # it (the credit-free video recovery key; harmless for images).
-                        checkpoint_project_id[0] = project_flow_id
+                            project_flow_id = _use_created_project(project)
 
                         # Resolve @-mentions and expand --tool specs (shared helper).
                         from gflow_cli.services.mentions import resolve_and_apply
@@ -397,9 +405,9 @@ class FlowWorker:
                             project_id=project_flow_id,
                             tool_specs=tuple(task.payload.get("tool_specs", ())),
                             quiet=True,
-                            warning_sink=tool_warnings,
+                            warning_sink=pre_submit_warnings,
                         )
-                        _save_tool_warnings()
+                        _save_pre_submit_warnings()
 
                         async def _generate(request: GenerateImageRequest) -> list[GeneratedImage]:
                             if count == 1:
@@ -564,7 +572,7 @@ class FlowWorker:
                         project_name = task.payload.get("project_name")
                         if project_id is None and project_name:
                             created = await client.create_project(title=project_name)
-                            project_id = created.project_id
+                            project_id = _use_created_project(created)
                         # Resolve @-mentions and expand --tool specs (shared helper).
                         from gflow_cli.services.mentions import resolve_and_apply
 
@@ -575,9 +583,9 @@ class FlowWorker:
                             project_id=project_id,
                             tool_specs=tuple(task.payload.get("tool_specs", ())),
                             quiet=True,
-                            warning_sink=tool_warnings,
+                            warning_sink=pre_submit_warnings,
                         )
-                        _save_tool_warnings()
+                        _save_pre_submit_warnings()
 
                         def on_started(started: VideoStarted) -> None:
                             started_media_ids.append(started.media_id)
@@ -644,8 +652,8 @@ class FlowWorker:
                     "edit": partial(
                         self._run_video_edit_task,
                         built_requests=built_requests,
-                        tool_warnings=tool_warnings,
-                        save_tool_warnings=_save_tool_warnings,
+                        tool_warnings=pre_submit_warnings,
+                        save_tool_warnings=_save_pre_submit_warnings,
                     ),
                     "movie": self._run_movie_task,
                 }[task.task_type]

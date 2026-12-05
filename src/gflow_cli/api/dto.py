@@ -9,7 +9,7 @@ KeyErrors leak.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 if TYPE_CHECKING:
@@ -109,6 +109,7 @@ class ProjectInfo:
 
     project_id: str
     title: str
+    title_unconfirmed: bool = field(default=False, repr=False, compare=False)
 
     @classmethod
     def from_create_response(cls, data: dict[str, Any]) -> ProjectInfo:

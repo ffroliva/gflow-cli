@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On `flow.google.com`, a new project can keep its saved title when Flow's
+  rename reply is missing and readback confirms the project. Generation uses that
+  project and warns about the title. If readback fails, the rename error explains
+  how to reuse the project and reports no generation charge (#1784).
 - The storyboard tool now sends the requested panel count to the model for inline `--tool`,
   standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
   and defaults to 4 (#1754).
