@@ -164,6 +164,33 @@ class TestImageUploadMigrated:
         payload = json.loads(result.output)
         assert payload.get("warnings", []) == made.title_warnings()
 
+    @pytest.mark.parametrize("as_json", [True, False])
+    def test_an_upload_failing_after_the_create_still_reports_the_title(
+        self, runner: CliRunner, tmp_path: Path, as_json: bool
+    ) -> None:
+        """#1820: the project exists even though the upload failed, so its title is reported."""
+        from gflow_cli.api.dto import ProjectInfo
+        from gflow_cli.api.image import describe_result_warning
+        from gflow_cli.errors import MediaUploadRejectedError
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        made = ProjectInfo(_PROJECT, "Flow default", title_unconfirmed=True)
+        client.create_project = AsyncMock(return_value=made)
+        client.upload_reference_in_place = AsyncMock(
+            side_effect=MediaUploadRejectedError("upload refused")
+        )
+        args = [str(png), *(["--json"] if as_json else [])]
+        result = _invoke_upload(runner, tmp_path, client, *args)
+        assert result.exit_code != 0, result.output
+        if as_json:
+            payload = json.loads(result.stdout)
+            assert payload["error"]["warnings"] == made.title_warnings()
+        else:
+            line = describe_result_warning(made.title_warnings()[0])
+            assert line in " ".join(result.output.split())
+
     def test_the_uploaded_id_round_trips_into_ref_in_the_same_project(
         self, runner: CliRunner, tmp_path: Path
     ) -> None:

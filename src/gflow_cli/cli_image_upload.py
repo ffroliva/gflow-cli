@@ -23,6 +23,7 @@ from gflow_cli._cli_helpers import (
     default_project,
     output_format_option,
     print_result_warnings,
+    reported_on_failure,
     run_with_handlers,
     spends_credits,
     ui_surface_visibility,
@@ -159,7 +160,8 @@ async def _run_upload(
             if not as_json:
                 console.print(f"  Project: [dim]{project.project_id}[/dim]")
                 console.print(f"  Uploading {image_path.name}...")
-            asset = await _upload(client, project.project_id, image_path, data)
+            with reported_on_failure(project.title_warnings()):  # #1820: the project exists
+                asset = await _upload(client, project.project_id, image_path, data)
             # Inside the client: a close that hangs or raises must not hide a stored upload.
             _record(recorder, profile_name, profile_dir, project, asset, image_path, as_json)
             _report(asset, project, data, as_json=as_json)
