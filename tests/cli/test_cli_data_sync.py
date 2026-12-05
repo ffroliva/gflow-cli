@@ -259,3 +259,147 @@ def test_sync_progress_echo_follows_the_log_level(
     monkeypatch.setenv("GFLOW_CLI_LOG_FORMAT", fmt)
     reset_settings()
     assert cli_data._logs_narrate_progress() is narrated  # pyright: ignore[reportPrivateUsage]
+
+
+# --- #1799: on flow.google.com, --names syncs project titles from Flow's listing ----------
+
+
+class _TitleSyncSpy:
+    def __init__(self, result: Any = None, raises: Exception | None = None) -> None:
+        from gflow_cli.services.project_title_sync import TitleSyncSummary
+
+        self.result = result or TitleSyncSummary(
+            projects_listed=2198, pages=22, titles_written=3, truncated=False
+        )
+        self.raises = raises
+        self.calls: list[dict[str, Any]] = []
+
+    async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append({"args": args, **kwargs})
+        if self.raises is not None:
+            raise self.raises
+        return self.result
+
+
+def _served(host: str, profile: str = "default") -> Path:
+    from gflow_cli import profile_store
+
+    pdir = profile_store.profile_dir(profile)
+    pdir.mkdir(parents=True, exist_ok=True)
+    profile_store.write_observed_host(pdir, host)
+    return pdir
+
+
+def _install_titles(monkeypatch: pytest.MonkeyPatch, spy: _TitleSyncSpy) -> _RunSyncSpy:
+    labs = _RunSyncSpy()
+    monkeypatch.setattr(cli_data, "run_sync", labs)
+    monkeypatch.setattr(cli_data, "sync_titles_from_flow", spy)
+    return labs
+
+
+def test_served_flow_google_com_syncs_titles_not_media_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _served("flow.google.com")
+    spy = _TitleSyncSpy()
+    labs = _install_titles(monkeypatch, spy)
+
+    result = CliRunner().invoke(
+        main, ["data", "sync", "--names", "--profile", "default", "--project", "p1", "--dry-run"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert labs.calls == []
+    assert len(spy.calls) == 1
+    call = spy.calls[0]
+    assert call["args"][0] == pdir
+    assert call["args"][2] == "default"
+    assert call["project_ids"] == ("p1",)
+    assert call["dry_run"] is True
+    assert "3 title(s) written" in result.output
+    assert "2198 project(s) listed" in result.output
+
+
+def test_flow_host_setting_routes_to_titles_without_an_observation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import profile_store
+
+    profile_store.profile_dir("default").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "flow.google.com")
+    reset_settings()
+    spy = _TitleSyncSpy()
+    labs = _install_titles(monkeypatch, spy)
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert result.exit_code == 0, result.output
+    assert len(spy.calls) == 1
+    assert labs.calls == []
+
+
+def test_labs_host_setting_keeps_the_media_name_sync(monkeypatch: pytest.MonkeyPatch) -> None:
+    _served("flow.google.com")
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "labs.google")
+    reset_settings()
+    spy = _TitleSyncSpy()
+    labs = _install_titles(monkeypatch, spy)
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert result.exit_code == 0, result.output
+    assert spy.calls == []
+    assert len(labs.calls) == 1
+
+
+def test_title_sync_json_reports_counts_and_a_truncation_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.services.project_title_sync import TitleSyncSummary
+
+    _served("flow.google.com")
+    spy = _TitleSyncSpy(TitleSyncSummary(5000, 50, 7, truncated=True))
+    _install_titles(monkeypatch, spy)
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["mode"] == "titles"
+    assert payload["route"] == "project_titles_wire"
+    assert (payload["projects_listed"], payload["pages"], payload["titles_written"]) == (
+        5000,
+        50,
+        7,
+    )
+    assert payload["truncated"] is True
+    assert payload["warnings"] and "50" in payload["warnings"][0]
+
+
+def test_title_sync_text_warns_when_truncated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.services.project_title_sync import TitleSyncSummary
+
+    _served("flow.google.com")
+    _install_titles(monkeypatch, _TitleSyncSpy(TitleSyncSummary(5000, 50, 0, truncated=True)))
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert result.exit_code == 0, result.output
+    assert "warning" in result.output.lower()
+
+
+def test_an_unavailable_title_read_exits_with_its_typed_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.errors import ConfigurationError
+
+    _served("flow.google.com")
+    _install_titles(
+        monkeypatch,
+        _TitleSyncSpy(raises=ConfigurationError("direct read unavailable (proxy_configured)")),
+    )
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 11, result.output
+    assert json.loads(result.stdout)["error"]["class"] == "ConfigurationError"

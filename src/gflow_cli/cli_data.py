@@ -51,6 +51,12 @@ from gflow_cli.observability import resolves_to_json
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
 # ``gflow_cli.cli_data.run_sync`` (same pattern as ``cli_doctor.run_all``).
 from gflow_cli.services.catalog_sync import ensure_prompts_stored, run_sync
+from gflow_cli.services.project_title_sync import (
+    MAX_TITLE_PAGES,
+    ROUTE as TITLE_SYNC_ROUTE,
+    TitleSyncSummary,
+    sync_titles_from_flow,
+)
 from gflow_cli.services.media_recovery import (
     _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
 )
@@ -1065,6 +1071,72 @@ def _sync_payload(summary: Any, *, dry_run: bool) -> dict[str, Any]:
     }
 
 
+def _serves_flow_google_com(settings: Any, profile_name: str) -> bool:
+    """Route on the host Flow served (#1799), never on a property of the account.
+
+    ``GFLOW_CLI_FLOW_HOST`` decides when it names a host; under ``auto`` the profile's last
+    observed host does. With no observation the labs sync runs, exactly as before.
+    """
+    if settings.flow_host != "auto":
+        return bool(settings.flow_host == "flow.google.com")
+    observed = profile_store.observed_host_for(profile_name)
+    return observed is not None and observed.host == "flow.google.com"
+
+
+def _title_sync_warnings(summary: TitleSyncSummary) -> list[str]:
+    if not summary.truncated:
+        return []
+    return [
+        f"Flow's project listing was cut short (the {MAX_TITLE_PAGES}-page cap or a repeated "
+        "page token); projects past that point were not synced."
+    ]
+
+
+async def _run_title_sync(
+    *,
+    settings: Any,
+    profile_name: str,
+    project_ids: tuple[str, ...],
+    dry_run: bool,
+    as_json: bool,
+) -> None:
+    from gflow_cli._cli_helpers import _make_provider_dir
+
+    profile_dir = _make_provider_dir(profile_name)
+    with DataStore.open(_db_path()) as store:
+        summary = await sync_titles_from_flow(  # module-global lookup: tests monkeypatch it
+            profile_dir,
+            DataRepository(store),
+            profile_name,
+            wire_reads=settings.wire_reads,
+            project_ids=project_ids or None,
+            dry_run=dry_run,
+        )
+    warnings = _title_sync_warnings(summary)
+    if as_json:
+        json_output.emit(
+            {
+                "status": "ok",
+                "dry_run": dry_run,
+                "mode": "titles",
+                "route": TITLE_SYNC_ROUTE,
+                "projects_listed": summary.projects_listed,
+                "pages": summary.pages,
+                "titles_written": summary.titles_written,
+                "truncated": summary.truncated,
+                "warnings": warnings,
+            }
+        )
+        return
+    for warning in warnings:
+        click.echo(f"Warning: {warning}", err=True)
+    prefix = "Sync titles (dry-run)" if dry_run else "Sync titles"
+    click.echo(
+        f"{prefix}: {summary.projects_listed} project(s) listed in {summary.pages} page(s), "
+        f"{summary.titles_written} title(s) written."
+    )
+
+
 async def _run_data_sync(
     *,
     profile: str | None,
@@ -1080,6 +1152,15 @@ async def _run_data_sync(
     # client construction (exit 11, remediation names the env var).
     ensure_prompts_stored(settings)
     profile_name = _sync_profile_name(profile)
+    if _serves_flow_google_com(settings, profile_name):
+        await _run_title_sync(
+            settings=settings,
+            profile_name=profile_name,
+            project_ids=project_ids,
+            dry_run=dry_run,
+            as_json=as_json,
+        )
+        return
     adapter = _ThreadSafeListingClient(asyncio.get_running_loop(), profile_name)
     on_progress = None if _logs_narrate_progress() else _echo_progress
     db_path = _db_path()
