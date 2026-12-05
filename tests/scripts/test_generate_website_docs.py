@@ -255,11 +255,11 @@ def test_reference_definitions_and_markdown_escaped_destinations(
     assert "[Pct](part%281%29.md#a-b)" in rendered
     assert "[e]: part%281%29.md#a-b" in rendered
     (web / "SYNTHETIC.md").write_text(
-        "[Escaped](part\\(1\\).md#a-b)\n[bad]: missing.md\n",
+        "[Escaped](part\\(1\\).md#a-b)\n\n[bad]: missing.md\n",
         encoding="utf-8",
     )
     unresolved = list(_gen._unresolved_relative_links())
-    assert unresolved == ["UNRESOLVED-LINK: website/docs/SYNTHETIC.md:2: missing.md"]
+    assert unresolved == ["UNRESOLVED-LINK: website/docs/SYNTHETIC.md:3: missing.md"]
 
 
 def test_nested_parens_indented_code_block_boundaries_and_char_refs(
@@ -365,3 +365,63 @@ def test_fenced_code_block_after_indented_code_block_is_masked(
         "1.  Item\n\n    ```\n    [Example](missing.md)\n    ```\n\n    [Plan](../PLAN.md)\n"
     )
     assert [t for _, _, t in _gen._relative_links(inside_list)] == ["../PLAN.md"]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("Paragraph\n2. item\n\n    [Example](missing.md)\n", []),
+        ("Paragraph\n1. item\n\n    [Plan](../PLAN.md)\n", ["../PLAN.md"]),
+        (
+            "1.  Item\n\n    ~~~\n    example\n\n[Issues](../KNOWN_ISSUES.md)\n",
+            ["../KNOWN_ISSUES.md"],
+        ),
+        (
+            "> ~~~\n> [Example](missing.md)\n\n[Issues](../KNOWN_ISSUES.md)\n",
+            ["../KNOWN_ISSUES.md"],
+        ),
+        ("```\n[Example](missing.md)\n\n[AlsoInside](missing.md)\n", []),
+        (
+            "- ~~~\n  [Example](missing.md)\n  ~~~\n\n[Issues](../KNOWN_ISSUES.md)\n",
+            ["../KNOWN_ISSUES.md"],
+        ),
+        (
+            "- - ~~~\n    [Example](missing.md)\n    ~~~\n\n[Issues](../KNOWN_ISSUES.md)\n",
+            ["../KNOWN_ISSUES.md"],
+        ),
+        (
+            "1. Item\n2. ~~~\n   [Example](missing.md)\n   ~~~\n\n[Out](../PLAN.md)\n",
+            ["../PLAN.md"],
+        ),
+        (
+            "> - ~~~\n>   [Example](missing.md)\n>   ~~~\n>\n> [Issues](../KNOWN_ISSUES.md)\n",
+            ["../KNOWN_ISSUES.md"],
+        ),
+        (
+            "-     [Code](missing.md)\n      [Code2](missing.md)\n\n  [Plan](../PLAN.md)\n",
+            ["../PLAN.md"],
+        ),
+        ("-\n\n    [Code](missing.md)\n", []),
+        ("-\n  [Plan](../PLAN.md)\n\n  [Plan2](../PLAN.md)\n", ["../PLAN.md", "../PLAN.md"]),
+        ("-\tItem\n\n\t[Plan](../PLAN.md)\n", ["../PLAN.md"]),
+        ("-\tItem\n\n\t\t[Code](missing.md)\n", []),
+        ("# Heading\n    [Code](missing.md)\n", []),
+        ("---\n    [Code](missing.md)\n", []),
+        ("Heading\n===\n    [Code](missing.md)\n", []),
+        (">     [Code](missing.md)\n", []),
+        ("> quote\n>     [Plan](../PLAN.md)\n", ["../PLAN.md"]),
+        ("<!--\n[Commented](missing.md)\n-->\n[Real](../PLAN.md)\n", ["../PLAN.md"]),
+        ("<div>\n[Raw](missing.md)\n</div>\n\n[Real](../PLAN.md)\n", ["../PLAN.md"]),
+        ("<details>\n\n[Real](../PLAN.md)\n\n</details>\n", ["../PLAN.md"]),
+        ('<a title="[Fake](missing.md)">x</a> [Real](../PLAN.md)\n', ["../PLAN.md"]),
+        ("[![alt](img.png)](../PLAN.md)\n", ["img.png", "../PLAN.md"]),
+        ("![alt [inner](../PLAN.md)](img.png)\n", ["../PLAN.md", "img.png"]),
+        ("[outer [inner](../PLAN.md)](missing.md)\n", ["../PLAN.md"]),
+        (r"\![alt](../PLAN.md)" + "\n", ["../PLAN.md"]),
+        ("- Item\n\n  [p]: ../PLAN.md\n\n  [Plan][p]\n", ["../PLAN.md"]),
+        ("> [p]: ../PLAN.md\n>\n> [Plan][p]\n", ["../PLAN.md"]),
+        ("Paragraph\n[p]: missing.md\n", []),
+    ],
+)
+def test_commonmark_container_fence_and_inline_edge_cases(source: str, expected: list[str]) -> None:
+    assert [t for _, _, t in _gen._relative_links(source)] == expected
