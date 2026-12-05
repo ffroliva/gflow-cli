@@ -470,7 +470,7 @@ async def ensure_project(
 
 
 @contextlib.contextmanager
-def reported_on_failure(warnings: list[dict[str, str]]) -> Iterator[None]:
+def reported_on_failure(warnings: list[dict[str, str]]) -> Generator[None]:
     """#1804: a gflow error raised inside carries ``warnings`` to the CLI's error output."""
     try:
         yield
