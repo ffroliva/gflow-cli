@@ -619,6 +619,42 @@ class TestImageJsonOutput:
             {"type": "images_missing", "requested": 2, "returned": 1}
         ]
 
+    @pytest.mark.parametrize(
+        "args",
+        [["t2i", "a cat"], ["i2i", "a cat", "--ref", "11111111-1111-1111-1111-111111111111"]],
+    )
+    def test_json_warns_when_flow_kept_another_project_title(
+        self, runner: CliRunner, tmp_path: Path, args: list[str]
+    ) -> None:
+        """#1784: the requested title did not stick; the run succeeds and says so."""
+        import json as _json
+
+        from gflow_cli.api.dto import ProjectInfo
+
+        client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+        client.create_project.return_value = ProjectInfo(
+            "proj-x", "Flow default", title_unconfirmed=True
+        )
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            from gflow_cli.cli import main
+
+            result = runner.invoke(
+                main,
+                ["image", *args, "--json", "--out", str(tmp_path / "out")],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 0, result.output
+        warnings = _json.loads(result.stdout)["warnings"]
+        unconfirmed = [w for w in warnings if w["type"] == "project_title_unconfirmed"]
+        assert [(w["project_id"], w["saved_title"]) for w in unconfirmed] == [
+            ("proj-x", "Flow default")
+        ]
+
 
 class TestImageI2I:
     def test_i2i_attaches_local_ref_paths(self, runner: CliRunner, tmp_path: Path) -> None:

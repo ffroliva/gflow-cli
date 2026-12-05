@@ -312,15 +312,8 @@ class FlowWorker:
 
         def _use_created_project(project: ProjectInfo) -> str:
             checkpoint_project_id[0] = project.project_id
-            if project.title_unconfirmed is True:
-                pre_submit_warnings.append(
-                    {
-                        "type": "project_title_unconfirmed",
-                        "project_id": project.project_id,
-                        "message": "Flow created the project under a different title.",
-                    }
-                )
-                _save_pre_submit_warnings()
+            pre_submit_warnings.extend(project.title_warnings())
+            _save_pre_submit_warnings()
             return project.project_id
 
         observe_checkpoint = self._checkpoint_observer(

@@ -111,6 +111,19 @@ class ProjectInfo:
     title: str
     title_unconfirmed: bool = field(default=False, repr=False, compare=False)
 
+    def title_warnings(self) -> list[dict[str, str]]:
+        """#1784: the result warning for a project Flow saved under another title, else none."""
+        if not self.title_unconfirmed:
+            return []
+        return [
+            {
+                "type": "project_title_unconfirmed",
+                "project_id": self.project_id,
+                "saved_title": self.title,
+                "message": f"Flow saved the project as {self.title!r}, not the requested title.",
+            }
+        ]
+
     @classmethod
     def from_create_response(cls, data: dict[str, Any]) -> ProjectInfo:
         """Parse `POST .../project.createProject` JSON.

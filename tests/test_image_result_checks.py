@@ -12,7 +12,7 @@ import pytest
 from rich.console import Console
 
 from gflow_cli import image_batch, json_output
-from gflow_cli.api.dto import GeneratedImage
+from gflow_cli.api.dto import GeneratedImage, ProjectInfo
 from gflow_cli.api.image import (
     Aspect,
     GenerateImageRequest,
@@ -142,6 +142,10 @@ def test_only_the_saved_prefix_of_a_partial_result_is_checked(tmp_path: Path) ->
         ),
         ({"type": "echoed_reference"}, "byte-identical to a reference image"),
         ({"type": "tiny_file", "bytes": 12}, "only 12 bytes"),
+        (
+            ProjectInfo("p", "Flow default", title_unconfirmed=True).title_warnings()[0],
+            "Flow saved the project as 'Flow default', not the requested title.",
+        ),
     ],
 )
 def test_each_warning_has_a_console_line(warning: dict[str, Any], text: str) -> None:
