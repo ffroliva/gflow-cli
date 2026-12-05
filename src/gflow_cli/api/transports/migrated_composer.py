@@ -935,6 +935,52 @@ def _require_rename_page(page: Page, target: str, project_id: str) -> None:
         )
 
 
+async def _recover_rename(
+    page: Page,
+    project_id: str,
+    title: str,
+    original_error: RpcResponseUnavailableError | TransportTimeoutError,
+    *,
+    allow_saved_title: bool,
+) -> str:
+    """Settle a lost rename reply by reading the saved title back (#992, #1037, #1784).
+
+    Returns the saved title: the requested one, or, when ``allow_saved_title``, the one Flow
+    kept. Anything unproven raises the outcome-unknown error."""
+    target = MIGRATED_PROJECT_URL.format(project_id=project_id)
+    unknown = _write_outcome_unknown(
+        original_error,
+        RENAME_PROJECT_RPC,
+        f"The rename was sent but not confirmed. Check the title at {target} "
+        f"and reuse the project with --project {project_id}.",
+    )
+    try:
+        persisted_title, _ = await _project_snapshot(page, project_id)
+    except Exception:  # noqa: BLE001 - no readback means the outcome stays unknown
+        raise unknown from original_error
+    project_page_unavailable = allow_saved_title and (
+        page.is_closed() or not is_at(page.url, target)
+    )
+    title_unconfirmed = persisted_title != title
+    if project_page_unavailable or (
+        title_unconfirmed and (not allow_saved_title or not persisted_title.strip())
+    ):
+        raise unknown from original_error
+    if title_unconfirmed:
+        log.warning(
+            "migrated.project_title_unconfirmed",
+            project_id=project_id,
+            message="The new project is available under its saved title.",
+        )
+    else:
+        log.info(
+            "migrated.project_rename_recovered",
+            project_id=project_id,
+            after=type(original_error).__name__,
+        )
+    return persisted_title
+
+
 async def rename_project(
     page: Page,
     project_id: str,
@@ -988,37 +1034,12 @@ async def rename_project(
     try:
         payload = await rpc_reply(page, RENAME_PROJECT_RPC, submit, timeout_s=timeout_s, write=True)
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
-        unknown = _write_outcome_unknown(
-            original_error,
-            RENAME_PROJECT_RPC,
-            f"The rename was sent but not confirmed. Check the title at {target} "
-            f"and reuse the project with --project {project_id}.",
+        saved = await _recover_rename(
+            page, project_id, title, original_error, allow_saved_title=allow_saved_title
         )
-        try:
-            persisted_title, _ = await _project_snapshot(page, project_id)
-        except Exception:  # noqa: BLE001 - no readback means the outcome stays unknown
-            raise unknown from original_error
-        project_page_unavailable = allow_saved_title and (
-            page.is_closed() or not is_at(page.url, target)
-        )
-        title_unconfirmed = persisted_title != title
-        if project_page_unavailable or (
-            title_unconfirmed and (not allow_saved_title or not persisted_title.strip())
-        ):
-            raise unknown from original_error
-        if title_unconfirmed:
-            log.warning(
-                "migrated.project_title_unconfirmed",
-                project_id=project_id,
-                message="The new project is available under its saved title.",
-            )
-            return persisted_title
-        payload = [persisted_title]
-        log.info(
-            "migrated.project_rename_recovered",
-            project_id=project_id,
-            after=type(original_error).__name__,
-        )
+        if saved != title:
+            return saved
+        payload = [saved]
     echo = _as_list_any(payload)
     echoed: object = echo[0] if echo else None
     if echoed != title:
