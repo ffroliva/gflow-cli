@@ -388,18 +388,96 @@ def test_title_sync_text_warns_when_truncated(monkeypatch: pytest.MonkeyPatch) -
     assert "warning" in result.output.lower()
 
 
+@pytest.mark.parametrize(
+    ("error_class", "exit_code"),
+    [
+        ("ConfigurationError", 11),
+        ("WireFormatError", 7),
+        ("FlowApiError", 1),
+        ("AuthMissingError", 8),
+        ("AuthExpiredError", 3),
+        ("RateLimitError", 4),
+    ],
+)
 def test_an_unavailable_title_read_exits_with_its_typed_code(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, error_class: str, exit_code: int
 ) -> None:
-    from gflow_cli.errors import ConfigurationError
+    from gflow_cli import errors
 
+    error = getattr(errors, error_class)("direct read unavailable", route="project_titles_wire")
     _served("flow.google.com")
-    _install_titles(
-        monkeypatch,
-        _TitleSyncSpy(raises=ConfigurationError("direct read unavailable (proxy_configured)")),
-    )
+    _install_titles(monkeypatch, _TitleSyncSpy(raises=error))
 
     result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
 
-    assert result.exit_code == 11, result.output
-    assert json.loads(result.stdout)["error"]["class"] == "ConfigurationError"
+    assert result.exit_code == exit_code, result.output
+    assert json.loads(result.stdout)["error"]["class"] == error_class
+
+
+class _ProgressSpy(_TitleSyncSpy):
+    async def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        if (on_progress := kwargs.get("on_progress")) is not None:
+            on_progress("reading page 1")
+        return await super().__call__(*args, **kwargs)
+
+
+def test_title_sync_text_mode_prints_one_progress_line_per_page_to_stderr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _served("flow.google.com")
+    _install_titles(monkeypatch, _ProgressSpy())
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert result.exit_code == 0, result.output
+    assert "reading page 1" in result.stderr
+    assert "reading page 1" not in result.stdout
+
+
+def test_title_sync_json_mode_prints_no_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    _served("flow.google.com")
+    spy = _ProgressSpy()
+    _install_titles(monkeypatch, spy)
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 0, result.output
+    assert spy.calls[0]["on_progress"] is None
+    assert result.stderr == ""
+    json.loads(result.stdout)
+
+
+@pytest.mark.parametrize("option", ["limit", "since", "max_projects"])
+def test_labs_only_options_say_so_in_help(option: str) -> None:
+    param = next(p for p in cli_data.sync_cmd.params if p.name == option)
+    assert "flow.google.com" in (getattr(param, "help", "") or "")
+
+
+def test_a_labs_wire_format_failure_under_auto_hints_at_recording_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no observed host, the labs sync runs; on an account Flow serves on
+    flow.google.com it then meets a reply it cannot read (exit 7)."""
+    from gflow_cli.errors import WireFormatError
+
+    _install(monkeypatch, _RunSyncSpy(raises=WireFormatError("non-JSON projectInitialData")))
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 7, result.output
+    assert "gflow credits" in json.loads(result.stdout)["error"]["remediation_hint"]
+
+
+def test_a_labs_wire_format_failure_under_an_explicit_host_keeps_its_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli.errors import WireFormatError
+
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "labs.google")
+    reset_settings()
+    _install(monkeypatch, _RunSyncSpy(raises=WireFormatError("non-JSON projectInitialData")))
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 7, result.output
+    assert "gflow credits" not in json.loads(result.stdout)["error"]["remediation_hint"]

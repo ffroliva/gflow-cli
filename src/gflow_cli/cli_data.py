@@ -45,7 +45,7 @@ from gflow_cli.data.queries import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, SyncPartialError
+from gflow_cli.errors import DataStoreError, SyncPartialError, WireFormatError
 from gflow_cli.observability import resolves_to_json
 
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
@@ -1113,6 +1113,7 @@ async def _run_title_sync(
             wire_reads=settings.wire_reads,
             project_ids=project_ids or None,
             dry_run=dry_run,
+            on_progress=None if as_json or _logs_narrate_progress() else _echo_progress,
         )
     warnings = _title_sync_warnings(summary)
     if as_json:
@@ -1189,6 +1190,14 @@ async def _run_data_sync(
     try:
         try:
             summary = await asyncio.to_thread(_sync_worker)
+        except WireFormatError as exc:
+            if settings.flow_host == "auto":  # no observation routed here; it may be stale
+                exc.remediation_hint = (
+                    f"{exc.remediation_hint} If Flow now serves this account on "
+                    "flow.google.com, run `gflow credits` once to record the host, then sync "
+                    "again."
+                )
+            raise
         except SyncPartialError as exc:
             # Show what DID land before the standard handler exits 34
             # (text mode only — --json emits exactly one error document).
@@ -1222,13 +1231,17 @@ async def _run_data_sync(
     "--limit",
     type=click.IntRange(1),
     default=None,
-    help="Visit at most N nameless projects (newest first).",
+    help="Visit at most N nameless projects (newest first). Not used by the flow.google.com "
+    "title sync.",
 )
 @click.option(
     "--since",
     type=click.DateTime(),
     default=None,
-    help="Only consider rows created at/after this time (e.g. 2026-08-01 or 2026-08-01T12:00:00).",
+    help=(
+        "Only consider rows created at/after this time (e.g. 2026-08-01 or "
+        "2026-08-01T12:00:00). Not used by the flow.google.com title sync."
+    ),
 )
 @click.option(
     "--all",
@@ -1241,7 +1254,7 @@ async def _run_data_sync(
     type=click.IntRange(1),
     default=50,
     show_default=True,
-    help="Hard cap on projects visited per run.",
+    help="Hard cap on projects visited per run. Not used by the flow.google.com title sync.",
 )
 @click.option(
     "--dry-run",
