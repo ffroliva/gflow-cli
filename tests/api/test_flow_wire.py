@@ -1454,3 +1454,40 @@ async def test_health_preserves_signed_out_across_all_pre_response_reasons(
     assert result["status"] == expected_status
     active = flow_wire._active_signed_out(profile)  # pyright: ignore[reportPrivateUsage]
     assert active is not None and active[1] is WireFallbackReason.HTTP_401
+
+
+# --- the project listing page (#1799): UpteDb, 100 rows a page, the token in slot 2 -------
+
+
+def _uptedb_reply(payload: object) -> str:
+    import json
+
+    inner = json.dumps(payload)
+    return ")]}'\n" + json.dumps([["wrb.fr", "UpteDb", inner, None, None, None, "generic"]]) + "\n"
+
+
+async def test_the_project_page_read_posts_uptedb_with_the_page_size_and_token(
+    profile: Path, flow: _Flow
+) -> None:
+    import json
+
+    page = [[["p1", ["Title one", None, [1]]]], "next-token"]
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_reply(page))
+
+    assert await flow_wire.read_project_page(profile, "tok") == page
+    post = flow.posts[0]
+    assert post.url.params["rpcids"] == "UpteDb"
+    from urllib.parse import parse_qs
+
+    f_req = json.loads(parse_qs(post.content.decode())["f.req"][0])
+    assert json.loads(f_req[0][0][1]) == ["projects/*", 100, "tok", None, None, None, [1]]
+
+
+async def test_a_project_page_reply_without_uptedb_is_unparseable(
+    profile: Path, flow: _Flow
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_REPLY)  # an nzlxg frame, not UpteDb
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.UNPARSEABLE

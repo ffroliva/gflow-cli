@@ -3,8 +3,8 @@
 The profile's saved cookies (``auth/cookies.read_cookies_for``) go on one GET of the app
 shell, which carries the page's ``at`` token (``SNlM0e``), session id (``FdrFJe``) and
 build label (``cfb2h``); batchexecute POSTs then execute RPC ``nzlxg`` (credit balance read,
-decoded by ``CreditsInfo.from_nzlxg``), ``HTrJv`` (the model catalog, #1550) or ``pGCYOe``
-(media trash/restore mutations, #1363). Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221.
+decoded by ``CreditsInfo.from_nzlxg``), ``HTrJv`` (the model catalog, #1550), ``UpteDb`` (one
+page of the project listing, #1799) or ``pGCYOe`` (media trash/restore mutations, #1363). Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221.
 
 A failure raises :class:`WireReadUnavailable` carrying only an enum reason, and the caller
 (``services/credits.py`` or ``services/media_trash.py``; ``services/doctor.py`` skips its catalog
@@ -17,7 +17,7 @@ remediation hint without entering the credits throttle window. An RPC rejection 
 ``pGCYOe`` raises a typed ``FlowApiError`` rather than falling back.
 
 Nothing here retries a 4xx, follows a redirect, keeps a cookie Flow sets, or executes
-unallowed RPCs outside ``nzlxg``, ``HTrJv`` and ``pGCYOe``. All state is per profile: one account's
+unallowed RPCs outside ``nzlxg``, ``HTrJv``, ``UpteDb`` and ``pGCYOe``. All state is per profile: one account's
 failure never affects another.
 """
 
@@ -58,7 +58,9 @@ log = structlog.get_logger(__name__)
 
 _ORIGIN = "https://flow.google.com"
 _BATCHEXECUTE = f"{_ORIGIN}/_/AiSandboxAngularFrontend/data/batchexecute"
-_ALLOWED_RPCIDS = frozenset({"nzlxg", "HTrJv", "pGCYOe"})
+_ALLOWED_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb", "pGCYOe"})
+# The largest page UpteDb accepts: 200, 500 and 1000 are refused (code 3), #1799 spike.
+PROJECT_PAGE_SIZE = 100
 _ROUTE = "credits_wire"
 _THROTTLED_HINT = "Flow is throttling this account; wait a minute, then read the balance again."
 _THROTTLE_DEFAULT_S = 60.0
@@ -472,6 +474,28 @@ async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = N
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     _record_wire_host(profile_dir, settings)
     log.info("model_catalog.wire_read", ms=round(elapsed * 1000))
+    return frames[0]
+
+
+async def read_project_page(
+    profile_dir: Path, page_token: str | None, *, settings: Settings | None = None
+) -> object:
+    """One page of the account's project listing (``UpteDb``, #1799), as Flow sends it.
+
+    The raw frame, ``[rows, next_token, …]``, for ``services.project_title_sync``; rows are
+    ``[project_id, [title, …]]``. ``page_token`` is the previous page's token, or ``None`` for
+    the first page. Same rules and failures as :func:`read_credits`.
+    """
+    payload: list[Any] = ["projects/*", PROJECT_PAGE_SIZE, page_token, None, None, None, [1]]
+    response, elapsed = await _execute_direct_rpc(
+        profile_dir, "UpteDb", payload=payload, settings=settings
+    )
+    frames = [p for rpcid, p in parse_frames(response.text) if rpcid == "UpteDb"]
+    if not frames or frames[0] is None:  # no frame (an error reply), or undecodable inner JSON
+        _tokens.pop(profile_dir, None)
+        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
+    _record_wire_host(profile_dir, settings)
+    log.info("project_listing.wire_read", ms=round(elapsed * 1000))
     return frames[0]
 
 
