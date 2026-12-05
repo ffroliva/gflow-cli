@@ -168,12 +168,14 @@ def _mask(text: str) -> str:
     """Blank fenced code, HTML comments and code spans in place, so offsets still index ``text``.
 
     shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies,
-    multi-line code spans and a ``](`` in prose with no link text are scanned as links, so a
-    link-shaped example there is rewritten or fails ``--check`` loudly. Missed without a warning: a
-    link whose ``](`` and destination sit on two lines, parentheses nested three deep, and an inline
-    link with a parenthesized or unterminated title, which the site renders broken anyway. Upgrade
-    only when a page needs one of these. A fence opened inside an HTML comment and closed after it
-    is masked on purpose: the site's superfences renders the lines between as a code block.
+    multi-line code spans, raw HTML blocks, an escaped ``\\[`` and a ``](`` in prose with no link
+    text are scanned as links, so a link-shaped example there is rewritten or fails ``--check``
+    loudly. Missed without a warning: a link whose ``](`` and destination sit on two lines,
+    parentheses nested three deep, a destination with an unbracketed space, an ``href`` in raw
+    HTML, and an inline link with a parenthesized or unterminated title, which the site renders
+    broken anyway. Upgrade only when a page needs one of these. A fence opened inside an HTML
+    comment and closed after it is masked on purpose: the site's superfences renders the lines
+    between as a code block.
     """
     # Code spans first, so a backticked `<!--` does not open a comment.
     return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(text.splitlines(True))))
@@ -182,7 +184,8 @@ def _mask(text: str) -> str:
 def _mask_fences(lines: list[str]) -> str:
     # As the site's superfences measured: a fence closes only on a bare line of the same marker,
     # same length; one that never closes renders as text, and no later line opens a fence. A fence
-    # in a blockquote closes before the quote ends at a blank line, or renders as text there.
+    # in a blockquote closes before the quote ends, or renders as text there. The quote ends at a
+    # blank line that the next non-blank line does not continue with ">".
     out: list[str] = []
     i = 0
     while i < len(lines):
@@ -194,7 +197,7 @@ def _mask_fences(lines: list[str]) -> str:
         quoted = ">" in m[0]
         end = None
         for j in range(i + 1, len(lines)):
-            if quoted and not lines[j].strip():
+            if quoted and not lines[j].strip() and not _quote_continues(lines, j):
                 break
             if _closes(lines[j], m):
                 end = j
@@ -209,6 +212,11 @@ def _mask_fences(lines: list[str]) -> str:
         out.extend(re.sub(r"[^\n]", " ", line) for line in lines[i : end + 1])
         i = end + 1
     return "".join(out)
+
+
+def _quote_continues(lines: list[str], blank: int) -> bool:
+    after = next((line for line in lines[blank + 1 :] if line.strip()), "")
+    return after.lstrip().startswith(">")
 
 
 def _closes(line: str, opener: re.Match[str]) -> bool:

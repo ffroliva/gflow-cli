@@ -419,6 +419,11 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ),
         ("```\n[X](B.md)\n> ```\n\n[L](A.md)\n", ["B.md", "A.md"]),
         ("> ```\n> [X](B.md)\n```\n\n[L](A.md)\n", ["A.md"]),
+        # A blank line ends a blockquote only when the next line is not quoted.
+        ("> ```\n> [in](B.md)\n\n> ```\n[y](A.md)\n", ["A.md"]),
+        ("> ```\n> [in](B.md)\n   \n> ```\n[y](A.md)\n", ["A.md"]),
+        ("> ```\n> [in](B.md)\n\n\n> ```\n[y](A.md)\n", ["A.md"]),
+        ("> ```\n> [in](B.md)\n\n> ```\n> [real](A.md)\n> ```\n", ["A.md"]),
         # A blockquoted fence that does not close before the quote ends renders as text.
         (
             "> ```\n> [X](B.md)\n\n[M](C.md)\n\n```\n[L](A.md)\n```\n[N](D.md)\n",
