@@ -20,6 +20,11 @@ on:
 permissions:
   contents: read
 
+# A manual run overlapping the schedule could open the same issue twice.
+concurrency:
+  group: flow-changelog-watch
+  cancel-in-progress: false
+
 jobs:
   flow-changelog:
     name: Open an issue per new Flow changelog entry

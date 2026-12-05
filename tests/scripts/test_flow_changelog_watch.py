@@ -7,6 +7,8 @@ Offline: no network, no `gh`.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from scripts.ci import flow_changelog_watch as cw
@@ -23,6 +25,51 @@ def test_entries_are_read_in_both_minified_shapes_with_escapes_decoded() -> None
         cw.Entry("2026-12-03-v0-aaa", "Side-by-side Tools", "12/4/2026"),
         cw.Entry("2025-10-28-v0-bbb", "Introducing… Veo 3.1!", "10/29/2025"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "decoded"),
+    [
+        # Raw strings: the bundle holds the backslash escapes, not the characters.
+        (r"a \x3c b \x3e c", "a < b > c"),  # the minifier writes `<`, `>` and NBSP as \xHH
+        (r"it\'s", "it's"),
+        (r"a \\x41 b", r"a \x41 b"),  # an escaped backslash is not the start of \x
+        (r"caf\u00e9 \ud83c\udf4c", "caf\u00e9 \U0001f34c"),
+    ],
+)
+def test_js_escapes_json_lacks_are_decoded(raw: str, decoded: str) -> None:
+    bundle = f'{{title:"{raw}",date:"1/2/2026",id:"x"}}'
+    assert cw.entries(bundle) == [cw.Entry("x", decoded, "1/2/2026")]
+
+
+@pytest.mark.parametrize("raw", [r"\u{1F34C}", r"\ud83d alone", r"\0"])
+def test_an_escape_that_cannot_be_decoded_is_a_format_change(raw: str) -> None:
+    with pytest.raises(cw.FormatChangedError):
+        cw.entries(f'{{title:"{raw}",date:"1/2/2026",id:"x"}}')
+
+
+def test_a_title_that_cannot_be_decoded_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    bad = r'{title:"\u{1F34C}",date:"1/2/2026",id:"x"}'
+    pages = {cw.SHELL: '<script src="/_/js/k=x"></script>'}
+    monkeypatch.setattr(cw, "_fetch", lambda url: pages.get(url, bad))
+    monkeypatch.setattr(cw, "_gh", _no_gh)
+    assert cw.main(["--dry-run"]) == 2
+
+
+def test_more_new_entries_than_the_cap_fail_the_run_and_open_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A re-keyed bundle or an emptied baseline must not open dozens of issues.
+    many = "".join(
+        f'{{title:"T{i}",date:"1/{i + 1}/2026",id:"id-{i}"}},' for i in range(cw.MAX_NEW + 1)
+    )
+    pages = {cw.SHELL: '<script src="/_/js/k=x"></script>'}
+    monkeypatch.setattr(cw, "_fetch", lambda url: pages.get(url, many))
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(cw, "_gh", lambda *a, stdin=None: calls.append(a) or "[]")
+    monkeypatch.setattr(cw, "load_baseline", set)
+    assert cw.main([]) == 2
+    assert not [c for c in calls if c[:2] == ("issue", "create")]
 
 
 def test_a_bundle_without_the_shape_has_no_entries() -> None:
@@ -53,6 +100,7 @@ def test_body_links_the_entry_and_carries_its_marker() -> None:
     entry = cw.Entry("2026-12-03-v0-aaa", "Side-by-side Tools", "12/4/2026")
     text = cw.body(entry)
     assert cw.marker(entry.id) in text
+    assert "keep this marker" in text.lower()  # an edited body must not lose it
     assert f"{cw.DETAIL_URL}2026-12-03-v0-aaa.html" in text
     assert cw.title(entry) == "Flow changelog: Side-by-side Tools (12/4/2026)"
 
@@ -72,6 +120,38 @@ def test_a_shell_without_a_bundle_fails_the_run(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(cw, "_fetch", lambda url: "<html></html>")
     monkeypatch.setattr(cw, "_gh", _no_gh)
     assert cw.main(["--dry-run"]) == 2
+
+
+def test_an_entry_in_a_new_shape_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Old entries still parse; a new one with an extra key would be dropped silently.
+    bundle = _BUNDLE + '{title:"New",image:"x.png",date:"1/2/2027",id:"new"}'
+    pages = {cw.SHELL: '<script src="/_/js/k=x"></script>'}
+    monkeypatch.setattr(cw, "_fetch", lambda url: pages.get(url, bundle))
+    monkeypatch.setattr(cw, "_gh", _no_gh)
+    assert cw.main(["--dry-run"]) == 2
+
+
+def test_a_shell_without_a_bundle_fetches_nothing_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    fetched: list[str] = []
+    monkeypatch.setattr(cw, "_fetch", lambda url: fetched.append(url) or "<html></html>")
+    monkeypatch.setattr(cw, "_gh", _no_gh)
+    assert cw.main(["--dry-run"]) == 2
+    assert fetched == [cw.SHELL]
+
+
+def test_closed_issues_count_and_a_full_listing_fails_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pages = {cw.SHELL: '<script src="/_/js/k=x"></script>'}
+    monkeypatch.setattr(cw, "_fetch", lambda url: pages.get(url, _BUNDLE))
+    listed: list[tuple[str, ...]] = []
+    full = json.dumps([{"number": i, "body": ""} for i in range(cw.ISSUE_LIMIT)])
+    monkeypatch.setattr(cw, "_gh", lambda *a, stdin=None: listed.append(a) or full)
+    monkeypatch.setattr(cw, "load_baseline", set)
+    # A full page may have pushed the oldest markers out: refuse rather than re-announce.
+    assert cw.main(["--dry-run"]) == 2
+    (args,) = listed
+    assert args[args.index("--state") + 1] == "all"
 
 
 def test_dry_run_prints_the_plan_and_creates_nothing(

@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([spike](docs/superpowers/spikes/2026-12-05-changelog-bundle-discovery.md)). Entries that
   existed when the job started are in a committed baseline; each later entry gets one
   `flow-changelog` issue, keyed by the entry's id, and is never announced twice, even after
-  its issue is closed. A bundle that stops parsing fails the run. `workflow_dispatch` with
+  its issue is closed, as long as the issue keeps its label and its id marker. A bundle that
+  stops parsing, or more than five new entries at once, fails the run. `workflow_dispatch` with
   `dry_run` prints the plan only ([#1800](https://github.com/ffroliva/gflow-cli/issues/1800)).
 
 ### Changed
