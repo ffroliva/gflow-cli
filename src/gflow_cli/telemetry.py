@@ -482,6 +482,11 @@ def note_host(kind: str | None) -> None:
         _facts()["host"] = _HOSTS[kind]
 
 
+def served_host() -> str | None:
+    """The host noted for this run (``labs`` or ``flow``), or ``None`` when none was observed."""
+    return _facts().get("host")
+
+
 def note_transport(kind: str) -> None:
     """Note the image transport used (closed enum: direct, ui; anything else is ``other``)."""
     _facts()["transport"] = kind if kind in _TRANSPORTS else "other"

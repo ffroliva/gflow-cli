@@ -26,6 +26,8 @@ import sys
 import time
 import uuid
 from collections import deque
+from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -692,6 +694,11 @@ class BundleDir:
 # --- correlation, stable events, manifest (design §5.1, §9) ----------------
 
 
+#: The running CLI command's flag names, no values (#1803). ``run_with_handlers`` sets it
+#: beside ``cli_command``; the manifest records it so ``gflow feedback`` can name them.
+CLI_FLAGS: ContextVar[tuple[str, ...] | None] = ContextVar("gflow_cli_flags", default=None)
+
+
 def resolve_correlation_id() -> str:
     """The command's bound correlation id, or a fresh short id when absent.
 
@@ -777,6 +784,8 @@ def build_manifest(
     har_state: str,
     suppressed_count: int,
     fingerprint: str | None = None,
+    host: str | None = None,
+    flags: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """Assemble ``manifest.json`` from an explicit allowlist (§5.1).
 
@@ -814,6 +823,10 @@ def build_manifest(
     }
     if fingerprint is not None:
         manifest["fingerprint"] = fingerprint
+    if host is not None:  # telemetry's closed enum, ``labs`` or ``flow``
+        manifest["host"] = host
+    if flags is not None:
+        manifest["flags"] = list(flags)
     return manifest
 
 
@@ -1010,6 +1023,7 @@ class IncidentRecorder:
         # the daemon's per-task rebind); absent → the manifest field stays null.
         bound_command = structlog.contextvars.get_contextvars().get("cli_command")
         self.command: str | None = str(bound_command) if bound_command else None
+        self.flags: tuple[str, ...] | None = CLI_FLAGS.get()
         self.transport: str | None = None
         self._staged: dict[str, _StagedBundle] = {}
         self._lock = asyncio.Lock()
@@ -1516,6 +1530,8 @@ class IncidentRecorder:
                 emit_capture_failed(incident_id, exc_class=type(exc).__name__, artifact_kind=name)
 
     def _manifest_for(self, staged: _StagedBundle, har_state: str) -> dict[str, object]:
+        from gflow_cli.telemetry import served_host
+
         return build_manifest(
             incident_id=staged.ref.id,
             settings=self._settings,
@@ -1535,6 +1551,8 @@ class IncidentRecorder:
             har_state=har_state,
             suppressed_count=staged.suppressed,
             fingerprint=staged.fingerprint,
+            host=served_host(),
+            flags=self.flags,
         )
 
     # Structural validation is module-level (validate_structural_dom) so the
