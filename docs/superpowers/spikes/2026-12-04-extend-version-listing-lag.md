@@ -26,12 +26,12 @@ that workflow, and does reloading the route make it appear sooner?
 
 ## Findings
 
-1. The versions a load lists arrive together, within a fraction of a second. A late
-   second reply cancelled by a reload does not explain run 3: reloading did no harm, and
-   no reply was pending.
-2. The delay before Flow lists a new version varies by minutes: about 50 s in one run,
-   more than three minutes in another. A wait inside the run that covers the slow case
-   would hold the command for several minutes.
+1. On the one load measured with reply timestamps (about 27 minutes after run 3), the
+   versions it listed arrived together, 0.1 s apart. Run 3's reloads were not timed, so
+   whether a reload there cancelled a pending reply is not measured.
+2. The delay before the clip route lists a new version varies: about 50 s in one run, and
+   in run 3 more than 120 s and at most about 27 minutes. A wait inside the run that
+   covers the slow case could hold the command for many minutes.
 3. For the same reason, `gflow data download` run shortly after an extend can save the
    previous version: the project listing still points at it.
 

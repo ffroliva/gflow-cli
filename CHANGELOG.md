@@ -20,10 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
   and defaults to 4 (#1754).
 - `gflow video extend` (and its MCP twin `gflow_extend_video`) on flow.google.com now saves
-  the extension when Flow's finished reply names no video URL and the clip's route lists the
-  extension's version within 120 seconds (previously 45). The download fallback re-opens the
-  route until that version is listed, and never saves an older version in its place. When
-  Flow takes longer to list it, the command still exits 6. A load that lists records but not
+  the extension when Flow's finished reply names no video URL and one of its loads of the
+  clip's route lists the extension's version within 120 seconds (previously 45). The download
+  fallback re-opens the route until that version is listed, and never saves an older version
+  in its place. When no load within the wait lists it, the command still exits 6. A load that lists records but not
   that version ends after the listing grace (and at least half a second); these reloads do
   not count against the three loads allowed for a lost status reply, and
   `gflow data media --check` is unchanged (#1769).
