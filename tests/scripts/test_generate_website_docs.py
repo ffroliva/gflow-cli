@@ -407,6 +407,15 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ("``` `x` [L](A.md)\n\n```\n[M](B.md)\n```\n\n[N](C.md)\n", ["A.md", "C.md"]),
         ("```\n[X](B.md)\n```\n\n```\n[Y](C.md)\n\n[L](A.md)\n", ["C.md", "A.md"]),
         ("> ```\n> [X](B.md)\n> ```\n\n[L](A.md)\n", ["A.md"]),
+        # A header superfences rejects is text, so a later fence still opens.
+        ("``` invalid stuff\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        ("```py x\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        ('```py x="1"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ("```py{.x}\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        # A header it accepts opens a fence that never closes, so the rest renders as text.
+        ('```py title="a b"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        ("```{.py}\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
+        ("```c++ hl_lines='1'\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:

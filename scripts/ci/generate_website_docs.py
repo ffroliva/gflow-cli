@@ -128,6 +128,12 @@ def _unescape_md(value: str) -> str:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
+# The opener headers superfences accepts, as measured: a language, then {attrs} or its own options.
+# A header it rejects is text; one it accepts that this misses is scanned as prose, loudly.
+_FENCE_INFO = re.compile(
+    r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?"
+    r"(?:[ \t]*\{[^\n]*\}|(?:[ \t]+(?:title|linenums|hl_lines)=([\"'])[^\n]*?\1)*)[ \t]*"
+)
 # A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
 # a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
 _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
@@ -174,7 +180,7 @@ def _mask_fences(lines: list[str]) -> str:
     i = 0
     while i < len(lines):
         m = _FENCE.match(lines[i])
-        if not m or (m[1][0] == "`" and "`" in lines[i][m.end() :]):
+        if not m or not _FENCE_INFO.fullmatch(lines[i][m.end() :].rstrip("\r\n")):
             out.append(lines[i])
             i += 1
             continue
