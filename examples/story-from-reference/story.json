@@ -1,0 +1,57 @@
+{
+  "title": "Keep the cable on the desk",
+  "project": "story-example-preview",
+  "look": "Natural tabletop photography, warm desk light, plain background, the same white cable and black binder clip.",
+  "shots": [
+    {
+      "id": "drop",
+      "inspired_by": [
+        "question",
+        "sag"
+      ],
+      "action": "A disconnected white charging cable slides over the front edge of a wooden desk and disappears below it. Hold on the empty edge.",
+      "framing": "close-up",
+      "aspect": "16:9",
+      "model": "omni-1.2-flash",
+      "duration": 4,
+      "narration": "Every time I unplug it, the cable falls off the desk."
+    },
+    {
+      "id": "attach",
+      "inspired_by": [
+        "change"
+      ],
+      "action": "A hand clamps a small black binder clip to the edge of the same desk, with its metal handle pointing up.",
+      "framing": "close-up",
+      "aspect": "16:9",
+      "model": "omni-1.2-flash",
+      "duration": 6,
+      "narration": "Clip a binder clip to the edge."
+    },
+    {
+      "id": "thread",
+      "inspired_by": [
+        "setup",
+        "test"
+      ],
+      "action": "From directly above the desk, show the hand open one metal loop, slip the charging cable through it, and close it. Pull the connector toward the desk and then let go.",
+      "framing": "medium-close",
+      "aspect": "16:9",
+      "model": "omni-1.2-flash",
+      "duration": 8,
+      "narration": "Feed the cable through the handle and let it rest."
+    },
+    {
+      "id": "result",
+      "inspired_by": [
+        "compare"
+      ],
+      "action": "Match the first shot. The connector stops at the binder clip and stays above the desk. The hand reaches in and picks it up again.",
+      "framing": "close-up",
+      "aspect": "16:9",
+      "model": "omni-1.2-flash",
+      "duration": 6,
+      "narration": "Now the end is still where I left it."
+    }
+  ]
+}
