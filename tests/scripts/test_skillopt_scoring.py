@@ -57,6 +57,19 @@ def test_missing_requirement_is_reported_and_scored_down() -> None:
     assert reasons == ["MISS: ['omni-flash']"]
 
 
+def test_partial_credit_never_stands_in_for_a_missing_requirement() -> None:
+    """Half the requirements plus three bonus terms is 0.5 + 0.3 = 0.80, which passed."""
+    score, reasons = score_response(
+        "R4 take over, comment, credit, draft",
+        {
+            "must_include": ["R4", "Based on #1786"],
+            "partial_credit": ["take over", "comment", "credit"],
+        },
+    )
+    assert score < 0.8
+    assert reasons[0] == "MISS: ['Based on #1786']"
+
+
 @pytest.mark.parametrize("forbidden_count", [1, 2, 3, 4])
 def test_penalty_is_capped_so_a_correct_answer_cannot_be_buried(
     forbidden_count: int,

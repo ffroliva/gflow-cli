@@ -55,7 +55,8 @@ claimed symptom, environment (OS, version, install method), exact repro steps,
 and any logs/error classes the reporter pasted.
 
 ### 2. Verify (read-only)
-Dispatch a search/Explore agent (keep your own context clean) to corroborate or
+Dispatch a search/Explore agent (keep your own context clean; search inline when no
+agent can be dispatched) to corroborate or
 refute the claim against the real tree. Always check, in order:
 - the source path(s) the symptom implicates — cite `file_path:line_number`;
 - `KNOWN_ISSUES.md` (is this Open / Mitigated / Resolved already?);
@@ -115,6 +116,9 @@ What we need next:
 - Verdict ∈ {`CONFIRMED-BUG`, `LIKELY-BUG`} **and** scope is single-surface/localized
   **and** a fix is verifiable in this environment → chain to **`issue-resolve`** (Phase 9) or **`predict`** (Phase 2).
 - Otherwise → reply only; the next step is a human or more info.
+- When the assessment gates a pull request ([workflow](../workflow/SKILL.md) Phase 1), the
+  verdict decides only continue or stop; the next step is the PR lane, not `issue-resolve`
+  or `predict`, and the continuation below does not apply.
 
 ### Pipeline Continuation (Next Step Handoff)
 

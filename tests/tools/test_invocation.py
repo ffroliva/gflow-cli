@@ -69,6 +69,19 @@ def test_tool_invocation_rejects_bad_name() -> None:
         ToolInvocation(name="Bad Name!")
 
 
+@pytest.mark.parametrize("panels", ["6", 6])
+def test_storyboard_panels_become_a_string_option(panels: object) -> None:
+    item = {"name": "storyboard", "options": {"panels": panels}}
+    assert ToolInvocation.model_validate(item).options == {"panels": "6"}
+    assert tool_specs_from_invocations([item]) == ("storyboard:panels=6",)
+
+
+@pytest.mark.parametrize("panels", [True, False, "0", "-1", "21", "abc", "4.5", 6.0, None])
+def test_storyboard_rejects_invalid_panels(panels: object) -> None:
+    with pytest.raises(ValidationError, match=r"panels.*1.*20"):
+        tool_specs_from_invocations([{"name": "storyboard", "options": {"panels": panels}}])
+
+
 def test_tool_specs_from_invocations_adapts_list() -> None:
     assert tool_specs_from_invocations(None) == ()
     assert tool_specs_from_invocations([]) == ()
