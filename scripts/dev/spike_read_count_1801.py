@@ -46,6 +46,7 @@ import asyncio
 import json
 import os
 import re
+import stat
 import sys
 import time
 import uuid
@@ -57,6 +58,7 @@ from urllib.parse import unquote_plus, urlencode, urlsplit
 import httpx
 from playwright.async_api import APIRequestContext, Browser, BrowserContext, BrowserType, Page
 
+from gflow_cli import winsec
 from gflow_cli.api.transports._mc_common import _at, _frames, request_body, url_rpcids
 
 _OUT = Path(__file__).resolve().parent / "_spike_out"
@@ -85,7 +87,14 @@ events: list[dict[str, Any]] = []
 # Page requests with no `requestfinished`/`requestfailed` yet, reported per run as
 # `page-unfinished` (diagnostic only: a HAR lists open and failed requests too, measured).
 _open: dict[Any, list[str]] = {}
-_cfg: dict[str, Any] = {"abort": False, "marker": None, "har": None, "seq": 0, "har_seq": None}
+_cfg: dict[str, Any] = {
+    "abort": False,
+    "marker": None,
+    "har": None,
+    "seq": 0,
+    "har_seq": None,
+    "har_context": None,
+}
 
 
 class SubmitBlockedError(BaseException):  # noqa: N818 - a stop, like KeyboardInterrupt
@@ -127,7 +136,10 @@ def _blocked(url: str, body: str) -> bool:
     if marker and marker in body:
         return True
     if "batchexecute" in url:
-        ids = {*_rpcs(url, body), *url_rpcids(url)}
+        frames = _frames(body)
+        if not frames:
+            return True
+        ids = {*[str(_at(f, 0)) for f in frames], *url_rpcids(url)}
         return not ids or not ids <= _ALLOWED
     return "aisandbox-pa" in url and bool(_AISANDBOX_WRITE.search(urlsplit(url).path))
 
@@ -192,6 +204,7 @@ def _wrap_async_send(real: Any) -> Any:
 
 def _wrap_apireq(real: Any, name: str) -> Any:
     async def call(self: Any, url: Any, *a: Any, **kw: Any) -> Any:
+        _cfg["apireq_calls"] = int(_cfg.get("apireq_calls", 0)) + 1
         target = url if isinstance(url, str) else str(getattr(url, "url", url))
         body = _apireq_body(kw)
         method = kw.get("method", "GET") if name == "fetch" else name
@@ -236,15 +249,23 @@ def _install() -> None:
     Page.route = page_route  # type: ignore[method-assign]
     BrowserContext.route = ctx_route  # type: ignore[method-assign]
 
-    def on_request(request: Any) -> None:
+    def on_request(request: Any, context_id: str | None = None) -> None:
         if request.resource_type in _STATIC:
             events.append({"side": "page-static", "key": request.resource_type, "aborted": False})
             return
         body = request_body(request)
+        before = len(events)
         _record("page", request.method, request.url, body)
+        if context_id is not None:
+            for event in events[before:]:
+                event["har_context"] = context_id
         _open[request] = _keys(request.method, request.url, body)
         if getattr(request, "service_worker", None) is not None:  # a context HAR has none
+            before = len(events)
             _record("page-sw", request.method, request.url, body)
+            if context_id is not None:
+                for event in events[before:]:
+                    event["har_context"] = context_id
 
     def on_finished(request: Any) -> None:
         _open.pop(request, None)
@@ -253,10 +274,28 @@ def _install() -> None:
         for key in _open.pop(request, None) or []:
             events.append({"side": "page-failed", "key": key, "aborted": False})
 
-    async def attach(ctx: BrowserContext) -> BrowserContext:
-        ctx.on("request", on_request)
+    async def attach(ctx: BrowserContext, *, har_context: bool = False) -> BrowserContext:
+        context_id = str(uuid.uuid4()) if har_context else None
+        if context_id is not None:
+            _cfg["har_context"] = context_id
+        ctx.on("request", lambda request: on_request(request, context_id))
         ctx.on("requestfinished", on_finished)
         ctx.on("requestfailed", on_failed)
+        if har_context:
+            real_close = ctx.close
+
+            async def close(**kw: Any) -> None:
+                try:
+                    await real_close(**kw)
+                finally:
+                    path = Path(str(_cfg["har_path"]))
+                    try:
+                        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+                    except OSError:
+                        pass
+                    winsec.harden_files_once((str(path),))
+
+            ctx.close = close  # type: ignore[method-assign]
         if _cfg["abort"]:
             await real_ctx_route(ctx, _GUARD_RE, guard)
             for page in ctx.pages:
@@ -268,8 +307,23 @@ def _install() -> None:
     async def launch(self: BrowserType, *a: Any, **kw: Any) -> BrowserContext:
         if _cfg["har"]:
             # embed: `omit` drops request bodies too, and body-only rpcs need them
-            kw |= {"record_har_path": _cfg["har"], "record_har_content": "embed"}
+            path = Path(_cfg["har"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if os.name == "nt":
+                    winsec.create_owner_only_file(str(path))
+                else:
+                    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    os.close(fd)
+            except FileExistsError:
+                if not stat.S_ISREG(path.lstat().st_mode):
+                    raise OSError(f"HAR destination is not a regular file: {path}") from None
+                path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+                winsec.harden_files_once((str(path),))
+            _cfg["har_path"] = str(path)
+            kw |= {"record_har_path": str(path), "record_har_content": "embed"}
             _cfg["har_seq"], _cfg["har"] = _cfg["seq"], None  # the first browser of the run
+            return await attach(await real_launch(self, *a, **kw), har_context=True)
         return await attach(await real_launch(self, *a, **kw))
 
     BrowserType.launch_persistent_context = launch  # type: ignore[method-assign]
@@ -293,7 +347,18 @@ def _summary(start: int) -> dict[str, Any]:
     if unfinished := Counter(k for keys in _open.values() for k in keys):
         counts["page-unfinished"] = unfinished
     _open.clear()
-    return {"counts": {s: dict(c) for s, c in counts.items()}, "aborted": dict(aborted)}
+    har_counts: dict[str, Counter[str]] = {}
+    context_id = _cfg.get("har_context")
+    if context_id is not None:
+        for event in events[start:]:
+            if event.get("har_context") == context_id and event["side"] in {"page", "page-sw"}:
+                har_counts.setdefault(event["side"], Counter())[event["key"]] += 1
+    return {
+        "counts": {s: dict(c) for s, c in counts.items()},
+        "har_counts": {s: dict(c) for s, c in har_counts.items()},
+        "apireq_calls": int(_cfg.get("apireq_calls", 0)) - int(_cfg.get("apireq_calls_start", 0)),
+        "aborted": dict(aborted),
+    }
 
 
 def _emit(record: dict[str, Any]) -> None:
@@ -331,7 +396,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         for command in _split(args.gflow):
             seq += 1
             _cfg["seq"] = seq
+            _cfg["har_context"] = None
             start, began = len(events), time.perf_counter()
+            _cfg["apireq_calls_start"] = int(_cfg.get("apireq_calls", 0))
             try:
                 result = CliRunner().invoke(main, command, catch_exceptions=True)
                 text = f"{result.output}\n{result.stderr}\n{result.exception!r}"
@@ -420,11 +487,11 @@ def cmd_har_check(args: argparse.Namespace) -> int:
         sys.exit(f"har-check: no run in {_JSONL.name} launched its browser with {path}")
     record = records[-1]
     from_har = har_counts(json.loads(path.read_text(encoding="utf-8")))
-    page = Counter(record["counts"].get("page", {}))
+    page = Counter(record.get("har_counts", {}).get("page", {}))
     unfinished = Counter(record["counts"].get("page-unfinished", {}))
     failed = Counter(record["counts"].get("page-failed", {}))
     apireq = Counter(record["counts"].get("gflow:apireq", {}))
-    worker = Counter(record["counts"].get("page-sw", {}))
+    worker = Counter(record.get("har_counts", {}).get("page-sw", {}))
     bad = compare(from_har, page, worker)
     print(f"run {record['run']} #{record['seq']} {record['label']}")
     print(f"{'key':60} {'har':>4} {'page':>4} {'open':>4} {'fail':>4} {'sw':>4} {'apireq':>6}")
@@ -442,9 +509,13 @@ def cmd_har_check(args: argparse.Namespace) -> int:
     if args.api_log:  # Playwright's own count of APIRequestContext calls (DEBUG=pw:api)
         text = Path(args.api_log).read_text(encoding="utf-8", errors="replace")
         logged = len(_PW_API_CALL.findall(text))
-        if logged != sum(apireq.values()):
+        apireq_calls = record.get("apireq_calls", 0)
+        if logged != apireq_calls:
             bad.append(f"APIREQ pw:api={logged}")
-        print(f"pw_api_request_calls={logged} apireq_total={sum(apireq.values())}")
+        print(
+            f"pw_api_request_calls={logged} apireq_calls={apireq_calls} "
+            f"apireq_total={sum(apireq.values())}"
+        )
     print("RESULT:", "MATCH" if not bad else f"MISMATCH {bad}")
     return 1 if bad else 0
 
@@ -489,6 +560,14 @@ def _self_check() -> None:
         assert _blocked(be.format("YhhmEf"), "")
         assert _blocked(be.format("zzUnknown"), ""), "an unknown rpc fails closed"
         assert _blocked("https://h/x/batchexecute?rt=c", "")  # an unreadable rpc is stopped
+        assert _blocked(be.format("nzlxg"), "not-a-frame"), (
+            "malformed body overrides allowed URL id"
+        )
+        assert _blocked(be.format("nzlxg"), ""), "unreadable body overrides allowed URL id"
+        unreadable = httpx.Request("POST", be.format("nzlxg"), content=iter([b"f.req=x"]))
+        assert _blocked(str(unreadable.url), _httpx_body(unreadable)), (
+            "unreadable httpx body is blocked"
+        )
         assert _blocked(be.format("nzlxg"), 'f.req=[[["nzlxg","[]"],["eb1hJf","[]"]]]')
         assert _blocked("https://h/y", "prompt rc1801")
         assert _blocked(submit, "")

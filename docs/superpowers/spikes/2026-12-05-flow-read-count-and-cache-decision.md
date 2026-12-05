@@ -62,9 +62,10 @@ shell tokens, the signed-out mark). Each browser command opens a new browser, so
 cold are the same for it.
 
 **Video at 0 credits.** With `--abort-submits`, one allow-list guards every sender. A
-`batchexecute` passes only when every RPC it names, in the URL or in a body frame, is one the
-read-only commands were measured sending, or the free upload `maseQ`; any other id, an
-unreadable one included, is blocked, so an unknown billed RPC fails closed. Any aisandbox
+`batchexecute` passes only when it has at least one parsed body frame or URL RPC id, and every
+RPC it names, in the URL or in a body frame, is one the read-only commands were measured sending,
+or the free upload `maseQ`; a body with no frames or an unreadable body is blocked even when the
+URL names an allowed id. Any other id is blocked, so an unknown billed RPC fails closed. Any aisandbox
 `generate`, `upsample` or `batchAsync*` call is blocked, and so is any request that carries a
 marker token placed in the prompt.
 
@@ -172,12 +173,14 @@ Across commands in one session:
 
 | Decision | Read | Measured source | Tolerable staleness |
 |---|---|---|---|
-| `--max-credits` cap | Flow's credit quote | the settings pane's text, read in the page just before submit: the capped and uncapped t2v runs sent the same RPCs, so no extra RPC is sent | none: the quote depends on the model, duration and count selected at that moment |
+| `--max-credits` cap, composer | Flow's credit quote | the settings pane's text, read in the page just before submit: the capped and uncapped t2v runs sent the same RPCs, so no extra RPC is sent | none: the quote depends on the model, duration and count selected at that moment |
+| `--max-credits` cap, labs `video extend` | `unit_cost` from the `projectInitialData` capability listing | cached per client session and project, then passed to `enforce_credit_cap` for route `labs video extend` | one client session; the listing can remain stale until the session ends |
 | Insufficient-credits refusal, composer | Flow's warning in place of the submit control | the page's DOM, live | none |
 | Insufficient-credits refusal, direct route (`refuse_empty_balance`) | `nzlxg` balance | direct read, fresh in every run; while the profile's 300 s signed-out mark or a throttle window is set, the read raises in `_gate` (`flow_wire.py:221`) and the check is skipped, not re-read (`direct_http/_transport.py:70`), so it fails open to Flow | none for a zero; a stale positive balance or a skipped check only leaves the decision to Flow, which refuses on its own |
 | `credits user` | `nzlxg` balance | direct or page read | none: an explicit question |
 
-No read in this list may come from a cache.
+No read in this list may come from a cache, except the labs `video extend` capability listing
+described above; its `unit_cost` inherits the listing's one-session staleness.
 
 ## Decision
 
@@ -204,17 +207,17 @@ The aligned rules, written down once, here:
 |---|---|---|---|
 | Shell tokens (`at`, `f.sid`, `bl`) | in process, per profile | the process | each direct write's shell fetch (`direct_http/_session.py:68`, through `session_recovered`), a renewal Flow authenticated (`services/credits.py:123`), `doctor`'s health check (`flow_wire.py:551`), any rejected reply (`forget_tokens`), an unparseable credits reply |
 | Signed-out mark | in process, per profile | 300 s (`_SIGNED_OUT_TTL_S`) | a later accepted read; each direct write's shell fetch, a renewal Flow authenticated and `doctor`'s health check (all through `session_recovered`, `flow_wire.py:520`) |
-| Model catalog (`HTrJv`) | on disk, per profile | 24 h (`SNAPSHOT_TTL`) | `--refresh` |
-| Extend capability listing (`projectInitialData`) | per client session, per project; serves the labs arm only, because the read is retired on `flow.google.com` ([`FLOW_WIRE_RPCS.md` § #1802](../../FLOW_WIRE_RPCS.md#callers-of-the-retired-labs-flowprojectinitialdata-read-1802)) | the session | the session ends |
+| Model catalog (`HTrJv`) | on disk, per profile | 24 h (`SNAPSHOT_TTL`) | a successful refresh replaces the snapshot; `--refresh` bypasses it for the live read, but a failed read falls back to an existing fresh snapshot |
+| Extend capability listing (`projectInitialData`), including labs `video extend` `unit_cost` | per client session, per project; serves the labs arm only, because the read is retired on `flow.google.com` ([`FLOW_WIRE_RPCS.md` § #1802](../../FLOW_WIRE_RPCS.md#callers-of-the-retired-labs-flowprojectinitialdata-read-1802)) | the session | the session ends |
 | Balance (`nzlxg`), quotes, listings, media status | none | — | — |
 
 Rule of thumb: tokens live in the process; catalogs that change with Flow's releases live on
 disk for 24 h; account state is never cached. Writes are never cached.
 
-**For Task 7 (title sync, `UpteDb`).** No cache. `gflow data sync --names` is an explicit refresh
-and reads fresh every time. It pages directly, reusing the process's shell tokens like any other
-read, and never runs on a generation's critical path. A second caller of the listing is the
-point at which a listing cache can be reconsidered.
+**For Task 7 (title sync, `UpteDb`).** Direct paged reads will be planned; the task remains
+unchecked. Today, `gflow data sync --names` calls `fetch_project_listing`, which reads
+`projectInitialData`. A second caller of the listing is the point at which a listing cache can
+be reconsidered.
 
 **When to revisit.** Revisit when a long-lived process (`gflow mcp run`, `gflow serve`) is shown
 to repeat a direct read many times in one session, or when a read that is not account state gains
