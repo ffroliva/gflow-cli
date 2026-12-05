@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import click
 import structlog
 from rich.console import Console
+from rich.markup import escape
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
@@ -30,6 +31,8 @@ from gflow_cli.profile_store import account_locale_for
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from gflow_cli.api.dto import ProjectInfo
 
 console = Console()
 logger = structlog.get_logger(__name__)
@@ -222,12 +225,14 @@ async def _run_rename_project(
     provider_dir: Path,
     project_id: str,
     new_title: str,
-) -> None:
+) -> ProjectInfo:
+    """Rename the project and catalog the title Flow saved, which may not be ``new_title``."""
     async with FlowApiClient(profile_dir=provider_dir) as client:
-        await client.rename_project(project_id, new_title)
+        renamed = await client.rename_project(project_id, new_title)
         repo = DataRepository(DataStore.open(_db_path()))
         repo.upsert_profile(profile_name, provider_dir)
-        repo.update_project_title(profile_name, project_id, new_title)
+        repo.update_project_title(profile_name, project_id, renamed.title)
+        return renamed
 
 
 @spends_credits(False)
@@ -244,14 +249,16 @@ def rename_subcommand(
     provider_dir = _make_provider_dir(profile_name)
 
     async def _act() -> None:
-        await _run_rename_project(profile_name, provider_dir, project_id, new_title)
+        renamed = await _run_rename_project(profile_name, provider_dir, project_id, new_title)
+        title_warnings = renamed.title_warnings()
         if output_format == "json":
             json_output.emit(
                 {
                     "status": "ok",
                     "project_id": project_id,
-                    "title": new_title,
+                    "title": renamed.title,
                     "profile": profile_name,
+                    **({"warnings": title_warnings} if title_warnings else {}),
                 }
             )
         elif output_format == "id":
@@ -259,8 +266,9 @@ def rename_subcommand(
         else:
             console.print(
                 f"[green]Renamed project[/green] [bold]{project_id}[/bold] "
-                f"to '[bold]{new_title}[/bold]'"
+                f"to '[bold]{escape(renamed.title)}[/bold]'"
             )
+            print_result_warnings(console, title_warnings)
 
     run_with_handlers(
         _act,

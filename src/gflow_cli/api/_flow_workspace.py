@@ -286,18 +286,19 @@ class WorkspaceSurface(FlowSession):
             logger.info(event, status=exc.status, issue_ref="#864")
         return refused
 
-    async def rename_project(self, project_id: str, new_title: str) -> JsonObject:
-        """Rename an existing Flow project.
+    async def rename_project(self, project_id: str, new_title: str) -> ProjectInfo:
+        """Rename an existing Flow project and return the title Flow saved (#1804).
 
         Maps to `POST .../trpc/project.renameProject`, and to the project's header title
-        on flow.google.com when that route refuses (#864). Returns ``{}`` there.
+        on flow.google.com when that route refuses (#864). The labs reply carries no title,
+        so there the requested one is returned; ``title_unconfirmed`` is set when the saved
+        title is not the requested one.
         """
         if self.settings.flow_host != _MIGRATED_FLOW_HOST:
             body = {"json": {"projectId": project_id, "projectTitle": new_title}}
             try:
-                return await self._post_json(
-                    routes.RENAME_PROJECT, body, content_type=_APPLICATION_JSON
-                )
+                await self._post_json(routes.RENAME_PROJECT, body, content_type=_APPLICATION_JSON)
+                return ProjectInfo(project_id=project_id, title=new_title)
             except (AuthExpiredError, WireFormatError) as exc:
                 if not self._labs_project_route_refused(exc):
                     raise
@@ -305,7 +306,7 @@ class WorkspaceSurface(FlowSession):
 
         page = await self._checkout_page()
         try:
-            await migrated_composer.rename_project(page, project_id, new_title)
+            saved = await migrated_composer.rename_project(page, project_id, new_title)
         except (RpcResponseUnavailableError, *retryable_engine_errors()) as exc:
             # An unconfirmed rename whose title readback hit the closed page is the same close.
             closing = exc.__context__ if isinstance(exc, RpcResponseUnavailableError) else exc
@@ -322,7 +323,7 @@ class WorkspaceSurface(FlowSession):
             raise closed from exc
         finally:
             self._checkin_page(page)
-        return {}
+        return ProjectInfo(project_id=project_id, title=saved, title_unconfirmed=saved != new_title)
 
     async def patch_agent_info(
         self,
