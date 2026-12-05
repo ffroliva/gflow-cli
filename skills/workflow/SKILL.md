@@ -82,7 +82,7 @@ copy them here — a second copy of a checklist drifts.
   PR the run opened, a merge through the merge gate, and on an issue Phase 1 finds already
   fixed, one comment per run and, when the fix is verified, its close, which carries that
   run's comment (standing approval: no question
-  to the maintainer, no `PAUSED`). Other replies to reporters, and to reviews on a PR the
+  to the maintainer; a wait on the reporter is logged `PAUSED`). Other replies to reporters, and to reviews on a PR the
   run did not open, are drafted for the maintainer, never posted. PR
   bodies carry no AI attribution: a squash merge copies the body into the commit.
 - **Keep a run log** at `<main>/.local/workflow/<ref>.md`, where `<main>` is the main
