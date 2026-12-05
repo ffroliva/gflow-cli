@@ -162,10 +162,11 @@ have no row above.
 
 `flow.projectInitialData` is a labs tRPC query
 (`GET https://labs.google/fx/api/trpc/flow.projectInitialData?input=…`, `PROJECT_INITIAL_DATA_URL`,
-`api/routes.py:98`), not a `batchexecute` id, so it has no row in the table above. When Flow
-serves an account on flow.google.com, the route answers 404 with
+`api/routes.py:98`), not a `batchexecute` id, so it has no row in the table above. On the
+accounts measured here, all served flow.google.com, the route answered 404 with
 `Flow RPCs have been deprecated and disabled`
-([listing captions spike](superpowers/spikes/2026-11-12-migrated-listing-captions.md)). The
+([listing captions spike](superpowers/spikes/2026-11-12-migrated-listing-captions.md), and the
+inventory below); another account may answer differently. The
 sibling labs project routes answer 401 to a session that holds no labs token
 ([project create spike](superpowers/spikes/2026-09-17-project-create-on-flow-google-com.md));
 the same is expected of this route but has not been measured on it. A 401 becomes
