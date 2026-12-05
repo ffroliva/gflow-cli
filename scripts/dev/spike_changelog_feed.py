@@ -37,6 +37,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from urllib.parse import parse_qs, urlparse
 
@@ -51,14 +52,18 @@ async def main(profile: str | None) -> None:
     records: list[dict[str, str]] = []
     bodies: dict[str, str] = {}
 
-    async with async_playwright() as pw:
-        if profile:
-            # Profile arm: the session the canary would hold. Headless real Chrome on the
-            # gflow profile dir (leased by the operator; no other process may hold it).
-            from gflow_cli.config import get_settings  # noqa: PLC0415
+    from gflow_cli.config import get_settings  # noqa: PLC0415
+    from gflow_cli.profile_lease import ProfileLease  # noqa: PLC0415
 
+    profile_dir = get_settings().profile_subdir(profile) if profile else None
+    # The profile arm holds the profile's lease, so a second session gets ProfileLockedError.
+    lease = ProfileLease(profile_dir) if profile_dir else contextlib.nullcontext()
+    async with lease, async_playwright() as pw:
+        if profile_dir:
+            # Profile arm: the session the canary would hold. Headless real Chrome on the
+            # gflow profile dir.
             context = await pw.chromium.launch_persistent_context(
-                str(get_settings().profile_subdir(profile)),
+                str(profile_dir),
                 channel="chrome",
                 headless=True,
                 locale="en-US",
