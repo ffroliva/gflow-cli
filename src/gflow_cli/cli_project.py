@@ -15,6 +15,7 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     spends_credits,
 )
@@ -206,10 +207,7 @@ def create_subcommand(
                 f"[green]Project created:[/green] [bold]{project_id}[/bold] "
                 f"(title: {project_title})"
             )
-            from gflow_cli.api.image import describe_result_warning
-
-            for warning in title_warnings:
-                console.print(f"[yellow]Warning:[/yellow] {describe_result_warning(warning)}")
+            print_result_warnings(console, title_warnings)
 
     run_with_handlers(
         _act,

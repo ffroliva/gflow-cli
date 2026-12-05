@@ -110,6 +110,7 @@ __all__ = [
     "default_project",
     "out_file_option",
     "output_format_option",
+    "print_result_warnings",
     "run_with_handlers",
     "safe_path_text",
     "slugify_project_name",
@@ -442,6 +443,14 @@ def slugify_project_name(prompt: str | None, prefix: str = "gflow") -> str:
 
     slug = slug[:40].rstrip("-")
     return slug or f"{prefix}-project"
+
+
+def print_result_warnings(console: Console, warnings: list[dict[str, str]]) -> None:
+    """#1804: one yellow console line per result warning, the text ``image t2i`` prints."""
+    from gflow_cli.api.image import describe_result_warning
+
+    for warning in warnings:
+        console.print(escape(describe_result_warning(warning)), style="yellow")
 
 
 _TOOL_OPTION_HELP = (

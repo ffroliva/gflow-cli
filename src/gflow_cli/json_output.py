@@ -256,9 +256,16 @@ def _path_fields(result: GeneratedImage | VideoResult) -> dict[str, Any]:
 
 
 def _clip_payload(
-    command: str, result: VideoResult, request_block: dict[str, Any], **ids: Any
+    command: str,
+    result: VideoResult,
+    request_block: dict[str, Any],
+    warnings: list[dict[str, Any]] | None = None,
+    **ids: Any,
 ) -> dict[str, Any]:
-    """The result fields every one-clip video command shares, plus its ``request`` block."""
+    """The result fields every one-clip video command shares, plus its ``request`` block.
+
+    ``warnings`` (#1804, e.g. a project Flow saved under another title) adds the key only
+    when there is something to say, as ``image_result`` does."""
     st = result.status
     payload: dict[str, Any] = {
         "status": "ok" if st.succeeded else "fail",
@@ -275,6 +282,8 @@ def _clip_payload(
     }
     if result.quoted_credits is not None:
         payload["quoted_credits"] = result.quoted_credits
+    if warnings:
+        payload["warnings"] = list(warnings)
     if not st.succeeded:
         # #1201: Flow took the submit, so the clip's outcome needs settling (#1159).
         payload.update(charged="maybe", next_action="reconcile")
@@ -288,6 +297,7 @@ def video_result(
     command: str,
     request: GenerateVideoRequest,
     result: VideoResult,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a ``video t2v`` / ``i2v`` / ``r2v`` run.
 
@@ -311,6 +321,7 @@ def video_result(
             "count": request.count,
             "seed": request.seed,
         },
+        warnings,
     )
 
 
@@ -319,6 +330,7 @@ def edit_video_result(
     command: str,
     request: EditVideoRequest,
     result: VideoResult,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a ``video edit`` run (the video shape plus project and workflow)."""
     return _clip_payload(
@@ -333,6 +345,7 @@ def edit_video_result(
             "resolution": request.resolution,
             "reference_count": len(request.reference_images),
         },
+        warnings,
         project_id=result.project_id,
         workflow_id=result.workflow_id,
     )
