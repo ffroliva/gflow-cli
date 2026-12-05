@@ -164,6 +164,6 @@ title is ambiguous.
 - [USAGE.md](USAGE.md) — full command reference.
 - [MOVIE.md](MOVIE.md) — multi-scene movies (`[[…instructions.card]]` blocks).
 - [MCP.md](MCP.md) — the six `gflow_instructions_*` MCP tools mirroring this command group.
-- [LIVE_VERIFICATION_v0.29.0.md](LIVE_VERIFICATION_v0.29.0.md) — live e2e evidence for the
+- [LIVE_VERIFICATION_v0.29.0.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.29.0.md) — live e2e evidence for the
   CRUD surface (mechanism, H4 image-reference confirmation). The original plan + spike
   findings were consolidated and removed when the feature shipped (v0.29.0 release prep).

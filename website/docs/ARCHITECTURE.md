@@ -1,6 +1,6 @@
 # Architecture
 
-This document is the steady-state reference for how `gflow-cli` is organised. The intent and sequencing live in [PLAN.md](../PLAN.md) — this file describes the **shape** that PLAN converges on.
+This document is the steady-state reference for how `gflow-cli` is organised. The intent and sequencing live in [PLAN.md](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) — this file describes the **shape** that PLAN converges on.
 
 ## Layers
 
@@ -72,7 +72,7 @@ The hexagonal target above is the steady state. The **current** package — and 
 **Phase 4 does NOT:**
 
 - Restructure existing modules beyond minimal dedup (shared CLI helpers were promoted to `gflow_cli._cli_helpers` at the package top level — kept flat to avoid a `cli.py` file / `cli/` package collision).
-- Introduce dependency-injection containers, command/query buses, or any DDD/CQRS scaffolding (deferred per [PLAN ADR #2](../PLAN.md#5-decision-log-adrs-in-miniature)).
+- Introduce dependency-injection containers, command/query buses, or any DDD/CQRS scaffolding (deferred per [PLAN ADR #2](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#5-decision-log-adrs-in-miniature)).
 
 **v0.6.0a2 module additions — auth strategy package:**
 
@@ -120,8 +120,8 @@ When the project converges on the hexagonal target above, modules graduate to la
 ## Folder layout
 
 > **Note: this document describes the TARGET architecture, not the current
-> package layout.** The current shape (per [PLAN.md § 2](../PLAN.md#2-architecture-steady-state)
-> and [ADR #2](../PLAN.md#5-decision-log-adrs-in-miniature)) is the simpler
+> package layout.** The current shape (per [PLAN.md § 2](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#2-architecture-steady-state)
+> and [ADR #2](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#5-decision-log-adrs-in-miniature)) is the simpler
 > `src/gflow_cli/{_errors/, api/, auth/, data/, flow_selectors/, mcp/, services/, tools/,
 > ui/, worker/}` packages plus flat modules — the `cli*.py` adapters, `_cli_helpers.py`,
 > `_win_owner_only.py`, `browser_manager.py`, `chain*.py`, `composition.py`, `config.py`,
@@ -326,7 +326,7 @@ Process-boundary contextvars bind once: `correlation_id` (UUID4 per CLI invocati
 
 Format defaults to **human-readable on TTY**, **JSON when piped or `GFLOW_CLI_LOG_FORMAT=json`**. JSON exceptions use `structlog.tracebacks.ExceptionDictTransformer(show_locals=False)` so frame locals (which may contain auth cookies and signed URLs) are never serialized. TEXT exceptions are formatted by `ConsoleRenderer` with `structlog.dev.plain_traceback`, which omits frame locals; its default Rich formatter would print them.
 
-Pipes cleanly into `jq` / Loki / Datadog without configuration. See [`docs/USER_GUIDE.md` § Journey 6](USER_GUIDE.md#journey-6-read-the-structured-logs) for `jq` recipes.
+Pipes cleanly into `jq` / Loki / Datadog without configuration. See [`docs/USER_GUIDE.md` § Journey 6](USER_GUIDE.md#journey-6-reading-structured-logs-jq-recipes) for `jq` recipes.
 
 ## Incident diagnostics (shipped, v0.43.0)
 
@@ -421,8 +421,8 @@ The dependency direction is inviolate. Everything else is preference, not religi
 
 ## See also
 
-- [PLAN.md](../PLAN.md) — phasing, exit criteria, ADRs
-- [CONTRIBUTING.md](../CONTRIBUTING.md) — TDD discipline, test categories
+- [PLAN.md](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) — phasing, exit criteria, ADRs
+- [CONTRIBUTING.md](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md) — TDD discipline, test categories
 - [AUTHENTICATION.md](AUTHENTICATION.md) — full auth flow lifecycle
 
 ---
@@ -454,7 +454,7 @@ The dependency direction is inviolate. Everything else is preference, not religi
 aisandbox-pa.googleapis.com  (Google's private Flow API)
 ```
 
-The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Google's separately billed Gemini / Vertex AI generation APIs are out of scope ([ROADMAP](../ROADMAP.md#out-of-scope)).
+The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Google's separately billed Gemini / Vertex AI generation APIs are out of scope ([ROADMAP](https://github.com/ffroliva/gflow-cli/blob/develop/ROADMAP.md#out-of-scope)).
 
 ## Auth strategy
 
@@ -505,7 +505,7 @@ used only where it is strictly necessary.
   reCAPTCHA Enterprise token, and the request goes to Flow over direct HTTP. A refusal Flow
   reports as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, which is not billed, is retried once from a new
   headless browser process ([KNOWN_ISSUES](KNOWN_ISSUES.md)). The evidence is
-  [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
+  [the direct video and headless mint spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
   15/15 headless cold mints accepted on two accounts (30/30 counting both visibilities), and headless and headed video submits
   accepted 6/6 each on fresh browsers.
 - **Video extend on flow.google.com drives Flow's page headless.** It is a UI surface, but a
@@ -561,7 +561,7 @@ shell carries no `at`. Caveats and controls:
 Until v0.108.0 every generation drove Flow's page in a headed Chrome window: reCAPTCHA
 Enterprise rejected the earlier headless approaches, and the UI transport was the only path that
 produced a video. v0.108.0 measured a headless mint as accepted and moved the measured request
-shapes to direct HTTP ([spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md),
+shapes to direct HTTP ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md),
 [#1371](https://github.com/ffroliva/gflow-cli/issues/1371)). This section records the earlier
 design and why it was chosen; it does not describe the current product.
 

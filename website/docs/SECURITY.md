@@ -259,7 +259,7 @@ If a profile dir or `.env` containing real secrets ever lands in a Git repo:
 
 ## `.gitignore` rules in this repo
 
-The repository's [`.gitignore`](../.gitignore) excludes:
+The repository's [`.gitignore`](https://github.com/ffroliva/gflow-cli/blob/develop/.gitignore) excludes:
 
 ```
 auth/                    # any project-local auth dir
@@ -343,6 +343,6 @@ None to date. This section will list public CVEs, advisories, and patched versio
 
 ## See also
 
-- [DISCLAIMER](../DISCLAIMER.md) — legal scope & takedown policy
+- [DISCLAIMER](https://github.com/ffroliva/gflow-cli/blob/develop/DISCLAIMER.md) — legal scope & takedown policy
 - [AUTHENTICATION](AUTHENTICATION.md) — full auth lifecycle
 - [CONFIGURATION](CONFIGURATION.md) — secret-bearing env vars
