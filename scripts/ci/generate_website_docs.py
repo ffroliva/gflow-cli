@@ -132,7 +132,9 @@ _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
 # one differently shifts how the fences after it pair. Its two passes, ported: the header shape
 # (RE_NESTED_FENCE_START), a language and then {attrs} or options each ending at a space or the
 # end of the line, and then each option read again (RE_OPTIONS) and checked against the three
-# the site's highlighter accepts. Text between options that is not one is ignored.
+# the site's highlighter accepts. Text between options that is not one is ignored. Like the
+# superfences regex it ports, rejecting a header of many quoted options takes exponential time;
+# the renderer takes as long, so the site build stalls on such a page before this check does.
 _FENCE_INFO = re.compile(
     r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?P<options>(?:[ \t]*"
     r"[a-zA-Z][a-zA-Z0-9_]*(?:=([\"']).*?\2)?(?=[ \t]|$))+))?[ \t]*"
@@ -150,8 +152,9 @@ _OPTION_VALUE = {
 _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
 _INLINE = re.compile(
     r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+))"
-    # A title ends at the first closing quote followed by ")", so it may hold quotes and ")".
-    r"(?:\s+(?:\"[^\n]*?\"|'[^\n]*?'))?[ \t]*\)"
+    # A title ends at the first closing quote followed by ")", so it may hold quotes and ")". Its
+    # length is bounded: unbounded, a line of unclosed titles scans in quadratic time.
+    r"(?:\s+(?:\"[^\n]{0,256}?\"|'[^\n]{0,256}?'))?[ \t]*\)"
 )
 # A definition ends at its optional title; text after the destination makes the line prose.
 _REF_DEF = re.compile(
@@ -190,8 +193,10 @@ def _mask(text: str) -> str:
     is rewritten or fails ``--check`` loudly. Missed without a warning: a link whose ``](`` and
     destination sit on two lines, parentheses nested three deep, a destination with an
     unbracketed space, a link between an inline ``<!-->`` (an empty comment to the renderer) and
-    a later ``-->``, an ``href`` in raw HTML, and an inline link with a parenthesized or
-    unterminated title, which the site renders broken anyway. Upgrade only when a page needs one
+    a later ``-->``, a link after a ``<!--`` opened mid-line and not closed in its block (the
+    renderer shows that opener as text), an ``href`` in raw HTML, an inline title longer than 256
+    characters, and an inline link with a parenthesized or unterminated title, which the site
+    renders broken anyway. Upgrade only when a page needs one
     of these. A fence opened inside an HTML comment and closed after it is masked on purpose: the
     site's superfences renders the lines between as a code block.
     """

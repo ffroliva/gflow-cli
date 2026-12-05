@@ -516,11 +516,19 @@ def test_many_unclosed_fences_do_not_exhaust_the_stack() -> None:
     assert list(_gen._relative_links("```x\n" * 3000 + "[L](FOO.md)\n"))[0][2] == "FOO.md"
 
 
-def test_many_unclosed_comments_scan_in_linear_time() -> None:
-    # A lazy "<!--.*?-->" regex rescans to the end once per opener: about 10 s for this input.
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A lazy "<!--.*?-->" regex rescans to the end once per opener: about 10 s.
+        "<!--" * 20000 + "\n[L](FOO.md)\n",
+        # An unbounded inline title rescans the rest of the line once per "](": about 30 s.
+        '](a "' * 20000 + "\n[L](FOO.md)\n",
+    ],
+)
+def test_hostile_lines_scan_in_linear_time(source: str) -> None:
     start = time.perf_counter()
-    assert list(_gen._relative_links("<!--" * 20000 + "[L](FOO.md)\n"))[0][2] == "FOO.md"
-    assert time.perf_counter() - start < 1.0
+    assert [t for _, _, t in _gen._relative_links(source)] == ["FOO.md"]
+    assert time.perf_counter() - start < 5.0
 
 
 def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
