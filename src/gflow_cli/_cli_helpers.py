@@ -1020,6 +1020,7 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
 
     emit_error_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, exc.result_warnings or [])  # #1804
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
     if exc.remediation_hint:
         console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")

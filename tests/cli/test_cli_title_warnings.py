@@ -26,9 +26,9 @@ SCENE = "22222222-2222-4222-8222-222222222222"
 MEDIA = "33333333-3333-4333-8333-333333333333"
 
 
-def _kept(requested_kept: bool) -> ProjectInfo:
+def _project(unconfirmed: bool) -> ProjectInfo:
     """The project the client returns: Flow's own title, flagged when it is not the request."""
-    return ProjectInfo(project_id=PROJECT, title="Flow default", title_unconfirmed=requested_kept)
+    return ProjectInfo(project_id=PROJECT, title="Flow default", title_unconfirmed=unconfirmed)
 
 
 def _result(tmp_path: Path) -> VideoResult:
@@ -50,7 +50,7 @@ def test_t2v_project_name_reports_a_title_flow_did_not_keep(
     from gflow_cli.cli import main
 
     client = MagicMock(spec=FlowApiClient)
-    client.create_project = AsyncMock(return_value=_kept(unconfirmed))
+    client.create_project = AsyncMock(return_value=_project(unconfirmed))
     client.generate_video = AsyncMock(return_value=_result(tmp_path))
     args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
     args += ["--json"] if fmt == "json" else []
@@ -65,14 +65,15 @@ def test_t2v_project_name_reports_a_title_flow_did_not_keep(
         result = CliRunner().invoke(main, args)
 
     assert result.exit_code == 0, result.output
+    client.create_project.assert_awaited_once_with(title="Wanted")
     if fmt == "json":
         payload = json.loads(result.stdout)
         if unconfirmed:
-            assert payload["warnings"] == _kept(True).title_warnings()
+            assert payload["warnings"] == _project(True).title_warnings()
         else:
             assert "warnings" not in payload
     else:
-        line = describe_result_warning(_kept(True).title_warnings()[0])
+        line = describe_result_warning(_project(True).title_warnings()[0])
         assert (line in " ".join(result.output.split())) is unconfirmed
 
 
@@ -92,8 +93,9 @@ class _Recorder:
 
 
 class _ExtendClient:
-    def __init__(self, project: ProjectInfo) -> None:
+    def __init__(self, project: ProjectInfo, fail: Exception | None = None) -> None:
         self.project = project
+        self.fail = fail
 
     async def __aenter__(self) -> _ExtendClient:
         return self
@@ -105,6 +107,8 @@ class _ExtendClient:
         return self.project
 
     async def extend_video_migrated(self, **kwargs: Any) -> Any:
+        if self.fail is not None:
+            raise self.fail
         from gflow_cli.api.transports.batchexecute import GenerationRecord
         from gflow_cli.api.transports.migrated_extend import ExtendOutcome
 
@@ -134,7 +138,7 @@ async def test_extend_reports_a_title_flow_did_not_keep(
     from gflow_cli.cli_video import _extend_migrated_session
 
     monkeypatch.setattr(
-        "gflow_cli.cli_video.FlowApiClient", lambda **_kw: _ExtendClient(_kept(unconfirmed))
+        "gflow_cli.cli_video.FlowApiClient", lambda **_kw: _ExtendClient(_project(unconfirmed))
     )
     await _extend_migrated_session(
         profile_name="p",
@@ -150,7 +154,7 @@ async def test_extend_reports_a_title_flow_did_not_keep(
     )
     payload = json.loads(capsys.readouterr().out)
     if unconfirmed:
-        assert payload["warnings"] == _kept(True).title_warnings()
+        assert payload["warnings"] == _project(True).title_warnings()
     else:
         assert "warnings" not in payload
 
@@ -169,7 +173,7 @@ async def test_edit_reports_a_title_flow_did_not_keep(
     client = MagicMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=None)
-    client.create_project = AsyncMock(return_value=_kept(unconfirmed))
+    client.create_project = AsyncMock(return_value=_project(unconfirmed))
     client.edit_video = AsyncMock(return_value=_result(tmp_path))
     monkeypatch.setattr(cli_video_edit, "FlowApiClient", lambda **_kw: client)
     monkeypatch.setattr(cli_video_edit, "require_migrated_host", lambda *_a, **_k: None)
@@ -199,6 +203,133 @@ async def test_edit_reports_a_title_flow_did_not_keep(
     )
     payload = json.loads(capsys.readouterr().out)
     if unconfirmed:
-        assert payload["warnings"] == _kept(True).title_warnings()
+        assert payload["warnings"] == _project(True).title_warnings()
     else:
         assert "warnings" not in payload
+
+
+# --- #1804: a command that fails after creating its project still reports the title ---
+
+
+def _assert_failure_carries_the_warning(fmt: str, stdout: str, output: str) -> None:
+    if fmt == "json":
+        payload = json.loads(stdout[stdout.index("{\n") :])  # past any log lines
+        assert payload["status"] == "fail"
+        assert payload["error"]["warnings"] == _project(True).title_warnings()
+    else:
+        line = describe_result_warning(_project(True).title_warnings()[0])
+        assert line in " ".join(output.split())
+
+
+@pytest.mark.parametrize("fmt", ["json", "table"])
+def test_t2v_failing_after_creating_its_project_still_reports_the_title(
+    tmp_path: Path, fmt: str
+) -> None:
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.cli import main
+    from gflow_cli.errors import FlowApiError
+
+    client = MagicMock(spec=FlowApiClient)
+    client.create_project = AsyncMock(return_value=_project(True))
+    client.generate_video = AsyncMock(side_effect=FlowApiError("submit refused"))
+    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    args += ["--json"] if fmt == "json" else []
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.data.recorder.OperationRecorder.open", return_value=FakeVideoRecorder()),
+        patch("gflow_cli.api.client.FlowApiClient.__aenter__", new_callable=AsyncMock) as enter,
+        # A truthy __aexit__ would swallow the submit error.
+        patch("gflow_cli.api.client.FlowApiClient.__aexit__", AsyncMock(return_value=False)),
+    ):
+        enter.return_value = client
+        result = CliRunner().invoke(main, args)
+
+    assert result.exit_code != 0, result.output
+    _assert_failure_carries_the_warning(fmt, result.stdout, result.output)
+
+
+@pytest.mark.parametrize("fmt", ["json", "table"])
+def test_extend_failing_after_creating_its_project_still_reports_the_title(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    fmt: str,
+) -> None:
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.cli_video import _extend_migrated_session
+    from gflow_cli.errors import FlowApiError
+
+    failing = _ExtendClient(_project(True), fail=FlowApiError("submit refused"))
+    monkeypatch.setattr("gflow_cli.cli_video.FlowApiClient", lambda **_kw: failing)
+    with pytest.raises(SystemExit) as exited:
+        run_with_handlers(
+            lambda: _extend_migrated_session(
+                profile_name="p",
+                profile_dir=tmp_path,
+                media_id=MEDIA,
+                prompt="go",
+                aspect=None,
+                output_file=tmp_path / "out.mp4",
+                project_id=None,
+                project_name="Wanted",
+                as_json=fmt == "json",
+                recorder=_Recorder(),  # type: ignore[arg-type]
+            ),
+            cli_command="video extend",
+            as_json=fmt == "json",
+            output_format=fmt,
+        )
+    assert exited.value.code != 0
+    out = capsys.readouterr().out
+    _assert_failure_carries_the_warning(fmt, out, out)
+
+
+@pytest.mark.parametrize("fmt", ["json", "table"])
+def test_edit_failing_after_creating_its_project_still_reports_the_title(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    fmt: str,
+) -> None:
+    from gflow_cli import cli_video_edit
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.api.video import EditVideoRequest
+    from gflow_cli.errors import FlowApiError
+
+    client = MagicMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    client.create_project = AsyncMock(return_value=_project(True))
+    client.edit_video = AsyncMock(side_effect=FlowApiError("submit refused"))
+    monkeypatch.setattr(cli_video_edit, "FlowApiClient", lambda **_kw: client)
+    monkeypatch.setattr(cli_video_edit, "require_migrated_host", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli_video_edit, "validate_edit_inputs", AsyncMock())
+    monkeypatch.setattr(
+        "gflow_cli.data.recorder.OperationRecorder.open", lambda *_a, **_k: FakeVideoRecorder()
+    )
+    request = MagicMock(spec=EditVideoRequest)
+    request.prompt = "make it night"
+    request.source_video = None
+    request.source_media_id = MEDIA
+
+    with pytest.raises(SystemExit) as exited:
+        run_with_handlers(
+            lambda: cli_video_edit._edit_and_report(  # pyright: ignore[reportPrivateUsage]
+                request,
+                profile_name="p",
+                profile_dir=tmp_path,
+                out_dir=None,
+                output_file=None,
+                as_json=fmt == "json",
+                output_format=fmt,
+                project_id=None,
+                project_name="Wanted",
+            ),
+            cli_command="video edit",
+            as_json=fmt == "json",
+            output_format=fmt,
+        )
+    assert exited.value.code != 0
+    out = capsys.readouterr().out
+    _assert_failure_carries_the_warning(fmt, out, out)

@@ -74,6 +74,8 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
         "exit_code_legacy": legacy_exit_code_for(exc),
         "retryable": is_retryable(exc),
     }
+    if exc.result_warnings:  # #1804: e.g. the project it made before failing kept no title
+        error["warnings"] = exc.result_warnings
     ref = exc.incident_ref
     if ref is not None and ref.path is not None:
         # Local CLI surface only: enrich the remote-safe {id, capture_status}

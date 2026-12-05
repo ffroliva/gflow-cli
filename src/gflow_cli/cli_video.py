@@ -397,6 +397,8 @@ async def _generate_and_report(
             cloud_info_fn=cloud_info_from_path,
         )
     except Exception as exc:
+        if title_warnings and isinstance(exc, GFlowError):
+            exc.result_warnings = title_warnings  # #1804: the error output still reports it
         # #341: persist the failure before re-raising — the STARTED row (if
         # on_started fired) is updated to FAILED, else a fresh row is inserted.
         record_failed_operation_safe(
@@ -2107,27 +2109,31 @@ async def _extend_migrated_session(  # noqa: PLR0913
         resolved_project, title_warnings = await ensure_project(
             client, project_id, project_name or slugify_project_name(prompt)
         )
-        outcome, target = await client.extend_video_migrated(
-            media_id=None if source_video is not None else media_id,
-            source_video=source_video,
-            project_id=resolved_project,
-            prompt=prompt,
-            aspect=aspect,
-            duration=duration,
-            reference_images=refs,
-            max_credits=max_credits,
-            out_path=out_path,
-            on_started=make_migrated_extend_on_started(
-                profile_name=profile_name,
-                profile_dir=profile_dir,
+        try:
+            outcome, target = await client.extend_video_migrated(
+                media_id=None if source_video is not None else media_id,
+                source_video=source_video,
                 project_id=resolved_project,
-                source_media_id=None if source_video is not None else media_id,
+                prompt=prompt,
                 aspect=aspect,
-                as_json=quiet_output,
-                recorder=recorder,
-                console=console,
-            ),
-        )
+                duration=duration,
+                reference_images=refs,
+                max_credits=max_credits,
+                out_path=out_path,
+                on_started=make_migrated_extend_on_started(
+                    profile_name=profile_name,
+                    profile_dir=profile_dir,
+                    project_id=resolved_project,
+                    source_media_id=None if source_video is not None else media_id,
+                    aspect=aspect,
+                    as_json=quiet_output,
+                    recorder=recorder,
+                    console=console,
+                ),
+            )
+        except GFlowError as exc:
+            exc.result_warnings = title_warnings or None  # #1804: the error output reports it
+            raise
     effective_media = outcome.source_media_id or media_id
     _record_migrated_extend(
         recorder,

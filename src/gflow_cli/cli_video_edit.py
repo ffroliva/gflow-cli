@@ -46,7 +46,7 @@ from gflow_cli.cli_video_reporting import (
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
-from gflow_cli.errors import ConfigurationError, DataStoreError
+from gflow_cli.errors import ConfigurationError, DataStoreError, GFlowError
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
 console = Console()
@@ -130,6 +130,8 @@ async def _edit_and_report(
             ),
         )
     except Exception as exc:
+        if title_warnings and isinstance(exc, GFlowError):
+            exc.result_warnings = title_warnings  # #1804: the error output still reports it
         record_failed_operation_safe(
             recorder,
             logger=logger,

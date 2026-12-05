@@ -74,6 +74,9 @@ class GFlowError(Exception):
     #: ``to_problem_details()`` exposes only the remote-safe {id, capture_status}
     #: projection; the local path/artifacts stay CLI-local (S21).
     incident_ref: IncidentRef | None = None
+    #: #1804: result warnings a command earned before it failed (a project Flow saved under
+    #: another title). Set post-raise by the command; the CLI error output carries them.
+    result_warnings: list[dict[str, str]] | None = None
 
     #: Per-instance override of this class's ``RETRYABLE_ERRORS`` membership; ``None``
     #: keeps it. It lived on ``FlowAppError`` while that was the only producer, whose
