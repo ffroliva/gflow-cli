@@ -65,7 +65,6 @@ browser has been measured, so `auto` runs them headless.
 | `character list` | headed | Reads the project's characters (also `character show` and `character rm`, which moves a character to Flow's Trash on flow.google.com); headless is unmeasured |
 | `instructions add` | headed | Every `instructions` subcommand reads a labs.google route that an account served flow.google.com refuses, identically headless and headed, so headless is unmeasured ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
 | `project create` | headed | Creates the project in the UI (also `project rename`) |
-| `data sync` | headed | Reads the project in the profile's browser |
 | `doctor --composer` | headed | Opens one project in the profile's browser and reads which composer rendered, clicking nothing on the project page ([#1386](https://github.com/ffroliva/gflow-cli/issues/1386)); not measured headless. Plain `doctor` opens no browser |
 | `video t2v --max-credits` (other shapes) | headed | A credit-capped video (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) whose shape is not a measured direct key reads Flow's quote in the UI; direct video has no wire quote |
 
@@ -87,6 +86,7 @@ These conditions also send a request that would otherwise go direct to the heade
 | `audio narrate` | none | Calls the configured text-to-speech service |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
+| `data sync` | none on flow.google.com; headed on labs.google | On flow.google.com, `--names` reads project titles from Flow's listing (`UpteDb`) directly, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)); on labs.google it reads each project in the profile's browser |
 | `telemetry status` | none | Local settings and one weekly upload (every `telemetry` subcommand) |
 | `update` | none | Runs the installer |
 | `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |

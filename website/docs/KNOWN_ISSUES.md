@@ -496,7 +496,8 @@ fallback instead — correct but a duplicate upload. Also by design, rows
 recorded before v0.58.0 and all rows under
 `GFLOW_CLI_HISTORY_PROMPTS=redacted` have no stored name. **Remedies:**
 `gflow data sync --names` (#543) backfills names credit-free from the Flow
-listing endpoint (privacy-gated to `store` history mode), and `gflow doctor`
+listing endpoint on labs.google (privacy-gated to `store` history mode; on
+flow.google.com it syncs project titles only, and captions are tracked in #1815), and `gflow doctor`
 (#542) surfaces the affected-row count. Freshly generated rows whose caption
 has not landed yet stay nameless until the next sync sweep.
 

@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow data sync --names` syncs project titles on flow.google.com.** A project renamed in
+  Flow now shows its new title in the local catalog (`gflow data`, `project show`). The command
+  pages through Flow's own project listing (`UpteDb`, 100 projects per call) with a direct read
+  and no browser, reads every page before writing, and changes only the title of projects the
+  catalog already holds; `source` and `created_at` keep their rules. It runs when the host Flow
+  served is flow.google.com (`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` with that host
+  observed for the profile); the labs sync is unchanged. Paging stops at the last page, on a
+  repeated token, or at 50 pages, and the last two report `truncated: true` with a warning.
+  When the direct read is unavailable, the command says so and changes nothing: exit 3 when
+  the saved session is signed out, 6 on a network failure, 11 otherwise (for example
+  `GFLOW_CLI_WIRE_READS=0`), each with `charged: no`. It previously exited 7 on that host
+  (the retired labs listing answers 404). `--json` reports `mode: "titles"`. Media display
+  names are not synced on flow.google.com yet ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
+
 - **A daily `flow-changelog` job opens one issue per new entry on
   flow.google.com/changelogs.** Flow announces model, composer and settings changes there,
   often before a gflow command breaks on them. The entries ship in the public shell bundle,

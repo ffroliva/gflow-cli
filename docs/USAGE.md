@@ -2257,6 +2257,36 @@ picker searches by. **Credit-free**: one listing GET per project (~0.5s,
 session-cookie auth); no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
+**On flow.google.com: project titles ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).** Flow retired the labs
+listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
+**project titles** instead: it pages through Flow's own project listing
+(`UpteDb`, 100 projects per call, the largest page Flow accepts) with a direct
+read, no browser, and sets the stored title of every catalog project Flow lists.
+Flow's title wins; `source` and `created_at` keep their own rules, a project the
+catalog does not hold is never inserted, and an unchanged title is not counted.
+Every page is read before anything is written. Media display names and presence
+are not synced on this host yet. The route follows the host Flow served:
+`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
+last observed host is flow.google.com; otherwise the labs sync below runs.
+`--project` limits which catalog projects are written; `--limit`, `--since`,
+`--all` and `--max-projects` apply to the labs sync only.
+
+- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
+  `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+- Paging stops at the last page (no next token), on a repeated token, or at a
+  cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
+  a warning; projects past that point are not synced.
+- When the direct read is unavailable, the command says so and changes nothing:
+  signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
+  (`AuthExpiredError`, run `gflow auth renew`); a network failure is exit `6`
+  (`NetworkError`); any other reason, including `GFLOW_CLI_WIRE_READS=0` (the
+  macOS default) or a configured proxy, is exit `11` (`ConfigurationError`;
+  `gflow doctor` shows the direct read's health). Each reads `charged: no` and
+  names the reason in its detail. A throttle window is exit `4`
+  (`RateLimitError`), as for the credits read.
+- The read is fresh and uncached, and no generation command sends it.
+
 ```text
 gflow data sync --names [OPTIONS]
 
