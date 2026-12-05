@@ -1765,9 +1765,7 @@ def _valid_manifest(bundle: Path) -> dict[str, object] | None:
         parsed: object = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(parsed, dict):
-        return None
-    document = cast("dict[str, object]", parsed)
+    document = cast("dict[str, object]", parsed) if isinstance(parsed, dict) else {}
     if document.get("schema") != "gflow-incident-v1":
         return None
     # Exact artifact universe: any unknown entry → not ours → untouched.
