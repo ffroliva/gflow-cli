@@ -371,17 +371,15 @@ def test_a_fingerprint_outside_the_crash_key_grammar_renders_unknown(value: str)
     assert "Fingerprint: `unknown`" in _draft(_manifest(fingerprint=value)).body
 
 
-def _trip(call: Callable[[], object]) -> Exception:
-    try:
+def _trip(call: Callable[[], object]) -> BaseException:
+    with pytest.raises(Exception) as raised:  # the exception is the result
         call()
-    except Exception as exc:  # noqa: BLE001 — the exception is the result
-        return exc
-    raise AssertionError("the call did not raise")
+    return raised.value
 
 
 def _crash_key_of(call: Callable[[], object]) -> str:
     # Re-homed in ``__main__``, a module crash_key skips, so only gflow's frames remain.
-    trip = types.FunctionType(_trip.__code__, {"__name__": "__main__"})
+    trip = types.FunctionType(_trip.__code__, {"__name__": "__main__", "pytest": pytest})
     return crash_key(trip(call))
 
 
