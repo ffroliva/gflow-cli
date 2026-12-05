@@ -68,7 +68,15 @@ from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
+    from collections.abc import (
+        Callable,
+        Coroutine,
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
@@ -460,7 +468,7 @@ async def ensure_project(
     return created.project_id, created.title_warnings()
 
 
-def print_result_warnings(console: Console, warnings: list[dict[str, str]]) -> None:
+def print_result_warnings(console: Console, warnings: Iterable[Mapping[str, Any]]) -> None:
     """#1804: one yellow console line per result warning, the text ``image t2i`` prints."""
     from gflow_cli.api.image import describe_result_warning
 

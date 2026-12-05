@@ -66,7 +66,6 @@ from gflow_cli.api.image import (
     ImageRef,
     Model,
     ThinkingLevel,
-    describe_result_warning,
     exit_if_partial,
     partial_missing_ids,
     recorded_in_project,
@@ -1332,8 +1331,7 @@ def _print_missing_images_note(requested: int, returned: int, warnings: list[Any
     """Lines under the table: fewer images than requested (#1489), result checks (#1534)."""
     if returned < requested:
         console.print(f"{returned} of {requested} images returned. {IMAGES_MISSING_HINT}")
-    for warning in warnings:
-        console.print(escape(describe_result_warning(warning)), style="yellow")
+    print_result_warnings(console, warnings)
 
 
 def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:

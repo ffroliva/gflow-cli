@@ -285,7 +285,7 @@ def _clip_payload(
     if result.quoted_credits is not None:
         payload["quoted_credits"] = result.quoted_credits
     if warnings:
-        payload["warnings"] = list(warnings)
+        payload["warnings"] = warnings
     if not st.succeeded:
         # #1201: Flow took the submit, so the clip's outcome needs settling (#1159).
         payload.update(charged="maybe", next_action="reconcile")

@@ -105,7 +105,6 @@ def test_image_t2i_failure_persists_failed_operation(tmp_path: Path) -> None:
 
         fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_image = fake_generate_image
-        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         enter.return_value = fake_client
 
         result = CliRunner().invoke(image, ["t2i", "a red fox"])

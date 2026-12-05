@@ -168,7 +168,7 @@ async def _run_upload(
 
 
 def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: bool) -> None:
-    title_warnings = [*project.title_warnings()]  # #1804
+    title_warnings = project.title_warnings()  # #1804
     if as_json:
         ext = extension_from_magic(data[:12]) or ""  # validated: always a known image
         json_output.emit(
