@@ -448,3 +448,38 @@ def test_t2v_failing_to_save_its_file_still_reports_the_title(tmp_path: Path, fm
 
     assert result.exit_code == 1, result.output
     _assert_failure_carries_the_warning(fmt, result.stdout, result.output, unexpected=True)
+
+
+@pytest.mark.parametrize("command", ["run", "t2i"])
+def test_an_image_batch_that_raises_still_reports_the_title(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    """#1820: an unclassified error out of the batch prints the collected warning, then raises."""
+    from gflow_cli.cli import main
+    from tests.cli.test_cli_run import _patched_client_factory
+
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "example-profile")
+    client = _patched_client_factory(
+        image_for_prompt=AsyncMock(side_effect=RuntimeError(f"browser gone {_PRIVATE}"))
+    )
+    client.create_project = AsyncMock(return_value=_project(True))
+    out = tmp_path / "out"
+    if command == "run":
+        config = tmp_path / "flow.json"
+        config.write_text(json.dumps({"prompts": [{"text": "p1"}]}), encoding="utf-8")
+        args = ["run", "--config", str(config), "--output-dir", str(out)]
+        module = "gflow_cli.cli_run"
+    else:
+        args = ["image", "t2i", "p1", "p2", "--project-name", "Wanted", "--out", str(out)]
+        module = "gflow_cli.cli_image"
+    with (
+        patch("gflow_cli.image_batch.FlowApiClient", return_value=client),
+        patch("gflow_cli.cli_run.FlowApiClient", return_value=client),
+        patch(f"{module}._resolve_profile", return_value="example-profile"),
+        patch(f"{module}._make_provider_dir", return_value=tmp_path / "profile"),
+    ):
+        result = CliRunner().invoke(main, args)
+
+    assert result.exit_code != 0, result.output
+    line = describe_result_warning(_project(True).title_warnings()[0])
+    assert line in " ".join(result.output.split())

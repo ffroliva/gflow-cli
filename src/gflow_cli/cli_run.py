@@ -470,6 +470,9 @@ def run(
                 warning_sink=title_warnings,
             ),
         )
+    except BaseException:
+        print_result_warnings(console, title_warnings)  # #1820: the batch raised; keep them
+        raise
     finally:
         recorder.close()
     exit_code = render_image_batch_summary(outcomes, title="gflow run")
