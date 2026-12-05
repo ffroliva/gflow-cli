@@ -134,6 +134,9 @@ def report(name: str, r: dict[str, Any], **extra: Any) -> None:
 
 async def listing(w: Wire) -> list[tuple[str, str]]:
     r = await w.call("UpteDb", ["projects/*", 21, None, None, None, None, [1]])
+    stop_if_throttled(r)
+    if r["status"] != 200 or r["errors"] or not r["has_frame"]:
+        raise SystemExit("project listing failed: cleanup cannot be verified")
     rows = (r["frame"] or [[]])[0] or []
     return [(row[0], (row[1] or [""])[0]) for row in rows if isinstance(row, list)]
 
@@ -179,7 +182,14 @@ async def delete_project(w: Wire, pid: str) -> bool:
             }
         )
     )
-    return r["status"] == 200 and not r["errors"] and read["status"] == 200 and still is None
+    absent = all(code == 5 for code, _ in read["errors"])
+    return (
+        r["status"] == 200
+        and not r["errors"]
+        and read["status"] == 200
+        and absent
+        and still is None
+    )
 
 
 async def delete_all_spike_projects(w: Wire) -> bool:
@@ -217,11 +227,13 @@ async def probe(w: Wire, pid: str, title: str, label: str, before: str) -> tuple
     """Rename to ``title``, read it back and classify it; also returns the stored title."""
     await asyncio.sleep(1.5)
     r, reply = await rename(w, pid, title)
-    stored = (await title_of(w, pid))[1]
+    read, stored = await title_of(w, pid)
+    stop_if_throttled(r)
+    stop_if_throttled(read)
+    if read["status"] != 200 or read["errors"] or stored is None:
+        raise SystemExit("title read-back failed: stopping without changing the boundary")
     if r["errors"] or r["status"] != 200:
         outcome = "refused"
-    elif stored is None:
-        outcome = "unreadable"
     elif stored == title:
         outcome = "whole"
     elif stored == before:
@@ -239,7 +251,6 @@ async def probe(w: Wire, pid: str, title: str, label: str, before: str) -> tuple
         reply=None if reply is None else units(reply),
         reply_match=reply == title,
     )
-    stop_if_throttled(r)
     return outcome, stored
 
 
@@ -259,6 +270,12 @@ async def measure_limits(w: Wire, pid: str, current: str) -> None:
         else:
             hi = n
             break
+    if hi is not None and lo < len(PREFIX):
+        if await whole(filler(len(PREFIX)), f"minimum-{len(PREFIX)}"):
+            lo = len(PREFIX)
+        else:
+            print(json.dumps({"limit": f"below supported probe size ({len(PREFIX)} code points)"}))
+            return
     if hi is None:
         print(json.dumps({"limit": "none observed up to 10,000"}))
         # no bisect; the Unicode cases below then show only how emoji and ZWJ round-trip
@@ -357,7 +374,15 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
             )
         )
         if a.cleanup_only:
-            print(json.dumps({"cleanup_ok": await delete_all_spike_projects(w)}))
+            kept_id_file = OUT / "kept_project_id.txt"
+            kept_id = (
+                kept_id_file.read_text(encoding="utf-8").strip() if kept_id_file.exists() else ""
+            )
+            kept_ok = await delete_project(w, kept_id) if kept_id else True
+            ok = kept_ok and await delete_all_spike_projects(w)
+            if ok and kept_id_file.exists():
+                kept_id_file.unlink()
+            print(json.dumps({"cleanup_ok": ok}))
             return
 
         if a.create_limits:
@@ -369,6 +394,8 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
         try:
             title = f"{PREFIX}{secrets.token_hex(3)}"
             r, pid, _ = await create(w, title)
+            if pid and a.keep:
+                (OUT / "kept_project_id.txt").write_text(pid, encoding="utf-8")
             _, read_title = await title_of(w, pid) if pid else (None, None)
             listed = any(p == pid and t == title for p, t in await listing(w))
             report(
@@ -383,7 +410,6 @@ async def run(a: argparse.Namespace, profile_dir: Path) -> None:
             if a.limits:
                 await measure_limits(w, pid, title)
                 if a.keep:
-                    (OUT / "kept_project_id.txt").write_text(pid, encoding="utf-8")
                     print(json.dumps({"kept": short(pid)}))
                 return
 

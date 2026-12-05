@@ -114,11 +114,12 @@ Each `character create` logged `migrated.promo_not_dismissed` (#1557): a close c
   verbatim through `ngNC2`. The unit question is moot: no unit is enforced in the range tested.
 - **Character name:** no limit observed up to 10,000 code points through the editor path. Names
   with astral emoji and a ZWJ sequence round-trip verbatim.
-- **Consequence for #1808 (Task 2):** Flow enforces no limit within the tested range, so
-  validation is a gflow cap, documented as gflow's own rather than Flow's. Its unit is the
-  code point (Python `len`), which matches what Flow stores and needs no grapheme dependency.
-  The evidence covers direct project create, direct rename and editor character create up to
-  10,000 code points; the value is Task 2's decision.
+- **Consequence for #1808 (Task 2):** gflow caps project titles and character names at **255
+  code points**, counted with Python `len` after stripping surrounding whitespace. Flow
+  enforces no limit within the tested range; this is gflow's own cap, not Flow's. The cap
+  uses the common filename-component limit, since gflow derives slugs and output names from
+  these values. It is far inside the 10,000 code points Flow was measured to store verbatim,
+  and keeps each value to one readable line in CLI and MCP output. Task 2 (#1808) enforces it.
 
 ## Not measured
 
