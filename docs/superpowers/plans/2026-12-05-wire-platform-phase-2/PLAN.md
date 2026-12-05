@@ -64,6 +64,10 @@ that file does, so it spends nothing.
   characters stay valid: emoji sequences and Persian and Indic text use them.
 - **The read count and the cache decision are one task** (#1801): the decision is only as good
   as the count.
+- **`gflow feedback` reads the existing incident bundle and sends nothing** (#1803, Task 9:
+  CAUTION, a GO with these changes). No free-text error detail (the redaction helper keeps
+  ids and paths on purpose), flag names instead of hashed arguments, and no `--submit`: the
+  prefilled URL already shows the body in GitHub's form before anything is filed.
 - **#1802 ends at the inventory here.** Each caller without a served-host path gets its own
   issue and spike; the release does not wait for them.
 
@@ -190,10 +194,18 @@ that file does, so it spends nothing.
 
 **Depends on:** Task 9
 
-- [ ] Red: the draft carries only allow-listed fields; tokens, cookies, prompts, file paths and
-      account identifiers never appear (seeded into the incident and asserted absent);
-      nothing is sent without `--submit`, and `--submit` shows the exact body first.
-- [ ] CLI command, MCP twin that returns the draft only, docs and CHANGELOG.
+- [ ] Red (Task 9's scenarios): the draft renders only the incident manifest's allow-listed
+      fields, each checked by type or pattern; a bare `ya29.` token, a cookie, an e-mail, local
+      paths, a prompt, project and media ids and a character name seeded into the failure never
+      appear in the body or the URL; the default run makes no network call and starts no
+      subprocess; an unsafe incident id or a linked incidents folder is refused before any read;
+      no bundle gives a non-zero exit naming `GFLOW_CLI_INCIDENT_CAPTURE`.
+- [ ] `gflow feedback [INCIDENT_ID] [--json]` reads the newest complete bundle that
+      `IncidentRecorder` wrote, prints the body and a prefilled `issues/new` URL, and sends
+      nothing. Command arguments appear as flag names only. The manifest gains an optional
+      served-host field. MCP twin `gflow_feedback` returns `{title, body, url}` and cannot file.
+- [ ] e2e: the installed wheel against a bundle staged by `IncidentRecorder` (0 credits, no
+      account); docs (`docs/DEBUGGING.md`, `docs/MCP.md`), CHANGELOG.
 
 ## Task 11: Release
 
