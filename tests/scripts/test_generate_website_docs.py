@@ -427,8 +427,12 @@ def test_a_link_outside_the_repository_is_left_as_written(
         (">> ~~~\n>\n>> y\n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["A.md"]),
         # Python-Markdown empties a line of spaces before superfences runs, so it is a blank line.
         (">> ~~~\n     \n>  [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
-        # Lines split on "\n" only, as Markdown splits them; a form feed is text.
+        # Lines split at "\n", "\r\n" and a bare "\r", as Markdown splits them; a form feed is text.
         ("~~~\nfoo\x0c~~~\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        ("~~~\nfoo\r~~~\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
+        ("~~~\n[x](B.md)\r~~~\n\n[r](A.md)\n", ["A.md"]),
+        # Outside a quote, a line of other whitespace is blank, not a shorter prefix.
+        ("  ~~~\n\x0b\n  [x](B.md)\n  ~~~\n\n[r](A.md)\n", ["A.md"]),
         # Prefixes are measured in columns after tabs expand to stops of four, as Markdown does.
         (">   ~~~\n>\t[x](B.md)\n>   ~~~\n\n[L](A.md)\n", ["A.md"]),
         (">\t~~~\n>   [x](B.md)\n>   ~~~\n\n[L](A.md)\n", ["A.md"]),

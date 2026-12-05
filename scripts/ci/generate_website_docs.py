@@ -130,7 +130,9 @@ def _unescape_md(value: str) -> str:
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
 # The opener headers superfences accepts, as measured: a language, then {attrs} or only its own
 # options with valid values. A header it rejects is text. A header read differently from the
-# renderer shifts how the fences after it pair, so the grammar follows the renderer exactly.
+# renderer shifts how the fences after it pair, so the grammar follows the renderer's for every
+# header form the docs use. One known gap: superfences ignores a stray quote or digit after the
+# last option (title="a" "), which this grammar rejects.
 _FENCE_INFO = re.compile(
     r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?:[ \t]*(?:"
     # A bare title takes its own name as its value; linenums and hl_lines need one.
@@ -180,8 +182,8 @@ def _mask(text: str) -> str:
     between as a code block.
     """
     # Code spans first, so a backticked `<!--` does not open a comment.
-    # Split on "\n" only, as Markdown does; splitlines() also breaks at form feeds and the like.
-    lines = re.findall(r"[^\n]*\n?", text)
+    # Markdown breaks lines at "\n", "\r\n" and a bare "\r"; splitlines() also breaks at form feeds.
+    lines = re.findall(r"[^\r\n]*(?:\r\n?|\n)?", text)
     return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(lines)))
 
 
@@ -203,7 +205,7 @@ def _mask_fences(lines: list[str]) -> str:
             break
         end, closed = found
         if closed:
-            out[i : end + 1] = (re.sub(r"[^\n]", " ", line) for line in lines[i : end + 1])
+            out[i : end + 1] = (re.sub(r"[^\r\n]", " ", line) for line in lines[i : end + 1])
         i = end + 1
     return "".join(out)
 
