@@ -3,7 +3,7 @@
 > **Status:** SHIPPED (live-verified 2026-06-02) · **Issue:** [#145](https://github.com/ffroliva/gflow-cli/issues/145) · **Branch:** `feature/character-creation`
 > **Living document.** Evolve this as the feature and Flow's API evolve. Raw capture provenance lives in
 > [`CHARACTER_RECON.md`](CHARACTER_RECON.md); the cross-feature decision lens is
-> [the REST-path capability matrix](#capability--cost).
+> [the REST-path capability matrix](#3-capability--cost).
 > **Credit:** pattern-references @kittinan's avatar PR #123 (attach-flow idiom + CLI scaffolding shape) — but
 > built **greenfield off `develop`, NOT stacked on #123** (that branch is CONFLICTING and likeness-specific;
 > see [Design decisions](#11-design-decisions-post-predict)).
