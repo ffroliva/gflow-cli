@@ -1258,14 +1258,19 @@ def run_with_handlers(
 
 
 def _cli_flag_names() -> tuple[str, ...] | None:
-    """The running command's registered flag names, no values; ``None`` outside Click."""
+    """The running command's registered flag names, no values; ``None`` outside Click.
+
+    Best-effort metadata for the incident manifest: it never raises, so it cannot fail
+    the command it describes (it runs before ``run_with_handlers``' ``try``)."""
     from gflow_cli import telemetry
 
     ctx = click.get_current_context(silent=True)
     if ctx is None or not isinstance(root := ctx.find_root().command, click.Group):
         return None
-    argv = ctx.meta.get(telemetry.ARGV_META, [])
-    return tuple(telemetry.leaf_and_flags(root, argv)[1])
+    try:
+        return tuple(telemetry.leaf_and_flags(root, ctx.meta.get(telemetry.ARGV_META, []))[1])
+    except Exception:  # noqa: BLE001 — a missing flag list beats a failed command
+        return None
 
 
 # ---------------------------------------------------------------------------

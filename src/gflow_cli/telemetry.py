@@ -691,11 +691,13 @@ def _command_path(root: click.Group, argv: Sequence[str]) -> tuple[str, click.Co
 
 
 def _option_aliases(leaf: click.Command) -> dict[str, str]:
+    """Each option name -> its long form; ``--no-x`` stays itself, since it means the opposite."""
     options = [p for p in leaf.params if isinstance(p, click.Option)]
     return {
-        name: next((o for o in opt.opts if o.startswith("--")), opt.opts[0])
+        name: next((o for o in names if o.startswith("--")), names[0])
         for opt in options
-        for name in opt.opts + opt.secondary_opts
+        for names in (opt.opts, opt.secondary_opts)
+        for name in names
     }
 
 

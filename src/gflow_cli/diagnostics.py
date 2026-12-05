@@ -921,6 +921,7 @@ class _StagedBundle:
     artifact_status: dict[str, str]
     created_utc: str
     fingerprint: str | None = None
+    host: str | None = None  # noted at staging: finalize can run after the run's scope ends
     suppressed: int = 0
     finalized: bool = False
 
@@ -1351,6 +1352,7 @@ class IncidentRecorder:
 
         from gflow_cli.errors import GFlowError, is_retryable
         from gflow_cli.json_output import exit_code_for
+        from gflow_cli.telemetry import served_host
 
         exc_class = type(exc).__name__
         problem_type = str(getattr(exc, "problem_type", "unexpected"))
@@ -1424,6 +1426,7 @@ class IncidentRecorder:
             artifact_status=status,
             created_utc=created_utc,
             fingerprint=fingerprint,
+            host=served_host(),
         )
 
     @staticmethod
@@ -1530,8 +1533,6 @@ class IncidentRecorder:
                 emit_capture_failed(incident_id, exc_class=type(exc).__name__, artifact_kind=name)
 
     def _manifest_for(self, staged: _StagedBundle, har_state: str) -> dict[str, object]:
-        from gflow_cli.telemetry import served_host
-
         return build_manifest(
             incident_id=staged.ref.id,
             settings=self._settings,
@@ -1551,7 +1552,7 @@ class IncidentRecorder:
             har_state=har_state,
             suppressed_count=staged.suppressed,
             fingerprint=staged.fingerprint,
-            host=served_host(),
+            host=staged.host,
             flags=self.flags,
         )
 

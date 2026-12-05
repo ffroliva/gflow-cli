@@ -93,3 +93,56 @@ def test_run_with_handlers_binds_the_flag_names_without_values() -> None:
     assert result.exit_code == 0, result.output
     assert seen == [("--prompt", "--json")]
     assert diagnostics.CLI_FLAGS.get() is None  # reset after the command
+
+
+def _flags_seen(
+    argv: list[str], group: type[click.Group] = telemetry.CountingGroup
+) -> list[tuple[str, ...] | None]:
+    seen: list[tuple[str, ...] | None] = []
+
+    @click.group(cls=group)
+    def root() -> None:
+        pass
+
+    @root.command("leaf")
+    @click.option("--duck/--no-duck", default=True)
+    @click.option("--model", "-m")
+    def leaf(duck: bool, model: str | None) -> None:
+        async def body() -> None:
+            seen.append(diagnostics.CLI_FLAGS.get())
+
+        run_with_handlers(body, cli_command="leaf")
+
+    result = CliRunner().invoke(root, ["leaf", *argv])
+    assert result.exit_code == 0, result.output
+    return seen
+
+
+def test_a_negated_boolean_flag_is_recorded_as_typed() -> None:
+    assert _flags_seen(["--no-duck", "-m", "veo"]) == [("--no-duck", "--model")]
+    assert _flags_seen(["--duck"]) == [("--duck",)]
+
+
+def test_a_flag_name_failure_never_fails_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_args: object) -> object:
+        raise RuntimeError("unreadable argv")
+
+    monkeypatch.setattr(telemetry, "leaf_and_flags", boom)
+
+    # A plain group: CountingGroup's own usage count calls leaf_and_flags as well.
+    assert _flags_seen(["--duck"], click.Group) == [None]
+
+
+@pytest.mark.asyncio
+async def test_the_host_is_kept_when_the_bundle_finalizes_after_its_run(tmp_path: Path) -> None:
+    run = telemetry.begin_run()
+    try:
+        rec = IncidentRecorder(Settings(home=tmp_path))  # type: ignore[call-arg]
+        telemetry.note_host("migrated")
+        await rec.capture_failure(FlowAppError("crash"), page=None, phase="video_generation")
+    finally:
+        telemetry.end_run(run)
+    await rec.finalize_all(close_ok=True)  # outside the run scope, as a shared client can
+
+    (manifest_path,) = (tmp_path / "incidents").glob("*/*/manifest.json")
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["host"] == "flow"
