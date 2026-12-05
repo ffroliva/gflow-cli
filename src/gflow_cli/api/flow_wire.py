@@ -68,6 +68,9 @@ _SIGNED_OUT_TTL_S = 300.0
 _BUILD = re.compile(r"boq_[A-Za-z0-9._-]{1,80}")  # cfb2h is scraped from remote HTML
 _CONNECT_S = 3.0
 _TOTAL_S = 5.0
+# Flow answers a 100-row UpteDb page in ~3 s (#1799); with no browser fallback to hurry to,
+# the title sync gets more room than the credits read.
+_PROJECT_PAGE_TOTAL_S = 15.0
 _UA_PLATFORM = {
     "win32": "Windows NT 10.0; Win64; x64",
     "darwin": "Macintosh; Intel Mac OS X 10_15_7",
@@ -392,6 +395,7 @@ async def _execute_direct_rpc(
     payload: list[Any] | None = None,
     *,
     settings: Settings | None = None,
+    total_s: float | None = None,
 ) -> tuple[httpx.Response, float]:
     require_in_home(profile_dir)  # before anything reads the profile (row 19)
     _gate(profile_dir)
@@ -411,13 +415,14 @@ async def _execute_direct_rpc(
         "accept-language": "en-US,en;q=0.9",
         "cookie": "; ".join(f"{name}={value}" for name, value in cookies),
     }
+    budget = total_s or _TOTAL_S
     try:
         async with (
-            asyncio.timeout(_TOTAL_S),
+            asyncio.timeout(budget),
             httpx.AsyncClient(
                 follow_redirects=False,
                 trust_env=False,  # nothing env-derived (proxies, netrc) reaches this client
-                timeout=httpx.Timeout(_TOTAL_S, connect=_CONNECT_S),
+                timeout=httpx.Timeout(budget, connect=_CONNECT_S),
                 # Reject-all jar: a cookie Flow sets is dropped, never sent back or stored.
                 cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
             ) as client,
@@ -488,7 +493,7 @@ async def read_project_page(
     """
     payload: list[Any] = ["projects/*", PROJECT_PAGE_SIZE, page_token, None, None, None, [1]]
     response, elapsed = await _execute_direct_rpc(
-        profile_dir, "UpteDb", payload=payload, settings=settings
+        profile_dir, "UpteDb", payload=payload, settings=settings, total_s=_PROJECT_PAGE_TOTAL_S
     )
     frames = [p for rpcid, p in parse_frames(response.text) if rpcid == "UpteDb"]
     if not frames or frames[0] is None:  # no frame (an error reply), or undecodable inner JSON

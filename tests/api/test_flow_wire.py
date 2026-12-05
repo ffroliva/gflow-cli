@@ -1491,3 +1491,30 @@ async def test_a_project_page_reply_without_uptedb_is_unparseable(
     with pytest.raises(WireReadUnavailable) as exc:
         await flow_wire.read_project_page(profile, None)
     assert _reason(exc) is WireFallbackReason.UNPARSEABLE
+
+
+async def test_a_project_page_gets_a_longer_budget_than_a_credits_read(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flow answers a 100-row page in ~3 s, near the 5 s credits budget (#1799)."""
+    monkeypatch.setattr(flow_wire, "_TOTAL_S", 0.05)
+    monkeypatch.setattr(flow_wire, "_PROJECT_PAGE_TOTAL_S", 5.0)
+
+    async def _slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        if request.method == "GET":
+            return httpx.Response(200, text=_SHELL)
+        rpcid = request.url.params["rpcids"]
+        text = _uptedb_reply([[], None]) if rpcid == "UpteDb" else _REPLY
+        return httpx.Response(200, text=text)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", functools.partial(real, transport=httpx.MockTransport(_slow))
+    )
+
+    assert await flow_wire.read_project_page(profile, None) == [[], None]
+    flow_wire.reset_state()
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_credits(profile)
+    assert _reason(exc) is WireFallbackReason.NETWORK
