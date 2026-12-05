@@ -166,7 +166,7 @@ async def test_the_installed_mcp_twin_returns_the_same_draft(sandbox: Sandbox) -
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         result = await session.call_tool("gflow_feedback", {})
 
-    assert set(tools["gflow_feedback"].inputSchema["properties"]) == {"incident_id"}
+    assert set(tools["gflow_feedback"].input_schema["properties"]) == {"incident_id"}
     reply = json.loads(result.content[0].text)  # type: ignore[union-attr]
     _assert_no_secret(json.dumps(reply))
     assert reply == cli
