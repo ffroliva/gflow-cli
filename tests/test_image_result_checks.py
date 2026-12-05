@@ -144,7 +144,7 @@ def test_only_the_saved_prefix_of_a_partial_result_is_checked(tmp_path: Path) ->
         ({"type": "tiny_file", "bytes": 12}, "only 12 bytes"),
         (
             ProjectInfo("p", "Flow default", title_unconfirmed=True).title_warnings()[0],
-            "Flow saved the project as 'Flow default', not the requested title.",
+            "Flow did not confirm the requested title; the project is saved as 'Flow default'.",
         ),
     ],
 )

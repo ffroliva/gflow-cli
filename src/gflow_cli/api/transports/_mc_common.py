@@ -1655,9 +1655,10 @@ def _write_outcome_unknown(
     error: TransportTimeoutError | RpcResponseUnavailableError, rpcid: str, hint: str
 ) -> RpcResponseUnavailableError:
     """A write whose request was sent but whose result nobody saw: exit 7, never retried
-    (the class is outside ``RETRYABLE_ERRORS``)."""
+    (the class is outside ``RETRYABLE_ERRORS``). Only project writes use it, and they bill
+    nothing (#1784)."""
     return RpcResponseUnavailableError(
-        detail=error.detail, route=f"batchexecute:{rpcid}", remediation_hint=hint
+        detail=error.detail, route=f"batchexecute:{rpcid}", remediation_hint=hint, charged="no"
     )
 
 

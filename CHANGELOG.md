@@ -18,9 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On `flow.google.com`, a new project can keep its saved title when Flow's
   rename reply is missing and readback confirms the project. Generation uses that
-  project and warns about the title: `image t2i`/`i2i --json` and every MCP task
-  that creates a project carry a `project_title_unconfirmed` warning naming the
-  saved title. If readback fails, the rename error explains
+  project and warns about the title: `image t2i`/`i2i --json` and the MCP image,
+  extend and edit tasks, and video tasks given `project_name`, carry a
+  `project_title_unconfirmed` warning naming the saved title. If readback fails, the rename error explains
   how to reuse the project and reports no generation charge ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - The storyboard tool now sends the requested panel count to the model for inline `--tool`,
   standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels

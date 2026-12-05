@@ -892,6 +892,7 @@ async def create_project(
             detail="The browser closed during the project create attempt.",
             route=f"batchexecute:{CREATE_PROJECT_RPC}",
             remediation_hint=_CREATE_RECOVERY_HINT,
+            charged="no",
         ) from exc
     reply = _as_list_any(payload)
     project_id: object = reply[0] if reply else None
@@ -987,14 +988,11 @@ async def rename_project(
     try:
         payload = await rpc_reply(page, RENAME_PROJECT_RPC, submit, timeout_s=timeout_s, write=True)
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
-        unknown = RpcResponseUnavailableError(
-            detail=original_error.detail,
-            route=f"batchexecute:{RENAME_PROJECT_RPC}",
-            remediation_hint=(
-                f"The rename was sent but not confirmed. Check the title at {target} "
-                f"and reuse the project with --project {project_id}."
-            ),
-            charged="no",
+        unknown = _write_outcome_unknown(
+            original_error,
+            RENAME_PROJECT_RPC,
+            f"The rename was sent but not confirmed. Check the title at {target} "
+            f"and reuse the project with --project {project_id}.",
         )
         try:
             persisted_title, _ = await _project_snapshot(page, project_id)

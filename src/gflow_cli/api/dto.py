@@ -120,7 +120,10 @@ class ProjectInfo:
                 "type": "project_title_unconfirmed",
                 "project_id": self.project_id,
                 "saved_title": self.title,
-                "message": f"Flow saved the project as {self.title!r}, not the requested title.",
+                "message": (
+                    "Flow did not confirm the requested title; "
+                    f"the project is saved as {self.title!r}."
+                ),
             }
         ]
 

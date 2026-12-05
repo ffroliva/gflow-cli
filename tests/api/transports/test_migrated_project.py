@@ -409,6 +409,23 @@ async def test_create_click_blocked_by_an_overlay_names_it(
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
 
+async def test_browser_closing_during_create_is_outcome_unknown_charging_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The click may have reached Flow, so the outcome is unknown; a project bills nothing.
+    from playwright.async_api import Error as PwError
+
+    from gflow_cli.errors import RpcResponseUnavailableError
+
+    async def closed(*_: Any) -> None:
+        raise PwError("Target page, context or browser has been closed")
+
+    monkeypatch.setattr(mc, "_click_create", closed)
+    with pytest.raises(RpcResponseUnavailableError, match="browser closed") as exc:
+        await mc.create_project(FakePage(), "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+
+
 async def test_create_click_timeout_after_the_request_left_is_outcome_unknown() -> None:
     # Flow may have made the project, so this is never drift, and never retryable (#1037).
     from gflow_cli.errors import RpcResponseUnavailableError, is_retryable
@@ -464,6 +481,7 @@ async def test_create_with_no_reply_and_no_navigation_is_outcome_unknown() -> No
     assert not isinstance(exc.value, TransportTimeoutError)
     assert not is_retryable(exc.value)
     assert exit_code_for(exc.value) == 7
+    assert exc.value.charged == "no"  # a project create bills nothing (#1784)
     assert "--project" in exc.value.remediation_hint
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]  # never clicked twice
 

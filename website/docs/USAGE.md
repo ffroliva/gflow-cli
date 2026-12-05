@@ -1334,7 +1334,7 @@ On `flow.google.com`, a newly created project can keep its saved title when the
 rename reply is unavailable and gflow can still verify that project. The command
 warns about the title and continues with the same project ID; `image t2i` and
 `image i2i` add `{"type": "project_title_unconfirmed", "project_id": ...,
-"saved_title": ...}` to their `--json` `warnings`. A standalone `project rename`
+"saved_title": ..., "message": ...}` to their `--json` `warnings`. A standalone `project rename`
 still requires confirmation of the requested title.
 
 ## Batch video generation (shell loop)
