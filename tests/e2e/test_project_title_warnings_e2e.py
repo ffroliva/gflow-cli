@@ -127,18 +127,33 @@ def _spy_created_projects(monkeypatch: pytest.MonkeyPatch) -> list[ProjectInfo]:
 
 
 def _use_profile(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The video submit stays in Chrome, where the abort route sees it.
+
+    The default direct transport would send ``video t2v`` over httpx, past the route,
+    and could bill a clip; ``ui_automation`` on flow.google.com keeps it in the page."""
+    monkeypatch.setenv("GFLOW_CLI_FLOW_HOST", "flow.google.com")
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
     monkeypatch.setenv("GFLOW_CLI_INCIDENT_CAPTURE", "0")
     reset_settings()
     return os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
 
 
 def _assert_project_titled_as_asked(
-    created: list[ProjectInfo], profile_dir: Path, wanted: str
+    created: list[ProjectInfo], profile_dir: Path, wanted: str, stdout: str
 ) -> None:
+    """Flow kept the title, so the failed run's error object carries no ``warnings``.
+
+    The error object gets ``warnings`` when the created project's title was not kept, so
+    this fails if a kept title is reported, or if the title was not kept."""
     assert len(created) == 1, created
     assert created[0].title == wanted
     assert created[0].title_warnings() == []
     assert asyncio.run(_read_title(profile_dir, created[0].project_id)) == wanted
+    payload = json.loads(stdout[stdout.index("{\n") :])  # past any one-line log records
+    assert payload["status"] == "fail", payload
+    # An error envelope, or the failed clip's own result: neither reports a kept title.
+    assert "warnings" not in payload.get("error", {}), payload
+    assert "warnings" not in payload, payload
 
 
 @pytest.mark.e2e_auth
@@ -159,7 +174,7 @@ def test_cli_video_t2v_project_name_creates_the_project_before_the_aborted_submi
 
     assert captured, f"no video submit was attempted: {result.output}"
     assert result.exit_code != 0  # the aborted submit never gets a reply: nothing was billed
-    _assert_project_titled_as_asked(created, e2e_profile_dir, wanted)
+    _assert_project_titled_as_asked(created, e2e_profile_dir, wanted, result.stdout)
 
 
 @pytest.mark.e2e_auth
@@ -192,5 +207,4 @@ def test_cli_video_edit_and_extend_create_the_project_before_the_aborted_submit(
 
     assert captured, f"no {command} submit was attempted: {result.output}"
     assert result.exit_code != 0
-    assert "warnings" not in json.loads(result.stdout[result.stdout.index("{") :])
-    _assert_project_titled_as_asked(created, e2e_profile_dir, wanted)
+    _assert_project_titled_as_asked(created, e2e_profile_dir, wanted, result.stdout)
