@@ -419,8 +419,12 @@ async def _execute_direct_rpc(
     if (ua := _user_agent(profile_dir)) is None:
         raise WireReadUnavailable(WireFallbackReason.NO_CHROME_VERSION)
     started = time.perf_counter()
+    budget = _TOTAL_S if total_s is None else total_s  # read late: tests shorten _TOTAL_S
+    # One deadline for the cookie read and the HTTP work together (#1821 review).
+    deadline = asyncio.get_running_loop().time() + budget
     try:
-        cookies = await _read_cookies(profile_dir)
+        async with asyncio.timeout_at(deadline):
+            cookies = await _read_cookies(profile_dir)
     except (CookieStoreUnreadable, TimeoutError):
         raise WireReadUnavailable(WireFallbackReason.STORE_UNREADABLE) from None
     if not cookies:
@@ -430,10 +434,9 @@ async def _execute_direct_rpc(
         "accept-language": "en-US,en;q=0.9",
         "cookie": "; ".join(f"{name}={value}" for name, value in cookies),
     }
-    budget = _TOTAL_S if total_s is None else total_s  # read late: tests shorten _TOTAL_S
     try:
         async with (
-            asyncio.timeout(budget),
+            asyncio.timeout_at(deadline),
             httpx.AsyncClient(
                 follow_redirects=False,
                 trust_env=False,  # nothing env-derived (proxies, netrc) reaches this client

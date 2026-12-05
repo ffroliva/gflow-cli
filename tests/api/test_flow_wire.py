@@ -1520,6 +1520,47 @@ async def test_a_project_page_gets_a_longer_budget_than_a_credits_read(
     assert _reason(exc) is WireFallbackReason.NETWORK
 
 
+def _slow_page_flow(monkeypatch: pytest.MonkeyPatch, cookie_s: float, http_s: float) -> None:
+    async def _slow_cookies(_p: Path) -> list[tuple[str, str]]:
+        await asyncio.sleep(cookie_s)
+        return list(_FAKE_COOKIES)
+
+    async def _slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(http_s)
+        if request.method == "GET":
+            return httpx.Response(200, text=_SHELL)
+        return httpx.Response(200, text=_uptedb_reply([[], None]))
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(flow_wire, "_read_cookies", _slow_cookies)
+    monkeypatch.setattr(
+        httpx, "AsyncClient", functools.partial(real, transport=httpx.MockTransport(_slow))
+    )
+
+
+async def test_a_project_page_budget_covers_the_cookie_read_and_the_http_work(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1821 review: a slow cookie read leaves the HTTP work only what remains of the budget."""
+    monkeypatch.setattr(flow_wire, "_PROJECT_PAGE_TOTAL_S", 0.6)
+    _slow_page_flow(monkeypatch, cookie_s=0.4, http_s=0.2)  # 0.4 + GET 0.2 + POST 0.2 > 0.6
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.NETWORK
+
+
+async def test_a_cookie_read_past_the_page_budget_is_store_unreadable(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_wire, "_PROJECT_PAGE_TOTAL_S", 0.1)
+    _slow_page_flow(monkeypatch, cookie_s=1.0, http_s=0.0)
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.STORE_UNREADABLE
+
+
 def _uptedb_error(code: int) -> str:
     import json
 

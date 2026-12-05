@@ -2283,9 +2283,11 @@ once, which records the host.
   progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced. An empty first page is an
-  account with no projects; an empty page after the first, or a page whose rows
-  are not a list, is an unreadable listing (`unparseable`, below).
+  a warning; projects past that point are not synced. An empty first page with
+  no next token is an account with no projects; an empty page after the first,
+  an empty page that still carries a next token, a reply that is not a list, or
+  a page whose rows are not a list, is an unreadable listing (`unparseable`,
+  below).
 - When the direct read is unavailable, the command says so and changes nothing:
   signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
   (`AuthExpiredError`, run `gflow auth renew`); an unreadable profile

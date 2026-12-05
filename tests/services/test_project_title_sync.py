@@ -201,14 +201,43 @@ async def test_an_empty_page_after_the_first_is_unparseable(repo: DataRepository
     assert repo.get_project("alice", "p1").title == "Old"  # type: ignore[union-attr]
 
 
-async def test_an_empty_first_page_is_an_account_with_no_projects(repo: DataRepository) -> None:
-    summary = await sync_project_titles(_Pages({None: []}), repo, "alice")
+@pytest.mark.parametrize(
+    "pages",
+    [
+        {None: [[], "tok-1"]},  # an empty first page that still hands out a token
+        {None: [[_row("p1", "one")], "tok-1"], "tok-1": [[], "tok-2"]},
+        {None: [[_row("p1", "one")], "tok-1"], "tok-1": [[]]},
+    ],
+)
+async def test_an_empty_row_array_that_does_not_end_page_one_is_unparseable(
+    repo: DataRepository, pages: dict[str | None, Any]
+) -> None:
+    """#1821 review: empty rows with a token would page on to the cap; empty rows after page 1
+    are the same broken listing as ``[]`` there."""
+    _project(repo, "p1", "Old")
+    read = _Pages(pages)
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await sync_project_titles(read, repo, "alice")
+
+    assert exc.value.reason is WireFallbackReason.UNPARSEABLE
+    assert len(read.tokens) == len(pages)  # no page read past the empty one
+    assert repo.get_project("alice", "p1").title == "Old"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("frame", [[], [[]], [[], None]])
+async def test_an_empty_first_page_is_an_account_with_no_projects(
+    repo: DataRepository, frame: Any
+) -> None:
+    summary = await sync_project_titles(_Pages({None: frame}), repo, "alice")
 
     assert (summary.projects_listed, summary.pages, summary.titles_written) == (0, 1, 0)
     assert not summary.truncated
 
 
-@pytest.mark.parametrize("frame", ["rows", {"rows": []}, [None, "tok-2"], ["rows", None]])
+@pytest.mark.parametrize(
+    "frame", ["rows", {}, {"rows": []}, [None, "tok-2"], ["rows", None]]
+)
 @pytest.mark.parametrize("first_page", [True, False])
 async def test_a_page_whose_rows_slot_is_not_a_list_is_unparseable(
     repo: DataRepository, frame: Any, first_page: bool
@@ -445,7 +474,7 @@ async def test_the_flow_reader_passes_each_token_to_the_wire(
 
     async def _page(profile_dir: Path, token: str | None, **_k: object) -> object:
         seen.append((profile_dir, token))
-        return [[_row("p1", "New")], "t2"] if token is None else [[]]
+        return [[_row("p1", "New")], "t2"] if token is None else [[_row("p2", "Two")]]
 
     monkeypatch.setattr(sync.flow_wire, "read_project_page", _page)
 

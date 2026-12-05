@@ -76,14 +76,20 @@ def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], str | No
 
     ``[]`` is an account with no projects on page 1 and a broken listing after it: Flow
     answers ``[]`` to a token it never issued, and its last page is ``[rows]`` (#1799 spike).
+    Empty rows are likewise an empty account on page 1 and a broken listing after it, and
+    empty rows that still carry a token never end, so both are unparseable.
     """
     if first and frame == []:
         return {}, None
     slots = cast("list[Any]", frame) if isinstance(frame, list) else []
     if not slots or not isinstance(slots[0], list):
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
-    titles: dict[str, str] = {}
+    token = slots[1] if len(slots) > 1 else None
+    token = token if isinstance(token, str) and token else None
     rows = cast("list[Any]", slots[0])
+    if not rows and (not first or token is not None):
+        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
+    titles: dict[str, str] = {}
     for row in rows:
         if not isinstance(row, list) or len(cast("list[Any]", row)) < 2:
             continue
@@ -94,8 +100,7 @@ def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], str | No
         clean = _CONTROL_CHARS.sub("", title)
         if clean.strip():
             titles[pid] = clean
-    token = slots[1] if len(slots) > 1 else None
-    return titles, token if isinstance(token, str) and token else None
+    return titles, token
 
 
 async def _collect(
