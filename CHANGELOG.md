@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `gflow auth open [--profile NAME] [--browser auto|chrome|internal] [--url URL]` opens a headed browser on an existing managed profile without auto-closing, holding `ProfileLease` and matching the profile's launch flags (`login_launch_kwargs`) until the user closes the window or presses `Ctrl-C`; updated `VIDEO_CONSENT_REMEDIATION` and auth docs to point to `gflow auth open` first ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).
+
 ### Changed
 
 - A usage error found while a generation command runs (an unknown `--tool`, a tool that does

@@ -134,6 +134,9 @@ _MCP_EXEMPT: dict[str, str] = {
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
+    "auth open": (
+        "interactive session management — opens a visible browser for manual profile actions"
+    ),
     "auth logout": "interactive session management",
     # Not interactive, but an agent reaches the renewal where it pays off: an expired
     # session surfaces as a credits failure, and gflow_get_credits(refresh=true) renews

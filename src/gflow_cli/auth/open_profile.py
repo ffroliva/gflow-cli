@@ -1,0 +1,239 @@
+"""Open a managed profile browser interactively without auto-closing (#1788)."""
+
+from __future__ import annotations
+
+import asyncio
+import urllib.parse
+from typing import TYPE_CHECKING, Any
+
+import structlog
+from rich.console import Console
+from rich.markup import escape
+
+from gflow_cli.api._engine import (
+    CONTEXT_TEARDOWN_TIMEOUT_S,
+    DRIVER_STOP_TIMEOUT_S,
+    close_context_bounded,
+)
+from gflow_cli.api._engine import run_teardown_step as _teardown_step
+from gflow_cli.auth.internal_chromium import GEMINI_URL, login_launch_kwargs
+from gflow_cli.browser_manager import (
+    chrome_strategy_requested,
+    ensure_profile_engine_compatible,
+    is_playwright_chrome_channel_available,
+    profile_in_use_error,
+)
+from gflow_cli.config import BrowserEngine, Settings, get_settings
+from gflow_cli.errors import AuthMissingError, ConfigurationError, SecurityError
+from gflow_cli.profile_lease import ProfileLease
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+logger = structlog.get_logger(__name__)
+_console = Console()
+
+DEFAULT_OPEN_URL = GEMINI_URL
+
+
+def _validate_open_url(url: str) -> str:
+    """Require an https:// URL with a non-empty host before navigating."""
+    candidate = url.strip()
+    try:
+        parsed = urllib.parse.urlparse(candidate)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.scheme.lower() != "https" or not parsed.netloc:
+        raise ConfigurationError(
+            detail=f"Invalid --url {url!r}: expected an https:// URL.",
+            remediation_hint=(
+                "Pass a full https:// URL such as https://flow.google.com/ or omit --url."
+            ),
+        )
+    return candidate
+
+
+def _validate_profile_boundary(profile_dir: Path, settings: Settings) -> None:
+    """Reject profile directories outside GFLOW_CLI_HOME."""
+    try:
+        profile_dir.resolve(strict=False).relative_to(settings.home.resolve())
+    except ValueError:
+        msg = (
+            f"Profile directory {profile_dir} is outside of GFLOW_CLI_HOME "
+            f"({settings.home}) boundaries."
+        )
+        raise SecurityError(msg) from None
+
+
+def _resolve_open_channel(profile_dir: Path, browser: str) -> str | None:
+    """Pick the Playwright channel without silently downgrading a Chrome profile."""
+    if browser == "internal":
+        return None
+    if browser == "chrome":
+        if not is_playwright_chrome_channel_available():
+            raise ConfigurationError(
+                detail="Google Chrome was not found at Playwright's expected paths.",
+                remediation_hint=(
+                    "Install Google Chrome or pass `--browser internal` to open the "
+                    "profile with Playwright's bundled Chromium."
+                ),
+            )
+        return "chrome"
+    if chrome_strategy_requested(profile_dir):
+        if not is_playwright_chrome_channel_available():
+            raise ConfigurationError(
+                detail=(
+                    f"Profile {profile_dir} uses the chrome strategy, but Google Chrome "
+                    "was not found at Playwright's expected paths."
+                ),
+                remediation_hint=(
+                    "Install Google Chrome before opening this profile to avoid a "
+                    "bundled-Chromium downgrade, or pass `--browser internal` explicitly."
+                ),
+            )
+        return "chrome"
+    return None
+
+
+def _attach_close_listener(ctx: Any) -> asyncio.Event:
+    """Attach a ``close`` listener before navigation so early closes are never missed."""
+    closed = asyncio.Event()
+
+    def _on_close(*_args: object) -> None:
+        closed.set()
+
+    on_fn = getattr(ctx, "on", None)
+    if callable(on_fn):
+        on_fn("close", _on_close)
+    return closed
+
+
+async def _wait_until_context_closed(ctx: Any, closed: asyncio.Event | None = None) -> None:
+    """Suspend until the user closes the browser window or all pages close."""
+    event = closed if closed is not None else _attach_close_listener(ctx)
+    while not event.is_set():
+        if not ctx.pages:
+            break
+        try:
+            await asyncio.wait_for(event.wait(), timeout=0.5)
+        except TimeoutError:
+            continue
+
+
+async def _navigate_initial_page(
+    page: Any,
+    ctx: Any,
+    closed: asyncio.Event,
+    target_url: str,
+) -> None:
+    """Navigate to ``target_url`` without closing the browser on recoverable load errors."""
+    try:
+        await page.goto(target_url, wait_until="domcontentloaded", timeout=60_000)
+    except Exception as exc:  # noqa: BLE001 - keep interactive window open on load/net errors
+        if closed.is_set() or not ctx.pages:
+            return
+        logger.warning(
+            "auth_open_initial_navigation_failed",
+            url=target_url,
+            error=str(exc),
+        )
+        _console.print(
+            f"[yellow]Initial navigation to {escape(target_url)} did not complete "
+            f"({escape(type(exc).__name__)}).[/yellow] The browser remains open so you "
+            "can retry or navigate manually; close it or press Ctrl-C when done."
+        )
+
+
+async def _close_open_session(ctx: Any, pw: Any) -> BaseException | None:
+    """Close the context and stop Playwright with bounded, shielded teardown steps."""
+    cancelled: BaseException | None = None
+    if ctx is not None:
+        cancelled = await _teardown_step(
+            close_context_bounded(ctx, owner="auth_open"),
+            timeout=CONTEXT_TEARDOWN_TIMEOUT_S,
+            owner="auth_open",
+            step="context_close",
+        )
+    if pw is not None:
+        cancelled = (
+            await _teardown_step(
+                pw.stop(),
+                timeout=DRIVER_STOP_TIMEOUT_S,
+                owner="auth_open",
+                step="driver_stop",
+            )
+            or cancelled
+        )
+    return cancelled
+
+
+async def open_profile_browser(
+    profile_dir: Path,
+    *,
+    browser: str = "auto",
+    url: str | None = None,
+) -> Path:
+    """Launch a headed browser on an existing profile and wait until it closes."""
+    from .strategies import async_playwright
+
+    settings = get_settings()
+    _validate_profile_boundary(profile_dir, settings)
+    if not profile_dir.exists():
+        raise AuthMissingError(
+            f"Profile directory {profile_dir} does not exist.",
+            remediation_hint="Run `gflow auth login` to create a profile first.",
+        )
+
+    target_url = _validate_open_url(url or DEFAULT_OPEN_URL)
+    channel = _resolve_open_channel(profile_dir, browser)
+
+    async with ProfileLease(profile_dir):
+        ensure_profile_engine_compatible(
+            profile_dir,
+            channel,
+            engine=BrowserEngine.PLAYWRIGHT,
+        )
+
+        logger.info(
+            "auth_open_started",
+            profile_dir=str(profile_dir),
+            channel=channel or "internal",
+            url=target_url,
+        )
+        _console.print(f"\nOpening profile browser at [cyan]{escape(target_url)}[/cyan]")
+        _console.print(f"  profile dir: {escape(str(profile_dir))}")
+        _console.print(
+            "[dim]Complete any manual steps, then close the browser window or press "
+            "Ctrl-C to release the profile lock.[/dim]\n"
+        )
+
+        pw: Any = None
+        ctx: Any = None
+        cancelled: BaseException | None = None
+        try:
+            pw = await async_playwright().start()
+            try:
+                ctx = await pw.chromium.launch_persistent_context(
+                    **login_launch_kwargs(
+                        profile_dir,
+                        False,
+                        channel=channel,
+                        proxy=settings.browser_proxy,
+                    ),
+                )
+            except Exception as exc:
+                if (in_use := profile_in_use_error(exc, profile_dir)) is not None:
+                    raise in_use from exc
+                raise
+
+            closed = _attach_close_listener(ctx)
+            page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            await _navigate_initial_page(page, ctx, closed, target_url)
+            await _wait_until_context_closed(ctx, closed)
+        finally:
+            cancelled = await _close_open_session(ctx, pw)
+        if cancelled is not None:
+            raise cancelled
+
+    logger.info("auth_open_closed", profile_dir=str(profile_dir))
+    return profile_dir

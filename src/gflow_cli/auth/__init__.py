@@ -21,6 +21,7 @@ from gflow_cli.winsec import ensure_profile_hardened, restrict_dir_to_current_us
 
 from .factory import AuthStrategyFactory
 from .internal_chromium import InternalChromiumStrategy
+from .open_profile import open_profile_browser
 from .real_chrome import RealChromeStrategy
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ __all__ = [
     "default_profile_root",
     "ensure_profile_hardened",
     "login",
+    "open_browser",
     "profile_dir",
     "restrict_dir_to_current_user",
     "status",
@@ -75,6 +77,15 @@ async def login(name: str = "default", browser: str = "auto", headless: bool = F
     strategy = factory.create(browser)
     await strategy.login(pdir, headless=headless)
     return pdir
+
+
+async def open_browser(
+    name: str = "default",
+    browser: str = "auto",
+    url: str | None = None,
+) -> Path:
+    """Open a headed managed browser on an existing profile without auto-closing."""
+    return await open_profile_browser(profile_dir(name), browser=browser, url=url)
 
 
 def status(name: str = "default") -> dict[str, object]:

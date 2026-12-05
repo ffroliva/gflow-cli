@@ -1851,11 +1851,14 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert time.monotonic() - started < 5
     hint = caught.value.remediation_hint or ""
-    # The gflow-profile Chrome comes first; everyday Chrome does not carry the consent over.
+    # gflow auth open comes first; everyday Chrome does not carry the consent over.
+    assert "gflow auth open" in hint
+    assert hint.index("gflow auth open") < hint.index("upload a video")
     assert hint.index("--user-data-dir=<profile_dir>") < hint.index("upload a video")
     assert "upload any video" not in hint
     assert "once per account" not in hint
     assert "--password-store=basic" in hint  # #222
+    assert "--use-mock-keychain" in hint  # #1787
     assert "macOS" in hint
     assert "gflow serve" in hint
     assert "gflow mcp run" in hint

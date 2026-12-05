@@ -49,7 +49,7 @@ disable_features_args(engine=None) -> tuple[str, ...]
     One ``--disable-features`` switch merging the launching engine's list with
     gflow's (#1140); empty when that list cannot be read.
 
-ensure_profile_engine_compatible(profile_dir, channel) -> None
+ensure_profile_engine_compatible(profile_dir, channel, *, engine=None) -> None
     Raise ``ProfileEngineDowngradeError`` when the bundled Chromium about to
     open ``profile_dir`` is older than the Chromium that last wrote it (#477).
 
@@ -463,18 +463,17 @@ def profile_last_version(profile_dir: Path) -> str | None:
     return text or None
 
 
-def installed_chromium_version() -> str | None:
-    """The bundled Chromium version of the ACTIVE engine's package, or None.
+def installed_chromium_version(engine: BrowserEngine | None = None) -> str | None:
+    """The bundled Chromium version of ``engine`` (or the active engine when ``None``).
 
     Read from the driver's ``browsers.json`` registry (the same file
-    ``playwright install`` uses), so no browser process is spawned. Resolves the
-    registry via the active engine — ``patchright`` when
-    ``GFLOW_CLI_BROWSER_ENGINE`` selects it, ``playwright`` otherwise — so the
-    guard compares against the Chromium that will actually open the profile.
-    Best-effort: any failure resolves to None.
+    ``playwright install`` uses), so no browser process is spawned. Pass
+    ``engine`` explicitly when the caller always launches a specific driver
+    (for example plain Playwright in auth flows) regardless of
+    ``GFLOW_CLI_BROWSER_ENGINE``. Best-effort: any failure resolves to None.
     """
     try:
-        registry_path = _engine_package_dir() / "driver" / "package" / "browsers.json"
+        registry_path = _engine_package_dir(engine) / "driver" / "package" / "browsers.json"
         registry = json.loads(registry_path.read_text(encoding="utf-8"))
         for browser in registry.get("browsers", []):
             if browser.get("name") == "chromium":
@@ -492,7 +491,12 @@ def _major_version(version: str) -> int | None:
         return None
 
 
-def ensure_profile_engine_compatible(profile_dir: Path, channel: str | None) -> None:
+def ensure_profile_engine_compatible(
+    profile_dir: Path,
+    channel: str | None,
+    *,
+    engine: BrowserEngine | None = None,
+) -> None:
     """Refuse to open ``profile_dir`` with an older bundled Chromium **major
     version** than last wrote it (#477).
 
@@ -511,7 +515,10 @@ def ensure_profile_engine_compatible(profile_dir: Path, channel: str | None) -> 
     if channel is not None:
         return
     profile_version = profile_last_version(profile_dir)
-    engine_version = installed_chromium_version()
+    # Call zero-arg form when engine is None so existing 0-arg monkeypatches stay valid.
+    engine_version = (
+        installed_chromium_version() if engine is None else installed_chromium_version(engine)
+    )
     if profile_version is None or engine_version is None:
         return
     profile_major = _major_version(profile_version)
