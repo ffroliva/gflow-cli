@@ -205,6 +205,7 @@ async def test_create_reads_id_and_title_from_the_rpc_reply() -> None:
 
     assert info.project_id == PID
     assert info.title == "my film"
+    assert info.title_unconfirmed is False
     assert page.gotos[0] == "https://flow.google.com/"
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]
     assert page.filled == "my film"  # the requested title was applied by rename
@@ -216,6 +217,7 @@ async def test_create_skips_rename_when_the_reply_already_carries_the_title() ->
     info = await mc.create_project(page, "my film")  # type: ignore[arg-type]
 
     assert info.title == "my film"
+    assert info.title_unconfirmed is False
     assert page.filled is None
 
 
@@ -302,6 +304,39 @@ async def test_create_stops_without_a_usable_project_after_rename(
     assert not is_retryable(exc.value)
     assert PID in exc.value.remediation_hint
     assert page.clicks == [mc.NEW_PROJECT_BUTTON]
+
+
+@pytest.mark.parametrize("saved", ["", "   "])
+async def test_create_does_not_keep_a_project_whose_saved_title_is_blank(
+    monkeypatch: pytest.MonkeyPatch, saved: str
+) -> None:
+    from unittest.mock import AsyncMock
+
+    page = _page_creating(title="Flow default")
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=(saved, [])))
+
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert exc.value.charged == "no"
+    assert PID in exc.value.remediation_hint
+
+
+async def test_create_does_not_keep_a_project_whose_page_closed_during_readback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _page_creating(title="Flow default")
+
+    async def readback(*_args: Any) -> tuple[str, list[dict[str, str]]]:
+        page.is_closed = lambda: True  # type: ignore[method-assign]
+        return "Flow default", []
+
+    monkeypatch.setattr(mc, "_project_snapshot", readback)
+
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await mc.create_project(page, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert exc.value.charged == "no"
 
 
 async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
@@ -573,8 +608,29 @@ async def test_rename_to_the_current_title_needs_no_rpc(monkeypatch: pytest.Monk
     monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=("already saved", [])))
     page = FakePage(url=f"https://flow.google.com/project/{PID}")
     page.current_title = "already saved"
-    await mc.rename_project(page, PID, "already saved", timeout_s=0.01)  # type: ignore[arg-type]
+    saved = await mc.rename_project(page, PID, "already saved", timeout_s=0.01)  # type: ignore[arg-type]
+    assert saved == "already saved"
     assert page.filled is None and not page._handlers
+
+
+async def test_rename_to_the_current_title_refuses_a_page_that_left_the_project(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Callers keep typing into `page` after a rename; it must still be this project.
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    page.current_title = "already saved"
+
+    async def readback(*_args: Any) -> tuple[str, list[dict[str, str]]]:
+        page.url = mc.MIGRATED_ROOT_URL
+        return "already saved", []
+
+    monkeypatch.setattr(mc, "_project_snapshot", readback)
+
+    with pytest.raises(WireFormatError) as exc:
+        await mc.rename_project(page, PID, "already saved", timeout_s=0.01)  # type: ignore[arg-type]
+
+    assert exc.value.charged == "no"
+    assert page.filled is None
 
 
 async def test_local_title_alone_does_not_prove_rename_saved(
@@ -791,6 +847,22 @@ async def test_snapshot_gives_up_at_its_deadline_and_still_closes(
     owner = _Owner(probe)
     _, tiles = await mc._project_snapshot(owner, PID, upload_name="u.png")  # type: ignore[arg-type]
     assert tiles == [{"name": "other.png", "id": MEDIA}]
+    assert probe.closed and owner.fronted
+
+
+async def test_snapshot_that_leaves_the_project_charges_nothing() -> None:
+    # A readback is a read: whatever page Flow lands it on, nothing can have been billed (#1784).
+    probe = _Probe([[]], title="t")
+    original_goto = probe.goto
+
+    async def redirected(url: str, **kw: Any) -> None:
+        await original_goto(mc.MIGRATED_ROOT_URL, **kw)
+
+    probe.goto = redirected  # type: ignore[method-assign]
+    owner = _Owner(probe)
+    with pytest.raises(WireFormatError) as exc:
+        await mc._project_snapshot(owner, PID)  # type: ignore[arg-type]
+    assert exc.value.charged == "no"
     assert probe.closed and owner.fronted
 
 

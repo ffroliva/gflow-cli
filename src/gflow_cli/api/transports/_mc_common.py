@@ -1201,7 +1201,11 @@ async def _project_snapshot(
             await field.wait_for(state="visible", timeout=15_000)
         title = await field.input_value()
         if not is_at(probe.url, target):
-            raise WireFormatError(detail="Project readback did not stay on the requested project.")
+            # A readback only reads, so nothing was billed whichever page Flow chose (#1784).
+            raise WireFormatError(
+                detail="Project readback did not stay on the requested project.",
+                charged="no",
+            )
         return title, tiles
     finally:
         await probe.close()
