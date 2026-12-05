@@ -2274,8 +2274,8 @@ last observed host is flow.google.com; otherwise the labs sync below runs.
 every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
 apply to the labs sync only (their `--help` says so). Under `auto`, a profile
 with no observed host runs the labs sync; when that ends in exit `7` on an
-account Flow now serves on flow.google.com, the hint says to run `gflow credits`
-once, which records the host.
+account Flow now serves on flow.google.com, the hint says to run `gflow credits user --profile NAME`
+once for that profile, which records the host.
 
 - Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
   `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,

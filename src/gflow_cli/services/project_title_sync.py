@@ -71,8 +71,8 @@ class TitleSyncSummary:
     truncated: bool
 
 
-def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], str | None]:
-    """``[rows, next_token, …]`` -> ({project_id: title}, next token or None).
+def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], set[str], str | None]:
+    """``[rows, next_token, …]`` -> ({project_id: title}, every listed id, next token or None).
 
     ``[]`` is an account with no projects on page 1 and a broken listing after it: Flow
     answers ``[]`` to a token it never issued, and its last page is ``[rows]`` (#1799 spike).
@@ -80,41 +80,48 @@ def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], str | No
     empty rows that still carry a token never end, so both are unparseable.
     """
     if first and frame == []:
-        return {}, None
+        return {}, set(), None
     slots = cast("list[Any]", frame) if isinstance(frame, list) else []
     if not slots or not isinstance(slots[0], list):
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     token = slots[1] if len(slots) > 1 else None
-    token = token if isinstance(token, str) and token else None
+    if token is not None and not isinstance(token, str):  # not a last page: an unreadable one
+        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
+    token = token or None
     rows = cast("list[Any]", slots[0])
     if not rows and (not first or token is not None):
         raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     titles: dict[str, str] = {}
+    listed: set[str] = set()
     for row in rows:
         if not isinstance(row, list) or len(cast("list[Any]", row)) < 2:
             continue
         pid, meta = cast("list[Any]", row)[:2]
         title = cast("list[Any]", meta)[0] if isinstance(meta, list) and meta else None
+        if isinstance(pid, str):
+            listed.add(pid)  # listed even when its title is unusable
         if not isinstance(pid, str) or not isinstance(title, str):
             continue
         clean = _CONTROL_CHARS.sub("", title)
         if clean.strip():
             titles[pid] = clean
-    return titles, token
+    return titles, listed, token
 
 
 async def _collect(
     read_page: PageReader, wanted: set[str] | None, on_progress: Progress | None
 ) -> tuple[dict[str, str], int, bool]:
     titles: dict[str, str] = {}
+    listed: set[str] = set()
     seen: set[str] = set()
     token: str | None = None
     for page in range(1, MAX_TITLE_PAGES + 1):
         if on_progress is not None:
             on_progress(f"reading page {page}")
-        page_titles, token = _parse_page(await read_page(token), first=page == 1)
+        page_titles, page_ids, token = _parse_page(await read_page(token), first=page == 1)
         titles.update(page_titles)
-        if token is None or (wanted is not None and wanted <= titles.keys()):
+        listed |= page_ids
+        if token is None or (wanted is not None and wanted <= listed):
             return titles, page, False
         if token in seen:
             log.warning("project_titles.repeated_token", page=page)

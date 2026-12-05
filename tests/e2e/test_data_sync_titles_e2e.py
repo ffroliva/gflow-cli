@@ -106,7 +106,10 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     _use_the_childs_home(e2e_env, monkeypatch)
     observed = profile_store.observed_host_for(profile_name)  # a file read, no request
     if observed is None or observed.host != "flow.google.com":
-        pytest.skip("the profile has not observed flow.google.com; run `gflow credits` once")
+        pytest.skip(
+            "the profile has not observed flow.google.com; "
+            f"run `gflow credits user --profile {profile_name}` once"
+        )
     # Routing from the observation alone: the host stays ``auto``. Direct reads are pinned on
     # (off by default on macOS); that gate refuses on the title route, it does not pick it.
     env = e2e_env | {"GFLOW_CLI_FLOW_HOST": "auto", "GFLOW_CLI_WIRE_READS": "1"}

@@ -293,6 +293,38 @@ async def test_a_project_filter_stops_paging_once_every_wanted_id_is_listed(
     assert repo.get_project("alice", "p1").title == "New"  # type: ignore[union-attr]
 
 
+async def test_a_project_listed_with_a_blank_title_still_stops_paging(
+    repo: DataRepository,
+) -> None:
+    _project(repo, "p1", "Old")
+    _project(repo, "p2", "Kept")
+    read = _Pages(
+        {
+            None: [[_row("p1", "New"), _row("p2", "  ")], "tok-1"],
+            "tok-1": WireReadUnavailable(WireFallbackReason.RPC_ERROR),
+        }
+    )
+
+    summary = await sync_project_titles(read, repo, "alice", project_ids=["p1", "p2"])
+
+    assert read.tokens == [None]
+    assert summary.titles_written == 1
+    assert repo.get_project("alice", "p2").title == "Kept"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("token", [7, ["tok"], {"t": 1}])
+async def test_a_page_token_that_is_not_a_string_writes_nothing(
+    repo: DataRepository, token: object
+) -> None:
+    _project(repo, "p1", "Old")
+    read = _Pages({None: [[_row("p1", "New")], token]})
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await sync_project_titles(read, repo, "alice")
+    assert exc.value.reason is WireFallbackReason.UNPARSEABLE
+    assert repo.get_project("alice", "p1").title == "Old"  # type: ignore[union-attr]
+
+
 async def test_a_lock_error_on_a_later_row_writes_no_title(
     repo: DataRepository, monkeypatch: pytest.MonkeyPatch
 ) -> None:

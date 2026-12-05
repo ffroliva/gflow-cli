@@ -1588,3 +1588,17 @@ async def test_an_in_band_throttle_code_on_a_project_page_is_a_rate_limit(
     with pytest.raises(RateLimitError) as exc:
         await flow_wire.read_project_page(profile, None)
     assert exc.value.retry_after is not None
+
+
+async def test_an_in_band_throttle_holds_the_next_read_for_its_window(
+    profile: Path, flow: _Flow, clock: list[float]
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_error(8))
+    with pytest.raises(RateLimitError):
+        await flow_wire.read_project_page(profile, None)
+    sent = len(flow.posts)
+
+    clock[0] += 2.0  # a second read inside the window: typed error, nothing sent
+    with pytest.raises(RateLimitError):
+        await flow_wire.read_project_page(profile, None)
+    assert len(flow.posts) == sent

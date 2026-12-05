@@ -465,7 +465,8 @@ def test_a_labs_wire_format_failure_under_auto_hints_at_recording_the_host(
     result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
 
     assert result.exit_code == 7, result.output
-    assert "gflow credits" in json.loads(result.stdout)["error"]["remediation_hint"]
+    hint = json.loads(result.stdout)["error"]["remediation_hint"]
+    assert "gflow credits user --profile default" in hint  # bare `gflow credits` only shows help
 
 
 def test_a_labs_wire_format_failure_under_an_explicit_host_keeps_its_hint(

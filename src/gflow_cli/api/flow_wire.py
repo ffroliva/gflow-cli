@@ -506,6 +506,8 @@ async def _read_raw_frame(
         if codes:
             log.info(f"{event}.wire_rpc_error", codes=codes)  # only the numeric status
         if _RPC_THROTTLED in codes:
+            # Held like an HTTP 429, so the next read in the window sends nothing.
+            _throttled[profile_dir] = (_clock() + _THROTTLE_DEFAULT_S, 429)
             raise RateLimitError(
                 f"RPC status {_RPC_THROTTLED}",
                 route=_ROUTE,
