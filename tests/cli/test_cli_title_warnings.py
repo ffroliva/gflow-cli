@@ -19,6 +19,7 @@ from click.testing import CliRunner
 from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.image import describe_result_warning
 from gflow_cli.api.video import VideoResult, VideoStatus
+from gflow_cli.observability import configure_logging
 from tests.cli.fakes import FakeVideoRecorder
 
 PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -213,7 +214,7 @@ async def test_edit_reports_a_title_flow_did_not_keep(
 
 def _assert_failure_carries_the_warning(fmt: str, stdout: str, output: str) -> None:
     if fmt == "json":
-        payload = json.loads(stdout[stdout.index("{\n") :])  # past any log lines
+        payload = json.loads(stdout)  # the whole stdout: --json output is one document
         assert payload["status"] == "fail"
         assert payload["error"]["warnings"] == _project(True).title_warnings()
     else:
@@ -262,6 +263,7 @@ def test_extend_failing_after_creating_its_project_still_reports_the_title(
 
     failing = _ExtendClient(_project(True), fail=FlowApiError("submit refused"))
     monkeypatch.setattr("gflow_cli.cli_video.FlowApiClient", lambda **_kw: failing)
+    configure_logging()  # logs on stderr, as the CLI sets them up
     with pytest.raises(SystemExit) as exited:
         run_with_handlers(
             lambda: _extend_migrated_session(
@@ -313,6 +315,7 @@ def test_edit_failing_after_creating_its_project_still_reports_the_title(
     request.source_video = None
     request.source_media_id = MEDIA
 
+    configure_logging()  # logs on stderr, as the CLI sets them up
     with pytest.raises(SystemExit) as exited:
         run_with_handlers(
             lambda: cli_video_edit._edit_and_report(  # pyright: ignore[reportPrivateUsage]

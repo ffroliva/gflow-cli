@@ -32,6 +32,7 @@ from click.testing import CliRunner
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports._mc_common import batch_rpcids, url_rpcids
 from gflow_cli.api.transports.migrated_extend import EXTEND_SUBMIT_RPC
 from gflow_cli.api.transports.migrated_video_edit import EDIT_SUBMIT_RPC
 from gflow_cli.cli import main
@@ -86,11 +87,10 @@ def _abort_submits(
 
         async def block(route: Any, request: Any) -> None:
             body = migrated_composer.request_body(request)
-            rpcid = migrated_composer.url_rpcid(str(request.url)) or migrated_composer.body_rpcid(
-                body
-            )
-            if rpcid in rpcs:
-                captured.append(rpcid)
+            # Every id in the batch, URL and f.req frames: a submit may ride second (#1816).
+            hits = [r for r in batch_rpcids(url_rpcids(str(request.url)), body) if r in rpcs]
+            if hits:
+                captured.extend(hits)
                 await route.abort()
                 return
             await route.continue_()
