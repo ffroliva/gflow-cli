@@ -26,7 +26,7 @@ A tool is invoked uniformly in two ways:
 Tools are **pure prompt transforms** today: they read a prompt and return a (possibly rewritten)
 prompt. The richer `Tool.apply(ctx) → outcome` dispatch framework (workflow tools beyond prompt
 rewriting) is a deferred design — see
-[the tool-abstraction evaluation](superpowers/research/2026-06-27-tool-abstraction-evaluation.md).
+[the tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md).
 
 ### Lineage
 
@@ -195,7 +195,7 @@ without collision — e.g. `creative-director` has both a `product` *image* styl
 ## 5. The TOML schema
 
 A tool is a single TOML file validated into a Pydantic `ToolSpec`
-([`src/gflow_cli/tools/spec.py`](../src/gflow_cli/tools/spec.py)). All models are **frozen**
+([`src/gflow_cli/tools/spec.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/spec.py)). All models are **frozen**
 (immutable after load).
 
 ### Top-level (`ToolSpec`)
@@ -235,7 +235,7 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 
 ## 6. How a tool is applied (runtime contract)
 
-[`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
+[`src/gflow_cli/tools/runtime.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/runtime.py):
 
 1. **`build_instruction(config, style, category, *, panels=None)`** — starts from `config.system_template`,
    appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
@@ -264,8 +264,8 @@ generation. `gflow tools run` reports a typed error because expansion is its onl
 1. Write `src/gflow_cli/tools/builtin/<name>.toml` following the schema in §5.
 2. That's it — the loader auto-discovers every `*.toml` in the `builtin/` package via
    `importlib.resources` at startup
-   ([`loader.py`](../src/gflow_cli/tools/loader.py)), validates it into a `ToolSpec`, and the
-   registry ([`registry.py`](../src/gflow_cli/tools/registry.py)) exposes it under `spec.name`.
+   ([`loader.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/loader.py)), validates it into a `ToolSpec`, and the
+   registry ([`registry.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/registry.py)) exposes it under `spec.name`.
    Invalid TOML or a schema violation **fails loud** (`ConfigurationError`) the first time any
    `tools` / `--tool` path runs.
 3. Bump the tool's `version` whenever you change behavior; the `config_hash` (a SHA-256 of the
@@ -296,7 +296,7 @@ analogue of Flow's Tools menu.)
 ## 8. MCP exposure
 
 Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MCP server
-([`src/gflow_cli/mcp/`](../src/gflow_cli/mcp/)):
+([`src/gflow_cli/mcp/`](https://github.com/ffroliva/gflow-cli/tree/develop/src/gflow_cli/mcp)):
 
 - **`gflow_list_tools`** — mirrors `gflow tools list`; returns `[{name, title, description,
   category}, …]`.
@@ -330,5 +330,5 @@ for the full comparison and migration guidance.
 - [CONFIGURATION.md](CONFIGURATION.md) — `GFLOW_CLI_LLM_BASE_URL` / `_API_KEY` / `_MODEL`.
 - [DATA_LAYER.md](DATA_LAYER.md) — how `expanded_prompt` and `metadata_json.tool` are recorded.
 - [MCP.md](MCP.md) — the MCP server.
-- [tool-abstraction evaluation](superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
+- [tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
   the deferred S3 dispatch-framework design.

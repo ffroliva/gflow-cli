@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flow.google.com, a rename reply naming another non-empty title is reported once the
   project's saved title reads back the same; a reply the readback does not confirm, or an
   empty or missing one, is still a wire-format error.
+- Published documentation now links to GitHub's default branch (`develop`) for repository
+  files and directories outside the site mirror. CI reports broken relative links with their page and line number (#1755).
 - On `flow.google.com`, a new project can keep its saved title when Flow's
   rename reply is missing and readback confirms the project. Generation uses that
   project and warns about the title: `image t2i`/`i2i --json` and the MCP image,

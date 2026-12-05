@@ -38,7 +38,7 @@ The schema is adapter-shaped so a future Postgres backend can slot in without ch
 | `operation_assets` | Many-to-many between operations and assets, with role (`input`/`output`/`seed_start`/`seed_end`/`reference`) and ordered position | When the operation links its inputs/outputs |
 | `local_files` | One row per downloaded asset location — local path or cloud URI, sha256/byte count when local, media type, `superseded_at` once a later copy replaced it | After each download/upload completes |
 
-Schema lives in [`src/gflow_cli/data/migrations/0001_initial.sql`](../src/gflow_cli/data/migrations/0001_initial.sql).
+Schema lives in [`src/gflow_cli/data/migrations/0001_initial.sql`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/data/migrations/0001_initial.sql).
 
 ### Operation `metadata_json` provenance
 
@@ -277,7 +277,7 @@ The hash is always stored so you can correlate without the plaintext.
 
 ### Metadata redaction
 
-[`redact_metadata`](../src/gflow_cli/data/redaction.py) is applied to every dict that lands in `assets.metadata_json`. It strips:
+[`redact_metadata`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/data/redaction.py) is applied to every dict that lands in `assets.metadata_json`. It strips:
 
 | Key (case-insensitive) | Replacement |
 |---|---|
@@ -304,7 +304,7 @@ sharing the raw SQLite file if failed queue payloads must stay confidential.
 
 In the default `store` mode, failure rows persist a scrubbed, readable copy of the
 exception's Problem Details `detail` through
-[`redact_error_detail`](../src/gflow_cli/data/redaction.py). Free-text
+[`redact_error_detail`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/data/redaction.py). Free-text
 `Bearer …` / `SAPISIDHASH …` tokens and auth-cookie pairs become
 `<redacted:secret>`, flow.google.com's bare `at` XSRF value and `0cAF…` reCAPTCHA
 tokens become `<redacted:token>`, URLs carrying signed-query markers and
@@ -505,7 +505,7 @@ Cloud-only assets have `LocalFileRecord.path is None` and carry their object
 location in `LocalFileRecord.cloud_uri`; path-based seed-image resolution is
 local-only.
 
-The public read API is `DataRepository` ([`src/gflow_cli/data/repository.py`](../src/gflow_cli/data/repository.py)), whose methods live in the table-group modules `data/_repo_*.py`; all read methods return typed `SeedImage` / `AssetLookup` dataclasses, not raw SQLite rows.
+The public read API is `DataRepository` ([`src/gflow_cli/data/repository.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/data/repository.py)), whose methods live in the table-group modules `data/_repo_*.py`; all read methods return typed `SeedImage` / `AssetLookup` dataclasses, not raw SQLite rows.
 
 ---
 
@@ -525,7 +525,7 @@ See [`CONFIGURATION.md`](CONFIGURATION.md) for the full env-var precedence chain
 
 ## Migrations
 
-All schema changes are SQL files under [`src/gflow_cli/data/migrations/`](../src/gflow_cli/data/migrations/), named `NNNN_description.sql` with a 4+ digit zero-padded prefix.
+All schema changes are SQL files under [`src/gflow_cli/data/migrations/`](https://github.com/ffroliva/gflow-cli/tree/develop/src/gflow_cli/data/migrations), named `NNNN_description.sql` with a 4+ digit zero-padded prefix.
 
 **How they're applied:**
 
@@ -572,7 +572,7 @@ All three errors map to **exit code 16**:
 
 All three are subclasses of `GFlowError` and re-exported through `gflow_cli.exceptions`. They follow the project's RFC 9457 Problem Details pattern.
 
-See [`errors.py::EXIT_CODE_MAP`](../src/gflow_cli/errors.py) for the complete exit-code mapping.
+See [`errors.py::EXIT_CODE_MAP`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/errors.py) for the complete exit-code mapping.
 
 Distinct from the above (which are errors OF the data layer), the
 `operations.error_type` column stores the taxonomy of RECORDED generation
@@ -588,7 +588,7 @@ the transfer failed — recover it with `gflow data download`). Query them with 
 
 ### Adding a new operation kind
 
-1. Add the enum value to `OperationKind` in [`data/models.py`](../src/gflow_cli/data/models.py).
+1. Add the enum value to `OperationKind` in [`data/models.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/data/models.py).
 2. Add a `record_<kind>(...)` method to `OperationRecorder` following the existing patterns (upsert profile → project → asset → insert operation → link → asset location rows).
 3. Wire it into the CLI call site, mirroring the `_run_t2i` / `record_completed_video` patterns: open recorder BEFORE Flow, close in `finally`, wrap the `record_*` call in `try/except DataStoreError` calling `_warn_persistence_failed_after_success(...)`.
 
@@ -641,7 +641,7 @@ Live tests (`@pytest.mark.live`) and E2E tests (`@pytest.mark.e2e`) are opt-in a
 - **Postgres / Supabase adapter** — for users running gflow on shared workers or wanting cross-machine sync. The repository surface is already designed for this swap.
 - **`gflow data export`** (full catalog → JSON / Parquet) — the failed-operation slice shipped as `gflow data errors export` (JSONL, #345); a full-catalog / Parquet dump for downstream analytics is still open.
 
-These are tracked in [`PLAN.md`](../PLAN.md) under the data-layer phase backlog.
+These are tracked in [`PLAN.md`](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) under the data-layer phase backlog.
 
 ---
 

@@ -923,7 +923,7 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 
 - `MAX_BATCH_PROMPTS = 5` (defined in `src/gflow_cli/image_batch.py`). To raise, edit the constant.
 
-### Exit codes
+### Batch exit codes
 
 - `0` — all rows succeeded.
 - `1` — invalid manifest (file not found, parse error, unknown aspect/model).
@@ -1142,7 +1142,7 @@ gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
-[exit codes](#exit-codes-1)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
+[exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
 Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
 as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
 been measured (#1603).

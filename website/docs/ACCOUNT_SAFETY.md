@@ -10,7 +10,7 @@
 > five files, so a reasonable person could not find it before deciding to install
 > ([#602](https://github.com/ffroliva/gflow-cli/issues/602)).
 
-Read [DISCLAIMER.md](../DISCLAIMER.md) first — it is the legal statement. This
+Read [DISCLAIMER.md](https://github.com/ffroliva/gflow-cli/blob/develop/DISCLAIMER.md) first — it is the legal statement. This
 page is the operational one.
 
 ## Two different things people mean by "will I get banned?"
@@ -30,7 +30,7 @@ evidence of absence, and Google's terms are Google's to enforce.
 The cost model matters too: **credits are only spent on Veo video.** Images and
 composition operations bill against a per-model daily quota rather than credits,
 so most failure modes cost you nothing but time — see the cost note in the
-[README](../README.md#why-gflow-cli).
+[README](https://github.com/ffroliva/gflow-cli/blob/develop/README.md#why-gflow-cli).
 
 ## What gflow-cli does to stay unremarkable
 
@@ -46,7 +46,7 @@ headed, except `video extend` on flow.google.com, the page fallback of `media tr
 `media restore`, the video download-menu upscales (4K unmeasured), image-to-image from one local `--ref` file in an existing project on an otherwise direct request, a credit-capped text-to-video of an explicit measured key, reference-to-video from one local image, and a `movie run` with no characters and no instruction cards, which run headless under `auto` (`GFLOW_CLI_TRANSPORT=ui_automation` keeps them headed); `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window for every command. The
 per-command list is in [BROWSER_MODES](BROWSER_MODES.md). The headless mint was
 measured as accepted on two accounts on Windows
-([spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)); macOS,
+([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)); macOS,
 Linux and accounts Flow serves on labs.google are unmeasured.
 
 **Except credit reads.** On Windows and Linux, `gflow credits` and `gflow_get_credits` send
