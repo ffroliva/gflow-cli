@@ -64,9 +64,9 @@ MIGRATED_CLIP_URL = "https://flow.google.com/project/{project_id}/edit/{media_id
 #: How long to wait for the app's own ``as29s`` status call after the route loads.
 #: Measured: the reply lands within a few seconds: this is slack, not a poll budget.
 SIGNED_URL_WAIT_S = 45.0
-#: The wait for a version a run names: live on 2026-12-04, Flow listed an extension's version
+#: The wait for an extend's own version: live on 2026-12-04, Flow listed an extension's version
 #: about 50 s after the extend's reply, so a 45 s wait exited 6 where a longer one saved it
-#: (#1769). Unnamed reads keep :data:`SIGNED_URL_WAIT_S`.
+#: (#1769). Every other read keeps :data:`SIGNED_URL_WAIT_S`.
 NAMED_VERSION_WAIT_S = 120.0
 
 #: Route loads within :data:`SIGNED_URL_WAIT_S` (#1484). ``as29s`` is sent once as the clip
@@ -142,8 +142,6 @@ class _As29sWatch:
 
     def begin_load(self, now: float) -> None:
         """Start the next load: its grace runs from its own first record (#1769)."""
-        if self.unlisted_on and self.unlisted_on == self.attempt:
-            self.unlisted_reloads += 1
         self.attempt += 1
         self.loaded_at = now
         self.first_record_at = None
@@ -186,13 +184,20 @@ class _As29sWatch:
         Right after an extend the route can list only the older versions (#1769): a load
         that read records but not the named one ends once its grace has passed, and no
         sooner than :data:`_RELOAD_FLOOR_S` after it began, so the caller re-opens the
-        route. ``SIGNED_URL_WAIT_S`` still bounds the whole wait."""
+        route. The caller's ``wait_s`` still bounds the whole wait."""
         if self.found or not self.candidates:
             return
         since = None if self.first_record_at is None else now - self.first_record_at
         if self.workflow_id is not None and self.require_url:
-            if since is not None and since >= grace_s and now - self.loaded_at >= _RELOAD_FLOOR_S:
+            ready = since is not None and since >= grace_s
+            if (
+                ready
+                and now - self.loaded_at >= _RELOAD_FLOOR_S
+                and self.unlisted_on != self.attempt
+            ):
+                # Counted here, before the loop's attempt check, so this reload stays free.
                 self.unlisted_on = self.attempt
+                self.unlisted_reloads += 1
             return
         if grace_s and (since is None or since < grace_s):
             return
@@ -453,18 +458,15 @@ async def read_clip(
     project_id: str,
     media_id: str,
     workflow_id: str | None = None,
-    wait_s: float | None = None,
+    wait_s: float = SIGNED_URL_WAIT_S,
 ) -> tuple[str, bytes]:
     """(workflow id, verified bytes) of a finished clip, read through its own route.
 
     ``workflow_id`` names the version to read (a run knows the one it made); without it,
     the clip's current version as Flow's listing names it (#1352). The route replaces the
     page, so only call this once the generation is over. Raises :class:`WireFormatError`
-    when no signed URL comes or the bytes are not the asset. ``wait_s`` defaults to
-    :data:`NAMED_VERSION_WAIT_S` for a named version, :data:`SIGNED_URL_WAIT_S` otherwise.
+    when no signed URL comes or the bytes are not the asset.
     """
-    if wait_s is None:
-        wait_s = SIGNED_URL_WAIT_S if workflow_id is None else NAMED_VERSION_WAIT_S
     found = await _await_signed_record(
         page, media_id=media_id, project_id=project_id, wait_s=wait_s, workflow_id=workflow_id
     )

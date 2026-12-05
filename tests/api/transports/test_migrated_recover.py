@@ -782,6 +782,38 @@ class TestExtendedClipVersion1352:
         assert len(page.gotos) == 2
 
     @pytest.mark.asyncio
+    async def test_an_unlisted_third_load_after_two_lost_replies_still_reloads_1769(
+        self,
+    ) -> None:
+        """Two loads lose their reply, the third lists only the older version: that reload
+        is free, so a fourth load runs and reads the extension (review of #1780)."""
+        from gflow_cli.api.transports.migrated_recover import read_clip
+
+        class _LostLostOlderThenListed(FakePage):
+            async def goto(self, url: str, **kw: Any) -> None:
+                if len(self.gotos) < 2:
+                    self.gotos.append(url)
+                    for handler in list(self._handlers):
+                        await handler(_Unreadable())
+                    return
+                older_only = [_as29s_frame(workflow=OLDER_WF, url=OLDER_URL)]
+                self.frames = older_only if len(self.gotos) == 2 else _versions()
+                await super().goto(url, **kw)
+
+        page = _LostLostOlderThenListed()
+
+        workflow, _ = await read_clip(
+            page,  # pyright: ignore[reportArgumentType] - structural fake
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            workflow_id=CURRENT_WF,
+            wait_s=2.0,
+        )
+
+        assert workflow == CURRENT_WF
+        assert len(page.gotos) == 4
+
+    @pytest.mark.asyncio
     async def test_a_named_version_never_listed_reloads_a_bounded_number_of_times_1769(
         self,
     ) -> None:
@@ -849,18 +881,13 @@ class TestExtendedClipVersion1352:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("workflow_id", "expected"),
-    [
-        ("wf-extension", migrated_recover.NAMED_VERSION_WAIT_S),
-        (None, migrated_recover.SIGNED_URL_WAIT_S),
-    ],
-)
-async def test_a_named_version_waits_longer_than_an_unnamed_read_1769(
-    monkeypatch: pytest.MonkeyPatch, workflow_id: str | None, expected: float
+@pytest.mark.parametrize("workflow_id", ["wf-extension", None])
+async def test_a_read_keeps_the_short_wait_unless_the_caller_asks_1769(
+    monkeypatch: pytest.MonkeyPatch, workflow_id: str | None
 ) -> None:
-    """Live, 2026-12-04: Flow listed an extension's version about 50 s after its reply, past
-    the 45 s that suits an unnamed read; a run that names its version waits longer (#1769)."""
+    """Live, 2026-12-04: Flow listed an extension's version about 50 s after its reply, so
+    extend asks for :data:`NAMED_VERSION_WAIT_S`; every other read, named or not, keeps the
+    45 s it had (#1769)."""
     seen: list[float] = []
 
     async def capture(*_args: Any, wait_s: float, **_kwargs: Any) -> dict[str, Any]:
@@ -872,5 +899,4 @@ async def test_a_named_version_waits_longer_than_an_unnamed_read_1769(
         await migrated_recover.read_clip(
             MagicMock(), project_id="p", media_id="m", workflow_id=workflow_id
         )
-    assert seen == [expected]
-    assert migrated_recover.NAMED_VERSION_WAIT_S > 2 * 50
+    assert seen == [migrated_recover.SIGNED_URL_WAIT_S]
