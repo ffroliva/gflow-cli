@@ -38,8 +38,9 @@ copy them here — a second copy of a checklist drifts.
   including when the Bug lane runs issue-resolve: it widens that envelope to `feature/`
   and `docs/` branches, the report-back comment, marking a PR ready and merging through
   [The merge gate](#the-merge-gate); it narrows it by drafting reporter replies instead
-  of posting them. It never pushes to `main` or `develop`, and never spends Veo credits
-  without the maintainer's explicit consent in this session.
+  of posting them, except the replies on an issue Phase 1 finds already fixed. It never
+  pushes to `main` or `develop`, and never spends Veo credits without the maintainer's
+  explicit consent in this session.
 - **A STOP verdict ends the run**: predict's STOP, a Phase 1 stop row, a merge-gate line
   that fails. Report it with its artifact; do not route around it. A linked skill's own
   closing step ("STOP — a human promotes and merges" in issue-resolve § 6) ends that
@@ -78,8 +79,11 @@ copy them here — a second copy of a checklist drifts.
 - **Public actions are exactly these:** the claim comment on an issue, pushed
   `feature/` / `bugfix/` / `docs/` branches, draft PRs, the report-back comment on a
   contributor's PR, closing a PR the takeover superseded, replies to review comments on a
-  PR the run opened, and a merge through the merge gate. Replies to reporters, and to
-  reviews on a PR the run did not open, are drafted for the maintainer, never posted. PR
+  PR the run opened, a merge through the merge gate, and on an issue Phase 1 finds already
+  fixed, one comment per run and, when the fix is verified, its close, which carries that
+  run's comment (standing approval: no question
+  to the maintainer; a wait on the reporter is logged `PAUSED`). Other replies to reporters, and to reviews on a PR the
+  run did not open, are drafted for the maintainer, never posted. PR
   bodies carry no AI attribution: a squash merge copies the body into the commit.
 - **Keep a run log** at `<main>/.local/workflow/<ref>.md`, where `<main>` is the main
   checkout (`git rev-parse --path-format=absolute --git-common-dir`, minus its `/.git`)
@@ -113,7 +117,8 @@ copy them here — a second copy of a checklist drifts.
    to pick; none leaves the request as the input.
    A **merged** PR that the issue's `closedByPullRequestsReferences` lists, whose body says `Closes #<N>`,
    `Fixes #<N>` or `Resolves #<N>` (GitHub records those only on default-branch PRs, and
-   `develop` is not one), or whose CHANGELOG entry cites `#<N>`, ends the run at the already-fixed row of Phase 1,
+   `develop` is not one), or whose CHANGELOG entry cites `#<N>`, takes the run to the
+   already-fixed row of Phase 1 and from there to Phase 3,
    provided its merge commit reached `develop` or a tag (after `git fetch origin develop --tags`:
    `git merge-base --is-ancestor <merge commit> origin/develop`, or a non-empty
    `git tag --contains <merge commit> --list 'v*'`, a release tag fetched from origin); any
@@ -136,7 +141,7 @@ copy them here — a second copy of a checklist drifts.
 | Input | Skill | Continue when | Stop when |
 |---|---|---|---|
 | Bug report | [issue-assessment](../issue-assessment/SKILL.md) | `CONFIRMED-BUG` → Bug lane. `LIKELY-BUG / NEEDS-E2E` **whose assessment names the cause at `<file>:<line>`** → Bug lane, with the external blocker carried into the PR, which says `Refs #N`, not `Closes #N` | `NEEDS-INFO`, `DUPLICATE` / `KNOWN-ISSUE`, `WORKING-AS-INTENDED` / `INVALID`, `WONTFIX / OUT-OF-SCOPE`, or a `LIKELY-BUG / NEEDS-E2E` with no cause at `<file>:<line>` — the drafted reply (naming the diagnostic that would decide it) goes to the maintainer, nothing is posted |
-| Any issue already fixed (Phase 0 found the merged PR) | `git tag --contains <merge commit>` | — | a tag contains it → `FIXED-IN-RELEASE`: draft a reply asking the reporter to confirm on that release. No tag yet → `FIXED-ON-DEVELOP`: draft a reply saying the fix ships in the next release |
+| Any issue already fixed (Phase 0 found the merged PR) | `git tag --contains <merge commit> --list 'v*'` | — | a release tag contains it → `FIXED-IN-RELEASE`; no tag yet → `FIXED-ON-DEVELOP`. The reply names the fixing PR and the release (or "the next release"). Then, without asking (the approval is standing): **verified** — the fixing PR's body says `Closes` / `Fixes` / `Resolves #<N>` (its e2e ran), or the issue's author (`author.login`) commented after the merge commit's date that the fix works → close the issue with the reply as its comment (`gh issue close <N> --reason completed --comment ...`), and log the row `DONE`. **Unverified** — anything else (`Refs #<N>`, a CHANGELOG-only match) with no such confirmation → post the reply asking the reporter to confirm on that release, leave the issue open, and log the row `PAUSED` (waiting on the reporter). A resumed run re-checks a `PAUSED` row: a confirmation now present → close with a comment citing it; still none → post nothing. Either way, tell the maintainer in one line what was done and why, and continue to Phase 3 |
 | Feature request | the premise check below | the capability is absent or partial → Feature lane | it already exists → stop with the command that serves it |
 | Pull request | the linked issue (the PR body when none) takes the bug-report or feature-request row above, with the input PR excluded from its duplicate match, which decides only continue or stop, then the premise check below | the PR addresses a valid problem → PR lane, whatever lane the issue's row names | premise outcome **fails** → R1; or the linked issue fails its row |
 
@@ -323,6 +328,7 @@ pending question or wait; a later run resumes there.
 | Mistake | Correction |
 |---|---|
 | Writing code before the verdict | Phase 1 is a gate; an invalid issue has no fix |
+| Asking the maintainer before acting on an already-fixed issue, or closing one whose fix is unverified | Act without asking; close only a verified fix, otherwise ask the reporter to confirm and leave it open |
 | Copying a skill's steps into the run | Load the skill and follow it; this file only orders them |
 | Treating a skipped phase as done | A skip is a log entry with a reason, not an artifact |
 | Calling the run finished at "tests pass" | The run finishes at a PR with its gates and its e2e result, or a named blocker |
