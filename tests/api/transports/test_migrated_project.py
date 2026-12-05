@@ -12,6 +12,7 @@ import json
 import sys
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -546,11 +547,43 @@ async def test_rename_does_not_reload_a_project_page_already_open() -> None:
     assert page.gotos == []
 
 
-async def test_rename_echoing_another_title_is_a_wire_format_error() -> None:
+async def test_rename_echoing_another_title_returns_it_when_the_readback_agrees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1804: an echo naming another title is reported once the saved title confirms it."""
     page = FakePage()
     page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["something else"]))
+    readback = AsyncMock(return_value=("something else", []))
+    monkeypatch.setattr(mc, "_project_snapshot", readback)
 
-    with pytest.raises(WireFormatError, match="something else"):
+    saved = await mc.rename_project(page, PID, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+
+    assert saved == "something else"
+    readback.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "readback",
+    [{"return_value": ("wanted", [])}, {"side_effect": RuntimeError("tab died")}],
+    ids=["disagrees", "fails"],
+)
+async def test_rename_echoing_another_title_without_a_confirming_readback_is_a_wire_format_error(
+    monkeypatch: pytest.MonkeyPatch, readback: dict[str, Any]
+) -> None:
+    page = FakePage()
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["something else"]))
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(**readback))
+
+    with pytest.raises(WireFormatError, match="echoed title"):
+        await mc.rename_project(page, PID, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("echo", [[], [""], ["  "], [None], [7]], ids=repr)
+async def test_rename_without_a_usable_echo_is_a_wire_format_error(echo: list[object]) -> None:
+    page = FakePage()
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", echo))
+
+    with pytest.raises(WireFormatError, match="echoed title"):
         await mc.rename_project(page, PID, "wanted", timeout_s=0.1)  # type: ignore[arg-type]
 
 

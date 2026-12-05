@@ -70,6 +70,21 @@ def test_a_created_project_is_recorded_with_its_title(tmp_path: Path) -> None:
         assert call.kwargs["project_created"] is True
 
 
+def test_a_created_project_is_recorded_with_the_title_flow_saved(tmp_path: Path) -> None:
+    """Flow kept another title: the catalog gets that title, not the requested one (#1804)."""
+    from gflow_cli.api.dto import ProjectInfo
+
+    client = FakeClient(fail_generate=set(), fail_download=set())
+    client.create_project = AsyncMock(  # type: ignore[method-assign]
+        return_value=ProjectInfo(project_id=PROJECT, title="Flow default", title_unconfirmed=True)
+    )
+    recorder = MagicMock()
+    _run(tmp_path, recorder, client=client)
+    calls = recorder.record_generated_images.call_args_list
+    assert calls
+    assert {call.kwargs["project"].title for call in calls} == {"Flow default"}
+
+
 def test_an_existing_project_is_reused_and_its_title_left_alone(tmp_path: Path) -> None:
     # `gflow run --project ID`: every row lands in that project, none is created, and
     # the catalog keeps the project's real title (title=None -> COALESCE), as t2i does.

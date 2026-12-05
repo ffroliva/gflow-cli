@@ -56,7 +56,8 @@ def migrated() -> Any:
             new=AsyncMock(return_value=ProjectInfo(project_id=PID, title="t")),
         ) as create,
         patch(
-            "gflow_cli.api.transports.migrated_composer.rename_project", new=AsyncMock()
+            "gflow_cli.api.transports.migrated_composer.rename_project",
+            new=AsyncMock(return_value="t2"),
         ) as rename,
     ):
         yield create, rename
@@ -93,6 +94,35 @@ async def test_pinned_flow_google_com_never_calls_labs(tmp_path: Path, migrated:
     assert info.project_id == PID
     c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
     migrated[1].assert_awaited_once()
+
+
+async def test_rename_returns_the_title_flow_saved(tmp_path: Path, migrated: Any) -> None:
+    """#1804: the saved title is the result; it is flagged when it is not the requested one."""
+    migrated[1].return_value = "Flow kept this"
+    c = _client(tmp_path, "flow.google.com", LABS_OK)
+
+    info = await c.rename_project(PID, "wanted")
+
+    assert (info.project_id, info.title, info.title_unconfirmed) == (PID, "Flow kept this", True)
+
+
+async def test_rename_of_a_confirmed_title_is_not_flagged(tmp_path: Path, migrated: Any) -> None:
+    migrated[1].return_value = "wanted"
+    c = _client(tmp_path, "flow.google.com", LABS_OK)
+
+    info = await c.rename_project(PID, "wanted")
+
+    assert (info.title, info.title_unconfirmed) == ("wanted", False)
+
+
+async def test_labs_rename_returns_the_requested_title(tmp_path: Path, migrated: Any) -> None:
+    """The labs route echoes no title, so the request is all there is to report."""
+    c = _client(tmp_path, "labs.google", {"result": {"data": {"json": {}}}})
+
+    info = await c.rename_project(PID, "wanted")
+
+    assert (info.project_id, info.title, info.title_unconfirmed) == (PID, "wanted", False)
+    migrated[1].assert_not_awaited()
 
 
 async def test_standalone_rename_browser_close_is_safe_to_retry(

@@ -986,6 +986,28 @@ async def _recover_rename(
     return persisted_title
 
 
+async def _confirmed_echo(page: Page, project_id: str, echoed: object, title: str) -> str:
+    """The title a rename reply names; another than ``title`` only once a readback agrees (#1804).
+
+    An empty or non-string echo, or another title the saved one does not confirm, is a
+    wire-format error."""
+    mismatch = WireFormatError(
+        detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
+        route=f"batchexecute:{RENAME_PROJECT_RPC}",
+    )
+    if not isinstance(echoed, str) or not echoed.strip():
+        raise mismatch
+    if echoed == title:
+        return title
+    try:
+        saved_title, _ = await _project_snapshot(page, project_id)
+    except Exception as exc:  # noqa: BLE001 - an unconfirmed echo stays a wire-format error
+        raise mismatch from exc
+    if saved_title != echoed:
+        raise mismatch
+    return echoed
+
+
 async def rename_project(
     page: Page,
     project_id: str,
@@ -998,7 +1020,10 @@ async def rename_project(
 
     ``timeout_s`` bounds the rename reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
     A lost or late reply is settled by reading the saved title back (#992, #1037).
-    Only creation may keep the saved title instead of confirming the requested name."""
+    Only creation may keep the saved title instead of confirming the requested name after a
+    lost reply. Returns the title Flow's reply names, which is ``title`` unless Flow kept
+    another and the saved title reads back the same (#1804); an empty or missing echo, or one
+    the readback does not confirm, is a wire-format error."""
     target = MIGRATED_PROJECT_URL.format(project_id=project_id)
     if not is_at(getattr(page, "url", ""), target):
         await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
@@ -1046,12 +1071,14 @@ async def rename_project(
             return saved
         payload = [saved]
     echo = _as_list_any(payload)
-    echoed: object = echo[0] if echo else None
-    if echoed != title:
-        raise WireFormatError(
-            detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
-            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+    echoed = await _confirmed_echo(page, project_id, echo[0] if echo else None, title)
+    if echoed != title:  # #1804: the caller reports the title Flow kept
+        log.warning(
+            "migrated.project_title_unconfirmed",
+            project_id=project_id,
+            message="Flow echoed another title for the rename.",
         )
+        return echoed
     log.info("migrated.project_renamed", project_id=project_id)
     return title
 

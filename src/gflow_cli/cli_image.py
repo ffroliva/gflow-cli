@@ -43,6 +43,7 @@ from gflow_cli._cli_helpers import (
     image_visibility,
     out_file_option,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     safe_path_text,
     slugify_project_name,
@@ -65,7 +66,6 @@ from gflow_cli.api.image import (
     ImageRef,
     Model,
     ThinkingLevel,
-    describe_result_warning,
     exit_if_partial,
     partial_missing_ids,
     recorded_in_project,
@@ -957,6 +957,7 @@ def _execute_t2i_batch(
     if not continue_on_error:
         console.print("  mode: [yellow]fail-fast[/yellow]")
     recorder = OperationRecorder.open(settings)
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         outcomes = asyncio.run(
             run_image_batch(
@@ -971,11 +972,16 @@ def _execute_t2i_batch(
                 _recorder=recorder,
                 _command="image t2i",
                 project_id=project_id,
+                warning_sink=title_warnings,
             ),
         )
+    except BaseException:
+        print_result_warnings(console, title_warnings)  # #1820: the batch raised; keep them
+        raise
     finally:
         recorder.close()
     exit_code = render_image_batch_summary(outcomes, title=_T2I_PROJECT_TITLE)
+    print_result_warnings(console, title_warnings)
     if exit_code != 0:
         sys.exit(exit_code)
 
@@ -1328,8 +1334,7 @@ def _print_missing_images_note(requested: int, returned: int, warnings: list[Any
     """Lines under the table: fewer images than requested (#1489), result checks (#1534)."""
     if returned < requested:
         console.print(f"{returned} of {requested} images returned. {IMAGES_MISSING_HINT}")
-    for warning in warnings:
-        console.print(escape(describe_result_warning(warning)), style="yellow")
+    print_result_warnings(console, warnings)
 
 
 def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
