@@ -61,6 +61,7 @@ import argparse
 import asyncio
 import json
 import secrets
+import time
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from typing import Any
@@ -90,6 +91,7 @@ class Wire:
         query |= {"f.sid": self.tokens.fsid, "hl": "en", "_reqid": str(self.reqid), "rt": "c"}
         freq = json.dumps([[[rpcid, json.dumps(inner), None, "generic"]]])
         body = urlencode({"f.req": freq, "at": self.tokens.at})
+        started = time.perf_counter()
         response = await self.client.post(
             f"{fw._BATCHEXECUTE}?{urlencode({k: v for k, v in query.items() if v})}",  # noqa: SLF001
             content=body,
@@ -108,6 +110,10 @@ class Wire:
         frames = [p for rid, p in parse_frames(text) if rid == rpcid]
         errors = [[e.code, list(e.reasons)] for e in rpc_errors(text) if e.rpcid == rpcid]
         return {
+            "elapsed_s": round(time.perf_counter() - started, 3),
+            # Names only (#1798): the values carry the cookie and nothing here prints them.
+            "request_header_names": sorted(response.request.headers.keys()),
+            "query_names": sorted(response.request.url.params.keys()),
             "status": response.status_code,
             "frame": frames[0] if frames else None,
             "has_frame": bool(frames),
