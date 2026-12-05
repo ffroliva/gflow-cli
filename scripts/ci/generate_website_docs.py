@@ -133,7 +133,8 @@ _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
 # renderer shifts how the fences after it pair, so the grammar follows the renderer exactly.
 _FENCE_INFO = re.compile(
     r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?:[ \t]*(?:"
-    r"title=(?:\"[^\"\n]*\"|'[^'\n]*')"
+    # A bare title takes its own name as its value; linenums and hl_lines need one.
+    r"title(?:=(?:\"[^\"\n]*\"|'[^'\n]*')|(?=[ \t]|$))"
     r"|hl_lines=([\"'])\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*\1"
     # linenums is checked by prefix: a value that starts with a digit is accepted.
     r"|linenums=([\"'])\d(?:(?!\2)[^\n])*\2"
@@ -179,7 +180,9 @@ def _mask(text: str) -> str:
     between as a code block.
     """
     # Code spans first, so a backticked `<!--` does not open a comment.
-    return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(text.splitlines(True))))
+    # Split on "\n" only, as Markdown does; splitlines() also breaks at form feeds and the like.
+    lines = re.findall(r"[^\n]*\n?", text)
+    return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(lines)))
 
 
 def _mask_fences(lines: list[str]) -> str:
@@ -219,7 +222,8 @@ def _fence_end(lines: list[str], start: int, opener: re.Match[str]) -> tuple[int
         level = ws.count(">")
         if level > depth:
             return j, False
-        if not (content if depth else content.strip()):
+        # Python-Markdown empties a line of only spaces before superfences reads it.
+        if not line.strip(" \t") or not (content if depth else content.strip()):
             blank = True
             continue
         # ws is capped at the opener's width, so this is a shorter prefix; in a quote a shallower

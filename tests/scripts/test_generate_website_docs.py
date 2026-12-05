@@ -425,6 +425,10 @@ def test_a_link_outside_the_repository_is_left_as_written(
         (">> ~~~\n>\n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
         (">> ~~~\n>>    \n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["A.md"]),
         (">> ~~~\n>\n>> y\n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["A.md"]),
+        # Python-Markdown empties a line of spaces before superfences runs, so it is a blank line.
+        (">> ~~~\n     \n>  [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        # Lines split on "\n" only, as Markdown splits them; a form feed is text.
+        ("~~~\nfoo\x0c~~~\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
         # A prefix one column shorter than the opener's abandons the fence, quoted or not.
         ("> ~~~\n>[X](B.md)\n> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
         (" ~~~\n[X](B.md)\n ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
@@ -469,6 +473,10 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ('```py hl_lines="1 2-3"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ('```title="x"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ('```py title="a"linenums="1"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        # A bare title takes its own name as its value; bare linenums and hl_lines are refused.
+        ("~~~python title\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
+        ("~~~python linenums\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
+        ("~~~python hl_lines\n[x](B.md)\n~~~\n\n[r](A.md)\n", ["B.md", "A.md"]),
         # linenums is checked by prefix: any value that starts with a digit opens the fence.
         ('~~~python linenums="2 "\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
         ('~~~python linenums="2-3"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
