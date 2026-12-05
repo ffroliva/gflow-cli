@@ -2311,16 +2311,22 @@ once, which records the host.
 gflow data sync --names [OPTIONS]
 
 Options:
-  --names               Sync display names + presence (required; the only
-                        sync mode, explicit by design).
-  --project ID          Limit the sweep to specific Flow project id(s).
-                        Repeatable.
+  --names               Sync display names + presence; on flow.google.com,
+                        project titles instead (required; the only sync
+                        mode, explicit by design).
+  --project ID          Limit the sweep to specific Flow project id(s); on
+                        flow.google.com, the projects whose titles are
+                        written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
+                        Not used by the flow.google.com title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00).
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
+                        by the flow.google.com title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope).
-  --max-projects N      Hard cap on projects visited per run.  [default: 50]
+                        (this is also the default scope). Not used by the
+                        flow.google.com title sync.
+  --max-projects N      Hard cap on projects visited per run. Not used by
+                        the flow.google.com title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.

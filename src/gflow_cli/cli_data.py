@@ -1219,13 +1219,19 @@ async def _run_data_sync(
     "--names",
     is_flag=True,
     required=True,
-    help="Sync display names + presence (the only sync mode; explicit by design).",
+    help=(
+        "Sync display names + presence; on flow.google.com, project titles instead "
+        "(the only sync mode; explicit by design)."
+    ),
 )
 @click.option(
     "--project",
     "project_ids",
     multiple=True,
-    help="Limit the sweep to specific Flow project id(s). Repeatable.",
+    help=(
+        "Limit the sweep to specific Flow project id(s); on flow.google.com, the "
+        "projects whose titles are written. Repeatable."
+    ),
 )
 @click.option(
     "--limit",
@@ -1247,7 +1253,10 @@ async def _run_data_sync(
     "--all",
     "sweep_all",
     is_flag=True,
-    help="Explicit full sweep of all nameless projects (this is also the default scope).",
+    help=(
+        "Explicit full sweep of all nameless projects (this is also the default scope). "
+        "Not used by the flow.google.com title sync."
+    ),
 )
 @click.option(
     "--max-projects",
@@ -1286,6 +1295,11 @@ def sync_cmd(
     complete. Writes by default; pass --dry-run to preview.
 
     Exits 34 when some projects fail (re-run continues where it left off).
+
+    On flow.google.com (GFLOW_CLI_FLOW_HOST=flow.google.com, or auto when the
+    profile's last observed host is flow.google.com) it syncs project titles
+    instead, from Flow's own project listing, with no browser; media display
+    names are not synced there.
     """
     del names, sweep_all  # required scope flag / explicit-default marker only
     is_json = as_json or output_format == OutputFormat.JSON.value

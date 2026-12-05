@@ -2283,9 +2283,11 @@ once, which records the host.
   progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced. An empty first page is an
-  account with no projects; an empty page after the first, or a page whose rows
-  are not a list, is an unreadable listing (`unparseable`, below).
+  a warning; projects past that point are not synced. An empty first page with
+  no next token is an account with no projects; an empty page after the first,
+  an empty page that still carries a next token, a reply that is not a list, or
+  a page whose rows are not a list, is an unreadable listing (`unparseable`,
+  below).
 - When the direct read is unavailable, the command says so and changes nothing:
   signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
   (`AuthExpiredError`, run `gflow auth renew`); an unreadable profile
@@ -2309,16 +2311,22 @@ once, which records the host.
 gflow data sync --names [OPTIONS]
 
 Options:
-  --names               Sync display names + presence (required; the only
-                        sync mode, explicit by design).
-  --project ID          Limit the sweep to specific Flow project id(s).
-                        Repeatable.
+  --names               Sync display names + presence; on flow.google.com,
+                        project titles instead (required; the only sync
+                        mode, explicit by design).
+  --project ID          Limit the sweep to specific Flow project id(s); on
+                        flow.google.com, the projects whose titles are
+                        written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
+                        Not used by the flow.google.com title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00).
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
+                        by the flow.google.com title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope).
-  --max-projects N      Hard cap on projects visited per run.  [default: 50]
+                        (this is also the default scope). Not used by the
+                        flow.google.com title sync.
+  --max-projects N      Hard cap on projects visited per run. Not used by
+                        the flow.google.com title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.
