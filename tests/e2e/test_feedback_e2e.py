@@ -1,8 +1,11 @@
 """``gflow feedback`` and ``gflow_feedback`` against an installed wheel (#1803).
 
-The installed package's own ``IncidentRecorder`` stages a bundle from a failure whose text
-holds secrets; the installed CLI and MCP server then draft the issue from it. No browser,
-no Flow account, no credits, no network.
+A real command fails offline: ``gflow image t2i`` meets a profile another process holds,
+so the installed CLI raises ``ProfileLockedError`` through ``run_with_handlers`` and its
+own ``IncidentRecorder`` stages a bundle before any browser starts. Its detail names the
+local profile path; the argv carries a prompt and a project id. The installed CLI and MCP
+server then draft the issue from that bundle. No browser, no Flow account, no credits, no
+network.
 """
 
 from __future__ import annotations
@@ -24,43 +27,20 @@ pytestmark = [pytest.mark.e2e, pytest.mark.e2e_config]
 
 PROMPT = "a red fox walking through deep snow at dawn"
 PROJECT_ID = "9f0c1d2e-3b4a-4c5d-8e7f-001122334455"
-SECRETS = (
-    "ya29.AbC123secretToken",
-    "SAPISID=xyzCookieValue",
-    "alice@example.com",
-    "C:\\Users\\alice\\clip.png",
-    "/home/bob/clip.png",
-    PROMPT,
-    PROJECT_ID,
-    "CAMaJDk5ZmMtbWVkaWEtaWQ",
-    "@Maria",
-)
-PROBES = (*SECRETS, "alice", "bob", "Maria", "fox")
+PROBES = (PROMPT, PROJECT_ID, "fox", "profile_default")
 
-# Runs inside the installed venv, so the bundle is written by the shipped recorder.
-STAGE = """
-import asyncio, sys
-import structlog
-from gflow_cli import diagnostics, telemetry
-from gflow_cli.cli import main
-from gflow_cli.config import Settings
-from gflow_cli.diagnostics import IncidentRecorder
-from gflow_cli.errors import UiSelectorDriftError
+# Runs inside the installed venv: holds the default profile's lease until stdin closes.
+HOLD = """
+import sys
+from gflow_cli.auth import profile_dir
+from gflow_cli.profile_lease import ProfileLease
 
-home, secrets, argv = sys.argv[1], sys.argv[2], sys.argv[3:]
-
-async def stage():
-    diagnostics.CLI_FLAGS.set(tuple(telemetry.leaf_and_flags(main, argv)[1]))
-    structlog.contextvars.bind_contextvars(cli_command="video t2v")
-    rec = IncidentRecorder(Settings(home=home))
-    telemetry.note_host("migrated")
-    try:
-        raise UiSelectorDriftError(secrets) from RuntimeError(secrets)
-    except UiSelectorDriftError as exc:
-        await rec.capture_failure(exc, page=None, phase="video_generation")
-    await rec.finalize_all(close_ok=True)
-
-asyncio.run(stage())
+path = profile_dir("default")
+path.mkdir(parents=True, exist_ok=True)
+lease = ProfileLease(path).acquire()
+print("held", flush=True)
+sys.stdin.read()
+lease.release()
 """
 
 
@@ -104,17 +84,20 @@ def sandbox(installed_gflow: InstalledGFlow, tmp_path: Path) -> Sandbox:
 
 
 def _stage(sandbox: Sandbox) -> None:
-    argv = ["video", "t2v", PROMPT, "--project", PROJECT_ID, "--json"]
-    staged = subprocess.run(
-        [str(sandbox.installed.python), "-c", STAGE, str(sandbox.home), " ".join(SECRETS), *argv],
+    holder = subprocess.Popen(
+        [str(sandbox.installed.python), "-c", HOLD],
         env=sandbox.env,
-        capture_output=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
         text=True,
         encoding="utf-8",
-        timeout=120,
-        check=False,
     )
-    assert staged.returncode == 0, staged.stderr
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        failed = sandbox.run("image", "t2i", PROMPT, "--project", PROJECT_ID, "--json", expect=11)
+    finally:
+        holder.communicate(timeout=60)
+    assert json.loads(failed.stdout)["error"]["class"] == "ProfileLockedError"
     assert list((sandbox.home / "incidents").glob("*/*/manifest.json")), "no bundle was staged"
 
 
@@ -134,9 +117,12 @@ def test_the_installed_cli_drafts_feedback_from_a_real_bundle(sandbox: Sandbox) 
     _assert_no_secret(text)
     _assert_no_secret(json.dumps(doc))
     assert doc["status"] == "ok"
-    assert doc["title"] == "video t2v: UiSelectorDriftError (exit 23)"
-    assert "`video t2v` with flags `--project`, `--json`" in doc["body"]
-    assert "Flow host: flow" in doc["body"]
+    assert doc["title"] == "image t2i: ProfileLockedError (exit 11)"
+    assert "`image t2i` with flags `--project`, `--json`" in doc["body"]
+    assert "Phase / route: profile_lease / -" in doc["body"]
+    assert "(https://gflow-cli.dev/errors/profile-locked)" in doc["body"]
+    assert "- Fingerprint: `ProfileLockedError" in doc["body"]
+    assert "- Fingerprint: `unknown`" not in doc["body"]
     assert doc["url"].startswith(
         "https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title="
     )
