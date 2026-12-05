@@ -20,6 +20,7 @@ from rich.table import Table
 
 from gflow_cli._cli_helpers import (
     client_visibility,
+    ensure_project,
     image_route,
     safe_path_text,
 )
@@ -769,6 +770,7 @@ async def run_image_batch(
     _command: str,
     project_id: str | None = None,
     resumed: dict[int, BatchOutcome] | None = None,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> list[BatchOutcome]:
     """Run prompts sequentially through one FlowApiClient session.
 
@@ -781,6 +783,8 @@ async def run_image_batch(
 
     ``resumed`` maps a row index to the outcome a previous run already produced in this
     project (#934): that row is not submitted, and a ``batch:N`` child references it.
+
+    ``warning_sink`` collects the result warnings of creating the project (#1804).
     """
     results: dict[int, BatchOutcome] = {}
     # One upload per distinct local file per run (one run, one project).
@@ -882,6 +886,7 @@ async def run_image_batch(
         output_dir=output_dir,
         jitter_range=jitter_range,
         project_id=project_id,
+        warning_sink=warning_sink,
     )
     return sorted(outcomes, key=lambda outcome: outcome.index)
 
@@ -899,10 +904,12 @@ async def run_sequential_batch(
     client_factory: Callable[..., Any] | None = None,
     jitter_range: tuple[float, float] | None = None,
     project_id: str | None = None,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> list[BatchOutcome]:
     """Generic sequential orchestrator for Flow API batches.
 
-    ``project_id`` runs the batch in that existing project; otherwise one is created.
+    ``project_id`` runs the batch in that existing project; otherwise one is created,
+    and ``warning_sink`` receives its title warning when Flow kept another title (#1804).
 
     ``jitter_range`` paces submissions with a random ``uniform(min, max)`` sleep
     before every prompt after the first (anti-bot cadence, same contract as the
@@ -919,11 +926,9 @@ async def run_sequential_batch(
     async with factory(
         profile_dir=profile_dir, visibility=visibility, transport=transport
     ) as client:
-        run_project_id = (
-            project_id
-            if project_id is not None
-            else (await client.create_project(title=project_title)).project_id
-        )
+        run_project_id, title_warnings = await ensure_project(client, project_id, project_title)
+        if warning_sink is not None:
+            warning_sink.extend(title_warnings)
         for idx, item in enumerate(items):
             if idx > 0 and jitter_range and jitter_range[1] > 0:
                 delay = random.uniform(*jitter_range)  # noqa: S311 - pacing, not crypto

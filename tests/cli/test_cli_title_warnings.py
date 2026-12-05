@@ -333,3 +333,39 @@ def test_edit_failing_after_creating_its_project_still_reports_the_title(
     assert exited.value.code != 0
     out = capsys.readouterr().out
     _assert_failure_carries_the_warning(fmt, out, out)
+
+
+# --- #1804: the sequential image batch (`gflow run`, multi-prompt `image t2i`) ---
+
+
+@pytest.mark.parametrize("unconfirmed", [True, False])
+@pytest.mark.parametrize("command", ["run", "t2i"])
+def test_image_batches_report_a_title_flow_did_not_keep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, unconfirmed: bool
+) -> None:
+    from gflow_cli.cli import main
+    from tests.cli.test_cli_run import _patched_client_factory
+
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "example-profile")
+    client = _patched_client_factory()
+    client.create_project = AsyncMock(return_value=_project(unconfirmed))
+    out = tmp_path / "out"
+    if command == "run":
+        config = tmp_path / "flow.json"
+        config.write_text(json.dumps({"prompts": [{"text": "p1"}]}), encoding="utf-8")
+        args = ["run", "--config", str(config), "--output-dir", str(out)]
+        module = "gflow_cli.cli_run"
+    else:
+        args = ["image", "t2i", "p1", "p2", "--project-name", "Wanted", "--out", str(out)]
+        module = "gflow_cli.cli_image"
+    with (
+        patch("gflow_cli.image_batch.FlowApiClient", return_value=client),
+        patch("gflow_cli.cli_run.FlowApiClient", return_value=client),
+        patch(f"{module}._resolve_profile", return_value="example-profile"),
+        patch(f"{module}._make_provider_dir", return_value=tmp_path / "profile"),
+    ):
+        result = CliRunner().invoke(main, args, catch_exceptions=False)
+
+    assert result.exit_code == 0, result.output
+    line = describe_result_warning(_project(True).title_warnings()[0])
+    assert (line in " ".join(result.output.split())) is unconfirmed

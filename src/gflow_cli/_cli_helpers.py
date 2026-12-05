@@ -70,6 +70,7 @@ from gflow_cli.tools.runtime import apply_tool, parse_panels_option
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
 
+    from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.video import GenerateVideoRequest
@@ -447,7 +448,7 @@ def slugify_project_name(prompt: str | None, prefix: str = "gflow") -> str:
 
 
 async def ensure_project(
-    client: Any, project_id: str | None, title: str
+    client: FlowApiClient, project_id: str | None, title: str
 ) -> tuple[str, list[dict[str, str]]]:
     """The project a command runs in, and the result warnings from creating it (#1804).
 
@@ -456,7 +457,7 @@ async def ensure_project(
     if project_id is not None:
         return project_id, []
     created = await client.create_project(title=title)
-    return created.project_id, [*created.title_warnings()]
+    return created.project_id, created.title_warnings()
 
 
 def print_result_warnings(console: Console, warnings: list[dict[str, str]]) -> None:

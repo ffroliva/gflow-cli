@@ -32,6 +32,7 @@ from gflow_cli._cli_helpers import (
     _validate_project_id,
     browser_visibility_option,
     default_project,
+    print_result_warnings,
     spends_credits,
 )
 from gflow_cli.api.client import FlowApiClient, validate_image_file
@@ -322,6 +323,7 @@ async def _run_batch(
     recorder: OperationRecorder | None = None,
     project_id: str | None = None,
     resumed: dict[int, BatchOutcome] | None = None,
+    warning_sink: list[dict[str, str]] | None = None,
 ) -> list[BatchOutcome]:
     """Run ``prompts`` sequentially through ONE FlowApiClient session.
 
@@ -343,6 +345,7 @@ async def _run_batch(
         _command="run",
         project_id=project_id,
         resumed=resumed,
+        warning_sink=warning_sink,
     )
     return outcomes
 
@@ -451,6 +454,7 @@ def run(
         console.print(f"  resume: [dim]{len(resumed)} row(s) already made[/dim]")
 
     recorder = OperationRecorder.open(settings)
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         outcomes = asyncio.run(
             _run_batch(
@@ -463,10 +467,12 @@ def run(
                 recorder=recorder,
                 project_id=project_id,
                 resumed=resumed,
+                warning_sink=title_warnings,
             ),
         )
     finally:
         recorder.close()
     exit_code = render_image_batch_summary(outcomes, title="gflow run")
+    print_result_warnings(console, title_warnings)
     if exit_code != 0:
         sys.exit(exit_code)

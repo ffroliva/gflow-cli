@@ -43,6 +43,7 @@ from gflow_cli._cli_helpers import (
     image_visibility,
     out_file_option,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     safe_path_text,
     slugify_project_name,
@@ -957,6 +958,7 @@ def _execute_t2i_batch(
     if not continue_on_error:
         console.print("  mode: [yellow]fail-fast[/yellow]")
     recorder = OperationRecorder.open(settings)
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         outcomes = asyncio.run(
             run_image_batch(
@@ -971,11 +973,13 @@ def _execute_t2i_batch(
                 _recorder=recorder,
                 _command="image t2i",
                 project_id=project_id,
+                warning_sink=title_warnings,
             ),
         )
     finally:
         recorder.close()
     exit_code = render_image_batch_summary(outcomes, title=_T2I_PROJECT_TITLE)
+    print_result_warnings(console, title_warnings)
     if exit_code != 0:
         sys.exit(exit_code)
 
