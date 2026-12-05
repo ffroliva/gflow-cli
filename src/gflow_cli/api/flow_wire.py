@@ -86,6 +86,8 @@ class WireFallbackReason(StrEnum):
     HTTP_400 = "http_400"
     HTTP_ERROR = "http_error"
     UNPARSEABLE = "unparseable"
+    #: Flow answered with an in-band status code instead of a frame.
+    RPC_ERROR = "rpc_error"
     STORE_UNREADABLE = "store_unreadable"
     NO_CHROME_VERSION = "no_chrome_version"
     PROXY_CONFIGURED = "proxy_configured"
@@ -105,6 +107,18 @@ _PRE_RESPONSE_REASONS = frozenset(
         WireFallbackReason.UNEXPECTED,
     }
 )
+
+
+# The reasons that mean the profile's session is signed out: one copy, for every caller.
+AUTH_REASONS = frozenset(
+    {
+        WireFallbackReason.SIGNED_OUT_SHELL,
+        WireFallbackReason.HTTP_401,
+        WireFallbackReason.REDIRECT,
+    }
+)
+# gRPC RESOURCE_EXHAUSTED: an in-band throttle, the same window an HTTP 429 opens.
+_RPC_THROTTLED = 8
 
 
 # Named for what it signals (fall back to the browser), not as an error: hence N818.
@@ -416,7 +430,7 @@ async def _execute_direct_rpc(
         "accept-language": "en-US,en;q=0.9",
         "cookie": "; ".join(f"{name}={value}" for name, value in cookies),
     }
-    budget = total_s or _TOTAL_S
+    budget = _TOTAL_S if total_s is None else total_s  # read late: tests shorten _TOTAL_S
     try:
         async with (
             asyncio.timeout(budget),
@@ -467,20 +481,50 @@ async def read_credits(profile_dir: Path, *, settings: Settings | None = None) -
     return info
 
 
+async def _read_raw_frame(
+    profile_dir: Path,
+    rpcid: str,
+    payload: list[Any] | None,
+    *,
+    event: str,
+    settings: Settings | None = None,
+    total_s: float | None = None,
+) -> object:
+    """The first ``rpcid`` frame Flow sends, raw. An in-band throttle code raises
+    :class:`RateLimitError`, any other status code ``RPC_ERROR``, and no frame (or
+    undecodable inner JSON) ``UNPARSEABLE``."""
+    response, elapsed = await _execute_direct_rpc(
+        profile_dir, rpcid, payload=payload, settings=settings, total_s=total_s
+    )
+    frames = [p for rid, p in parse_frames(response.text) if rid == rpcid]
+    if not frames or frames[0] is None:
+        _tokens.pop(profile_dir, None)
+        codes = [e.code for e in rpc_errors(response.text) if e.rpcid == rpcid and e.code]
+        if codes:
+            log.info(f"{event}.wire_rpc_error", codes=codes)  # only the numeric status
+        if _RPC_THROTTLED in codes:
+            raise RateLimitError(
+                f"RPC status {_RPC_THROTTLED}",
+                route=_ROUTE,
+                retry_after=_THROTTLE_DEFAULT_S,
+                remediation_hint=_THROTTLED_HINT,
+            )
+        reason = WireFallbackReason.RPC_ERROR if codes else WireFallbackReason.UNPARSEABLE
+        raise WireReadUnavailable(reason)
+    _record_wire_host(profile_dir, settings)
+    log.info(f"{event}.wire_read", ms=round(elapsed * 1000))
+    return frames[0]
+
+
 async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = None) -> object:
     """Flow's model catalog (``HTrJv``, sent with empty arguments as each project load does).
 
     The raw payload, for ``api.model_catalog.parse_htrjv_families``; it holds model names,
     usage keys and limits, no account data. Same rules and failures as :func:`read_credits`.
     """
-    response, elapsed = await _execute_direct_rpc(profile_dir, "HTrJv", settings=settings)
-    frames = [payload for rpcid, payload in parse_frames(response.text) if rpcid == "HTrJv"]
-    if not frames or frames[0] is None:  # no frame, or its inner JSON did not decode
-        _tokens.pop(profile_dir, None)
-        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
-    _record_wire_host(profile_dir, settings)
-    log.info("model_catalog.wire_read", ms=round(elapsed * 1000))
-    return frames[0]
+    return await _read_raw_frame(
+        profile_dir, "HTrJv", None, event="model_catalog", settings=settings
+    )
 
 
 async def read_project_page(
@@ -493,16 +537,14 @@ async def read_project_page(
     the first page. Same rules and failures as :func:`read_credits`.
     """
     payload: list[Any] = ["projects/*", PROJECT_PAGE_SIZE, page_token, None, None, None, [1]]
-    response, elapsed = await _execute_direct_rpc(
-        profile_dir, "UpteDb", payload=payload, settings=settings, total_s=_PROJECT_PAGE_TOTAL_S
+    return await _read_raw_frame(
+        profile_dir,
+        "UpteDb",
+        payload,
+        event="project_listing",
+        settings=settings,
+        total_s=_PROJECT_PAGE_TOTAL_S,
     )
-    frames = [p for rpcid, p in parse_frames(response.text) if rpcid == "UpteDb"]
-    if not frames or frames[0] is None:  # no frame (an error reply), or undecodable inner JSON
-        _tokens.pop(profile_dir, None)
-        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
-    _record_wire_host(profile_dir, settings)
-    log.info("project_listing.wire_read", ms=round(elapsed * 1000))
-    return frames[0]
 
 
 async def direct_set_archived_media(

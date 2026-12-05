@@ -1518,3 +1518,32 @@ async def test_a_project_page_gets_a_longer_budget_than_a_credits_read(
     with pytest.raises(WireReadUnavailable) as exc:
         await flow_wire.read_credits(profile)
     assert _reason(exc) is WireFallbackReason.NETWORK
+
+
+def _uptedb_error(code: int) -> str:
+    import json
+
+    envelope = [["wrb.fr", "UpteDb", None, None, None, [code], "generic"]]
+    return ")]}'\n" + json.dumps(envelope) + "\n"
+
+
+async def test_an_in_band_rpc_error_on_a_project_page_is_a_refusal_not_unparseable(
+    profile: Path, flow: _Flow
+) -> None:
+    """Flow answered with a status code (3 is what an oversized page gets, #1799 spike)."""
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_error(3))
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.RPC_ERROR
+
+
+async def test_an_in_band_throttle_code_on_a_project_page_is_a_rate_limit(
+    profile: Path, flow: _Flow
+) -> None:
+    """RESOURCE_EXHAUSTED (8) in-band is the same throttle an HTTP 429 is."""
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_error(8))
+
+    with pytest.raises(RateLimitError) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert exc.value.retry_after is not None
