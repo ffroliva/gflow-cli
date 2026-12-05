@@ -1,12 +1,16 @@
 """Live E2E for `gflow data sync --names` on flow.google.com: project titles (#1799).
 
-Seeds an ISOLATED catalog with one project Flow lists, under a stale title (what the catalog
-holds after the project is renamed in Flow), then drives `gflow data sync --names --json` in a
-subprocess and asserts:
+Drives `gflow data sync --names --json` in a subprocess against an ISOLATED catalog and
+asserts:
 
-1. The row takes Flow's title; its ``source`` and ``created_at`` are unchanged (#1022).
-2. No other listed project is inserted.
-3. A second run writes nothing.
+1. Routing comes from the command: under ``GFLOW_CLI_FLOW_HOST=auto``, a profile whose last
+   observed host is flow.google.com runs the title sync. Nothing in the test process reads
+   Flow before that run, because a direct read records the host itself.
+2. A dry run over the whole listing reads ``ceil(listed / 100)`` pages (more than one when the
+   account lists more than 100 projects), writes nothing and is not truncated.
+3. Seeded with one project Flow lists, under a stale title, a ``--project`` run reads one
+   page (the project is on page 1), takes Flow's title, and keeps ``source`` and
+   ``created_at`` (#1022); no other listed project is inserted. A second run writes nothing.
 4. With direct reads switched off (``GFLOW_CLI_WIRE_READS=0``) the command says so (exit 11,
    ``ConfigurationError``, ``charged: no``) and the stale title stays.
 
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import sqlite3
 import subprocess
 import sys
@@ -51,14 +56,22 @@ def _run(args: list[str], env: RedactedEnv) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _first_listed_project(profile_name: str, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+def _use_the_childs_home(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resolve profiles in the home the subprocess uses, not the autouse isolated one."""
+    from gflow_cli.config import reset_settings
+
+    if "GFLOW_CLI_HOME" in env:
+        monkeypatch.setenv("GFLOW_CLI_HOME", env["GFLOW_CLI_HOME"])
+    else:
+        monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)
+    reset_settings()
+
+
+def _first_listed_project(profile_name: str) -> tuple[str, str]:
     """(project id, title) of the first titled project on Flow's first listing page."""
     from gflow_cli.api import flow_wire
     from gflow_cli.auth import profile_dir
-    from gflow_cli.config import reset_settings
 
-    monkeypatch.delenv("GFLOW_CLI_HOME", raising=False)  # the real home, where the session is
-    reset_settings()
     pdir = profile_dir(profile_name)
     if not pdir.exists():
         pytest.skip("e2e profile dir not found")
@@ -86,9 +99,31 @@ def _rows(db: Path) -> list[tuple[str, str | None, str, str | None]]:
 def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     e2e_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from gflow_cli import profile_store
+
     profile_name = e2e_env["GFLOW_CLI_PROFILE"]
-    project_id, flow_title = _first_listed_project(profile_name, monkeypatch)
+    _use_the_childs_home(e2e_env, monkeypatch)
+    observed = profile_store.observed_host_for(profile_name)  # a file read, no request
+    if observed is None or observed.host != "flow.google.com":
+        pytest.skip("the profile has not observed flow.google.com; run `gflow credits` once")
+    env = e2e_env | {"GFLOW_CLI_FLOW_HOST": "auto"}  # routing from the observation alone
     db = Path(e2e_env["GFLOW_CLI_DB_PATH"])
+
+    # 1-2. The first request of the test: routing and paging, on an empty catalog.
+    dry = _run(["data", "sync", "--names", "--json", "--dry-run"], env)
+    assert dry.returncode == 0, f"exit {dry.returncode}; stderr tail: {dry.stderr[-300:]!r}"
+    listing = json.loads(dry.stdout)
+    assert (listing["mode"], listing["route"]) == ("titles", "project_titles_wire")
+    listed = listing["projects_listed"]
+    assert listing["truncated"] is False
+    assert listing["pages"] == max(1, math.ceil(listed / 100)), listing
+    if listed > 100:
+        assert listing["pages"] > 1
+    assert listing["titles_written"] == 0
+    assert _rows(db) == [], "a listed project missing from the catalog was inserted"
+
+    # 3-4. Routing is proven; now pick a listed project and seed it under a stale title.
+    project_id, flow_title = _first_listed_project(profile_name)
     with DataStore.open(db) as store:
         repo = DataRepository(store)
         repo.upsert_profile(profile_name, Path(e2e_env["GFLOW_CLI_OUTPUT_DIR"]))
@@ -102,31 +137,29 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
                 created_at=_CREATED,
             )
         )
-    args = ["data", "sync", "--names", "--json"]
+    args = ["data", "sync", "--names", "--json", "--project", project_id]
 
     # Unavailable first, so the stale title is still there to prove "changes nothing".
-    off = _run(args, e2e_env | {"GFLOW_CLI_WIRE_READS": "0"})
+    off = _run(args, env | {"GFLOW_CLI_WIRE_READS": "0"})
     assert off.returncode == 11, f"exit {off.returncode}; stderr tail: {off.stderr[-300:]!r}"
     error = json.loads(off.stdout)["error"]
     assert (error["class"], error["charged"]) == ("ConfigurationError", "no")
     assert _rows(db) == [(project_id, _STALE, "gflow-cli", _CREATED)], "a refused sync wrote"
 
-    first = _run(args, e2e_env)
+    first = _run(args, env)
     assert first.returncode == 0, f"exit {first.returncode}; stderr tail: {first.stderr[-300:]!r}"
     summary = json.loads(first.stdout)
-    assert (summary["mode"], summary["route"]) == ("titles", "project_titles_wire")
     assert summary["titles_written"] == 1
-    assert summary["truncated"] is False
-    assert summary["projects_listed"] >= 1
+    assert summary["pages"] == 1, "paging went on after the wanted project was listed"
     rows = _rows(db)
     assert len(rows) == 1, "a listed project missing from the catalog was inserted"
     assert rows[0][1] == flow_title, "the row did not take Flow's title"
     assert rows[0][2:] == ("gflow-cli", _CREATED), "source or created_at moved"
 
-    second = _run(args, e2e_env)
+    second = _run(args, env)
     assert second.returncode == 0, f"exit {second.returncode}; stderr: {second.stderr[-300:]!r}"
     assert json.loads(second.stdout)["titles_written"] == 0
     print(  # counts only: no title or id
-        f"pages={summary['pages']} listed={summary['projects_listed']} "
+        f"pages={listing['pages']} listed={listed} project_pages={summary['pages']} "
         f"written={summary['titles_written']} rerun_written=0 refused_exit=11"
     )
