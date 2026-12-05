@@ -4632,7 +4632,12 @@ async def test_a_finished_clip_with_no_url_is_read_from_its_own_route(
     asked: dict[str, str] = {}
 
     async def read_clip(
-        _page: Any, *, project_id: str, media_id: str, workflow_id: str | None = None
+        _page: Any,
+        *,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None = None,
+        wait_s: float = 0.0,
     ) -> tuple[str, bytes]:
         asked.update(project_id=project_id, media_id=media_id)
         return WF_OURS, b"\0\0\0\0ftypmp42"
@@ -4669,7 +4674,12 @@ async def test_a_billed_clip_that_cannot_be_read_says_recover_it_never_re_run(
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
     async def read_clip(
-        _page: Any, *, project_id: str, media_id: str, workflow_id: str | None = None
+        _page: Any,
+        *,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None = None,
+        wait_s: float = 0.0,
     ) -> tuple[str, bytes]:
         raise failure
 
@@ -4702,7 +4712,18 @@ async def test_a_billed_clip_is_read_at_the_version_the_run_made_1352(
         FakePage(), GenerationRecord(WF_OURS, PROJ_UUID, MEDIA_OURS, 3)
     )
     assert body == b"clip"
-    assert asked == {"project_id": PROJ_UUID, "media_id": MEDIA_OURS, "workflow_id": WF_OURS}
+    assert asked == {
+        "project_id": PROJ_UUID,
+        "media_id": MEDIA_OURS,
+        "workflow_id": WF_OURS,
+        "wait_s": migrated_recover.SIGNED_URL_WAIT_S,
+    }
+
+    # Only extend asks for the longer wait; a plain download keeps the default (#1769).
+    await MigratedComposer.clip_bytes(
+        FakePage(), GenerationRecord(WF_OURS, PROJ_UUID, MEDIA_OURS, 3), wait_s=120.0
+    )
+    assert asked["wait_s"] == 120.0
 
 
 def test_an_asb_preview_is_not_a_clip_on_any_host() -> None:
@@ -4717,7 +4738,8 @@ def test_extend_reads_its_clip_through_the_same_seam_as_download() -> None:
     from gflow_cli.api.transports import migrated_extend
 
     source = inspect.getsource(migrated_extend.run_extend)
-    assert "clip_bytes(page, record)" in source and "fetch_mp4" not in source
+    assert "clip_bytes(page, record, wait_s=NAMED_VERSION_WAIT_S)" in source
+    assert "fetch_mp4" not in source
 
 
 async def test_a_model_like_word_in_the_prompt_is_not_taken_for_the_key_1141(
@@ -5408,7 +5430,12 @@ async def test_a_billed_clip_unreadable_under_another_engine_says_recover_it_148
     _with_other_engine(monkeypatch)
 
     async def read_clip(
-        _page: Any, *, project_id: str, media_id: str, workflow_id: str | None = None
+        _page: Any,
+        *,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None = None,
+        wait_s: float = 0.0,
     ) -> tuple[str, bytes]:
         raise _OtherEngineError("goto: Timeout 30000ms exceeded")
 

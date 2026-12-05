@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -78,6 +79,8 @@ def world(
         "tmp": tmp_path,
         "reported": [],  # workflow ids of the records the extend run finished with
         "read": [],  # workflow ids of the versions the fallback read handed back
+        "loads": 0,  # clip route loads the fallback made
+        "fallback_s": None,  # seconds the fallback read took (#1769)
     }
 
 
@@ -125,10 +128,22 @@ def _extend(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
         world["reported"].append(record.workflow_id)
         return replace(record, video_url=None)
 
+    real_open = migrated_recover._open_route  # pyright: ignore[reportPrivateUsage]
+
+    async def opening(*args: Any, **kwargs: Any) -> Any:
+        world["loads"] += 1
+        return await real_open(*args, **kwargs)
+
     async def reading(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        found = await real_await(*args, **kwargs)
+        started = time.monotonic()
+        try:
+            found = await real_await(*args, **kwargs)
+        finally:
+            world["fallback_s"] = time.monotonic() - started
         world["read"].append(found["workflow_id"])
         return found
+
+    monkeypatch.setattr(migrated_recover, "_open_route", opening)
 
     monkeypatch.setattr(MigratedComposer, "submit_and_observe", observe_without_url)
     monkeypatch.setattr(migrated_recover, "_await_signed_record", reading)
@@ -146,14 +161,18 @@ def _extend(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
 
 @then("the run never saves an older version, and the extension can always be recovered")
 def _never_an_older_version(world: dict[str, Any]) -> None:
+    # Printed outside CliRunner so the run records how long Flow took to list the version.
+    print(f"fallback read: {world['fallback_s']} s over {world['loads']} route load(s)")
     assert len(world["reported"]) == 1, world["reported"]
     if world["exit_code"] == 0:
-        # The fallback read the version the run made, and saved it.
+        # The fallback read the version the run made, and saved it (#1769: it reloads the
+        # route while only the older version is listed).
         assert world["read"] == world["reported"], (world["read"], world["reported"])
         saved = Path(_json_with(world["output"], "local_path")["local_path"]).read_bytes()
     else:
-        # Flow had not listed the new version yet: a billed download failure naming the
-        # clip, never an older version saved in its place (#1352).
+        # Flow listed the new version later than the wait (measured: minutes, #1769): a
+        # billed download failure naming the clip, never an older version saved in its
+        # place (#1352).
         assert world["exit_code"] == 6, world["output"][-1500:]
         problem = _json_with(world["output"], "error")["error"]
         assert problem["class"] == "MediaDownloadError", problem

@@ -193,7 +193,7 @@ src/gflow_cli/<existing>.py
 ## Definition of done
 
 - [ ] All task steps checked off
-- [ ] `/gflow:check` green (ruff / format / pyright / pytest ≥ 80% coverage)
+- [ ] `/gflow:check` green (ruff / format / pyright / pytest ≥ 90% coverage, 95% target)
 - [ ] `CHANGELOG.md` `[Unreleased]` section updated
 - [ ] Docs updated (`USAGE.md` / `CONFIGURATION.md` as applicable)
 - [ ] BDD feature file covers all Critical + High scenarios from `/gflow:scenario`
