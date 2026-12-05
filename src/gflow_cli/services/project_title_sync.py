@@ -6,9 +6,10 @@ the catalog title of every ``(profile, flow_project_id)`` row Flow lists. Flow w
 title; every other column keeps its own rule (#1022), and a project the catalog does not hold
 is never inserted.
 
-Every page is read before anything is written, so a read that fails on any page changes
-nothing. The read is fresh and uncached (account state, the read-count spike's cache rules
-table) and is never on a generation's critical path: only this command sends it.
+Every page is read before anything is written, and the writes run in one transaction, so a
+read that fails on any page, or a write that fails on any row, changes nothing. The read is
+fresh and uncached (account state, the read-count spike's cache rules table) and is never on
+a generation's critical path: only this command sends it.
 """
 
 from __future__ import annotations
@@ -21,7 +22,16 @@ import structlog
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
-from gflow_cli.errors import AuthExpiredError, ConfigurationError, GFlowError, NetworkError
+from gflow_cli.errors import (
+    AuthExpiredError,
+    AuthMissingError,
+    ConfigurationError,
+    FlowApiError,
+    GFlowError,
+    NetworkError,
+    RateLimitError,
+    WireFormatError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -30,6 +40,7 @@ if TYPE_CHECKING:
     from gflow_cli.data.repository import DataRepository
 
     PageReader = Callable[[str | None], Awaitable[object]]
+    Progress = Callable[[str], None]
 
 log = structlog.get_logger(__name__)
 
@@ -40,13 +51,13 @@ ROUTE = "project_titles_wire"
 # Titles are remote bytes later rendered in terminals: strip C0/C1 controls, as
 # catalog_sync does for captions.
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-_SIGNED_OUT = frozenset(
-    {
-        WireFallbackReason.SIGNED_OUT_SHELL,
-        WireFallbackReason.HTTP_401,
-        WireFallbackReason.REDIRECT,
-    }
+_PROFILE_UNREADABLE = frozenset(
+    {WireFallbackReason.STORE_UNREADABLE, WireFallbackReason.NO_CHROME_VERSION}
 )
+_REFUSED = frozenset(
+    {WireFallbackReason.HTTP_400, WireFallbackReason.HTTP_ERROR, WireFallbackReason.RPC_ERROR}
+)
+_MALFORMED = frozenset({WireFallbackReason.UNPARSEABLE, WireFallbackReason.UNEXPECTED})
 
 
 @dataclass(frozen=True)
@@ -60,13 +71,19 @@ class TitleSyncSummary:
     truncated: bool
 
 
-def _parse_page(frame: object) -> tuple[dict[str, str], str | None]:
-    """``[rows, next_token, …]`` -> ({project_id: title}, next token or None)."""
-    if not isinstance(frame, list) or not frame:
+def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], str | None]:
+    """``[rows, next_token, …]`` -> ({project_id: title}, next token or None).
+
+    ``[]`` is an account with no projects on page 1 and a broken listing after it: Flow
+    answers ``[]`` to a token it never issued, and its last page is ``[rows]`` (#1799 spike).
+    """
+    if first and frame == []:
         return {}, None
-    slots = cast("list[Any]", frame)
+    slots = cast("list[Any]", frame) if isinstance(frame, list) else []
+    if not slots or not isinstance(slots[0], list):
+        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     titles: dict[str, str] = {}
-    rows = cast("list[Any]", slots[0]) if isinstance(slots[0], list) else []
+    rows = cast("list[Any]", slots[0])
     for row in rows:
         if not isinstance(row, list) or len(cast("list[Any]", row)) < 2:
             continue
@@ -81,14 +98,18 @@ def _parse_page(frame: object) -> tuple[dict[str, str], str | None]:
     return titles, token if isinstance(token, str) and token else None
 
 
-async def _collect(read_page: PageReader) -> tuple[dict[str, str], int, bool]:
+async def _collect(
+    read_page: PageReader, wanted: set[str] | None, on_progress: Progress | None
+) -> tuple[dict[str, str], int, bool]:
     titles: dict[str, str] = {}
     seen: set[str] = set()
     token: str | None = None
     for page in range(1, MAX_TITLE_PAGES + 1):
-        page_titles, token = _parse_page(await read_page(token))
+        if on_progress is not None:
+            on_progress(f"reading page {page}")
+        page_titles, token = _parse_page(await read_page(token), first=page == 1)
         titles.update(page_titles)
-        if token is None:
+        if token is None or (wanted is not None and wanted <= titles.keys()):
             return titles, page, False
         if token in seen:
             log.warning("project_titles.repeated_token", page=page)
@@ -105,20 +126,22 @@ async def sync_project_titles(
     *,
     project_ids: Sequence[str] | None = None,
     dry_run: bool = False,
+    on_progress: Progress | None = None,
 ) -> TitleSyncSummary:
-    """Read every listing page through ``read_page``, then write the titles that changed."""
-    titles, pages, truncated = await _collect(read_page)
+    """Read the listing through ``read_page`` (stopping early once every wanted project is
+    listed), then write the titles that changed, in one transaction."""
     wanted = set(project_ids) if project_ids else None
-    written = 0
+    titles, pages, truncated = await _collect(read_page, wanted, on_progress)
+    changed: dict[str, str] = {}
     for pid, title in titles.items():
         if wanted is not None and pid not in wanted:
             continue
         record = repo.get_project(profile_name, pid)
-        if record is None or record.title == title:
-            continue
-        if not dry_run:
-            repo.update_project_title(profile_name, pid, title)
-        written += 1
+        if record is not None and record.title != title:
+            changed[pid] = title
+    if changed and not dry_run:
+        repo.update_project_titles(profile_name, changed)
+    written = len(changed)
     summary = TitleSyncSummary(len(titles), pages, written, truncated)
     log.info(
         "project_titles.synced",
@@ -133,7 +156,7 @@ async def sync_project_titles(
 
 def _unavailable(reason: WireFallbackReason) -> GFlowError:
     detail = f"The direct project listing read is unavailable ({reason.value}); nothing changed."
-    if reason in _SIGNED_OUT:
+    if reason in flow_wire.AUTH_REASONS:
         return AuthExpiredError(
             detail,
             route=ROUTE,
@@ -142,8 +165,35 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
                 "Run `gflow auth renew` (or `gflow auth login`) for the profile, then sync again."
             ),
         )
+    if reason in _PROFILE_UNREADABLE:
+        return AuthMissingError(
+            detail,
+            route=ROUTE,
+            charged="no",
+            remediation_hint=(
+                "Close any Chrome window using the profile, then run "
+                "`gflow auth login --browser chrome` for it."
+            ),
+        )
     if reason is WireFallbackReason.NETWORK:
         return NetworkError(detail, route=ROUTE, charged="no")
+    if reason in _REFUSED:
+        return FlowApiError(
+            detail,
+            route=ROUTE,
+            charged="no",
+            remediation_hint="Flow refused the listing read. Sync again later; `gflow doctor` "
+            "shows the direct read's health.",
+        )
+    if reason in _MALFORMED:
+        return WireFormatError(
+            detail,
+            route=ROUTE,
+            charged="no",
+            next_action="none",
+            remediation_hint="Flow's listing reply has a shape gflow does not read; please "
+            "report it with `gflow doctor` output.",
+        )
     hint = "`gflow doctor` shows the direct read's health and what blocks it."
     if reason is WireFallbackReason.DISABLED:
         hint = f"Set GFLOW_CLI_WIRE_READS=1 to allow direct reads. {hint}"
@@ -158,10 +208,12 @@ async def sync_titles_from_flow(
     wire_reads: bool,
     project_ids: Sequence[str] | None = None,
     dry_run: bool = False,
+    on_progress: Progress | None = None,
 ) -> TitleSyncSummary:
     """:func:`sync_project_titles` over ``flow_wire``; an unavailable read raises a typed error.
 
-    A throttle window (``RateLimitError`` / ``NetworkError`` from the wire) propagates as is.
+    A throttle window (``RateLimitError`` / ``NetworkError`` from the wire) is raised again
+    with this route and ``charged="no"``: the wire's own carry the credits read's.
     """
     if not wire_reads:
         raise _unavailable(WireFallbackReason.DISABLED)
@@ -171,8 +223,24 @@ async def sync_titles_from_flow(
 
     try:
         return await sync_project_titles(
-            _read, repo, profile_name, project_ids=project_ids, dry_run=dry_run
+            _read,
+            repo,
+            profile_name,
+            project_ids=project_ids,
+            dry_run=dry_run,
+            on_progress=on_progress,
         )
     except WireReadUnavailable as exc:
         log.info("project_titles.unavailable", reason=exc.reason.value)
         raise _unavailable(exc.reason) from None
+    except RateLimitError as exc:
+        raise RateLimitError(
+            exc.detail,
+            status=exc.status,
+            route=ROUTE,
+            retry_after=exc.retry_after,
+            charged="no",
+            remediation_hint="Flow is throttling this account; wait a minute, then sync again.",
+        ) from exc
+    except NetworkError as exc:
+        raise NetworkError(exc.detail, status=exc.status, route=ROUTE, charged="no") from exc

@@ -6,6 +6,7 @@ COALESCE rules are exercised as written, not mocked.
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -17,9 +18,13 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     AuthExpiredError,
+    AuthMissingError,
     ConfigurationError,
+    DataStoreError,
+    FlowApiError,
     NetworkError,
     RateLimitError,
+    WireFormatError,
 )
 from gflow_cli.services import project_title_sync as sync
 from gflow_cli.services.project_title_sync import MAX_TITLE_PAGES, sync_project_titles
@@ -183,13 +188,101 @@ async def test_paging_follows_the_token_and_stops_at_the_last_page(repo: DataRep
     assert not summary.truncated
 
 
-async def test_an_empty_page_ends_the_listing(repo: DataRepository) -> None:
+async def test_an_empty_page_after_the_first_is_unparseable(repo: DataRepository) -> None:
+    """Flow answers ``[]`` to a token it never issued (#1799 spike); the measured last page
+    is ``[rows]`` with no token. So ``[]`` after page 1 is a broken listing, not its end."""
+    _project(repo, "p1", "Old")
     read = _Pages({None: [[_row("p1", "one")], "tok-1"], "tok-1": []})
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await sync_project_titles(read, repo, "alice")
+
+    assert exc.value.reason is WireFallbackReason.UNPARSEABLE
+    assert repo.get_project("alice", "p1").title == "Old"  # type: ignore[union-attr]
+
+
+async def test_an_empty_first_page_is_an_account_with_no_projects(repo: DataRepository) -> None:
+    summary = await sync_project_titles(_Pages({None: []}), repo, "alice")
+
+    assert (summary.projects_listed, summary.pages, summary.titles_written) == (0, 1, 0)
+    assert not summary.truncated
+
+
+@pytest.mark.parametrize("frame", ["rows", {"rows": []}, [None, "tok-2"], ["rows", None]])
+@pytest.mark.parametrize("first_page", [True, False])
+async def test_a_page_whose_rows_slot_is_not_a_list_is_unparseable(
+    repo: DataRepository, frame: Any, first_page: bool
+) -> None:
+    pages: dict[str | None, Any] = (
+        {None: frame} if first_page else {None: [[_row("p1", "one")], "tok-1"], "tok-1": frame}
+    )
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await sync_project_titles(_Pages(pages), repo, "alice")
+    assert exc.value.reason is WireFallbackReason.UNPARSEABLE
+
+
+async def test_a_token_cycle_is_caught_when_it_comes_back(repo: DataRepository) -> None:
+    read = _Pages(
+        {
+            None: [[_row("p1", "one")], "A"],
+            "A": [[_row("p2", "two")], "B"],
+            "B": [[_row("p3", "three")], "A"],  # A -> B -> A
+        }
+    )
 
     summary = await sync_project_titles(read, repo, "alice")
 
-    assert read.tokens == [None, "tok-1"]
-    assert summary.pages == 2
+    assert read.tokens == [None, "A", "B"]
+    assert (summary.pages, summary.projects_listed) == (3, 3)
+    assert summary.truncated
+
+
+async def test_a_project_filter_stops_paging_once_every_wanted_id_is_listed(
+    repo: DataRepository,
+) -> None:
+    _project(repo, "p1", "Old")
+    read = _Pages(
+        {
+            None: [[_row("p1", "New")], "tok-1"],
+            "tok-1": [[_row("p2", "two")], "tok-2"],
+            "tok-2": [[_row("p3", "three")]],
+        }
+    )
+
+    summary = await sync_project_titles(read, repo, "alice", project_ids=["p1"])
+
+    assert read.tokens == [None]
+    assert (summary.pages, summary.titles_written, summary.truncated) == (1, 1, False)
+    assert repo.get_project("alice", "p1").title == "New"  # type: ignore[union-attr]
+
+
+async def test_a_lock_error_on_a_later_row_writes_no_title(
+    repo: DataRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for pid in ("p1", "p2", "p3"):
+        _project(repo, pid, "Old")
+    store = repo.store
+    real = store.conn
+
+    class _LocksOnSecondUpdate:
+        updates = 0
+
+        def execute(self, sql: str, *args: Any) -> Any:
+            if "UPDATE projects" in sql:
+                self.updates += 1
+                if self.updates == 2:
+                    raise sqlite3.OperationalError("database is locked")
+            return real.execute(sql, *args)
+
+    monkeypatch.setattr(store, "conn", _LocksOnSecondUpdate())
+    rows = [_row(pid, "New") for pid in ("p1", "p2", "p3")]
+
+    with pytest.raises(DataStoreError):
+        await sync_project_titles(_Pages({None: [rows]}), repo, "alice")
+
+    monkeypatch.setattr(store, "conn", real)
+    assert [repo.get_project("alice", p).title for p in ("p1", "p2", "p3")] == ["Old"] * 3  # type: ignore[union-attr]
 
 
 async def test_a_repeated_token_stops_paging(repo: DataRepository) -> None:
@@ -243,17 +336,28 @@ async def test_a_failure_on_a_later_page_writes_nothing(repo: DataRepository) ->
     assert record.title == "Old"
 
 
-@pytest.mark.parametrize(
-    ("reason", "error"),
-    [
-        (WireFallbackReason.SIGNED_OUT_SHELL, AuthExpiredError),
-        (WireFallbackReason.HTTP_401, AuthExpiredError),
-        (WireFallbackReason.REDIRECT, AuthExpiredError),
-        (WireFallbackReason.NETWORK, NetworkError),
-        (WireFallbackReason.PROXY_CONFIGURED, ConfigurationError),
-        (WireFallbackReason.UNPARSEABLE, ConfigurationError),
-    ],
-)
+_ERROR_FOR_REASON: dict[WireFallbackReason, type[Exception]] = {
+    WireFallbackReason.SIGNED_OUT_SHELL: AuthExpiredError,
+    WireFallbackReason.HTTP_401: AuthExpiredError,
+    WireFallbackReason.REDIRECT: AuthExpiredError,
+    WireFallbackReason.STORE_UNREADABLE: AuthMissingError,
+    WireFallbackReason.NO_CHROME_VERSION: AuthMissingError,
+    WireFallbackReason.NETWORK: NetworkError,
+    WireFallbackReason.HTTP_400: FlowApiError,
+    WireFallbackReason.HTTP_ERROR: FlowApiError,
+    WireFallbackReason.RPC_ERROR: FlowApiError,
+    WireFallbackReason.UNPARSEABLE: WireFormatError,
+    WireFallbackReason.UNEXPECTED: WireFormatError,
+    WireFallbackReason.PROXY_CONFIGURED: ConfigurationError,
+    WireFallbackReason.DISABLED: ConfigurationError,
+}
+
+
+def test_every_unavailable_reason_has_a_decided_error_class() -> None:
+    assert set(_ERROR_FOR_REASON) == set(WireFallbackReason)
+
+
+@pytest.mark.parametrize(("reason", "error"), list(_ERROR_FOR_REASON.items()))
 async def test_an_unavailable_direct_read_maps_to_a_typed_error_that_charged_nothing(
     repo: DataRepository,
     tmp_path: Path,
@@ -271,7 +375,9 @@ async def test_an_unavailable_direct_read_maps_to_a_typed_error_that_charged_not
     with pytest.raises(error) as exc:
         await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=True)
 
+    assert type(exc.value) is error
     assert exc.value.charged == "no"  # type: ignore[attr-defined]
+    assert exc.value.route == sync.ROUTE  # type: ignore[attr-defined]
     assert reason.value in str(exc.value)
     assert repo.get_project("alice", "p1").title == "Old"  # type: ignore[union-attr]
 
@@ -289,16 +395,46 @@ async def test_wire_reads_switched_off_refuses_without_a_read(
     assert "GFLOW_CLI_WIRE_READS" in (exc.value.remediation_hint or "")
 
 
-async def test_a_throttle_window_propagates_unchanged(
+async def test_a_throttle_window_names_the_title_sync_and_charged_nothing(
     repo: DataRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    original = RateLimitError(
+        "HTTP 429",
+        status=429,
+        route="credits_wire",
+        retry_after=30.0,
+        remediation_hint="wait a minute, then read the balance again.",
+    )
+
     async def _throttled(*_a: object, **_k: object) -> object:
-        raise RateLimitError("HTTP 429", status=429, route="credits_wire", retry_after=30.0)
+        raise original
 
     monkeypatch.setattr(sync.flow_wire, "read_project_page", _throttled)
 
-    with pytest.raises(RateLimitError):
+    with pytest.raises(RateLimitError) as exc:
         await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=True)
+
+    assert (exc.value.route, exc.value.charged, exc.value.status) == (sync.ROUTE, "no", 429)
+    assert exc.value.retry_after == 30.0
+    assert "balance" not in (exc.value.remediation_hint or "")
+    assert exc.value.__cause__ is original
+
+
+async def test_a_network_failure_from_the_throttle_gate_charged_nothing(
+    repo: DataRepository, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = NetworkError("HTTP 503", status=503, route="credits_wire")
+
+    async def _unavailable(*_a: object, **_k: object) -> object:
+        raise original
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_page", _unavailable)
+
+    with pytest.raises(NetworkError) as exc:
+        await sync.sync_titles_from_flow(tmp_path, repo, "alice", wire_reads=True)
+
+    assert (exc.value.route, exc.value.charged, exc.value.status) == (sync.ROUTE, "no", 503)
+    assert exc.value.__cause__ is original
 
 
 async def test_the_flow_reader_passes_each_token_to_the_wire(
