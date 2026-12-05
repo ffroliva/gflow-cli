@@ -20,7 +20,7 @@ def main() -> None:
         lines += ["", "[[scenes]]"]
         for key in ("id", "action", "framing", "aspect", "model", "duration"):
             lines.append(f"{key} = {json.dumps(shot[key], ensure_ascii=False)}")
-    args.manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    args.manifest.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

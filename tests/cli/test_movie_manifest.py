@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,22 @@ def _write_toml(tmp_path: Path, content: str) -> Path:
     p = tmp_path / "movie.toml"
     p.write_text(content, encoding="utf-8")
     return p
+
+
+def test_reference_story_exports_the_checked_in_manifest(tmp_path: Path) -> None:
+    example = Path(__file__).resolve().parents[2] / "examples/story-from-reference"
+    output = tmp_path / "movie.toml"
+    subprocess.run(  # noqa: S603 - local example script and fixture
+        [
+            sys.executable,
+            str(example / "export_movie.py"),
+            str(example / "story.json"),
+            str(output),
+        ],
+        check=True,
+    )
+    assert output.read_bytes() == (example / "movie.toml").read_bytes()
+    assert [scene.duration for scene in MovieManifest.from_toml_path(output).scenes] == [4, 6, 8, 6]
 
 
 _MINIMAL_TOML = """\

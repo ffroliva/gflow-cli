@@ -17,6 +17,8 @@ PANELS = (
     ("Shape is the change", "both"),
 )
 
+FOLDED_SPAN = [(165, 222), (320, 160), (475, 222)]
+
 
 def draw_panel(path: Path, title: str, stage: str) -> None:
     canvas = Image.new("RGB", (640, 360), "#193132")
@@ -28,15 +30,15 @@ def draw_panel(path: Path, title: str, stage: str) -> None:
     lines = {
         "flat": [(165, 222), (475, 222)],
         "bowed": [(165, 222), (320, 260), (475, 222)],
-        "fold": [(165, 221), (246, 177), (320, 221), (398, 177), (475, 221)],
-        "arch": [(165, 222), (320, 160), (475, 222)],
-        "two": [(165, 222), (320, 160), (475, 222)],
-        "both": [(165, 222), (320, 160), (475, 222)],
+        "fold": FOLDED_SPAN,
+        "arch": FOLDED_SPAN,
+        "two": FOLDED_SPAN,
+        "both": FOLDED_SPAN,
     }
     ink.line(lines[stage], fill="#fff4da", width=7, joint="curve")
     if stage == "both":
         ink.line(lines["bowed"], fill="#c09b74", width=4)
-    coin_positions = {"flat": [(320, 202)], "bowed": [(320, 252)], "two": [(305, 151), (332, 151)]}
+    coin_positions = {"flat": [(320, 202)], "bowed": [(320, 252)], "two": [(305, 154), (335, 154)]}
     for x, y in coin_positions.get(stage, []):
         ink.ellipse((x - 12, y - 9, x + 12, y + 9), fill="#efab4d", outline="#fff4da", width=2)
     canvas.save(path)
@@ -50,6 +52,9 @@ def main() -> None:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         parser.error("Install ffmpeg to render the reference clip.")
+    say = shutil.which("say")
+    if say is None:
+        parser.error("Rendering narration requires the macOS say command.")
     output.mkdir(parents=True, exist_ok=True)
     report = json.loads(Path(__file__).with_name("report.json").read_text(encoding="utf-8"))
     concat = ["ffconcat version 1.0"]
@@ -60,7 +65,9 @@ def main() -> None:
         draw_panel(frame, title, illustration)
         concat += [f"file '{frame.name}'", f"duration {beat['end_s'] - beat['start_s']:.3f}"]
     concat.append(f"file 'frame-{len(PANELS)}.png'")
-    (output / "frames.ffconcat").write_text("\n".join(concat) + "\n", encoding="utf-8")
+    (output / "frames.ffconcat").write_text(
+        "\n".join(concat) + "\n", encoding="utf-8", newline="\n"
+    )
 
     tracks = []
     filters = []
@@ -69,7 +76,7 @@ def main() -> None:
         script = output / f"voice-{index}.txt"
         script.write_text(cue["text"], encoding="utf-8")
         subprocess.run(  # noqa: S603 - fixed system executable and local source file
-            ["/usr/bin/say", "-v", "Samantha", "-r", "165", "-o", audio, "-f", script.name],
+            [say, "-v", "Samantha", "-r", "165", "-o", audio, "-f", script.name],
             cwd=output,
             check=True,
         )

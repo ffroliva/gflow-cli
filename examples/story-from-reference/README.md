@@ -45,7 +45,7 @@ Samantha. It writes the MP4 and stills under the supplied output directory.
 python3 render_reference.py reference-output
 ```
 
-The report and story fields here are proposals for discussion. In particular,
-a stable beat ID lets an editor move a cut while retaining the link from the
-new shot back to the reference. The stock manifest stays the executable
-format on the other side of that edit.
+The report and story use an illustrative format. The `inspired_by` links let
+an editor change the shot order while retaining the original reference beats.
+Before a live run, set `project` to a Flow project ID and use a signed-in
+gflow profile.
