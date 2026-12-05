@@ -910,10 +910,15 @@ async def create_project(
                 page, project_id, title, timeout_s=timeout_s, allow_saved_title=True
             )
         except retryable_engine_errors() as exc:
-            if not _is_target_closed(exc):
-                raise
+            # The project exists: a retry would create a second one, so always reconcile.
+            closed = _is_target_closed(exc)
             raise RpcResponseUnavailableError(
-                detail="Flow created the project before the browser closed during rename.",
+                detail=(
+                    "Flow created the project before the browser closed during rename."
+                    if closed
+                    else "Flow created the project, then the browser failed during rename "
+                    f"({type(exc).__name__})."
+                ),
                 route=f"batchexecute:{RENAME_PROJECT_RPC}",
                 remediation_hint=f"Reuse the existing project with --project {project_id}.",
                 charged="no",

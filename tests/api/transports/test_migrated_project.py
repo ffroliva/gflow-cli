@@ -339,6 +339,29 @@ async def test_create_does_not_keep_a_project_whose_page_closed_during_readback(
     assert exc.value.charged == "no"
 
 
+@pytest.mark.parametrize("closed", [True, False])
+async def test_a_browser_error_renaming_a_created_project_names_it_and_is_not_retried(
+    monkeypatch: pytest.MonkeyPatch, closed: bool
+) -> None:
+    # The project already exists: a retry would create a second one, so the caller must
+    # reconcile with the id instead, whether the browser closed or only timed out.
+    from playwright.async_api import Error as PwError
+    from playwright.async_api import TimeoutError as PwTimeout
+
+    async def failing_rename(*_: Any, **__: Any) -> str:
+        if closed:
+            raise PwError("Target page, context or browser has been closed")
+        raise PwTimeout("Timeout 15000ms exceeded")
+
+    monkeypatch.setattr(mc, "rename_project", failing_rename)
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await mc.create_project(_page_creating(title="Flow default"), "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+    assert not is_retryable(exc.value)
+    assert PID in exc.value.remediation_hint
+
+
 async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
     page = _page_creating()
     page.present[mc.NEW_PROJECT_BUTTON] = False
