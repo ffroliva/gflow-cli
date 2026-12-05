@@ -142,7 +142,9 @@ Expected: `website/docs mirror in sync (N files), nav complete, relative links r
 
 - Any `UNRESOLVED-LINK: <file>:<line>: <target>` line is a **FAIL** — a published
   page links to a relative path that resolves to no published file, so it 404s on
-  the site. Fix the link in the canonical doc, regenerate, and re-run.
+  the site. Fix the link in the canonical doc, regenerate, and re-run. A site-only
+  page (`index.md`, `agents.md`, `installation.md`, `onboarding.md`) has no
+  canonical source: fix it in `website/docs/` and re-run.
 
 **3. New canonical doc → decide explicitly whether it is published.** Not every
 doc belongs on the site (release evidence, recon specs, and plans generally do

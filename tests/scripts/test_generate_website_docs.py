@@ -315,8 +315,12 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
     assert _gen.render("SYNTHETIC.md", angle) == f"[Sources](<{gh}/tree/develop/docs/src>)\n"
 
     # A malformed external URL is skipped without aborting the scan.
-    bad_url = "[Draft](https://[example) then [Plan](../PLAN.md)\n"
-    assert [t for _, _, t in _gen._relative_links(bad_url)] == ["../PLAN.md"]
+    for bad_url in (
+        "[Draft](https://[example) then [Plan](../PLAN.md)\n",
+        "[Draft](https&#58;//[example) then [Plan](../PLAN.md)\n",
+    ):
+        assert [t for _, _, t in _gen._relative_links(bad_url)] == ["../PLAN.md"]
+        assert f"[Plan]({gh}/blob/develop/PLAN.md)" in _gen.render("SYNTHETIC.md", bad_url)
 
     # Character references decode before the URL is split at '#'.
     entity = "[Guide](..&#47;docs&#47;USER_GUIDE.md)\n"
@@ -340,6 +344,11 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         ("Text <!--\n--> [r]: missing.md\n[s]: FOO.md\n", ["FOO.md"]),
         ("> [r]: FOO.md\n", ["FOO.md"]),
         ("[Abs](/site/page.md) [L](FOO.md)\n", ["FOO.md"]),
+        ("[Enc](&#47;site/page.md) [L](FOO.md)\n", ["FOO.md"]),
+        # Two levels of balanced parentheses stay in the destination.
+        ("[L](a(b(c)).md)\n", ["a(b(c)).md"]),
+        # A link-shaped title of a reference definition is not a second link.
+        ('[g]: FOO.md "See [d](missing.md)"\n', ["FOO.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
@@ -371,6 +380,10 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ("```\n```py\n[X](missing.md)\n```\n[L](FOO.md)\n", ["FOO.md"]),
         # A tilde fence does not close a backtick fence.
         ("```\n~~~\n[X](missing.md)\n```\n[L](FOO.md)\n", ["FOO.md"]),
+        # The renderer shows an unclosed fence as text, so it masks nothing.
+        ("```\n[L](FOO.md)\n", ["FOO.md"]),
+        ("<!--\n```markdown\n-->\n[L](FOO.md)\n", ["FOO.md"]),
+        ("```\n~~~\n[X](missing.md)\n~~~\n[L](FOO.md)\n", ["FOO.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:

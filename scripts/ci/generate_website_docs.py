@@ -133,7 +133,7 @@ _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
 _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE = re.compile(
-    r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))+))"
+    r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+))"
     r"(?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?[ \t]*\)"
 )
 _REF_DEF = re.compile(r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))", re.MULTILINE)
@@ -150,14 +150,21 @@ def _blank(m: re.Match[str]) -> str:
 def _mask(text: str) -> str:
     """Blank fenced code, HTML comments and code spans in place, so offsets still index ``text``.
 
-    shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies and
-    multi-line code spans are scanned as prose, so a link-shaped example there is rewritten or fails
-    ``--check`` loudly. Missed without a warning: a link whose ``](`` and destination sit on two
-    lines, and a fence opened inside an HTML comment. Upgrade only when a page needs one of these.
+    shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies,
+    multi-line code spans and a ``](`` in prose with no link text are scanned as links, so a
+    link-shaped example there is rewritten or fails ``--check`` loudly. Missed without a warning: a
+    link whose ``](`` and destination sit on two lines, parentheses nested three deep, and a fence
+    opened inside an HTML comment and closed after it. Upgrade only when a page needs one of these.
     """
+    # Code spans first, so a backticked `<!--` does not open a comment.
+    return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(text.splitlines(True))))
+
+
+def _mask_fences(lines: list[str]) -> str:
     out: list[str] = []
     fence = ""
-    for line in text.splitlines(keepends=True):
+    opened = 0
+    for i, line in enumerate(lines):
         m = _FENCE.match(line)
         if fence:
             if (
@@ -168,25 +175,31 @@ def _mask(text: str) -> str:
             ):
                 fence = ""
         elif m and not (m[1][0] == "`" and "`" in line[m.end() :]):
-            fence = m[1]
+            fence, opened = m[1], i
         else:
             out.append(line)
             continue
         out.append(re.sub(r"[^\n]", " ", line))
-    # Code spans first, so a backticked `<!--` does not open a comment.
-    return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, "".join(out)))
+    if fence:  # The renderer shows an unclosed fence as text: scan on from its next line.
+        return "".join(out[:opened]) + lines[opened] + _mask_fences(lines[opened + 1 :])
+    return "".join(out)
 
 
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
     masked = _mask(text)
+    defs = list(_REF_DEF.finditer(masked))
+    def_lines = {m.start() for m in defs}  # A definition's title is not a link of its own.
+    inline = [
+        m for m in _INLINE.finditer(masked) if masked.rfind("\n", 0, m.start()) + 1 not in def_lines
+    ]
     hits = []
-    for pat in (_INLINE, _REF_DEF):
-        for m in pat.finditer(masked):
-            g = 1 if m[1] is not None else 2
-            s, e = m.span(g)
-            t = text[s:e]
-            if t and not t.startswith("/") and not _SCHEME.match(t):
-                hits.append((s, e, t))
+    for m in (*inline, *defs):
+        g = 1 if m[1] is not None else 2
+        s, e = m.span(g)
+        t = text[s:e]
+        decoded = _unescape_md(t)  # `&#58;` and `&#47;` hide a scheme or a leading '/'.
+        if t and not decoded.startswith("/") and not _SCHEME.match(decoded):
+            hits.append((s, e, t))
     yield from sorted(hits)
 
 

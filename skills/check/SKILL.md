@@ -36,7 +36,9 @@ PYTHONUTF8=1 uv run python scripts/ci/check_commit_trailers.py
   entry under the right nav section.
 - `UNRESOLVED-LINK: <file>:<line>: <target>` — a published page holds a relative
   link that resolves to no published file. Fix the link in the canonical doc and
-  regenerate; a link to an existing repository file is rewritten to GitHub.
+  regenerate; a link to an existing repository file is rewritten to GitHub. A
+  site-only page (`index.md`, `agents.md`, `installation.md`, `onboarding.md`)
+  has no canonical source: fix it in `website/docs/` and re-run `--check`.
 
 **1b. Surface blast radius — MCP↔CLI parity and the other mirrors** (read-only; MANDATORY whenever the change touches a CLI command, option, flag help text, exit code, or user-facing error string)
 
