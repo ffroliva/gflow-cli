@@ -157,3 +157,48 @@ have no row above.
 - With no measured role: `mrlkwd`, `qJcgMc`, `Yizz8d`, `cPZSdc`, `KV2T2d`, `LPzVkd`, `xI9TVb`
   ([queue spike](superpowers/spikes/2026-09-08-migrated-queue-is-readable-on-zzl0ze.md),
   [upload spike](superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md)).
+
+## Callers of the retired labs `flow.projectInitialData` read (#1802)
+
+`flow.projectInitialData` is a labs tRPC query
+(`GET https://labs.google/fx/api/trpc/flow.projectInitialData?input=…`, `PROJECT_INITIAL_DATA_URL`,
+`api/routes.py:98`), not a `batchexecute` id, so it has no row in the table above. When Flow
+serves an account on flow.google.com, the route answers 404 with
+`Flow RPCs have been deprecated and disabled` for a session that holds a labs token, and 401 for
+one that does not ([project create spike](superpowers/spikes/2026-09-17-project-create-on-flow-google-com.md),
+[listing captions spike](superpowers/spikes/2026-11-12-migrated-listing-captions.md)).
+
+This inventory was measured on 2026-12-05 on one account served flow.google.com, with
+`flow_host=auto`, reads only and 0 credits. Every direct call to the route answered 404 with
+that message. "Path on the served host" is read from the code. "Observed" is what the
+user-facing command returned, or, for callers that only a write or a billed run reaches, what a
+direct call of the caller returned.
+
+| Caller | Commands and MCP tools | Path on the served host | Observed | Status |
+|---|---|---|---|---|
+| `api/_flow_characters.py:_list_characters` | `character list`, `character show`, `character rm`; `gflow_character_list`, `gflow_character_show`; the `@Name` mention index (`services/mentions.py`) of image and video generation | Under `auto`, the labs read runs first; a 401/404 (`_labs_project_route_refused`) falls back to `Zzl0ze` (`_read_migrated_project`). `flow_host=flow.google.com` goes to `Zzl0ze` directly | `character list` exit 0, 3 ids on one project and `[]` on another (counts not checked against a second source); `character show --id` exit 0; `gflow_character_list` `ok`, 3 characters. The log shows `character.labs_route_refused status=404` before each read | falls back (one refused labs request per read) |
+| `api/_flow_workspace.py:get_agent_info` | `instructions list`, `add`, `enable`, `disable`, `rm`; `gflow_instructions_list`, `gflow_instructions_add`, `gflow_instructions_set_enabled`, `gflow_instructions_rm`; `movie run` with instruction cards (`services/movie_run.py`; `gflow_movie_run` refuses cards on this host before the read, #1459; the CLI path was not traced) | None: no host branch | `instructions list --json` exit 7, `wire-format`, status 404, the retirement message; `gflow_instructions_list` returns `status: error` with the same problem type | not ported yet |
+| `api/_flow_workspace.py:fetch_project_listing` from `services/catalog_sync.py:run_sync` | `data sync --names` (no MCP twin; exempt in `tests/mcp/test_cli_parity.py`, #543) | None: no host branch | `data sync --names --limit 3 --dry-run --json` exit 7, `wire-format`, status 404; nothing named. The problem body says `charged: maybe` and `next_action: reconcile`, although the read is free | not ported yet |
+| `refresh_resolver.py:RefreshResolver.__call__` (`fetch_project_listing`) | the #546 stale-caption retry of an existing-asset reference in `image` and `video` generation (`wire_refresh_resolver`, `cli_image.py`, `cli_video.py`) | The listing read is reached only from the labs UI video transport (`api/transports/_video_references.py`). On this host the composer reads the caption on the page and calls `RefreshResolver.heal` (`migrated_existing_refs.py`, `_mc_mention.py`) | Not run (reached only by a generation). A direct `fetch_project_listing` call raised `WireFormatError` 404 | falls back (from code) |
+| `api/_flow_media_edit.py:capability_listing` → `video_extend.resolve_extend_model` | `video extend` on its labs arm: more than one segment, `--scene`, `--resume-from`, `--seed` (`cli_video.py:_extend_session`, `api/extend_chain.py`) | A single-segment extend drives the page and reads no listing. The other forms are refused with exit 36 before the read (`cli_video.py:_extend_session`, `migrated_extend.unported_refusal`) | `video extend <id> a b --segments 2 --yes --max-credits 1 --json` exit 36, `flow-host-migrated`, no `projectInitialData` request in the log. A direct `capability_listing` call raised `WireFormatError` 404 | not ported yet (refused before the read, #639) |
+| `api/_flow_characters.py:_workflow_primary_media_id` (`fetch_project_listing`) | `character create` with a generated portrait or body image (`services/character_create.py`), after the labs image capture times out (`_character_slot_from_entity`) | None: the failure is caught (`except Exception`) and returns `None` | Not run (reached only by a write). A direct call returned `None` and logged `character.workflow_media_lookup_failed` | not ported yet; fails silently (slot 0 falls back to the entity thumbnail; a later slot returns an empty media id and no local file) |
+
+### Uncovered callers
+
+- `get_agent_info`: a served-host read of a project's instruction cards; the cards are not ported
+  to flow.google.com yet (#639, #1587), so the read needs the wire that the served app uses for
+  the brief.
+- `run_sync` (`data sync --names`): media captions and presence from a served-host source.
+  `Zzl0ze` does not carry the searchable caption
+  ([listing captions spike](superpowers/spikes/2026-11-12-migrated-listing-captions.md)); the
+  `@` picker's option titles do, and that picker searches through `UpteDb` (row above). Project titles are Task 7 of the wire platform plan
+  (#1799).
+- `WireFormatError` on a free read: `instructions list` and `data sync --names` report
+  `charged: maybe` and `next_action: reconcile` for a read that spends nothing; the problem
+  body should say `charged: no`.
+- `capability_listing` (multi-segment `video extend`): model and price resolution from the
+  served host's model catalog (`HTrJv`, which carries per-tier credits) instead of the labs
+  listing.
+- `_workflow_primary_media_id`: each workflow's primary media id from a served-host source (a
+  spike decides which; whether `Zzl0ze` carries it is not measured), with a logged, typed
+  outcome instead of a silent `None`.
