@@ -122,12 +122,9 @@ def _unescape_md(value: str) -> str:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
-# A code span: not opened by an escaped backtick, and ended by a blank line or a new list item.
-_CODE_SPAN = re.compile(
-    r"(?<![`\\])(`+)(?!`)"
-    r"(?:[^`\n]|\n(?![ \t>]*(?:\n|[-*+][ \t]|\d{1,9}[.)][ \t]))|`(?!\1))*?"
-    r"(?<!`)\1(?!`)"
-)
+# A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
+# a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
+_CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE = re.compile(
     r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))+))"
@@ -144,9 +141,10 @@ def _blank(m: re.Match[str]) -> str:
 def _mask(text: str) -> str:
     """Blank fenced code, HTML comments and code spans in place, so offsets still index ``text``.
 
-    shortcut: matches what the docs use, not full Markdown. Indented code and admonition bodies are
-    scanned as prose, so a link-shaped example there is rewritten or fails ``--check`` loudly;
-    upgrade to a real parser only when a page needs that.
+    shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies and
+    multi-line code spans are scanned as prose, so a link-shaped example there is rewritten or fails
+    ``--check`` loudly. Missed without a warning: a link whose ``](`` and destination sit on two
+    lines, and a fence opened inside an HTML comment. Upgrade only when a page needs one of these.
     """
     out: list[str] = []
     fence = ""
@@ -166,7 +164,8 @@ def _mask(text: str) -> str:
             out.append(line)
             continue
         out.append(re.sub(r"[^\n]", " ", line))
-    return _CODE_SPAN.sub(_blank, _COMMENT.sub(_blank, "".join(out)))
+    # Code spans first, so a backticked `<!--` does not open a comment.
+    return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, "".join(out)))
 
 
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:

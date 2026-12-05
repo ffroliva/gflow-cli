@@ -325,3 +325,36 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
     assert list(_gen._unresolved_relative_links()) == [
         "UNRESOLVED-LINK: website/docs/SYNTHETIC.md:1: missing&#47;page.md"
     ]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # A stray backtick in a table row or around a heading does not hide the lines between.
+        ("| a ` x |\n| [L](FOO.md) |\n| b ` y |\n", ["FOO.md"]),
+        ("para `one\n# Head [L](FOO.md)\nmore ` two\n", ["FOO.md"]),
+        # A backticked comment opener does not open a comment.
+        ("`<!--` [L](FOO.md) `-->`\n", ["FOO.md"]),
+        ("<!-- [Hidden](missing.md) -->\n[L](FOO.md)\n", ["FOO.md"]),
+        ("> [r]: FOO.md\n", ["FOO.md"]),
+        ("[Abs](/site/page.md) [L](FOO.md)\n", ["FOO.md"]),
+    ],
+)
+def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
+    assert [t for _, _, t in _gen._relative_links(source)] == expected
+
+
+def test_a_link_outside_the_repository_is_left_as_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    docs = repo / "docs"
+    web = repo / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "outside.md").touch()
+    monkeypatch.setattr(_gen, "_REPO", repo)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+
+    assert _gen.render("SYNTHETIC.md", "[O](../../outside.md)\n") == "[O](../../outside.md)\n"
