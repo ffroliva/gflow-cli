@@ -471,9 +471,11 @@ async def ensure_project(
 
 
 def attach_result_warnings(exc: BaseException, warnings: list[dict[str, str]]) -> None:
-    """#1804/#1820: *exc*, gflow's own or not, carries ``warnings`` to the CLI's error output."""
+    """#1804/#1820: *exc*, gflow's own or not, carries ``warnings`` (if any) to the error output."""
+    if not warnings:
+        return
     try:
-        exc.result_warnings = warnings or None  # type: ignore[attr-defined]
+        exc.result_warnings = warnings  # type: ignore[attr-defined]
     except (AttributeError, TypeError):  # __slots__/immutable exceptions
         pass
 

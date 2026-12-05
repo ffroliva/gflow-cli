@@ -131,8 +131,7 @@ async def _edit_and_report(
             ),
         )
     except Exception as exc:
-        if title_warnings:
-            attach_result_warnings(exc, title_warnings)  # #1804: the error output reports it
+        attach_result_warnings(exc, title_warnings)  # #1804: the error output reports it
         record_failed_operation_safe(
             recorder,
             logger=logger,
