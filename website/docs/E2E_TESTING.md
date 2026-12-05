@@ -101,7 +101,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
 
 A live test can be written as Gherkin. This is the required form for a bug whose
 scenario can only happen in a browser — see
-[`skills/issue-resolve/SKILL.md`](../skills/issue-resolve/SKILL.md) § The Bug Lane,
+[`skills/issue-resolve/SKILL.md`](https://github.com/ffroliva/gflow-cli/blob/main/skills/issue-resolve/SKILL.md) § The Bug Lane,
 step 5. It needs **no new machinery**: pytest-bdd (already a dependency) converts every
 Gherkin tag into a pytest marker, so a tagged scenario is filtered by the same
 `addopts` and selected by the same `-m <tier>` as a hand-written e2e test.
@@ -689,7 +689,7 @@ flow.google.com clip lands in that bucket (#1003).
 
 ## See also
 
-- [CONTRIBUTING.md § Test categories](../CONTRIBUTING.md#test-categories)
+- [CONTRIBUTING.md § Test categories](https://github.com/ffroliva/gflow-cli/blob/main/CONTRIBUTING.md#test-categories)
 - [DEVELOPMENT.md § E2e gate](DEVELOPMENT.md#e2e-gate-before-merging-develop-main)
 - [docs/DATA_LAYER.md](DATA_LAYER.md)
 - [docs/ARCHITECTURE.md § Testing topology](ARCHITECTURE.md#testing-topology)

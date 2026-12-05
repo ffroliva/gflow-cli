@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Published documentation now links to GitHub for repository files and directories outside
+  the site mirror. CI reports broken relative links with their page and line number (#1755).
 - The storyboard tool now sends the requested panel count to the model for inline `--tool`,
   standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
   and defaults to 4 (#1754).
