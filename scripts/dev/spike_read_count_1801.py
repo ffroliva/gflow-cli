@@ -429,6 +429,7 @@ def cmd_mcp_credits(args: argparse.Namespace) -> int:
     run_id = uuid.uuid4().hex[:8]
     for seq in range(1, args.repeat + 1):
         start, began = len(events), time.perf_counter()
+        _cfg["apireq_calls_start"] = int(_cfg.get("apireq_calls", 0))
         envelope = asyncio.run(tools.gflow_get_credits(profile=args.profile))
         ok = isinstance(envelope, dict) and "error" not in envelope
         _emit(

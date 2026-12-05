@@ -175,12 +175,13 @@ Across commands in one session:
 |---|---|---|---|
 | `--max-credits` cap, composer | Flow's credit quote | the settings pane's text, read in the page just before submit: the capped and uncapped t2v runs sent the same RPCs, so no extra RPC is sent | none: the quote depends on the model, duration and count selected at that moment |
 | `--max-credits` cap, labs `video extend` | `unit_cost` from the `projectInitialData` capability listing | cached per client session and project, then passed to `enforce_credit_cap` for route `labs video extend` | one client session; the listing can remain stale until the session ends |
+| Insufficient-credits refusal, labs `video extend` | `balance` from the same `projectInitialData` capability listing | the session-cached listing; the run is refused before any submit when `balance` is below the whole chain's cost (`cli_video.py`, the extend pre-flight) | one client session, as for the cap above; a stale balance only leaves the decision to Flow, which refuses on its own |
 | Insufficient-credits refusal, composer | Flow's warning in place of the submit control | the page's DOM, live | none |
 | Insufficient-credits refusal, direct route (`refuse_empty_balance`) | `nzlxg` balance | direct read, fresh in every run; while the profile's 300 s signed-out mark or a throttle window is set, the read raises in `_gate` (`flow_wire.py:221`) and the check is skipped, not re-read (`direct_http/_transport.py:70`), so it fails open to Flow | none for a zero; a stale positive balance or a skipped check only leaves the decision to Flow, which refuses on its own |
 | `credits user` | `nzlxg` balance | direct or page read | none: an explicit question |
 
 No read in this list may come from a cache, except the labs `video extend` capability listing
-described above; its `unit_cost` inherits the listing's one-session staleness.
+described above; its `unit_cost` and `balance` inherit the listing's one-session staleness.
 
 ## Decision
 
