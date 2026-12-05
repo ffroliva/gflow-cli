@@ -297,3 +297,71 @@ def test_nested_parens_indented_code_block_boundaries_and_char_refs(
         encoding="utf-8",
     )
     assert list(_gen._unresolved_relative_links()) == []
+
+
+def test_list_item_continuation_paragraph_links_are_rewritten_and_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "PLAN.md").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+
+    ordered = "1.  Item\n\n    [Plan](../PLAN.md)\n"
+    assert [t for _, _, t in _gen._relative_links(ordered)] == ["../PLAN.md"]
+    assert _gen.render("SYNTHETIC.md", ordered) == (
+        "1.  Item\n\n    [Plan](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)\n"
+    )
+
+    bullet = "- Item\n\n    [Plan](../PLAN.md)\n"
+    assert [t for _, _, t in _gen._relative_links(bullet)] == ["../PLAN.md"]
+
+    indented_in_list = "1.  Item\n\n        [Code](missing.md)\n"
+    assert list(_gen._relative_links(indented_in_list)) == []
+
+    after_list_ends = "1.  Item\n\nParagraph\n\n    [Code](missing.md)\n"
+    assert list(_gen._relative_links(after_list_ends)) == []
+
+    (web / "SYNTHETIC.md").write_text("1.  Item\n\n    [Bad](missing.md)\n", encoding="utf-8")
+    assert list(_gen._unresolved_relative_links()) == [
+        "UNRESOLVED-LINK: website/docs/SYNTHETIC.md:3: missing.md"
+    ]
+
+
+def test_fenced_code_block_after_indented_code_block_is_masked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    web = tmp_path / "website" / "docs"
+    docs.mkdir(parents=True)
+    web.mkdir(parents=True)
+    (tmp_path / "PLAN.md").touch()
+    monkeypatch.setattr(_gen, "_REPO", tmp_path)
+    monkeypatch.setattr(_gen, "_DOCS", docs)
+    monkeypatch.setattr(_gen, "_WEB", web)
+
+    only_fence = "    example\n\n```\n[Example](missing.md)\n```\n"
+    assert list(_gen._relative_links(only_fence)) == []
+    (web / "SYNTHETIC.md").write_text(only_fence, encoding="utf-8")
+    assert list(_gen._unresolved_relative_links()) == []
+
+    with_after = f"{only_fence}[After](../PLAN.md)\n"
+    assert [t for _, _, t in _gen._relative_links(with_after)] == ["../PLAN.md"]
+    assert _gen.render("SYNTHETIC.md", with_after) == (
+        f"{only_fence}[After](https://github.com/ffroliva/gflow-cli/blob/main/PLAN.md)\n"
+    )
+
+    no_blank = "    example\n```\n[Example](missing.md)\n```\n[After](../PLAN.md)\n"
+    assert [t for _, _, t in _gen._relative_links(no_blank)] == ["../PLAN.md"]
+
+    indented_ticks = "    ```\n    [Example](missing.md)\n\n[After](../PLAN.md)\n"
+    assert [t for _, _, t in _gen._relative_links(indented_ticks)] == ["../PLAN.md"]
+
+    inside_list = (
+        "1.  Item\n\n    ```\n    [Example](missing.md)\n    ```\n\n    [Plan](../PLAN.md)\n"
+    )
+    assert [t for _, _, t in _gen._relative_links(inside_list)] == ["../PLAN.md"]

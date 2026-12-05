@@ -13,7 +13,7 @@ Keep the two in sync.
 
 Usage:
     python scripts/ci/generate_website_docs.py           # write the mirror
-    python scripts/ci/generate_website_docs.py --check    # CI: fail on any drift
+    python scripts/ci/generate_website_docs.py --check    # CI: check drift, orphans, links
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from urllib.parse import quote, unquote, urlsplit
 _REPO = Path(__file__).resolve().parents[2]
 _DOCS = _REPO / "docs"
 _WEB = _REPO / "website" / "docs"
+_GITHUB_REPO = "https://github.com/ffroliva/gflow-cli"
 
 # Pages authored directly for the site (nav landing/onboarding) — NOT mirrors of
 # canonical, so never regenerated or diffed. `index.md` has a canonical namesake
@@ -108,7 +109,9 @@ def _source_for(dest_name: str) -> Path | None:
 
 
 _FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})(.*)")
-_INDENTED_CODE = re.compile(r"(?: {4}|\t)")
+_MASK_LINE = re.compile(r"[^\n]")
+_LIST_MARKER = re.compile(r"(?:[-*+]|\d{1,9}[.)])([ \t]+)(?=\S)")
+_BLOCK_INTERRUPT = re.compile(r"(?:#{1,6}(?:[ \t]|$)|>|(?:[-*_][ \t]*){3,}(?:\r?\n|$))")
 _BLOCK_BREAK = re.compile(r"[ \t]*(?:\r?\n|$|#|(?:-|[*+]|\d+[.)])[ \t]|>|`{3,}|~{3,})")
 _MD_UNESCAPE = re.compile(
     r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
@@ -172,35 +175,112 @@ def _mask_inline_code(text: str) -> str:
     return "".join(out)
 
 
+def _indent_width(line: str) -> tuple[int, int]:
+    """Return CommonMark leading indent width in columns and first non-indent char index."""
+    col = 0
+    idx = 0
+    n = len(line)
+    while idx < n:
+        ch = line[idx]
+        if ch == " ":
+            col += 1
+        elif ch == "\t":
+            col += 4 - (col % 4)
+        else:
+            break
+        idx += 1
+    return col, idx
+
+
+def _list_content_indent(rest: str, col: int) -> int | None:
+    """Return a list item's content indent column if ``rest`` starts a list marker."""
+    match = _LIST_MARKER.match(rest)
+    if not match:
+        return None
+    marker_end = col + match.start(1)
+    c = marker_end
+    for ch in match.group(1):
+        c += 1 if ch == " " else 4 - (c % 4)
+    return marker_end + 1 if c - marker_end >= 5 else c
+
+
+def _pop_lists(list_indents: list[int], col: int) -> None:
+    while list_indents and list_indents[-1] > col:
+        list_indents.pop()
+
+
+def _base_indent(list_indents: list[int]) -> int:
+    return list_indents[-1] if list_indents else 0
+
+
+def _active_base_indent(list_indents: list[int], col: int, *, pop: bool) -> int:
+    if pop:
+        _pop_lists(list_indents, col)
+    return _base_indent(list_indents)
+
+
+def _opens_fence(line: str, col: int, base: int) -> str:
+    if col >= base + 4:
+        return ""
+    marker = _FENCE.match(line)
+    if not marker:
+        return ""
+    run, info = marker.groups()
+    return run if run.startswith("~") or "`" not in info else ""
+
+
+def _advance_fence(line: str, col: int, base: int, fence: str) -> str:
+    if col < base + 4:
+        marker = _FENCE.match(line)
+        if marker and marker.group(1).startswith(fence) and not marker.group(2).strip():
+            return ""
+    return fence
+
+
+def _starts_indented_code(col: int, base: int, prev_blank: bool, in_indented: bool) -> bool:
+    return (prev_blank or in_indented) and col >= base + 4
+
+
+def _update_list_context(rest: str, col: int, list_indents: list[int]) -> None:
+    if _BLOCK_INTERRUPT.match(rest):
+        _pop_lists(list_indents, col)
+        return
+    if (content_col := _list_content_indent(rest, col)) is not None:
+        _pop_lists(list_indents, col)
+        list_indents.append(content_col)
+
+
 def _mask_code(text: str) -> str:
     """Hide fenced and indented code blocks and inline code spans without shifting indices."""
     lines: list[str] = []
+    list_indents: list[int] = []
     fence = ""
     prev_blank = True
     in_indented = False
     for line in text.splitlines(keepends=True):
-        is_blank = not line.strip()
-        marker = _FENCE.match(line) if not in_indented else None
-        inside = bool(fence)
-        if marker:
-            run, info = marker.groups()
-            if fence and run.startswith(fence) and not info.strip():
-                fence = ""
-            elif not fence and (run.startswith("~") or "`" not in info):
-                fence = run
-        if inside or fence:
-            lines.append(re.sub(r"[^\n]", " ", line))
+        col, idx = _indent_width(line)
+        rest = line[idx:]
+        if fence:
+            fence = _advance_fence(line, col, _base_indent(list_indents), fence)
+            lines.append(_MASK_LINE.sub(" ", line))
             prev_blank = False
             continue
-        if is_blank:
+        if not rest.strip():
             lines.append(line)
             prev_blank = True
             continue
-        if (prev_blank or in_indented) and _INDENTED_CODE.match(line):
+        base = _active_base_indent(list_indents, col, pop=prev_blank)
+        if opened := _opens_fence(line, col, base):
+            _pop_lists(list_indents, col)
+            fence = opened
+            in_indented = False
+            lines.append(_MASK_LINE.sub(" ", line))
+        elif _starts_indented_code(col, base, prev_blank, in_indented):
             in_indented = True
-            lines.append(re.sub(r"[^\n]", " ", line))
+            lines.append(_MASK_LINE.sub(" ", line))
         else:
             in_indented = False
+            _update_list_context(rest, col, list_indents)
             lines.append(line)
         prev_blank = False
     return _mask_inline_code("".join(lines))
@@ -314,7 +394,7 @@ def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Pa
             kind = "tree" if canonical.is_dir() else "blob"
             path = quote(canonical.relative_to(_REPO).as_posix())
             suffix = target.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
-            return f"https://github.com/ffroliva/gflow-cli/{kind}/main/{path}{suffix}"
+            return f"{_GITHUB_REPO}/{kind}/main/{path}{suffix}"
         elif (dest_dir / decoded_path).resolve() not in published:
             return target  # Leave the unresolved destination intact for --check.
     return url._replace(path=site_path, fragment=re.sub("-{2,}", "-", url.fragment)).geturl()
