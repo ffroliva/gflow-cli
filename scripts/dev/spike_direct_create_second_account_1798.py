@@ -175,7 +175,10 @@ async def delete_and_confirm(w: Wire, pid: str) -> bool:
     after, still = await title_of(w, pid)
     await asyncio.sleep(GAP_S)
     in_list = any(p == pid for p, _ in await listing(w))
-    gone = not refused(r) and not still and not in_list
+    # Gone only on HTTP 200 and a code-5 (not found) error from ngNC2, as `delete_project` in
+    # spike_direct_writes_1227 requires; a 401/429 readback leaves the id pending.
+    absent = bool(after["errors"]) and all(code == 5 for code, _ in after["errors"])
+    gone = not refused(r) and after["status"] == 200 and absent and not still and not in_list
     log(
         "delete",
         project=short(pid),
@@ -206,33 +209,40 @@ async def create_one(s: Session, title: str, index: int) -> str:
         if pid:
             record_created(pid, title, "direct")
         echo = frame[1][0] if pid and len(frame) > 1 and frame[1] else None
-        read_title = in_list = None
-        if pid:
-            await asyncio.sleep(GAP_S)
-            _, read_title = await title_of(w, pid)
-            await asyncio.sleep(GAP_S)
-            in_list = any(p == pid for p, _ in await listing(w))
-        log(
-            "create",
-            index=index,
-            title=title,
-            title_codepoints=len(title),
-            status=r["status"],
-            errors=r["errors"],
-            project=short(pid),
-            shell_get_s=shell_s,
-            jHPbke_s=r["elapsed_s"],
-            total_s=round(shell_s + r["elapsed_s"], 3),
-            reply_echoes_title=echo == title,
-            ngNC2_title_exact=read_title == title,
-            ngNC2_title=None if read_title == title else read_title,
-            in_UpteDb_before_delete=in_list,
-            request_header_names=r["request_header_names"],
-            query_names=r["query_names"],
-        )
+        read = read_title = in_list = deleted = None
+        try:
+            if pid:
+                await asyncio.sleep(GAP_S)
+                read, read_title = await title_of(w, pid)
+                await asyncio.sleep(GAP_S)
+                in_list = any(p == pid for p, _ in await listing(w))
+        finally:  # an id is on disk: attempt its delete even when the listing raised
+            log(
+                "create",
+                index=index,
+                title=title,
+                title_codepoints=len(title),
+                status=r["status"],
+                errors=r["errors"],
+                project=short(pid),
+                shell_get_s=shell_s,
+                jHPbke_s=r["elapsed_s"],
+                total_s=round(shell_s + r["elapsed_s"], 3),
+                reply_echoes_title=echo == title,
+                readback_status=read["status"] if read else None,
+                ngNC2_title_exact=read_title == title,
+                ngNC2_title=None if read_title == title else read_title,
+                in_UpteDb_before_delete=in_list,
+                request_header_names=r["request_header_names"],
+                query_names=r["query_names"],
+            )
+            if pid:
+                deleted = await delete_and_confirm(w, pid)
         if refused(r) or not pid:
             return "unusual" if unusual(r) else "refused:rpc"
-        return "ok" if await delete_and_confirm(w, pid) else "delete_unproven"
+        if read is not None and refused(read):  # a refused readback stops further creates
+            return "unusual" if unusual(read) else "refused:readback"
+        return "ok" if deleted else "delete_unproven"
 
 
 async def cmd_probe(s: Session) -> None:
@@ -271,25 +281,38 @@ async def cmd_page(profile: str) -> None:
     assert get_settings().flow_host == "flow.google.com"
     title = f"{PREFIX}page-{secrets.token_hex(3)}"
     seen: list[Any] = []
-    async with FlowApiClient(profile_dir=get_settings().profile_subdir(profile)) as client:
-        ctx = client._context  # noqa: SLF001
-        assert ctx is not None
-        ctx.on("request", lambda req: seen.append(req) if "rpcids=jHPbke" in req.url else None)
-        started = time.perf_counter()
-        info = await client.create_project(title=title)
-        elapsed = round(time.perf_counter() - started, 3)
-        record_created(info.project_id, title, "page")
-        names = [sorted((await req.all_headers()).keys()) for req in seen]
-        queries = [sorted(httpx.URL(req.url).params.keys()) for req in seen]
-    log(
-        "page_create",
-        project=short(info.project_id),
-        title_match=info.title == title,
-        create_s=elapsed,
-        jHPbke_requests=len(seen),
-        request_header_names=names,
-        query_names=queries,
-    )
+    recorded = False
+    try:
+        async with FlowApiClient(profile_dir=get_settings().profile_subdir(profile)) as client:
+            ctx = client._context  # noqa: SLF001
+            assert ctx is not None
+            ctx.on("request", lambda req: seen.append(req) if "rpcids=jHPbke" in req.url else None)
+            started = time.perf_counter()
+            info = await client.create_project(title=title)
+            elapsed = round(time.perf_counter() - started, 3)
+            record_created(info.project_id, title, "page")
+            recorded = True
+            names = [sorted((await req.all_headers()).keys()) for req in seen]
+            queries = [sorted(httpx.URL(req.url).params.keys()) for req in seen]
+        log(
+            "page_create",
+            project=short(info.project_id),
+            title_match=info.title == title,
+            create_s=elapsed,
+            jHPbke_requests=len(seen),
+            request_header_names=names,
+            query_names=queries,
+        )
+    finally:
+        if recorded:  # the browser has exited, so the cookie store is free for a fresh session
+            await _cleanup_after_page(profile)
+
+
+async def _cleanup_after_page(profile: str) -> None:
+    try:
+        await cmd_cleanup(Session(profile))
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - the id stays pending, so say so
+        log("page_cleanup_failed", error=type(exc).__name__, pending=len(pending_ids()))
 
 
 async def cmd_cleanup(s: Session) -> None:
