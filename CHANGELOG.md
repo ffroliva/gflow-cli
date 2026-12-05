@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
+  sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
+  a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
+  review before anything is filed. The body holds allow-listed manifest fields only, each
+  checked against the values gflow writes: versions, OS, the command and its flag names (never values), the error
+  class, exit code and the Flow host served. The exception text, prompts, paths, project and
+  media ids and artifacts never reach it; the incident id is a local correlation id. An unsafe incident id exits 2 before any read; no bundle, or a
+  linked incidents folder, exits 11 naming `GFLOW_CLI_INCIDENT_CAPTURE`. `--json` returns
+  `{status, title, body, url}`, and the MCP twin `gflow_feedback` returns the
+  same draft with no way to file it. The incident manifest gains two optional fields, `host`
+  and `flags`; older bundles render them as unknown
+  ([#1803](https://github.com/ffroliva/gflow-cli/issues/1803)).
 - **A daily `flow-changelog` job opens one issue per new entry on
   flow.google.com/changelogs.** Flow announces model, composer and settings changes there,
   often before a gflow command breaks on them. The entries ship in the public shell bundle,
@@ -29,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A negated boolean flag such as `--no-duck` is recorded as typed, in the usage counts and
+  in the incident manifest's flag names, instead of as its positive form
+  ([#1803](https://github.com/ffroliva/gflow-cli/issues/1803)).
 - Published documentation now links to GitHub's default branch (`develop`) for repository
   files and directories outside the site mirror. CI reports broken relative links with their page and line number (#1755).
 - On `flow.google.com`, a new project can keep its saved title when Flow's
