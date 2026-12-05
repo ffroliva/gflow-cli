@@ -3,8 +3,8 @@
 **Goal:** finish the open slices of #1229 phase 2 and the input-validation gap found while
 fixing #1784: validated project titles and character names (#1808), the missing
 `project_title_unconfirmed` warning on CLI output (#1804), a measured read cache decision
-(#1801), direct project creation (#1798), project title sync (#1799), a served-host path for
-every `projectInitialData` caller (#1802), and `gflow feedback` (#1803).
+(#1801), direct project creation (#1798), project title sync (#1799), the `projectInitialData`
+caller inventory (#1802), and `gflow feedback` (#1803).
 
 **Shipped before this plan (2026-12-05).** #1805 keeps a verified project when its rename reply
 is lost (closes #1784). #1806 records the direct lifecycle and changelog spikes. #1807 adds the
@@ -15,10 +15,11 @@ scheduled changelog watcher (closes #1800). The full offline suite on `develop` 
 
 | Item | Evidence | Result |
 |---|---|---|
-| #1798 | [spike](../../spikes/2026-12-05-direct-project-lifecycle-and-changelog-feed.md), one account | Direct `jHPbke`, `o8DA4` and `QI2zvc` answer 200 and read back through `ngNC2` and `UpteDb`. |
-| #1798 | Pre-implementation review (`/gflow:predict`) | CAUTION. Reshaped slice: direct `jHPbke` with the title only, no rename or delete; any failure after the send is `RpcResponseUnavailableError` (`charged: no`, `next_action: reconcile`), never a browser create; off by default until a second account is measured. |
+| #1798 | [spike](../../spikes/2026-12-05-direct-project-lifecycle-and-changelog-feed.md), one account | Direct `jHPbke`, `o8DA4` and `QI2zvc` answer 200 and read back through `ngNC2` and `UpteDb`. `QI2zvc` deletes the project (it leaves both reads), not a move to Trash. |
+| #1798 | Pre-implementation review (`/gflow:predict`) | CAUTION. Reshaped slice in the Decision log. |
 | #1799 | same spike | `UpteDb` pages 100 projects per call with a 28-character next token; `ngNC2` returns `[id, [title]]`. |
 | #1808 | Public bundle read, no account | The title input has no `maxlength` and no client-side length check exists; any limit is server-side and unmeasured. |
+| #1808 | Code reading | `json_usage_errors` wraps the command body only, so a Click parameter type that fails during parsing prints Click's usage text even under `--json`. An MCP parameter whose type carries a validator is checked by the SDK before the tool body runs, outside gflow's envelope. |
 
 **Method.** Each feature walks the project lifecycle: spike where a claim about Flow is in
 play, `/gflow:predict` for a transport, auth, selector or schema change, `/gflow:scenario`, then
@@ -27,152 +28,176 @@ pull request per task into `develop`. A task is done when its red test, `/gflow:
 test for the touched surface (or a named external blocker), CI, the SonarCloud gate, and two
 independent reviews (`/code-review xhigh`, `/ponytail-review xhigh`) are green, the docs are
 updated in the same pull request, and the MCP mirror axes (`skills/check/SKILL.md` step 1b) are
-checked. No task spends Flow credits. Tasks that write to a Flow account (create, rename, trash
-a project) cost 0 credits, run on a probe profile, and move what they create to Trash.
+checked.
 
-## Task 1: Measure Flow's project title limit (#1808)
+**Cost and cleanup.** No task spends Flow credits. Project and character writes cost 0 credits
+and run on a probe profile. Dev scripts remove what they create: projects with `QI2zvc`, as
+`scripts/dev/spike_direct_writes_1227.py` does (dev code only; `src` gains no delete), and
+characters with `gflow character rm`. E2e tests keep the existing convention of
+`tests/e2e/test_project_create_e2e.py`: projects they create stay in the account under a
+recognizable name. A billed command's e2e aborts the submit before it leaves the browser, as
+that file does, so it spends nothing.
 
-**Tier:** complex
+## Decision log
 
-- [ ] `scripts/dev/spike_project_title_limit_1808.py`, holding the profile lease: create one
-      project, rename it to titles of 100, 255, 256, 1,000 and 10,000 characters and to one
-      mixed-script title (accented text and an emoji), read each back through `ngNC2`, then
-      move the project to Trash.
-- [ ] Record per length: accepted, truncated (to what length, counted in code points or UTF-16
-      units) or refused (with the reply).
-- [ ] Spike note `docs/superpowers/spikes/<date>-project-title-limit.md`. The cap `N` is Flow's
-      limit when one exists, otherwise a documented gflow cap.
+- **#1798 is reshaped** (predict, CAUTION): direct `jHPbke` with the title only, no direct
+  rename or delete. Any failure after the request is sent is `RpcResponseUnavailableError` with
+  `charged` set to `no` explicitly (the class defaults to `maybe`) and `next_action:
+  reconcile`, never a browser create. A definite refusal (HTTP 401, an RPC error frame) means
+  not created and may fall back. The direct tier runs only for a standalone `project create`,
+  before any browser opens, because a running browser locks the cookie store. Off by default
+  behind a writes switch until a second account is measured (Task 5).
+- **`/gflow:scenario` for #1798 runs after Task 5,** not before this plan, because the second
+  account's result can change the slice the scenarios describe.
+- **Title sync is `gflow data sync --names` on flow.google.com** (#1799). That command reads
+  `projectInitialData` per project today, which the served host refuses; a paged `UpteDb` read
+  answers 100 titles per call. Title sync does not need direct creation.
+- **Validation runs where the value is used, not in the parameter type** (#1808). The rule is
+  called at the create and rename choke points (project create and rename, character create),
+  so manifests and queued work are covered, and from the command body and the MCP tool body,
+  so both surfaces return the `bad-parameter` envelope. Lookups of existing objects by name are
+  not validated beyond refusing an empty value: a name created in Flow's UI may not meet the
+  rule and must stay addressable.
+- **Only control characters and a named list of invisible formatting characters are
+  refused:** Unicode category Cc, the bidi embeddings, overrides and isolates (U+202A–U+202E,
+  U+2066–U+2069), U+FEFF and U+2060–U+2064. Zero-width joiners (U+200C, U+200D) and tag
+  characters stay valid: emoji sequences and Persian and Indic text use them.
+- **The read count and the cache decision are one task** (#1801): the decision is only as good
+  as the count.
+- **#1802 ends at the inventory here.** Each caller without a served-host path gets its own
+  issue and spike; the release does not wait for them.
 
-## Task 2: One validated type for project titles and character names (#1808)
+## Task 1: Measure Flow's title and name limits (#1808)
 
-**Tier:** complex
-**Depends on:** Task 1
+- [ ] Extend `scripts/dev/spike_direct_writes_1227.py` (it already creates, renames, reads back
+      and deletes, under the profile lease): rename one project to titles of 100, 255, 256,
+      1,000 and 10,000 characters, then bisect between the last length kept whole and the
+      first cut or refused, reading each back through `ngNC2`.
+- [ ] Repeat at the limit with astral emoji and a ZWJ sequence to learn whether Flow counts
+      code points or UTF-16 units; record a cut title's length in both.
+- [ ] Measure character names the same way with `gflow character create --image` (no
+      generation) and `gflow character rm`.
+- [ ] Spike note `docs/superpowers/spikes/<date>-title-and-name-limits.md`: each limit and its
+      unit. A limit Flow does not enforce becomes a documented gflow cap.
 
-- [ ] Red: a domain test for `project_title()` and `character_name()` (strip, refuse empty,
-      refuse Unicode categories Cc and Cf, cap at `N`, keep non-ASCII text); a CLI test per
-      option that takes a project title or character name (exit 2, `bad-parameter` under
-      `--json`); an MCP test per tool parameter, sent through the server, asserting the
-      `bad-parameter` envelope.
+## Task 2: Validate project titles and character names (#1808)
+
+**Depends on:** Task 1, Task 3
+
+- [ ] Red, domain: strip; refuse empty; refuse the characters in the Decision log; keep a ZWJ
+      emoji title and a Persian title with U+200C; cap at Task 1's limit in Task 1's unit, with
+      an astral emoji at the boundary.
+- [ ] Red, surfaces: `project create`, `project rename NEW_TITLE`, every `--project-name`,
+      `GFLOW_CLI_PROJECT_NAME` when it names a project to create, `character create --name`, a
+      movie manifest character, and each MCP tool parameter that creates or renames, sent
+      through the server: exit 2 and `bad-parameter` (plain and `--json`), the MCP envelope,
+      nothing sent to Flow. A seeded marker string in the input is absent from stdout, stderr,
+      `--json` and the logs.
+- [ ] Red, lookups: `character show/rm --name` and a `GFLOW_CLI_PROJECT_NAME` pin that names an
+      existing project accept a name the rule would refuse.
 - [ ] Domain rule (stdlib only) raising `ValueError` with a message that never quotes the
-      input; shared `Annotated` types; one Click parameter type wrapping a `TypeAdapter`.
+      input, called at the create and rename choke points and from each command and tool body.
 - [ ] Error contract as recorded on #1808: `bad-parameter`, exit 2, `charged: no`,
-      `next_action: fix_input`, an `errors` member of `{field, rule, limit}`; no input in the
-      detail or the logs.
-- [ ] Measure whether a `maxLength` in the MCP schema is rejected by the SDK before the tool
-      body runs; keep the limit out of the schema if it is.
-- [ ] Parity gate: every CLI option and MCP parameter that carries a project title or a
-      character name uses the shared type.
+      `next_action: fix_input`. `preflight_payload` and `bad_param` gain an `errors` member of
+      `{field, rule, limit}`.
+- [ ] Parity gate: every CLI option, argument and MCP parameter that creates or renames a
+      project or character calls the rule.
 - [ ] Docs: `docs/ERRORS.md` (`errors` member), `docs/USAGE.md`, `docs/MCP.md`, CHANGELOG.
 
-## Task 3: `project_title_unconfirmed` in CLI `--json` warnings (#1804)
+## Task 3: Report a title Flow did not keep (#1804)
 
-**Tier:** standard
-
-- [ ] Red: `video t2v/i2v/r2v --project-name`, `video extend`, `video edit` and
-      `project create` with a title Flow did not keep: `--json` carries `warnings` with the
+- [ ] Red: `video t2v/i2v/r2v --project-name`, `video extend`, `video edit`, `project create`
+      and `project rename` with a title Flow did not keep: `--json` carries `warnings` with the
       shape `ProjectInfo.title_warnings()` gives `image t2i`; the console prints the same line.
-- [ ] Wire the warnings through each command's result.
-- [ ] Docs: `docs/USAGE.md` per command, CHANGELOG.
+- [ ] `project rename` reads the saved title back through `ngNC2` (or the page read it already
+      has) and stores Flow's title, not the requested one.
+- [ ] e2e: `project create` and `project rename` against a live profile (0 credits); the video
+      commands with the submit aborted before it leaves the browser.
+- [ ] MCP mirror per step 1b; docs `docs/USAGE.md`, CHANGELOG.
 
-## Task 4: Count Flow reads per command (#1801)
+## Task 4: Count Flow reads, then decide the read cache (#1801)
 
-**Tier:** standard
+- [ ] List every path a Flow read takes: `flow_wire._execute_direct_rpc`, the `_gateway`
+      sender, `_get_json` and every `page.request` call, and the RPCs Flow's own page sends
+      while gflow drives it.
+- [ ] Count per command, keyed by RPC id and route, with gflow-sent and page-sent reads apart:
+      a counter on gflow's senders and a network listener on the page. Check one command's
+      totals against a HAR of the same run; a mismatch fails the task.
+- [ ] Commands measured at 0 credits: the read commands, `image t2i`, and the video commands
+      with the submit aborted before it leaves the browser.
+- [ ] Decision record in `docs/superpowers/spikes/` with the counts: one cache port, keyed by
+      profile, host, RPC id and a canonical hash of the request, with writes invalidating by
+      RPC id and project id; or aligned TTL rules for the existing per-read caches. No cached
+      value feeds a `--max-credits` decision beyond the staleness it tolerates. An
+      implementation, if warranted, gets its own plan.
 
-- [ ] A read counter at the two choke points every Flow read passes (the direct batchexecute
-      sender and the page RPC path), keyed by RPC id and route, emitted as one structured log
-      event at command exit. No change in behaviour.
-- [ ] `scripts/dev/count_flow_reads.py` runs one typical invocation of each main read and
-      generation command on a probe profile with credit-free arguments, and tabulates the
-      counts.
-
-## Task 5: Decide the read cache (#1801)
-
-**Tier:** complex
-**Depends on:** Task 4
-
-- [ ] From the counts: either one cache port (`get`/`put` with TTL, keyed by profile and RPC
-      id, with in-memory and SQLite adapters) or aligned TTL rules for the existing per-read
-      caches. Writes are never cached and invalidate the keys they touch; no cached value
-      feeds a `--max-credits` decision beyond the staleness that decision tolerates.
-- [ ] Decision record in `docs/superpowers/spikes/`, with the counts. An implementation, if
-      warranted, gets its own plan.
-
-## Task 6: Measure direct project creation on a second account (#1798)
-
-**Tier:** complex
+## Task 5: Measure direct project creation on a second account (#1798)
 
 - [ ] On a Flow account other than the one in the 2026-12-05 spike: at least ten timed direct
-      `jHPbke` creates with a title (one non-ASCII), one of them after the session's
-      `__Secure-1PSIDTS` window; each read back through `ngNC2` and moved to Trash.
+      `jHPbke` creates with a title (one non-ASCII, one ZWJ emoji), each read back through
+      `ngNC2` and deleted.
+- [ ] One attempt after the `__Secure-1PSIDTS` window. It is expected to stop before the
+      request is sent (signed-out shell) or get HTTP 401, as #1222 measured; record which. That
+      outcome is a known session limit and does not stop Task 6.
 - [ ] Capture the request header names (no values) of a page-issued `jHPbke` and of the direct
       one, and compare them.
-- [ ] Spike note. A refusal or a header difference that Flow enforces stops Task 7 and goes
-      back to `/gflow:predict`.
+- [ ] Spike note. A refusal inside the window, or a header difference Flow enforces, stops
+      Task 6 and goes back to `/gflow:predict`.
 
-## Task 7: Direct project creation, off by default (#1798)
+## Task 6: Direct project creation, off by default (#1798)
 
-**Tier:** complex
-**Depends on:** Task 6
+**Depends on:** Task 2, Task 5
 
 - [ ] `/gflow:scenario` on the reshaped slice.
 - [ ] Red: a lost reply after the send ends in `RpcResponseUnavailableError` (`charged: no`,
-      `next_action: reconcile`) and never in a browser create; a pre-send failure falls back
-      to the browser path; a host pinned to labs skips the direct tier.
-- [ ] Direct `jHPbke` with the title, behind a writes switch that is off by default, with its
-      own write timeout; `jHPbke` on the write allow-list only; `--json` gains `route` like
-      `media trash`.
-- [ ] e2e on a probe profile (0 credits); docs in `docs/FLOW_WIRE_RPCS.md`,
-      `docs/CONFIGURATION.md`, CHANGELOG.
+      `next_action: reconcile`) and never in a browser create; a pre-send failure and a
+      definite refusal fall back to the browser path; a host pinned to labs skips the direct
+      tier; a 429 on `jHPbke` names project creation, not the credit balance.
+- [ ] `jHPbke` on `flow_wire._ALLOWED_RPCIDS` (split into reads and writes there), never on
+      `_gateway.WRITE_RPCIDS`; a post-send timeout is its own reason, apart from the pre-send
+      `NETWORK`; its own write timeout; a per-RPC throttle message; `--json` gains `route` like
+      `media trash`. Only standalone `project create` uses it.
+- [ ] e2e on a probe profile (0 credits); docs in `docs/FLOW_WIRE_RPCS.md` and the
+      `flow_wire` docstring, `docs/CONFIGURATION.md` (the switch), CHANGELOG.
 
-## Task 8: Sync project titles from Flow (#1799)
+## Task 7: Sync project titles from Flow (#1799)
 
-**Tier:** complex
-**Depends on:** Task 5, Task 7
+**Depends on:** Task 4, Task 8
 
-- [ ] Red: a project renamed in Flow shows its new title in `gflow project show` and
-      `gflow data` after a refresh; every other column keeps its COALESCE rule (#1022);
-      unknown projects are not inserted.
-- [ ] Read `UpteDb` page by page directly; update titles for known `(profile,
-      flow_project_id)` rows; never on a generation's critical path. When it runs follows the
-      Task 5 decision.
-- [ ] MCP mirror per step 1b; docs and CHANGELOG.
+- [ ] Red: a project renamed in Flow shows its new title after `gflow data sync --names` on an
+      account served flow.google.com; every other column keeps its COALESCE rule (#1022);
+      projects not in the catalog are not inserted; paging stops at the last page, on a
+      repeated token, and at a page cap.
+- [ ] `UpteDb` on `flow_wire._ALLOWED_RPCIDS` (reads), paged directly. When the direct read is
+      unavailable (outside the session window) the command says so and changes nothing.
+      Refresh rules follow Task 4's decision; never on a generation's critical path.
+- [ ] e2e (0 credits), MCP mirror per step 1b, docs and CHANGELOG.
 
-## Task 9: Inventory the `projectInitialData` callers (#1802)
-
-**Tier:** standard
+## Task 8: Inventory the `projectInitialData` callers (#1802)
 
 - [ ] For each caller (`fetch_project_listing` and its users, character reads, the agent brief,
       extend's model resolution): the host it runs on, whether a `flow.google.com` path
       exists, and what the user sees without one, measured on the served host.
-- [ ] Record the table on #1802 and in `docs/FLOW_WIRE_RPCS.md`.
+- [ ] Record the table on #1802 and in `docs/FLOW_WIRE_RPCS.md`; open one issue per caller
+      without a path.
 
-## Task 10: A served-host path for each uncovered caller (#1802)
-
-**Tier:** complex
-**Depends on:** Task 9
-
-- [ ] One spike and one pull request per caller without a path; the labs arm stays.
-
-## Task 11: Predict and scenarios for `gflow feedback` (#1803)
-
-**Tier:** complex
+## Task 9: Predict and scenarios for `gflow feedback` (#1803)
 
 - [ ] `/gflow:predict` with the security persona on the allow-list schema, then
       `/gflow:scenario` for the redaction edge cases.
 
-## Task 12: `gflow feedback` (#1803)
+## Task 10: `gflow feedback` (#1803)
 
-**Tier:** complex
-**Depends on:** Task 11
+**Depends on:** Task 9
 
 - [ ] Red: the draft carries only allow-listed fields; tokens, cookies, prompts, file paths and
       account identifiers never appear (seeded into the incident and asserted absent);
       nothing is sent without `--submit`, and `--submit` shows the exact body first.
 - [ ] CLI command, MCP twin that returns the draft only, docs and CHANGELOG.
 
-## Task 13: Release
+## Task 11: Release
 
-**Tier:** standard
-**Depends on:** Task 2, Task 3, Task 5, Task 7, Task 8, Task 10, Task 12
+**Depends on:** Task 2, Task 3, Task 4, Task 7, Task 8, Task 10
 
-- [ ] `/gflow:release`: changelog, check, live-verify, doc-review.
+- [ ] `/gflow:release`: changelog, check, live-verify, doc-review. Task 6 ships in it when it
+      is merged; when Task 5 stopped it, the release records that and goes ahead.
