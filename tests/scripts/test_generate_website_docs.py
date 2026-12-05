@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -513,6 +514,13 @@ def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> No
 
 def test_many_unclosed_fences_do_not_exhaust_the_stack() -> None:
     assert list(_gen._relative_links("```x\n" * 3000 + "[L](FOO.md)\n"))[0][2] == "FOO.md"
+
+
+def test_many_unclosed_comments_scan_in_linear_time() -> None:
+    # A lazy "<!--.*?-->" regex rescans to the end once per opener: about 10 s for this input.
+    start = time.perf_counter()
+    assert list(_gen._relative_links("<!--" * 20000 + "[L](FOO.md)\n"))[0][2] == "FOO.md"
+    assert time.perf_counter() - start < 1.0
 
 
 def _site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:

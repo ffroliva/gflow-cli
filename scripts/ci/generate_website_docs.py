@@ -138,7 +138,8 @@ _FENCE_INFO = re.compile(
     r"[a-zA-Z][a-zA-Z0-9_]*(?:=([\"']).*?\2)?(?=[ \t]|$))+))?[ \t]*"
 )
 _OPTION = re.compile(r"([a-zA-Z][a-zA-Z0-9_]*)(?:=([\"'])(.*?)\2)?")
-# A bare option takes its own name as its value; linenums is checked by prefix only.
+# A bare option takes its own name as its value; title takes any value, linenums is checked by
+# prefix only.
 _OPTION_VALUE = {
     "title": re.compile(""),
     "hl_lines": re.compile(r"\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*$"),
@@ -147,7 +148,6 @@ _OPTION_VALUE = {
 # A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
 # a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
 _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
-_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE = re.compile(
     r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+))"
     # A title ends at the first closing quote followed by ")", so it may hold quotes and ")".
@@ -166,27 +166,39 @@ _RAW_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
 
 
 def _blank(m: re.Match[str]) -> str:
-    # Newlines go too: a comment opened mid-line does not start a new line where it closes.
     return " " * len(m[0])
+
+
+def _blank_comments(text: str) -> str:
+    # str.find, not a lazy regex: an unclosed "<!--" would rescan to the end once per opener.
+    # Newlines go too: a comment opened mid-line does not start a new line where it closes.
+    out: list[str] = []
+    i = 0
+    while (start := text.find("<!--", i)) != -1 and (end := text.find("-->", start + 4)) != -1:
+        out += [text[i:start], " " * (end + 3 - start)]
+        i = end + 3
+    return "".join(out) + text[i:]
 
 
 def _mask(text: str) -> str:
     """Blank fenced code, HTML comments and code spans in place, so offsets still index ``text``.
 
     shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies,
-    multi-line code spans, raw HTML blocks, an escaped ``\\[`` and a ``](`` in prose with no link
-    text are scanned as links, so a link-shaped example there is rewritten or fails ``--check``
-    loudly. Missed without a warning: a link whose ``](`` and destination sit on two lines,
-    parentheses nested three deep, a destination with an unbracketed space, an ``href`` in raw
-    HTML, and an inline link with a parenthesized or unterminated title, which the site renders
-    broken anyway. Upgrade only when a page needs one of these. A fence opened inside an HTML
-    comment and closed after it is masked on purpose: the site's superfences renders the lines
-    between as a code block.
+    multi-line code spans, a code span opened after an escaped backslash or holding another
+    backtick run, unused or malformed reference definitions, raw HTML blocks, an escaped ``\\[``
+    and a ``](`` in prose with no link text are scanned as links, so a link-shaped example there
+    is rewritten or fails ``--check`` loudly. Missed without a warning: a link whose ``](`` and
+    destination sit on two lines, parentheses nested three deep, a destination with an
+    unbracketed space, a link between an inline ``<!-->`` (an empty comment to the renderer) and
+    a later ``-->``, an ``href`` in raw HTML, and an inline link with a parenthesized or
+    unterminated title, which the site renders broken anyway. Upgrade only when a page needs one
+    of these. A fence opened inside an HTML comment and closed after it is masked on purpose: the
+    site's superfences renders the lines between as a code block.
     """
     # Code spans first, so a backticked `<!--` does not open a comment.
     # Markdown breaks lines at "\n", "\r\n" and a bare "\r"; splitlines() also breaks at form feeds.
     lines = re.findall(r"[^\r\n]*(?:\r\n?|\n)?", text)
-    return _COMMENT.sub(_blank, _CODE_SPAN.sub(_blank, _mask_fences(lines)))
+    return _blank_comments(_CODE_SPAN.sub(_blank, _mask_fences(lines)))
 
 
 def _mask_fences(lines: list[str]) -> str:
