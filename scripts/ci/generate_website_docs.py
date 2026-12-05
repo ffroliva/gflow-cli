@@ -135,7 +135,8 @@ _FENCE_INFO = re.compile(
     r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?:[ \t]*(?:"
     r"title=(?:\"[^\"\n]*\"|'[^'\n]*')"
     r"|hl_lines=([\"'])\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*\1"
-    r"|linenums=([\"'])\d+(?:[ \t]+\d+)*\2"
+    # linenums is checked by prefix: a value that starts with a digit is accepted.
+    r"|linenums=([\"'])\d(?:(?!\2)[^\n])*\2"
     r"))*)[ \t]*"
 )
 # A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
@@ -182,52 +183,55 @@ def _mask(text: str) -> str:
 
 
 def _mask_fences(lines: list[str]) -> str:
-    # As the site's superfences measured: a fence closes only on a bare line of the same marker,
-    # same length; one that never closes renders as text, and no later line opens a fence. A fence
-    # in a blockquote closes before the quote ends, or renders as text there. The quote ends at a
-    # blank line that the next non-blank line does not continue with ">".
-    out: list[str] = []
+    # Follows superfences' own scanner (search_nested): a fence is masked only once it closes. A
+    # line that abandons it is consumed, and scanning resumes after it; a fence still open at the
+    # end of the file masks nothing.
+    out = list(lines)
     i = 0
     while i < len(lines):
         m = _FENCE.match(lines[i])
         if not m or not _FENCE_INFO.fullmatch(lines[i][m.end() :].rstrip("\r\n")):
-            out.append(lines[i])
             i += 1
             continue
-        quoted = ">" in m[0]
-        end = None
-        for j in range(i + 1, len(lines)):
-            if quoted and not lines[j].strip() and not _quote_continues(lines, j):
-                break
-            if _closes(lines[j], m):
-                end = j
-                break
-        if end is None and quoted:
-            out.append(lines[i])
-            i += 1
-            continue
-        if end is None:
-            out.extend(lines[i:])
+        found = _fence_end(lines, i, m)
+        if found is None:
             break
-        out.extend(re.sub(r"[^\n]", " ", line) for line in lines[i : end + 1])
+        end, closed = found
+        if closed:
+            out[i : end + 1] = (re.sub(r"[^\n]", " ", line) for line in lines[i : end + 1])
         i = end + 1
     return "".join(out)
 
 
-def _quote_continues(lines: list[str], blank: int) -> bool:
-    after = next((line for line in lines[blank + 1 :] if line.strip()), "")
-    return after.lstrip().startswith(">")
-
-
-def _closes(line: str, opener: re.Match[str]) -> bool:
-    # Same marker, no deeper in a blockquote: a quoted ``` inside a plain fence is its content.
-    m = _FENCE.match(line)
-    return (
-        bool(m)
-        and m[1] == opener[1]
-        and m[0].count(">") <= opener[0].count(">")
-        and not line[m.end() :].strip()
-    )
+def _fence_end(lines: list[str], start: int, opener: re.Match[str]) -> tuple[int, bool] | None:
+    # The line that closes the fence (True) or abandons it (False); None if it runs to the end.
+    # shortcut: a tab in the prefix counts as one column, upgrade if a page indents with tabs.
+    prefix = lines[start][: opener.start(1)]
+    width, depth = len(prefix), prefix.count(">")
+    closer = re.compile(re.escape(opener[1]) + r"[ \t]*$")
+    blank = False
+    for j in range(start + 1, len(lines)):
+        line = lines[j].rstrip("\r\n")
+        k = 0
+        while k < min(width, len(line)) and line[k] in " \t>":
+            k += 1
+        ws, content = line[:k], line[k:]
+        level = ws.count(">")
+        if level > depth:
+            return j, False
+        if not (content if depth else content.strip()):
+            blank = True
+            continue
+        # ws is capped at the opener's width, so this is a shorter prefix; in a quote a shallower
+        # one of the same width continues the fence until a blank line.
+        if len(ws) < width:
+            return j, False
+        if blank and level < depth:
+            return j, False
+        if closer.match(content):
+            return j, True
+        blank = False
+    return None
 
 
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:

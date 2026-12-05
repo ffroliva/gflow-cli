@@ -418,12 +418,36 @@ def test_a_link_outside_the_repository_is_left_as_written(
             ["mid.md", "A.md"],
         ),
         ("```\n[X](B.md)\n> ```\n\n[L](A.md)\n", ["B.md", "A.md"]),
-        ("> ```\n> [X](B.md)\n```\n\n[L](A.md)\n", ["A.md"]),
+        # A deeper quote abandons a fence; a shallower one continues it until a blank line, and a
+        # line holding only spaces after the prefix is content, not a blank line.
+        ("> ~~~\n>> [X](B.md)\n> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        (">> ~~~\n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["A.md"]),
+        (">> ~~~\n>\n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        (">> ~~~\n>>    \n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["A.md"]),
+        (">> ~~~\n>\n>> y\n>   [X](B.md)\n>> ~~~\n\n[L](A.md)\n", ["A.md"]),
+        # A prefix one column shorter than the opener's abandons the fence, quoted or not.
+        ("> ~~~\n>[X](B.md)\n> ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        (" ~~~\n[X](B.md)\n ~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        # A line with a shorter prefix abandons a quoted fence; it does not close it.
+        ("> ~~~\n> [X](B.md)\n~~~\n\n[L](A.md)\n", ["B.md", "A.md"]),
         # A blank line ends a blockquote only when the next line is not quoted.
         ("> ```\n> [in](B.md)\n\n> ```\n[y](A.md)\n", ["A.md"]),
         ("> ```\n> [in](B.md)\n   \n> ```\n[y](A.md)\n", ["A.md"]),
         ("> ```\n> [in](B.md)\n\n\n> ```\n[y](A.md)\n", ["A.md"]),
         ("> ```\n> [in](B.md)\n\n> ```\n> [real](A.md)\n> ```\n", ["A.md"]),
+        # After an unclosed fence, no fence opens in the rest of its quote.
+        ("> ```\n> ~~~\n> [B](B.md)\n> ~~~\n", ["B.md"]),
+        ("> ```\n> x\n>\n> ~~~\n> [B](B.md)\n> ~~~\n", ["B.md"]),
+        # The line that abandons a fence is consumed, never read as an opener.
+        (
+            "> ```\n> ~~~\n> [B](B.md)\n> ~~~\n\n~~~\n[C](C.md)\n~~~\n[D](D.md)\n",
+            ["B.md", "C.md", "D.md"],
+        ),
+        (
+            "> ```\n> ~~~\n> [B](B.md)\n> ~~~\n\n~~~\n[C](C.md)\n~~~\n[D](D.md)\n"
+            "~~~\n[E](E.md)\n~~~\n[F](F.md)\n",
+            ["B.md", "C.md", "E.md", "F.md"],
+        ),
         # A blockquoted fence that does not close before the quote ends renders as text.
         (
             "> ```\n> [X](B.md)\n\n[M](C.md)\n\n```\n[L](A.md)\n```\n[N](D.md)\n",
@@ -445,6 +469,10 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ('```py hl_lines="1 2-3"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ('```title="x"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
         ('```py title="a"linenums="1"\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
+        # linenums is checked by prefix: any value that starts with a digit opens the fence.
+        ('~~~python linenums="2 "\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('~~~python linenums="2-3"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["A.md"]),
+        ('~~~python linenums=" 2"\n[x](B.md)\n~~~\n\n[r](A.md)\n', ["B.md", "A.md"]),
     ],
 )
 def test_fence_opening_and_closing_rules(source: str, expected: list[str]) -> None:
