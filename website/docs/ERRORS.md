@@ -200,6 +200,11 @@ place today:
   `no` / `retry` where nothing was written: a `gflow project create` whose browser closes
   before Create is clicked, and a standalone `gflow project rename` (renaming again sets the
   same title).
+- When Flow confirms project creation but the title reply is lost, gflow can keep
+  the saved title after verifying the project. If it cannot verify the project, or
+  a standalone rename's title remains unconfirmed, `RpcResponseUnavailableError`
+  reads `no` / `reconcile` and points to the project to check. No generation was
+  submitted ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
   guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
 - On flow.google.com, a gflow error raised before the generation's submit click reads

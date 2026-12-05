@@ -1267,7 +1267,10 @@ async def _run_t2i(
                 operation_kind="t2i",
                 undownloaded=undownloaded,
             )
-            checks = saved_images_warnings(req, images, saved_paths)  # #1534
+            checks = [  # #1534, #1784
+                *project.title_warnings(),
+                *saved_images_warnings(req, images, saved_paths),
+            ]
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
@@ -1825,7 +1828,10 @@ async def _run_i2i(
                 project=project,
                 generate=_generate,
             )
-            checks = saved_images_warnings(req, images, saved_paths, local_refs)  # #1534
+            checks = [  # #1534, #1784
+                *project.title_warnings(),
+                *saved_images_warnings(req, images, saved_paths, local_refs),
+            ]
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
