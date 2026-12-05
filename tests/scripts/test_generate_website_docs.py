@@ -374,6 +374,10 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         # The opening quote never closes its own title (an unterminated title; see _mask).
         ('[l](A.md ") [m](B.md)\n', ["B.md"]),
         ('[l](A.md "t\n\nu") [m](B.md)\n', ["B.md"]),
+        # A blank line before the title ends the paragraph, so the quoted text is prose.
+        ('[l](A.md\n\n"t [m](B.md)")\n', ["B.md"]),
+        ('[l](A.md\n \n"t [m](B.md)")\n', ["B.md"]),
+        ('[l](A.md \t\n\t"t [m](B.md)")\n', ["A.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
