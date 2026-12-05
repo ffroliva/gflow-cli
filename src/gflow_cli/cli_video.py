@@ -21,6 +21,7 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    attach_result_warnings,
     browser_visibility_option,
     default_project,
     ensure_project,
@@ -398,6 +399,8 @@ async def _generate_and_report(
             cloud_info_fn=cloud_info_from_path,
         )
     except Exception as exc:
+        if title_warnings:  # #1820: the save step runs outside reported_on_failure
+            attach_result_warnings(exc, title_warnings)
         # #341: persist the failure before re-raising — the STARTED row (if
         # on_started fired) is updated to FAILED, else a fresh row is inserted.
         record_failed_operation_safe(

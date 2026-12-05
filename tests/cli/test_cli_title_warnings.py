@@ -212,27 +212,44 @@ async def test_edit_reports_a_title_flow_did_not_keep(
 # --- #1804: a command that fails after creating its project still reports the title ---
 
 
-def _assert_failure_carries_the_warning(fmt: str, stdout: str, output: str) -> None:
+_PRIVATE = "private-detail"
+
+
+def _failure(unexpected: bool) -> Exception:
+    """A gflow error, or (#1820) one gflow did not classify, whose text must stay private."""
+    from gflow_cli.errors import FlowApiError
+
+    return RuntimeError(f"browser gone {_PRIVATE}") if unexpected else FlowApiError("refused")
+
+
+def _assert_failure_carries_the_warning(
+    fmt: str, stdout: str, output: str, unexpected: bool = False
+) -> None:
     if fmt == "json":
         payload = json.loads(stdout)  # the whole stdout: --json output is one document
         assert payload["status"] == "fail"
         assert payload["error"]["warnings"] == _project(True).title_warnings()
+        if unexpected:
+            assert payload["error"]["class"] == "UnexpectedError"
     else:
         line = describe_result_warning(_project(True).title_warnings()[0])
         assert line in " ".join(output.split())
+        if unexpected:
+            assert "Unexpected error." in output
+    assert _PRIVATE not in output
 
 
+@pytest.mark.parametrize("unexpected", [False, True], ids=["gflow", "unexpected"])
 @pytest.mark.parametrize("fmt", ["json", "table"])
 def test_t2v_failing_after_creating_its_project_still_reports_the_title(
-    tmp_path: Path, fmt: str
+    tmp_path: Path, fmt: str, unexpected: bool
 ) -> None:
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.cli import main
-    from gflow_cli.errors import FlowApiError
 
     client = MagicMock(spec=FlowApiClient)
     client.create_project = AsyncMock(return_value=_project(True))
-    client.generate_video = AsyncMock(side_effect=FlowApiError("submit refused"))
+    client.generate_video = AsyncMock(side_effect=_failure(unexpected))
     args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
     args += ["--json"] if fmt == "json" else []
     with (
@@ -247,21 +264,22 @@ def test_t2v_failing_after_creating_its_project_still_reports_the_title(
         result = CliRunner().invoke(main, args)
 
     assert result.exit_code != 0, result.output
-    _assert_failure_carries_the_warning(fmt, result.stdout, result.output)
+    _assert_failure_carries_the_warning(fmt, result.stdout, result.output, unexpected)
 
 
+@pytest.mark.parametrize("unexpected", [False, True], ids=["gflow", "unexpected"])
 @pytest.mark.parametrize("fmt", ["json", "table"])
 def test_extend_failing_after_creating_its_project_still_reports_the_title(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     fmt: str,
+    unexpected: bool,
 ) -> None:
     from gflow_cli._cli_helpers import run_with_handlers
     from gflow_cli.cli_video import _extend_migrated_session
-    from gflow_cli.errors import FlowApiError
 
-    failing = _ExtendClient(_project(True), fail=FlowApiError("submit refused"))
+    failing = _ExtendClient(_project(True), fail=_failure(unexpected))
     monkeypatch.setattr("gflow_cli.cli_video.FlowApiClient", lambda **_kw: failing)
     configure_logging()  # logs on stderr, as the CLI sets them up
     with pytest.raises(SystemExit) as exited:
@@ -284,26 +302,27 @@ def test_extend_failing_after_creating_its_project_still_reports_the_title(
         )
     assert exited.value.code != 0
     out = capsys.readouterr().out
-    _assert_failure_carries_the_warning(fmt, out, out)
+    _assert_failure_carries_the_warning(fmt, out, out, unexpected)
 
 
+@pytest.mark.parametrize("unexpected", [False, True], ids=["gflow", "unexpected"])
 @pytest.mark.parametrize("fmt", ["json", "table"])
 def test_edit_failing_after_creating_its_project_still_reports_the_title(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     fmt: str,
+    unexpected: bool,
 ) -> None:
     from gflow_cli import cli_video_edit
     from gflow_cli._cli_helpers import run_with_handlers
     from gflow_cli.api.video import EditVideoRequest
-    from gflow_cli.errors import FlowApiError
 
     client = MagicMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=None)
     client.create_project = AsyncMock(return_value=_project(True))
-    client.edit_video = AsyncMock(side_effect=FlowApiError("submit refused"))
+    client.edit_video = AsyncMock(side_effect=_failure(unexpected))
     monkeypatch.setattr(cli_video_edit, "FlowApiClient", lambda **_kw: client)
     monkeypatch.setattr(cli_video_edit, "require_migrated_host", lambda *_a, **_k: None)
     monkeypatch.setattr(cli_video_edit, "validate_edit_inputs", AsyncMock())
@@ -335,7 +354,7 @@ def test_edit_failing_after_creating_its_project_still_reports_the_title(
         )
     assert exited.value.code != 0
     out = capsys.readouterr().out
-    _assert_failure_carries_the_warning(fmt, out, out)
+    _assert_failure_carries_the_warning(fmt, out, out, unexpected)
 
 
 # --- #1804: the sequential image batch (`gflow run`, multi-prompt `image t2i`) ---
@@ -400,3 +419,32 @@ def test_t2v_id_output_keeps_stdout_bare_and_warns_on_stderr(tmp_path: Path) -> 
     assert result.stdout == "m1\n"
     line = describe_result_warning(_project(True).title_warnings()[0])
     assert line in " ".join(result.stderr.split())
+
+
+@pytest.mark.parametrize("fmt", ["json", "table"])
+def test_t2v_failing_to_save_its_file_still_reports_the_title(tmp_path: Path, fmt: str) -> None:
+    """#1820: the save step runs after the client closes; its failure keeps the warning."""
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.cli import main
+
+    client = MagicMock(spec=FlowApiClient)
+    client.create_project = AsyncMock(return_value=_project(True))
+    client.generate_video = AsyncMock(return_value=_result(tmp_path))
+    args = ["video", "t2v", "a sunset", "--model", "veo-fast", "--project-name", "Wanted"]
+    args += ["--json"] if fmt == "json" else []
+    with (
+        patch("gflow_cli.cli_video._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_video._make_provider_dir", return_value=tmp_path),
+        patch("gflow_cli.data.recorder.OperationRecorder.open", return_value=FakeVideoRecorder()),
+        patch("gflow_cli.api.client.FlowApiClient.__aenter__", new_callable=AsyncMock) as enter,
+        patch("gflow_cli.api.client.FlowApiClient.__aexit__", AsyncMock(return_value=False)),
+        patch(
+            "gflow_cli.cli_video._relocate_and_record_completed_video",
+            side_effect=FileExistsError(f"blocker {_PRIVATE}"),
+        ),
+    ):
+        enter.return_value = client
+        result = CliRunner().invoke(main, args)
+
+    assert result.exit_code == 1, result.output
+    _assert_failure_carries_the_warning(fmt, result.stdout, result.output, unexpected=True)

@@ -15,6 +15,7 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    attach_result_warnings,
     ensure_project,
     no_max_credits_option,
     out_file_option,
@@ -46,7 +47,7 @@ from gflow_cli.cli_video_reporting import (
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder, record_failed_operation_safe
-from gflow_cli.errors import ConfigurationError, DataStoreError, GFlowError
+from gflow_cli.errors import ConfigurationError, DataStoreError
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
 
 console = Console()
@@ -130,8 +131,8 @@ async def _edit_and_report(
             ),
         )
     except Exception as exc:
-        if title_warnings and isinstance(exc, GFlowError):
-            exc.result_warnings = title_warnings  # #1804: the error output still reports it
+        if title_warnings:
+            attach_result_warnings(exc, title_warnings)  # #1804: the error output reports it
         record_failed_operation_safe(
             recorder,
             logger=logger,

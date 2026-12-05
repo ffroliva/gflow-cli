@@ -111,6 +111,7 @@ __all__ = [
     "_resolve_profile",
     "_validate_project_id",
     "apply_tool_option",
+    "attach_result_warnings",
     "BridgeCommand",
     "bridge_params",
     "cli_leaves",
@@ -469,13 +470,21 @@ async def ensure_project(
     return created.project_id, created.title_warnings()
 
 
+def attach_result_warnings(exc: BaseException, warnings: list[dict[str, str]]) -> None:
+    """#1804/#1820: *exc*, gflow's own or not, carries ``warnings`` to the CLI's error output."""
+    try:
+        exc.result_warnings = warnings or None  # type: ignore[attr-defined]
+    except (AttributeError, TypeError):  # __slots__/immutable exceptions
+        pass
+
+
 @contextlib.contextmanager
 def reported_on_failure(warnings: list[dict[str, str]]) -> Generator[None]:
-    """#1804: a gflow error raised inside carries ``warnings`` to the CLI's error output."""
+    """#1804: an error raised inside carries ``warnings`` to the CLI's error output."""
     try:
         yield
-    except GFlowError as exc:
-        exc.result_warnings = warnings or None
+    except Exception as exc:
+        attach_result_warnings(exc, warnings)
         raise
 
 
@@ -1074,6 +1083,7 @@ def _handle_unhandled_error(exc: BaseException, *, cli_command: str, stderr: boo
     """
     emit_unhandled_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, getattr(exc, "result_warnings", None) or [])  # #1820
     if get_settings().debug_traceback:
         console.print(
             "[yellow]GFLOW_CLI_DEBUG_TRACEBACK is set — the output below may "
@@ -1280,7 +1290,9 @@ def run_with_handlers(
             debug_exc = e if get_settings().debug_traceback else None
             json_output.emit(
                 json_output.unexpected_payload(
-                    debug=debug_exc, incident_ref=getattr(e, "incident_ref", None)
+                    debug=debug_exc,
+                    incident_ref=getattr(e, "incident_ref", None),
+                    warnings=getattr(e, "result_warnings", None),
                 )
             )
             sys.exit(1)

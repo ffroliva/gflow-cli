@@ -134,7 +134,10 @@ def preflight_payload(
 
 
 def unexpected_payload(
-    debug: BaseException | None = None, *, incident_ref: Any = None
+    debug: BaseException | None = None,
+    *,
+    incident_ref: Any = None,
+    warnings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Privacy-safe payload for a non-:class:`GFlowError`, by default.
 
@@ -144,7 +147,8 @@ def unexpected_payload(
     which case ``detail``/``traceback`` carry the real exception. Always exit
     code 1. ``incident_ref`` (an ``IncidentRef``, when capture staged a bundle
     for the unexpected exception) surfaces the local bundle path — without it
-    the evidence would be written and never found.
+    the evidence would be written and never found. ``warnings`` (#1820) are the
+    command's result warnings, e.g. a project title Flow did not keep.
     """
     error: dict[str, Any] = {
         "class": "UnexpectedError",
@@ -167,6 +171,8 @@ def unexpected_payload(
             "path": str(incident_ref.path),
             "artifacts": list(incident_ref.artifacts),
         }
+    if warnings:
+        error["warnings"] = warnings
     return {"status": "fail", "error": error}
 
 
