@@ -170,7 +170,8 @@ def _mask(text: str) -> str:
     shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies,
     multi-line code spans and a ``](`` in prose with no link text are scanned as links, so a
     link-shaped example there is rewritten or fails ``--check`` loudly. Missed without a warning: a
-    link whose ``](`` and destination sit on two lines, and parentheses nested three deep. Upgrade
+    link whose ``](`` and destination sit on two lines, parentheses nested three deep, and an inline
+    link with a parenthesized or unterminated title, which the site renders broken anyway. Upgrade
     only when a page needs one of these. A fence opened inside an HTML comment and closed after it
     is masked on purpose: the site's superfences renders the lines between as a code block.
     """
@@ -180,7 +181,8 @@ def _mask(text: str) -> str:
 
 def _mask_fences(lines: list[str]) -> str:
     # As the site's superfences measured: a fence closes only on a bare line of the same marker,
-    # same length; one that never closes renders as text, and no later line opens a fence.
+    # same length; one that never closes renders as text, and no later line opens a fence. A fence
+    # in a blockquote closes before the quote ends at a blank line, or renders as text there.
     out: list[str] = []
     i = 0
     while i < len(lines):
@@ -189,7 +191,18 @@ def _mask_fences(lines: list[str]) -> str:
             out.append(lines[i])
             i += 1
             continue
-        end = next((j for j in range(i + 1, len(lines)) if _closes(lines[j], m[1])), None)
+        quoted = ">" in m[0]
+        end = None
+        for j in range(i + 1, len(lines)):
+            if quoted and not lines[j].strip():
+                break
+            if _closes(lines[j], m):
+                end = j
+                break
+        if end is None and quoted:
+            out.append(lines[i])
+            i += 1
+            continue
         if end is None:
             out.extend(lines[i:])
             break
@@ -198,9 +211,15 @@ def _mask_fences(lines: list[str]) -> str:
     return "".join(out)
 
 
-def _closes(line: str, fence: str) -> bool:
+def _closes(line: str, opener: re.Match[str]) -> bool:
+    # Same marker, no deeper in a blockquote: a quoted ``` inside a plain fence is its content.
     m = _FENCE.match(line)
-    return bool(m) and m[1] == fence and not line[m.end() :].strip()
+    return (
+        bool(m)
+        and m[1] == opener[1]
+        and m[0].count(">") <= opener[0].count(">")
+        and not line[m.end() :].strip()
+    )
 
 
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:

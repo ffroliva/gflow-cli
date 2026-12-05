@@ -411,6 +411,19 @@ def test_a_link_outside_the_repository_is_left_as_written(
         ("``` `x` [L](A.md)\n\n```\n[M](B.md)\n```\n\n[N](C.md)\n", ["A.md", "C.md"]),
         ("```\n[X](B.md)\n```\n\n```\n[Y](C.md)\n\n[L](A.md)\n", ["C.md", "A.md"]),
         ("> ```\n> [X](B.md)\n> ```\n\n[L](A.md)\n", ["A.md"]),
+        # A closer sits no deeper in a blockquote than its opener.
+        (
+            "```markdown\n> ```python\n> x\n> ```\n```\n\n[a](mid.md)\n\n"
+            "```bash\nls\n```\n[b](A.md)\n",
+            ["mid.md", "A.md"],
+        ),
+        ("```\n[X](B.md)\n> ```\n\n[L](A.md)\n", ["B.md", "A.md"]),
+        ("> ```\n> [X](B.md)\n```\n\n[L](A.md)\n", ["A.md"]),
+        # A blockquoted fence that does not close before the quote ends renders as text.
+        (
+            "> ```\n> [X](B.md)\n\n[M](C.md)\n\n```\n[L](A.md)\n```\n[N](D.md)\n",
+            ["B.md", "C.md", "D.md"],
+        ),
         # A header superfences rejects is text, so a later fence still opens.
         ("``` invalid stuff\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
         ("```py x\n\n~~~\n[c](B.md)\n~~~\n\n[r](A.md)\n", ["A.md"]),
