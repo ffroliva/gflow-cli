@@ -365,6 +365,15 @@ def test_link_destination_edge_cases_are_rewritten_and_checked(
         ('x [l](A.md "a "b" c") y\n', ["A.md"]),
         ('[l](A.md "a) b") [m](B.md)\n', ["A.md", "B.md"]),
         ('[l](A.md "t") and [m](B.md "u")\n', ["A.md", "B.md"]),
+        # A title of any length is consumed whole, on its own line or the next.
+        ('[l](A.md "' + "a" * 300 + ' See [m](missing.md)")\n', ["A.md"]),
+        ('[l](A.md\n"t [m](missing.md)") x\n', ["A.md"]),
+        ("[l](A.md \"\") [m](B.md 'it's')\n", ["A.md", "B.md"]),
+        # A title ends only at its own quote on its own line.
+        ('[l](A.md "t\') [m](B.md) x")\n', ["A.md"]),
+        # The opening quote never closes its own title (an unterminated title; see _mask).
+        ('[l](A.md ") [m](B.md)\n', ["B.md"]),
+        ('[l](A.md "t\n\nu") [m](B.md)\n', ["B.md"]),
     ],
 )
 def test_masking_keeps_links_outside_code_and_comments(source: str, expected: list[str]) -> None:
@@ -521,7 +530,7 @@ def test_many_unclosed_fences_do_not_exhaust_the_stack() -> None:
     [
         # A lazy "<!--.*?-->" regex rescans to the end once per opener: about 10 s.
         "<!--" * 20000 + "\n[L](FOO.md)\n",
-        # An unbounded inline title rescans the rest of the line once per "](": about 30 s.
+        # A lazy inline-title regex rescans the rest of the line once per "](": about 30 s.
         '](a "' * 20000 + "\n[L](FOO.md)\n",
     ],
 )

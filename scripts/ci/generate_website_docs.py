@@ -23,6 +23,7 @@ Usage:
 
 from __future__ import annotations
 
+import bisect
 import html
 import os
 import posixpath
@@ -150,12 +151,17 @@ _OPTION_VALUE = {
 # A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
 # a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
 _CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
-_INLINE = re.compile(
-    r"\]\([ \t]*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+))"
-    # A title ends at the first closing quote followed by ")", so it may hold quotes and ")". Its
-    # length is bounded: unbounded, a line of unclosed titles scans in quadratic time.
-    r"(?:\s+(?:\"[^\n]{0,256}?\"|'[^\n]{0,256}?'))?[ \t]*\)"
+# An inline link's destination, bracketed or bare, tried in that order; then ")" or a title.
+_INLINE_DEST = (
+    re.compile(r"\]\([ \t]*<([^<>\n]*)>"),
+    re.compile(r"\]\([ \t]*((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+)"),
 )
+_INLINE_CLOSE = re.compile(r"[ \t]*\)")
+_TITLE_OPEN = re.compile(r"\s+([\"'])")
+# A title ends at the first closing quote on its line followed by ")", so it may hold quotes and
+# ")". Every such end is found once and bisected: a lazy title regex would rescan the rest of
+# its line once per "](", which is quadratic on a line of unclosed titles.
+_TITLE_END = re.compile(r"([\"'])[ \t]*\)")
 # A definition ends at its optional title; text after the destination makes the line prose.
 _REF_DEF = re.compile(
     r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))"
@@ -194,9 +200,9 @@ def _mask(text: str) -> str:
     destination sit on two lines, parentheses nested three deep, a destination with an
     unbracketed space, a link between an inline ``<!-->`` (an empty comment to the renderer) and
     a later ``-->``, a link after a ``<!--`` opened mid-line and not closed in its block (the
-    renderer shows that opener as text), an ``href`` in raw HTML, an inline title longer than 256
-    characters, and an inline link with a parenthesized or unterminated title, which the site
-    renders broken anyway. Upgrade only when a page needs one
+    renderer shows that opener as text), an ``href`` in raw HTML, an inline title that continues
+    onto the next line, and an inline link with a parenthesized or unterminated title, which the
+    site renders broken anyway. Upgrade only when a page needs one
     of these. A fence opened inside an HTML comment and closed after it is masked on purpose: the
     site's superfences renders the lines between as a code block.
     """
@@ -269,17 +275,48 @@ def _fence_end(lines: list[str], start: int, opener: re.Match[str]) -> tuple[int
     return None
 
 
+def _inline_links(text: str) -> Iterator[tuple[int, int, int]]:
+    """Yield the start, and the destination's span, of each inline link, left to right."""
+    ends: dict[str, list[tuple[int, int]]] = {'"': [], "'": []}
+    for m in _TITLE_END.finditer(text):
+        ends[m[1]].append(m.span())
+    newlines = [m.start() for m in re.finditer("\n", text)]
+    pos = 0
+    while (o := text.find("](", pos)) != -1:
+        pos = o + 1
+        for dest in _INLINE_DEST:
+            if (m := dest.match(text, o)) and (end := _link_end(text, m.end(), ends, newlines)):
+                yield o, *m.span(1)
+                pos = end
+                break
+
+
+def _link_end(
+    text: str, i: int, ends: dict[str, list[tuple[int, int]]], newlines: list[int]
+) -> int:
+    """Where the link whose destination ends at ``i`` ends, or 0 when it is not a link."""
+    if close := _INLINE_CLOSE.match(text, i):
+        return close.end()
+    if not (title := _TITLE_OPEN.match(text, i)):
+        return 0
+    quotes = ends[title[1]]
+    k = bisect.bisect_left(quotes, (title.end(), 0))
+    line = bisect.bisect_left(newlines, title.end())
+    if k == len(quotes) or (line < len(newlines) and quotes[k][0] > newlines[line]):
+        return 0
+    return quotes[k][1]
+
+
 def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
     masked = _mask(text)
     defs = list(_REF_DEF.finditer(masked))
     def_lines = {m.start() for m in defs}  # A definition's title is not a link of its own.
-    inline = [
-        m for m in _INLINE.finditer(masked) if masked.rfind("\n", 0, m.start()) + 1 not in def_lines
+    spans = [
+        (s, e) for o, s, e in _inline_links(masked) if masked.rfind("\n", 0, o) + 1 not in def_lines
     ]
+    spans += [m.span(1 if m[1] is not None else 2) for m in defs]
     hits = []
-    for m in (*inline, *defs):
-        g = 1 if m[1] is not None else 2
-        s, e = m.span(g)
+    for s, e in spans:
         t = text[s:e]
         decoded = _unescape_md(t)  # `&#58;` and `&#47;` hide a scheme or a leading '/'.
         if not t or decoded.startswith("/") or _SCHEME.match(decoded):
