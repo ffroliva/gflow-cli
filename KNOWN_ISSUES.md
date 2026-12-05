@@ -794,8 +794,7 @@ endpoint, a different surface from the `labs.google` tRPC API.
 > because it sends cookies but not that token. The `gflow scene` groundwork now
 > fetches+caches the token and attaches the Bearer to the **`page.request` REST
 > path** (`_post_json` / `_patch_json`, host-scoped to `aisandbox-pa`) so
-> `uploadImage` / `scenes` / `commit` authenticate — see
-> [`docs/superpowers/plans/2026-05-31-l0-bearer-pivot.md`](docs/superpowers/plans/2026-05-31-l0-bearer-pivot.md).
+> `uploadImage` / `scenes` / `commit` authenticate.
 > **Live-verified 2026-05-31:** REST `uploadImage` returns 200
 > (`tests/e2e/test_aisandbox_auth_live.py`, credit-free).
 > **Liberating follow-up:** the same Bearer likely unlocks the `evaluate_fetch`

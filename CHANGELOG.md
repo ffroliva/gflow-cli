@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A negated boolean flag such as `--no-duck` is recorded as typed, in the usage counts and
   in the incident manifest's flag names, instead of as its positive form
   ([#1803](https://github.com/ffroliva/gflow-cli/issues/1803)).
+- Published documentation now links to GitHub's default branch (`develop`) for repository
+  files and directories outside the site mirror. CI reports broken relative links with their page and line number (#1755).
 - On `flow.google.com`, a new project can keep its saved title when Flow's
   rename reply is missing and readback confirms the project. Generation uses that
   project and warns about the title: `image t2i`/`i2i --json` and the MCP image,
