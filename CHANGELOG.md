@@ -35,13 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every command that creates or renames a Flow project reports when Flow saves a
   different title from the requested one, with the `project_title_unconfirmed` warning
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,
-  `project rename`, `image upload` without `--project`, `video t2v`/`i2v`/`r2v` with
-  `--project-name`, and `video extend` and `video edit` when they create the project add it
-  to their `--json` `warnings` and print it on the console. `gflow run` and a multi-prompt
-  `image t2i` print it under their summary table. A video command that fails after creating
-  its project carries it as a `warnings` member of the `--json` error object, or prints it
-  before the error. Under `-o id`, stdout stays the bare id and the warning goes to stderr.
-  A run whose title Flow kept has no `warnings` key.
+  `project rename`, `image upload` without `--project`, `video t2v`/`i2v`/`r2v` (titled
+  from `--project-name` or the prompt), and `video extend` and `video edit` when they create
+  the project add it to their `--json` `warnings` and print it on the console. `gflow run`
+  and a multi-prompt `image t2i` print it under their summary table, or before the error
+  when the batch raises. `project create`/`rename` after a failed catalog write, `image
+  upload` after a failed upload, and a video command that fails after creating its project
+  carry it as a `warnings` member of the `--json` error object, the `UnexpectedError` object
+  included, or print it before the error
+  ([#1820](https://github.com/ffroliva/gflow-cli/issues/1820)). Under `-o id`, stdout stays
+  the bare id and the warning goes to stderr. A run whose title Flow kept has no `warnings`
+  key.
 - `project rename` catalogues the title Flow saved, not the requested one. On
   flow.google.com, a rename reply naming another non-empty title is reported once the
   project's saved title reads back the same; a reply the readback does not confirm, or an
