@@ -28,6 +28,20 @@ log = structlog.get_logger(__name__)
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".wmv"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 DEFAULT_CLAUDE_VIDEO_DIR = "C:/development/github/claude-video"
+MIN_PANELS = 1
+MAX_PANELS = 20
+
+
+def parse_panels_option(value: object) -> int:
+    """Read a whole panel count from a CLI option or a JSON value."""
+    if isinstance(value, str) and "_" not in value:
+        try:
+            value = int(value)
+        except ValueError:
+            pass
+    if isinstance(value, int) and not isinstance(value, bool) and MIN_PANELS <= value <= MAX_PANELS:
+        return value
+    raise ValueError(f"panels must be an integer from {MIN_PANELS} to {MAX_PANELS}.")
 
 
 def _is_url(s: str) -> bool:
@@ -77,6 +91,8 @@ def build_instruction(
     config: ToolConfig,
     style: str | None,
     category: DomainCategory | None = None,
+    *,
+    panels: int | None = None,
 ) -> str:
     # The TOML system_template carries ONLY the formula (no trailing marker);
     # build_instruction appends the user-prompt marker EXACTLY ONCE, after any
@@ -90,6 +106,8 @@ def build_instruction(
         log.warning("tool_unknown_style", style=style, category=category)
     if domain is not None:
         parts.append(f"Apply this {domain.name} style vocabulary: {domain.vocabulary}")
+    if panels is not None:
+        parts.append(f"Produce exactly {parse_panels_option(panels)} panels.")
     return "\n\n".join(parts) + "\n\nUser prompt: "
 
 
@@ -171,7 +189,8 @@ def _apply_tool(
     expander: PromptExpander | None = None,
 ) -> ExpansionResult:
     style = options.get("style")
-    instruction = build_instruction(spec.config, style, category)
+    panels = parse_panels_option(options.get("panels")) if "panels" in options else None
+    instruction = build_instruction(spec.config, style, category, panels=panels)
     if expander is None:
         settings = get_settings()
         api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None

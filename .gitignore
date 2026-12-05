@@ -134,3 +134,6 @@ scripts/dev/mcpjam/node_modules/
 # sharpit reports (local `pytest --sharpit` and CI write them at the repo root)
 sharpit-report.json
 sharpit-junit.xml
+
+# Agent run logs and other local-only working notes (skills/workflow)
+.local/

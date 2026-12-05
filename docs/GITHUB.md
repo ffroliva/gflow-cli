@@ -67,12 +67,12 @@ label.
 | Scenario | Action |
 |---|---|
 | Internal PR, all checks green | Review the diff, then squash merge to `develop` when approved. |
-| Forked PR, tests/gitleaks green, Sonar skipped | Review manually, then merge to `develop` if the change is low-risk. Sonar runs on trusted pushes after merge. |
+| Forked PR, tests/gitleaks green, Sonar skipped | Review manually, then merge to `develop` if the change is low-risk and touches none of the paths that the "Recreate or cherry-pick" row below names. Sonar runs on trusted pushes after merge. Review findings are posted on the PR for the contributor to address. |
 | Forked PR, Sonar fails because `SONAR_TOKEN` is empty | Treat as CI configuration behavior, not a code finding. The Sonar job is skipped for forked PRs by design. |
-| Forked PR is large, auth/security-sensitive, or unclear | Recreate or cherry-pick the change onto a maintainer-owned branch and open an internal PR so full trusted CI, including Sonar, can run before merge. |
+| Forked PR changes anything under `src/` or `.github/`, or `pyproject.toml` or `uv.lock` | Recreate or cherry-pick the change onto a maintainer-owned branch and open an internal PR, crediting the contributor (`Based on #N by @user`), so full trusted CI, including Sonar, can run before merge. |
 | PR targets `main` | Ask the contributor to retarget to `develop`, or retarget it as maintainer if appropriate. Re-review after retargeting. |
 | Contributor metadata is unclear | Ask them to amend author identity and add DCO sign-off. Do not add `Signed-off-by:` for them. |
-| Contributor does not respond | Do not merge unclear provenance. Close politely or recreate the fix on a maintainer branch with attribution such as `Reported-by: @user` or `Based on PR #N by @user`. |
+| Contributor does not respond within 7 days of the posted findings | Do not merge unclear provenance. Close politely or recreate the fix on a maintainer branch with attribution such as `Reported-by: @user` or `Based on PR #N by @user`. |
 | Any required test/lint/type/security check fails | Do not merge until fixed or explicitly documented as an external infrastructure issue. |
 
 ## Forked PRs And SonarCloud
@@ -126,10 +126,13 @@ ran on success would let a failed shard merge green.
 
 ## SonarCloud Quality Gate
 
-The gate is evaluated on **new code** (changed lines vs `main`, per
-`sonar.newCode.referenceBranch`). Conditions: new-code coverage ≥ 80 %,
-reliability / security / maintainability rating A, duplicated lines ≤ 3 %, and
-all new security hotspots reviewed.
+The project uses the custom quality gate **`Pristine (AAA, 90% coverage)`**. On a pull request
+it checks **new-code** conditions only, on the lines the PR changes against its target branch
+(`develop`); a branch analysis checks new code against `main`, per
+`sonar.newCode.referenceBranch`, and overall code too. Overall coverage on a PR is enforced by
+CI's `coverage report --fail-under=90` step. Conditions: new-code coverage ≥ 90 % and overall coverage ≥ 90 %
+(**target 95 %**), reliability / security / maintainability rating A (new and overall),
+duplicated lines ≤ 3 %, and all new security hotspots reviewed.
 
 **The gate blocks CI.** `sonar-project.properties` sets
 `sonar.qualitygate.wait=true`, so the scanner polls for the verdict and the
@@ -150,7 +153,7 @@ new-code coverage below the gate:
 
 Excluded files are **still analysed** for bugs and code smells — only the
 coverage metric ignores them. Everything else (CLI, data layer, helpers, REST
-plumbing) must hit 80 % on changed lines: add unit tests, don't widen the
+plumbing) must hit 90 % on changed lines (target 95 %): add unit tests, don't widen the
 exclusion list.
 
 ### Reading a red gate

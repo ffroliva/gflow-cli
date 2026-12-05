@@ -26,6 +26,9 @@ The transition does not repaint the red check, so re-run the Sonar job afterward
 (`gh run rerun <run-id> --job <job-id>`) and read step 1 again.
 
 Project: key `ffroliva_gflow-cli`, org `ffroliva-github` (see `sonar-project.properties`).
+Quality gate: custom `Pristine (AAA, 90% coverage)` (gate ID `168256`) — **90% hard floor**
+on both `new_coverage` and overall `coverage` (**target 95%**), AAA ratings (new and
+overall), duplicated lines ≤ 3%, and 100% new security hotspots reviewed.
 The CI scan sets `sonar.qualitygate.wait=true`, so a **green `SonarCloud analysis`
 check means the gate genuinely passed** — but the gate **API is stale until that
 check finishes**, so always check the GitHub check FIRST.
@@ -65,6 +68,8 @@ New-code issues live on the PR branch, NOT `main`. **Scope every call with
 ```bash
 # Which gate conditions are ERROR:
 GET /api/qualitygates/project_status?projectKey=ffroliva_gflow-cli&pullRequest=<N>
+# Actual coverage against the 90% floor and 95% target (swap &branch=<name> on branches):
+GET /api/measures/component?component=ffroliva_gflow-cli&pullRequest=<N>&metricKeys=new_coverage,coverage
 # New issues (bugs/smells) with file:line + rule + creationDate:
 GET /api/issues/search?componentKeys=ffroliva_gflow-cli&pullRequest=<N>&resolved=false
 # Unreviewed security hotspots:
@@ -73,9 +78,13 @@ GET /api/hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO
 
 **3. Fix by condition — no gaming.**
 
-- **`new_coverage < 80%`** → add **real** unit tests for the uncovered new lines
-  (usually a new orchestration/`_run_*`/helper). There is NO mark-safe shortcut and
-  NEVER widen `sonar.coverage.exclusions` to dodge it.
+- **`new_coverage < 90%` or `coverage < 90%`** (hard floor; **target 95%**) →
+  - Below 90% fails the quality gate: add **real** unit tests for the uncovered lines
+    (usually a new orchestration/`_run_*`/helper). There is NO mark-safe shortcut and
+    NEVER widen `sonar.coverage.exclusions` to dodge it.
+  - Between 90.0% and 94.9% clears the hard gate, but is below the **95% target**: report
+    the gap explicitly in the verdict and close uncovered testable branches where
+    practical without fake tests or exclusion widening.
 - **`new_code_smells` / `new_maintainability_rating` (e.g. S1192 duplicated literal,
   S3776 cognitive complexity)** → fix at source. For a duplicated literal your diff
   merely *touched*, collapse it to one module-scope alias so it falls under the
@@ -94,6 +103,8 @@ GET /api/hotspots/search?projectKey=ffroliva_gflow-cli&pullRequest=<N>&status=TO
 
 - Verdict: **GREEN** (gate passed, zero new issues) or **RED** with the exact failing
   conditions and a fix list (`file:line · rule · what to do`).
+- Measured `new_coverage` and overall `coverage` against the **90% hard floor** and
+  **95% target** (call out any 90.0%–94.9% gap below the 95% target).
 - After any fix: re-confirm via step 1 — green check = gate passed.
 
 ## Pipeline Continuation (Next Step Handoff)

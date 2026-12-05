@@ -153,10 +153,10 @@ block on them. This is a proxy, not the gate: SonarCloud in CI remains authorita
 uv run pyright src
 ```
 
-**6. Tests + coverage** (report only)
+**6. Tests + coverage** (report only — 90% hard floor, **95% target**)
 
 ```bash
-uv run python -m pytest -q --cov=gflow_cli --cov-fail-under=80
+uv run python -m pytest -q --cov=gflow_cli --cov-fail-under=90
 ```
 
 ## Output
