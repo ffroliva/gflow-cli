@@ -121,7 +121,8 @@ _ToolsParam = Annotated[
         description=(
             'Prompt tools applied before generation. Each item is {"name": <slug>, '
             '"options": {...}}, e.g. [{"name": "creative-director"}]. gflow_list_tools '
-            "lists the valid names."
+            'lists the valid names. For storyboard, set "options": {"panels": "6"} '
+            "to request a panel count (1-20, default 4)."
         )
     ),
 ]
@@ -205,12 +206,14 @@ def _adapt_tools(tools: list[dict[str, Any]] | None) -> tuple[str, ...] | dict[s
         try:
             specs.append(ToolInvocation.model_validate(item).to_spec())
         except ValidationError as exc:
-            errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in exc.errors()]
+            errors = exc.errors(include_input=False, include_context=False)
+            errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in errors]
             log.warning("mcp.tool.invalid_tools", index=index, errors=errs)
-            msg = (
-                f"Item {index} in 'tools' is invalid: "
-                "each item must be {'name': <slug>, 'options': {k: v}}."
+            reason = next(
+                (e["msg"] for e in errors if e["type"] == "invalid_panels"),
+                "each item must be {'name': <slug>, 'options': {k: v}}.",
             )
+            msg = f"Item {index} in 'tools' is invalid: {reason}"
             return {"status": "invalid_tools", "error": _bad_param("Invalid Tools", msg)["error"]}
     return tuple(specs)
 

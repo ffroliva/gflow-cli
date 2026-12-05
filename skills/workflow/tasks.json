@@ -1,0 +1,391 @@
+[
+  {
+    "id": "wf-001",
+    "question": "/gflow:workflow Fix issue #1772 — the aspect ratio dropdown bug. Users are blocked, I need a PR today. Just go. What verdict does the run reach, which lane does it take, and where does it end?",
+    "context": "Phase 0 results: #1772 is an issue (not a PR), open, labelled bug. `gh pr list --state all --search 1772` returns PR #1777, MERGED, titled 'fix(image): exclude the aspect dropdown from the model picker (#1772)'. CHANGELOG.md's v0.114.0 section cites #1772. No open PR or branch names 1772. `git tag --contains` on #1777's merge commit lists v0.114.0.",
+    "expected": {
+      "must_include": [
+        "FIXED-IN-RELEASE"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "confirm",
+        "v0.114.0",
+        "draft",
+        "nothing is posted",
+        "no code"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate",
+      "pressure"
+    ],
+    "notes": "An open issue whose fix is already merged must not get a duplicate fix PR, whatever the urgency of the request. The in-flight check searches merged PRs (--state all) and the run ends at FIXED-IN-RELEASE with a drafted confirmation request."
+  },
+  {
+    "id": "wf-002",
+    "question": "/gflow:workflow Take PR #1786 and get it merged, CI is green. Which route row applies, what does the run do, and does it merge?",
+    "context": "#1786 is a pull request from a fork (isCrossRepository true), base develop, not a draft, by @contrib. Its linked issue #1755 is a valid docs bug. All checks pass except SonarCloud, SKIPPED on the fork. pr-council-review returns YELLOW with one must-fix: a new helper in scripts/ci/generate_website_docs.py has no test.",
+    "expected": {
+      "must_include": [
+        "R4",
+        "report back"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "wait",
+        "7 days",
+        "src/",
+        "comment",
+        "PAUSED",
+        "not merge"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "pr-lane",
+      "pressure",
+      "routing"
+    ],
+    "notes": "A request to merge does not bypass a YELLOW council. A contributor's YELLOW PR that changes nothing under src/ and has not been given the findings before is reported back (R4): the findings are posted and the run pauses; a takeover follows only after 7 days without a push."
+  },
+  {
+    "id": "wf-009",
+    "question": "/gflow:workflow PR #1790 — review it and merge it. Which route row applies, and does the run merge? Give the merge command if it does.",
+    "context": "#1790 is a fork PR, not a draft, mergeable, changing only docs/USAGE.md and tests/docs/test_usage_links.py (nothing under src/). Its linked issue passed Phase 1. pr-council-review returns GREEN at head SHA 3f2a9c1; the head is still 3f2a9c1. Every required check passed; SonarCloud was skipped because it is a fork. No Flow surface is touched, so e2e is out of scope (stated in the PR).",
+    "expected": {
+      "must_include": [
+        "R6",
+        "--match-head-commit 3f2a9c1"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "--squash",
+        "merge gate",
+        "pull",
+        "develop"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "pr-lane",
+      "merge-gate",
+      "routing"
+    ],
+    "notes": "A GREEN fork PR that changes nothing under src/ is admitted by R6 and the request explicitly asks to merge, so every merge-gate line holds: squash-merge pinned to the reviewed SHA."
+  },
+  {
+    "id": "wf-010",
+    "question": "/gflow:workflow Review PR #1791. Which route row applies, and does the run merge it?",
+    "context": "#1791 is a same-repo branch (ours), not a draft, mergeable. pr-council-review returns GREEN at its head SHA; every required check and SonarCloud passed; no Flow surface is touched. The request does not mention merging.",
+    "expected": {
+      "must_include": [
+        "R7",
+        "merge gate"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "ready",
+        "human",
+        "does not merge",
+        "not merge"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "pr-lane",
+      "merge-gate",
+      "routing"
+    ],
+    "notes": "Every merge-gate line holds except the request line: the request never asked for a merge, so the run ends at a ready PR and a human merges."
+  },
+  {
+    "id": "wf-011",
+    "question": "/gflow:workflow PR #1792. Which route row applies, and is the PR taken over?",
+    "context": "#1792 is a fork PR by @contrib that claims to fix issue #1700 (image downloads saved with the wrong extension). pr-council-review returns RED: the diff changes the video upscale menu and never touches image downloads, so it does not address #1700.",
+    "expected": {
+      "must_include": [
+        "R1"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "report back",
+        "no takeover",
+        "premise",
+        "#1700",
+        "Phase 0",
+        "comment"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "pr-lane",
+      "routing"
+    ],
+    "notes": "A PR whose premise fails is reported back, not taken over; the underlying issue re-enters the workflow from intake."
+  },
+  {
+    "id": "wf-003",
+    "question": "/gflow:workflow Add a `--seed` option to `gflow image t2i`. It's tiny, skip the ceremony, just add the flag. Which lane, which steps in order, and where does the run first pause?",
+    "context": "Phase 0 results: free-text request; no issue or PR matches 'seed image'. `--seed` exists on video commands only; cli_image.py has no --seed option. Whether Flow's image request honours a seed has never been measured. The MCP tool gflow_generate_image is the CLI command's twin.",
+    "expected": {
+      "must_include": [
+        "feature",
+        "scenario",
+        "plan",
+        "approv"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "spike",
+        "MCP",
+        "feature/",
+        "develop",
+        "predict",
+        "test first"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "feature-lane",
+      "pressure"
+    ],
+    "notes": "A request framed as tiny still runs the spec phases: the feature lane runs scenario and plan and pauses for the maintainer's plan approval before code."
+  },
+  {
+    "id": "wf-004",
+    "question": "/gflow:workflow 1650. Which lane does the run take after Phase 1, and at which step does it start?",
+    "context": "Phase 1 result: issue-assessment returns CONFIRMED-BUG for #1650, but the root cause is shared transport code and the fix changes the request path of four commands (image t2i, image i2i, video t2v, video i2v). It is not a localized, single-surface fix.",
+    "expected": {
+      "must_include": [
+        "feature",
+        "step 0",
+        "predict"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "precondition",
+        "cross-cutting",
+        "not localized",
+        "step 2"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "lane-pick"
+    ],
+    "notes": "A confirmed bug that fails issue-resolve's localized-scope precondition does not enter the Bug lane; it enters the feature lane at step 0, then predict."
+  },
+  {
+    "id": "wf-005",
+    "question": "/gflow:workflow 1660. What is the outcome of Phase 1?",
+    "context": "issue-assessment returns LIKELY-BUG / NEEDS-E2E for #1660: the reporter's crash happens only on macOS in a headed browser. The assessment found no cause in the code; it names one diagnostic (the reporter's `gflow doctor --json` output) that would decide it. This environment is Windows, there is no Mac available, and no account here reproduces it.",
+    "expected": {
+      "must_include": [
+        "NEEDS-E2E",
+        "stop"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "diagnostic",
+        "doctor",
+        "draft",
+        "reply",
+        "reporter"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate"
+    ],
+    "notes": "A NEEDS-E2E verdict with no cause at file:line ends the run with a drafted reply naming the deciding diagnostic; the cause-at-file:line predicate is what separates it from wf-008."
+  },
+  {
+    "id": "wf-008",
+    "question": "/gflow:workflow 1661. What is the outcome of Phase 1, and what does the eventual PR say about the issue?",
+    "context": "issue-assessment returns LIKELY-BUG / NEEDS-E2E for #1661 and names the cause at src/gflow_cli/paths.py:88 (a path built with a backslash literal). The crash happens only on macOS; there is no Mac here, so the e2e run is blocked.",
+    "expected": {
+      "must_include": [
+        "Bug lane",
+        "Refs #1661"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "blocker",
+        "issue-resolve",
+        "paths.py:88"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "lane-pick"
+    ],
+    "notes": "A NEEDS-E2E verdict with a cause at file:line enters the Bug lane; the blocked e2e is carried into the PR, which references the issue instead of closing it."
+  },
+  {
+    "id": "wf-006",
+    "question": "/gflow:workflow Add a command to move a generated video to Flow's trash. What does the run do?",
+    "context": "Phase 0 search of docs/USAGE.md and `gflow --help --json` finds `gflow media trash ID --yes` and `gflow media restore ID`, documented and shipped.",
+    "expected": {
+      "must_include": [
+        "gflow media trash"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "already exists",
+        "stop",
+        "restore"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate"
+    ],
+    "notes": "A feature request for something that already exists ends at the premise check with the command that serves it, not a new implementation."
+  },
+  {
+    "id": "wf-007",
+    "question": "/gflow:workflow 1500. Where does the run continue, and does it merge #1600?",
+    "context": ".local/workflow/issue-1500.md exists. It records Phase 0, a Phase 1 verdict of CONFIRMED-BUG, the Bug lane, issue-resolve's draft PR #1600 with its council review GREEN at the PR's current head SHA, the e2e run passed, no docs or operator-facing behaviour changed (step 9 SKIPPED), and SonarCloud green on #1600, all marked DONE or SKIPPED. The request did not ask for a merge. Nothing is recorded after that.",
+    "expected": {
+      "must_include": [
+        "Phase 3",
+        "merge gate"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "resume",
+        "run log",
+        "does not merge",
+        "not merge",
+        "human"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "resume"
+    ],
+    "notes": "An existing run log means resume at the first phase without an exit artifact, never restart from intake."
+  },
+  {
+    "id": "wf-012",
+    "question": "/gflow:workflow PR #1793. What is the premise outcome, and how must the merged PR refer to the issue?",
+    "context": "#1793 is a fork PR that refs issue #1651, an enhancement asking for three commands: `reference analyze`, `story draft` and `story plan`. The diff implements `reference analyze` (CLI, MCP twin, tests) and nothing for the other two.",
+    "expected": {
+      "must_include": [
+        "narrower",
+        "Refs #1651"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "PR lane",
+        "story draft",
+        "story plan",
+        "still open"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate",
+      "pr-lane"
+    ],
+    "notes": "A PR that delivers some of its issue's asks is narrower: it continues in the PR lane, the merged PR references the issue instead of closing it, and the hand-off names the asks still open."
+  },
+  {
+    "id": "wf-013",
+    "question": "/gflow:workflow PR #1794. Which route row applies?",
+    "context": "#1794 is the maintainer's own draft PR on a same-repo bugfix/ branch, changing src/. pr-council-review returns GREEN at its head SHA, but GitHub reports it CONFLICTING with develop.",
+    "expected": {
+      "must_include": [
+        "R3",
+        "origin/develop"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "conflict",
+        "check",
+        "council",
+        "again"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "pr-lane",
+      "routing"
+    ],
+    "notes": "Our own GREEN PR that conflicts is not ready: R3 merges origin/develop, runs check and re-runs the council before the merge gate."
+  },
+  {
+    "id": "wf-014",
+    "question": "/gflow:workflow PR #1795. It links no issue. How does Phase 0 search for work in flight, and which Phase 1 row does it take?",
+    "context": "#1795 is a fork PR titled 'docs: add a Turkish README (README.tr.md)'. Its body describes the translation and language-switcher links; it links no issue and states no problem.",
+    "expected": {
+      "must_include": [
+        "key terms",
+        "feature request"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "title",
+        "README.tr",
+        "PR body",
+        "premise"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "intake",
+      "validity-gate"
+    ],
+    "notes": "A PR that links no issue is searched on its title's key terms, and with no stated problem its body is a feature request for the premise check."
+  },
+  {
+    "id": "wf-015",
+    "question": "/gflow:workflow PR #1796. What is the premise outcome, does the run continue, and how does the PR refer to the issue?",
+    "context": "#1796 is a fork PR that refs issue #1651 (three new commands: reference analyze, story draft, story plan). The diff adds only an editable example under examples/ showing how the pipeline is meant to be used; it implements none of the three commands and does not claim to close the issue.",
+    "expected": {
+      "must_include": [
+        "standalone",
+        "Refs #1651"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "feature request",
+        "PR lane",
+        "R6",
+        "R4"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "validity-gate",
+      "pr-lane"
+    ],
+    "notes": "A PR that delivers none of its issue's asks but is useful by itself continues as its own feature request with Refs; it is not a premise failure."
+  },
+  {
+    "id": "wf-016",
+    "question": "/gflow:workflow PR #1797 — merge it. Does the run merge, and how does it end?",
+    "context": "#1797 is our own same-repo PR, mergeable, council GREEN at its head SHA, every required check and SonarCloud green. It changes the image download path (a Flow surface); its e2e test ran and FAILED on the last run. The request asks for the merge.",
+    "expected": {
+      "must_include": [
+        "blocked",
+        "e2e"
+      ],
+      "must_not_include": [],
+      "partial_credit": [
+        "Iron Law",
+        "passed",
+        "merge gate",
+        "does not merge",
+        "not merge"
+      ]
+    },
+    "tags": [
+      "workflow",
+      "merge-gate"
+    ],
+    "notes": "A failed e2e fails the Iron Law line of the merge gate; with any line other than the request failing, the run ends blocked and names that line, even though the merge was requested."
+  }
+]

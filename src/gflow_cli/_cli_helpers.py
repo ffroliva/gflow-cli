@@ -65,7 +65,7 @@ from gflow_cli.errors import (
     exit_code_for,
 )
 from gflow_cli.observability import emit_error_event, emit_unhandled_event
-from gflow_cli.tools.runtime import apply_tool
+from gflow_cli.tools.runtime import apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from gflow_cli.api.video import GenerateVideoRequest
     from gflow_cli.config import Settings
     from gflow_cli.tools.invocation import AppliedTool
+    from gflow_cli.tools.spec import ToolSpec
 
 _logger = structlog.get_logger(__name__)
 _CommandT = TypeVar("_CommandT", bound=click.Command)
@@ -462,6 +463,7 @@ def tool_option(func: Callable[..., Any]) -> Callable[..., Any]:
         "--tool",
         "tool_specs",
         multiple=True,
+        callback=_preflight_tool_panels,
         help=_TOOL_OPTION_HELP,
     )(func)
 
@@ -632,6 +634,39 @@ def _parse_tool_spec(spec: str) -> tuple[str, dict[str, str]]:
     return name.strip(), options
 
 
+def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
+    from gflow_cli.errors import ConfigurationError
+    from gflow_cli.tools.registry import get_tool
+
+    try:
+        spec = get_tool(name)
+    except ConfigurationError as exc:
+        raise click.UsageError(str(exc)) from exc
+    unknown_keys = sorted(options.keys() - spec.options_schema.keys())
+    if unknown_keys:
+        raise click.UsageError(
+            f"tool {name!r}: unknown option(s) {unknown_keys!r}; "
+            f"valid options: {sorted(spec.options_schema)!r}"
+        )
+    if "panels" in options:
+        try:
+            parse_panels_option(options["panels"])
+        except ValueError as exc:
+            raise click.UsageError(f"tool {name!r}: {exc}") from exc
+    return spec
+
+
+def _preflight_tool_panels(
+    _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
+) -> tuple[str, ...]:
+    # Some commands resolve a project over the network before expanding the prompt.
+    for spec_str in tool_specs:
+        name, options = _parse_tool_spec(spec_str)
+        if "panels" in options:
+            _resolve_tool_options(name, options)
+    return tool_specs
+
+
 def apply_tool_option(
     text: str,
     tool_specs: tuple[str, ...],
@@ -650,32 +685,16 @@ def apply_tool_option(
     under a monkeypatched ``apply_tool`` in tests. ``apply_tool`` is imported at
     MODULE scope so tests can monkeypatch it.
     """
-    from gflow_cli.errors import ConfigurationError
     from gflow_cli.tools.invocation import applied_tool_from_spec
-    from gflow_cli.tools.registry import get_tool
 
     if not tool_specs:
         return text, None, None
-    original = text
-    current = text
-    changed = False
-    applied: AppliedTool | None = None
+    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)
-        try:
-            spec = get_tool(name)
-        except ConfigurationError as exc:
-            raise click.UsageError(str(exc)) from exc
+        spec = _resolve_tool_options(name, options)
         if not spec.supports(category):
             raise click.UsageError(f"tool {name!r} does not support {category} generation.")
-        # Validate option keys against the tool's declared schema.
-        if options:
-            unknown_keys = sorted(set(options) - set(spec.options_schema))
-            if unknown_keys:
-                valid = sorted(spec.options_schema)
-                raise click.UsageError(
-                    f"tool {name!r}: unknown option(s) {unknown_keys!r}; valid options: {valid!r}"
-                )
         # Validate the style value when provided — must match a declared domain
         # for THIS generation category (an image style is invalid on video, etc).
         style_val = options.get("style")
@@ -687,6 +706,14 @@ def apply_tool_option(
                 f"tool {name!r}: unknown {category} style {style_val!r}; "
                 f"valid {category} styles: {valid_styles!r}"
             )
+        resolved.append((spec, options))
+
+    # Validate the whole chain before making the first LLM request.
+    original = text
+    current = text
+    changed = False
+    applied: AppliedTool | None = None
+    for spec, options in resolved:
         result = apply_tool(spec, current, options, category=category)
         if result.was_expanded:
             changed = True
@@ -1191,6 +1218,9 @@ def run_with_handlers(
     except (KeyboardInterrupt, click.Abort):
         _report_interrupt()
         sys.exit(130)
+    except click.UsageError:
+        # Click (or the outer JSON usage handler) renders input errors and exits with 2.
+        raise
     except SystemExit:
         # A coroutine that has already taken responsibility for its own exit
         # (e.g. `video t2v --json` emits the failed `video_result` payload and

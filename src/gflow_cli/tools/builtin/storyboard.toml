@@ -3,11 +3,11 @@ title = "Storyboard Creator"
 description = "Scaffold a cohesive multi-panel storyboard from a narrative concept or scene components."
 category = "both"
 author = "gflow"
-version = "1"
+version = "2"
 requires_env = ["GFLOW_CLI_LLM_API_KEY"]
 
 [options_schema]
-panels = "Number of panels/scenes to generate (default is 4)."
+panels = "Number of storyboard panels to request (1..20, default 4)."
 
 [config]
 banned_keywords = [

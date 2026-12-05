@@ -1695,7 +1695,7 @@ or use this group standalone. Full reference: [TOOLS.md](TOOLS.md) · [PROMPT_EX
 ```text
 gflow tools list [--json]
 gflow tools show NAME
-gflow tools run NAME "INPUT" [--style MODE] [--json]
+gflow tools run NAME "INPUT" [--style MODE] [--panels N] [--json]
 ```
 
 - **`list`** — registered tools (name, title, category, description). Includes your own
@@ -1707,8 +1707,10 @@ gflow tools run NAME "INPUT" [--style MODE] [--json]
 ```bash
 gflow tools list
 gflow tools show creative-director
-# Preview an expansion (needs GFLOW_CLI_LLM_API_KEY or _BASE_URL); never fatal
+# Preview an expansion (needs GFLOW_CLI_LLM_API_KEY or _BASE_URL)
 gflow tools run creative-director "a cat on a couch" --style cinema --json
+# Request six storyboard panels (1..20, default 4)
+gflow tools run storyboard "a rooftop chase" --panels 6
 ```
 
 To author your own tool, drop a TOML in `<GFLOW_CLI_HOME>/tools/` — see

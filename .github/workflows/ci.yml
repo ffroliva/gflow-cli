@@ -485,7 +485,7 @@ jobs:
         run: |
           uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
           uv run --no-sync coverage xml -o coverage.xml
-          uv run --no-sync coverage report --format=total
+          uv run --no-sync coverage report --format=total --fail-under=90
 
       # Upload coverage XML so the sonar job can consume it. It must come from the
       # Chromium-installing 3.13 shards: the real-DOM fixture tests skip everywhere

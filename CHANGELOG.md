@@ -11,6 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `gflow auth open [--profile NAME] [--browser auto|chrome|internal] [--url URL]` opens a headed browser on an existing managed profile without auto-closing, holding `ProfileLease` and matching the profile's launch flags (`login_launch_kwargs`) until the user closes the window or presses `Ctrl-C`; updated `VIDEO_CONSENT_REMEDIATION` and auth docs to point to `gflow auth open` first ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).
 
+### Changed
+
+- A usage error found while a generation command runs (an unknown `--tool`, a tool that does
+  not support the generation category, an unknown tool option or style) now exits with code 2
+  and the usage message, as other usage errors do. It previously exited with code 1 and an
+  "Unexpected error" report ([#1754](https://github.com/ffroliva/gflow-cli/issues/1754)).
+
+### Fixed
+
+- The storyboard tool now sends the requested panel count to the model for inline `--tool`,
+  standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
+  and defaults to 4 (#1754).
+- `gflow video extend` (and its MCP twin `gflow_extend_video`) on flow.google.com now saves
+  the extension when Flow's finished reply names no video URL and one of its loads of the
+  clip's route lists the extension's version within 120 seconds (previously 45). The download
+  fallback re-opens the route until that version is listed, and never saves an older version
+  in its place. When no load within the wait lists it, the command still exits 6. A load that lists records but not
+  that version ends after the listing grace (and at least half a second); these reloads do
+  not count against the three loads allowed for a lost status reply, and
+  `gflow data media --check` is unchanged (#1769).
+
 ## [0.114.0] — 2026-12-04
 
 ### Added

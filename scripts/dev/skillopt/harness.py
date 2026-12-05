@@ -128,7 +128,9 @@ def score_response(response: str, expected: dict[str, Any]) -> tuple[float, list
     penalty = min(len(forbidden_hits) * 0.3, 0.9)
 
     bonus_hits = [p for p in partial_credit if p.lower() in resp_lower]
-    bonus = min(len(bonus_hits) * 0.1, 0.3)
+    # Partial credit rewards extra detail; it never stands in for a missed requirement
+    # (two requirements, one missed, three bonus terms would otherwise reach 0.80).
+    bonus = 0.0 if misses else min(len(bonus_hits) * 0.1, 0.3)
 
     # Rounded because the grade is compared against a hard >= 0.8 threshold and
     # 1.0 - 0.3 + 0.1 is 0.7999999999999999 in binary float — a task scoring
