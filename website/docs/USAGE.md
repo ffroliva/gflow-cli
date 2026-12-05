@@ -73,6 +73,7 @@ Commands:
   mcp       MCP server over stdio (run) + client-config generator (setup).
   serve     MCP server over Streamable HTTP at /mcp.
   update    Upgrade gflow-cli in place via uv tool / pipx / pip (--check to only report).
+  feedback  Draft a GitHub issue from the newest local incident bundle (sends no incident data).
 ```
 
 Global flags:
@@ -2456,6 +2457,25 @@ gflow telemetry off [--delete]
 - **`gflow telemetry off [--delete]`** — Stops local counting and weekly uploads (writes `<home>/telemetry.off`). `--delete` also removes the local usage data. `GFLOW_CLI_TELEMETRY=0` or `DO_NOT_TRACK=1` do the same without a command.
 
 These commands spend no credits and make no network requests themselves. The upload runs from other gflow commands, in a detached background process.
+
+## `gflow feedback`
+
+Drafts a GitHub issue from the newest complete incident bundle, or from the bundle with
+`INCIDENT_ID`, and prints the title, the Markdown body and a URL that opens the
+repository's Bug report form, prefilled. It sends no incident data, starts no process for the draft and opens no
+browser; the form is reviewed before anything is filed. 0 credits, no Flow account.
+
+```text
+gflow feedback [INCIDENT_ID] [--json]
+```
+
+The body holds allow-listed manifest fields only: versions, OS, the command and its flag
+names (never values), the error class, exit code and the Flow host served, never a project
+or media id; the incident id is a local correlation id. A value gflow does not write (outside
+its enum, class set or pattern) renders `unknown`. `--json` returns `{status, title, body, url}`; the MCP twin `gflow_feedback` returns the same
+draft. Exit 2: unsafe incident id, nothing read. Exit 11: no complete bundle, or a linked
+incidents folder, with a message naming `GFLOW_CLI_INCIDENT_CAPTURE`. Details:
+[DEBUGGING § Filing an issue from a bundle](DEBUGGING.md#filing-an-issue-from-a-bundle-gflow-feedback).
 
 ## `gflow doctor`
 

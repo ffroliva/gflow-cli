@@ -100,6 +100,7 @@ CLI_TO_MCP: dict[str, str] = {
     "instructions toggle-mode": "gflow_instructions_toggle_mode",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
+    "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
 }
 
 # CLI leaf → reason it deliberately has NO MCP surface. "not yet ported"
