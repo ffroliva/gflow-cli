@@ -60,6 +60,7 @@ from gflow_cli import json_output, profile_store
 from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
 from gflow_cli.config import UiMode, get_settings, reset_settings
+from gflow_cli.diagnostics import CLI_FLAGS
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
@@ -1258,6 +1259,7 @@ def run_with_handlers(
     # manifest's `command`, log correlation) can read it from contextvars —
     # the CLI boundary is the one place that knows it.
     structlog.contextvars.bind_contextvars(cli_command=cli_command)
+    flags_token = CLI_FLAGS.set(_cli_flag_names())
     # Long-lived processes (MCP server, `gflow serve`, the worker, a test
     # session) run many commands. Without this, a finished `video extend`
     # leaves its resume id behind and an unrelated Ctrl+C later prints it.
@@ -1310,6 +1312,23 @@ def run_with_handlers(
         # bodies were `project.createProject`. `sys.exit` raises SystemExit, so this
         # runs on every path out, including the error ones.
         structlog.contextvars.unbind_contextvars("cli_command")
+        CLI_FLAGS.reset(flags_token)
+
+
+def _cli_flag_names() -> tuple[str, ...] | None:
+    """The running command's registered flag names, no values; ``None`` outside Click.
+
+    Best-effort metadata for the incident manifest: it never raises, so it cannot fail
+    the command it describes (it runs before ``run_with_handlers``' ``try``)."""
+    from gflow_cli import telemetry
+
+    ctx = click.get_current_context(silent=True)
+    if ctx is None or not isinstance(root := ctx.find_root().command, click.Group):
+        return None
+    try:
+        return tuple(telemetry.leaf_and_flags(root, ctx.meta.get(telemetry.ARGV_META, []))[1])
+    except Exception:  # noqa: BLE001 — a missing flag list beats a failed command
+        return None
 
 
 # ---------------------------------------------------------------------------

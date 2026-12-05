@@ -482,6 +482,11 @@ def note_host(kind: str | None) -> None:
         _facts()["host"] = _HOSTS[kind]
 
 
+def served_host() -> str | None:
+    """The host noted for this run (``labs`` or ``flow``), or ``None`` when none was observed."""
+    return _facts().get("host")
+
+
 def note_transport(kind: str) -> None:
     """Note the image transport used (closed enum: direct, ui; anything else is ``other``)."""
     _facts()["transport"] = kind if kind in _TRANSPORTS else "other"
@@ -686,12 +691,19 @@ def _command_path(root: click.Group, argv: Sequence[str]) -> tuple[str, click.Co
 
 
 def _option_aliases(leaf: click.Command) -> dict[str, str]:
+    """Each option name -> its long form; ``--no-x`` stays itself, since it means the opposite."""
     options = [p for p in leaf.params if isinstance(p, click.Option)]
     return {
-        name: next((o for o in opt.opts if o.startswith("--")), opt.opts[0])
+        name: next((o for o in names if o.startswith("--")), names[0])
         for opt in options
-        for name in opt.opts + opt.secondary_opts
+        for names in (opt.opts, opt.secondary_opts)
+        for name in names
     }
+
+
+def recordable_flags(command: click.Command) -> frozenset[str]:
+    """Every flag name ``leaf_and_flags`` can record for *command*."""
+    return frozenset(_option_aliases(command).values())
 
 
 def _used_flag_names(argv: Sequence[str], aliases: dict[str, str]) -> list[str]:
