@@ -152,7 +152,8 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     assert off.returncode == 11, f"exit {off.returncode}; stderr tail: {off.stderr[-300:]!r}"
     error = json.loads(off.stdout)["error"]
     assert (error["class"], error["charged"]) == ("ConfigurationError", "no")
-    assert _rows(db) == [(project_id, _STALE, "gflow-cli", _CREATED)], "a refused sync wrote"
+    unchanged = _rows(db) == [(project_id, _STALE, "gflow-cli", _CREATED)]
+    assert unchanged, "a refused sync wrote"  # a boolean: a failure prints no title or id
 
     first = _run(args, env)
     assert first.returncode == 0, f"exit {first.returncode}; stderr tail: {first.stderr[-300:]!r}"
@@ -161,7 +162,8 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     assert summary["pages"] == 1, "paging went on after the wanted project was listed"
     rows = _rows(db)
     assert len(rows) == 1, "a listed project missing from the catalog was inserted"
-    assert rows[0][1] == flow_title, "the row did not take Flow's title"
+    took_flows_title = rows[0][1] == flow_title
+    assert took_flows_title, "the row did not take Flow's title"
     assert rows[0][2:] == ("gflow-cli", _CREATED), "source or created_at moved"
 
     second = _run(args, env)

@@ -110,7 +110,8 @@ def _parse_page(frame: object, *, first: bool) -> tuple[dict[str, str], set[str]
 
 async def _collect(
     read_page: PageReader, wanted: set[str] | None, on_progress: Progress | None
-) -> tuple[dict[str, str], int, bool]:
+) -> tuple[dict[str, str], set[str], int, bool]:
+    """(usable titles, every listed id, pages read, truncated)."""
     titles: dict[str, str] = {}
     listed: set[str] = set()
     seen: set[str] = set()
@@ -122,13 +123,13 @@ async def _collect(
         titles.update(page_titles)
         listed |= page_ids
         if token is None or (wanted is not None and wanted <= listed):
-            return titles, page, False
+            return titles, listed, page, False
         if token in seen:
             log.warning("project_titles.repeated_token", page=page)
-            return titles, page, True
+            return titles, listed, page, True
         seen.add(token)
     log.warning("project_titles.page_cap", pages=MAX_TITLE_PAGES)
-    return titles, MAX_TITLE_PAGES, True
+    return titles, listed, MAX_TITLE_PAGES, True
 
 
 async def sync_project_titles(
@@ -143,7 +144,7 @@ async def sync_project_titles(
     """Read the listing through ``read_page`` (stopping early once every wanted project is
     listed), then write the titles that changed, in one transaction."""
     wanted = set(project_ids) if project_ids else None
-    titles, pages, truncated = await _collect(read_page, wanted, on_progress)
+    titles, listed, pages, truncated = await _collect(read_page, wanted, on_progress)
     catalog = repo.project_titles(profile_name)  # one read, not one per listed project
     changed = {
         pid: title
@@ -153,7 +154,7 @@ async def sync_project_titles(
     if changed and not dry_run:
         repo.update_project_titles(profile_name, changed)
     written = len(changed)
-    summary = TitleSyncSummary(len(titles), pages, written, truncated)
+    summary = TitleSyncSummary(len(listed), pages, written, truncated)
     log.info(
         "project_titles.synced",
         projects_listed=summary.projects_listed,

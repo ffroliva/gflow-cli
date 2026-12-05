@@ -308,7 +308,7 @@ async def test_a_project_listed_with_a_blank_title_still_stops_paging(
     summary = await sync_project_titles(read, repo, "alice", project_ids=["p1", "p2"])
 
     assert read.tokens == [None]
-    assert summary.titles_written == 1
+    assert (summary.projects_listed, summary.titles_written) == (2, 1)  # p2 was listed too
     assert repo.get_project("alice", "p2").title == "Kept"  # type: ignore[union-attr]
 
 

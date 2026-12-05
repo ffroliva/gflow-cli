@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   be read, 6 on a network failure, 1 when Flow refuses the read, 7 when its reply cannot be
   read, 4 on a throttle (HTTP 429), 6 on HTTP 503, and 11 when direct reads are off or a proxy is configured, each with
   `charged: no`. It previously exited 7 on that host (the retired labs listing answers 404);
-  under `auto` with no observed host that exit now suggests running `gflow credits` once. Text
+  under `auto` with no observed host that exit now suggests running
+  `gflow credits user --profile NAME` once. Text
   mode prints `reading page N` per page on stderr. `--json` reports `mode: "titles"`. Media display
   names are not synced on flow.google.com yet ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
 
