@@ -2106,7 +2106,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         resolved_project, title_warnings = await ensure_project(
             client, project_id, project_name or slugify_project_name(prompt)
         )
-        with reported_on_failure(title_warnings):  # #1804
+        with reported_on_failure(title_warnings):  # #1804, catalog write included
             outcome, target = await client.extend_video_migrated(
                 media_id=None if source_video is not None else media_id,
                 source_video=source_video,
@@ -2128,17 +2128,17 @@ async def _extend_migrated_session(  # noqa: PLR0913
                     console=console,
                 ),
             )
-    effective_media = outcome.source_media_id or media_id
-    _record_migrated_extend(
-        recorder,
-        target,
-        profile_name=profile_name,
-        profile_dir=profile_dir,
-        media_id=effective_media,
-        project_id=resolved_project,
-        outcome=outcome,
-        visibility=visibility.value,
-    )
+            effective_media = outcome.source_media_id or media_id
+            _record_migrated_extend(
+                recorder,
+                target,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                media_id=effective_media,
+                project_id=resolved_project,
+                outcome=outcome,
+                visibility=visibility.value,
+            )
     _report_migrated_extend(
         outcome,
         target,

@@ -267,6 +267,45 @@ def test_t2v_failing_after_creating_its_project_still_reports_the_title(
     _assert_failure_carries_the_warning(fmt, result.stdout, result.output, unexpected)
 
 
+@pytest.mark.parametrize("fmt", ["json", "table"])
+def test_extend_whose_catalog_write_fails_unexpectedly_still_reports_the_title(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], fmt: str
+) -> None:
+    """The extend finished; an error other than DataStoreError from recording it keeps the
+    warning (#1804)."""
+    from gflow_cli._cli_helpers import run_with_handlers
+    from gflow_cli.cli_video import _extend_migrated_session
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_video.FlowApiClient", lambda **_kw: _ExtendClient(_project(True))
+    )
+    monkeypatch.setattr(
+        "gflow_cli.cli_video._record_migrated_extend",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError(f"catalog gone {_PRIVATE}")),
+    )
+    configure_logging()
+    with pytest.raises(SystemExit):
+        run_with_handlers(
+            lambda: _extend_migrated_session(
+                profile_name="p",
+                profile_dir=tmp_path,
+                media_id=MEDIA,
+                prompt="go",
+                aspect=None,
+                output_file=tmp_path / "out.mp4",
+                project_id=None,
+                project_name="Wanted",
+                as_json=fmt == "json",
+                recorder=_Recorder(),  # type: ignore[arg-type]
+            ),
+            cli_command="video extend",
+            as_json=fmt == "json",
+            output_format=fmt,
+        )
+    out = capsys.readouterr().out
+    _assert_failure_carries_the_warning(fmt, out, out, unexpected=True)
+
+
 @pytest.mark.parametrize("unexpected", [False, True], ids=["gflow", "unexpected"])
 @pytest.mark.parametrize("fmt", ["json", "table"])
 def test_extend_failing_after_creating_its_project_still_reports_the_title(

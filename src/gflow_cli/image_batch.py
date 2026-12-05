@@ -753,6 +753,18 @@ def _record_row_success(
         )
 
 
+def saved_title(warnings: list[dict[str, str]], project_id: str, requested: str) -> str:
+    """The title Flow saved when it kept another one, else the requested one (#1804)."""
+    return next(
+        (
+            w["saved_title"]
+            for w in warnings
+            if w.get("type") == "project_title_unconfirmed" and w.get("project_id") == project_id
+        ),
+        requested,
+    )
+
+
 async def run_image_batch(
     *,
     profile_dir: Path,
@@ -792,6 +804,7 @@ async def run_image_batch(
     # Uploads whose outcome is unknown (#1009): they may have saved, so never re-upload.
     lost_uploads: dict[str, RpcResponseUnavailableError] = {}
     project_created = project_id is None
+    sink = warning_sink if warning_sink is not None else []
 
     async def image_worker(
         client: Any,
@@ -863,7 +876,7 @@ async def run_image_batch(
             profile_name=_profile_name,
             profile_dir=profile_dir,
             command=_command,
-            project_title=project_title,
+            project_title=saved_title(sink, project_id, project_title),
             reference=reference,
             project_created=project_created,
             reference_file=reference_file,
@@ -886,7 +899,7 @@ async def run_image_batch(
         output_dir=output_dir,
         jitter_range=jitter_range,
         project_id=project_id,
-        warning_sink=warning_sink,
+        warning_sink=sink,
     )
     return sorted(outcomes, key=lambda outcome: outcome.index)
 

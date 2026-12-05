@@ -1333,24 +1333,27 @@ gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
 
-On `flow.google.com`, a newly created or renamed project can keep a title other than
-the one requested: the rename reply is unavailable and gflow can still verify the
-project, or Flow's rename reply names another title and a readback confirms it. The
-command warns about the title and continues with the same project ID. The warning is
+On `flow.google.com`, a project can keep a title other than the one requested. A newly
+created project continues under Flow's title when the title reply is unavailable and gflow
+can still verify the project, or when the reply names another title and a readback
+confirms it. A standalone `project rename` continues only in the second case; a rename
+whose reply is lost still requires confirmation of the requested title. The command warns
+about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
 "message": ...}`. Every command that creates a project under a requested title reports it:
 
 | Command | When it creates the project | Where the warning goes |
 |---|---|---|
 | `project create` | always | `--json` `warnings`, console line |
-| `image t2i`, `image i2i` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `image t2i`, `image i2i` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
 | `image upload` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
-| `video t2v`, `i2v`, `r2v` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
-| `video extend`, `video edit` | a local source file, no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `video t2v`, `i2v`, `r2v` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `video extend`, `video edit` | a local source file, no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
 | `gflow run`, multi-prompt `image t2i` | no `--project`, `GFLOW_CLI_PROJECT` or config `project` | console line under the summary table |
 
 Without `--project-name`, a video command titles the project it creates from the prompt (`video t2v "a sunset"` asks for `a-sunset`), so the warning can
-appear without `--project-name`. A run whose title Flow kept has no `warnings` key.
+appear without `--project-name`. A run whose title Flow kept adds no
+`project_title_unconfirmed` warning; other warnings, such as an aspect warning, are unaffected.
 
 A command that fails after Flow created or renamed its project still reports the title:
 `project create` and `project rename` when the catalog write fails, `image upload` when the
