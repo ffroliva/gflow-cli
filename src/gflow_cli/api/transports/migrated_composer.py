@@ -986,6 +986,28 @@ async def _recover_rename(
     return persisted_title
 
 
+async def _confirmed_echo(page: Page, project_id: str, echoed: object, title: str) -> str:
+    """The title a rename reply names; another than ``title`` only once a readback agrees (#1804).
+
+    An empty or non-string echo, or another title the saved one does not confirm, is a
+    wire-format error."""
+    mismatch = WireFormatError(
+        detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
+        route=f"batchexecute:{RENAME_PROJECT_RPC}",
+    )
+    if not isinstance(echoed, str) or not echoed.strip():
+        raise mismatch
+    if echoed == title:
+        return title
+    try:
+        saved_title, _ = await _project_snapshot(page, project_id)
+    except Exception as exc:  # noqa: BLE001 - an unconfirmed echo stays a wire-format error
+        raise mismatch from exc
+    if saved_title != echoed:
+        raise mismatch
+    return echoed
+
+
 async def rename_project(
     page: Page,
     project_id: str,
@@ -1049,20 +1071,8 @@ async def rename_project(
             return saved
         payload = [saved]
     echo = _as_list_any(payload)
-    echoed: object = echo[0] if echo else None
-    mismatch = WireFormatError(
-        detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
-        route=f"batchexecute:{RENAME_PROJECT_RPC}",
-    )
-    if not isinstance(echoed, str) or not echoed.strip():
-        raise mismatch
-    if echoed != title:  # #1804: another title is reported only once the saved title confirms it
-        try:
-            saved_title, _ = await _project_snapshot(page, project_id)
-        except Exception as exc:  # noqa: BLE001 - an unconfirmed echo stays a wire-format error
-            raise mismatch from exc
-        if saved_title != echoed:
-            raise mismatch
+    echoed = await _confirmed_echo(page, project_id, echo[0] if echo else None, title)
+    if echoed != title:  # #1804: the caller reports the title Flow kept
         log.warning(
             "migrated.project_title_unconfirmed",
             project_id=project_id,

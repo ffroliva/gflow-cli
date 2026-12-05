@@ -121,6 +121,7 @@ __all__ = [
     "out_file_option",
     "output_format_option",
     "print_result_warnings",
+    "reported_on_failure",
     "run_with_handlers",
     "safe_path_text",
     "slugify_project_name",
@@ -466,6 +467,16 @@ async def ensure_project(
         return project_id, []
     created = await client.create_project(title=title)
     return created.project_id, created.title_warnings()
+
+
+@contextlib.contextmanager
+def reported_on_failure(warnings: list[dict[str, str]]) -> Iterator[None]:
+    """#1804: a gflow error raised inside carries ``warnings`` to the CLI's error output."""
+    try:
+        yield
+    except GFlowError as exc:
+        exc.result_warnings = warnings or None
+        raise
 
 
 def print_result_warnings(console: Console, warnings: Iterable[Mapping[str, Any]]) -> None:

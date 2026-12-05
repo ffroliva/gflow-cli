@@ -27,6 +27,7 @@ from gflow_cli._cli_helpers import (
     no_max_credits_option,
     out_file_option,
     output_format_option,
+    reported_on_failure,
     resolve_max_credits,
     run_with_handlers,
     set_interrupt_context,
@@ -332,57 +333,57 @@ async def _generate_and_report(
         ) as client:
             if project_name is not None:
                 project_id, title_warnings = await ensure_project(client, project_id, project_name)
+            with reported_on_failure(title_warnings):  # #1804
+                # Resolve @-mentions and expand --tool specs (shared helper).
+                from gflow_cli.services.mentions import resolve_and_apply
 
-            # Resolve @-mentions and expand --tool specs (shared helper).
-            from gflow_cli.services.mentions import resolve_and_apply
+                request = await resolve_and_apply(
+                    client,
+                    request,
+                    path="video",
+                    project_id=project_id,
+                    tool_specs=tool_specs,
+                    quiet=quiet_output,
+                )
 
-            request = await resolve_and_apply(
-                client,
-                request,
-                path="video",
-                project_id=project_id,
-                tool_specs=tool_specs,
-                quiet=quiet_output,
-            )
+                def on_started(started: VideoStarted) -> None:
+                    started_media_ids.append(started.media_id)
+                    try:
+                        recorder.record_started_video(
+                            profile_name=profile_name,
+                            profile_dir=profile_dir,
+                            request=request,
+                            started=started,
+                        )
+                    except DataStoreError as exc:
+                        _warn_persistence_failed_after_success(
+                            exc=exc,
+                            flow_media_id=started.media_id,
+                            local_path=None,
+                        )
 
-            def on_started(started: VideoStarted) -> None:
-                started_media_ids.append(started.media_id)
-                try:
-                    recorder.record_started_video(
-                        profile_name=profile_name,
-                        profile_dir=profile_dir,
-                        request=request,
-                        started=started,
-                    )
-                except DataStoreError as exc:
-                    _warn_persistence_failed_after_success(
-                        exc=exc,
-                        flow_media_id=started.media_id,
-                        local_path=None,
-                    )
+                # #546 rename self-healing: on an i2v frame picker miss the
+                # transport re-fetches the project listing for the CURRENT name.
+                # Shared bridge with the image path; None when there is no project
+                # id (t2v scratch projects) — today's behavior then holds. The
+                # kwarg is passed only when a resolver exists, so duck-typed
+                # client fakes keep their pre-#546 signatures.
+                from gflow_cli.cli_image import wire_refresh_resolver
 
-            # #546 rename self-healing: on an i2v frame picker miss the
-            # transport re-fetches the project listing for the CURRENT name.
-            # Shared bridge with the image path; None when there is no project
-            # id (t2v scratch projects) — today's behavior then holds. The
-            # kwarg is passed only when a resolver exists, so duck-typed
-            # client fakes keep their pre-#546 signatures.
-            from gflow_cli.cli_image import wire_refresh_resolver
-
-            name_resolver = wire_refresh_resolver(
-                client, profile_name=profile_name, project_id=project_id
-            )
-            resolver_kw: dict[str, Any] = (
-                {} if name_resolver is None else {"name_resolver": name_resolver}
-            )
-            result = await client.generate_video(
-                req=request,
-                project_id=project_id,
-                out_dir=out_dir,
-                download=True,
-                on_started=on_started,
-                **resolver_kw,
-            )
+                name_resolver = wire_refresh_resolver(
+                    client, profile_name=profile_name, project_id=project_id
+                )
+                resolver_kw: dict[str, Any] = (
+                    {} if name_resolver is None else {"name_resolver": name_resolver}
+                )
+                result = await client.generate_video(
+                    req=request,
+                    project_id=project_id,
+                    out_dir=out_dir,
+                    download=True,
+                    on_started=on_started,
+                    **resolver_kw,
+                )
 
         result = _relocate_and_record_completed_video(
             recorder,
@@ -397,8 +398,6 @@ async def _generate_and_report(
             cloud_info_fn=cloud_info_from_path,
         )
     except Exception as exc:
-        if title_warnings and isinstance(exc, GFlowError):
-            exc.result_warnings = title_warnings  # #1804: the error output still reports it
         # #341: persist the failure before re-raising — the STARTED row (if
         # on_started fired) is updated to FAILED, else a fresh row is inserted.
         record_failed_operation_safe(
@@ -2100,16 +2099,13 @@ async def _extend_migrated_session(  # noqa: PLR0913
     )
     path_key = source_video.stem if source_video is not None else media_id
     out_path = output_file or extend_output_path(get_settings().output_dir, media_id=path_key)
-    quiet_output = as_json or output_format in (
-        OutputFormat.JSON.value,
-        OutputFormat.ID.value,
-    )
+    quiet_output = as_json or output_format in (OutputFormat.JSON.value, OutputFormat.ID.value)
     visibility = ui_surface_visibility(get_settings(), "video extend")
     async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
         resolved_project, title_warnings = await ensure_project(
             client, project_id, project_name or slugify_project_name(prompt)
         )
-        try:
+        with reported_on_failure(title_warnings):  # #1804
             outcome, target = await client.extend_video_migrated(
                 media_id=None if source_video is not None else media_id,
                 source_video=source_video,
@@ -2131,9 +2127,6 @@ async def _extend_migrated_session(  # noqa: PLR0913
                     console=console,
                 ),
             )
-        except GFlowError as exc:
-            exc.result_warnings = title_warnings or None  # #1804: the error output reports it
-            raise
     effective_media = outcome.source_media_id or media_id
     _record_migrated_extend(
         recorder,
