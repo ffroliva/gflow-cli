@@ -158,6 +158,26 @@ def test_project_create_json(
         assert payload["title"] == "JSON Project"
 
 
+def test_project_create_json_warns_when_flow_keeps_another_title(
+    runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    mock_client = AsyncMock()
+    mock_client.create_project.return_value = ProjectInfo(
+        project_id="proj-202", title="Flow default", title_unconfirmed=True
+    )
+    mock_client.__aenter__.return_value = mock_client
+    with (
+        patch("gflow_cli.cli_project.FlowApiClient", return_value=mock_client),
+        patch("gflow_cli.cli_project._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_project._make_provider_dir", return_value=db_path.parent / "profile"),
+    ):
+        result = runner.invoke(main, ["project", "create", "--name", "Requested", "--json"])
+    payload = json.loads(result.output)
+    assert payload["warnings"][0]["type"] == "project_title_unconfirmed"
+    assert payload["warnings"][0]["saved_title"] == "Flow default"
+
+
 def test_project_rename_dual_side(
     runner: CliRunner, db_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

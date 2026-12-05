@@ -1337,6 +1337,9 @@ warns about the title and continues with the same project ID; `image t2i` and
 "saved_title": ..., "message": ...}` to their `--json` `warnings`. A standalone `project rename`
 still requires confirmation of the requested title.
 
+`project create` includes this warning in its JSON output and prints it to the
+console when Flow saves a different title.
+
 ## Batch video generation (shell loop)
 
 `gflow video` has no `batch` subcommand — a manifest-driven video runner

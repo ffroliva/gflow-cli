@@ -157,7 +157,7 @@ async def _run_create_project(
     profile_name: str,
     provider_dir: Path,
     title: str | None,
-) -> tuple[str, str]:
+) -> tuple[str, str, list[dict[str, str]]]:
     async with FlowApiClient(profile_dir=provider_dir) as client:
         info = await client.create_project(title=title)
         repo = DataRepository(DataStore.open(_db_path()))
@@ -170,7 +170,7 @@ async def _run_create_project(
             source="gflow-cli",
         )
         repo.upsert_project(rec)
-        return info.project_id, info.title
+        return info.project_id, info.title, info.title_warnings()
 
 
 @spends_credits(False)
@@ -186,7 +186,9 @@ def create_subcommand(
     provider_dir = _make_provider_dir(profile_name)
 
     async def _act() -> None:
-        project_id, project_title = await _run_create_project(profile_name, provider_dir, title)
+        project_id, project_title, title_warnings = await _run_create_project(
+            profile_name, provider_dir, title
+        )
         if output_format == "json":
             json_output.emit(
                 {
@@ -194,6 +196,7 @@ def create_subcommand(
                     "project_id": project_id,
                     "title": project_title,
                     "profile": profile_name,
+                    **({"warnings": title_warnings} if title_warnings else {}),
                 }
             )
         elif output_format == "id":
@@ -203,6 +206,10 @@ def create_subcommand(
                 f"[green]Project created:[/green] [bold]{project_id}[/bold] "
                 f"(title: {project_title})"
             )
+            from gflow_cli.api.image import describe_result_warning
+
+            for warning in title_warnings:
+                console.print(f"[yellow]Warning:[/yellow] {describe_result_warning(warning)}")
 
     run_with_handlers(
         _act,

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `project create` reports when Flow saves a different title from the requested
+  one, including in JSON output (#1804).
+
 ### Added
 
 - **A daily `flow-changelog` job opens one issue per new entry on
