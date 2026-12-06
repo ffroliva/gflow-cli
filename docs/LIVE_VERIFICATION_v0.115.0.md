@@ -67,8 +67,10 @@ cut from (the release branch adds the version bump, the release documents and, m
   54 skipped, 0 failed, coverage 95 %, 735.10 s.
 - Re-run on the release branch at `b1c3b96c`, after `develop` (#1830) was merged into it: every
   `/gflow:check` gate above passes; offline suite (`-n 4 --dist worksteal`): 12,544 passed,
-  54 skipped, 0 failed, coverage 95 %, 971.81 s. The commits after it change documentation and
-  the LobeHub manifest's `gflow_feedback` description only.
+  54 skipped, 0 failed, coverage 95 %, 971.81 s. The commits after it change documentation,
+  the LobeHub manifest's `gflow_feedback` description, and (#1833, merged from `develop`) help
+  text, comments and tests only; the gates and the tests that read those files were re-run on the
+  tagged commit.
 - `/gflow:doc-review`: mechanical sections pass (352 files, 0 broken links; mirror in sync, nav
   complete; no private identifiers; release artifacts complete). Council: completeness YELLOW,
   cross-reference YELLOW, drift YELLOW, no RED. Fixed before the tag: the direct project create
