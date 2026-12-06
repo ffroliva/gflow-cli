@@ -115,7 +115,7 @@ CRLF_HOME = b"# machine settings\r\nGFLOW_CLI_CONCURRENCY=2\r\n"
 def files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     """``(<home>/.env, ./.env)`` in an empty home and working directory, environment scrubbed."""
     for name in list(os.environ):
-        if is_gflow_key(name) or name.upper() == "DO_NOT_TRACK":
+        if is_gflow_key(name) or name.upper() in {*REGISTRY, "DO_NOT_TRACK"}:
             monkeypatch.delenv(name)
     home, work = tmp_path / "home", tmp_path / "work"
     home.mkdir()
