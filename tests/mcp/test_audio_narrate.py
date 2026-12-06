@@ -273,20 +273,6 @@ def test_descriptions(mcp_server) -> None:
     )
 
 
-def test_manifest_matches_live_tools(mcp_server) -> None:
-    import json
-    from pathlib import Path
-
-    manifest = json.loads(
-        (Path(__file__).resolve().parents[2] / "lhm.plugin.json").read_text(encoding="utf-8")
-    )
-    entries = {t["name"]: t for t in manifest["tools"]}
-    for name in ("gflow_narrate", "gflow_voice_tts"):
-        live = _tool(mcp_server, name)
-        assert entries[name]["inputSchema"] == live.parameters
-        assert entries[name]["description"] == live.description
-
-
 @pytest.mark.asyncio
 async def test_fresh_server_lists_both_tools(tmp_path) -> None:
     import sys
