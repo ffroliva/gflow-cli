@@ -201,3 +201,36 @@ class nothing_submitted:  # noqa: N801 - used as a lowercase `with` statement
     def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
         if isinstance(exc, GFlowError) and not (self._sent is not None and self._sent()):
             exc.charged = "no"
+
+
+class free_read:  # noqa: N801 - used as a lowercase `with` statement
+    """Mark every gflow error raised inside as a failed free read: ``charged="no"``, and
+    ``retry`` where the class would say ``reconcile`` (#1810).
+
+    Wrap only a read that writes nothing, bills nothing and runs before any write or
+    billed step of its command. The read helpers themselves keep the class outcome,
+    because the same helpers also read back after writes and billed steps, where
+    ``maybe`` / ``reconcile`` is the truth. Other actions (``reauth``, ``fix_input``,
+    ``retry_after``) are kept. The exception always propagates."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
+        if not isinstance(exc, GFlowError):
+            return
+        exc.charged = "no"
+        if exc.resolved_next_action() == "reconcile":
+            exc.next_action = "retry"
+            exc.retryable = True
+            if exc.remediation_hint == exc._default_remediation:  # noqa: SLF001 - own class
+                exc.remediation_hint = _FREE_READ_RETRY_HINT
+
+
+#: The class defaults speak of payloads, prompts and reconciling a charge; a failed free
+#: read has none of them.
+_FREE_READ_RETRY_HINT = (
+    "This read writes nothing and spends no credits. Re-run the command; if it keeps "
+    "failing, file a bug at https://github.com/ffroliva/gflow-cli/issues with the "
+    "discovery payload above."
+)
