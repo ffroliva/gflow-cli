@@ -414,6 +414,7 @@ def _base_context(lyrics_id_map: dict[str, str]) -> dict[str, Any]:
 
 
 def tool_call(session: dict[str, Any]) -> dict[str, Any]:
+    OUT.mkdir(exist_ok=True)
     # The compose form: instrumental marker plus a length marker, keyed by a UUIDv5 id.
     lyrics = f"{_INSTRUMENTAL}\n[End - 0:30]"
     lyrics_id = str(uuid.uuid5(_LYRICS_NS, lyrics))
@@ -449,12 +450,16 @@ def tool_call(session: dict[str, Any]) -> dict[str, Any]:
         ret = _tool_return(stream.get("parts", []), "audio__create_song")
         out["tool_return"] = ret
         if ret:
-            out.update(deliver(client, ret, "tool_call"))
+            try:
+                out.update(deliver(client, ret, "tool_call"))
+            except Exception as exc:  # keep the billed run's balance evidence
+                out["deliver_error"] = repr(exc)
         debit(client, before, out)
     return out
 
 
 def conversation(session: dict[str, Any]) -> dict[str, Any]:
+    OUT.mkdir(exist_ok=True)
     prompt = (
         "Create one instrumental track now, do not ask me anything. Title: Spike cue 30s. "
         "Style: calm ambient felt piano with soft warm pads, slow tempo, minimal. "
@@ -488,7 +493,10 @@ def conversation(session: dict[str, Any]) -> dict[str, Any]:
         ret = _tool_return(stream.get("parts", []), "audio__create_song")
         out["tool_return"] = ret
         if ret:
-            out.update(deliver(client, ret, "conversation"))
+            try:
+                out.update(deliver(client, ret, "conversation"))
+            except Exception as exc:  # keep the billed run's balance evidence
+                out["deliver_error"] = repr(exc)
         debit(client, before, out)
     return out
 

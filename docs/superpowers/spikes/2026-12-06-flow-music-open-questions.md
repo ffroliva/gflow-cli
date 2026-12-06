@@ -204,12 +204,14 @@ call produced the song, and the budget was one song.
 
 - **Pre-registered row "direct call works, no agent" holds.** `POST /__api/producer/tool-call`
   with an `audio__create_song` part generates a song with no agent turn: the stream carries only
-  the tool call and its return, and the `sound_prompt` reaches the model unchanged. The web
+  the tool call and its return, and the stored record's `sound_prompt` matches the request (what
+  the model itself receives is not observable). The web
   client's own compose form uses this route, so it is a supported path of the product, not a
   side door.
-- **Pre-registered row "the length marker is a hint, not a cap" holds.** `[End - 0:30]`
-  produced a 126 s track. With the agent path (previous spike) "30 seconds" in the prompt gave
-  59 s. Neither path delivers a fixed length; a film cue must be trimmed or looped after
+- **Pre-registered row "the length marker is a hint, not a cap" holds in the one sample.**
+  `[End - 0:30]` produced a 126 s track (the server may also strip the marker; one sample cannot
+  tell). With the agent path (previous spike) "30 seconds" in the prompt gave
+  59 s. Neither path delivered the requested length in these two samples; a film cue must be trimmed or looped after
   delivery. `audio__apply_effect` with a `Trim` node is the product's own trim, on the server.
 - **Pre-registered row "per-song debit is D tokens" holds with D = 60 tokens, 5 credits,** for a
   126 s instrumental on the plus tier. This matches the earlier free-tier session's 60-token
@@ -228,8 +230,8 @@ call produced the song, and the budget was one song.
 
 - A gflow adapter can generate music predictably over REST with the bearer token:
   `producer/tool-call` + `audio__create_song` + stream or status poll + `clips` + plain download.
-  The prompt is not rewritten, and the cost is readable as a before/after balance difference.
-- Length cannot be requested; the adapter has to trim or loop, locally or with
+  No agent rewrites the prompt, and the cost is readable as a before/after balance difference.
+- No length control was honoured in the two samples; the adapter has to trim or loop, locally or with
   `audio__apply_effect`.
 - The adapter should default `allow_public_use` off after delivery (a `PATCH /__api/clips/{id}`
   route exists in the bundle; not exercised) if scores are meant to stay private.
