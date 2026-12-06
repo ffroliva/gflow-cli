@@ -629,6 +629,13 @@ return fewer images than `n`; the response is then still 200 with the images pro
 (they are billed), and the `x-gflow-images-returned` header, present on every 200,
 carries the count, so `data` stays in OpenAI's schema.
 
+`GET /v1/models` lists the four names `model` accepts, one per Flow image model, so a
+client that lists models before it generates (Open WebUI, LibreChat) can pick one:
+`nano2`, `nano-pro`, `nano2-lite`, `image4`, each as OpenAI's model object with
+`owned_by: "google-flow"` and `created: 0`. The list is static, needs no Flow session and
+spends nothing; it sits behind the same daemon token, and other methods are 405.
+`GET /v1/models/{id}` is not served.
+
 **Contract decision — Flow models only.** The endpoint is a facade over Google Flow, not
 an OpenAI emulator: it speaks OpenAI's request and response schema, but the images come
 from Flow's models. A request naming an OpenAI model (`gpt-image-1`, `dall-e-3`, …) is

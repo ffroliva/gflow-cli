@@ -1,4 +1,4 @@
-"""OpenAI-compatible ``POST /v1/images/generations`` on ``gflow serve`` (#1365).
+"""OpenAI-compatible ``POST /v1/images/generations`` and ``GET /v1/models`` on ``gflow serve``.
 
 An adapter, not a second generation path: the route validates the OpenAI request, calls
 ``tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
@@ -37,6 +37,9 @@ from gflow_cli.mcp import openai_errors
 log = structlog.get_logger()
 
 PATH = "/v1/images/generations"
+MODELS_PATH = "/v1/models"
+#: One documented ``model`` name per Flow image model, in the order the docs list them.
+MODEL_IDS = ("nano2", "nano-pro", "nano2-lite", "image4")
 
 #: Flow's image aspects (``api.image.Aspect``) as width / height.
 _ASPECTS: dict[str, float] = {
@@ -330,6 +333,24 @@ def _image_route(*, check_origin: bool) -> Route:
     return Route(PATH, images_generations, methods=_ALL_METHODS)
 
 
+def _models_route() -> Route:
+    # A static list of public names: no Host/Origin check, nothing to leak or spend.
+    async def models(request: Request) -> JSONResponse:
+        if request.method != "GET":
+            return _RequestError(
+                "Only GET is supported.",
+                status=405,
+                code="method_not_allowed",
+                headers={"Allow": "GET"},
+            ).response()
+        data = [
+            {"id": i, "object": "model", "created": 0, "owned_by": "google-flow"} for i in MODEL_IDS
+        ]
+        return JSONResponse({"object": "list", "data": data})
+
+    return Route(MODELS_PATH, models, methods=_ALL_METHODS)
+
+
 def routes(*, token: str | None) -> list[Route]:
     """The OpenAI-compatible routes for ``build_app``; Host/Origin checked when no token."""
-    return [_image_route(check_origin=token is None)]
+    return [_image_route(check_origin=token is None), _models_route()]

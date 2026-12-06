@@ -44,7 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow credits user --profile NAME` once. Text
   mode prints `reading page N` per page on stderr. `--json` reports `mode: "titles"`. Media display
   names are not synced on flow.google.com yet ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
-
+- **`gflow serve` answers `GET /v1/models`.** OpenAI-compatible clients that list models
+  before they generate (Open WebUI, LibreChat) now see the four Flow image models
+  `POST /v1/images/generations` accepts: `nano2`, `nano-pro`, `nano2-lite`, `image4`. The
+  list is static and spends nothing; it needs the daemon token when one is set.
 - **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
   sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
   a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
