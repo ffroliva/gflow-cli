@@ -308,8 +308,11 @@ Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MC
 
 MCP validates each entry before queuing the job. For example, a `storyboard` entry with
 `"options": {"panels": "6"}` becomes `storyboard:panels=6`. The worker applies it through
-the same prompt-rewrite path as the CLI. An invalid panel count returns
-`{"status": "invalid_tools", ...}` before the model is called. See [MCP.md](MCP.md).
+the same prompt-rewrite path as the CLI. An invalid panel count, or a tool, option or
+style that does not exist for the generation category, returns
+`{"status": "invalid_tools", ...}` (`bad-parameter`, `charged: no`, `next_action: fix_input`)
+before the task is queued, as the CLI refuses it with exit 2. The reply names the item's index,
+never the agent's own text. See [MCP.md](MCP.md).
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 

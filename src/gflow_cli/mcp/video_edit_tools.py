@@ -184,7 +184,7 @@ async def gflow_edit_video(
     )
     if proj_err is not None:
         return proj_err
-    adapted = common._adapt_tools(tools)  # pyright: ignore[reportPrivateUsage]
+    adapted = common._adapt_tools(tools, category="video")  # pyright: ignore[reportPrivateUsage]
     if isinstance(adapted, dict):
         return adapted
     payload, payload_err = _build_edit_payload(

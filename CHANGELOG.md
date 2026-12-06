@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The MCP generation tools (`gflow_generate_image`, `gflow_generate_video`,
+  `gflow_edit_video`) refuse a `tools` item that names an unknown tool, option or style, or a
+  tool without support for the generation category, before the task is queued: the reply is
+  `invalid_tools` with `bad-parameter`, `charged: no` and `next_action: fix_input`, as the CLI
+  refuses the same input with exit 2. It previously failed in the worker as an unexpected error
+  with `charged: maybe` ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)).
+
 ## [0.115.0] — 2026-12-06
 
 ### Added

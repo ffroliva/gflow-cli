@@ -741,6 +741,33 @@ def _preflight_tool_panels(
     return tool_specs
 
 
+def resolve_tool_specs(
+    tool_specs: tuple[str, ...], *, category: Literal["image", "video"]
+) -> list[tuple[ToolSpec, dict[str, str]]]:
+    """Resolve ``--tool`` specs against the registry, pre-network. An unknown tool, option or
+    style, invalid ``panels``, or a tool without ``category`` support raises UsageError.
+    Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
+    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
+    for spec_str in tool_specs:
+        name, options = _parse_tool_spec(spec_str)
+        spec = _resolve_tool_options(name, options)
+        if not spec.supports(category):
+            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
+        # Validate the style value when provided — must match a declared domain
+        # for THIS generation category (an image style is invalid on video, etc).
+        style_val = options.get("style")
+        if style_val is not None and spec.config.domain(style_val, category) is None:
+            valid_styles = sorted(
+                d.name for d in spec.config.domains if d.category in (category, "both")
+            )
+            raise click.UsageError(
+                f"tool {name!r}: unknown {category} style {style_val!r}; "
+                f"valid {category} styles: {valid_styles!r}"
+            )
+        resolved.append((spec, options))
+    return resolved
+
+
 def apply_tool_option(
     text: str,
     tool_specs: tuple[str, ...],
@@ -763,24 +790,7 @@ def apply_tool_option(
 
     if not tool_specs:
         return text, None, None
-    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
-    for spec_str in tool_specs:
-        name, options = _parse_tool_spec(spec_str)
-        spec = _resolve_tool_options(name, options)
-        if not spec.supports(category):
-            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
-        # Validate the style value when provided — must match a declared domain
-        # for THIS generation category (an image style is invalid on video, etc).
-        style_val = options.get("style")
-        if style_val is not None and spec.config.domain(style_val, category) is None:
-            valid_styles = sorted(
-                d.name for d in spec.config.domains if d.category in (category, "both")
-            )
-            raise click.UsageError(
-                f"tool {name!r}: unknown {category} style {style_val!r}; "
-                f"valid {category} styles: {valid_styles!r}"
-            )
-        resolved.append((spec, options))
+    resolved = resolve_tool_specs(tool_specs, category=category)
 
     # Validate the whole chain before making the first LLM request.
     original = text

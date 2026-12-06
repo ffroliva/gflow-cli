@@ -33,7 +33,7 @@ from typing import Annotated, Any, cast
 import click
 import structlog
 from mcp.server.mcpserver.context import Context
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
@@ -64,6 +64,7 @@ from gflow_cli.errors import (
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam, VideoPayloadInputs
+from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
@@ -88,7 +89,6 @@ from gflow_cli.services.credits import inspect_all_profiles as inspect_all_credi
 from gflow_cli.services.credits import inspect_profile as inspect_credit_profile
 from gflow_cli.services.media_recovery import download_media
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
-from gflow_cli.tools.invocation import ToolInvocation
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, run_counted, with_browser_visibility
 from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
@@ -196,27 +196,6 @@ def _rate_limited_envelope() -> dict[str, Any]:
 # Sentinel meaning "auto-resolve the profile like the CLI" (see
 # _resolve_and_validate_profile). Shared constant, not a repeated literal (S1192).
 _DEFAULT_PROFILE = "default"
-
-
-def _adapt_tools(tools: list[dict[str, Any]] | None) -> tuple[str, ...] | dict[str, Any]:
-    """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
-    if not tools:
-        return ()
-    specs: list[str] = []
-    for index, item in enumerate(tools):
-        try:
-            specs.append(ToolInvocation.model_validate(item).to_spec())
-        except ValidationError as exc:
-            errors = exc.errors(include_input=False, include_context=False)
-            errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in errors]
-            log.warning("mcp.tool.invalid_tools", index=index, errors=errs)
-            reason = next(
-                (e["msg"] for e in errors if e["type"] == "invalid_panels"),
-                "each item must be {'name': <slug>, 'options': {k: v}}.",
-            )
-            msg = f"Item {index} in 'tools' is invalid: {reason}"
-            return {"status": "invalid_tools", "error": _bad_param("Invalid Tools", msg)["error"]}
-    return tuple(specs)
 
 
 # ---------------------------------------------------------------------------
@@ -1197,7 +1176,7 @@ async def gflow_generate_image(
     )
 
     # Validate + adapt the agent-supplied tools array to CLI --tool specs.
-    adapted = _adapt_tools(tools)
+    adapted = _adapt_tools(tools, category="image")
     if isinstance(adapted, dict):
         return adapted
     tool_specs = adapted
@@ -1517,7 +1496,7 @@ async def gflow_generate_video(  # NOSONAR
         profile=resolved_profile,
     )
 
-    adapted = _adapt_tools(tools)
+    adapted = _adapt_tools(tools, category="video")
     if isinstance(adapted, dict):
         return adapted
     tool_specs = adapted
