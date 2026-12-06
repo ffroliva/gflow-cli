@@ -101,11 +101,13 @@ class ToolInvocation(BaseModel):
     def _fits_the_spec(cls, options: dict[str, str]) -> dict[str, str]:
         """Refuse what ``name:k=v,...`` cannot carry, so the worker gets what was sent (#1841)."""
         for key, value in options.items():
-            if not key or "," in key + value or "=" in key:
+            # The spec parser splits on ',' and the first '=', and strips spaces.
+            padded = key != key.strip() or value != value.strip()
+            if not key or "," in key + value or "=" in key or padded:
                 raise PydanticCustomError(
                     "invalid_option",
-                    "option names must be non-empty without ',' or '=', and option values "
-                    "cannot contain ','.",
+                    "option names must be non-empty without ',' or '=', option values cannot "
+                    "contain ',', and neither can start or end with a space.",
                 )
         return options
 

@@ -114,7 +114,17 @@ def test_an_mcp_tool_item_survives_the_spec_round_trip(options: dict[str, str]) 
 
 
 @pytest.mark.parametrize(
-    "options", [{"mood": "dark, rainy"}, {"a,b": "x"}, {"a=b": "x"}, {"": "x"}]
+    "options",
+    [
+        {"mood": "dark, rainy"},
+        {"a,b": "x"},
+        {"a=b": "x"},
+        {"": "x"},
+        {" ": "x"},
+        {"style ": "x"},
+        {"style": " rainy"},
+        {"style": "rainy "},
+    ],
 )
 def test_an_option_the_spec_cannot_carry_is_refused_without_echoing_it(
     options: dict[str, str],

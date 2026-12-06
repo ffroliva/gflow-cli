@@ -32,8 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `next_action: fix_input` instead of an unknown error with `charged: maybe`
   ([#1840](https://github.com/ffroliva/gflow-cli/issues/1840)).
 - **An MCP `tools` option that the spec cannot carry is refused with the reason.** An option
-  value containing `,`, or an option name that is empty or contains `,` or `=`, returns
-  `invalid_tools` saying so, instead of reaching the tool split into an option that does not
+  value containing `,`, an option name that is empty or contains `,` or `=`, or a name or value
+  that starts or ends with a space, returns `invalid_tools` saying so, instead of reaching the tool split into an option that does not
   exist ([#1841](https://github.com/ffroliva/gflow-cli/issues/1841)).
 - A prompt tool whose model stops at its output token limit (`finish_reason: length` or
   `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete

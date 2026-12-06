@@ -101,17 +101,28 @@ def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None)
     )
 
 
-# The message never quotes the payload's own names, as the MCP refusal does not (#1831).
-_TOOL_SPEC_REFUSED = (
-    "A tool, option or style in this task's tool_specs does not exist (any more) for this "
-    "generation; gflow_list_tools lists the current ones."
-)
+class QueuedToolSpecError(ValueError):
+    """A queued tool spec that does not resolve; nothing was sent to Flow (#1840).
+
+    The message never quotes the payload's own names, as the MCP refusal does not (#1831).
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "A tool, option, style or option value in this task's tool_specs is not accepted "
+            "for this generation; gflow_list_tools lists the tools, options and styles."
+        )
 
 
 def _check_tool_specs(task: QueueTask) -> None:
-    """Refuse a queued spec that no longer resolves before any client or project (#1840)."""
+    """Refuse a queued spec that does not resolve, before any client or project (#1840)."""
     if specs := tuple(task.payload.get("tool_specs") or ()):
-        resolve_tool_specs(specs, category="image" if task.task_type in ("t2i", "i2i") else "video")
+        try:
+            resolve_tool_specs(
+                specs, category="image" if task.task_type in ("t2i", "i2i") else "video"
+            )
+        except click.UsageError:
+            raise QueuedToolSpecError from None  # the usage message quotes the names
 
 
 def _error_payload_for(exc: Exception) -> dict[str, Any]:
@@ -136,9 +147,10 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
             str(exc), kind="bad-parameter", cls="NameRuleError", errors=[exc.member()]
         )["error"]
         return {**problem, "status": 400, "retryable": False}
-    if isinstance(exc, click.UsageError):  # #1840: only a queued tool spec raises it here
+    if isinstance(exc, QueuedToolSpecError):
+        member = {"field": "tools", "rule": "registered", "limit": None}  # as the MCP refusal
         problem = json_output.preflight_payload(
-            _TOOL_SPEC_REFUSED, kind="bad-parameter", cls="UsageError"
+            str(exc), kind="bad-parameter", cls="QueuedToolSpecError", errors=[member]
         )["error"]
         return {**problem, "status": 400, "retryable": False}
     unknown_type = "https://gflow-cli.dev/errors/unknown"

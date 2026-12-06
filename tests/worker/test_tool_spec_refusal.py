@@ -54,22 +54,25 @@ async def test_a_tool_spec_that_no_longer_resolves_is_refused_before_any_client(
     worker = FlowWorker("default", str(temp_db.path))
     no_client = MagicMock(side_effect=AssertionError("a client was opened"))
 
-    with patch("gflow_cli.worker.daemon.FlowApiClient", no_client):
-        await worker.process_task(task)
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", no_client):
+            await worker.process_task(task)
+    finally:
+        worker.close()
 
     row = repo.get_task(task.task_id)
     assert row is not None
     assert row.status == "failed"
     error = row.error or {}
     assert error["type"].endswith("/bad-parameter")
+    assert error["errors"] == [{"field": "tools", "rule": "registered", "limit": None}]
     assert (error["charged"], error["next_action"], error["retryable"]) == (
         "no",
         "fix_input",
         False,
     )
-    assert "nosuch" not in error["detail"]  # names from the payload are never echoed
+    assert "nosuch" not in str(error)  # names from the payload are never echoed
     no_client.assert_not_called()
-    worker.close()
 
 
 @pytest.mark.asyncio
