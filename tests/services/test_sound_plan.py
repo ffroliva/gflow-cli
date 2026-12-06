@@ -82,6 +82,12 @@ def test_influence_must_be_between_zero_and_one(influence: Any) -> None:
     assert "influence" in _refusal(_plan(_sound(influence=influence)))
 
 
+@pytest.mark.parametrize("influence", [0, 1])
+def test_influence_at_either_bound_is_accepted(influence: int) -> None:
+    (sound,) = parse_sound_plan(_plan(_sound(influence=influence))).sounds
+    assert sound.influence == influence
+
+
 @pytest.mark.parametrize("sound_id", ["../escape", "a b", ".hidden", "", 7])
 def test_an_id_must_be_a_plain_file_name(sound_id: Any) -> None:
     assert "id" in _refusal(_plan(_sound(id=sound_id)))

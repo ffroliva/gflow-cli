@@ -105,6 +105,23 @@ def test_every_sound_is_made_written_and_recorded(tmp_path: Path) -> None:
     assert not list((tmp_path / "sounds").glob("*.tmp"))
 
 
+def test_only_a_made_sound_with_a_reported_cost_shows_a_cost_in_its_progress_line(
+    tmp_path: Path,
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    made: list[str] = []
+    generate_sounds(plan, generator=FakeGenerator(), progress=made.append)
+    kept: list[str] = []
+    generate_sounds(plan, generator=FakeGenerator(), progress=kept.append)
+    unpriced: list[str] = []
+    generate_sounds(
+        plan, generator=FakeGenerator(report_cost=False), force=True, progress=unpriced.append
+    )
+    assert made == ["made    door.mp3 (2 s), 20 credits"]
+    assert kept == ["kept    door.mp3 (2 s)"]
+    assert unpriced == ["made    door.mp3 (2 s)"]
+
+
 def test_an_existing_file_is_kept_with_its_earlier_record(tmp_path: Path) -> None:
     plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
     generate_sounds(plan, generator=FakeGenerator())

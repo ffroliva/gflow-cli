@@ -141,16 +141,18 @@ def test_a_rate_limit_is_a_rate_limit_error() -> None:
     assert caught.value.retry_after == 7
 
 
-def test_a_server_failure_is_a_network_error_that_may_have_charged() -> None:
+@pytest.mark.parametrize("status", [500, 503])
+def test_a_server_failure_is_a_network_error_that_may_have_charged(status: int) -> None:
     with pytest.raises(NetworkError) as caught:
-        _generator(lambda _r: httpx.Response(503, text="busy"), []).generate(_SOUND)
+        _generator(lambda _r: httpx.Response(status, text="busy"), []).generate(_SOUND)
     assert caught.value.charged == "maybe"
 
 
-def test_a_redirect_is_refused() -> None:
+@pytest.mark.parametrize("status", [300, 302])
+def test_a_redirect_is_refused(status: int) -> None:
     with pytest.raises(ConfigurationError, match="redirect"):
         _generator(
-            lambda _r: httpx.Response(302, headers={"location": "https://elsewhere"}), []
+            lambda _r: httpx.Response(status, headers={"location": "https://elsewhere"}), []
         ).generate(_SOUND)
 
 
