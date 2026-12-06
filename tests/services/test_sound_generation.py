@@ -578,7 +578,7 @@ def test_a_renamed_part_is_kept_with_its_provenance_and_not_charged_again(
     assert "failed_attempts" not in door
 
 
-def test_the_most_recent_renamed_part_is_adopted_and_the_rest_stay_recorded(
+def test_a_file_matching_two_renamed_attempts_adopts_neither(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = _write_plan(tmp_path, ("door", 2))
@@ -587,13 +587,33 @@ def test_the_most_recent_renamed_part_is_adopted_and_the_rest_stay_recorded(
     generate_sounds(plan, generator=FakeGenerator(overcharge=5))
     monkeypatch.undo()
     first, second = (a["part"] for a in _manifest(plan)["sounds"]["door"]["failed_attempts"])
-    Path(first).unlink()
+    Path(first).unlink()  # both attempts hold the same bytes, so the file is ambiguous
     Path(second).rename(tmp_path / "sounds" / "door.mp3")
     generate_sounds(plan, generator=FakeGenerator())
     door = _manifest(plan)["sounds"]["door"]
     assert door["status"] == "kept"
-    assert door["cost"] == {"amount": 25, "unit": "credits"}
-    assert [a["part"] for a in door["failed_attempts"]] == [first]
+    assert "cost" not in door
+    assert [a["part"] for a in door["failed_attempts"]] == [first, second]
+
+
+def test_a_forced_rerun_whose_part_still_exists_keeps_the_earlier_provenance_and_attempt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())
+    _refuse_mp3_renames(monkeypatch)
+    generate_sounds(plan, generator=FakeGenerator(overcharge=5), force=True)
+    monkeypatch.undo()
+    (part,) = _parts(plan)  # same bytes as door.mp3, but the user renamed nothing
+    generator = FakeGenerator()
+    generate_sounds(plan, generator=generator)
+    assert generator.made == []
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+    (attempt,) = door["failed_attempts"]
+    assert attempt["cost"] == {"amount": 25, "unit": "credits"}
+    assert attempt["part"] == str(part)
 
 
 def test_a_part_renamed_after_a_forced_rerun_replaces_the_earlier_provenance(

@@ -281,13 +281,27 @@ def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
 def _adopt_by_content(
     path: Path, attempts: tuple[dict[str, Any], ...]
 ) -> tuple[Provenance | None, tuple[dict[str, Any], ...]]:
-    """The most recent attempt whose bytes *path* holds, and the attempts left after it."""
+    """The one attempt the user renamed to *path*, and the attempts left after it.
+
+    Renamed means its ``.part`` file is gone and *path* holds its bytes; when no attempt or
+    more than one fits, nothing is adopted and every record stays.
+    """
     digest = _sha256(path)
-    for index in reversed(range(len(attempts))):
-        provenance = _earlier_provenance(attempts[index])
-        if attempts[index].get("sha256") == digest and provenance is not None:
-            return provenance, attempts[:index] + attempts[index + 1 :]
-    return None, attempts
+    renamed = [i for i, attempt in enumerate(attempts) if _renamed_to(attempt, digest)]
+    if len(renamed) != 1:
+        return None, attempts
+    index = renamed[0]
+    return _earlier_provenance(attempts[index]), attempts[:index] + attempts[index + 1 :]
+
+
+def _renamed_to(attempt: dict[str, Any], digest: str | None) -> bool:
+    part = attempt.get("part")
+    return (
+        isinstance(part, str)
+        and not Path(part).exists()
+        and attempt.get("sha256") == digest
+        and _earlier_provenance(attempt) is not None
+    )
 
 
 def _sha256(path: Path) -> str | None:
