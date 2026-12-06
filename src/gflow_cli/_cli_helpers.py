@@ -765,8 +765,28 @@ def _preflight_tool_panels(
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)
         if "panels" in options:
-            _resolve_tool_options(name, options)
+            try:
+                _resolve_tool_options(name, options)
+            except GFlowError as exc:  # a malformed user tool file (#1844)
+                _exit_while_parsing(_ctx, exc)
     return tool_specs
+
+
+def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
+    """Exit as ``run_with_handlers`` would for an error raised while Click parses options,
+    before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    argv: list[str] = root.meta.get(telemetry.ARGV_META, [])
+    group = root.command
+    assert isinstance(group, click.Group)
+    command = telemetry.command_name(group, argv)
+    if wants_json_output(group, argv):
+        emit_error_event(_logger, exc, cli_command=command)
+        json_output.emit(json_output.error_payload(exc))
+        ctx.exit(exit_code_for(exc))
+    ctx.exit(_handle_gflow_error(exc, cli_command=command, stderr=True))
 
 
 def resolve_tool_specs(

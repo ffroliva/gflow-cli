@@ -163,17 +163,6 @@ class _RootGroup(telemetry.CountingGroup):
                 ctx.exit(0)
         return super().parse_args(ctx, args)
 
-    def invoke(self, ctx: click.Context) -> object:
-        # A GFlowError no command caught, such as one raised by an option callback while
-        # parsing (#1844), exits with its class's code like a handled one, not a traceback.
-        from gflow_cli.errors import GFlowError
-
-        try:
-            return super().invoke(ctx)
-        except GFlowError as exc:
-            argv = ctx.meta.get(telemetry.ARGV_META, [])
-            ctx.exit(_handle_gflow_error(exc, cli_command=telemetry.command_name(self, argv)))
-
 
 def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) -> NoReturn:
     """A bad GFLOW_CLI_* value fails as a config error (exit 11), not a pydantic traceback."""

@@ -619,3 +619,24 @@ def test_image_t2i_exits_11_on_a_malformed_user_tool_file(monkeypatch: pytest.Mo
     resolve_profile.assert_not_called()
     assert result.exit_code == 11, result.output
     assert "malformed TOML" in result.output
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_image_t2i_json_reports_a_malformed_user_tool_file_as_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--json", "--tool", "storyboard:panels=4"]
+    )
+    assert result.exit_code == 11, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    assert payload["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
