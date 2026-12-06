@@ -228,7 +228,7 @@ what a keyless local gateway expects.
 
 #### `GFLOW_CLI_GEMINI_TTS_API_KEY`
 
-**What:** Dedicated Google Gemini credential for `gflow audio narrate --provider gemini`.
+**What:** Dedicated Google Gemini credential for `gflow voice tts --provider gemini`.
 **Default:** unset. Gemini narration fails before sending a request when this key is absent.
 **Security:** this key is separate from `GFLOW_CLI_LLM_API_KEY`; neither setting is used as a
 fallback for the other. Narration text is sent to Google's Gemini TTS endpoint.
