@@ -10,27 +10,22 @@ from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
 
-
-@server.tool(
-    name="gflow_narrate",
-    description=(
-        "Synthesize a local narration audio file. Narration text is sent to the selected "
-        "provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. "
-        "Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured "
-        "output directory."
-    ),
+_DESCRIPTION = (
+    "Synthesize a local narration audio file. Narration text is sent to the selected "
+    "provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. "
+    "Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured "
+    "output directory."
 )
-@common._guarded  # pyright: ignore[reportPrivateUsage]
-async def gflow_narrate(
+
+
+async def _synthesize(
     text: str,
-    *,
     out_file: str,
-    provider: Literal["edge", "gemini"] = "edge",
-    voice: str | None = None,
-    rate: str = "+0%",
-    pitch: str = "+0Hz",
+    provider: Literal["edge", "gemini"],
+    voice: str | None,
+    rate: str,
+    pitch: str,
 ) -> dict[str, Any]:
-    """Create a narration file from text."""
     validate_narration(text, provider, rate, pitch)
     output = common._confined_output_file(out_file)  # pyright: ignore[reportPrivateUsage]
     if isinstance(output, dict):
@@ -54,3 +49,33 @@ async def gflow_narrate(
         pitch=pitch,
     )
     return result.payload()
+
+
+@server.tool(name="gflow_voice_tts", description=_DESCRIPTION)
+@common._guarded  # pyright: ignore[reportPrivateUsage]
+async def gflow_voice_tts(
+    text: str,
+    *,
+    out_file: str,
+    provider: Literal["edge", "gemini"] = "edge",
+    voice: str | None = None,
+    rate: str = "+0%",
+    pitch: str = "+0Hz",
+) -> dict[str, Any]:
+    """Create a narration file from text."""
+    return await _synthesize(text, out_file, provider, voice, rate, pitch)
+
+
+@server.tool(name="gflow_narrate", description="Deprecated: use gflow_voice_tts. " + _DESCRIPTION)
+@common._guarded  # pyright: ignore[reportPrivateUsage]
+async def gflow_narrate(
+    text: str,
+    *,
+    out_file: str,
+    provider: Literal["edge", "gemini"] = "edge",
+    voice: str | None = None,
+    rate: str = "+0%",
+    pitch: str = "+0Hz",
+) -> dict[str, Any]:
+    """Create a narration file from text."""
+    return await _synthesize(text, out_file, provider, voice, rate, pitch)

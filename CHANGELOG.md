@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`gflow voice tts` and the MCP tool `gflow_voice_tts`.** Speech synthesis from text with the
+  keyless Edge provider or Gemini TTS, taking the arguments, options and output of
+  `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
+  (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
+  stays 1.
+
+### Changed
+
+- **`gflow audio narrate` and `gflow_narrate` are deprecated** in favour of `gflow voice tts` and
+  `gflow_voice_tts`. Both names keep working with unchanged arguments, stdout, `--json` output,
+  exit codes and MCP input schema. The CLI command prints
+  `Warning: 'gflow audio narrate' is deprecated; use 'gflow voice tts'.` on stderr when it runs,
+  and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
+  The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
+
 ## [0.115.0] — 2026-12-06
 
 ### Added

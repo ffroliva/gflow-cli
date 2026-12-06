@@ -1408,8 +1408,61 @@
       }
     },
     {
-      "name": "gflow_narrate",
+      "name": "gflow_voice_tts",
       "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "out_file": {
+            "title": "Out File",
+            "type": "string"
+          },
+          "provider": {
+            "default": "edge",
+            "enum": [
+              "edge",
+              "gemini"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Voice"
+          },
+          "rate": {
+            "default": "+0%",
+            "title": "Rate",
+            "type": "string"
+          },
+          "pitch": {
+            "default": "+0Hz",
+            "title": "Pitch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "out_file"
+        ],
+        "title": "gflow_voice_ttsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_narrate",
+      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "text": {
