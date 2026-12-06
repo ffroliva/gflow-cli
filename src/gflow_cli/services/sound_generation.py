@@ -13,7 +13,8 @@ import secrets
 import threading
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -42,8 +43,9 @@ class SoundOutcome:
     status: SoundStatus
     provenance: Provenance | None = None
     error: str | None = None
-    # A charged sound that did not replace the file: its provenance and the file holding it.
-    failed_attempt: dict[str, Any] | None = None
+    # Charged sounds that did not replace the file, oldest first: provenance and ``part``,
+    # the file holding the paid bytes (None when they were lost). Dropped once ``made``.
+    failed_attempts: tuple[dict[str, Any], ...] = ()
 
     def record(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.sound.id, "file": self.sound.file, "status": self.status}
@@ -51,8 +53,8 @@ class SoundOutcome:
             out.update(self.provenance.payload())
         if self.error is not None:
             out["error"] = self.error
-        if self.failed_attempt is not None:
-            out["failed_attempt"] = self.failed_attempt
+        if self.failed_attempts:
+            out["failed_attempts"] = list(self.failed_attempts)
         return out
 
 
@@ -145,7 +147,7 @@ def generate_sounds(
         for sound in plan.sounds:
             report.stopped = report.stopped or should_stop()
             outcome = _run_one(
-                sound, out_dir / sound.file, gen, report, force, max_credits, previous
+                sound, out_dir / sound.file, gen, report, force, max_credits, previous.get(sound.id)
             )
             report.outcomes.append(outcome)
             if not dry_run:  # after every sound, so a run that dies keeps what it paid for
@@ -239,26 +241,69 @@ def _run_one(
     report: SoundReport,
     force: bool,
     max_credits: int | None,
-    previous: dict[str, Any],
+    earlier: Any,
 ) -> SoundOutcome:
+    """*earlier* is the sound's record from the previous manifest, if any."""
     if path.exists() and not force:
-        return SoundOutcome(sound, path, "kept", _earlier_provenance(previous.get(sound.id)))
+        return _kept(sound, path, earlier)
+    outcome = _attempt(sound, path, gen, report, max_credits)
+    if outcome.status == "made":
+        return outcome
+    carried = (*_earlier_attempts(earlier), *outcome.failed_attempts)
+    return replace(outcome, failed_attempts=carried)
+
+
+def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
+    provenance = _earlier_provenance(earlier)
+    attempts = _earlier_attempts(earlier)
+    if provenance is None:  # the file may be a failed attempt's part, renamed by the user
+        provenance, attempts = _adopt_renamed_part(attempts)
+    return SoundOutcome(sound, path, "kept", provenance, failed_attempts=attempts)
+
+
+def _adopt_renamed_part(
+    attempts: tuple[dict[str, Any], ...],
+) -> tuple[Provenance | None, tuple[dict[str, Any], ...]]:
+    """The most recent attempt whose part file is gone, and the attempts left after it."""
+    for index in reversed(range(len(attempts))):
+        part = attempts[index].get("part")
+        provenance = _earlier_provenance(attempts[index])
+        if isinstance(part, str) and provenance is not None and not Path(part).exists():
+            return provenance, attempts[:index] + attempts[index + 1 :]
+    return None, attempts
+
+
+def _attempt(
+    sound: Sound,
+    path: Path,
+    gen: SoundGenerator,
+    report: SoundReport,
+    max_credits: int | None,
+) -> SoundOutcome:
     if report.halted is not None or report.stopped:
         return SoundOutcome(sound, path, "skipped")
     expected = gen.expected_cost(sound)
-    committed = report.expected_cost if report.dry_run else report.spent
-    if max_credits is not None and committed + expected > max_credits:
-        report.halted = CreditCapExceededError(
-            f"{sound.id} is expected to cost {expected} credits, bringing the run to "
-            f"{committed + expected}, over the cap of {max_credits}.",
-            quoted=committed + expected,
-            max_credits=max_credits,
-        )
+    report.halted = _cap_refusal(sound, expected, report, max_credits)
+    if report.halted is not None:
         return SoundOutcome(sound, path, "skipped", error=report.halted.detail)
     if report.dry_run:
         report.expected_cost += expected
         return SoundOutcome(sound, path, "planned")
     return _generate(sound, path, gen, report, expected, max_credits)
+
+
+def _cap_refusal(
+    sound: Sound, expected: int, report: SoundReport, max_credits: int | None
+) -> CreditCapExceededError | None:
+    committed = report.expected_cost if report.dry_run else report.spent
+    if max_credits is None or committed + expected <= max_credits:
+        return None
+    return CreditCapExceededError(
+        f"{sound.id} is expected to cost {expected} credits, bringing the run to "
+        f"{committed + expected}, over the cap of {max_credits}.",
+        quoted=committed + expected,
+        max_credits=max_credits,
+    )
 
 
 def _generate(
@@ -282,7 +327,7 @@ def _generate(
         report.halted = exc.error
         attempt = {**made.provenance.payload(), "part": exc.kept}
         error = f"{exc.error.title}: {exc.error.detail}"
-        return SoundOutcome(sound, path, "failed", error=error, failed_attempt=attempt)
+        return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     if max_credits is not None and report.spent > max_credits:
         report.halted = CreditCapExceededError(
             f"{sound.id} was charged more than the {expected} credits expected, bringing the "
@@ -299,20 +344,20 @@ def _default_generator(settings: Settings) -> SoundGenerator:
 
 
 def _publish(path: Path, data: bytes) -> None:
-    """Write a fresh file, rename it to ``<file>.part``, then to *path*.
+    """Write ``<stem>.<attempt>.<suffix>.part``, unique to this paid attempt, then rename it.
 
-    The sound is paid for once it arrives, so no failing step drops paid bytes: a failed write
-    removes only its own partial file, never a ``.part`` an earlier run left, and a failed
-    rename leaves the bytes in the file it could not rename. Generating again charges again.
+    The sound is paid for once it arrives, so no failing step drops paid bytes or overwrites
+    an earlier attempt's: a failed write removes only its own file, and a failed rename leaves
+    the bytes in the ``.part`` file. Generating again charges again.
     """
-    part = path.with_name(f"{path.name}.part")
-    fresh = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    attempt = f"{datetime.now(UTC):%Y%m%dT%H%M%S}-{secrets.token_hex(3)}"
+    part = path.with_name(f"{path.stem}.{attempt}{path.suffix}.part")
     try:
-        fresh.write_bytes(data)
+        part.write_bytes(data)
     except OSError as exc:
-        fresh.unlink(missing_ok=True)
+        part.unlink(missing_ok=True)
         error = ConfigurationError(
-            f"Could not write {fresh}; the sound was charged and was not saved.",
+            f"Could not write {part}; the sound was charged and was not saved.",
             charged="yes",
             remediation_hint=(
                 "Free disk space or fix the folder's permissions; "
@@ -320,21 +365,19 @@ def _publish(path: Path, data: bytes) -> None:
             ),
         )
         raise _NotPublishedError(error, None) from exc
-    held = fresh
     try:
-        os.replace(fresh, part)
-        held = part
         os.replace(part, path)
     except OSError as exc:
         error = ConfigurationError(
-            f"Could not rename {held} to {path.name}; the paid sound is kept in {held}.",
+            f"Could not rename {part} to {path.name}; the paid sound is kept in {part}.",
             charged="yes",
             remediation_hint=(
-                f"Close any program holding {path.name}, then rename {held.name} to "
-                f"{path.name}; generating the sound again is charged again."
+                f"Close any program holding {path.name}, then rename {part.name} to "
+                f"{path.name}; the next run keeps it with its provenance. Generating the sound "
+                "again is charged again."
             ),
         )
-        raise _NotPublishedError(error, held) from exc
+        raise _NotPublishedError(error, part) from exc
 
 
 def _write_atomically(path: Path, data: bytes, *, charged: Literal["no", "yes"]) -> None:
@@ -381,6 +424,17 @@ def _earlier_provenance(record: Any) -> Provenance | None:
         return None
 
 
+def _earlier_attempts(record: Any) -> tuple[dict[str, Any], ...]:
+    """The failed paid attempts a previous run recorded for a sound."""
+    if not isinstance(record, dict):
+        return ()
+    attempts: Any = cast(dict[str, Any], record).get("failed_attempts")
+    if not isinstance(attempts, list):
+        return ()
+    entries = cast(list[Any], attempts)
+    return tuple(cast(dict[str, Any], a) for a in entries if isinstance(a, dict))
+
+
 def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
     sounds = {
         **previous,
@@ -394,12 +448,13 @@ def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
 def _merged(outcome: SoundOutcome, earlier: Any) -> dict[str, Any]:
     """An outcome without provenance keeps the earlier record's: its file was not replaced.
 
-    A failed attempt's charge sits in ``failed_attempt``, never over that provenance.
+    Failed attempts sit in ``failed_attempts``, never over that provenance; the outcome
+    carries the whole list forward, so the earlier one is replaced.
     """
     record = outcome.record()
     if outcome.provenance is not None or not isinstance(earlier, dict):
         return record
-    stale = ("error", "failed_attempt")
+    stale = ("error", "failed_attempts")
     kept = {k: v for k, v in cast(dict[str, Any], earlier).items() if k not in stale}
     return {**kept, **record}
 
