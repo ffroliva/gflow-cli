@@ -762,24 +762,33 @@ def _assert_repaired_without_a_request(plan: Path) -> None:
     assert "failed_attempts" not in door
 
 
-def test_a_manifest_write_that_fails_after_the_rename_is_repaired_by_the_next_run(
+def test_a_pending_manifest_write_failure_leaves_paid_bytes_unpublished_and_records_the_charge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = _write_plan(tmp_path, ("door", 2))
     real_replace = os.replace
-    sound = tmp_path / "sounds" / "door.mp3"
+    failed = False
 
-    def refuse_the_final_manifest(source: Path, target: Path) -> None:
-        if Path(target).name == "manifest.json" and sound.exists():
+    def refuse_the_first_manifest_write(source: Path, target: Path) -> None:
+        nonlocal failed
+        if Path(target).name == "manifest.json" and not failed:
+            failed = True
             raise PermissionError("manifest locked")
         real_replace(source, target)
 
-    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", refuse_the_final_manifest)
-    with pytest.raises(ConfigurationError, match="manifest"):
-        generate_sounds(plan, generator=FakeGenerator())
-    monkeypatch.undo()
-    assert _manifest(plan)["sounds"]["door"]["status"] == "pending"
-    _assert_repaired_without_a_request(plan)
+    monkeypatch.setattr(
+        "gflow_cli.services.sound_generation.os.replace", refuse_the_first_manifest_write
+    )
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "yes"
+    assert not (tmp_path / "sounds" / "door.mp3").exists()
+    (part,) = _parts(plan)
+    assert part.read_bytes() == b"audio:door"
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "failed"
+    assert door["failed_attempts"][0]["part"] == str(part)
+    assert door["failed_attempts"][0]["cost"] == {"amount": 20, "unit": "credits"}
 
 
 def test_a_run_killed_before_the_rename_has_its_pending_part_published_by_the_next_run(
@@ -827,8 +836,36 @@ def test_a_pending_part_that_still_cannot_be_renamed_stays_recorded_and_is_not_s
     assert generator.made == []
     assert report.halted is not None
     door = _manifest(plan)["sounds"]["door"]
-    assert door["status"] == "failed"
+    assert door["status"] == "pending"
     assert [a["part"] for a in door["failed_attempts"]] == [str(part)]
+    monkeypatch.undo()
+    _assert_repaired_without_a_request(plan)
+
+
+def test_resuming_a_pending_attempt_keeps_its_provenance_when_an_older_match_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    _refuse_mp3_renames(monkeypatch)
+    generate_sounds(plan, generator=FakeGenerator())
+    generate_sounds(plan, generator=FakeGenerator(overcharge=5), force=True)
+    attempts = _manifest(plan)["sounds"]["door"]["failed_attempts"]
+    first, pending = attempts
+    Path(first["part"]).unlink()
+    record = _manifest(plan)
+    record["sounds"]["door"]["status"] = "pending"
+    (tmp_path / "sounds" / "manifest.json").write_text(json.dumps(record), encoding="utf-8")
+    monkeypatch.undo()
+
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator)
+
+    assert generator.made == []
+    assert report.spent == 0
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert door["cost"] == pending["cost"] == {"amount": 25, "unit": "credits"}
+    assert [attempt["part"] for attempt in door["failed_attempts"]] == [first["part"]]
 
 
 def _kill_before_the_rename(plan: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

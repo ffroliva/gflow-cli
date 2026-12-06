@@ -298,8 +298,12 @@ def _resume_pending(
             report.halted = exc.error
             error = f"{exc.error.title}: {exc.error.detail}"
             attempts = _earlier_attempts(earlier)  # still the paid record of the .part file
-            return SoundOutcome(sound, path, "failed", error=error, failed_attempts=attempts)
-    return _kept(sound, path, earlier) if _renamed_to(attempt, _sha256(path)) else None
+            return SoundOutcome(sound, path, "pending", error=error, failed_attempts=attempts)
+        attempts = _earlier_attempts(earlier)
+        return SoundOutcome(
+            sound, path, "kept", _earlier_provenance(attempt), failed_attempts=attempts[:-1]
+        )
+    return None
 
 
 def _pending_attempt(earlier: Any, path: Path) -> dict[str, Any] | None:
@@ -488,8 +492,9 @@ def _publish(path: Path, data: bytes, record: Callable[[Path], None]) -> None:
         raise _NotPublishedError(error, None) from exc
     try:
         record(part)
-    finally:  # the paid bytes are published even when the manifest cannot record them
-        _rename(part, path)
+    except ConfigurationError as exc:
+        raise _NotPublishedError(exc, part) from exc
+    _rename(part, path)
 
 
 def _rename(part: Path, path: Path) -> None:

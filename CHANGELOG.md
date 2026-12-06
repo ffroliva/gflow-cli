@@ -67,19 +67,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
   charges more than its estimate can pass the cap by the difference, after which the run stops;
   a reply that states no charge is recorded with `cost: null` and its `estimated_cost`, makes
-  `spent` a lower bound (`spent_is_lower_bound`), and under a cap stops the run before its next
-  request (exit 45); an authentication, quota or validation refusal halts the run.
+  `spent` a lower bound (`spent_is_lower_bound`), and under a cap stops with exit 45 only when
+  a later sound needs a request; if the unknown charge is last or all later sounds are kept,
+  the run succeeds with the lower-bound flag. An authentication, quota or validation refusal
+  halts the run.
   `manifest.json` in the output folder records each sound's status and provenance (source,
   licence, cost, requested seconds, and delivered seconds, which for ElevenLabs is the
   requested length), rewritten after every sound. Ctrl-C stops the run before its next
   request, one run holds an output folder at a time, and a charged sound that is not saved is
   listed under `failed_attempts` (output, `--json` and the manifest) until the sound is made.
-  When the rename fails, the paid bytes stay in a `.part` file unique to the attempt; while the
+  If the pending manifest write fails, the paid `.part` is not renamed; a later error-result
+  manifest write records the attempt when possible. When the rename fails, the paid bytes stay
+  in a `.part` file unique to the attempt; while the
   attempt is still listed in `failed_attempts`, renaming that file to the sound's file and
   running again keeps it with that attempt's provenance, without a new charge (the `.part` file
   must be gone and the file must hold the attempt's `sha256`, for exactly one attempt). A sound
   is recorded as `pending` before its rename, so a run stopped in between is finished by the
-  next one without a request. When the write itself fails, no bytes are kept, and generating
+  next one without a request, replacing an existing file even without `--force` (copy it first
+  to keep it). A dry run moves nothing. If the pending part's digest mismatches and the target
+  is absent, recovery falls through to generation and may make another paid request. When the
+  write itself fails, no bytes are kept, and generating
   the sound again is charged again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
   `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
   tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,

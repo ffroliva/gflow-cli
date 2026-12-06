@@ -405,8 +405,10 @@ source = "elevenlabs"   # optional; the only source today
   stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
   `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
   counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
-  the table). With a cap, the run stops before its next request with exit 45 naming that sound;
-  without one it continues. `GFLOW_CLI_MAX_CREDITS` does not apply: it counts Flow credits.
+  the table). With a cap, the run stops with exit 45 only if a later sound needs a request;
+  if this is the last request or all later sounds are kept, it succeeds with
+  `spent_is_lower_bound: true`. Without a cap it continues. `GFLOW_CLI_MAX_CREDITS` does not
+  apply: it counts Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.
@@ -437,10 +439,13 @@ source = "elevenlabs"   # optional; the only source today
   Generating the sound again instead is charged again.
 - **Interrupted publication.** Before the `.part` file is renamed, the sound's record is saved
   with `status: "pending"` and the attempt at the end of `failed_attempts`. If the run stops
-  there (killed, or the manifest cannot be written after the rename), the next run finishes it
-  without a request: it renames a `.part` file that still holds the paid bytes, and keeps the
-  sound with that attempt's provenance, even with `--force`. A dry run reports such a sound as
-  `kept` and moves nothing.
+  there (killed before the rename, or the final manifest cannot be written after it), the next
+  run finishes it without a request. A valid pending `.part` replaces the target even without
+  `--force`; copy any existing `<id>.mp3` you want to keep first. A dry run reports it as `kept`
+  and moves nothing. If the pending `.part` digest no longer matches its record and the target
+  is absent, recovery falls through to normal generation and may make another paid request.
+  If writing the pending record fails, the `.part` is left in place; the run halts with the
+  typed error and records the paid attempt if a later manifest write succeeds.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`, or `pending` between payment and rename) and provenance:
   `source`, `prompt`, `licence` (ElevenLabs' output terms), `attribution`, `cost`,

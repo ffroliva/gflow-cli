@@ -110,8 +110,9 @@ bring the run's spend over the cap is refused. The estimate does not bound the c
 estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
 A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
 makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
-run before its next request. All three halts are `CreditCapExceededError` (exit 45); a dry run applies the cap to the expected
-cost. An authentication or validation refusal
+run with exit 45 only if a later sound needs a request. If it was the last request or every
+later sound is kept, the run succeeds with the lower-bound flag. A dry run applies the cap to
+the expected cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
 provider error halts the run: the result is the standard failure envelope (`status: "error"`,
 the problem details with `message`, `docs` and `exit_code` under `error`, the same `exit_code`
@@ -120,8 +121,14 @@ failed as `failed` and the remaining sounds as `skipped`. A billed call passes t
 limit as the other spending tools (`status: "rate_limited"`); a dry run does not. Cancelling the
 call stops the run before its next request, and a second run on the same output folder is refused
 while one holds it. Every sound's outcome and provenance is written to `manifest.json` in the
-output folder after every sound. A dry run takes no lock on the output folder and writes no
-manifest.
+output folder after every sound. If a pending record cannot be written, the paid `.part` is not
+renamed and the run returns the typed error; its attempt is added to the manifest if the later
+error-result write succeeds. A pending publication resumes without a request and replaces the
+target even without `force=true`, so copy any existing file to keep first. A dry run reports it
+as kept and moves nothing. If its digest mismatches and the target is absent, the next run may
+make another paid request. Manual recovery by renaming a `.part` is adopted only when exactly
+one matching attempt has a missing part file; ambiguous attempts retain their records. A dry run
+takes no lock on the output folder and writes no manifest.
 
 The server registers three protocol surfaces:
 
