@@ -63,7 +63,9 @@ async def gflow_voice_tts(
     pitch: str = "+0Hz",
 ) -> dict[str, Any]:
     """Create a narration file from text."""
-    return await _synthesize(text, out_file, provider, voice, rate, pitch)
+    return await _synthesize(
+        text=text, out_file=out_file, provider=provider, voice=voice, rate=rate, pitch=pitch
+    )
 
 
 @server.tool(name="gflow_narrate", description="Deprecated: use gflow_voice_tts. " + _DESCRIPTION)
@@ -78,4 +80,6 @@ async def gflow_narrate(
     pitch: str = "+0Hz",
 ) -> dict[str, Any]:
     """Create a narration file from text."""
-    return await _synthesize(text, out_file, provider, voice, rate, pitch)
+    return await _synthesize(
+        text=text, out_file=out_file, provider=provider, voice=voice, rate=rate, pitch=pitch
+    )

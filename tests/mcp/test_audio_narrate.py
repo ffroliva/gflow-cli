@@ -209,9 +209,48 @@ async def test_voice_tts_matches_narrate_output(monkeypatch: pytest.MonkeyPatch,
     config.reset_settings()
     result = NarrationResult(tmp_path / "voice.mp3", "edge", "audio/mpeg")
     monkeypatch.setattr("gflow_cli.mcp.audio_tools.narrate", lambda **_: result)
-    assert await gflow_voice_tts(text="hello", out_file="voice.mp3") == await gflow_narrate(
-        text="hello", out_file="voice.mp3"
+    tts = await gflow_voice_tts(text="hello", out_file="voice.mp3")
+    assert tts["status"] == "ok"
+    assert tts == await gflow_narrate(text="hello", out_file="voice.mp3")
+    config.reset_settings()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool_name", ["gflow_voice_tts", "gflow_narrate"])
+async def test_tools_forward_every_argument(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, tool_name: str
+) -> None:
+    from gflow_cli import config
+    from gflow_cli.mcp import audio_tools
+    from gflow_cli.services.audio_narration import NarrationResult
+
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setenv("GFLOW_CLI_GEMINI_TTS_API_KEY", "test-key")
+    config.reset_settings()
+    seen: dict = {}
+
+    def fake_narrate(**kwargs):
+        seen.update(kwargs)
+        return NarrationResult(tmp_path / "voice.wav", "gemini", "audio/wav")
+
+    monkeypatch.setattr("gflow_cli.mcp.audio_tools.narrate", fake_narrate)
+    response = await getattr(audio_tools, tool_name)(
+        text="hello",
+        out_file="voice.wav",
+        provider="gemini",
+        voice="Kore",
+        rate="+5%",
+        pitch="+2Hz",
     )
+    assert response["status"] == "ok"
+    assert {k: seen[k] for k in ("text", "provider", "voice", "rate", "pitch")} == {
+        "text": "hello",
+        "provider": "gemini",
+        "voice": "Kore",
+        "rate": "+5%",
+        "pitch": "+2Hz",
+    }
+    assert seen["out_file"].name == "voice.wav"
     config.reset_settings()
 
 
@@ -265,8 +304,13 @@ async def test_fresh_server_lists_both_tools(tmp_path) -> None:
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "gflow_cli", "mcp", "run", "--no-spend"], env=env
     )
-    async with stdio_client(params) as (reader, writer):
-        async with ClientSession(reader, writer) as session:
-            await session.initialize()
-            names = {tool.name for tool in (await session.list_tools()).tools}
+    import asyncio
+
+    async def list_names() -> set[str]:
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer) as session:
+                await session.initialize()
+                return {tool.name for tool in (await session.list_tools()).tools}
+
+    names = await asyncio.wait_for(list_names(), timeout=60)
     assert {"gflow_narrate", "gflow_voice_tts"} <= names

@@ -40,7 +40,7 @@ Commands:
     tts                         Create a narration track from text (Edge or Gemini TTS).
 
   audio     Local audio commands (narration moved to `gflow voice tts`).
-    narrate                     Deprecated: use `voice tts`.
+    narrate                     Deprecated: use 'gflow voice tts'.
 
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
