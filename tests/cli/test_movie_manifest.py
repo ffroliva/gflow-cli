@@ -433,8 +433,25 @@ variant="white"
                 '[[scenes]]\nid = "s"\naction = "z"\n'
             ),
         )
-        with pytest.raises(ConfigurationError, match="Duplicate character"):
+        with pytest.raises(ConfigurationError, match=r"characters\[1\]\.name repeats") as info:
             MovieManifest.from_toml_path(path)
+        assert "Alice" not in str(info.value)  # an unchecked name is never quoted (#1808)
+
+    def test_a_variant_error_never_quotes_an_entity_name(self, tmp_path: Path) -> None:
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                '[[characters]]\nname = "SECRET-NAME"\nidentity = "entity"\n'
+                'face_prompt = "a face"\n'
+                '[[scenes]]\nid = "s"\naction = "z"\ncharacters = ["SECRET-NAME"]\n'
+                'speaker = "SECRET-NAME"\n'
+                'line = "hi"\nvariant = "coat"\n'
+            ),
+        )
+        with pytest.raises(ConfigurationError, match="is not a variant") as info:
+            MovieManifest.from_toml_path(path)
+        assert "SECRET-NAME" not in str(info.value)
 
     def test_duplicate_scene_id_raises(self, tmp_path: Path) -> None:
         path = _write_toml(

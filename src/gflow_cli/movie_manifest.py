@@ -341,11 +341,16 @@ def _parse_characters(data: dict[str, object]) -> dict[str, Character]:
         raise ConfigurationError("'characters' must be a TOML array.")
     chars_list = cast(_TomlList, chars_raw)
     characters: dict[str, Character] = {}
+    first: dict[str, int] = {}
     for i, c in enumerate(chars_list):
         parsed = _parse_character(c, i)
         if parsed.name in characters:
-            raise ConfigurationError(f"Duplicate character name: {parsed.name!r}")
+            # By index: an entity name is not checked yet and may hold control characters (#1808).
+            raise ConfigurationError(
+                f"characters[{i}].name repeats characters[{first[parsed.name]}].name."
+            )
         characters[parsed.name] = parsed
+        first[parsed.name] = i
     return characters
 
 
@@ -627,9 +632,11 @@ def _validate_scene_variant(
         return
     ch = characters.get(chars[0])
     if ch is not None and variant not in ch.variants:
+        # An entity name is not checked yet (#1808), so it is never quoted.
+        who = f"scenes[{idx}]'s character" if ch.identity == "entity" else repr(chars[0])
         raise ConfigurationError(
             f"scenes[{idx}].variant {variant!r} is not a variant of "
-            f"character {chars[0]!r} (defined: {sorted(ch.variants)!r})."
+            f"character {who} (defined: {sorted(ch.variants)!r})."
         )
 
 
