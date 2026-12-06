@@ -42,6 +42,8 @@ def audio_case(request: pytest.FixtureRequest, tmp_path: Path) -> dict[str, Any]
     installed = request.getfixturevalue("installed_gflow")
     _, env = request.getfixturevalue("_clean_home_fixture")
     assert isinstance(installed, InstalledGFlow)
+    assert shutil.which("ffprobe"), "ffprobe is required, and is checked before the paid request"
+    env.pop("GFLOW_MCP_NO_SPEND", None)  # an explicit paid opt-in; no-spend would hide the tool
     env["GFLOW_CLI_OUTPUT_DIR"] = str(tmp_path)
     plan = tmp_path / "plan.toml"
     plan.write_text(
@@ -59,11 +61,9 @@ def _assert_delivered(root: Path, report: dict[str, Any]) -> None:
     assert sound["cost"]["amount"] > 0  # the reply's character-cost header
     assert report["spent"] == sound["cost"]["amount"]
     mp3 = root / "sounds" / "knock.mp3"
-    ffprobe = shutil.which("ffprobe")
-    assert ffprobe, "ffprobe is required to measure the delivered length"
     probe = subprocess.run(
         [
-            ffprobe,
+            "ffprobe",
             "-v",
             "error",
             "-show_entries",
