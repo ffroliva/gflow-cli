@@ -9,6 +9,7 @@ from rich.table import Table
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
     OutputFormat,
+    llm_model_setting,
     output_format_option,
     run_with_handlers,
     spends_credits,
@@ -154,12 +155,6 @@ async def _run_tool(
                 ),
             )
         if result.was_truncated:
-            # A tool's pin wins over GFLOW_CLI_LLM_MODEL (resolve_model): name the one in effect.
-            model_setting = (
-                f"the model pinned in the tool's definition ({spec.config.model!r})"
-                if spec.config.model
-                else "GFLOW_CLI_LLM_MODEL"
-            )
             fewer_panels = ", or request fewer panels" if "panels" in spec.options_schema else ""
             raise NetworkError(
                 detail=f"Prompt expansion failed: {result.failure_reason}.",
@@ -168,7 +163,7 @@ async def _run_tool(
                 remediation_hint=(
                     "Nothing was sent to Flow. The model hit its output token limit "
                     "(reasoning models count thinking tokens against max_tokens). "
-                    f"Use a non-reasoning model in {model_setting}{fewer_panels}."
+                    f"Use a non-reasoning model in {llm_model_setting(spec)}{fewer_panels}."
                 ),
             )
         # No Flow call happens here, so nothing was charged. An endpoint that refused the

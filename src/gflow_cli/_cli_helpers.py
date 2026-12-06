@@ -863,6 +863,7 @@ def apply_tool_option(
         else:
             _warn_tool_skipped(
                 spec.title,
+                model_setting=llm_model_setting(spec),
                 quiet=quiet,
                 not_configured=result.not_configured,
                 was_truncated=result.was_truncated,
@@ -909,9 +910,17 @@ def _record_prompt_tool_warning(
         )
 
 
+def llm_model_setting(spec: ToolSpec) -> str:
+    """Name the model setting in effect: a tool's pin wins over GFLOW_CLI_LLM_MODEL."""
+    if spec.config.model:
+        return f"the model pinned in the tool's definition ({spec.config.model!r})"
+    return "GFLOW_CLI_LLM_MODEL"
+
+
 def _warn_tool_skipped(
     title: str,
     *,
+    model_setting: str = "GFLOW_CLI_LLM_MODEL",
     quiet: bool,
     not_configured: bool,
     was_truncated: bool = False,
@@ -931,8 +940,8 @@ def _warn_tool_skipped(
     if was_truncated:
         click.secho(
             f"{title} skipped — reply was cut off at the token limit (finish_reason=length); "
-            "the prompt was sent unchanged. Use a non-reasoning GFLOW_CLI_LLM_MODEL, lower its "
-            'reasoning effort, or run `gflow tools run <tool> "test" --json` to see why.',
+            f"the prompt was sent unchanged. Use a non-reasoning model in {model_setting}, lower "
+            'its reasoning effort, or run `gflow tools run <tool> "test" --json` to see why.',
             err=True,
             fg="yellow",
         )

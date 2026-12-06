@@ -613,6 +613,36 @@ def test_apply_tool_option_warns_specifically_when_reply_is_truncated(
     assert "finish_reason=length" in err
 
 
+def test_truncation_warning_names_the_tools_own_model_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A tool's pin wins over GFLOW_CLI_LLM_MODEL, so the advice names the pin."""
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+    from gflow_cli.tools.registry import get_tool
+
+    base = get_tool("storyboard")
+    pinned = base.model_copy(
+        update={"config": base.config.model_copy(update={"model": "pinned-reasoner"})}
+    )
+    monkeypatch.setattr(_cli_helpers, "resolve_tool_specs", lambda specs, category: [(pinned, {})])
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, TRUNCATED_OUTPUT
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+
+    _cli_helpers.apply_tool_option("story", ("storyboard",), category="video", quiet=False)
+
+    err = " ".join(capsys.readouterr().err.split())
+    assert "pinned-reasoner" in err
+    assert "GFLOW_CLI_LLM_MODEL" not in err
+
+
 @pytest.fixture
 def broken_user_tool_file():
     """A malformed ``<home>/tools/*.toml``; the registry is reset around the test."""
