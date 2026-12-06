@@ -261,3 +261,59 @@ def test_n_too_long_to_convert_is_400_not_a_server_error(
 
     assert resp.status_code == 400, resp.text
     assert resp.json()["error"]["param"] == "n"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("n", "abc"), ("n", "0"), ("n", "-1"), ("stream", "1"), ("stream", "yes")]
+)
+def test_malformed_n_or_stream_form_value_is_400(
+    client: TestClient, fake_tool: FakeTool, field: str, value: str
+) -> None:
+    resp = _edit(client, [("image", ("in.png", _png(8, 8), "image/png"))], **{field: value})
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["param"] == field
+    assert fake_tool.calls == []
+
+
+def test_chunked_body_over_the_cap_is_413(
+    client: TestClient, fake_tool: FakeTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(openai_api, "MAX_EDIT_BODY", 1024)
+    boundary = "gflowboundary"
+    head = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\nx\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="in.png"\r\n'
+        "Content-Type: image/png\r\n\r\n"
+    ).encode()
+
+    def body() -> Iterator[bytes]:  # a generator makes httpx send Transfer-Encoding: chunked
+        yield head + b"\x89PNG\r\n\x1a\n"
+        for _ in range(8):
+            yield b"\0" * 512
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    resp = client.post(
+        PATH, content=body(), headers={"content-type": f"multipart/form-data; boundary={boundary}"}
+    )
+
+    assert resp.status_code == 413, resp.text
+    assert fake_tool.calls == []
+
+
+def test_image_sent_as_a_text_field_is_400(client: TestClient, fake_tool: FakeTool) -> None:
+    resp = _edit(client, [("image", (None, "not a file"))])  # a multipart part with no filename
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["param"] == "image"
+
+
+def test_auto_size_with_unreadable_dimensions_still_generates(
+    client: TestClient, fake_tool: FakeTool
+) -> None:
+    truncated_png = b"\x89PNG\r\n\x1a\n" + b"\0" * 4  # magic only: the header is cut short
+
+    resp = _edit(client, [("image", ("in.png", truncated_png, "image/png"))])
+
+    assert resp.status_code == 200, resp.text
+    assert len(fake_tool.calls[0]["reference_images"]) == 1
