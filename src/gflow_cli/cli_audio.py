@@ -17,7 +17,11 @@ from gflow_cli._cli_helpers import (
 )
 from gflow_cli.errors import exit_code_for
 from gflow_cli.services.audio_narration import Provider, narrate
-from gflow_cli.services.sound_generation import SoundReport, generate_sounds
+from gflow_cli.services.sound_generation import (
+    SoundReport,
+    generate_sounds,
+    generate_sounds_until_cancelled,
+)
 
 
 @click.group()
@@ -140,13 +144,13 @@ def generate_command(
     is_json = as_json or output_format == OutputFormat.JSON.value
 
     async def execute() -> None:
-        report = await asyncio.to_thread(
+        report = await generate_sounds_until_cancelled(  # Ctrl-C stops before the next request
             generate_sounds,
             plan.expanduser(),
             force=force,
             dry_run=dry_run,
             max_credits=max_credits,
-            progress=lambda line: click.echo(line, err=True),
+            progress=_progress_to_stderr,
         )
         if is_json:
             json_output.emit(report.payload())
@@ -174,3 +178,7 @@ def _print_summary(report: SoundReport) -> None:
         )
     else:
         click.echo(f"Spent {report.spent} credits; manifest: {report.manifest}")
+
+
+def _progress_to_stderr(line: str) -> None:
+    click.echo(line, err=True)  # stdout stays valid JSON under --json

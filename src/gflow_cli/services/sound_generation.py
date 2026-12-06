@@ -6,9 +6,11 @@ Every sound's outcome and provenance is recorded in ``manifest.json`` in the out
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import secrets
+import threading
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -58,6 +60,7 @@ class SoundReport:
     spent: int = 0
     expected_cost: int = 0
     halted: GFlowError | None = None
+    stopped: bool = False  # the caller asked the run to stop (Ctrl-C, an MCP cancel)
 
     @property
     def manifest(self) -> Path | None:
@@ -113,8 +116,13 @@ def generate_sounds(
     generator: SoundGenerator | None = None,
     settings: Settings | None = None,
     progress: Callable[[str], None] | None = None,
+    should_stop: Callable[[], bool] = lambda: False,
 ) -> SoundReport:
-    """Run *plan_file*; every validation error is raised before any request."""
+    """Run *plan_file*; every validation error is raised before any request.
+
+    *should_stop* is asked before every request; once it answers True the remaining sounds
+    are ``skipped`` and the manifest is still written.
+    """
     plan = load_sound_plan(plan_file)
     plan_dir = plan_file.resolve().parent
     out_dir = (plan_dir / plan.out).resolve()
@@ -131,6 +139,7 @@ def generate_sounds(
     if not dry_run:
         _make_folder(out_dir)
     for sound in plan.sounds:
+        report.stopped = report.stopped or should_stop()
         outcome = _run_one(sound, out_dir / sound.file, gen, report, force, max_credits, previous)
         report.outcomes.append(outcome)
         if not dry_run:  # after every sound, so a run that dies keeps what it paid for
@@ -138,6 +147,26 @@ def generate_sounds(
         if progress is not None:
             progress(_progress_line(outcome))
     return report
+
+
+async def generate_sounds_until_cancelled(
+    run: Callable[..., SoundReport], plan_file: Path, **kwargs: Any
+) -> SoundReport:
+    """*run* (``generate_sounds``) in a worker thread that a cancellation stops.
+
+    A cancelled await cannot stop a thread, so the cancel sets the run's stop signal and waits
+    for the request in flight to finish and the manifest to be written before re-raising.
+    """
+    stop = threading.Event()
+    work = asyncio.ensure_future(
+        asyncio.to_thread(run, plan_file, should_stop=stop.is_set, **kwargs)
+    )
+    try:
+        return await asyncio.shield(work)
+    except asyncio.CancelledError:
+        stop.set()
+        await asyncio.wait({work})
+        raise
 
 
 def _check_limits(plan: SoundPlan, gen: SoundGenerator) -> None:
@@ -178,7 +207,7 @@ def _run_one(
 ) -> SoundOutcome:
     if path.exists() and not force:
         return SoundOutcome(sound, path, "kept", _earlier_provenance(previous.get(sound.id)))
-    if report.halted is not None:
+    if report.halted is not None or report.stopped:
         return SoundOutcome(sound, path, "skipped")
     expected = gen.expected_cost(sound)
     committed = report.expected_cost if report.dry_run else report.spent

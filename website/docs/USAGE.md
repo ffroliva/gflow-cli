@@ -390,6 +390,8 @@ source = "elevenlabs"   # optional; the only source today
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.
+- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
+  further request, marks the remaining sounds `skipped` and writes the manifest.
 - **Paid sounds are never discarded.** A sound is written to `<id>.mp3.part` and then renamed.
   If the rename fails (for example a media player holds the file), the run halts with exit 11,
   the `.part` file keeps the paid bytes, and the charge is counted and recorded on the `failed`

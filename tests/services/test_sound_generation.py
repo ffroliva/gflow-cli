@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,7 +19,11 @@ from gflow_cli.errors import (
     NetworkError,
     ProviderCreditsError,
 )
-from gflow_cli.services.sound_generation import generate_sounds, load_sound_plan
+from gflow_cli.services.sound_generation import (
+    generate_sounds,
+    generate_sounds_until_cancelled,
+    load_sound_plan,
+)
 from gflow_cli.services.sound_plan import Cost, Provenance, Sound
 from gflow_cli.services.speech_ports import GeneratedSound
 
@@ -377,3 +383,34 @@ def test_every_sound_outside_the_provider_limits_is_reported_at_once(tmp_path: P
     assert "flood" in caught.value.detail
     assert caught.value.charged == "no"
     assert generator.made == []
+
+
+def test_a_stop_after_the_first_sound_makes_no_further_request(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3), ("rain", 1))
+    generator = FakeGenerator()
+    report = generate_sounds(
+        plan, generator=generator, should_stop=lambda: len(generator.made) >= 1
+    )
+    assert generator.made == ["door"]
+    assert _statuses(report) == {"door": "made", "wind": "skipped", "rain": "skipped"}
+    manifest = _manifest(plan)
+    assert manifest["sounds"]["door"]["status"] == "made"
+    assert manifest["sounds"]["rain"]["status"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_run_is_stopped_and_finishes_before_the_cancel_returns() -> None:
+    started, seen = threading.Event(), threading.Event()
+
+    def run(plan_file: Path, *, should_stop: Any) -> None:
+        started.set()
+        while not should_stop():
+            threading.Event().wait(0.01)
+        seen.set()
+
+    task = asyncio.ensure_future(generate_sounds_until_cancelled(run, Path("plan.toml")))
+    await asyncio.to_thread(started.wait, 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert seen.is_set()

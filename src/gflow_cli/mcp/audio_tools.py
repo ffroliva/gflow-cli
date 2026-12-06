@@ -9,7 +9,7 @@ from typing import Any, Literal
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
-from gflow_cli.services.sound_generation import generate_sounds
+from gflow_cli.services.sound_generation import generate_sounds, generate_sounds_until_cancelled
 
 
 @server.tool(
@@ -95,7 +95,7 @@ async def gflow_generate_audio(
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Parameter", "max_credits must be 0 or more."
         )
-    report = await asyncio.to_thread(
+    report = await generate_sounds_until_cancelled(  # a cancel stops before the next request
         generate_sounds, plan_path, force=force, dry_run=dry_run, max_credits=max_credits
     )
     payload = report.payload()
