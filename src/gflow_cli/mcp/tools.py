@@ -1570,7 +1570,8 @@ async def gflow_generate_video(  # NOSONAR
         "List available gflow prompt tools: name, title, description, category, options "
         "(option keys), styles (name and the generation category each applies to) and "
         "requires_env (the settings the tool names; an LLM endpoint is GFLOW_CLI_LLM_API_KEY "
-        "or GFLOW_CLI_LLM_BASE_URL alone, and without one the original prompt is used unchanged)."
+        "or a non-default GFLOW_CLI_LLM_BASE_URL alone, and without one the original prompt is "
+        "used unchanged)."
     ),
 )
 @_guarded
