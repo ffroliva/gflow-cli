@@ -402,8 +402,11 @@ source = "elevenlabs"   # optional; the only source today
   what it has spent, as reported by the reply's `character-cost` header, and refuses a request
   whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
   reply charges more than its estimate, the run can pass the cap by the difference; it then
-  stops after that sound, also with exit 45. `GFLOW_CLI_MAX_CREDITS` does not apply: it counts
-  Flow credits.
+  stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
+  `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
+  counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
+  the table). With a cap, the run stops before its next request with exit 45 naming that sound;
+  without one it continues. `GFLOW_CLI_MAX_CREDITS` does not apply: it counts Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.
@@ -423,16 +426,24 @@ source = "elevenlabs"   # optional; the only source today
   the paid bytes). The list is kept by every later run and dropped when a run makes the sound.
   The table output and `--json`
   list every failed attempt with its file and charge.
-- **Recovering a paid sound.** Rename the `.part` file to the sound's file name (for example
+- **Recovering a paid sound.** This applies only to an attempt still listed in the sound's
+  `failed_attempts`: once a run makes the sound, the list is dropped, and an old `.part` file
+  left behind no longer has a record. Copy any existing `<id>.mp3` you want to keep, rename the
+  attempt's `.part` file to the sound's file name (for example
   `door.20261206T101500-a1b2c3.mp3.part` to `door.mp3`) and run the plan again: the file is
   `kept` with that attempt's provenance, replacing any earlier one, and is not charged again.
-  The attempt is recognised by content: the file's `sha256` must equal the attempt's. The most
-  recent matching attempt leaves `failed_attempts`; the others stay. An attempt whose `.part`
-  file is gone but matches no sound file stays recorded. Generating the sound again instead is
-  charged again.
+  An attempt is taken only when its `.part` file is gone and the sound's file has its
+  `sha256`, and only when exactly one attempt fits; otherwise every record stays as it was.
+  Generating the sound again instead is charged again.
+- **Interrupted publication.** Before the `.part` file is renamed, the sound's record is saved
+  with `status: "pending"` and the attempt at the end of `failed_attempts`. If the run stops
+  there (killed, or the manifest cannot be written after the rename), the next run finishes it
+  without a request: it renames a `.part` file that still holds the paid bytes, and keeps the
+  sound with that attempt's provenance, even with `--force`.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
-  (`made | kept | skipped | failed`) and provenance: `source`, `prompt`, `licence` (ElevenLabs'
-  output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` (for
+  (`made | kept | skipped | failed`, or `pending` between payment and rename) and provenance:
+  `source`, `prompt`, `licence` (ElevenLabs' output terms), `attribution`, `cost`,
+  `estimated_cost`, `requested_seconds`, `delivered_seconds` (for
   ElevenLabs, the requested length: the reply does not state the audio's length) and
   `public_url`. It is rewritten atomically after every sound, so a run that stops part-way
   keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
@@ -440,7 +451,8 @@ source = "elevenlabs"   # optional; the only source today
   `failed_attempts`) changes. Records of sounds
   outside the current plan are preserved. `last_run_spent` is the last run's summed cost. A dry
   run writes no manifest. An output folder that cannot be created is exit 11.
-- **`--json`** prints the report (the same fields plus `seconds`, `expected_cost` and `spent`);
+- **`--json`** prints the report (the same fields plus `seconds`, `expected_cost`, `spent` and
+  `spent_is_lower_bound`);
   per-sound progress goes to stderr, so stdout stays valid JSON. On a halt the report also
   carries `status: "fail"` and the problem details under `error`.
 

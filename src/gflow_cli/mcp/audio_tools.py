@@ -109,7 +109,9 @@ async def gflow_narrate(
         "max_credits refuses a request whose estimated cost would bring the summed provider "
         "cost over the cap (a dry run applies it to the expected cost); a reply that charges "
         "more than its estimate can pass the cap by the difference, and the run then stops. "
-        "An authentication, quota or "
+        "A reply that states no charge leaves that sound's cost null (estimated_cost kept), "
+        "makes spent a lower bound (spent_is_lower_bound) and, with max_credits, stops the run "
+        "before its next request. An authentication, quota or "
         "validation refusal, or the cap, halts the run: the result has status 'error' with the "
         "problem details, message, docs and exit_code under 'error', alongside the run report "
         "(sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run "
@@ -117,8 +119,10 @@ async def gflow_narrate(
         "output folder records each sound's status and provenance (source, licence, cost, "
         "seconds), rewritten after every sound; a charged sound that could not be saved stays in "
         "its 'failed_attempts' (provenance, cost and the .part file holding it) until the "
-        "sound is made, and renaming that .part file to the sound's file keeps it with its "
-        "provenance on the next run, uncharged. The plan path stays inside the configured "
+        "sound is made. While the attempt is still listed there, renaming its .part file to "
+        "the sound's file keeps it with its provenance on the next run, uncharged; a sound left "
+        "'pending' (stopped between payment and rename) is finished by the next run without a "
+        "request. The plan path stays inside the configured "
         "output directory."
     ),
 )
