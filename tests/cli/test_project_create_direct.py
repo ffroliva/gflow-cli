@@ -58,6 +58,9 @@ def _run(
     env: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, Any], Any]:
     monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "gflow.db"))
+    monkeypatch.chdir(tmp_path)  # no ./.env reaches the settings
+    for key in ("GFLOW_CLI_WIRE_WRITES", "GFLOW_CLI_FLOW_HOST", "GFLOW_CLI_TRANSPORT"):
+        monkeypatch.delenv(key, raising=False)  # the routing settings come from `env` only
     for key, value in (env or {}).items():
         monkeypatch.setenv(key, value)
     reset_settings()
@@ -170,6 +173,17 @@ def test_a_host_pinned_to_labs_skips_the_direct_tier(
 ) -> None:
     wire = _Wire(ProjectInfo(project_id=PID, title="My film"))
     env = {**_ON, "GFLOW_CLI_FLOW_HOST": "labs.google"}
+    code, payload, _ = _run(monkeypatch, tmp_path, browser, wire, "--name", "My film", env=env)
+    assert code == 0
+    assert wire.calls == []
+    assert payload["route"] == "browser"
+
+
+def test_the_ui_transport_kill_switch_skips_the_direct_tier(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, browser: Any
+) -> None:
+    wire = _Wire(ProjectInfo(project_id=PID, title="My film"))
+    env = {**_ON, "GFLOW_CLI_TRANSPORT": "ui_automation"}
     code, payload, _ = _run(monkeypatch, tmp_path, browser, wire, "--name", "My film", env=env)
     assert code == 0
     assert wire.calls == []

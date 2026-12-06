@@ -704,7 +704,7 @@ def _created_project(frame: object, title: str) -> ProjectInfo:
     """``[project_id, [title]]``, Flow's reply to ``jHPbke`` (#1798 spikes)."""
     row = cast("list[object]", frame) if isinstance(frame, list) else []
     project_id = row[0] if row else None
-    if not isinstance(project_id, str) or not project_id:
+    if not isinstance(project_id, str) or not project_id.strip():  # a blank id is unusable
         raise _create_outcome_unknown()
     titles = cast("list[object]", row[1]) if len(row) > 1 and isinstance(row[1], list) else []
     saved = titles[0] if titles and isinstance(titles[0], str) else ""

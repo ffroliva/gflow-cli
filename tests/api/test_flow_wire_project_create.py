@@ -111,6 +111,17 @@ async def test_a_reply_with_a_blank_or_missing_title_is_reconciled_by_its_id(
     assert PID in (exc.value.remediation_hint or "")
 
 
+@pytest.mark.parametrize("pid", ["", "   ", None, 7], ids=["empty", "blank", "null", "number"])
+async def test_a_reply_with_no_usable_project_id_is_reconciled(
+    profile: Path, flow: _Flow, pid: object
+) -> None:
+    # Flow may have created a project, but this id cannot be catalogued or reused.
+    flow.rpc = lambda _r: httpx.Response(200, text=_create_reply([pid, ["My film"]]))
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await flow_wire.direct_create_project(profile, "My film")
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+
+
 async def test_a_title_the_name_rule_refuses_sends_nothing(profile: Path, flow: _Flow) -> None:
     with pytest.raises(ValueError, match="title"):
         await flow_wire.direct_create_project(profile, "bad\x00title")

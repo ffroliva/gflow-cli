@@ -12,6 +12,7 @@ from rich.markup import escape
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
+    _direct_transport,  # pyright: ignore[reportPrivateUsage]
     _make_provider_dir,
     _resolve_profile,
     _validate_project_id,
@@ -174,7 +175,11 @@ async def _direct_create(provider_dir: Path, title: str | None) -> ProjectInfo |
     reply lost after the send propagates: a browser create then could make a second project.
     """
     settings = get_settings()
-    if not settings.wire_writes or settings.flow_host == "labs.google":
+    if (
+        not settings.wire_writes
+        or settings.flow_host == "labs.google"
+        or not _direct_transport(settings.transport)  # the kill switch pins the UI route
+    ):
         return None
     try:
         return await flow_wire.direct_create_project(
