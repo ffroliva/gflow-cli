@@ -52,8 +52,9 @@ async def mcp_guide() -> str:
 
 This server runs in NO-SPEND mode: the credit-spending tools
 (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`,
-`gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) are NOT registered and any
-call to them fails as an unknown tool. Do not attempt generation or paid upscaling; tell the
+`gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are NOT
+registered and any call to them fails as an unknown tool. Do not attempt generation (including
+provider-billed sound generation) or paid upscaling; tell the
 user to restart the server without --no-spend / GFLOW_MCP_NO_SPEND to enable
 it.
 

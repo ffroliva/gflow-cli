@@ -39,8 +39,9 @@ Commands:
   voice     Synthesize speech from text.
     tts                         Create a narration track from text (Edge or Gemini TTS).
 
-  audio     Local audio commands (narration moved to `gflow voice tts`).
+  audio     Sound effects (narration moved to `gflow voice tts`).
     narrate                     Deprecated: use 'gflow voice tts'.
+    generate                    Generate sound effects from a TOML plan (ElevenLabs credits).
 
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
@@ -109,7 +110,8 @@ off switch of an on/off pair such as `--on/--off`), `type` (`flag` for an on/off
 params are read from the CLI itself, so they cannot drift. `spends_credits` is set by hand on
 each command, and a test fails when a command has none or when it disagrees with the MCP
 server's spend gate. A bare group that runs on its own, such as `gflow auth`, is listed as a
-command too. **`spends_credits` is `true` for a command that submits a new Flow generation**: the
+command too. **`spends_credits` is `true` for a command that spends the user's credits on Flow
+or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
 generations too, and images bill the daily image quota rather than credits. Reads, exports
@@ -361,6 +363,108 @@ arguments, options and output, and prints `Warning: 'gflow audio narrate' is dep
 'gflow voice tts'.` on stderr. Its stdout, `--json` payload and exit codes are unchanged.
 `gflow --help --json` marks it with `deprecated: true` and `replaced_by: ["voice", "tts"]`; the
 MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the same way.
+
+## `gflow audio generate`
+
+Generate sound effects and ambience from a TOML plan file through ElevenLabs
+(`POST /v1/sound-generation`). Each sound's prompt is sent to ElevenLabs and billed to that
+account in ElevenLabs credits (measured: 20 for a 2-second sound); no Flow credit is used and no
+browser opens. The key is read from `ELEVENLABS_API_KEY` (environment or `.env`) and is never
+printed.
+
+```text
+gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--json]
+```
+
+```toml
+out = "sounds"          # output folder, relative to the plan file (default ".")
+
+[[sounds]]
+id = "door-kick"        # file name: sounds/door-kick.mp3
+prompt = "a wooden door kicked open, splintering"
+seconds = 2.0           # ElevenLabs accepts 0.5 to 30
+influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
+source = "elevenlabs"   # optional; the only source today
+```
+
+- **Validation first.** The plan is checked in stages before any request, each failing with
+  exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
+  non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
+  or invalid is reported for its `id` only. Once the structure is valid, every length outside
+  0.5–30 s is reported together. A folder at a sound's path (`<id>.mp3`) is then refused.
+- **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it and
+  replaces that file, so copy the file first to keep it.
+- **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
+  cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
+  (exit 45) when the expected cost exceeds the cap.
+- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits, checked against
+  estimates. Before each request the run adds the next sound's expected cost (10 per second) to
+  what it has spent, as reported by the reply's `character-cost` header, and refuses a request
+  whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
+  reply charges more than its estimate, the run can pass the cap by the difference; it then
+  stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
+  `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
+  counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
+  the table). With a cap, the run stops with exit 45 only if a later sound needs a request;
+  if this is the last request or all later sounds are kept, it succeeds with
+  `spent_is_lower_bound: true`. Without a cap it continues. `GFLOW_CLI_MAX_CREDITS` does not
+  apply: it counts Flow credits.
+- **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
+  a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
+  rest `skipped`, and sounds already made are kept.
+- **One run per output folder.** A run holds a lock in the output folder; a second run on the
+  same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
+  generation rate limit the other billed tools use (a dry run does not).
+- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
+  further request, marks the remaining sounds `skipped` and writes the manifest.
+- **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
+  unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
+  attempt's `.part` file (`--force` does replace `<id>.mp3`). If the rename fails (for example a media player holds the file), the run
+  halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails (for
+  example a full disk), the run halts with exit 11 saying the sound was charged and not saved:
+  no bytes are kept, and generating it again is charged again. Either way the charge is
+  counted and appended to the sound's `failed_attempts` list (each entry: its provenance,
+  including `cost`; `part`, the file holding the bytes, or `null`; and `sha256`, the hash of
+  the paid bytes). The list is kept by every later run and dropped when a run makes the sound.
+  The table output and `--json`
+  list every failed attempt with its file and charge.
+- **Recovering a paid sound.** This applies only to an attempt still listed in the sound's
+  `failed_attempts`: once a run makes the sound, the list is dropped, and an old `.part` file
+  left behind no longer has a record. Copy any existing `<id>.mp3` you want to keep, rename the
+  attempt's `.part` file to the sound's file name (for example
+  `door.20261206T101500-a1b2c3.mp3.part` to `door.mp3`) and run the plan again: the file is
+  `kept` with that attempt's provenance, replacing any earlier one, and is not charged again.
+  An attempt is taken only when its `.part` file is gone and the sound's file has its
+  `sha256`, the sound's recorded `sha256` is not already that file's, and only when exactly
+  one attempt fits; otherwise every record stays as it was.
+  Generating the sound again instead is charged again.
+- **Interrupted publication.** Before the `.part` file is renamed, the sound's record is saved
+  with `status: "pending"` and the attempt at the end of `failed_attempts`. If the run stops
+  there (killed before the rename, or the final manifest cannot be written after it), the next
+  run finishes it without a request, with or without `--force`: a published file whose
+  `sha256` matches the pending attempt is kept with its provenance. A valid pending `.part` replaces the target even without
+  `--force`; copy any existing `<id>.mp3` you want to keep first. A dry run reports it as `kept`
+  and moves nothing. If the pending `.part` digest no longer matches its record and the target
+  is absent, recovery falls through to normal generation and may make another paid request.
+  If writing the pending record fails, the `.part` is left in place; the run halts with the
+  typed error and records the paid attempt if a later manifest write succeeds.
+- **Manifest.** `manifest.json` in the output folder records each sound's `status`
+  (`made | kept | skipped | failed`, or `pending` between payment and rename) and provenance:
+  `source`, `prompt`, `licence` (ElevenLabs' output terms), `attribution`, `cost`,
+  `estimated_cost`, `requested_seconds`, `delivered_seconds` (for
+  ElevenLabs, the requested length: the reply does not state the audio's length) and
+  `public_url`. It is rewritten atomically before each rename and after every sound, so a run that stops part-way
+  keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
+  replacing its file keeps its earlier record; only its `status` (and its
+  `failed_attempts`) changes. Records of sounds
+  outside the current plan are preserved. `last_run_spent` is the last run's summed cost. A dry
+  run writes no manifest. An output folder that cannot be created is exit 11.
+- **`--json`** prints the report (the same fields plus `seconds`, `expected_cost`, `spent` and
+  `spent_is_lower_bound`);
+  per-sound progress goes to stderr, so stdout stays valid JSON. On a halt the report also
+  carries `status: "fail"` and the problem details under `error`.
+
+MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
 
 ## `gflow video transcribe` and `gflow video captions`
 
@@ -3018,7 +3122,7 @@ independent of the output channel.
 
 Model Context Protocol server for IDE/agent integration. Full reference: [MCP.md](MCP.md).
 
-- **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
+- **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
 - **`gflow mcp setup [--target claude-desktop|cursor|vscode]`** — write the gflow server entry into the target client's config. Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
 
 For MCP over HTTP, see `gflow serve` and [MCP.md](MCP.md).

@@ -13,8 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -81,12 +80,9 @@ from gflow_cli.movie_manifest import (
     MovieState,
     SceneState,
 )
-from gflow_cli.profile_lease import (
-    _lock_nonblocking,  # pyright: ignore[reportPrivateUsage]
-    _unlock,  # pyright: ignore[reportPrivateUsage]
-)
 from gflow_cli.services.character_create import character_create
 from gflow_cli.services.media_recovery import record_local_file, resolve_asset
+from gflow_cli.services.run_lock import run_lock
 from gflow_cli.storage import (
     cloud_info_from_path,
     is_cloud_path,
@@ -372,40 +368,6 @@ def result_to_dict(result: MovieRunResult) -> dict[str, Any]:
         "state_path": str(result.state_path),
         "handoff_path": str(result.handoff_path),
     }
-
-
-@contextmanager
-def run_lock(manifest_path: Path, owner: str) -> Generator[None]:
-    """One run of a manifest at a time, across processes (#1459).
-
-    The lock is a file beside the manifest (two manifests in one folder run independently).
-    Its kernel lock on byte 0 is released when its holder exits, so a crashed run never
-    blocks a resume; the owner (a task id) is written after it for the refusal message.
-    """
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = manifest_path.with_name(f".{manifest_path.stem}.lock")
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        try:
-            _lock_nonblocking(fd)
-        except OSError:
-            os.lseek(fd, 1, os.SEEK_SET)
-            holder = os.read(fd, 128).decode("utf-8", "replace").strip() or "unknown"
-            raise ConfigurationError(
-                detail=(
-                    f"Movie run {manifest_path.parent.name}/{manifest_path.name} is already "
-                    f"running (task {holder})."
-                ),
-                remediation_hint="Wait for that task to finish, or cancel it, then call again.",
-            ) from None
-        os.lseek(fd, 1, os.SEEK_SET)
-        os.write(fd, owner.encode("utf-8")[:128].ljust(128))
-        try:
-            yield
-        finally:
-            _unlock(fd)
-    finally:
-        os.close(fd)
 
 
 def result_path_for(state_path: Path, task_id: str) -> Path:

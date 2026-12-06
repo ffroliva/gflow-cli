@@ -98,6 +98,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
+  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** The plan
+  is checked before any request (exit 11): structural problems first (a sound with a missing or
+  invalid `id` is reported for its `id` only), then, once the structure is valid, every sound's
+  length against ElevenLabs' limits; a sound whose file exists is
+  kept unless `--force`; `--dry-run` needs no key and reports the seconds and expected cost;
+  `--max-credits` refuses a request whose estimated cost (10 credits per second) would bring the
+  run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
+  charges more than its estimate can pass the cap by the difference, after which the run stops;
+  a reply that states no charge is recorded with `cost: null` and its `estimated_cost`, makes
+  `spent` a lower bound (`spent_is_lower_bound`), and under a cap stops with exit 45 only when
+  a later sound needs a request; if the unknown charge is last or all later sounds are kept,
+  the run succeeds with the lower-bound flag. An authentication, quota or validation refusal
+  halts the run.
+  `manifest.json` in the output folder records each sound's status and provenance (source,
+  licence, cost, requested seconds, and delivered seconds, which for ElevenLabs is the
+  requested length), rewritten after every sound. Ctrl-C stops the run before its next
+  request, one run holds an output folder at a time, and a charged sound that is not saved is
+  listed under `failed_attempts` (output, `--json` and the manifest) until the sound is made.
+  If the pending manifest write fails, the paid `.part` is not renamed; a later error-result
+  manifest write records the attempt when possible. When the rename fails, the paid bytes stay
+  in a `.part` file unique to the attempt; while the
+  attempt is still listed in `failed_attempts`, renaming that file to the sound's file and
+  running again keeps it with that attempt's provenance, without a new charge (the `.part` file
+  must be gone and the file must hold the attempt's `sha256`, for exactly one attempt). A sound
+  is recorded as `pending` before its rename, so a run stopped in between is finished by the
+  next one without a request, replacing an existing file even without `--force` (copy it first
+  to keep it); a sound already renamed whose final record was lost is kept with that attempt's
+  provenance, also under `--force`. A dry run moves nothing. If the pending part's digest mismatches and the target
+  is absent, recovery falls through to generation and may make another paid request. When the
+  write itself fails, no bytes are kept, and generating
+  the sound again is charged again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
+  tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
+  as `InsufficientCreditsError`).
+
 - **`gflow project create` can create the project without a browser, off by default
   ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
   `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` sends flow.google.com's own create

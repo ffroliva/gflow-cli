@@ -57,6 +57,7 @@ from tests.mcp._cli_tree import cli_leaves
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
     "voice tts": "gflow_voice_tts",
+    "audio generate": "gflow_generate_audio",
     "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
     "character voices": "gflow_character_voices",

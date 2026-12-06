@@ -1,13 +1,15 @@
-"""Local speech synthesis commands."""
+"""Audio commands: local narration and generated sound effects."""
 
 from __future__ import annotations
 
 import asyncio
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import click
+import structlog
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
@@ -17,12 +19,21 @@ from gflow_cli._cli_helpers import (
     run_with_handlers,
     spends_credits,
 )
+from gflow_cli.errors import exit_code_for
+from gflow_cli.observability import emit_error_event
 from gflow_cli.services.audio_narration import Provider, narrate
+from gflow_cli.services.sound_generation import (
+    SoundReport,
+    generate_sounds,
+    generate_sounds_until_cancelled,
+)
+
+_log = structlog.get_logger(__name__)
 
 
 @click.group()
 def audio() -> None:
-    """Local audio commands (narration moved to `gflow voice tts`)."""
+    """Sound effects (narration moved to `gflow voice tts`)."""
 
 
 TTS_HELP = """Synthesize TEXT (or --text-file) into a local audio file.
@@ -149,3 +160,103 @@ def narrate_command(
         output_format=output_format,
         cli_command="audio narrate",
     )
+
+
+@spends_credits(True)
+@audio.command("generate")
+@click.argument("plan", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--force", is_flag=True, help="Regenerate sounds whose file already exists.")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="List what would be generated, its seconds and expected cost; no key, no request.",
+)
+@click.option(
+    "--max-credits",
+    type=click.IntRange(min=0),
+    default=None,
+    help=(
+        "Cap the run's provider cost, in the provider's own unit (ElevenLabs credits). A "
+        "request is refused when its estimated cost would bring the run over the cap; a reply "
+        "that charges more than its estimate can pass the cap by the difference, and the run "
+        "then stops."
+    ),
+)
+@output_format_option()
+def generate_command(
+    plan: Path,
+    force: bool,
+    dry_run: bool,
+    max_credits: int | None,
+    as_json: bool,
+    output_format: str = "table",
+) -> None:
+    """Generate the sound effects listed in the TOML file PLAN.
+
+    Each sound is sent to its provider (ElevenLabs, key in ELEVENLABS_API_KEY), which bills
+    the provider account; no Flow credits are used. Existing files are kept unless --force,
+    and manifest.json in the output folder records every sound's provenance.
+    """
+    is_json = as_json or output_format == OutputFormat.JSON.value
+
+    async def execute() -> None:
+        report = await generate_sounds_until_cancelled(  # Ctrl-C stops before the next request
+            generate_sounds,
+            plan.expanduser(),
+            force=force,
+            dry_run=dry_run,
+            max_credits=max_credits,
+            progress=_progress_to_stderr,
+        )
+        if is_json:
+            json_output.emit(report.payload())
+        elif output_format == OutputFormat.ID.value:
+            for outcome in report.outcomes:
+                if outcome.status in ("made", "kept"):
+                    click.echo(outcome.path)
+        else:
+            _print_summary(report)
+        if report.halted is not None:
+            if is_json:  # the report above is the error envelope; log it as other commands do
+                emit_error_event(_log, report.halted, cli_command="audio generate")
+                sys.exit(exit_code_for(report.halted))
+            raise report.halted
+
+    run_with_handlers(
+        execute, cli_command="audio generate", as_json=is_json, output_format=output_format
+    )
+
+
+def _print_summary(report: SoundReport) -> None:
+    if report.dry_run:
+        click.echo(
+            f"Dry run: {report.seconds:g} s to generate, expected cost "
+            f"{report.expected_cost} credits."
+        )
+    elif report.unknown:
+        click.echo(
+            f"Spent at least {report.spent} credits (the charge for {', '.join(report.unknown)} "
+            f"is unknown); manifest: {report.manifest}"
+        )
+    else:
+        click.echo(f"Spent {report.spent} credits; manifest: {report.manifest}")
+    for outcome in report.outcomes:
+        for attempt in outcome.failed_attempts:
+            click.echo(_failed_attempt_line(outcome.sound.file, attempt))
+
+
+def _failed_attempt_line(file: str, attempt: dict[str, Any]) -> str:
+    """A charged sound that was not saved, and how to recover it without paying again."""
+    cost: Any = attempt.get("cost") or {}
+    charge = f"{cost.get('amount', '?')} {cost.get('unit', 'credits')}"
+    part = attempt.get("part")
+    if part is None:
+        return f"{file}: a paid attempt ({charge}) was not saved."
+    return (
+        f"{file}: a paid attempt ({charge}) is in {part}; rename it to {file} "
+        "and run again to keep it without a new charge."
+    )
+
+
+def _progress_to_stderr(line: str) -> None:
+    click.echo(line, err=True)  # stdout stays valid JSON under --json

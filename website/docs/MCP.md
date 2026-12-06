@@ -99,6 +99,41 @@ with the same input schema. Both stay registered under `--no-spend`. Narration t
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
+`gflow_generate_audio(plan, force, dry_run, max_credits)` is the twin of `gflow audio generate`
+([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
+`GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
+ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
+credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
+needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is checked
+against each sound's estimated cost (10 credits per second): a request whose estimate would
+bring the run's spend over the cap is refused. The estimate does not bound the charge: a sound
+estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
+A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
+makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
+run with exit 45 only if a later sound needs a request. If it was the last request or every
+later sound is kept, the run succeeds with the lower-bound flag. A dry run applies the cap to
+the expected cost. An authentication or validation refusal
+(`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
+provider error halts the run: the result is the standard failure envelope (`status: "error"`,
+the problem details with `message`, `docs` and `exit_code` under `error`, the same `exit_code`
+and problem `type` as the CLI) alongside the run report (`sounds`, `spent`), with the sound that
+failed as `failed` and the remaining sounds as `skipped`. A billed call passes the same generation rate
+limit as the other spending tools (`status: "rate_limited"`); a dry run does not. Cancelling the
+call stops the run before its next request, and a second run on the same output folder is refused
+while one holds it. Every sound's outcome and provenance is written to `manifest.json` in the
+output folder after every sound. If a pending record cannot be written, the paid `.part` is not
+renamed and the run returns the typed error; its attempt is added to the manifest if the later
+error-result write succeeds. A pending publication resumes without a request and replaces the
+target even without `force=true`, so copy any existing file to keep first. A dry run reports it
+as kept and moves nothing. If the rename succeeded but the final manifest write failed, the
+record stays pending with its `.part` gone; the next run, with or without `force=true`, keeps
+the published file with that attempt's provenance and makes no request. If its digest
+mismatches and the target is absent, the next run may make another paid request. Manual
+recovery by renaming a `.part` is adopted only when exactly one matching attempt has a missing
+part file and the recorded digest no longer matches the file; ambiguous attempts retain their
+records. A dry run
+takes no lock on the output folder and writes no manifest.
+
 The server registers three protocol surfaces:
 
 ### Tools (Executable actions)
@@ -469,8 +504,8 @@ Use this if you installed `gflow-cli` globally (e.g. via `uv tool install gflow-
 
 ##### Option A2: Read-only server
 
-Use this when the agent must never be able to spend credits (#496). The six
-credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) are then
+Use this when the agent must never be able to spend credits (#496). The seven
+credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
 **never registered**, so they do not appear in `tools/list` at all — invisible
 rather than refused. Every read-only tool stays available. Image upscale stays available for `2k` only.
 
@@ -766,7 +801,7 @@ Because the MCP server runs locally, inheriting the host user's permissions and 
    This prevents crashes caused by non-ASCII prompt strings on Windows.
 4. **Local Rate-Limiting:** Enforces a token-bucket rate limiter with a capacity of 8 tokens and a refill rate of 1 token every 20 seconds (allowing burst filmmaking tasks without timeouts). It limits call rate, not spend. Spend is bounded per call by `max_credits` on `gflow_generate_video` (or the server's `GFLOW_CLI_MAX_CREDITS` default), which refuses before submit when Flow's quote is unreadable or exceeds the cap (exit 45, #1355), and `--no-spend` (item 6) removes the credit-spending tools altogether. There is no per-session or daily cap (#495).
 5. **CLI-MCP Parameter Symmetry:** Two CI layers guard the surfaces against drift: `tests/mcp/test_cli_parity.py` forces an explicit MCP decision (mapped tool or stated exemption) for every CLI leaf command, and `tests/mcp/test_server.py::TestCliMcpParameterSymmetry` compares CLI Click parameters against registered tool signatures for the two generate tools. Parameter-level comparison does not yet cover the other tools.
-6. **No-Spend Mode (#496):** `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`, which also covers `gflow serve`) removes `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video` and `gflow_movie_run` from `tools/list`. The server keeps `gflow_upscale_image` available for `2k` and refuses `4k` before profile lookup.
+6. **No-Spend Mode (#496):** `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`, which also covers `gflow serve`) removes `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run` and `gflow_generate_audio` from `tools/list`. The server keeps `gflow_upscale_image` available for `2k` and refuses `4k` before profile lookup.
 
 ---
 

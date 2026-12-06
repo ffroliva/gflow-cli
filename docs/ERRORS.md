@@ -343,6 +343,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/extend-unavailable` | `ExtendUnavailableError` | 35 | `no` | `none` |
 | `https://gflow-cli.dev/errors/flow-host-migrated` | `FlowHostMigratedError` | 36 | `no` | `none` |
 | `https://gflow-cli.dev/errors/insufficient-credits` | `InsufficientCreditsError` | 37 | `no` | `wait` |
+| `https://gflow-cli.dev/errors/provider-credits` | `ProviderCreditsError` | 37 | `no` | `wait` |
 | `https://gflow-cli.dev/errors/flow-account-chooser` | `FlowAccountChooserError` | 38 | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
@@ -362,6 +363,16 @@ Two video model errors stop a request before submission.
   supported country; a Google AI or qualifying Workspace plan is needed only for some
   features. Check Google's eligibility page (https://support.google.com/flow/answer/16353333)
   and open https://flow.google.com on this account to confirm.
+
+### Provider credits
+
+`provider-credits` (exit 37) means a third-party provider that gflow calls on the user's own key,
+such as ElevenLabs for `gflow audio generate`, refused a request because that account's quota is
+spent. No Flow credit is involved, and `gflow credits` does not show the balance: top up the
+provider account or wait for its allowance to reset. Sounds already made are kept, and running
+the plan again generates only the rest. It shares exit 37 with `insufficient-credits` because the
+caller's branch is the same, and `ProviderCreditsError` is a subclass of
+`InsufficientCreditsError`.
 
 `media-attribution` (exit 26) means gflow could not establish which project
 assets the request produced. Inspect the project's recent results before

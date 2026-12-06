@@ -206,6 +206,7 @@ _SPEND_TOOLS = (
     "gflow_extend_video",
     "gflow_edit_video",
     "gflow_movie_run",
+    "gflow_generate_audio",  # bills the ElevenLabs account (#1797)
 )
 
 

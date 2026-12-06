@@ -510,6 +510,14 @@ class Settings(BaseSettings):
             "prompt-tools LLM key. Override via GFLOW_CLI_GEMINI_TTS_API_KEY."
         ),
     )
+    elevenlabs_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias="ELEVENLABS_API_KEY",
+        description=(
+            "ElevenLabs API key for `gflow audio generate` sound generation. Read from "
+            "ELEVENLABS_API_KEY under that exact name; never logged or printed."
+        ),
+    )
     llm_model: str | None = Field(
         default=None,
         description=(

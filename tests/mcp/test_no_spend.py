@@ -144,6 +144,19 @@ async def test_guide_matches_no_spend_registry(
 
 
 @pytest.mark.asyncio
+async def test_the_no_spend_guide_names_every_removed_tool(
+    registered_server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp.resources import mcp_guide
+
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
+    registered_server._apply_no_spend_policy()
+    guide = await mcp_guide()
+    missing = [name for name in registered_server._SPEND_TOOLS if f"`{name}`" not in guide]
+    assert missing == []
+
+
+@pytest.mark.asyncio
 async def test_list_models_returns_the_cli_catalog() -> None:
     """#883, in process: the live-serve smoke covers the wire, this covers the body."""
     from gflow_cli.cli_models import build_catalog
