@@ -293,10 +293,11 @@ def _resume_pending(
     attempt = _pending_attempt(earlier, path)
     if attempt is None:
         return None
-    part = Path(attempt["part"])
-    if not part.exists() and _sha256(path) == attempt["sha256"]:  # renamed; the record was not
+    part, digest = Path(attempt["part"]), attempt["sha256"]
+    # renamed, and the record was not; a file still matching the earlier record is ambiguous
+    if not part.exists() and _sha256(path) == digest != _recorded_sha256(earlier):
         return _resumed(sound, path, attempt, earlier)
-    if _sha256(part) != attempt["sha256"]:
+    if _sha256(part) != digest:
         return None
     if report.dry_run:  # moves nothing; the real run would keep it without a request
         return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
@@ -346,13 +347,17 @@ def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
     provenance = _earlier_provenance(earlier)
     attempts = _earlier_attempts(earlier)
     digest = _sha256(path)
-    recorded = cast(dict[str, Any], earlier).get("sha256") if isinstance(earlier, dict) else None
-    same = digest is not None and recorded == digest
+    same = digest is not None and _recorded_sha256(earlier) == digest
     if attempts and not same:  # the user may have renamed a failed attempt's bytes
         adopted, attempts = _adopt_by_content(path, attempts)
         provenance, same = adopted or provenance, adopted is not None
     sha256 = digest if same else None
     return SoundOutcome(sound, path, "kept", provenance, failed_attempts=attempts, sha256=sha256)
+
+
+def _recorded_sha256(earlier: Any) -> object:
+    """The digest of the file the record's provenance paid for, if it holds one."""
+    return cast(dict[str, Any], earlier).get("sha256") if isinstance(earlier, dict) else None
 
 
 def _adopt_by_content(

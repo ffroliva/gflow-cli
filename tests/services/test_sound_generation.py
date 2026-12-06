@@ -827,6 +827,36 @@ def test_a_forced_rerun_after_a_lost_final_record_keeps_the_published_sound_with
     assert "failed_attempts" not in door
 
 
+def test_a_lost_pending_part_with_the_kept_sounds_bytes_is_not_taken_for_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())  # door.mp3, 20 credits
+    real_replace = os.replace
+
+    def die_before_the_rename(source: Path, target: Path) -> None:
+        if Path(target).suffix == ".mp3":
+            raise RuntimeError("process killed")
+        real_replace(source, target)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", die_before_the_rename)
+    with pytest.raises(RuntimeError):  # the same bytes again, charged 25
+        generate_sounds(plan, generator=FakeGenerator(overcharge=5), force=True)
+    monkeypatch.undo()
+    (part,) = _parts(plan)
+    part.unlink()  # the rename never happened, but the file holds equal bytes
+
+    generator = FakeGenerator()
+    generate_sounds(plan, generator=generator)
+
+    assert generator.made == []
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+    (attempt,) = door["failed_attempts"]
+    assert attempt["cost"] == {"amount": 25, "unit": "credits"}
+
+
 def test_a_forced_run_whose_pending_write_fails_leaves_the_existing_sound_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
