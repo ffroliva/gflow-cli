@@ -1454,3 +1454,151 @@ async def test_health_preserves_signed_out_across_all_pre_response_reasons(
     assert result["status"] == expected_status
     active = flow_wire._active_signed_out(profile)  # pyright: ignore[reportPrivateUsage]
     assert active is not None and active[1] is WireFallbackReason.HTTP_401
+
+
+# --- the project listing page (#1799): UpteDb, 100 rows a page, the token in slot 2 -------
+
+
+def _uptedb_reply(payload: object) -> str:
+    import json
+
+    inner = json.dumps(payload)
+    return ")]}'\n" + json.dumps([["wrb.fr", "UpteDb", inner, None, None, None, "generic"]]) + "\n"
+
+
+async def test_the_project_page_read_posts_uptedb_with_the_page_size_and_token(
+    profile: Path, flow: _Flow
+) -> None:
+    import json
+
+    page = [[["p1", ["Title one", None, [1]]]], "next-token"]
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_reply(page))
+
+    assert await flow_wire.read_project_page(profile, "tok") == page
+    post = flow.posts[0]
+    assert post.url.params["rpcids"] == "UpteDb"
+    from urllib.parse import parse_qs
+
+    f_req = json.loads(parse_qs(post.content.decode())["f.req"][0])
+    assert json.loads(f_req[0][0][1]) == ["projects/*", 100, "tok", None, None, None, [1]]
+
+
+async def test_a_project_page_reply_without_uptedb_is_unparseable(
+    profile: Path, flow: _Flow
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_REPLY)  # an nzlxg frame, not UpteDb
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.UNPARSEABLE
+
+
+async def test_a_project_page_gets_a_longer_budget_than_a_credits_read(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flow answers a 100-row page in ~3 s, near the 5 s credits budget (#1799)."""
+    monkeypatch.setattr(flow_wire, "_TOTAL_S", 0.05)
+    monkeypatch.setattr(flow_wire, "_PROJECT_PAGE_TOTAL_S", 5.0)
+
+    async def _slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        if request.method == "GET":
+            return httpx.Response(200, text=_SHELL)
+        rpcid = request.url.params["rpcids"]
+        text = _uptedb_reply([[], None]) if rpcid == "UpteDb" else _REPLY
+        return httpx.Response(200, text=text)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx, "AsyncClient", functools.partial(real, transport=httpx.MockTransport(_slow))
+    )
+
+    assert await flow_wire.read_project_page(profile, None) == [[], None]
+    flow_wire.reset_state()
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_credits(profile)
+    assert _reason(exc) is WireFallbackReason.NETWORK
+
+
+def _slow_page_flow(monkeypatch: pytest.MonkeyPatch, cookie_s: float, http_s: float) -> None:
+    async def _slow_cookies(_p: Path) -> list[tuple[str, str]]:
+        await asyncio.sleep(cookie_s)
+        return list(_FAKE_COOKIES)
+
+    async def _slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(http_s)
+        if request.method == "GET":
+            return httpx.Response(200, text=_SHELL)
+        return httpx.Response(200, text=_uptedb_reply([[], None]))
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(flow_wire, "_read_cookies", _slow_cookies)
+    monkeypatch.setattr(
+        httpx, "AsyncClient", functools.partial(real, transport=httpx.MockTransport(_slow))
+    )
+
+
+async def test_a_project_page_budget_covers_the_cookie_read_and_the_http_work(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1821 review: a slow cookie read leaves the HTTP work only what remains of the budget."""
+    monkeypatch.setattr(flow_wire, "_PROJECT_PAGE_TOTAL_S", 0.6)
+    _slow_page_flow(monkeypatch, cookie_s=0.4, http_s=0.2)  # 0.4 + GET 0.2 + POST 0.2 > 0.6
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.NETWORK
+
+
+async def test_a_cookie_read_past_the_page_budget_is_store_unreadable(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(flow_wire, "_PROJECT_PAGE_TOTAL_S", 0.1)
+    _slow_page_flow(monkeypatch, cookie_s=1.0, http_s=0.0)
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.STORE_UNREADABLE
+
+
+def _uptedb_error(code: int) -> str:
+    import json
+
+    envelope = [["wrb.fr", "UpteDb", None, None, None, [code], "generic"]]
+    return ")]}'\n" + json.dumps(envelope) + "\n"
+
+
+async def test_an_in_band_rpc_error_on_a_project_page_is_a_refusal_not_unparseable(
+    profile: Path, flow: _Flow
+) -> None:
+    """Flow answered with a status code (3 is what an oversized page gets, #1799 spike)."""
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_error(3))
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert _reason(exc) is WireFallbackReason.RPC_ERROR
+
+
+async def test_an_in_band_throttle_code_on_a_project_page_is_a_rate_limit(
+    profile: Path, flow: _Flow
+) -> None:
+    """RESOURCE_EXHAUSTED (8) in-band is the same throttle an HTTP 429 is."""
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_error(8))
+
+    with pytest.raises(RateLimitError) as exc:
+        await flow_wire.read_project_page(profile, None)
+    assert exc.value.retry_after is not None
+
+
+async def test_an_in_band_throttle_holds_the_next_read_for_its_window(
+    profile: Path, flow: _Flow, clock: list[float]
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_uptedb_error(8))
+    with pytest.raises(RateLimitError):
+        await flow_wire.read_project_page(profile, None)
+    sent = len(flow.posts)
+
+    clock[0] += 2.0  # a second read inside the window: typed error, nothing sent
+    with pytest.raises(RateLimitError):
+        await flow_wire.read_project_page(profile, None)
+    assert len(flow.posts) == sent

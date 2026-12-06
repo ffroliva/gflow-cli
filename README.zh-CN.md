@@ -70,7 +70,6 @@
 | `character list` | headed | 在 UI 中读取项目的角色（`character show` 和 `character rm` 同样） |
 | `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
 | `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
-| `data sync` | headed | 在该配置文件的浏览器中读取项目 |
 | `doctor --composer` | headed | 打开一个项目并读取渲染的编辑器类型，不点击项目页面上的任何内容；普通 `doctor` 不打开浏览器 |
 | `video t2v --max-credits` (other shapes) | headed | 未测量形态的积分上限视频在 UI 中读取 Flow 的报价；直连视频没有线上报价 |
 
@@ -84,6 +83,7 @@
 | `audio narrate` | none | 调用已配置的文字转语音服务 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
+| `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
 | `telemetry status` | none | 本地设置和每周一次上传（所有 `telemetry` 子命令） |
 | `update` | none | 运行安装程序 |
 | `models list` | none | 静态模型目录（`models show` 同样） |

@@ -21,6 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   echoed. Lookups (`character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the pinned
   project) refuse only an empty name. `character create --name` with a blank value now
   reports `bad-parameter` with this rule instead of the former usage message.
+- **`gflow data sync --names` syncs project titles on flow.google.com.** A project renamed in
+  Flow now shows its new title in the local catalog (`gflow data`, `project show`). The command
+  pages through Flow's own project listing (`UpteDb`, 100 projects per call) with a direct read
+  and no browser, reads every page before writing, and changes only the title of projects the
+  catalog already holds; `source` and `created_at` keep their rules. It runs when the host Flow
+  served is flow.google.com (`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` with that host
+  observed for the profile); the labs sync is unchanged. Paging stops at the last page, on a
+  repeated token, or at 50 pages, and the last two report `truncated: true` with a warning.
+  The titles are written in one transaction, and `--project` stops paging once every named
+  project is listed. When the direct read is unavailable, the command says so and changes
+  nothing: exit 3 when the saved session is signed out, 8 when the profile's cookies cannot
+  be read, 6 on a network failure, 1 when Flow refuses the read, 7 when its reply cannot be
+  read, 4 on a throttle (HTTP 429), 6 on HTTP 503, and 11 when direct reads are off or a proxy is configured, each with
+  `charged: no`. It previously exited 7 on that host (the retired labs listing answers 404);
+  under `auto` with no observed host that exit now suggests running
+  `gflow credits user --profile NAME` once. Text
+  mode prints `reading page N` per page on stderr. `--json` reports `mode: "titles"`. Media display
+  names are not synced on flow.google.com yet ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
+
 - **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
   sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
   a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
@@ -46,6 +65,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `gflow data sync --names` on flow.google.com (by `GFLOW_CLI_FLOW_HOST=flow.google.com`, or
+  under `auto` when the profile's last observed host is flow.google.com) no longer exits 7
+  because the labs listing is retired there: it syncs project titles and exits 0, or exits 1,
+  3, 4, 6, 7, 8 or 11 with the route `project_titles_wire` and `charged: no`. Its `--json`
+  summary there is `mode: "titles"` with `projects_listed`, `pages`, `titles_written` and
+  `truncated`, in place of the labs sync's fields; a script that branches on exit 7 or on the
+  labs fields for that host needs updating
+  ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
 - A usage error found while a generation command runs (an unknown `--tool`, a tool that does
   not support the generation category, an unknown tool option or style) now exits with code 2
   and the usage message, as other usage errors do. It previously exited with code 1 and an
