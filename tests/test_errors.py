@@ -826,6 +826,16 @@ def test_free_read_turns_a_reconcile_into_an_uncharged_retry_1810() -> None:
     assert "Re-run" in info.value.remediation_hint
 
 
+def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
+    """``reconcile`` there comes from the flag, not the class: still a charge-free retry."""
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(TransportTimeoutError) as info, free_read():
+        raise TransportTimeoutError(detail="read timed out", retryable=False)
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+
+
 def test_free_read_keeps_a_site_specific_hint_1810() -> None:
     from gflow_cli.errors import free_read
 

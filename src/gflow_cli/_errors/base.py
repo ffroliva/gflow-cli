@@ -219,8 +219,10 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
     def __exit__(self, _type: object, exc: BaseException | None, _tb: object) -> None:
         if not isinstance(exc, GFlowError):
             return
+        # Resolve first: with charged "no", a site's retryable=False would resolve to "none".
+        reconcile = exc.resolved_next_action() == "reconcile"
         exc.charged = "no"
-        if exc.resolved_next_action() == "reconcile":
+        if reconcile:
             exc.next_action = "retry"
             exc.retryable = True
             default = exc._default_remediation  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]

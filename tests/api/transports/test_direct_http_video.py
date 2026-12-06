@@ -614,8 +614,8 @@ async def test_download_rejects_size_mismatch(tmp_path: Path) -> None:
 
 @pytest.mark.asyncio
 async def test_billed_download_of_a_non_mp4_body_keeps_reconcile_1810(tmp_path: Path) -> None:
-    """#1810: the byte check is shared with the free recovery, but here it runs after a
-    billed submit, so it must not read as a free read."""
+    """#1810 guard: the byte check is shared with the free recovery, but here it runs after
+    a billed submit, so the end-to-end outcome must never read as a free read."""
     flow = _happy()
     flow.download = lambda: httpx.Response(200, content=b"<!DOCTYPE html><html>")
     ended = await _download_failure(tmp_path, flow)
