@@ -173,9 +173,30 @@ def _exit_on_invalid_settings(ctx: click.Context, exc: PydanticValidationError) 
     )
 
 
+def _apply_profile_dir(_ctx: click.Context, _param: click.Parameter, value: str | None) -> None:
+    """Make ``--profile-dir`` take precedence over env/.env for this invocation."""
+    if value is None or not value.strip():
+        return
+    os.environ["GFLOW_CLI_PROFILE_DIR"] = value
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+
+
 @click.group(cls=_RootGroup)
 @click.version_option(__version__, "-V", "--version")
 @click.option("--verbose", "-v", is_flag=True, help="Verbose logging.")
+@click.option(
+    "--profile-dir",
+    default=None,
+    expose_value=False,
+    callback=_apply_profile_dir,
+    metavar="PATH",
+    help=(
+        "Explicit Chromium user-data-dir path overriding $GFLOW_CLI_HOME/profile_<name> "
+        "(overrides GFLOW_CLI_PROFILE_DIR)."
+    ),
+)
 @click.pass_context
 def main(ctx: click.Context, verbose: bool) -> None:
     """gflow — drive Google Flow Veo I2V from the terminal."""

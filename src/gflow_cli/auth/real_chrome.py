@@ -44,10 +44,8 @@ GEMINI_URL = "https://labs.google/fx/tools/flow?hl=en"
 
 
 def _validate_profile_dir(profile_dir: Path, settings: Settings) -> None:
-    """Raise SecurityError if profile_dir is outside GFLOW_CLI_HOME."""
-    try:
-        profile_dir.resolve(strict=False).relative_to(settings.home.resolve())
-    except ValueError:
+    """Raise SecurityError if profile_dir is outside GFLOW_CLI_HOME / explicit profile_dir."""
+    if not settings.is_allowed_profile_dir(profile_dir, strict=False):
         msg = (
             f"Profile directory {profile_dir} is outside of GFLOW_CLI_HOME "
             f"({settings.home}) boundaries."
