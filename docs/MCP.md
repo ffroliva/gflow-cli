@@ -104,12 +104,17 @@ is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the sep
 ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
 needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` caps the
-run's summed provider cost: the run stops before a request that would exceed it, with
-`CreditCapExceededError` (exit 45). An authentication or validation refusal
+run's summed provider cost: the run stops before a request that would exceed it, or after a
+charge above its estimate that exceeds it, with `CreditCapExceededError` (exit 45); a dry run
+applies the cap to the expected cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
-provider error halts the run: the result has `status: "error"`, the problem details under
-`error`, the sound that failed as `failed` and the remaining sounds as `skipped`. Every sound's
-outcome and provenance is also written to `manifest.json` in the output folder.
+provider error halts the run: the result has `status: "fail"` and the problem details, with
+`exit_code`, under `error`, exactly as the CLI's `--json` report, with the sound that failed as
+`failed` and the remaining sounds as `skipped`. A billed call passes the same generation rate
+limit as the other spending tools (`status: "rate_limited"`); a dry run does not. Cancelling the
+call stops the run before its next request, and a second run on the same output folder is refused
+while one holds it. Every sound's outcome and provenance is written to `manifest.json` in the
+output folder after every sound.
 
 The server registers three protocol surfaces:
 
@@ -481,7 +486,7 @@ Use this if you installed `gflow-cli` globally (e.g. via `uv tool install gflow-
 
 ##### Option A2: Read-only server
 
-Use this when the agent must never be able to spend credits (#496). The six
+Use this when the agent must never be able to spend credits (#496). The seven
 credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
 **never registered**, so they do not appear in `tools/list` at all — invisible
 rather than refused. Every read-only tool stays available. Image upscale stays available for `2k` only.

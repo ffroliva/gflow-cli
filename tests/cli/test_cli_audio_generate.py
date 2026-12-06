@@ -80,3 +80,17 @@ def test_a_halt_in_table_mode_exits_with_the_error_code(
 def test_a_missing_plan_is_a_usage_error(tmp_path: Path) -> None:
     result = CliRunner().invoke(main, ["audio", "generate", str(tmp_path / "none.toml")])
     assert result.exit_code == 2
+
+
+def test_a_halt_under_json_emits_the_error_event(
+    tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    halted = CreditCapExceededError("over the cap", quoted=50, max_credits=30)
+    events: list[tuple[Any, str]] = []
+    monkeypatch.setattr(
+        "gflow_cli.cli_audio.emit_error_event",
+        lambda _log, exc, *, cli_command: events.append((exc, cli_command)),
+    )
+    result = _invoke(monkeypatch, _report(tmp_path, halted=halted), str(plan), "--json")
+    assert result.exit_code == 45
+    assert events == [(halted, "audio generate")]

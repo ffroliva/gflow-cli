@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import click
+import structlog
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
@@ -16,12 +17,15 @@ from gflow_cli._cli_helpers import (
     spends_credits,
 )
 from gflow_cli.errors import exit_code_for
+from gflow_cli.observability import emit_error_event
 from gflow_cli.services.audio_narration import Provider, narrate
 from gflow_cli.services.sound_generation import (
     SoundReport,
     generate_sounds,
     generate_sounds_until_cancelled,
 )
+
+_log = structlog.get_logger(__name__)
 
 
 @click.group()
@@ -161,7 +165,8 @@ def generate_command(
         else:
             _print_summary(report)
         if report.halted is not None:
-            if is_json:
+            if is_json:  # the report above is the error envelope; log it as other commands do
+                emit_error_event(_log, report.halted, cli_command="audio generate")
                 sys.exit(exit_code_for(report.halted))
             raise report.halted
 

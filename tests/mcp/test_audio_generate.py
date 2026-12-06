@@ -85,9 +85,9 @@ async def test_force_and_the_cap_reach_the_use_case(
     await gflow_generate_audio(plan)
     response = await gflow_generate_audio(plan, force=True, max_credits=25)
     assert [s["status"] for s in response["sounds"]] == ["made", "skipped"]
-    assert response["status"] == "error"
+    assert response["status"] == "fail"
     assert response["error"]["type"] == "https://gflow-cli.dev/errors/credit-cap-exceeded"
-    assert response["error"]["docs"].startswith("gflow://docs/")
+    assert response["error"]["exit_code"] == 45
     assert provider["requests"] == 3
 
 
@@ -97,7 +97,7 @@ async def test_a_quota_refusal_is_a_typed_error_without_the_key(
 ) -> None:
     provider["status"] = 401
     response = await gflow_generate_audio(_plan(output_dir, ("door", 2), ("wind", 3)))
-    assert response["status"] == "error"
+    assert response["status"] == "fail"
     assert response["error"]["title"] == "Insufficient provider credits"
     assert [s["status"] for s in response["sounds"]] == ["failed", "skipped"]
     assert _KEY not in json.dumps(response)
@@ -163,3 +163,32 @@ async def test_a_billed_run_passes_the_generation_rate_limit(
 async def test_a_dry_run_is_not_rate_limited(output_dir: Path, provider: dict[str, Any]) -> None:
     response = await gflow_generate_audio(_plan(output_dir, ("door", 2)), dry_run=True)
     assert response["status"] == "ok"
+
+
+def test_a_halted_run_reports_the_same_error_on_both_surfaces(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+    from gflow_cli.errors import ProviderCreditsError
+    from gflow_cli.services.sound_generation import SoundOutcome, SoundReport
+    from gflow_cli.services.sound_plan import Sound
+
+    plan = output_dir / _plan(output_dir, ("door", 2))
+    report = SoundReport(plan, output_dir / "sounds", dry_run=False)
+    door = Sound("door", "door", 2.0)
+    report.outcomes = [SoundOutcome(door, output_dir / "sounds" / "door.mp3", "failed")]
+    report.halted = ProviderCreditsError("quota spent")
+    for surface in ("gflow_cli.cli_audio", "gflow_cli.mcp.audio_tools"):
+        monkeypatch.setattr(f"{surface}.generate_sounds", lambda *_a, **_k: report)
+
+    mcp = asyncio.run(gflow_generate_audio("plan.toml"))
+    cli = CliRunner().invoke(main, ["audio", "generate", str(plan), "--json"])
+
+    assert cli.exit_code == 37
+    cli_payload = json.loads(cli.stdout)
+    assert (cli_payload["status"], cli_payload["error"]) == (mcp["status"], mcp["error"])
+    assert mcp["error"]["exit_code"] == 37

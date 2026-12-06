@@ -182,3 +182,16 @@ def test_a_read_timeout_may_have_charged() -> None:
     with pytest.raises(TransportTimeoutError) as caught:
         _generator(_raise(httpx.ReadTimeout("slow")), []).generate(_SOUND)
     assert caught.value.charged == "maybe"
+
+
+def test_provider_credits_have_their_own_documented_problem_type() -> None:
+    from pathlib import Path
+
+    from gflow_cli.errors import InsufficientCreditsError, ProviderCreditsError
+
+    problem_type = ProviderCreditsError("quota").problem_type
+    assert problem_type == "https://gflow-cli.dev/errors/provider-credits"
+    assert problem_type != InsufficientCreditsError("x").problem_type
+    errors_doc = (Path(__file__).parents[2] / "docs" / "ERRORS.md").read_text(encoding="utf-8")
+    assert f"`{problem_type}` | `ProviderCreditsError`" in errors_doc
+    assert "### Provider credits" in errors_doc

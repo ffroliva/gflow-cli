@@ -212,6 +212,7 @@ class ProviderCreditsError(InsufficientCreditsError):
     the title and remediation differ, because no Flow credit is involved (#1797).
     """
 
+    problem_type = "https://gflow-cli.dev/errors/provider-credits"
     title = "Insufficient provider credits"
     charged = "no"
     next_action = "wait"
