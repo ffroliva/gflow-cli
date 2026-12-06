@@ -324,8 +324,9 @@ index, never the agent's own text. See [MCP.md](MCP.md).
 The worker checks a task's specs again when it claims it, before any browser or project, so a
 task queued before these checks cannot run with a spec that does not resolve: it fails as
 `bad-parameter` with `charged: no` and `next_action: fix_input`, and a malformed tool file fails
-it as a configuration error, exit 11 (#1840). User tool files are read once per process, so a
-change to `<home>/tools/` takes effect when `gflow mcp run` or `gflow serve` restarts.
+it as a configuration error, exit 11 (#1840). Once user tool files have loaded, a server
+process keeps them, so a later change to `<home>/tools/` takes effect when `gflow mcp run` or
+`gflow serve` restarts.
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 

@@ -811,7 +811,7 @@ class FlowWorker:
         says nothing, so the checkpoint decides, as for a cancelled job: past the submit
         Flow may have billed it, and ``error`` then says reconcile, never retry. An
         unreadable checkpoint is treated as past the submit."""
-        if isinstance(exc, GFlowError):
+        if isinstance(exc, (GFlowError, QueuedToolSpecError)):  # raised before any request
             return "failed"
         try:
             status = classify_interrupted(self.repo.read_checkpoint(task_id))

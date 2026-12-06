@@ -1,7 +1,7 @@
 """A queued task whose ``tool_specs`` no longer resolve is a refusal, not a crash (#1840).
 
-The MCP tools refuse a bad spec before queueing (#1831), so the worker only meets one
-when the row was queued by an older version, or a user tool file changed in between.
+The MCP tools refuse a bad spec before queueing (#1831), so the worker only meets one in a
+row queued by an older version, or by another process whose user tool files differed.
 Nothing has reached Flow then: the row must say ``charged: no`` and ``fix_input``,
 before any client, project or browser exists.
 """
