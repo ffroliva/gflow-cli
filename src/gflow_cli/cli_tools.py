@@ -154,7 +154,7 @@ async def _run_tool(
                 ),
             )
         if result.was_truncated:
-            # A tool's own pin wins over GFLOW_CLI_LLM_MODEL (resolve_model): name the one in effect.
+            # A tool's pin wins over GFLOW_CLI_LLM_MODEL (resolve_model): name the one in effect.
             model_setting = (
                 f"the model pinned in the tool's definition ({spec.config.model!r})"
                 if spec.config.model
