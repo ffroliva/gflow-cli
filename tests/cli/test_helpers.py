@@ -728,3 +728,24 @@ def test_a_valid_tool_spec_passes_the_parse_time_check() -> None:
     result = CliRunner().invoke(cmd, ["--tool", "creative-director:style=cinema"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "creative-director:style=cinema"
+
+
+@pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"]], ids=["json", "output-json"])
+def test_a_bad_tool_spec_is_a_json_bad_parameter_under_json(
+    monkeypatch: pytest.MonkeyPatch, fmt: list[str]
+) -> None:
+    """The body used to refuse it inside ``json_usage_errors``; the parse-time check keeps that."""
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_video._resolve_profile", Mock(side_effect=AssertionError("setup started"))
+    )
+    result = CliRunner().invoke(main, ["video", "t2v", "a tram", *fmt, "--tool", "nosuch"])
+    assert result.exit_code == 2, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    assert "unknown tool 'nosuch'" in json.dumps(payload)

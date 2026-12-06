@@ -773,9 +773,11 @@ def _preflight_tool_specs(
     ``run_with_handlers``. No LLM call and no network here; the rewrite itself runs later."""
     if not tool_specs or ctx.resilient_parsing:  # tab completion must print nothing
         return tool_specs
+    group, argv = _invocation(ctx)
     try:
-        resolve_tool_specs(tool_specs, category=category)
-    except GFlowError as exc:  # a malformed user tool file
+        with json_usage_errors(group is not None and wants_json_output(group, argv)):
+            resolve_tool_specs(tool_specs, category=category)
+    except GFlowError as exc:  # a malformed user tool file: exit 11
         _exit_while_parsing(ctx, exc)
     return tool_specs
 
@@ -787,17 +789,24 @@ _TOOL_SPEC_CALLBACKS = {
 }
 
 
+def _invocation(ctx: click.Context) -> tuple[click.Group | None, list[str]]:
+    """The root group and the argv it parsed, as option callbacks see them; no group when a
+    command is invoked on its own."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    group = root.command if isinstance(root.command, click.Group) else None
+    return group, root.meta.get(telemetry.ARGV_META, [])
+
+
 def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
     """Exit as ``run_with_handlers`` would for an error raised while Click parses options,
     before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
     from gflow_cli import telemetry
 
-    root = ctx.find_root()
-    argv: list[str] = root.meta.get(telemetry.ARGV_META, [])
-    group = root.command
-    assert isinstance(group, click.Group)
-    command = telemetry.command_name(group, argv)
-    if wants_json_output(group, argv):
+    group, argv = _invocation(ctx)
+    command = telemetry.command_name(group, argv) if group else ctx.command_path
+    if group is not None and wants_json_output(group, argv):
         emit_error_event(_logger, exc, cli_command=command)
         json_output.emit(json_output.error_payload(exc))
         ctx.exit(exit_code_for(exc))
