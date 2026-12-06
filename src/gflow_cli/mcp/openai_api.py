@@ -1,4 +1,4 @@
-"""OpenAI-compatible ``POST /v1/images/generations`` and ``GET /v1/models`` on ``gflow serve``.
+"""OpenAI-compatible ``/v1/images/generations``, ``/v1/images/edits`` and ``GET /v1/models``.
 
 An adapter, not a second generation path: the route validates the OpenAI request, calls
 ``tools.gflow_generate_image(..., wait=True)`` and maps the reply. The tool keeps owning
