@@ -411,6 +411,7 @@ _ERROR_FOR_REASON: dict[WireFallbackReason, type[Exception]] = {
     WireFallbackReason.STORE_UNREADABLE: AuthMissingError,
     WireFallbackReason.NO_CHROME_VERSION: AuthMissingError,
     WireFallbackReason.NETWORK: NetworkError,
+    WireFallbackReason.REPLY_LOST: NetworkError,
     WireFallbackReason.HTTP_400: FlowApiError,
     WireFallbackReason.HTTP_ERROR: FlowApiError,
     WireFallbackReason.RPC_ERROR: FlowApiError,

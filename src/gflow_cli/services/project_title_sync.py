@@ -187,7 +187,8 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
                 "`gflow auth login --browser chrome` for it."
             ),
         )
-    if reason is WireFallbackReason.NETWORK:
+    # A read's lost reply changed nothing in Flow: the same as a network failure.
+    if reason in (WireFallbackReason.NETWORK, WireFallbackReason.REPLY_LOST):
         return NetworkError(detail, route=ROUTE, charged="no")
     if reason in _REFUSED:
         return FlowApiError(

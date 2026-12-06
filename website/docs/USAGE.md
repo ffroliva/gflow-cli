@@ -1326,6 +1326,21 @@ gflow image t2i "a red bicycle"      # lands in my-batch
 gflow video t2v "a tram at dusk"     # so does this
 ```
 
+`project create --json` reports `route`: `browser` (the default) or `direct`. With
+[`GFLOW_CLI_WIRE_WRITES=1`](CONFIGURATION.md#gflow_cli_wire_writes), the default `direct_http`
+transport (`GFLOW_CLI_TRANSPORT=ui_automation` or an experimental transport skips the direct
+tier) and a host other than `GFLOW_CLI_FLOW_HOST=labs.google`, a standalone
+`gflow project create` creates the project on flow.google.com with the profile's saved cookies
+and starts no browser (#1798). If that stops before anything is sent, or Flow refuses it
+outright (an HTTP 4xx other than 429, or RPC code 3, 7 or 16), gflow creates the project
+through the browser instead. A throttle (HTTP 429 or RPC code 8) is reported as a rate limit
+(`next_action: retry_after`), with no browser fallback. If the reply is lost or unreadable
+after the request was sent (including a 5xx, any other RPC code, or a reply that names no
+title or project id), the command exits 7
+(`RpcResponseUnavailableError`, `next_action: reconcile`) without retrying: the project may
+exist, so look for its title on Flow's projects page before creating it again.
+Generation commands that create a project keep the browser path.
+
 To read one project back from the local catalog, or rename it on Flow and in the catalog:
 
 ```bash
