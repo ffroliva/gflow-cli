@@ -223,7 +223,8 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
         if exc.resolved_next_action() == "reconcile":
             exc.next_action = "retry"
             exc.retryable = True
-            if exc.remediation_hint == exc._default_remediation:  # noqa: SLF001 - own class
+            default = exc._default_remediation  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            if exc.remediation_hint == default:
                 exc.remediation_hint = _FREE_READ_RETRY_HINT
 
 
