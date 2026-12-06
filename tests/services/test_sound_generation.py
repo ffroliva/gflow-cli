@@ -791,6 +791,32 @@ def test_a_pending_manifest_write_failure_leaves_paid_bytes_unpublished_and_reco
     assert door["failed_attempts"][0]["cost"] == {"amount": 20, "unit": "credits"}
 
 
+def test_a_forced_run_whose_pending_write_fails_leaves_the_existing_sound_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())
+    existing = tmp_path / "sounds" / "door.mp3"
+    existing.write_bytes(b"the sound the user kept")
+    real_replace = os.replace
+    failed = False
+
+    def refuse_the_pending_write(source: Path, target: Path) -> None:
+        nonlocal failed
+        if Path(target).name == "manifest.json" and not failed:
+            failed = True
+            raise PermissionError("manifest locked")
+        real_replace(source, target)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", refuse_the_pending_write)
+    report = generate_sounds(plan, generator=FakeGenerator(), force=True)
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "yes"
+    assert existing.read_bytes() == b"the sound the user kept"
+    (part,) = _parts(plan)
+    assert part.read_bytes() == b"audio:door"
+
+
 def test_a_run_killed_before_the_rename_has_its_pending_part_published_by_the_next_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -896,6 +922,22 @@ def test_a_dry_run_reports_a_pending_sound_as_kept_and_moves_nothing(
     assert not (tmp_path / "sounds" / "door.mp3").exists()
     assert [o.status for o in report.outcomes] == ["kept"]
     assert report.expected_cost == 0
+
+
+def test_a_pending_record_naming_a_sibling_sound_moves_nothing(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    sounds = tmp_path / "sounds"
+    sounds.mkdir()
+    sibling = sounds / "window.mp3"
+    sibling.write_bytes(b"window")
+    digest = hashlib.sha256(b"window").hexdigest()
+    record = {"id": "door", "file": "door.mp3", "status": "pending"}
+    record["failed_attempts"] = [{"part": str(sibling), "sha256": digest}]  # type: ignore[assignment]
+    manifest = {"plan": "sounds.toml", "sounds": {"door": record}}
+    (sounds / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    generate_sounds(plan, generator=FakeGenerator())
+    assert sibling.read_bytes() == b"window"
+    assert (sounds / "door.mp3").read_bytes() == b"audio:door"
 
 
 def test_a_pending_record_naming_a_folder_elsewhere_moves_nothing(tmp_path: Path) -> None:

@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import secrets
 import threading
 import tomllib
@@ -315,8 +316,15 @@ def _pending_attempt(earlier: Any, path: Path) -> dict[str, Any] | None:
     if not attempts or cast(dict[str, Any], earlier).get("status") != "pending":
         return None
     part, digest = attempts[-1].get("part"), attempts[-1].get("sha256")
-    beside = isinstance(part, str) and Path(part).parent == path.parent
-    return attempts[-1] if beside and isinstance(digest, str) else None
+    own = isinstance(part, str) and _is_own_part(Path(part), path)
+    return attempts[-1] if own and isinstance(digest, str) else None
+
+
+def _is_own_part(part: Path, path: Path) -> bool:
+    """Whether *part* is a ``<stem>.<attempt><suffix>.part`` file beside this sound."""
+    stem, suffix = re.escape(path.stem), re.escape(path.suffix)
+    own = re.fullmatch(rf"{stem}\.\d{{8}}T\d{{6}}-[0-9a-f]{{6}}{suffix}\.part", part.name)
+    return part.parent == path.parent and own is not None
 
 
 def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
