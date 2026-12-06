@@ -19,6 +19,7 @@ SUPPORTED_SOURCES = ("elevenlabs",)
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _SOUND_FIELDS = frozenset({"id", "prompt", "seconds", "influence", "source"})
+_PLAN_FIELDS = frozenset({"out", "sounds"})
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ def parse_sound_plan(data: Mapping[str, Any]) -> SoundPlan:
     entries = cast(list[dict[str, Any]], raw)
     out = data.get("out", ".")
     errors: list[str] = [] if isinstance(out, str) else ["out must be a folder path."]
+    errors.extend(f"unknown top-level field {key!r}." for key in sorted(data.keys() - _PLAN_FIELDS))
     seen: set[str] = set()
     sounds: list[Sound] = []
     for index, entry in enumerate(entries, start=1):
@@ -97,22 +99,22 @@ def _parse_sound(
         errors.append(f"{sound_id!r}: the id must be a plain file name (letters, digits, - _ .).")
         return None
     before = len(errors)
-    if sound_id in seen:
+    if sound_id.casefold() in seen:  # door.mp3 and Door.mp3 are one file on Windows and macOS
         errors.append(f"{sound_id} is listed twice.")
-    seen.add(sound_id)
+    seen.add(sound_id.casefold())
     errors.extend(
         f"{sound_id}: unknown field {key!r}." for key in sorted(entry.keys() - _SOUND_FIELDS)
     )
-    prompt: Any = _field(entry, "prompt")
+    prompt: Any = entry.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
         errors.append(f"{sound_id}: prompt must be non-empty text.")
-    seconds: Any = _field(entry, "seconds")
+    seconds: Any = entry.get("seconds")
     if not _is_number(seconds) or seconds <= 0:
         errors.append(f"{sound_id}: seconds must be a number above 0.")
-    influence: Any = _field(entry, "influence")
+    influence: Any = entry.get("influence")
     if influence is not None and (not _is_number(influence) or not 0 <= influence <= 1):
         errors.append(f"{sound_id}: influence must be a number from 0 to 1.")
-    source: Any = _field(entry, "source", "elevenlabs")
+    source: Any = entry.get("source", "elevenlabs")
     if source not in SUPPORTED_SOURCES:
         errors.append(
             f"{sound_id}: source {source!r} is not supported; use one of {SUPPORTED_SOURCES}."
@@ -126,10 +128,6 @@ def _parse_sound(
         None if influence is None else float(influence),
         source,
     )
-
-
-def _field(entry: dict[str, Any], key: str, default: Any = None) -> Any:
-    return entry.get(key, default)
 
 
 def _is_number(value: Any) -> bool:

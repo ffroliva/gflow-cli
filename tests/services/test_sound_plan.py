@@ -116,3 +116,12 @@ def test_a_provenance_record_serialises_every_contract_field() -> None:
         "delivered_seconds": 2.0,
         "public_url": None,
     }
+
+
+def test_ids_that_differ_only_in_case_are_duplicates() -> None:
+    # door.mp3 and Door.mp3 are one file on Windows and macOS.
+    assert "Door is listed twice" in _refusal(_plan(_sound(), _sound(id="Door")))
+
+
+def test_an_unknown_top_level_key_is_refused() -> None:
+    assert "unknown top-level field 'outdir'" in _refusal(_plan(_sound(), outdir="sounds"))

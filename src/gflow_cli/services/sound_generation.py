@@ -88,7 +88,7 @@ class SoundReport:
 
 def load_sound_plan(plan_file: Path) -> SoundPlan:
     try:
-        data = tomllib.loads(plan_file.read_text(encoding="utf-8"))
+        data = tomllib.loads(plan_file.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError) as exc:
         raise ConfigurationError(
             f"Could not read the sound plan {plan_file}.",

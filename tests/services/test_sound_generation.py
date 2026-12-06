@@ -265,3 +265,9 @@ def test_an_unreadable_plan_is_a_configuration_error(
         plan.write_text(content, encoding="utf-8")
     with pytest.raises(ConfigurationError, match=fragment):
         load_sound_plan(plan)
+
+
+def test_a_plan_saved_with_a_byte_order_mark_is_read(tmp_path: Path) -> None:
+    plan = tmp_path / "plan.toml"
+    plan.write_bytes(b'\xef\xbb\xbf[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 2\n')
+    assert load_sound_plan(plan).sounds[0].id == "door"
