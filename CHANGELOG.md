@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description and
+  input schema. Eleven descriptions and six schemas had drifted from the server: the generate
+  tools still listed the removed `output` parameter and lacked `max_credits` and
+  `browser_visibility`, `gflow_list_models` listed no parameters, and `gflow_upscale_video`
+  defaulted `scale` to `1080p` where the server's default is none. A test now keeps every
+  entry equal to the registered tool.
 - The MCP generation tools (`gflow_generate_image`, `gflow_generate_video`,
   `gflow_edit_video`) refuse a `tools` item that names an unknown tool, option or style, or a
   tool without support for the generation category, before the task is queued: the reply is

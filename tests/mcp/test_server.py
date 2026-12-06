@@ -102,6 +102,28 @@ class TestMcpToolListing:
             f"missing: {sorted(registered - listed)}, extra: {sorted(listed - registered)}"
         )
 
+    def test_plugin_manifest_entries_match_the_server(self, mcp_server: Any) -> None:
+        """The marketplace listing shows each tool's own description and input schema.
+
+        Fix a failure by copying the registered tool's ``description`` and ``parameters``
+        into its ``lhm.plugin.json`` entry.
+        """
+        import json
+
+        root = Path(__file__).resolve().parents[2]
+        manifest = json.loads((root / "lhm.plugin.json").read_text(encoding="utf-8"))
+        tools = mcp_server._tool_manager._tools
+        stale = [
+            (entry["name"], field)
+            for entry in manifest["tools"]
+            for field, live in (
+                ("description", tools[entry["name"]].description),
+                ("inputSchema", tools[entry["name"]].parameters),
+            )
+            if entry[field] != live
+        ]
+        assert stale == []
+
 
 # ---------------------------------------------------------------------------
 # gflow_list_tools
