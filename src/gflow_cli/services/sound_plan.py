@@ -13,7 +13,8 @@ from typing import Any, Literal, NoReturn, cast
 
 from gflow_cli.errors import ConfigurationError
 
-SoundStatus = Literal["made", "kept", "planned", "skipped", "failed"]
+# "pending" is only ever in manifest.json: a sound paid for and saved as .part, not renamed yet
+SoundStatus = Literal["made", "kept", "planned", "skipped", "failed", "pending"]
 
 SUPPORTED_SOURCES = ("elevenlabs",)
 

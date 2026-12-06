@@ -81,6 +81,7 @@ class SoundReport:
     expected_cost: int = 0
     halted: GFlowError | None = None
     stopped: bool = False  # the caller asked the run to stop (Ctrl-C, an MCP cancel)
+    previous: dict[str, Any] = field(default_factory=dict[str, Any])  # the manifest's records
 
     @property
     def manifest(self) -> Path | None:
@@ -149,15 +150,16 @@ def generate_sounds(
     report = SoundReport(plan_file, out_dir, dry_run)
 
     def run_all() -> None:
-        previous = _read_manifest(out_dir / MANIFEST)
+        report.previous = _read_manifest(out_dir / MANIFEST)
         for sound in plan.sounds:
             report.stopped = report.stopped or should_stop()
+            earlier = report.previous.get(sound.id)
             outcome = _run_one(
-                sound, out_dir / sound.file, gen, report, force, max_credits, previous.get(sound.id)
+                sound, out_dir / sound.file, gen, report, force, max_credits, earlier
             )
             report.outcomes.append(outcome)
             if not dry_run:  # after every sound, so a run that dies keeps what it paid for
-                _write_manifest(report, previous)
+                _write_manifest(report)
             if progress is not None:
                 progress(_progress_line(outcome))
 
@@ -262,6 +264,9 @@ def _run_one(
     earlier: Any,
 ) -> SoundOutcome:
     """*earlier* is the sound's record from the previous manifest, if any."""
+    resumed = _resume_pending(sound, path, report, earlier)
+    if resumed is not None:
+        return resumed
     if path.exists() and not force:
         return _kept(sound, path, earlier)
     outcome = _attempt(sound, path, gen, report, max_credits)
@@ -269,6 +274,38 @@ def _run_one(
         return outcome
     carried = (*_earlier_attempts(earlier), *outcome.failed_attempts)
     return replace(outcome, failed_attempts=carried)
+
+
+def _resume_pending(
+    sound: Sound, path: Path, report: SoundReport, earlier: Any
+) -> SoundOutcome | None:
+    """Finish a sound a stopped run paid for and recorded as pending, with no request.
+
+    Its ``.part`` file is renamed to *path* when it still holds the paid bytes; once *path*
+    holds them the sound is kept with that attempt's provenance. None when there is nothing
+    to finish, so the sound goes through the usual steps.
+    """
+    attempt = _pending_attempt(earlier)
+    if attempt is None:
+        return None
+    part = Path(str(attempt.get("part")))
+    if _sha256(part) == attempt.get("sha256"):
+        try:
+            _rename(part, path)
+        except _NotPublishedError as exc:
+            report.halted = exc.error
+            error = f"{exc.error.title}: {exc.error.detail}"
+            attempts = _earlier_attempts(earlier)  # still the paid record of the .part file
+            return SoundOutcome(sound, path, "failed", error=error, failed_attempts=attempts)
+    return _kept(sound, path, earlier) if _renamed_to(attempt, _sha256(path)) else None
+
+
+def _pending_attempt(earlier: Any) -> dict[str, Any] | None:
+    """The attempt a run recorded as pending: the last of the record's failed attempts."""
+    attempts = _earlier_attempts(earlier)
+    if not attempts or cast(dict[str, Any], earlier).get("status") != "pending":
+        return None
+    return attempts[-1]
 
 
 def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
@@ -372,13 +409,17 @@ def _generate(
         report.halted = exc
         return SoundOutcome(sound, path, "failed", error=f"{exc.title}: {exc.detail}")
     provenance = replace(made.provenance, estimated_cost=expected)
-    _count_charge(report, sound, provenance.cost)
+    _count_charge(report, sound, provenance.cost)  # first, so a failed write reports charged
+    paid = {**provenance.payload(), "sha256": hashlib.sha256(made.audio_bytes).hexdigest()}
     try:
-        _publish(path, made.audio_bytes)
+        _publish(
+            path,
+            made.audio_bytes,
+            lambda part: _record_pending(report, sound, path, {**paid, "part": str(part)}),
+        )
     except _NotPublishedError as exc:
         report.halted = exc.error
-        sha256 = hashlib.sha256(made.audio_bytes).hexdigest()
-        attempt = {**provenance.payload(), "part": exc.kept, "sha256": sha256}
+        attempt = {**paid, "part": exc.kept}
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     if max_credits is not None and report.spent > max_credits:
@@ -406,8 +447,17 @@ def _default_generator(settings: Settings) -> SoundGenerator:
     return ElevenLabsSoundGenerator(api_key=key.get_secret_value() if key else None)
 
 
-def _publish(path: Path, data: bytes) -> None:
-    """Write ``<stem>.<attempt>.<suffix>.part``, unique to this paid attempt, then rename it.
+def _record_pending(report: SoundReport, sound: Sound, path: Path, attempt: dict[str, Any]) -> None:
+    """Save *attempt* to the manifest before its ``.part`` file is renamed (``_resume_pending``).
+
+    It is recorded among the failed attempts, so the earlier file's provenance stays put.
+    """
+    attempts = (*_earlier_attempts(report.previous.get(sound.id)), attempt)
+    _write_manifest(report, SoundOutcome(sound, path, "pending", failed_attempts=attempts))
+
+
+def _publish(path: Path, data: bytes, record: Callable[[Path], None]) -> None:
+    """Write ``<stem>.<attempt>.<suffix>.part`` (unique to this paid attempt), *record*, rename.
 
     The sound is paid for once it arrives, so no failing step drops paid bytes or overwrites
     an earlier attempt's: a failed write removes only its own file, and a failed rename leaves
@@ -429,6 +479,13 @@ def _publish(path: Path, data: bytes) -> None:
             ),
         )
         raise _NotPublishedError(error, None) from exc
+    try:
+        record(part)
+    finally:  # the paid bytes are published even when the manifest cannot record them
+        _rename(part, path)
+
+
+def _rename(part: Path, path: Path) -> None:
     try:
         os.replace(part, path)
     except OSError as exc:
@@ -501,11 +558,10 @@ def _earlier_attempts(record: Any) -> tuple[dict[str, Any], ...]:
     return tuple(cast(dict[str, Any], a) for a in entries if isinstance(a, dict))
 
 
-def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
-    sounds = {
-        **previous,
-        **{o.sound.id: _merged(o, previous.get(o.sound.id)) for o in report.outcomes},
-    }
+def _write_manifest(report: SoundReport, pending: SoundOutcome | None = None) -> None:
+    previous = report.previous
+    outcomes = report.outcomes if pending is None else [*report.outcomes, pending]
+    sounds = {**previous, **{o.sound.id: _merged(o, previous.get(o.sound.id)) for o in outcomes}}
     body = {"plan": report.plan_file.name, "last_run_spent": report.spent, "sounds": sounds}
     data = json.dumps(body, indent=2).encode("utf-8")
     charged = "yes" if report.spent or report.unknown else "no"
