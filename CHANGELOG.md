@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gflow audio narrate` is removed no sooner than 90 days after the release that ships
   `gflow voice tts`. Use `gflow voice tts`. `gflow_narrate` stays until 1.0; use `gflow_voice_tts`.
 
+### Fixed
+
+- The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description;
+  eleven had drifted from the server's own text (for example the `gflow_media_trash` direct
+  send). A test now keeps them equal.
+
 ## [0.115.0] — 2026-12-06
 
 ### Added
