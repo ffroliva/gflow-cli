@@ -108,9 +108,10 @@ run's summed provider cost: the run stops before a request that would exceed it,
 charge above its estimate that exceeds it, with `CreditCapExceededError` (exit 45); a dry run
 applies the cap to the expected cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
-provider error halts the run: the result has `status: "fail"` and the problem details, with
-`exit_code`, under `error`, exactly as the CLI's `--json` report, with the sound that failed as
-`failed` and the remaining sounds as `skipped`. A billed call passes the same generation rate
+provider error halts the run: the result is the standard failure envelope (`status: "error"`,
+the problem details with `message`, `docs` and `exit_code` under `error`, the same `exit_code`
+and problem `type` as the CLI) alongside the run report (`sounds`, `spent`), with the sound that
+failed as `failed` and the remaining sounds as `skipped`. A billed call passes the same generation rate
 limit as the other spending tools (`status: "rate_limited"`); a dry run does not. Cancelling the
 call stops the run before its next request, and a second run on the same output folder is refused
 while one holds it. Every sound's outcome and provenance is written to `manifest.json` in the
