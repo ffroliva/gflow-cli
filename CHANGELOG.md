@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow_list_tools` reports `requires_env`.** Each tool lists the settings it needs, as
+  `gflow tools list --json` does, so an agent can tell that a tool needing an LLM endpoint hands
+  back the original prompt unchanged when none is configured
+  ([#1845](https://github.com/ffroliva/gflow-cli/issues/1845)).
 - **`gflow voice tts` and the MCP tool `gflow_voice_tts`.** Speech synthesis from text with the
   keyless Edge provider or Gemini TTS, taking the arguments, options and output of
   `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`

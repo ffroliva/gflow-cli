@@ -740,7 +740,7 @@
     },
     {
       "name": "gflow_list_tools",
-      "description": "List available gflow prompt tools: name, title, description, category, options (option keys) and styles (name and the generation category each applies to).",
+      "description": "List available gflow prompt tools: name, title, description, category, options (option keys), styles (name and the generation category each applies to) and requires_env (the settings a tool needs; without an LLM endpoint the original prompt is used unchanged).",
       "inputSchema": {
         "properties": {},
         "title": "gflow_list_toolsArguments",

@@ -172,6 +172,23 @@ class TestListTools:
         storyboard = next(t for t in payload["tools"] if t["name"] == "storyboard")
         assert (storyboard["options"], storyboard["styles"]) == (["panels"], [])
 
+    @pytest.mark.asyncio
+    async def test_list_tools_requires_env_matches_the_cli(self) -> None:
+        """An agent can tell a tool needs an LLM endpoint, as ``tools list --json`` says (#1845)."""
+        import json
+
+        from click.testing import CliRunner
+
+        from gflow_cli.cli import main
+        from gflow_cli.mcp.tools import gflow_list_tools
+
+        cli = CliRunner().invoke(main, ["tools", "list", "--json"])
+        assert cli.exit_code == 0, cli.output
+        expected = {t["name"]: t["requires_env"] for t in json.loads(cli.output)["tools"]}
+        payload = await gflow_list_tools()
+        assert {t["name"]: t["requires_env"] for t in payload["tools"]} == expected
+        assert expected["creative-director"] == ["GFLOW_CLI_LLM_API_KEY"]
+
 
 # ---------------------------------------------------------------------------
 # Stdout redirection
