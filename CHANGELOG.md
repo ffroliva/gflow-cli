@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow_list_tools` reports `requires_env`.** Each tool lists the settings it names, as
+  `gflow tools list --json` does, so an agent can tell that a tool needing an LLM endpoint
+  (`GFLOW_CLI_LLM_API_KEY`, or a non-default `GFLOW_CLI_LLM_BASE_URL` alone) hands back the original prompt
+  unchanged when neither is set
+  ([#1845](https://github.com/ffroliva/gflow-cli/issues/1845)).
 - **`gflow voice tts` and the MCP tool `gflow_voice_tts`.** Speech synthesis from text with the
   keyless Edge provider or Gemini TTS, taking the arguments, options and output of
   `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
@@ -26,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A failed free read no longer asks you to reconcile a charge
+  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
+  `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`
+  (and the MCP tools `gflow_check_media`, `gflow_download_media`, `gflow_instructions_list`,
+  `gflow_character_list` and `gflow_character_show`), `gflow scene show`, or the listing read of
+  `gflow data sync --names` on an account Flow serves on labs.google fails, the error reports
+  `charged: no` and `next_action: retry` instead of `charged: maybe` and
+  `next_action: reconcile`; sign-in, input and rate-limit errors keep their own action. Other
+  reads keep their class outcome, so a read that runs after a write or a billed step is not
+  reported as free. A labs route that Flow answers no longer exists is raised as `charged: no`
+  and `next_action: none`, because that request ran nothing; a command that had already billed
+  work reports that earlier work's outcome instead.
 - **A queued task whose `tool_specs` no longer resolve is a refusal.** The worker checks the
   task's prompt tools when it claims it, before any browser or project, and a tool, option or
   style that no longer exists ends the task as `bad-parameter` with `charged: no` and
@@ -33,8 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1840](https://github.com/ffroliva/gflow-cli/issues/1840)).
 - **An MCP `tools` option that the spec cannot carry is refused with the reason.** An option
   value containing `,`, an option name that is empty or contains `,` or `=`, or a name or value
-  that starts or ends with a space, returns `invalid_tools` saying so, instead of reaching the tool split into an option that does not
-  exist ([#1841](https://github.com/ffroliva/gflow-cli/issues/1841)).
+  that starts or ends with a space, returns `invalid_tools` saying so, instead of reaching the
+  tool split into an option that does not exist
+  ([#1841](https://github.com/ffroliva/gflow-cli/issues/1841)).
 - A prompt tool whose model stops at its output token limit (`finish_reason: length` or
   `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete
   expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)). `gflow tools run`

@@ -900,3 +900,48 @@ async def test_a_read_keeps_the_short_wait_unless_the_caller_asks_1769(
             MagicMock(), project_id="p", media_id="m", workflow_id=workflow_id
         )
     assert seen == [migrated_recover.SIGNED_URL_WAIT_S]
+
+
+class TestSharedReadKeepsTheClassOutcome:
+    """#1810: these helpers also serve billed fetches, so they keep ``maybe`` /
+    ``reconcile``; only a free entry point (``data media --check``, ``data download``)
+    reclassifies its own failure."""
+
+    def test_verify_failures_keep_maybe_and_reconcile(self) -> None:
+        for body, expected in ((b"<!DOCTYPE html><html>", None), (MP4, 2_410_295)):
+            with pytest.raises(WireFormatError) as exc:
+                _verify(body, expected=expected, media_id=MEDIA_ID)
+            problem = exc.value.to_problem_details()
+            assert (problem["charged"], problem["next_action"]) == ("maybe", "reconcile")
+
+    @pytest.mark.asyncio
+    async def test_recover_failures_keep_maybe_and_reconcile(self, tmp_path: Path) -> None:
+        pages = (
+            FakePage(frames=[]),
+            FakePage(frames=[_as29s_frame(url="https://evil.example.com/v")]),
+            FakePage(http_status=403),
+        )
+        for page in pages:
+            with pytest.raises(WireFormatError) as exc:
+                await _recover(page, tmp_path, wait_s=0.05)
+            problem = exc.value.to_problem_details()
+            assert (problem["charged"], problem["next_action"]) == ("maybe", "reconcile")
+
+    @pytest.mark.asyncio
+    async def test_billed_clip_bytes_still_wraps_into_charged_yes_media_download_error(
+        self,
+    ) -> None:
+        from gflow_cli.api.transports._mc_media import MediaMixin
+        from gflow_cli.api.transports.batchexecute import GenerationRecord
+        from gflow_cli.errors import MediaDownloadError
+
+        rec = GenerationRecord(
+            workflow_id=WORKFLOW_ID,
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            status=2,
+        )
+        with pytest.raises(MediaDownloadError) as exc:
+            await MediaMixin.clip_bytes(FakePage(frames=[]), rec, wait_s=0.05)  # type: ignore[arg-type]
+        assert exc.value.charged == "yes"
+        assert exc.value.resolved_next_action() == "reconcile"

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
@@ -116,15 +116,3 @@ class ToolInvocation(BaseModel):
             return self.name
         opts = ",".join(f"{k}={v}" for k, v in self.options.items())
         return f"{self.name}:{opts}"
-
-
-def tool_specs_from_invocations(items: list[dict[str, Any]] | None) -> tuple[str, ...]:
-    """Adapt an MCP ``tools`` array (``list[dict]``) to CLI ``--tool`` specs.
-
-    Returns a tuple of ``name[:k=v,...]`` strings consumable by
-    ``_cli_helpers.apply_tool_option``. Raises ``pydantic.ValidationError`` on a
-    malformed item. Empty / ``None`` input → ``()``.
-    """
-    if not items:
-        return ()
-    return tuple(ToolInvocation.model_validate(item).to_spec() for item in items)

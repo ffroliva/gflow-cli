@@ -58,6 +58,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     exit_code_for,
+    free_read,
     is_retryable,
     outcome_members,
 )
@@ -1567,7 +1568,10 @@ async def gflow_generate_video(  # NOSONAR
     name="gflow_list_tools",
     description=(
         "List available gflow prompt tools: name, title, description, category, options "
-        "(option keys) and styles (name and the generation category each applies to)."
+        "(option keys), styles (name and the generation category each applies to) and "
+        "requires_env (the settings the tool names; an LLM endpoint is GFLOW_CLI_LLM_API_KEY "
+        "or a non-default GFLOW_CLI_LLM_BASE_URL alone, and without one the original prompt is "
+        "used unchanged)."
     ),
 )
 @_guarded
@@ -1576,7 +1580,7 @@ async def gflow_list_tools() -> dict[str, Any]:
 
     Returns:
         Dict with 'tools' list; each entry has name, title, description, category,
-        options and styles.
+        options, styles and requires_env.
     """
     from gflow_cli.tools.registry import iter_tools
 
@@ -1589,6 +1593,7 @@ async def gflow_list_tools() -> dict[str, Any]:
                 "category": s.category,
                 "options": sorted(s.options_schema),
                 "styles": [{"name": d.name, "category": d.category} for d in s.config.domains],
+                "requires_env": list(s.requires_env),
             }
             for s in iter_tools()
         ]
@@ -1705,7 +1710,8 @@ async def gflow_character_list(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        chars = await client.list_characters(project)
+        with free_read():
+            chars = await client.list_characters(project)
 
     return {
         "status": "ok",
@@ -1763,7 +1769,8 @@ async def gflow_character_show(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        char = await client.get_character(project, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project, entity_id=entity_id, name=name)
 
     return {"status": "ok", "project": project, "character": _character_to_dict(char)}
 
@@ -2407,7 +2414,8 @@ async def gflow_instructions_list(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
-        brief = await client.get_agent_info(project)
+        with free_read():
+            brief = await client.get_agent_info(project)
         return _ok_payload(
             project,
             enabled=brief.enabled,

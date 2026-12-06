@@ -91,3 +91,5 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
     tools = {t["name"]: t for t in listing.structured_content["tools"]}
     assert "style" in tools["creative-director"]["options"]
     assert {"name": "cinema", "category": "image"} in tools["creative-director"]["styles"]
+    # #1845: an agent can tell the tool needs an LLM endpoint before relying on it.
+    assert tools["creative-director"]["requires_env"] == ["GFLOW_CLI_LLM_API_KEY"]

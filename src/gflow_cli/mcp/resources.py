@@ -66,7 +66,8 @@ Credit-free, non-interactive Flow session probe.
 Browse the local project catalog.
 
 ### gflow_list_tools
-List available gflow prompt tools (name, title, description, category).
+List available gflow prompt tools (name, title, description, category, option keys,
+styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
@@ -132,7 +133,8 @@ work without a browser (`accepted`) or why not. Login itself is CLI-only.
 Browse the local project catalog.
 
 ### gflow_list_tools
-List available gflow prompt tools (name, title, description, category).
+List available gflow prompt tools (name, title, description, category, option keys,
+styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`

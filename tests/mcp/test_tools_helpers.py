@@ -520,6 +520,18 @@ def test_adapt_tools_refuses_an_option_value_with_a_comma_and_says_why() -> None
     assert "rainy" not in str(res)
 
 
+def test_adapt_tools_keeps_the_items_in_order_and_maps_none_to_no_specs() -> None:
+    from gflow_cli.mcp.tools import _adapt_tools
+
+    assert _adapt_tools(None, category="image") == ()
+    assert _adapt_tools([], category="image") == ()
+    items = [{"name": "creative-director", "options": {"style": "cinema"}}, {"name": "storyboard"}]
+    assert _adapt_tools(items, category="image") == (
+        "creative-director:style=cinema",
+        "storyboard",
+    )
+
+
 def test_task_payload_missing_row_returns_indeterminate_problem_details(tmp_path: Path) -> None:
     """#1478: missing task row returns structured indeterminate error + task_id."""
     from gflow_cli.data.store import DataStore
