@@ -52,8 +52,8 @@ _RATE_HEADERS = ("x-ratelimit", "retry-after")
 def _ffprobe_seconds(path: Path) -> float | None:
     try:
         out = subprocess.run(  # noqa: S603 - fixed executable; arguments are constructed here
-            [
-                "ffprobe",  # noqa: S607 - PATH-resolved
+            [  # noqa: S607 - ffprobe is PATH-resolved
+                "ffprobe",
                 "-v",
                 "error",
                 "-show_entries",
