@@ -19,6 +19,8 @@ from mcp.client.stdio import stdio_client
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
+SRC = Path(__file__).resolve().parents[2] / "src"
+
 MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
 MAKE_PROFILE = 'from gflow_cli.auth import profile_dir; profile_dir("probe").mkdir(parents=True)'
 
@@ -38,6 +40,8 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
         "PYTHONUTF8": "1",
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
         "GFLOW_CLI_OUTPUT_DIR": str(tmp_path / "out"),
+        # Both child processes import this checkout, not another editable install.
+        "PYTHONPATH": str(SRC),
     }
     (tmp_path / "out").mkdir()
     (tmp_path / "in.mp4").write_bytes(MP4)
