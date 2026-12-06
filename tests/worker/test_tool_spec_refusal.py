@@ -16,12 +16,12 @@ import pytest
 
 from gflow_cli.data.store import DataStore
 from gflow_cli.worker.daemon import FlowWorker
-from gflow_cli.worker.queue import QueueRepository
+from gflow_cli.worker.queue import QueueRepository, QueueTask
 
 _PAYLOADS = {
     "t2i": {"prompt": "a tram at dusk", "aspect": "16:9", "count": 1},
     "t2v": {"prompt": "a tram at dusk"},
-    "edit": {"prompt": "make it rain", "media_id": "media-src-1"},
+    "edit": {"prompt": "make it rain", "source_media_id": "123e4567-e89b-12d3-a456-426614174000"},
 }
 
 
@@ -36,6 +36,13 @@ def temp_db(tmp_path: Path) -> Iterator[DataStore]:
         yield store
     finally:
         store.close()
+
+
+def _claimed(repo: QueueRepository, task_id: str) -> QueueTask:
+    """Claim as the worker does, so the payload is decoded before the check runs."""
+    claimed = repo.claim_task(task_id, "worker")
+    assert claimed is not None and claimed.decoded is not None  # the payload itself is valid
+    return claimed
 
 
 @pytest.mark.asyncio
@@ -56,7 +63,7 @@ async def test_a_tool_spec_that_no_longer_resolves_is_refused_before_any_client(
 
     try:
         with patch("gflow_cli.worker.daemon.FlowApiClient", no_client):
-            await worker.process_task(task)
+            await worker.process_task(_claimed(repo, task.task_id))
     finally:
         worker.close()
 
@@ -97,7 +104,7 @@ async def test_a_tool_file_broken_after_queueing_is_a_configuration_refusal(
     no_client = MagicMock(side_effect=AssertionError("a client was opened"))
     try:
         with patch("gflow_cli.worker.daemon.FlowApiClient", no_client):
-            await worker.process_task(task)
+            await worker.process_task(_claimed(repo, task.task_id))
     finally:
         reset_registry()
         worker.close()
@@ -128,7 +135,7 @@ async def test_the_refusal_stays_charged_no_when_the_checkpoint_cannot_be_read(
             patch("gflow_cli.worker.daemon.FlowApiClient", MagicMock(side_effect=AssertionError)),
             patch.object(worker.repo, "read_checkpoint", unreadable),
         ):
-            await worker.process_task(task)
+            await worker.process_task(_claimed(repo, task.task_id))
     finally:
         worker.close()
 
