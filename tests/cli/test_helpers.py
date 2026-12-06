@@ -810,4 +810,5 @@ def test_a_bad_tool_spec_is_a_json_bad_parameter_under_json(
     assert result.exit_code == 2, result.output
     payload = json.loads(result.stdout)
     assert payload["status"] == "fail"
-    assert "unknown tool 'nosuch'" in json.dumps(payload)
+    assert payload["error"]["type"].endswith("/bad-parameter")
+    assert "unknown tool 'nosuch'" in payload["error"]["detail"]
