@@ -652,8 +652,8 @@ def command_tree(root: click.Group, prefix: tuple[str, ...] = ()) -> dict[str, A
                 "aliases": aliases,
                 "params": [_param_json(p) for p in cmd.params if not getattr(p, "hidden", False)],
                 "spends_credits": spends_credits_decision(cmd),
-                "deprecated": replaced_by(cmd) is not None,
-                "replaced_by": list(successor) if (successor := replaced_by(cmd)) else None,
+                "deprecated": (successor := replaced_by(cmd)) is not None,
+                "replaced_by": list(successor) if successor else None,
             }
             for path, cmd, aliases in cli_leaves(root)
             if path[: len(prefix)] == prefix

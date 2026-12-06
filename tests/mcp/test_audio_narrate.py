@@ -249,14 +249,20 @@ def test_manifest_matches_live_tools(mcp_server) -> None:
 
 
 @pytest.mark.asyncio
-async def test_fresh_server_lists_both_tools() -> None:
+async def test_fresh_server_lists_both_tools(tmp_path) -> None:
     import sys
 
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
+    env = {
+        "HOME": str(tmp_path),
+        "USERPROFILE": str(tmp_path),
+        "GFLOW_CLI_OUTPUT_DIR": str(tmp_path / "out"),
+        "GFLOW_CLI_UPDATE_CHECK": "0",
+    }
     params = StdioServerParameters(
-        command=sys.executable, args=["-m", "gflow_cli", "mcp", "run", "--no-spend"]
+        command=sys.executable, args=["-m", "gflow_cli", "mcp", "run", "--no-spend"], env=env
     )
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as session:

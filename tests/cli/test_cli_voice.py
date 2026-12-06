@@ -106,7 +106,14 @@ def test_tts_prints_no_notice(tmp_path: Path) -> None:
     assert NOTICE not in response.stdout
 
 
-@pytest.mark.parametrize("args", [["audio", "narrate", "--help"], ["--help", "--json"]])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["audio", "narrate", "--help"],
+        ["audio", "narrate", "--help", "--json"],
+        ["--help", "--json"],
+    ],
+)
 def test_help_paths_print_no_notice(args: list[str]) -> None:
     response = CliRunner().invoke(main, args)
     assert response.exit_code == 0, response.output

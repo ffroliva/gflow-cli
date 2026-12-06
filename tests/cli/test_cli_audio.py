@@ -20,18 +20,6 @@ def test_audio_narrate_help_discloses_provider_data_transfer() -> None:
     assert "flow credits" in result.output.lower()
 
 
-def test_audio_narrate_deprecation_notice_goes_to_stderr(tmp_path: Path) -> None:
-    output = tmp_path / "voice.mp3"
-    result = NarrationResult(output, "edge", "audio/mpeg")
-    with patch("gflow_cli.cli_audio.narrate", return_value=result):
-        response = CliRunner().invoke(
-            main, ["audio", "narrate", "hello", "--out-file", str(output)]
-        )
-    assert response.exit_code == 0, response.output
-    assert "'gflow audio narrate' is deprecated" in response.stderr
-    assert "deprecated" not in response.stdout
-
-
 def test_audio_narrate_json_reports_provider_and_output(tmp_path: Path) -> None:
     output = tmp_path / "voice.mp3"
     result = NarrationResult(output, "edge", "audio/mpeg")
