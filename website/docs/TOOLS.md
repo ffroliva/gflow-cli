@@ -96,7 +96,9 @@ Standalone `tools run` reports an unconfigured LLM as `ConfigurationError` (exit
 settings to configure. Network, HTTP and timeout failures are `NetworkError` (exit 6). The call
 never reaches Flow, so the error always carries `charged: no`. Its `next_action` is `fix_input`
 when the LLM endpoint refuses the request (a bad key, an unserved model: HTTP 4xx other than 408
-and 429) and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx.
+and 429) or cuts off the reply at its output token limit (`finish_reason: length` or
+`max_tokens`), and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx. A reply
+cut off at the token limit never reports partial text as `was_expanded: true`.
 
 ### Camera position and movement per shot
 
@@ -249,9 +251,9 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 3. If the prompt was rewritten, **`strip_banned_keywords`** removes any banned terms (using the
    tool's own `banned_keywords` list) and logs `tool_banned_keywords_stripped`.
 
-**Generation fallback.** Missing API key, a rate limit, a network error, an empty or quote-only
-response degrades to the original prompt (`was_expanded=False`) and emits a stderr warning; an MCP
-generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
+**Generation fallback.** Missing API key, a rate limit, a network error, a reply cut off at the
+output token limit, an empty or quote-only response degrades to the original prompt
+(`was_expanded=False`) and emits a stderr warning; an MCP generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
 generation. `gflow tools run` reports a typed error because expansion is its only job. See
 [PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract).
 

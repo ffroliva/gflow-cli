@@ -270,7 +270,8 @@ For `gflow tools run`, an LLM endpoint that has not been configured raises
 `GFLOW_CLI_LLM_BASE_URL`. A configured endpoint's timeout, HTTP or connection failure raises
 `NetworkError` (exit 6). Neither reaches Flow, so both read `charged: no`; the `NetworkError`
 reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx other than 408 and
-429) and `retry` otherwise.
+429) or stopped its reply at the output token limit (`finish_reason: length` or `max_tokens`), and
+`retry` otherwise.
 
 | `type` | Class | Exit | `charged` | `next_action` |
 |---|---|---|---|---|

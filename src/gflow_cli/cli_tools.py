@@ -153,6 +153,24 @@ async def _run_tool(
                     "GFLOW_CLI_LLM_BASE_URL`."
                 ),
             )
+        if result.was_truncated:
+            # A tool's pin wins over GFLOW_CLI_LLM_MODEL (resolve_model): name the one in effect.
+            model_setting = (
+                f"the model pinned in the tool's definition ({spec.config.model!r})"
+                if spec.config.model
+                else "GFLOW_CLI_LLM_MODEL"
+            )
+            fewer_panels = ", or request fewer panels" if "panels" in spec.options_schema else ""
+            raise NetworkError(
+                detail=f"Prompt expansion failed: {result.failure_reason}.",
+                charged="no",
+                next_action="fix_input",
+                remediation_hint=(
+                    "Nothing was sent to Flow. The model hit its output token limit "
+                    "(reasoning models count thinking tokens against max_tokens). "
+                    f"Use a non-reasoning model in {model_setting}{fewer_panels}."
+                ),
+            )
         # No Flow call happens here, so nothing was charged. An endpoint that refused the
         # request (bad key, unserved model) will refuse it again; a timeout or 5xx may not.
         status = result.failure_status
