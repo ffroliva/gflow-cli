@@ -633,3 +633,64 @@ def test_a_deleted_part_whose_bytes_match_no_file_stays_recorded(
     assert "cost" not in door
     (attempt,) = door["failed_attempts"]
     assert attempt["part"] == str(part)
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_a_folder_at_a_sounds_path_is_refused_before_any_request(
+    tmp_path: Path, force: bool
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
+    (tmp_path / "sounds" / "door.mp3").mkdir(parents=True)
+    generator = FakeGenerator()
+    with pytest.raises(ConfigurationError, match=r"door\.mp3") as caught:
+        generate_sounds(plan, generator=generator, force=force)
+    assert caught.value.charged == "no"
+    assert generator.made == []
+
+
+def test_a_cap_halt_after_a_charge_reports_the_sound_as_charged(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    report = generate_sounds(plan, generator=FakeGenerator(overcharge=20), max_credits=30)
+    assert isinstance(report.halted, CreditCapExceededError)
+    assert report.halted.charged == "yes"
+    assert report.halted.next_action == "reconcile"
+
+
+def test_a_failed_cleanup_does_not_hide_the_charged_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    real_write = Path.write_bytes
+
+    def refuse_part(self: Path, data: bytes) -> int:
+        if self.name.endswith(".part"):
+            raise OSError("disk full")
+        return real_write(self, data)
+
+    def refuse_unlink(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("held open")
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_part)
+    monkeypatch.setattr(Path, "unlink", refuse_unlink)
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "yes"
+    (attempt,) = _manifest(plan)["sounds"]["door"]["failed_attempts"]
+    assert attempt["cost"] == {"amount": 20, "unit": "credits"}
+
+
+def test_a_failed_manifest_cleanup_still_raises_the_typed_write_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+
+    def refuse_replace(source: Path, target: Path) -> None:
+        raise PermissionError("locked")
+
+    def refuse_unlink(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError("held open")
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", refuse_replace)
+    monkeypatch.setattr(Path, "unlink", refuse_unlink)
+    with pytest.raises(ConfigurationError, match="Could not write"):
+        generate_sounds(plan, generator=FakeGenerator())

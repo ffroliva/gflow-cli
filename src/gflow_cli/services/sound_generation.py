@@ -7,6 +7,7 @@ Every sound's outcome and provenance is recorded in ``manifest.json`` in the out
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -142,6 +143,7 @@ def generate_sounds(
     are ``skipped`` and the manifest is still written.
     """
     plan, out_dir, gen = check_sound_plan(plan_file, generator=generator, settings=settings)
+    _check_targets(plan, out_dir)
     report = SoundReport(plan_file, out_dir, dry_run)
 
     def run_all() -> None:
@@ -222,6 +224,18 @@ def _check_limits(plan: SoundPlan, gen: SoundGenerator) -> None:
             "Sound plan: " + " ".join(problems),
             charged="no",
             remediation_hint="Bring each listed sound within its provider's limits.",
+        )
+
+
+def _check_targets(plan: SoundPlan, out_dir: Path) -> None:
+    """A sound's path that holds something other than a file is refused before any request."""
+    taken = [s.file for s in plan.sounds if (out_dir / s.file).exists()]
+    taken = [name for name in taken if not (out_dir / name).is_file()]
+    if taken:
+        raise ConfigurationError(
+            f"Sound plan: {', '.join(taken)} in {out_dir} is not a file.",
+            charged="no",
+            remediation_hint="Move or rename it; each sound is saved as <id>.mp3.",
         )
 
 
@@ -344,12 +358,14 @@ def _generate(
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     if max_credits is not None and report.spent > max_credits:
-        report.halted = CreditCapExceededError(
+        halted = CreditCapExceededError(
             f"{sound.id} was charged more than the {expected} credits expected, bringing the "
             f"run to {report.spent}, over the cap of {max_credits}.",
             quoted=report.spent,
             max_credits=max_credits,
         )
+        halted.charged, halted.next_action = "yes", "reconcile"  # the sound was paid and saved
+        report.halted = halted
     return SoundOutcome(sound, path, "made", made.provenance)
 
 
@@ -370,7 +386,8 @@ def _publish(path: Path, data: bytes) -> None:
     try:
         part.write_bytes(data)
     except OSError as exc:
-        part.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # best effort: the write error is the one to report
+            part.unlink(missing_ok=True)
         error = ConfigurationError(
             f"Could not write {part}; the sound was charged and was not saved.",
             charged="yes",
@@ -401,7 +418,8 @@ def _write_atomically(path: Path, data: bytes, *, charged: Literal["no", "yes"])
         temporary.write_bytes(data)
         os.replace(temporary, path)
     except OSError as exc:
-        temporary.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # best effort: the write error is the one to report
+            temporary.unlink(missing_ok=True)
         raise ConfigurationError(
             f"Could not write {path}.",
             charged=charged,
