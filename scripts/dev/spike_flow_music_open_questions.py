@@ -388,9 +388,13 @@ def deliver(client: httpx.Client, ret: dict[str, Any], stem: str) -> dict[str, A
 
 
 def debit(client: httpx.Client, before: dict[str, Any], out: dict[str, Any]) -> None:
-    out["balance_after"] = balance(client)
-    time.sleep(90)  # the debit may be booked after the clip completes
-    out["balance_after_90s"] = balance(client)
+    try:  # a failed read must not lose the billed run's record
+        out["balance_after"] = balance(client)
+        time.sleep(90)  # the debit may be booked after the clip completes
+        out["balance_after_90s"] = balance(client)
+    except Exception as exc:
+        out["balance_error"] = repr(exc)
+        return
     if before.get("tokens_remaining") is not None:
         late = out["balance_after_90s"].get("tokens_remaining")
         out["debit_tokens"] = (before["tokens_remaining"] - late) if late is not None else None
