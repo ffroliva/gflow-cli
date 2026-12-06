@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""Live proof that ``POST /v1/images/generations`` on ``gflow serve`` returns a real image (#1365).
+"""Live proof that the OpenAI image routes on ``gflow serve`` return real images (#1365).
 
-Drives the route through ``build_app`` (the same app ``gflow serve`` serves) with a daemon
-token, so the request crosses the auth layer, the adapter and the MCP tool's queued path.
-The second test makes the same call through the official ``openai`` SDK with ``n=2``.
+Drives the routes through ``build_app`` (the same app ``gflow serve`` serves) with a daemon
+token, so each request crosses the auth layer, the adapter and the MCP tool's queued path.
+The second test makes the same call through the official ``openai`` SDK with ``n=2``; the
+third edits a local image through ``client.images.edit`` (image-to-image, one reference).
 
 Cost: $0 on any account (Flow daily image quota, zero Veo credits).
-Opt-in: ``-m e2e_image`` with ``GFLOW_CLI_E2E_PROFILE`` set.
+Opt-in: ``-m e2e_image`` with ``GFLOW_CLI_E2E_PROFILE`` set; the edit test also needs
+``GFLOW_CLI_E2E_PROJECT`` (an existing project, as image-to-image on flow.google.com does).
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 
 import openai
 import pytest
+from PIL import Image
 from starlette.testclient import TestClient
 
 from gflow_cli.config import get_settings
@@ -80,3 +83,33 @@ def test_openai_sdk_n2_returns_two_images() -> None:
     for item in result.data:
         image = base64.b64decode(item.b64_json or "")
         assert _is_image(image), image[:16]
+
+
+@pytest.mark.usefixtures("live_profile")
+def test_openai_sdk_edit_returns_an_image(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip()
+    if not project:
+        pytest.skip("GFLOW_CLI_E2E_PROJECT must name an existing project")
+    monkeypatch.setenv("GFLOW_CLI_PROJECT", project)
+    get_settings.cache_clear()
+    source = tmp_path / "source.png"
+    Image.new("RGB", (512, 288), (30, 90, 200)).save(source)  # a 16:9 blue card
+
+    app = build_app(transport="http", host="127.0.0.1", token=_TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as http_client:
+        sdk = openai.OpenAI(
+            base_url="http://127.0.0.1:8000/v1",
+            api_key=_TOKEN,
+            http_client=http_client,
+            max_retries=0,
+        )
+        with source.open("rb") as image:
+            result = sdk.images.edit(
+                image=image, prompt="turn this card into a paper boat on water", n=1
+            )
+
+    assert result.data is not None
+    assert len(result.data) == 1, result.data
+    image_bytes = base64.b64decode(result.data[0].b64_json or "")
+    assert _is_image(image_bytes), image_bytes[:16]
+    assert image_bytes != source.read_bytes()
