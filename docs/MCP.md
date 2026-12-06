@@ -221,6 +221,15 @@ project on `flow.google.com` and Flow keeps a different saved title, its reply i
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ..., "message": ...}`.
 The generation uses that project.
 
+A `project_name` that titles a new project (`gflow_generate_image`, `gflow_generate_video`,
+`gflow_edit_video`, `gflow_extend_video`), the `name` of `gflow_character_create` and a
+manifest's `characters[].name` in `gflow_movie_run` follow the CLI's name rule
+([USAGE.md](USAGE.md)): stripped, then refused when empty, over 255 code points, or holding a
+control or invisible formatting character. The tool returns the `bad-parameter` envelope
+before any Flow request, with an `errors` member of `{"field", "rule", "limit"}` and no echo
+of the value ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).
+`gflow_character_show` looks a name up and refuses only an empty one.
+
 ### Prompts (Orchestration templates)
 * `expand_prompt`: Helps the agent structure simple ideas into Google's official 5-component prompt formula (Subject + Action + Location + Composition + Style) before sending them to the generation tools.
 * `create_character`: Assists agents in defining face, body, and voice parameters for consistent subject generation.

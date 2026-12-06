@@ -23,8 +23,12 @@ from gflow_cli.errors import NextAction, outcome_members
 _BAD_PARAM_TYPE = "https://gflow-cli.dev/errors/bad-parameter"
 
 
-def bad_param(title: str, detail: str) -> dict[str, Any]:
-    """Build the standard RFC 9457 bad-parameter (400) error envelope."""
+def bad_param(
+    title: str, detail: str, *, errors: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
+    """Build the standard RFC 9457 bad-parameter (400) error envelope.
+
+    ``errors`` (#1808) lists each violation as ``{field, rule, limit}``."""
     return {
         "status": "error",
         "error": {
@@ -34,6 +38,7 @@ def bad_param(title: str, detail: str) -> dict[str, Any]:
             "detail": detail,
             "docs": mcp_docs_pointer(_BAD_PARAM_TYPE),
             **outcome_members("no", "fix_input"),
+            **({"errors": errors} if errors else {}),
         },
     }
 

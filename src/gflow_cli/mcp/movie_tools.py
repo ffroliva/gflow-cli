@@ -18,6 +18,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from gflow_cli.config import get_settings
+from gflow_cli.display_names import NameRuleError
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam
@@ -225,6 +226,8 @@ async def gflow_movie_run(  # noqa: PLR0913
     try:
         path, clips_dir = _paths(manifest_path, manifest_toml, run_id, out_dir)
         _, clips_dir = _load(path, manifest_toml, clips_dir, settings.flow_host)
+    except NameRuleError:
+        raise  # _guarded's envelope names the field (#1808)
     except ValueError as exc:
         return _bad(str(exc))
     if clips_dir is None:

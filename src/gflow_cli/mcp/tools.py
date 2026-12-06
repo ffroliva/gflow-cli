@@ -52,6 +52,7 @@ from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
+from gflow_cli.display_names import NameRuleError, check_lookup_name
 from gflow_cli.error_docs import mcp_docs_pointer, with_mcp_docs
 from gflow_cli.errors import (
     ConfigurationError,
@@ -316,6 +317,9 @@ def _guarded(
                 outcome = str(exit_code_for(exc))
                 log.error("mcp.tool.gflow_error", tool=fn.__name__, error=str(exc))
                 result = _error_payload(_gflow_error_dict(exc))
+            except NameRuleError as exc:  # #1808: a title or name refused at any depth
+                result = _bad_param("Invalid Parameter", str(exc), errors=[exc.member()])
+                outcome = outcome_of(result)
             except Exception as exc:  # noqa: BLE001 — the funnel IS the handler
                 outcome = "1"
                 crash = exc
@@ -1754,6 +1758,8 @@ async def gflow_character_show(
             "Ambiguous Character Selector",
             "Provide exactly one of 'entity_id' or 'name'.",
         )
+    if name is not None:
+        check_lookup_name(name, field="name")
     log.info("mcp.tool.character_show", project=project, by="id" if entity_id else "name")
     resolved = _resolve_and_validate_profile(profile)
     if isinstance(resolved, dict):
@@ -2289,18 +2295,6 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
 # still serialises browser sessions.
 
 
-def _card_dict(card: AgentInstruction) -> dict[str, Any]:
-    """One card in the stable JSON shape shared with `gflow instructions --json`."""
-    return {
-        "id": card.id,
-        "title": card.resolved_title(),
-        "enabled": card.enabled,
-        "text": card.text,
-        "image_media_ids": list(card.image_media_ids),
-        "character_ids": list(card.character_ids),
-    }
-
-
 def _ok_payload(project: str, **extra: Any) -> dict[str, Any]:
     """Standard success envelope for the instructions tools."""
     return {"status": "ok", "project_id": project, **extra}
@@ -2426,7 +2420,7 @@ async def gflow_instructions_list(
         return _ok_payload(
             project,
             enabled=brief.enabled,
-            cards=[_card_dict(c) for c in brief.cards],
+            cards=[c.as_card() for c in brief.cards],
         )
 
     return await _run_instructions_op(
@@ -2480,7 +2474,7 @@ async def gflow_instructions_add(
         # Send the FULL card set (existing + new): patch_agent_info REPLACES the
         # brief's cards, and existing cards keep their ids via read-modify-write.
         await client.patch_agent_info(project, enabled=True, cards=(*brief.cards, card))
-        return _ok_payload(project, card=_card_dict(card))
+        return _ok_payload(project, card=card.as_card())
 
     return await _run_instructions_op(
         tool="gflow_instructions_add", profile=profile, project=project, op=_op
@@ -2525,7 +2519,7 @@ async def gflow_instructions_set_enabled(
         updated = cast("AgentInstruction", replace(card, enabled=enabled))  # pyright: ignore[reportUnnecessaryCast]
         new_cards = tuple(updated if c is card else c for c in brief.cards)
         await client.patch_agent_info(project, enabled=True, cards=new_cards)
-        return _ok_payload(project, card=_card_dict(updated))
+        return _ok_payload(project, card=updated.as_card())
 
     return await _run_instructions_op(
         tool="gflow_instructions_set_enabled", profile=profile, project=project, op=_op
@@ -2566,7 +2560,7 @@ async def gflow_instructions_rm(
         # Drop the target; send the remaining set (possibly empty -> clears it).
         new_cards = tuple(c for c in brief.cards if c is not card)
         await client.patch_agent_info(project, enabled=True, cards=new_cards)
-        return _ok_payload(project, card=_card_dict(card))
+        return _ok_payload(project, card=card.as_card())
 
     return await _run_instructions_op(
         tool="gflow_instructions_rm", profile=profile, project=project, op=_op
@@ -2657,7 +2651,7 @@ async def gflow_instructions_apply(
             )
         # Full replace: the given list is the declarative source of truth.
         await client.patch_agent_info(project, enabled=True, cards=tuple(built))
-        return _ok_payload(project, cards=[_card_dict(c) for c in built])
+        return _ok_payload(project, cards=[c.as_card() for c in built])
 
     return await _run_instructions_op(
         tool="gflow_instructions_apply", profile=profile, project=project, op=_op

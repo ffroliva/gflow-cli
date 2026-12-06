@@ -32,6 +32,7 @@ from gflow_cli.composition import (
     StyleSpec,
     resume_hash,
 )
+from gflow_cli.display_names import check_name
 from gflow_cli.errors import ConfigurationError
 
 __all__ = [
@@ -484,6 +485,7 @@ def _parse_character(data: object, idx: int) -> Character:
     name = d.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigurationError(f"characters[{idx}].name must be a non-empty string.")
+    check_name(name, field=f"characters[{idx}].name")
 
     identity = d.get("identity", "text")
     if identity not in ("text", "entity"):

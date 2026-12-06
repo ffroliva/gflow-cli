@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Project titles and character names are validated before anything reaches Flow
+  ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).** `project create`,
+  `project rename`, a `--project-name` or `GFLOW_CLI_PROJECT_NAME` that titles a new project,
+  `character create --name`, a movie manifest's `characters[].name`, and their MCP twins strip
+  the value, then refuse it when it is empty, over 255 code points (gflow's cap; Flow stores
+  longer titles), or holds a control or invisible formatting character (bidi controls,
+  U+FEFF, U+2060–U+2064). Zero-width joiners and tag characters stay valid. A refusal is
+  `bad-parameter`, exit 2, `charged: no`, `next_action: fix_input`; the CLI `--json` error and
+  the MCP envelope gain an `errors` member of `{field, rule, limit}`, and the value is never
+  echoed. Lookups (`character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the pinned
+  project) refuse only an empty name. `character create --name` with a blank value now
+  reports `bad-parameter` with this rule instead of the former usage message.
 - **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
   sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
   a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
