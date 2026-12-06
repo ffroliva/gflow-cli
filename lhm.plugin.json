@@ -1,7 +1,7 @@
 {
   "identifier": "ffroliva-gflow-cli",
   "name": "gflow-cli",
-  "version": "0.114.0",
+  "version": "0.115.0",
   "author": "ffroliva",
   "authorUrl": "https://github.com/ffroliva",
   "homepage": "https://ffroliva.github.io/gflow-cli/",
@@ -892,7 +892,7 @@
     },
     {
       "name": "gflow_feedback",
-      "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {title, body, url}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. Reads local files only; sends no incident data and cannot file the issue. The url opens the repository's Bug report form prefilled; give it to the user, who reviews it before submitting.",
+      "description": "Draft a GitHub issue from the newest local incident bundle, or from incident_id. Returns {status, title, body, url}: allow-listed metadata only (versions, OS, command and flag names, error class, exit code, Flow host), never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. Reads local files only; sends no incident data and cannot file the issue. The url opens the repository's Bug report form prefilled; give it to the user, who reviews it before submitting.",
       "inputSchema": {
         "properties": {
           "incident_id": {
@@ -1408,8 +1408,61 @@
       }
     },
     {
-      "name": "gflow_narrate",
+      "name": "gflow_voice_tts",
       "description": "Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "out_file": {
+            "title": "Out File",
+            "type": "string"
+          },
+          "provider": {
+            "default": "edge",
+            "enum": [
+              "edge",
+              "gemini"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Voice"
+          },
+          "rate": {
+            "default": "+0%",
+            "title": "Rate",
+            "type": "string"
+          },
+          "pitch": {
+            "default": "+0Hz",
+            "title": "Pitch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "out_file"
+        ],
+        "title": "gflow_voice_ttsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_narrate",
+      "description": "Deprecated: use gflow_voice_tts. Synthesize a local narration audio file. Narration text is sent to the selected provider (Microsoft Edge Read Aloud or Google Gemini); this uses no Flow credits. Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY. Output paths stay inside the configured output directory.",
       "inputSchema": {
         "properties": {
           "text": {

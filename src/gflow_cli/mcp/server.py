@@ -406,8 +406,9 @@ def build_app(
         if transport == "http"
         else server.sse_app(host=host)
     )
-    # OpenAI-compatible /v1/images/generations (#1365). Behind the same auth layer as
-    # the transport below; it checks Host and Origin itself when there is no token.
+    # OpenAI-compatible /v1/images/generations (#1365), /v1/images/edits and /v1/models. Behind
+    # the same auth layer as the transport below; the two image routes check Host and Origin
+    # themselves when there is no token.
     from gflow_cli.mcp import openai_api
 
     app.router.routes.extend(openai_api.routes(token=token))

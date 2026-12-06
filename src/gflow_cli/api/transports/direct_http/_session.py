@@ -22,14 +22,6 @@ log = structlog.get_logger(__name__)
 #: The composer's saved picker state on flow.google.com (spike 2026-11-27-selected-video-model).
 PROMPT_BOX_SETTINGS_KEY = "flow-prompt-box-settings"
 
-_AUTH_REASONS = frozenset(
-    {
-        flow_wire.WireFallbackReason.HTTP_401,
-        flow_wire.WireFallbackReason.SIGNED_OUT_SHELL,
-        flow_wire.WireFallbackReason.REDIRECT,
-    }
-)
-
 
 async def _session_headers(page: Page, profile_dir: Path) -> dict[str, str]:
     """Read path: the live browser's cookies (the on-disk store is locked while Chrome
@@ -71,7 +63,7 @@ async def _shell(client: httpx.AsyncClient, page: Page, profile_dir: Path) -> fl
         except flow_wire.WireReadUnavailable as exc:
             reason = exc.reason
             if reason is not flow_wire.WireFallbackReason.HTTP_401 or refetch:
-                raise not_sent(reason.value, auth=reason in _AUTH_REASONS) from exc
+                raise not_sent(reason.value, auth=reason in flow_wire.AUTH_REASONS) from exc
         except Exception as exc:
             raise not_sent(f"shell_tokens:{type(exc).__name__}") from exc
     raise AssertionError("unreachable")  # pragma: no cover - the loop returns or raises

@@ -369,3 +369,23 @@ async def test_video_with_a_project_creates_nothing(tmp_path: Path, migrated: An
     assert t.project_ids == ["p1"]
     c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
     migrated[0].assert_not_awaited()
+
+
+@pytest.mark.parametrize("flow_host", ["labs.google", "flow.google.com"])
+async def test_create_and_rename_refuse_a_title_the_name_rule_refuses(
+    tmp_path: Path, migrated: Any, flow_host: str
+) -> None:
+    # The choke points check again (#1808): manifests and queued work reach them directly.
+    from gflow_cli.display_names import NameRuleError
+
+    create, rename = migrated
+    c = _client(tmp_path, flow_host, LABS_OK)
+
+    with pytest.raises(NameRuleError):
+        await c.create_project(title="a\u202eb")
+    with pytest.raises(NameRuleError):
+        await c.rename_project(PID, "a\u202eb")
+
+    c._post_json.assert_not_awaited()  # type: ignore[attr-defined]
+    create.assert_not_awaited()
+    rename.assert_not_awaited()

@@ -37,6 +37,7 @@ _VIDEO = "generate.video"
 #: is added here, which forces the question "does the capability document still hold?".
 COMMAND_CAPABILITY: dict[str, str | None] = {
     "audio narrate": None,
+    "voice tts": None,
     "image t2i": _IMAGE,
     "image i2i": _IMAGE,
     "image generate": _IMAGE,  # bridge to t2i/i2i (#1193)

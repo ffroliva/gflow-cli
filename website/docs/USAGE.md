@@ -36,8 +36,11 @@ Commands:
     transcribe                  Transcribe a local video or catalog video to SubRip (.srt).
     captions                    Burn captions into a local MP4 (credit-free).
 
-  audio     Local narration (no Flow credits).
-    narrate                     Create a narration track from text (Edge or Gemini TTS).
+  voice     Synthesize speech from text.
+    tts                         Create a narration track from text (Edge or Gemini TTS).
+
+  audio     Local audio commands (narration moved to `gflow voice tts`).
+    narrate                     Deprecated: use 'gflow voice tts'.
 
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
@@ -98,7 +101,8 @@ gflow video t2v --help --json | jq '.commands[0].params[].name'
 ```
 
 Shape: `{"schema": 1, "name": "gflow", "version": "...", "commands": [...]}`. Each command
-has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params` and `spends_credits`.
+has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params`, `spends_credits`, `deprecated` (bool) and `replaced_by` (a path
+list, or null). A command with `deprecated: true` still works and names its successor in `replaced_by`.
 Each param has `name` as typed (`--json`, `PROMPT`), `opts` (every spelling, including the
 off switch of an on/off pair such as `--on/--off`), `type` (`flag` for an on/off switch),
 `choices`, `multiple` (repeatable), `nargs`, `default`, `required` and `help`. Paths and
@@ -328,7 +332,7 @@ Notes:
 - The result is saved as `<output_dir>/images/<YYYY-MM-DD>/<mediaId>_<scale>.<ext>`
   (extension matches the returned format — usually `.jpg`).
 
-## `gflow audio narrate`
+## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
 narration text is sent to the selected provider; this opens no browser and uses no Flow credits.
@@ -338,7 +342,7 @@ Parent directory must already exist. Edge writes MP3; Gemini writes WAV. Then pa
 `gflow video assemble --voiceover`.
 
 ```text
-gflow audio narrate TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
+gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
   [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--json]
 ```
 
@@ -349,6 +353,14 @@ LGPL/GPL license terms.
 Gemini defaults to the `Algieba` voice and requires the dedicated
 `GFLOW_CLI_GEMINI_TTS_API_KEY`; it does not reuse `GFLOW_CLI_LLM_API_KEY`. Gemini does not support
 custom rate or pitch. Provider errors are typed and do not expose the narration text or key.
+
+## `gflow audio narrate`
+
+Deprecated: use [`gflow voice tts`](#gflow-voice-tts). `gflow audio narrate` takes the same
+arguments, options and output, and prints `Warning: 'gflow audio narrate' is deprecated; use
+'gflow voice tts'.` on stderr. Its stdout, `--json` payload and exit codes are unchanged.
+`gflow --help --json` marks it with `deprecated: true` and `replaced_by: ["voice", "tts"]`; the
+MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the same way.
 
 ## `gflow video transcribe` and `gflow video captions`
 
@@ -1326,12 +1338,48 @@ gflow image t2i "a red bicycle"      # lands in my-batch
 gflow video t2v "a tram at dusk"     # so does this
 ```
 
+`project create --json` reports `route`: `browser` (the default) or `direct`. With
+[`GFLOW_CLI_WIRE_WRITES=1`](CONFIGURATION.md#gflow_cli_wire_writes), the default `direct_http`
+transport (`GFLOW_CLI_TRANSPORT=ui_automation` or an experimental transport skips the direct
+tier) and a host other than `GFLOW_CLI_FLOW_HOST=labs.google`, a standalone
+`gflow project create` creates the project on flow.google.com with the profile's saved cookies
+and starts no browser (#1798). If that stops before anything is sent, or Flow refuses it
+outright (an HTTP 4xx other than 429, or an RPC error whose codes are all 3, 7 or 16),
+gflow creates the project
+through the browser instead. A throttle (HTTP 429 or RPC code 8) is reported as a rate limit
+(`next_action: retry_after`), with no browser fallback. If the reply is lost or unreadable
+after the request was sent (including a 5xx, any other RPC code, or a reply that names no
+title or project id), the command exits 7
+(`RpcResponseUnavailableError`, `next_action: reconcile`) without retrying: the project may
+exist, so look for its title on Flow's projects page before creating it again.
+Generation commands that create a project keep the browser path.
+
 To read one project back from the local catalog, or rename it on Flow and in the catalog:
 
 ```bash
 gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
+
+**Titles and character names gflow creates or renames** (#1808): `project create --name`,
+`project rename NEW_TITLE`, a `--project-name` (or `GFLOW_CLI_PROJECT_NAME`) that titles a
+new project, `character create --name`, and the `name` of a movie manifest character with
+`identity = "entity"` that the run has not created yet (the only kind gflow creates in
+Flow; a run resuming from its state file keeps the characters it already made). Each
+value is stripped of surrounding whitespace, then refused when it is empty, longer than
+255 code points, or holds a control character (Unicode category Cc), a bidi embedding,
+override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, the line
+or paragraph separator (U+2028, U+2029), or a lone surrogate. Zero-width
+joiners (U+200C, U+200D), the directional marks (U+200E, U+200F) and tag characters are
+kept, so emoji sequences and Persian or
+Indic titles pass. Flow itself stores far longer titles; the 255 cap is gflow's
+([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-05-title-and-name-limits.md)). A refusal exits 2 with
+`bad-parameter` before any Flow request, names the code point, never echoes the value,
+and under `--json` lists `{"field", "rule", "limit"}` in `errors` ([ERRORS.md](ERRORS.md)).
+Lookups stay lenient: `character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+`GFLOW_CLI_PROJECT` pin, and a `--project-name` given with `--project` accept any name Flow
+holds and refuse only an empty one. `video extend --dry-run` previews without resolving the project, so it does not check
+the title; the run itself does, before it asks to submit.
 
 On `flow.google.com`, a project can keep a title other than the one requested. A newly
 created project continues under Flow's title when the title reply is unavailable and gflow
@@ -2292,20 +2340,81 @@ picker searches by. **Credit-free**: one listing GET per project (~0.5s,
 session-cookie auth); no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
+**On flow.google.com: project titles ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).** Flow retired the labs
+listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
+**project titles** instead: it pages through Flow's own project listing
+(`UpteDb`, 100 projects per call, the largest page Flow accepts) with a direct
+read, no browser, and sets the stored title of every catalog project Flow lists.
+Flow's title wins; `source` and `created_at` keep their own rules, a project the
+catalog does not hold is never inserted, and an unchanged title is not counted.
+Every page is read before anything is written, and the titles are written in one
+transaction, so a failure on any page or row changes nothing. Media display names and presence
+are not synced on this host yet. The route follows the host Flow served:
+`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
+last observed host is flow.google.com; otherwise the labs sync below runs.
+`--project` limits which catalog projects are written, and paging stops once
+every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
+apply to the labs sync only (their `--help` says so). Under `auto`, a profile
+with no observed host runs the labs sync; when that ends in exit `7` on an
+account Flow now serves on flow.google.com, the hint says to run `gflow credits user --profile NAME`
+once for that profile, which records the host.
+
+- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
+  `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+  With `--dry-run`, `titles_written` counts the titles that would change; nothing
+  is written. In text mode, `reading page N` goes to stderr for each page, unless
+  text logs at INFO or DEBUG are on, which replace the progress lines and log no
+  page; `--json` prints no progress.
+- Paging stops at the last page (no next token), on a repeated token, or at a
+  cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
+  a warning; projects past that point are not synced. An empty first page with
+  no next token is an account with no projects; an empty page after the first,
+  an empty page that still carries a next token, a reply that is not a list, or
+  a page whose rows are not a list, is an unreadable listing (`unparseable`,
+  below).
+- When the direct read is unavailable, the command says so and changes nothing.
+  The exit codes below are the legacy ones; with `GFLOW_CLI_EXIT_CODES=2` they
+  follow the [stable core mapping](ERRORS.md#legacy-to-stable-core-mapping).
+  Signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
+  (`AuthExpiredError`, run `gflow auth renew --profile NAME` for the profile the
+  sync used); an unreadable profile
+  (`store_unreadable`, `no_chrome_version`) is exit `8` (`AuthMissingError`); a
+  network failure is exit `6` (`NetworkError`); Flow refusing the read
+  (`http_400`, `http_error`, or an in-band status code, `rpc_error`) is exit `1`
+  (`FlowApiError`); a reply gflow cannot read (`unparseable`, `unexpected`) is
+  exit `7` (`WireFormatError`); `GFLOW_CLI_WIRE_READS=0` (the macOS default) or
+  a configured proxy is exit `11` (`ConfigurationError`; `gflow doctor` shows
+  the direct read's health). Each names the route `project_titles_wire`, reads
+  `charged: no` and names the reason in its detail. A throttle (HTTP 429, or the
+  in-band status code 8) is exit `4` (`RateLimitError`) and an HTTP 503 exit `6`
+  (`NetworkError`), both with this route and `charged: no`.
+- The read is fresh and uncached, and no generation command sends it.
+- A row whose title is missing, blank or only control characters is skipped, so it
+  never overwrites a stored title. Measured on 2026-12-05 over a 2,198-project
+  listing: every row carried a non-blank title; none was empty, equal to its
+  project id, or a placeholder such as "Untitled".
+
 ```text
 gflow data sync --names [OPTIONS]
 
 Options:
-  --names               Sync display names + presence (required; the only
-                        sync mode, explicit by design).
-  --project ID          Limit the sweep to specific Flow project id(s).
-                        Repeatable.
+  --names               Sync display names + presence; on flow.google.com,
+                        project titles instead (required; the only sync
+                        mode, explicit by design).
+  --project ID          Limit the sweep to specific Flow project id(s); on
+                        flow.google.com, the projects whose titles are
+                        written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
+                        Not used by the flow.google.com title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00).
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
+                        by the flow.google.com title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope).
-  --max-projects N      Hard cap on projects visited per run.  [default: 50]
+                        (this is also the default scope). Not used by the
+                        flow.google.com title sync.
+  --max-projects N      Hard cap on projects visited per run. Not used by
+                        the flow.google.com title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.

@@ -2525,11 +2525,9 @@ def extend(  # noqa: PLR0913
     )
     if dry_run:
         return
-    if not yes:
-        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
 
     profile_name = _resolve_profile(profile)
-    try:
+    try:  # before the prompt: a refused --project-name must not ask to submit first (#1808)
         project_id = resolve_extend_project(
             project_id=project_id,
             project_name=project_name,
@@ -2539,6 +2537,8 @@ def extend(  # noqa: PLR0913
     except ConfigurationError as exc:
         refuse_unported_extend(exc, is_json=is_json, output_format=output_format)
         return
+    if not yes:
+        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
     provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _run_extend(

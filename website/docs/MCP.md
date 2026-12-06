@@ -92,9 +92,10 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_narrate(text, out_file, provider, voice, rate, pitch)` is the direct,
-credit-free twin of `gflow audio narrate`; the Edge provider needs the `tts` extra
-([install](USAGE.md#gflow-audio-narrate)). It stays registered under `--no-spend`. Narration text
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch)` is the direct,
+credit-free twin of `gflow voice tts`; the Edge provider needs the `tts` extra
+([install](USAGE.md#gflow-voice-tts)). `gflow_narrate` is the deprecated name of the same tool,
+with the same input schema. Both stay registered under `--no-spend`. Narration text
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
@@ -220,6 +221,17 @@ When an image, extend or edit task, or a video task given `project_name`, create
 project on `flow.google.com` and Flow keeps a different saved title, its reply includes a warning
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ..., "message": ...}`.
 The generation uses that project.
+
+A `project_name` that titles a new project (`gflow_generate_image`, `gflow_generate_video`,
+`gflow_edit_video`, `gflow_extend_video`), the `name` of `gflow_character_create` and a
+`name` of a manifest character with `identity = "entity"` in `gflow_movie_run` follow the CLI's name rule
+([USAGE.md](USAGE.md)): stripped, then refused when empty, over 255 code points, or holding a
+control character (Unicode Cc), a lone surrogate, a bidi embedding, override or isolate
+(U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, U+2028 or U+2029. Zero-width joiners
+(U+200C, U+200D), the directional marks and tag characters are accepted. The tool returns the `bad-parameter` envelope
+before any Flow request, with an `errors` member of `{"field", "rule", "limit"}` and no echo
+of the value ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).
+`gflow_character_show` looks a name up and refuses only an empty one.
 
 ### Prompts (Orchestration templates)
 * `expand_prompt`: Helps the agent structure simple ideas into Google's official 5-component prompt formula (Subject + Action + Location + Composition + Style) before sending them to the generation tools.
@@ -565,8 +577,8 @@ unauthenticated, which is the local single-user default.
 
 ### OpenAI-compatible image endpoint
 
-`gflow serve` (either transport) also answers `POST /v1/images/generations` in the
-OpenAI Images schema ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
+`gflow serve` (either transport) also answers `POST /v1/images/generations` and
+`POST /v1/images/edits` in the OpenAI Images schema, and `GET /v1/models` as an OpenAI model list ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
 OpenAI SDK code can generate Flow images by changing its base URL:
 
 ```python
@@ -618,6 +630,33 @@ return fewer images than `n`; the response is then still 200 with the images pro
 (they are billed), and the `x-gflow-images-returned` header, present on every 200,
 carries the count, so `data` stays in OpenAI's schema.
 
+`GET /v1/models` lists the four names `model` accepts, one per Flow image model, so a
+client that lists models before it generates (Open WebUI, LibreChat) can pick one:
+`nano2`, `nano-pro`, `nano2-lite`, `image4`, each as OpenAI's model object with
+`owned_by: "google-flow"` and `created: 0`. The list is static, needs no Flow session and
+spends nothing; it sits behind the same daemon token, and other methods are 405.
+`GET /v1/models/{id}` is not served.
+
+`POST /v1/images/edits` is image-to-image: a `multipart/form-data` body as the OpenAI SDK's
+`client.images.edit(image=..., prompt=...)` sends it. Each file under `image` (or `image[]`,
+the SDK's name for a list) becomes a reference image of `gflow_generate_image`, uploaded
+into the project like `gflow image i2i --ref`. `prompt`, `model`, `n`, `size`,
+`response_format` and `stream` take the values in the table above; form strings such as
+`n=2` and `stream=false` are read as their types. Differences:
+
+| Field | Accepted |
+|---|---|
+| `image` / `image[]` | required: 1 or more PNG, JPEG, WebP or GIF files, up to the model's reference cap (10 for `nano2` and `nano-pro`, 3 for `nano2-lite` and `image4`), 50 MiB for the whole body (413 above it) |
+| `mask` | 400 `param: "mask"`: Flow redraws the whole image from the prompt and has no inpainting |
+| `size` | absent or `auto` → the aspect nearest the first image's own shape; otherwise as above |
+
+The uploaded files are written to a temporary folder for the request and deleted when it
+returns. One reference image in a pinned project is a measured headless shape only for
+`nano2`; for `nano-pro`, `nano2-lite` and `image4`, for more references, and for a request
+that has to create a project, the request opens a visible browser
+([BROWSER_MODES](BROWSER_MODES.md)), which fails with exit 28 on a machine without a
+display.
+
 **Contract decision — Flow models only.** The endpoint is a facade over Google Flow, not
 an OpenAI emulator: it speaks OpenAI's request and response schema, but the images come
 from Flow's models. A request naming an OpenAI model (`gpt-image-1`, `dall-e-3`, …) is
@@ -626,9 +665,11 @@ silently substituting one. A caller that keeps OpenAI's model name gets an error
 says what to send instead, and a generation is never billed under a model it did not
 name.
 
-**Request checks.** Every request must be a `POST` (405 otherwise) with
+**Request checks.** `POST /v1/images/generations` must be a `POST` (405 otherwise) with
 `Content-Type: application/json` (415) and a body of at most 4 MiB, the MCP SDK's own
-request-body cap, whether the length is declared or the body is chunked (413). With no token
+request-body cap, whether the length is declared or the body is chunked (413).
+`POST /v1/images/edits` takes `multipart/form-data` (415) and up to 50 MiB, and `GET /v1/models`
+takes no body and skips the Host and Origin checks. With no token
 configured, the route also refuses a non-loopback `Host` (421, DNS rebinding) and a
 non-loopback `Origin` (403): a web page in the user's browser can send a `text/plain`
 POST without a CORS preflight, and these checks keep it from starting a generation.
@@ -849,7 +890,7 @@ Include the verbatim `detail` string, the `retryable`/`status` pair, the two coh
 commands from §6.1, and `gflow --version`. **Redact** account identifiers, cookie and token
 values, and signed media URLs before pasting anything into an issue. If you have an
 incident bundle, `gflow_feedback` (or `gflow feedback`) drafts the issue from its
-allow-listed manifest fields and returns `{title, body, url}`; it reads local files only,
+allow-listed manifest fields and returns `{status, title, body, url}`; it reads local files only,
 sends no incident data and cannot file the issue, so hand the `url` to the user: it opens the
 repository's Bug report form, prefilled, for review before submitting. Do not paste the bundle's other files:
 its manifest and JSON journals hold no prompt or raw page text by design, but a screenshot

@@ -61,6 +61,7 @@ from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
 from gflow_cli.config import UiMode, get_settings, reset_settings
 from gflow_cli.diagnostics import CLI_FLAGS
+from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
@@ -130,6 +131,8 @@ __all__ = [
     "run_bridged",
     "spends_credits",
     "spends_credits_decision",
+    "deprecated",
+    "replaced_by",
     "tool_option",
     "upscale_out_dir_option",
 ]
@@ -239,25 +242,30 @@ _JSON_OUTPUT_META: Final = "gflow.json_output"
 @contextlib.contextmanager
 def json_usage_errors(as_json: bool) -> Generator[None]:
     """Under ``--json``, flag the context for the preflight helpers and turn a
-    ``ClickException`` raised in the block into one JSON error (#1589)."""
-    if not as_json:
-        yield
-        return
+    ``ClickException`` raised in the block into one JSON error (#1589).
+
+    A :class:`NameRuleError` is a usage error in both modes (#1808); under ``--json`` its
+    ``errors`` member names the field, the rule and the limit."""
     ctx = click.get_current_context(silent=True)
-    if ctx is not None:
+    if as_json and ctx is not None:
         ctx.meta[_JSON_OUTPUT_META] = True
     try:
         yield
-    except click.ClickException as exc:
+    except (click.ClickException, NameRuleError) as exc:
+        usage = exc if isinstance(exc, click.ClickException) else click.BadParameter(str(exc))
+        if not as_json:
+            raise usage from None
+        extra: dict[str, Any] = {"errors": [exc.member()]} if isinstance(exc, NameRuleError) else {}
         json_output.emit(
             json_output.preflight_payload(
-                exc.format_message(),
+                usage.format_message(),
                 kind="bad-parameter",
-                cls=type(exc).__name__,
-                exit_code=exc.exit_code,
+                cls=type(usage).__name__,
+                exit_code=usage.exit_code,
+                **extra,
             )
         )
-        sys.exit(exc.exit_code)
+        sys.exit(usage.exit_code)
 
 
 def output_format_option(
@@ -405,7 +413,20 @@ def default_project(project_id: str | None, project_name: str | None, profile: s
     from that variable (not the command line) does not ask for a new one. Project ids
     are account-scoped and the pin is not, so a pin the catalog records only under other
     profiles is refused before any browser starts.
+
+    A ``project_name`` that will title a new project must pass the name rule (#1808); one
+    that names an existing project is a lookup and is refused only when empty.
     """
+    resolved = _pinned_or_given_project(project_id, project_name, profile)
+    if project_name is not None:
+        rule = check_name if resolved is None else check_lookup_name
+        rule(project_name, field="project_name")
+    return resolved
+
+
+def _pinned_or_given_project(
+    project_id: str | None, project_name: str | None, profile: str
+) -> str | None:
     settings = get_settings()
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.get_parameter_source("project_name") == ParameterSource.ENVIRONMENT:
@@ -547,6 +568,29 @@ def spends_credits_decision(cmd: click.Command) -> bool | None:
     return getattr(cmd, _SPENDS_CREDITS_ATTR, None)
 
 
+_REPLACED_BY_ATTR = "_gflow_replaced_by"
+
+
+def deprecated(replaced_by: tuple[str, ...]) -> Callable[[_CommandT], _CommandT]:
+    """Mark a leaf command as superseded by the command at path *replaced_by*.
+
+    Goes below ``@spends_credits`` and above ``@<group>.command(...)``. It is not click's
+    ``deprecated=`` flag, which makes ``--help`` print a warning; ``--help --json`` reads
+    the marker instead and the command prints its own notice when it runs.
+    """
+
+    def mark(cmd: _CommandT) -> _CommandT:
+        setattr(cmd, _REPLACED_BY_ATTR, replaced_by)
+        return cmd
+
+    return mark
+
+
+def replaced_by(cmd: click.Command) -> tuple[str, ...] | None:
+    """The path of the command that supersedes *cmd*, or None when it is current."""
+    return getattr(cmd, _REPLACED_BY_ATTR, None)
+
+
 def cli_leaves(
     group: click.Group, path: tuple[str, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], click.Command, list[str]]]:
@@ -608,6 +652,8 @@ def command_tree(root: click.Group, prefix: tuple[str, ...] = ()) -> dict[str, A
                 "aliases": aliases,
                 "params": [_param_json(p) for p in cmd.params if not getattr(p, "hidden", False)],
                 "spends_credits": spends_credits_decision(cmd),
+                "deprecated": (successor := replaced_by(cmd)) is not None,
+                "replaced_by": list(successor) if successor is not None else None,
             }
             for path, cmd, aliases in cli_leaves(root)
             if path[: len(prefix)] == prefix
@@ -1307,7 +1353,7 @@ def run_with_handlers(
     except (KeyboardInterrupt, click.Abort):
         _report_interrupt()
         sys.exit(130)
-    except click.UsageError:
+    except (click.UsageError, NameRuleError):
         # Click (or the outer JSON usage handler) renders input errors and exits with 2.
         raise
     except SystemExit:
