@@ -642,6 +642,10 @@ per-command `--proxy` flags (the setting covers one-off runs:
 **Proxy:** while any proxy is configured — `GFLOW_CLI_BROWSER_PROXY`, an `HTTPS_PROXY`/`ALL_PROXY`-style environment variable, or the operating system's proxy setting — the direct read is skipped (reason `proxy_configured`) and the browser reads the balance, so the profile's cookies never leave by a different route than its browser's. The direct read never takes a proxy from the environment.
 **Health:** `gflow doctor` (check `auth.wire_read`, the default profile) and the MCP `gflow_auth_status` tool (its `wire` field) report whether the direct read works: `status=accepted` with Flow's build label, or the reason it falls back (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, …). Each sends one GET and one POST to flow.google.com, under every rule above, asking afresh even for a profile already marked signed out while preserving any prior signed-out mark if the probe fails before Flow answers (`store_unreadable`, `network`, proxy, throttle, or unexpected); with the setting off, any proxy configured, or inside a throttle window, neither sends anything. `gflow doctor` also reads Flow's model catalog (`HTrJv`) the same way, under the same rules (at most one more GET and one more POST: the GET only when the credits read left no cached tokens), for its `models.catalog_drift` check ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)).
 
+### `GFLOW_CLI_WIRE_WRITES`
+
+`1`: `project create` makes the project with no browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`.
+
 ### `GFLOW_CLI_AGENT_CONFIRM`
 
 **What:** On an account Flow serves the agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), Agent settings carries a **Confirm before generating** choice. This sets it before a run.

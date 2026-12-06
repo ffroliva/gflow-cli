@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow project create` can create the project without a browser, off by default
+  ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
+  `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` sends flow.google.com's own create
+  RPC (`jHPbke`) with the profile's saved cookies before any browser starts, and `--json` gains
+  `route` (`direct` or `browser`). A stop before the request is sent, HTTP 401 and an RPC error
+  fall back to the browser create; a reply lost after the send exits 7
+  (`RpcResponseUnavailableError`, `charged: no`, `next_action: reconcile`) and is never retried
+  through the browser. A throttle names project creation, not the credit balance. Skipped under
+  `GFLOW_CLI_FLOW_HOST=labs.google`; generation commands, the MCP tools and the queued worker
+  keep the browser path.
 - **Project titles and character names are validated before anything reaches Flow
   ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).** `project create`,
   `project rename`, a `--project-name` or `GFLOW_CLI_PROJECT_NAME` that titles a new project

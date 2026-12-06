@@ -4,8 +4,9 @@ The profile's saved cookies (``auth/cookies.read_cookies_for``) go on one GET of
 shell, which carries the page's ``at`` token (``SNlM0e``), session id (``FdrFJe``) and
 build label (``cfb2h``); batchexecute POSTs then execute RPC ``nzlxg`` (credit balance read,
 decoded by ``CreditsInfo.from_nzlxg``), ``HTrJv`` (the model catalog, #1550), ``UpteDb`` (one
-page of the project listing, #1799) or ``pGCYOe`` (media trash/restore mutations, #1363).
-Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221.
+page of the project listing, #1799), ``pGCYOe`` (media trash/restore mutations, #1363) or
+``jHPbke`` (project creation, #1798, behind ``GFLOW_CLI_WIRE_WRITES``, off by default).
+Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221, 2026-12-05 direct create (#1798).
 
 A failure raises :class:`WireReadUnavailable` carrying only an enum reason, and the caller
 (``services/credits.py`` or ``services/media_trash.py``; ``services/doctor.py`` skips its catalog
@@ -17,9 +18,17 @@ same RPCs to a throttled account. Media mutations via ``pGCYOe`` carry their own
 remediation hint without entering the credits throttle window. An RPC rejection from Flow on
 ``pGCYOe`` raises a typed ``FlowApiError`` rather than falling back.
 
+``jHPbke`` is a write that is not safe to send twice: once its POST has left, a lost, timed-out
+or unreadable reply (:attr:`WireFallbackReason.REPLY_LOST`, a 5xx, no frame) raises
+``RpcResponseUnavailableError`` (``charged: no``, ``next_action: reconcile``), never a fallback
+that could create a second project. A stop before the send, HTTP 401 and an RPC error frame
+created nothing and raise :class:`WireReadUnavailable`, so ``gflow project create`` creates
+through the browser instead. Its throttle (HTTP 429, 503, in-band code 8) names project
+creation and opens no credits throttle window.
+
 Nothing here retries a 4xx, follows a redirect, keeps a cookie Flow sets, or executes
-unallowed RPCs outside ``nzlxg``, ``HTrJv``, ``UpteDb`` and ``pGCYOe``. All state is per profile:
-one account's failure never affects another.
+unallowed RPCs outside the reads ``nzlxg``, ``HTrJv``, ``UpteDb`` and the writes ``pGCYOe``,
+``jHPbke``. All state is per profile: one account's failure never affects another.
 """
 
 from __future__ import annotations
@@ -43,12 +52,19 @@ import httpx
 import structlog
 
 from gflow_cli.api._retry import parse_retry_after
-from gflow_cli.api.dto import CreditsInfo
+from gflow_cli.api.dto import CreditsInfo, ProjectInfo
 from gflow_cli.api.transports.batchexecute import parse_frames, rpc_errors
 from gflow_cli.auth.cookies import CookieStoreUnreadable, read_cookies_for, require_in_home
 from gflow_cli.browser_manager import profile_last_version
 from gflow_cli.config import Settings, get_settings
-from gflow_cli.errors import FlowApiError, NetworkError, RateLimitError, SecurityError
+from gflow_cli.display_names import check_name
+from gflow_cli.errors import (
+    FlowApiError,
+    NetworkError,
+    RateLimitError,
+    RpcResponseUnavailableError,
+    SecurityError,
+)
 from gflow_cli.profile_store import write_observed_host
 
 if TYPE_CHECKING:
@@ -59,7 +75,22 @@ log = structlog.get_logger(__name__)
 
 _ORIGIN = "https://flow.google.com"
 _BATCHEXECUTE = f"{_ORIGIN}/_/AiSandboxAngularFrontend/data/batchexecute"
-_ALLOWED_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb", "pGCYOe"})
+_READ_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb"})
+# Never on _gateway.WRITE_RPCIDS: the gateway's sender has no reconcile rule for a lost reply.
+_WRITE_RPCIDS = frozenset({"pGCYOe", "jHPbke"})
+_ALLOWED_RPCIDS = _READ_RPCIDS | _WRITE_RPCIDS
+# The write's throttle names what was throttled: (route, remediation hint), per RPC.
+_WRITE_THROTTLE = {
+    "pGCYOe": (
+        "media_trash_wire",
+        "Flow rate-limited media trash/restore operations. Wait before retrying.",
+    ),
+    "jHPbke": (
+        "project_create_wire",
+        "Flow is throttling project creation on this account; wait a minute, then create "
+        "the project again.",
+    ),
+}
 # The largest page UpteDb accepts: 200, 500 and 1000 are refused (code 3), #1799 spike.
 PROJECT_PAGE_SIZE = 100
 _ROUTE = "credits_wire"
@@ -72,6 +103,9 @@ _TOTAL_S = 5.0
 # Flow answers a 100-row UpteDb page in ~3 s (#1799); with no browser fallback to hurry to,
 # the title sync gets more room than the credits read.
 _PROJECT_PAGE_TOTAL_S = 15.0
+# A write whose deadline passes after the send has an unknown outcome, so it gets more room
+# than a read; the spike measured 0.32 s for the shell GET and the POST together (#1798).
+_WRITE_TOTAL_S = 15.0
 _UA_PLATFORM = {
     "win32": "Windows NT 10.0; Win64; x64",
     "darwin": "Macintosh; Intel Mac OS X 10_15_7",
@@ -92,6 +126,9 @@ class WireFallbackReason(StrEnum):
     NO_CHROME_VERSION = "no_chrome_version"
     PROXY_CONFIGURED = "proxy_configured"
     NETWORK = "network"
+    #: A write was sent and no reply was read (a timeout or a dropped connection after the
+    #: send): its outcome is unknown, unlike ``NETWORK``, where nothing reached Flow.
+    REPLY_LOST = "reply_lost"
     REDIRECT = "redirect"
     DISABLED = "disabled"
     UNEXPECTED = "unexpected"
@@ -268,22 +305,29 @@ def _check(response: httpx.Response, profile_dir: Path, *, rpcid: str = "nzlxg")
         raise WireReadUnavailable(WireFallbackReason.HTTP_401)
     if status in (429, 503):
         window = parse_retry_after(response) or _THROTTLE_DEFAULT_S
-        if rpcid == "pGCYOe":
-            raise RateLimitError(
-                f"HTTP {status}",
-                status=status,
-                route="media_trash_wire",
-                retry_after=window,
-                remediation_hint=(
-                    "Flow rate-limited media trash/restore operations. Wait before retrying."
-                ),
-                charged="no",
-            )
+        if rpcid in _WRITE_THROTTLE:
+            raise _write_throttled(rpcid, f"HTTP {status}", window, status=status)
         _throttled[profile_dir] = (_clock() + window, status)
         raise _throttled_error(status, window)
     if status == 400:
         raise WireReadUnavailable(WireFallbackReason.HTTP_400)
+    if rpcid in _WRITE_RPCIDS and status >= 500:  # the write reached Flow; outcome unknown
+        raise WireReadUnavailable(WireFallbackReason.REPLY_LOST)
     raise WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
+
+
+def _write_throttled(
+    rpcid: str, detail: str, window: float, *, status: int | None = None
+) -> RateLimitError:
+    route, hint = _WRITE_THROTTLE[rpcid]
+    return RateLimitError(
+        detail,
+        status=status,
+        route=route,
+        retry_after=window,
+        remediation_hint=hint,
+        charged="no",
+    )
 
 
 async def _send(client: httpx.AsyncClient, request: httpx.Request) -> httpx.Response:
@@ -429,6 +473,7 @@ async def _execute_direct_rpc(
         raise WireReadUnavailable(WireFallbackReason.STORE_UNREADABLE) from None
     if not cookies:
         raise WireReadUnavailable(WireFallbackReason.STORE_UNREADABLE)
+    sent = False
     headers = {
         "user-agent": ua,
         "accept-language": "en-US,en;q=0.9",
@@ -447,10 +492,16 @@ async def _execute_direct_rpc(
         ):
             tokens = await _shell_tokens(client, profile_dir, headers)
             _gate(profile_dir)  # another read's POST may have been throttled meanwhile
-            response = await _send(client, _rpc_request(rpcid, tokens, headers, payload=payload))
+            request = _rpc_request(rpcid, tokens, headers, payload=payload)
+            sent = rpcid in _WRITE_RPCIDS
+            response = await _send(client, request)
             _check(response, profile_dir, rpcid=rpcid)
-    except (TimeoutError, httpx.TransportError):
+    except (httpx.ConnectError, httpx.ConnectTimeout):  # nothing reached Flow
         raise WireReadUnavailable(WireFallbackReason.NETWORK) from None
+    except (TimeoutError, httpx.TransportError):
+        # A write cut off after its POST left may have committed: never "nothing happened".
+        reason = WireFallbackReason.REPLY_LOST if sent else WireFallbackReason.NETWORK
+        raise WireReadUnavailable(reason) from None
     return response, time.perf_counter() - started
 
 
@@ -593,6 +644,73 @@ async def direct_trash_media(profile_dir: Path, media_id: str, project_id: str) 
 async def direct_restore_media(profile_dir: Path, media_id: str, project_id: str) -> dict[str, Any]:
     """Restore a media item over the wire without a browser."""
     return await direct_set_archived_media(profile_dir, media_id, project_id, archived=False)
+
+
+_OUTCOME_UNKNOWN = (
+    "The project create reached Flow but its reply was lost or unreadable, so the project "
+    "may exist. Look for its title on Flow's projects page before creating it again."
+)
+
+
+def _create_outcome_unknown() -> RpcResponseUnavailableError:
+    # charged is set explicitly: the class default is "maybe", and a project costs no credits.
+    return RpcResponseUnavailableError(
+        "jHPbke reply unavailable",
+        route="project_create_wire",
+        remediation_hint=_OUTCOME_UNKNOWN,
+        charged="no",
+        next_action="reconcile",
+    )
+
+
+def _created_project(frame: object, title: str) -> ProjectInfo:
+    """``[project_id, [title]]``, Flow's reply to ``jHPbke`` (#1798 spikes)."""
+    row = cast("list[object]", frame) if isinstance(frame, list) else []
+    project_id = row[0] if row else None
+    if not isinstance(project_id, str) or not project_id:
+        raise _create_outcome_unknown()
+    titles = cast("list[object]", row[1]) if len(row) > 1 and isinstance(row[1], list) else []
+    saved = titles[0] if titles and isinstance(titles[0], str) else None
+    if saved is None:  # created, but Flow named no title
+        return ProjectInfo(project_id, title, title_unconfirmed=True)
+    return ProjectInfo(project_id, saved, title_unconfirmed=saved != title)
+
+
+async def direct_create_project(
+    profile_dir: Path, title: str, *, settings: Settings | None = None
+) -> ProjectInfo:
+    """Create a titled project on flow.google.com over the wire (``jHPbke``, #1798).
+
+    :class:`WireReadUnavailable` means nothing was created (stopped before the send, HTTP
+    401, an RPC error frame): the caller may create through the browser. A reply lost or
+    unreadable after the send raises ``RpcResponseUnavailableError``; a throttle raises
+    ``RateLimitError``. Neither may be retried through the browser.
+    """
+    title = check_name(title, field="title")
+    payload: list[Any] = ["projects/*", [None, [title]], [None, 22]]
+    try:
+        response, elapsed = await _execute_direct_rpc(
+            profile_dir, "jHPbke", payload, settings=settings, total_s=_WRITE_TOTAL_S
+        )
+    except WireReadUnavailable as exc:
+        if exc.reason is WireFallbackReason.REPLY_LOST:
+            raise _create_outcome_unknown() from None
+        raise
+    frames = [p for rid, p in parse_frames(response.text) if rid == "jHPbke"]
+    if not frames or frames[0] is None:
+        _tokens.pop(profile_dir, None)
+        codes = [e.code for e in rpc_errors(response.text) if e.rpcid == "jHPbke" and e.code]
+        if codes:
+            log.info("project.create_wire_rpc_error", codes=codes)  # only the numeric status
+        if _RPC_THROTTLED in codes:
+            raise _write_throttled("jHPbke", f"RPC status {_RPC_THROTTLED}", _THROTTLE_DEFAULT_S)
+        if codes:
+            raise WireReadUnavailable(WireFallbackReason.RPC_ERROR)
+        raise _create_outcome_unknown()
+    info = _created_project(frames[0], title)
+    _record_wire_host(profile_dir, settings)
+    log.info("project.create_wire", ms=round(elapsed * 1000))
+    return info
 
 
 def session_recovered(profile_dir: Path) -> None:
