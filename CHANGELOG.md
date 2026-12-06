@@ -14,7 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tool without support for the generation category, before the task is queued: the reply is
   `invalid_tools` with `bad-parameter`, `charged: no` and `next_action: fix_input`, as the CLI
   refuses the same input with exit 2. It previously failed in the worker as an unexpected error
-  with `charged: maybe` ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)).
+  with `charged: maybe` ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)). The refusal
+  spends no rate-limit token, carries an `errors` entry for the `tools` field, and a malformed
+  user tool file is reported as a configuration error, not as bad input.
+- `gflow_list_tools` returns each tool's option keys and styles, as `gflow tools show` prints
+  them, so an agent refused for an unknown option or style can find the valid values (#1831).
 
 ## [0.115.0] — 2026-12-06
 

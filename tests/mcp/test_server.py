@@ -122,6 +122,19 @@ class TestListTools:
         cd = next(t for t in payload["tools"] if t["name"] == "creative-director")
         assert {"name", "title", "description", "category"} <= cd.keys()
 
+    @pytest.mark.asyncio
+    async def test_list_tools_carries_options_and_styles(self) -> None:
+        """An agent refused for an unknown option or style can look up the valid ones (#1831),
+        as ``gflow tools show`` prints them."""
+        from gflow_cli.mcp.tools import gflow_list_tools
+
+        payload = await gflow_list_tools()
+        cd = next(t for t in payload["tools"] if t["name"] == "creative-director")
+        assert "style" in cd["options"]
+        assert {"name": "cinema", "category": "image"} in cd["styles"]
+        storyboard = next(t for t in payload["tools"] if t["name"] == "storyboard")
+        assert (storyboard["options"], storyboard["styles"]) == (["panels"], [])
+
 
 # ---------------------------------------------------------------------------
 # Stdout redirection

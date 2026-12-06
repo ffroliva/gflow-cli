@@ -19,11 +19,14 @@ from mcp.client.stdio import stdio_client
 
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
+MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"
 MAKE_PROFILE = 'from gflow_cli.auth import profile_dir; profile_dir("probe").mkdir(parents=True)'
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool", ["gflow_generate_image", "gflow_generate_video"])
+@pytest.mark.parametrize(
+    "tool", ["gflow_generate_image", "gflow_generate_video", "gflow_edit_video"]
+)
 async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
     tool: str, tmp_path: Path
 ) -> None:
@@ -34,7 +37,11 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
         "GFLOW_CLI_UPDATE_CHECK": "0",
         "PYTHONUTF8": "1",
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "GFLOW_CLI_OUTPUT_DIR": str(tmp_path / "out"),
     }
+    (tmp_path / "out").mkdir()
+    (tmp_path / "in.mp4").write_bytes(MP4)
+    extra = {"source": str(tmp_path / "in.mp4")} if tool == "gflow_edit_video" else {}
     subprocess.run([sys.executable, "-c", MAKE_PROFILE], env=env, check=True, timeout=60)
     params = StdioServerParameters(
         command=sys.executable, args=["-m", "gflow_cli", "mcp", "run"], cwd=tmp_path, env=env
@@ -48,6 +55,7 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
                 "profile": "probe",
                 "wait": False,  # a regression returns "queued" at once instead of hanging
                 "tools": [{"name": "no-such-tool"}],
+                **extra,
             },
         )
 

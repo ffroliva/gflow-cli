@@ -33,6 +33,7 @@ def _assert_refused(result: dict[str, Any]) -> None:
     assert err["type"] == "https://gflow-cli.dev/errors/bad-parameter"
     assert (err["charged"], err["next_action"], err["retryable"]) == ("no", "fix_input", False)
     assert "Item 0" in err["detail"]
+    assert len(err["errors"]) == 1 and err["errors"][0]["field"] == "tools"
     # The agent's own text is never echoed back (#1478).
     for echo in ("no-such-tool", "zzmood", "zzstyle"):
         assert echo not in str(result)
@@ -48,10 +49,12 @@ async def test_generation_tools_refuse_a_bad_tool_before_queueing(
     with (
         patch.object(common, "_resolve_and_validate_profile", return_value="default"),
         patch.object(common, "_run_generation_task") as submit,
+        patch.object(common._rate_limiter, "acquire") as acquire,  # pyright: ignore[reportPrivateUsage]
     ):
         result = await tool(prompt="a cat", tools=[item])
 
     submit.assert_not_called()
+    acquire.assert_not_called()  # refused before the rate limiter spends a token
     _assert_refused(result)
 
 

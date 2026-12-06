@@ -239,9 +239,9 @@ def adapt_tools(
             log.warning("mcp.tool.unknown_tool", index=index, category=category)
             msg = (
                 f"Item {index} in 'tools' names a tool, option or style that does not exist "
-                f"for {category} generation; gflow_list_tools lists them."
+                f"for {category} generation; gflow_list_tools lists tools, options and styles."
             )
-            return {"status": "invalid_tools", "error": bad_param("Invalid Tools", msg)["error"]}
+            return _invalid_tools(msg, rule="registered")
         except ValidationError as exc:
             errors = exc.errors(include_input=False, include_context=False)
             errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in errors]
@@ -251,5 +251,13 @@ def adapt_tools(
                 "each item must be {'name': <slug>, 'options': {k: v}}.",
             )
             msg = f"Item {index} in 'tools' is invalid: {reason}"
-            return {"status": "invalid_tools", "error": bad_param("Invalid Tools", msg)["error"]}
+            return _invalid_tools(msg, rule="schema")
     return tuple(specs)
+
+
+def _invalid_tools(detail: str, *, rule: str) -> dict[str, Any]:
+    member: dict[str, Any] = {"field": "tools", "rule": rule, "limit": None}
+    return {
+        "status": "invalid_tools",
+        "error": bad_param("Invalid Tools", detail, errors=[member])["error"],
+    }
