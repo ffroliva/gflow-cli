@@ -1774,7 +1774,8 @@ async def gflow_character_show(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        char = await client.get_character(project, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project, entity_id=entity_id, name=name)
 
     return {"status": "ok", "project": project, "character": _character_to_dict(char)}
 

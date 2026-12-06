@@ -490,7 +490,8 @@ async def _run_show(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        char = await client.get_character(project_id, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project_id, entity_id=entity_id, name=name)
     if output_format == "json":
         json_output.emit({"status": "ok", "character": _char_to_dict(char)})
     elif output_format == "id":

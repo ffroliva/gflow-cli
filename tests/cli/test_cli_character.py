@@ -175,6 +175,17 @@ def test_show_by_id_happy_path(monkeypatch):
     assert "eid-alpha" in res.output or "Alpha" in res.output
 
 
+def test_a_failed_show_read_is_an_uncharged_retry_1810(monkeypatch):
+    from gflow_cli.errors import WireFormatError
+
+    _patch(monkeypatch, get_exc=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list"))
+    res = CliRunner().invoke(
+        main, ["character", "show", "--project", "proj-1", "--id", "eid-alpha", "--json"]
+    )
+    error = json.loads(res.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "retry")
+
+
 def test_show_by_name_happy_path(monkeypatch):
     _patch(monkeypatch, get_result=_CHAR_A)
     res = CliRunner().invoke(

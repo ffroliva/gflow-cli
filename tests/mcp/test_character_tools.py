@@ -134,6 +134,21 @@ async def test_character_show_by_id() -> None:
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+async def test_a_failed_character_show_read_is_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import WireFormatError
+
+    ctx, client = _client_returning()
+    client.get_character = AsyncMock(
+        side_effect=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list")
+    )
+    with patch.object(mcp_tools, "FlowApiClient", return_value=ctx):
+        result = await mcp_tools.gflow_character_show(project=_PROJECT, entity_id=_ALDOUS.entity_id)
+
+    assert result["status"] == "error"
+    assert (result["error"]["charged"], result["error"]["next_action"]) == ("no", "retry")
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_character_show_requires_exactly_one_selector() -> None:
     """Mirrors the CLI's UsageError: neither, or both, is a caller bug."""
     for kwargs in ({}, {"entity_id": "x", "name": "y"}):
