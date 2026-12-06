@@ -31,9 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description;
-  eleven had drifted from the server's own text (for example the `gflow_media_trash` direct
-  send). A test now keeps them equal.
+- The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description and
+  input schema. Eleven descriptions and six schemas had drifted from the server: the generate
+  tools still listed the removed `output` parameter and lacked `max_credits` and
+  `browser_visibility`, `gflow_list_models` listed no parameters, and `gflow_upscale_video`
+  defaulted `scale` to `1080p` where the server's default is none. A test now keeps every
+  entry equal to the registered tool.
 
 ## [0.115.0] — 2026-12-06
 

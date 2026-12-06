@@ -71,7 +71,7 @@
               }
             ],
             "default": null,
-            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names, or the call fails before submit; gflow_character_list returns both.",
+            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names or a matching @Name in the prompt. gflow_character_list returns ids and names.",
             "title": "Reference Entities"
           },
           "reference_entity_names": {
@@ -87,7 +87,7 @@
               }
             ],
             "default": null,
-            "description": "Display name of each reference_entities id, same order. Required on flow.google.com, where an id without its name fails before submit.",
+            "description": "Display names in reference_entities order. On flow.google.com, a matching @Name in the prompt can supply a missing name.",
             "title": "Reference Entity Names"
           },
           "tools": {
@@ -104,7 +104,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -163,6 +163,18 @@
             "default": null,
             "title": "Ui Mode"
           },
+          "thinking_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thinking Level"
+          },
           "out_file": {
             "anyOf": [
               {
@@ -176,7 +188,13 @@
             "description": "Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
             "title": "Out File"
           },
-          "output": {
+          "wait": {
+            "default": true,
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "title": "Wait",
+            "type": "boolean"
+          },
+          "browser_visibility": {
             "anyOf": [
               {
                 "type": "string"
@@ -186,14 +204,8 @@
               }
             ],
             "default": null,
-            "description": "Deprecated: use out_file (removed in a future release). Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
-            "title": "Output"
-          },
-          "wait": {
-            "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
-            "title": "Wait",
-            "type": "boolean"
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes measured headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -274,7 +286,7 @@
               }
             ],
             "default": null,
-            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names, or the call fails before submit; gflow_character_list returns both. Character references need mode r2v there.",
+            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names or a matching @Name in the prompt. gflow_character_list returns ids and names. Character references need mode r2v there.",
             "title": "Reference Entities"
           },
           "reference_entity_names": {
@@ -290,7 +302,7 @@
               }
             ],
             "default": null,
-            "description": "Display name of each reference_entities id, same order. Required on flow.google.com, where an id without its name fails before submit.",
+            "description": "Display names in reference_entities order. On flow.google.com, a matching @Name in the prompt can supply a missing name.",
             "title": "Reference Entity Names"
           },
           "model": {
@@ -334,6 +346,19 @@
             "title": "Count",
             "type": "integer"
           },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
+          },
           "tools": {
             "anyOf": [
               {
@@ -348,7 +373,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -405,7 +430,13 @@
             "description": "Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
             "title": "Out File"
           },
-          "output": {
+          "wait": {
+            "default": true,
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "title": "Wait",
+            "type": "boolean"
+          },
+          "browser_visibility": {
             "anyOf": [
               {
                 "type": "string"
@@ -415,14 +446,8 @@
               }
             ],
             "default": null,
-            "description": "Deprecated: use out_file (removed in a future release). Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
-            "title": "Output"
-          },
-          "wait": {
-            "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
-            "title": "Wait",
-            "type": "boolean"
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes measured headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -546,6 +571,19 @@
             "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes measured headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -640,7 +678,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -713,7 +751,25 @@
       "name": "gflow_list_models",
       "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (video; ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
       "inputSchema": {
-        "properties": {},
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "refresh": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
         "title": "gflow_list_modelsArguments",
         "type": "object"
       }
@@ -973,9 +1029,16 @@
             "type": "string"
           },
           "scale": {
-            "default": "1080p",
-            "title": "Scale",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scale"
           },
           "project": {
             "anyOf": [
@@ -1005,6 +1068,19 @@
             "default": "default",
             "title": "Profile",
             "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes measured headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [

@@ -102,10 +102,11 @@ class TestMcpToolListing:
             f"missing: {sorted(registered - listed)}, extra: {sorted(listed - registered)}"
         )
 
-    def test_plugin_manifest_descriptions_match_the_server(self, mcp_server: Any) -> None:
-        """The marketplace listing shows each tool's own description, not an older copy.
+    def test_plugin_manifest_entries_match_the_server(self, mcp_server: Any) -> None:
+        """The marketplace listing shows each tool's own description and input schema.
 
-        Fix a failure by copying the tool's ``description=`` into ``lhm.plugin.json``.
+        Fix a failure by copying the registered tool's ``description`` and ``parameters``
+        into its ``lhm.plugin.json`` entry.
         """
         import json
 
@@ -113,9 +114,13 @@ class TestMcpToolListing:
         manifest = json.loads((root / "lhm.plugin.json").read_text(encoding="utf-8"))
         tools = mcp_server._tool_manager._tools
         stale = [
-            tool["name"]
-            for tool in manifest["tools"]
-            if tool["name"] in tools and tool["description"] != tools[tool["name"]].description
+            (entry["name"], field)
+            for entry in manifest["tools"]
+            for field, live in (
+                ("description", tools[entry["name"]].description),
+                ("inputSchema", tools[entry["name"]].parameters),
+            )
+            if entry[field] != live
         ]
         assert stale == []
 
