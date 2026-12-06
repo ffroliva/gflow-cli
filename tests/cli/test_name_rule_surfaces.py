@@ -53,7 +53,7 @@ def _manifest(tmp_path: Path) -> Path:
         (
             'title = "Film"\nproject = "' + _PROJECT_ID + '"\n\n'
             '[[characters]]\nname = "' + MARKER + '\\u202e"\n'
-            'appearance = "a hero"\n\n'
+            'identity = "entity"\nface_prompt = "a face"\n\n'
             '[[scenes]]\nid = "s1"\nprompt = "a scene"\n'
         ).encode()
     )
@@ -238,3 +238,15 @@ def test_a_character_lookup_refuses_an_empty_name(verb: str, no_flow: None) -> N
     assert json.loads(result.stdout)["error"]["errors"] == [
         {"field": "name", "rule": "required", "limit": 1}
     ]
+
+
+def test_video_extend_refuses_the_name_before_asking_to_submit(
+    tmp_path: Path, image: Path, no_flow: None
+) -> None:
+    args, _field = _surfaces(tmp_path, image)["video extend"]
+    from gflow_cli.cli import main
+
+    result = CliRunner().invoke(main, [a for a in args if a != "--yes"], input="y\n")
+
+    assert result.exit_code == 2, result.output
+    assert "Submit" not in result.output

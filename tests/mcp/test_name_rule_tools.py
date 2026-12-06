@@ -25,7 +25,8 @@ _PROJECT_ID = "ffb768fb-cf2d-48b7-a135-92978667c37d"
 _MEDIA_ID = "3a56bb5e-92a2-44f4-9992-3c6a9bf0cd14"
 _MANIFEST = (
     f'title = "Film"\nproject = "{_PROJECT_ID}"\n\n'
-    f'[[characters]]\nname = "{MARKER}\\u202e"\nappearance = "a hero"\n\n'
+    f'[[characters]]\nname = "{MARKER}\\u202e"\nidentity = "entity"\n'
+    'face_prompt = "a face"\n\n'
     '[[scenes]]\nid = "s1"\nprompt = "a scene"\n'
 )
 

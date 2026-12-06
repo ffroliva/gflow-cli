@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.composition import Scene, StyleSpec
+from gflow_cli.display_names import NameRuleError
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.movie_manifest import (
     CharacterState,
@@ -253,6 +254,32 @@ ref = ["./fog.png"]
         c = MovieManifest.from_toml_path(path).characters["X"]
         assert c.identity == "entity"
         assert c.face_prompt == "a face"
+
+    def test_a_text_character_name_is_not_held_to_the_name_rule(self, tmp_path: Path) -> None:
+        # Only an entity character is created in Flow (#1808); a text name is prompt words.
+        name = "x" * 300
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                f'[[characters]]\nname = "{name}"\n'
+                '[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        assert name in MovieManifest.from_toml_path(path).characters
+
+    def test_an_entity_character_name_is_held_to_the_name_rule(self, tmp_path: Path) -> None:
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                f'[[characters]]\nname = "{"x" * 300}"\nidentity = "entity"\n'
+                'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        with pytest.raises(NameRuleError) as info:
+            MovieManifest.from_toml_path(path)
+        assert info.value.member()["field"] == "characters[0].name"
 
 
 # ---------------------------------------------------------------------------

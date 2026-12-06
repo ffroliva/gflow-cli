@@ -15,10 +15,18 @@ from typing import Literal
 #: Code points, counted with ``len`` after stripping surrounding whitespace.
 MAX_NAME_LENGTH = 255
 
-#: Bidi embeddings, overrides and isolates, the BOM, and the invisible operators. Joiners
-#: (U+200C, U+200D) and tag characters stay valid: emoji and Persian/Indic text use them.
+#: Bidi embeddings, overrides and isolates, the BOM, the invisible operators, and the line and
+#: paragraph separators (which break a row like a newline). Joiners (U+200C, U+200D) and tag
+#: characters stay valid: emoji and Persian/Indic text use them.
 _INVISIBLE = frozenset(
-    [*range(0x202A, 0x202F), *range(0x2066, 0x206A), 0xFEFF, *range(0x2060, 0x2065)]
+    [
+        *range(0x202A, 0x202F),
+        *range(0x2066, 0x206A),
+        0xFEFF,
+        *range(0x2060, 0x2065),
+        0x2028,
+        0x2029,
+    ]
 )
 
 Rule = Literal["required", "forbidden_character", "max_length"]

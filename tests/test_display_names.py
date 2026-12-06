@@ -32,6 +32,8 @@ _REFUSED = [
     *(chr(c) for c in range(0x2066, 0x206A)),
     "﻿",
     *(chr(c) for c in range(0x2060, 0x2065)),
+    " ",  # line separator (Zl): breaks a list row or a log line like a newline
+    " ",  # paragraph separator (Zp)
 ]
 
 

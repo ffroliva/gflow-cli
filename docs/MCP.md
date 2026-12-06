@@ -223,7 +223,7 @@ The generation uses that project.
 
 A `project_name` that titles a new project (`gflow_generate_image`, `gflow_generate_video`,
 `gflow_edit_video`, `gflow_extend_video`), the `name` of `gflow_character_create` and a
-manifest's `characters[].name` in `gflow_movie_run` follow the CLI's name rule
+`name` of a manifest character with `identity = "entity"` in `gflow_movie_run` follow the CLI's name rule
 ([USAGE.md](USAGE.md)): stripped, then refused when empty, over 255 code points, or holding a
 control or invisible formatting character. The tool returns the `bad-parameter` envelope
 before any Flow request, with an `errors` member of `{"field", "rule", "limit"}` and no echo
