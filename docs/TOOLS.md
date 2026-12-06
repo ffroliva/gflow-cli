@@ -251,8 +251,8 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 3. If the prompt was rewritten, **`strip_banned_keywords`** removes any banned terms (using the
    tool's own `banned_keywords` list) and logs `tool_banned_keywords_stripped`.
 
-**Generation fallback.** Missing API key, a rate limit, a network error, an empty or quote-only
-response degrades to the original prompt (`was_expanded=False`) and emits a stderr warning; an MCP
+**Generation fallback.** Missing API key, a rate limit, a network error, a reply cut off at the
+output token limit, an empty or quote-only response degrades to the original prompt (`was_expanded=False`) and emits a stderr warning; an MCP
 generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
 generation. `gflow tools run` reports a typed error because expansion is its only job. See
 [PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract).

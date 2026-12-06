@@ -24,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
   The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
 
+### Fixed
+
+- A prompt tool whose model stops at its output token limit (`finish_reason: length` or
+  `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete
+  expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)). `gflow tools run`
+  exits 6 (`NetworkError`, `charged: no`, `next_action: fix_input`) with advice to use a
+  non-reasoning model or lower its reasoning effort. A generation that uses `--tool` keeps the
+  original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
+  MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
+
 ### Upcoming breaking change
 
 - `gflow audio narrate` is removed no sooner than 90 days after the release that ships
@@ -137,14 +147,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Prompt tools now reject replies cut off at the endpoint's token limit
-  (`finish_reason: length` / `max_tokens`) instead of reporting partial text as a
-  complete expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)).
-  `PromptExpander` sets `was_expanded=False` and `was_truncated=True`, returns the
-  original prompt, `gflow tools run` exits 6 (`NetworkError`, `charged: no`,
-  `next_action: fix_input`), MCP `warning_sink` records each truncation fallback, and
-  inline `--tool` prints a truncation fallback notice (limited to one fallback notice per
-  process in quiet batches).
 - Every command that creates or renames a Flow project reports when Flow saves a
   different title from the requested one, with the `project_title_unconfirmed` warning
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,
