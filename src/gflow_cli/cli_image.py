@@ -957,6 +957,8 @@ def _execute_t2i_batch(
     console.print(f"  output_dir: [dim]{safe_path_text(output_dir)}[/dim]")
     if not continue_on_error:
         console.print("  mode: [yellow]fail-fast[/yellow]")
+    if project_id is None and project_name:  # a new project: Flow gets the stripped title
+        project_name = project_name.strip()
     recorder = OperationRecorder.open(settings)
     title_warnings: list[dict[str, str]] = []  # #1804
     try:

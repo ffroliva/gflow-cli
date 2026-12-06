@@ -483,14 +483,14 @@ def _parse_character(data: object, idx: int) -> Character:
     _reject_unknown_keys(d, _CHARACTER_KEYS, f"characters[{idx}]")
 
     name = d.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ConfigurationError(f"characters[{idx}].name must be a non-empty string.")
-
     identity = d.get("identity", "text")
     if identity not in ("text", "entity"):
         raise ConfigurationError(f"characters[{idx}].identity must be 'text' or 'entity'.")
-    if identity == "entity":  # only an entity is created in Flow; a text name is prompt words
+    if isinstance(name, str) and identity == "entity":
+        # Only an entity is created in Flow, so only its name follows the rule (#1808).
         check_name(name, field=f"characters[{idx}].name")
+    if not isinstance(name, str) or not name.strip():  # a text name is prompt words
+        raise ConfigurationError(f"characters[{idx}].name must be a non-empty string.")
 
     variants = _parse_character_variants(d, idx)
 

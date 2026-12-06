@@ -444,3 +444,25 @@ async def test_run_one_image_prompt_preserves_raw_prompt_in_request(tmp_path: Pa
     req = client.generate_image.await_args.kwargs["req"]
     assert req.prompt == raw_prompt
     assert safe_prompt_preview(raw_prompt) != raw_prompt
+
+
+def test_t2i_batch_records_the_new_projects_title_stripped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Flow receives the stripped title (create_project strips it), so the batch records
+    that title too, not the padded one typed (#1808)."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from gflow_cli import cli_image
+
+    batch = AsyncMock(return_value=[])
+    monkeypatch.setattr(cli_image, "_resolve_profile", lambda _profile: "p")
+    monkeypatch.setattr(cli_image, "_make_provider_dir", lambda _name: tmp_path)
+    monkeypatch.setattr(cli_image, "OperationRecorder", MagicMock())
+    monkeypatch.setattr(cli_image, "run_image_batch", batch)
+    monkeypatch.setattr(cli_image, "render_image_batch_summary", lambda *_a, **_k: 0)
+
+    result = _invoke_t2i(["one", "two", "--project-name", "  Film  ", "--out", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert batch.await_args.kwargs["project_title"] == "Film"

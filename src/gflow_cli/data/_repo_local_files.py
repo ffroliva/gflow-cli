@@ -268,7 +268,8 @@ class LocalFilesRepo(RepositoryBase):
             WHERE flow_project_id = ?
               AND mode = 'character'
               AND status = 'started'
-              AND json_extract(metadata_json, '$.name') = ?
+              -- a row stored before #1808 kept the name as typed; the saga now strips it
+              AND trim(json_extract(metadata_json, '$.name'), ' ' || char(9, 10, 13)) = trim(?)
               AND COALESCE(json_extract(metadata_json, '$.source'), '') != 'files'
             ORDER BY started_at DESC
             LIMIT 1

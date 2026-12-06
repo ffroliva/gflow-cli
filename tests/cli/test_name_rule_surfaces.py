@@ -215,6 +215,15 @@ def test_an_explicit_project_with_a_display_name_is_a_lookup() -> None:
     assert default_project(_PROJECT_ID, BAD, "probe") == _PROJECT_ID
 
 
+def test_an_explicit_project_with_a_blank_display_name_is_refused() -> None:
+    from gflow_cli._cli_helpers import default_project
+    from gflow_cli.display_names import NameRuleError
+
+    with pytest.raises(NameRuleError) as info:
+        default_project(_PROJECT_ID, "   ", "probe")
+    assert info.value.member() == {"field": "project_name", "rule": "required", "limit": 1}
+
+
 @pytest.mark.parametrize("verb", ["show", "rm"])
 def test_a_character_lookup_accepts_a_name_the_rule_refuses(verb: str, tmp_path: Path) -> None:
     with (

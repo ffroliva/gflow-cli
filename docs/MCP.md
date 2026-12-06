@@ -225,7 +225,9 @@ A `project_name` that titles a new project (`gflow_generate_image`, `gflow_gener
 `gflow_edit_video`, `gflow_extend_video`), the `name` of `gflow_character_create` and a
 `name` of a manifest character with `identity = "entity"` in `gflow_movie_run` follow the CLI's name rule
 ([USAGE.md](USAGE.md)): stripped, then refused when empty, over 255 code points, or holding a
-control or invisible formatting character. The tool returns the `bad-parameter` envelope
+control character (Unicode Cc), a lone surrogate, a bidi embedding, override or isolate
+(U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, U+2028 or U+2029. Zero-width joiners
+(U+200C, U+200D), the directional marks and tag characters are accepted. The tool returns the `bad-parameter` envelope
 before any Flow request, with an `errors` member of `{"field", "rule", "limit"}` and no echo
 of the value ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).
 `gflow_character_show` looks a name up and refuses only an empty one.

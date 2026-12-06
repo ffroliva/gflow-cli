@@ -281,6 +281,25 @@ ref = ["./fog.png"]
             MovieManifest.from_toml_path(path)
         assert info.value.member()["field"] == "characters[0].name"
 
+    def test_a_blank_entity_character_name_takes_the_rules_required_error(
+        self, tmp_path: Path
+    ) -> None:
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                '[[characters]]\nname = "  "\nidentity = "entity"\n'
+                'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        with pytest.raises(NameRuleError) as info:
+            MovieManifest.from_toml_path(path)
+        assert info.value.member() == {
+            "field": "characters[0].name",
+            "rule": "required",
+            "limit": 1,
+        }
+
 
 # ---------------------------------------------------------------------------
 # MovieManifest — invalid inputs

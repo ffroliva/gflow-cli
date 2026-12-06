@@ -15,13 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (and the MCP generation tools' `project_name`), `character create --name` (and
   `gflow_character_create`), and an entity character's `name` in a movie manifest (and
   `gflow_movie_run`) strip the value, then refuse it when it is empty, over 255 code points
-  (gflow's cap; Flow stores longer titles), or holds a control character, a lone surrogate, or
-  an invisible formatting character (bidi controls, U+FEFF, U+2060–U+2064, U+2028, U+2029).
-  Zero-width joiners and tag characters stay valid. A refusal is `bad-parameter`, exit 2,
+  (gflow's cap; Flow stores longer titles), or holds a control character, a lone surrogate, a
+  bidi embedding, override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064,
+  U+2028 or U+2029. Zero-width joiners, the directional marks and tag characters stay valid. A refusal is `bad-parameter`, exit 2,
   `charged: no`, `next_action: fix_input`, including for queued MCP work; the CLI `--json`
   error and the MCP envelope gain an `errors` member of `{field, rule, limit}`, and the value
-  is never echoed. Lookups (`character show/rm --name`) refuse only an empty name, and a
-  `GFLOW_CLI_PROJECT_NAME` naming the pinned project is not checked. `character create
+  is never echoed. Lookups (`character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+  pinned project, a `--project-name` given with `--project`) refuse only an empty name. `character create
   --name` with a blank value now reports `bad-parameter` with this rule instead of the former
   usage message, and the MCP envelope's title for it is `Invalid Parameter` instead of
   `Blank Name`. `video extend --dry-run` does not resolve the project, so it does not check

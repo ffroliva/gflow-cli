@@ -61,7 +61,7 @@ from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
 from gflow_cli.config import UiMode, get_settings, reset_settings
 from gflow_cli.diagnostics import CLI_FLAGS
-from gflow_cli.display_names import NameRuleError, check_name
+from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
@@ -413,11 +413,12 @@ def default_project(project_id: str | None, project_name: str | None, profile: s
     profiles is refused before any browser starts.
 
     A ``project_name`` that will title a new project must pass the name rule (#1808); one
-    that names an existing project is a lookup and is not checked.
+    that names an existing project is a lookup and is refused only when empty.
     """
     resolved = _pinned_or_given_project(project_id, project_name, profile)
-    if resolved is None and project_name is not None:
-        check_name(project_name, field="project_name")
+    if project_name is not None:
+        rule = check_name if resolved is None else check_lookup_name
+        rule(project_name, field="project_name")
     return resolved
 
 

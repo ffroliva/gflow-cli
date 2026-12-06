@@ -1346,9 +1346,9 @@ Indic titles pass. Flow itself stores far longer titles; the 255 cap is gflow's
 ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-05-title-and-name-limits.md)). A refusal exits 2 with
 `bad-parameter` before any Flow request, names the code point, never echoes the value,
 and under `--json` lists `{"field", "rule", "limit"}` in `errors` ([ERRORS.md](ERRORS.md)).
-Lookups stay lenient: `character show/rm --name` accepts any name Flow holds and refuses only
-an empty one, and a `GFLOW_CLI_PROJECT_NAME` naming the `GFLOW_CLI_PROJECT` pin is not
-checked. `video extend --dry-run` previews without resolving the project, so it does not check
+Lookups stay lenient: `character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+`GFLOW_CLI_PROJECT` pin, and a `--project-name` given with `--project` accept any name Flow
+holds and refuse only an empty one. `video extend --dry-run` previews without resolving the project, so it does not check
 the title; the run itself does, before it asks to submit.
 
 On `flow.google.com`, a project can keep a title other than the one requested. A newly

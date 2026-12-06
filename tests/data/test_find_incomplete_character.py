@@ -252,3 +252,17 @@ def test_abandon_redacts_reference_error_detail(tmp_path: Path) -> None:
         (row,) = store.conn.execute("SELECT error_detail FROM operations WHERE status='failed'")
         assert row["error_detail"].startswith("sha256:")
         assert "Silver Fox" not in "\n".join(store.conn.iterdump())
+
+
+def test_finds_a_row_stored_with_the_name_unstripped(tmp_path: Path) -> None:
+    """A row started before #1808 kept " Ana "; the saga now looks it up stripped, and must
+    still resume it rather than create and generate a second character."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+
+        _start(recorder, tmp_path, project_id="P1", entity_id="ent-pad", name=" Ana\t")
+
+        result = repo.find_incomplete_character("P1", "Ana")
+        assert result is not None
+        assert result["entity_id"] == "ent-pad"
