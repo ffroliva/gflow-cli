@@ -268,6 +268,17 @@ def _reset_winsec_caches() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _reset_tool_registry() -> Iterator[None]:
+    """Load each test's tools from its own home: the registry is cached per process, so a user
+    tool one test wrote (an override of a built-in) would otherwise answer the next test."""
+    from gflow_cli.tools.registry import reset_registry
+
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.fixture(autouse=True)
 def _reset_telemetry_run_facts() -> Iterator[None]:
     """Keep a run fact one test noted (engine, host, transport) out of another test's record.
 

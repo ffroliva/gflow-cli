@@ -184,7 +184,7 @@ class TestListTools:
 
         cli = CliRunner().invoke(main, ["tools", "list", "--json"])
         assert cli.exit_code == 0, cli.output
-        expected = {t["name"]: t["requires_env"] for t in json.loads(cli.output)["tools"]}
+        expected = {t["name"]: t["requires_env"] for t in json.loads(cli.stdout)["tools"]}
         payload = await gflow_list_tools()
         assert {t["name"]: t["requires_env"] for t in payload["tools"]} == expected
         assert expected["creative-director"] == ["GFLOW_CLI_LLM_API_KEY"]
