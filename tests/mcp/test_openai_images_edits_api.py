@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from PIL import Image
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from gflow_cli.mcp import openai_api
@@ -261,3 +262,72 @@ def test_n_too_long_to_convert_is_400_not_a_server_error(
 
     assert resp.status_code == 400, resp.text
     assert resp.json()["error"]["param"] == "n"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("n", "abc"),
+        ("n", "0"),
+        ("n", "-1"),
+        ("n", "999999999"),
+        ("n", "٣"),  # an Arabic-Indic digit: isdigit() is true, int() accepts it
+        ("stream", "1"),
+        ("stream", "yes"),
+        ("stream", "true"),
+    ],
+)
+def test_malformed_n_or_stream_form_value_is_400(
+    client: TestClient, fake_tool: FakeTool, field: str, value: str
+) -> None:
+    resp = _edit(client, [("image", ("in.png", _png(8, 8), "image/png"))], **{field: value})
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["param"] == field
+    assert fake_tool.calls == []
+
+
+async def test_body_over_the_cap_in_small_chunks_is_413(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each ASGI message is under the cap; only their sum is over it. The TestClient hands the
+    # app one message, so this drives _read_form with a receive() that yields several.
+    monkeypatch.setattr(openai_api, "MAX_EDIT_BODY", 1024)
+    opening = (
+        b'--b\r\nContent-Disposition: form-data; name="image"; filename="in.png"\r\n'
+        b"Content-Type: image/png\r\n\r\n"
+    )
+    bodies = [opening, *[b"x" * 300] * 5]  # the file part never ends; the sum passes the cap
+    chunks = [{"type": "http.request", "body": b, "more_body": True} for b in bodies]
+    messages = iter([*chunks, {"type": "http.request", "body": b"", "more_body": False}])
+
+    async def receive() -> dict[str, Any]:
+        return next(messages)
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "headers": [(b"content-type", b"multipart/form-data; boundary=b")],
+    }
+
+    with pytest.raises(openai_api._RequestError) as exc:
+        await openai_api._read_form(Request(scope, receive))
+
+    assert exc.value.status == 413
+
+
+def test_image_sent_as_a_text_field_is_400(client: TestClient, fake_tool: FakeTool) -> None:
+    resp = _edit(client, [("image", (None, "not a file"))])  # a multipart part with no filename
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["param"] == "image"
+
+
+def test_auto_size_with_unreadable_dimensions_still_generates(
+    client: TestClient, fake_tool: FakeTool
+) -> None:
+    truncated_png = b"\x89PNG\r\n\x1a\n" + b"\0" * 4  # magic only: the header is cut short
+
+    resp = _edit(client, [("image", ("in.png", truncated_png, "image/png"))])
+
+    assert resp.status_code == 200, resp.text
+    assert len(fake_tool.calls[0]["reference_images"]) == 1
+    assert fake_tool.calls[0]["aspect"] == "1:1"  # size stays "auto", which maps to square

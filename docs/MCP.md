@@ -576,8 +576,8 @@ unauthenticated, which is the local single-user default.
 
 ### OpenAI-compatible image endpoint
 
-`gflow serve` (either transport) also answers `POST /v1/images/generations` in the
-OpenAI Images schema ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
+`gflow serve` (either transport) also answers `POST /v1/images/generations` and
+`POST /v1/images/edits` in the OpenAI Images schema, and `GET /v1/models` as an OpenAI model list ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
 OpenAI SDK code can generate Flow images by changing its base URL:
 
 ```python
@@ -664,9 +664,11 @@ silently substituting one. A caller that keeps OpenAI's model name gets an error
 says what to send instead, and a generation is never billed under a model it did not
 name.
 
-**Request checks.** Every request must be a `POST` (405 otherwise) with
+**Request checks.** `POST /v1/images/generations` must be a `POST` (405 otherwise) with
 `Content-Type: application/json` (415) and a body of at most 4 MiB, the MCP SDK's own
-request-body cap, whether the length is declared or the body is chunked (413). With no token
+request-body cap, whether the length is declared or the body is chunked (413).
+`POST /v1/images/edits` takes `multipart/form-data` (415) and up to 50 MiB, and `GET /v1/models`
+takes no body and skips the Host and Origin checks. With no token
 configured, the route also refuses a non-loopback `Host` (421, DNS rebinding) and a
 non-loopback `Origin` (403): a web page in the user's browser can send a `text/plain`
 POST without a CORS preflight, and these checks keep it from starting a generation.
