@@ -31,6 +31,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
 | `errors` | `bad-parameter` from the name rule | Each refused project title or character name as `{"field", "rule", "limit"}`: `rule` is `required` (limit 1), `forbidden_character` (limit `null`) or `max_length` (limit 255). The refused value is never echoed ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)) |
+| `warnings` | CLI `--json`, when Flow kept another title | The result warnings of a command that failed after Flow created or renamed its project: `project_title_unconfirmed` entries of `{"type", "project_id", "saved_title", "message"}`, as on a successful result. The `UnexpectedError` object carries it too ([#1820](https://github.com/ffroliva/gflow-cli/issues/1820)) |
 | `docs` | yes (on RFC 9457 errors) | Offline documentation pointer for the failure's topic (`gflow docs <topic>` on CLI `--json` and worker envelopes; `gflow://docs/<topic>` on MCP) ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)) |
 
 `charged`, `next_action`, `operation_id`, `retry_after` and `completed_media_ids` were added in
@@ -38,7 +39,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 [#1604](https://github.com/ffroliva/gflow-cli/issues/1604). Note that `https://gflow-cli.dev/errors/...`
 `type` URIs are stable RFC 9457 identifiers and do **not** resolve over HTTP; read `docs`
 instead (`gflow docs <topic>` or `gflow://docs/<topic>`). The OpenAI-compatible HTTP error
-responses on `POST /v1/images/generations` keep OpenAI's schema rather than adding `docs`.
+responses the OpenAI-compatible image routes (`/v1/images/generations`, `/v1/images/edits`) return for a handled error keep OpenAI's schema rather than adding `docs`.
 These additions are backwards-compatible: no existing member changed.
 
 `CreditCapExceededError` (exit 45) is gflow's refusal when Flow's pre-submit quote is missing
