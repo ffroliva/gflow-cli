@@ -28,7 +28,7 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
-from gflow_cli.errors import FlowHostMigratedError
+from gflow_cli.errors import FlowHostMigratedError, free_read
 from gflow_cli.services.character_create import character_create, character_create_from_files
 
 console = Console()
@@ -417,7 +417,8 @@ async def _run_list(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        chars = await client.list_characters(project_id)
+        with free_read():
+            chars = await client.list_characters(project_id)
     if output_format == "json":
         json_output.emit({"status": "ok", "characters": [_char_to_dict(c) for c in chars]})
     elif output_format == "id":
@@ -489,7 +490,8 @@ async def _run_show(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        char = await client.get_character(project_id, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project_id, entity_id=entity_id, name=name)
     if output_format == "json":
         json_output.emit({"status": "ok", "character": _char_to_dict(char)})
     elif output_format == "id":

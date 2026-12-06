@@ -812,6 +812,64 @@ def test_nothing_submitted_withholds_the_claim_once_a_submit_left() -> None:
     assert info.value.charged == "maybe"
 
 
+def test_free_read_turns_a_reconcile_into_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import free_read
+    from gflow_cli.json_output import error_payload
+
+    with pytest.raises(WireFormatError) as info, free_read():
+        raise WireFormatError(detail="not an MP4")
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    assert error_payload(info.value)["error"]["retryable"] is True
+    # The class default speaks of payloads and prompts; a free read re-runs.
+    assert "simpler prompt" not in info.value.remediation_hint
+    assert "Re-run" in info.value.remediation_hint
+
+
+def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
+    """``reconcile`` there comes from the flag, not the class: still a charge-free retry."""
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(TransportTimeoutError) as info, free_read():
+        raise TransportTimeoutError(detail="read timed out", retryable=False)
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    # A timeout carries no discovery payload, so the hint must not point at one.
+    assert "discovery payload" not in info.value.remediation_hint
+
+
+def test_free_read_keeps_a_site_specific_hint_1810() -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(WireFormatError) as info, free_read():
+        raise WireFormatError(detail="unreadable", remediation_hint="Re-run once.")
+    assert info.value.remediation_hint == "Re-run once."
+
+
+@pytest.mark.parametrize(
+    ("raised", "action"),
+    [
+        (AuthExpiredError(detail="signed out"), "reauth"),
+        (ConfigurationError(detail="bad id"), "fix_input"),
+        (RateLimitError(detail="429"), "retry_after"),
+    ],
+)
+def test_free_read_keeps_every_action_but_reconcile_1810(raised: GFlowError, action: str) -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(type(raised)) as info, free_read():
+        raise raised
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", action)
+
+
+def test_free_read_leaves_a_non_gflow_error_alone_1810() -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(ValueError, match="plain"), free_read():
+        raise ValueError("plain")
+
+
 def test_batch_partial_error_keeps_free_image_partials_uncharged() -> None:
     from gflow_cli.errors import BatchPartialError, GFlowError
 

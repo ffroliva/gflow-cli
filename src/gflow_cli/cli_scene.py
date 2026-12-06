@@ -25,6 +25,7 @@ from gflow_cli.api.scene import Scene, SceneWorkflow, SceneWorkflowMetadata
 from gflow_cli.config import get_settings
 from gflow_cli.data.models import OperationKind
 from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.errors import free_read
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -291,7 +292,8 @@ async def _run_show(
     output_format: str = "table",
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        scene_obj = await client.get_scene_workflows(scene_id, project_id=project_id)
+        with free_read():  # `scene show` only reads; the create read-back stays unmarked
+            scene_obj = await client.get_scene_workflows(scene_id, project_id=project_id)
         if output_format == OutputFormat.ID.value:
             click.echo(scene_id)
             return

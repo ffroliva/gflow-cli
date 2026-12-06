@@ -95,6 +95,21 @@ async def test_character_list_reports_empty_as_empty_not_as_absence() -> None:
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+async def test_a_failed_character_list_read_is_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import WireFormatError
+
+    ctx, client = _client_returning()
+    client.list_characters = AsyncMock(
+        side_effect=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list")
+    )
+    with patch.object(mcp_tools, "FlowApiClient", return_value=ctx):
+        result = await mcp_tools.gflow_character_list(project=_PROJECT)
+
+    assert result["status"] == "error"
+    assert (result["error"]["charged"], result["error"]["next_action"]) == ("no", "retry")
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_character_list_never_leaks_a_signed_url() -> None:
     """Character deliberately excludes credential-bearing CDN URLs; keep it that way."""
     ctx, _ = _client_returning(list_characters=[_ALDOUS])
@@ -116,6 +131,21 @@ async def test_character_show_by_id() -> None:
     assert result["character"]["entity_id"] == _ALDOUS.entity_id
     assert result["character"]["voice"] == "calm baritone"
     client.get_character.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+async def test_a_failed_character_show_read_is_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import WireFormatError
+
+    ctx, client = _client_returning()
+    client.get_character = AsyncMock(
+        side_effect=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list")
+    )
+    with patch.object(mcp_tools, "FlowApiClient", return_value=ctx):
+        result = await mcp_tools.gflow_character_show(project=_PROJECT, entity_id=_ALDOUS.entity_id)
+
+    assert result["status"] == "error"
+    assert (result["error"]["charged"], result["error"]["next_action"]) == ("no", "retry")
 
 
 @pytest.mark.usefixtures("_no_rate_limit")

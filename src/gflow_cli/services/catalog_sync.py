@@ -39,6 +39,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     SyncPartialError,
     WafRejectionError,
+    free_read,
 )
 
 if TYPE_CHECKING:
@@ -259,6 +260,13 @@ def parse_project_listing(payload: dict[str, Any]) -> ListingParse:
     )
 
 
+def _read_listing(client: Any, project_id: str) -> ListingParse:
+    """One project's parsed listing; the read writes nothing in Flow, so a failure is an
+    uncharged retry (#1810)."""
+    with free_read():
+        return parse_project_listing(client.fetch_project_listing(project_id))
+
+
 def ensure_prompts_stored(settings: Any) -> None:
     """Privacy gate shared by ``run_sync`` and the CLI boundary (#543).
 
@@ -359,7 +367,7 @@ def run_sync(
             on_progress(f"[{index + 1}/{len(work)}] project {project_id}")
         log.info("sync.project_started", project_id=project_id, index=index, total=len(work))
         try:
-            parsed = parse_project_listing(client.fetch_project_listing(project_id))
+            parsed = _read_listing(client, project_id)
         except (WafRejectionError, AuthExpiredError):
             # Systemic failures abort the whole run, propagated raw. WAF 403:
             # continuing escalates the WAF score. Auth expiry: every later

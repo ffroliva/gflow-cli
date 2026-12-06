@@ -58,6 +58,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     exit_code_for,
+    free_read,
     is_retryable,
     outcome_members,
 )
@@ -1714,7 +1715,8 @@ async def gflow_character_list(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        chars = await client.list_characters(project)
+        with free_read():
+            chars = await client.list_characters(project)
 
     return {
         "status": "ok",
@@ -1772,7 +1774,8 @@ async def gflow_character_show(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        char = await client.get_character(project, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project, entity_id=entity_id, name=name)
 
     return {"status": "ok", "project": project, "character": _character_to_dict(char)}
 
@@ -2416,7 +2419,8 @@ async def gflow_instructions_list(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
-        brief = await client.get_agent_info(project)
+        with free_read():
+            brief = await client.get_agent_info(project)
         return _ok_payload(
             project,
             enabled=brief.enabled,
