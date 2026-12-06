@@ -102,6 +102,23 @@ class TestMcpToolListing:
             f"missing: {sorted(registered - listed)}, extra: {sorted(listed - registered)}"
         )
 
+    def test_plugin_manifest_descriptions_match_the_server(self, mcp_server: Any) -> None:
+        """The marketplace listing shows each tool's own description, not an older copy.
+
+        Fix a failure by copying the tool's ``description=`` into ``lhm.plugin.json``.
+        """
+        import json
+
+        root = Path(__file__).resolve().parents[2]
+        manifest = json.loads((root / "lhm.plugin.json").read_text(encoding="utf-8"))
+        tools = mcp_server._tool_manager._tools
+        stale = [
+            tool["name"]
+            for tool in manifest["tools"]
+            if tool["name"] in tools and tool["description"] != tools[tool["name"]].description
+        ]
+        assert stale == []
+
 
 # ---------------------------------------------------------------------------
 # gflow_list_tools
