@@ -258,6 +258,7 @@ async def test_fresh_server_lists_both_tools(tmp_path) -> None:
     env = {
         "HOME": str(tmp_path),
         "USERPROFILE": str(tmp_path),
+        "GFLOW_CLI_HOME": str(tmp_path),
         "GFLOW_CLI_OUTPUT_DIR": str(tmp_path / "out"),
         "GFLOW_CLI_UPDATE_CHECK": "0",
     }

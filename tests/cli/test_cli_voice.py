@@ -171,3 +171,10 @@ def test_help_text_carries_the_deprecation_and_the_provider_disclosure() -> None
     assert "Deprecated" not in tts
     for text in (narrate, tts):
         assert "sent to the selected third-party provider" in " ".join(text.lower().split())
+
+
+def test_voice_group_summary_is_a_single_line() -> None:
+    result = CliRunner().invoke(main, ["--help"])
+    assert re.search(r"^\s+voice\s+Synthesize speech from text\.$", result.output, re.MULTILINE)
+    group_help = CliRunner().invoke(main, ["voice", "--help"]).output
+    assert "gflow character voices" in group_help
