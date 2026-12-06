@@ -28,10 +28,22 @@ MAKE_PROFILE = 'from gflow_cli.auth import profile_dir; profile_dir("probe").mkd
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "tool", ["gflow_generate_image", "gflow_generate_video", "gflow_edit_video"]
+    ("tool", "item", "says"),
+    [
+        (tool, {"name": "no-such-tool"}, "gflow_list_tools")
+        for tool in ("gflow_generate_image", "gflow_generate_video", "gflow_edit_video")
+    ]
+    # #1841: a value with a comma would reach the tool split into another option.
+    + [
+        (
+            "gflow_generate_image",
+            {"name": "creative-director", "options": {"style": "cinema", "mood": "dark, rainy"}},
+            "cannot contain ','",
+        )
+    ],
 )
 async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
-    tool: str, tmp_path: Path
+    tool: str, item: dict[str, object], says: str, tmp_path: Path
 ) -> None:
     home = tmp_path / "home"
     env = {
@@ -59,7 +71,7 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
                 "prompt": "a cat",
                 "profile": "probe",
                 "wait": False,  # a regression returns "queued" at once instead of hanging
-                "tools": [{"name": "no-such-tool"}],
+                "tools": [item],
                 **extra,
             },
         )
@@ -73,8 +85,8 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
     error = payload["error"]
     assert error["type"] == "https://gflow-cli.dev/errors/bad-parameter"
     assert (error["charged"], error["next_action"]) == ("no", "fix_input")
-    assert "no-such-tool" not in str(payload)
-    assert "gflow_list_tools" in error["detail"]
+    assert "no-such-tool" not in str(payload) and "rainy" not in str(payload)
+    assert says in error["detail"]
     assert listing.structured_content is not None
     tools = {t["name"]: t for t in listing.structured_content["tools"]}
     assert "style" in tools["creative-director"]["options"]

@@ -319,8 +319,17 @@ MCP validates each entry before queuing the job. For example, a `storyboard` ent
 the same prompt-rewrite path as the CLI. An invalid panel count, or a tool, option or
 style that does not exist for the generation category, returns
 `{"status": "invalid_tools", ...}` (`bad-parameter`, `charged: no`, `next_action: fix_input`)
-before the task is queued, as the CLI refuses it with exit 2. The reply names the item's index,
-never the agent's own text. See [MCP.md](MCP.md).
+before the task is queued, as the CLI refuses it with exit 2. So does an option value that
+contains `,`, an option name that is empty or contains `,` or `=`, or a name or value that
+starts or ends with a space: the `name:key=value,...` spec could not carry it unchanged (#1841). The reply names the item's
+index, never the agent's own text. See [MCP.md](MCP.md).
+
+The worker checks a task's specs again when it claims it, before any browser or project, so a
+task queued before these checks cannot run with a spec that does not resolve: it fails as
+`bad-parameter` with `charged: no` and `next_action: fix_input`, and a malformed tool file fails
+it as a configuration error, exit 11 (#1840). Once user tool files have loaded, a server
+process keeps them, so a later change to `<home>/tools/` takes effect when `gflow mcp run` or
+`gflow serve` restarts.
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 

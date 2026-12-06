@@ -96,6 +96,21 @@ class ToolInvocation(BaseModel):
             raise PydanticCustomError("invalid_panels", "{reason}", {"reason": str(exc)}) from exc
         return {**options, "panels": str(panels)}
 
+    @field_validator("options")
+    @classmethod
+    def _fits_the_spec(cls, options: dict[str, str]) -> dict[str, str]:
+        """Refuse what ``name:k=v,...`` cannot carry, so the worker gets what was sent (#1841)."""
+        for key, value in options.items():
+            # The spec parser splits on ',' and the first '=', and strips spaces.
+            padded = key != key.strip() or value != value.strip()
+            if not key or "," in key + value or "=" in key or padded:
+                raise PydanticCustomError(
+                    "invalid_option",
+                    "option names must be non-empty without ',' or '=', option values cannot "
+                    "contain ',', and neither can start or end with a space.",
+                )
+        return options
+
     def to_spec(self) -> str:
         if not self.options:
             return self.name
