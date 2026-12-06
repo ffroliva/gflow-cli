@@ -87,3 +87,29 @@ def test_a_known_tool_still_adapts_to_its_spec() -> None:
         [{"name": "creative-director", "options": {"style": "cinema"}}], category="image"
     )
     assert specs == ("creative-director:style=cinema",)
+
+
+@pytest.mark.asyncio
+async def test_a_broken_user_tool_file_is_not_reported_as_bad_input() -> None:
+    """A malformed ``<home>/tools/*.toml`` is a configuration fault, not the agent's input."""
+    from gflow_cli.config import get_settings
+    from gflow_cli.tools.registry import reset_registry
+
+    tools_dir = get_settings().user_tools_dir()
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    (tools_dir / "broken.toml").write_text("this is = = not toml\n", encoding="utf-8")
+    reset_registry()
+    try:
+        with (
+            patch.object(common, "_resolve_and_validate_profile", return_value="default"),
+            patch.object(common, "_run_generation_task") as submit,
+        ):
+            result = await common.gflow_generate_image(
+                prompt="a cat", tools=[{"name": "creative-director"}]
+            )
+    finally:
+        reset_registry()
+
+    submit.assert_not_called()
+    assert result.get("status") != "invalid_tools"
+    assert result["error"]["type"] == "https://gflow-cli.dev/errors/configuration"

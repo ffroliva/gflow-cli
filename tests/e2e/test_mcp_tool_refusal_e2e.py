@@ -42,7 +42,13 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
         result = await session.call_tool(
-            tool, {"prompt": "a cat", "profile": "probe", "tools": [{"name": "no-such-tool"}]}
+            tool,
+            {
+                "prompt": "a cat",
+                "profile": "probe",
+                "wait": False,  # a regression returns "queued" at once instead of hanging
+                "tools": [{"name": "no-such-tool"}],
+            },
         )
 
     assert result.is_error
