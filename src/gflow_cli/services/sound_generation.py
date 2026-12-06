@@ -7,6 +7,7 @@ Every sound's outcome and provenance is recorded in ``manifest.json`` in the out
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import secrets
@@ -43,8 +44,9 @@ class SoundOutcome:
     status: SoundStatus
     provenance: Provenance | None = None
     error: str | None = None
-    # Charged sounds that did not replace the file, oldest first: provenance and ``part``,
-    # the file holding the paid bytes (None when they were lost). Dropped once ``made``.
+    # Charged sounds that did not replace the file, oldest first: provenance, ``part``, the
+    # file holding the paid bytes (None when they were lost), and their ``sha256``. Dropped
+    # once ``made``, or when a kept file holds that attempt's bytes.
     failed_attempts: tuple[dict[str, Any], ...] = ()
 
     def record(self) -> dict[str, Any]:
@@ -256,21 +258,33 @@ def _run_one(
 def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
     provenance = _earlier_provenance(earlier)
     attempts = _earlier_attempts(earlier)
-    if provenance is None:  # the file may be a failed attempt's part, renamed by the user
-        provenance, attempts = _adopt_renamed_part(attempts)
+    if attempts:  # the file may hold a failed attempt's paid bytes, renamed by the user
+        adopted, attempts = _adopt_by_content(path, attempts)
+        provenance = adopted or provenance
     return SoundOutcome(sound, path, "kept", provenance, failed_attempts=attempts)
 
 
-def _adopt_renamed_part(
-    attempts: tuple[dict[str, Any], ...],
+def _adopt_by_content(
+    path: Path, attempts: tuple[dict[str, Any], ...]
 ) -> tuple[Provenance | None, tuple[dict[str, Any], ...]]:
-    """The most recent attempt whose part file is gone, and the attempts left after it."""
+    """The most recent attempt whose bytes *path* holds, and the attempts left after it."""
+    digest = _sha256(path)
     for index in reversed(range(len(attempts))):
-        part = attempts[index].get("part")
         provenance = _earlier_provenance(attempts[index])
-        if isinstance(part, str) and provenance is not None and not Path(part).exists():
+        if attempts[index].get("sha256") == digest and provenance is not None:
             return provenance, attempts[:index] + attempts[index + 1 :]
     return None, attempts
+
+
+def _sha256(path: Path) -> str | None:
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as file:
+            while chunk := file.read(1 << 20):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
 
 
 def _attempt(
@@ -325,7 +339,8 @@ def _generate(
         _publish(path, made.audio_bytes)
     except _NotPublishedError as exc:
         report.halted = exc.error
-        attempt = {**made.provenance.payload(), "part": exc.kept}
+        sha256 = hashlib.sha256(made.audio_bytes).hexdigest()
+        attempt = {**made.provenance.payload(), "part": exc.kept, "sha256": sha256}
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     if max_credits is not None and report.spent > max_credits:

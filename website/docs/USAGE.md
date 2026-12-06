@@ -402,14 +402,17 @@ source = "elevenlabs"   # optional; the only source today
   halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails, the
   run halts with exit 11 saying the sound was charged and not saved. Either way the charge is
   counted and appended to the sound's `failed_attempts` list (each entry: its provenance,
-  including `cost`, and `part`, the file holding the bytes, or `null`). The list is kept by
-  every later run and dropped only when a run makes the sound. The table output and `--json`
+  including `cost`; `part`, the file holding the bytes, or `null`; and `sha256`, the hash of
+  the paid bytes). The list is kept by every later run and dropped when a run makes the sound.
+  The table output and `--json`
   list every failed attempt with its file and charge.
 - **Recovering a paid sound.** Rename the `.part` file to the sound's file name (for example
   `door.20261206T101500-a1b2c3.mp3.part` to `door.mp3`) and run the plan again: the file is
-  `kept` with that attempt's provenance and is not charged again. When several attempts' files
-  are gone, the most recent is adopted and the others stay in `failed_attempts`. Generating the
-  sound again instead is charged again.
+  `kept` with that attempt's provenance, replacing any earlier one, and is not charged again.
+  The attempt is recognised by content: the file's `sha256` must equal the attempt's. The most
+  recent matching attempt leaves `failed_attempts`; the others stay. An attempt whose `.part`
+  file is gone but matches no sound file stays recorded. Generating the sound again instead is
+  charged again.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`) and provenance: `source`, `prompt`, `licence` (ElevenLabs'
   output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` and

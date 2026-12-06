@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import threading
@@ -253,6 +254,7 @@ def test_a_failed_write_keeps_the_paid_bytes_and_records_the_charge(
     assert attempt["cost"] == {"amount": 20, "unit": "credits"}
     assert attempt["prompt"] == "door sound"
     assert attempt["part"] == str(part)
+    assert attempt["sha256"] == hashlib.sha256(b"audio:door").hexdigest()
 
 
 def _refuse_mp3_renames(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -575,3 +577,42 @@ def test_the_most_recent_renamed_part_is_adopted_and_the_rest_stay_recorded(
     assert door["status"] == "kept"
     assert door["cost"] == {"amount": 25, "unit": "credits"}
     assert [a["part"] for a in door["failed_attempts"]] == [first]
+
+
+def test_a_part_renamed_after_a_forced_rerun_replaces_the_earlier_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())
+    _refuse_mp3_renames(monkeypatch)
+    generate_sounds(plan, generator=FakeGenerator(overcharge=5), force=True)
+    monkeypatch.undo()
+    (part,) = _parts(plan)
+    os.replace(part, tmp_path / "sounds" / "door.mp3")
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator)
+    assert generator.made == []
+    assert report.spent == 0
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert door["cost"] == {"amount": 25, "unit": "credits"}
+    assert "failed_attempts" not in door
+
+
+def test_a_deleted_part_whose_bytes_match_no_file_stays_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    _refuse_mp3_renames(monkeypatch)
+    generate_sounds(plan, generator=FakeGenerator())
+    monkeypatch.undo()
+    (part,) = _parts(plan)
+    part.unlink()
+    (tmp_path / "sounds" / "door.mp3").write_bytes(b"a sound the user made")
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert report.outcomes[0].provenance is None
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert "cost" not in door
+    (attempt,) = door["failed_attempts"]
+    assert attempt["part"] == str(part)
