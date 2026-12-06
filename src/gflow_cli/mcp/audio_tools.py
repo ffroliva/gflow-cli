@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import structlog
 
+from gflow_cli.errors import exit_code_for
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
@@ -73,12 +74,13 @@ async def gflow_narrate(
         "dry_run=true needs no key, sends nothing and returns the seconds and expected cost. "
         "max_credits stops the run before a request that would bring the summed provider cost "
         "over the cap (a dry run applies it to the expected cost). An authentication, quota or "
-        "validation refusal, or the cap, halts the run: the result has status 'fail' and the "
-        "problem details, with exit_code, under 'error' (the CLI's --json report), and the "
-        "remaining sounds are 'skipped'. Cancelling the call stops the run before its next "
-        "request. One run per output folder at a time. manifest.json in the output folder "
-        "records each sound's status and provenance (source, licence, cost, seconds), rewritten "
-        "after every sound. The plan path stays inside the configured output directory."
+        "validation refusal, or the cap, halts the run: the result has status 'error' with the "
+        "problem details, message, docs and exit_code under 'error', alongside the run report "
+        "(sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run "
+        "before its next request. One run per output folder at a time. manifest.json in the "
+        "output folder records each sound's status and provenance (source, licence, cost, "
+        "seconds), rewritten after every sound. The plan path stays inside the configured "
+        "output directory."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -108,4 +110,8 @@ async def gflow_generate_audio(
     report = await generate_sounds_until_cancelled(  # a cancel stops before the next request
         generate_sounds, plan_path, force=force, dry_run=dry_run, max_credits=max_credits
     )
-    return report.payload()
+    out = report.payload()
+    if report.halted is not None:  # the MCP failure envelope, not the CLI's "fail" (#1797)
+        error = common._gflow_error_dict(report.halted)  # pyright: ignore[reportPrivateUsage]
+        out.update(status="error", error={**error, "exit_code": exit_code_for(report.halted)})
+    return out
