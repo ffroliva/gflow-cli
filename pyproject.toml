@@ -118,6 +118,8 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.34.0",
     "sse-starlette>=2.0.0",
+    # /v1/images/edits parses multipart uploads (Starlette needs it; mcp only pulls it in).
+    "python-multipart>=0.0.18",
 ]
 
 [project.optional-dependencies]

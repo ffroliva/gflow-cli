@@ -636,6 +636,25 @@ client that lists models before it generates (Open WebUI, LibreChat) can pick on
 spends nothing; it sits behind the same daemon token, and other methods are 405.
 `GET /v1/models/{id}` is not served.
 
+`POST /v1/images/edits` is image-to-image: a `multipart/form-data` body as the OpenAI SDK's
+`client.images.edit(image=..., prompt=...)` sends it. Each file under `image` (or `image[]`,
+the SDK's name for a list) becomes a reference image of `gflow_generate_image`, uploaded
+into the project like `gflow image i2i --ref`. `prompt`, `model`, `n`, `size`,
+`response_format` and `stream` take the values in the table above; form strings such as
+`n=2` and `stream=false` are read as their types. Differences:
+
+| Field | Accepted |
+|---|---|
+| `image` / `image[]` | required: 1 or more PNG, JPEG, WebP or GIF files, up to the model's reference cap (10 for `nano2` and `nano-pro`, 3 for `nano2-lite` and `image4`), 50 MiB for the whole body (413 above it) |
+| `mask` | 400 `param: "mask"`: Flow redraws the whole image from the prompt and has no inpainting |
+| `size` | absent or `auto` → the aspect nearest the first image's own shape; otherwise as above |
+
+The uploaded files are written to a temporary folder for the request and deleted when it
+returns. One reference image in a pinned project is a measured headless shape; more
+references, or a request that has to create a project, open a visible browser
+([BROWSER_MODES](BROWSER_MODES.md)), which fails with exit 28 on a machine without a
+display.
+
 **Contract decision — Flow models only.** The endpoint is a facade over Google Flow, not
 an OpenAI emulator: it speaks OpenAI's request and response schema, but the images come
 from Flow's models. A request naming an OpenAI model (`gpt-image-1`, `dall-e-3`, …) is
