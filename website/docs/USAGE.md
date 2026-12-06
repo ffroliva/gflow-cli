@@ -1333,6 +1333,25 @@ gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
 
+**Titles and character names gflow creates or renames** (#1808): `project create --name`,
+`project rename NEW_TITLE`, a `--project-name` (or `GFLOW_CLI_PROJECT_NAME`) that titles a
+new project, `character create --name`, and the `name` of a movie manifest character with
+`identity = "entity"` that the run has not created yet (the only kind gflow creates in
+Flow; a run resuming from its state file keeps the characters it already made). Each
+value is stripped of surrounding whitespace, then refused when it is empty, longer than
+255 code points, or holds a control character (Unicode category Cc), a bidi embedding,
+override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, the line
+or paragraph separator (U+2028, U+2029), or a lone surrogate. Zero-width
+joiners (U+200C, U+200D) and tag characters are kept, so emoji sequences and Persian or
+Indic titles pass. Flow itself stores far longer titles; the 255 cap is gflow's
+([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-05-title-and-name-limits.md)). A refusal exits 2 with
+`bad-parameter` before any Flow request, names the code point, never echoes the value,
+and under `--json` lists `{"field", "rule", "limit"}` in `errors` ([ERRORS.md](ERRORS.md)).
+Lookups stay lenient: `character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+`GFLOW_CLI_PROJECT` pin, and a `--project-name` given with `--project` accept any name Flow
+holds and refuse only an empty one. `video extend --dry-run` previews without resolving the project, so it does not check
+the title; the run itself does, before it asks to submit.
+
 On `flow.google.com`, a project can keep a title other than the one requested. A newly
 created project continues under Flow's title when the title reply is unavailable and gflow
 can still verify the project, or when the reply names another title and a readback

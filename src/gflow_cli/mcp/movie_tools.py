@@ -18,11 +18,12 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from gflow_cli.config import get_settings
+from gflow_cli.display_names import NameRuleError
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam
 from gflow_cli.mcp.server import server
-from gflow_cli.movie_manifest import MovieManifest
+from gflow_cli.movie_manifest import MovieManifest, MovieState
 from gflow_cli.paths import resolve_batch_output_dir
 from gflow_cli.services.movie_run import has_display, mcp_refusal, run_lock
 
@@ -134,10 +135,10 @@ def _checked_and_stored(
             staged.write(manifest_toml)
         source = Path(name)
     try:
-        manifest = _checked(source, flow_host)
+        manifest = _checked(source, flow_host, MovieState.state_path_for(path))
         if clips_dir is None and manifest.output_dir:
             clips_dir = _confine(manifest.output_dir)
-    except ValueError:
+    except (ValueError, ConfigurationError):  # a bad state file too: never keep the staged copy
         if source != path:
             source.unlink(missing_ok=True)
         raise
@@ -146,11 +147,15 @@ def _checked_and_stored(
     return manifest, clips_dir
 
 
-def _checked(path: Path, flow_host: str) -> MovieManifest:
+def _checked(path: Path, flow_host: str, state_path: Path) -> MovieManifest:
     try:
         manifest = MovieManifest.from_toml_path(path)
     except ConfigurationError as exc:
         raise ValueError(f"Manifest error: {exc.detail}") from None
+    # The name rule (#1808) skips characters the run already made, so it needs the state; it
+    # runs before the host refusal because it names the exact field to fix.
+    state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+    manifest.check_new_character_names(state.characters)
     refusal = mcp_refusal(manifest, flow_host)
     if refusal is not None:
         raise ValueError(refusal)
@@ -225,6 +230,8 @@ async def gflow_movie_run(  # noqa: PLR0913
     try:
         path, clips_dir = _paths(manifest_path, manifest_toml, run_id, out_dir)
         _, clips_dir = _load(path, manifest_toml, clips_dir, settings.flow_host)
+    except NameRuleError:
+        raise  # _guarded's envelope names the field (#1808)
     except ValueError as exc:
         return _bad(str(exc))
     if clips_dir is None:

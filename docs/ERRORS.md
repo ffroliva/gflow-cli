@@ -30,6 +30,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 | `completed_media_ids` | no | Media ids Flow made or accepted before the failure: a partial chain, a later per-command cap refusal, or a video accepted before failure on flow.google.com’s classic or agent-only composer, `video edit`, `video extend`, the labs composer, or the direct transport |
 | `quoted` | `CreditCapExceededError` | Flow's pre-submit quote in credits, or `null` when unreadable |
 | `max_credits` | `CreditCapExceededError` | The caller's per-command credit ceiling |
+| `errors` | `bad-parameter` from the name rule | Each refused project title or character name as `{"field", "rule", "limit"}`: `rule` is `required` (limit 1), `forbidden_character` (limit `null`) or `max_length` (limit 255). The refused value is never echoed ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)) |
 | `docs` | yes (on RFC 9457 errors) | Offline documentation pointer for the failure's topic (`gflow docs <topic>` on CLI `--json` and worker envelopes; `gflow://docs/<topic>` on MCP) ([#1604](https://github.com/ffroliva/gflow-cli/issues/1604)) |
 
 `charged`, `next_action`, `operation_id`, `retry_after` and `completed_media_ids` were added in

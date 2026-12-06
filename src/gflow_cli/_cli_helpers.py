@@ -61,6 +61,7 @@ from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
 from gflow_cli.config import UiMode, get_settings, reset_settings
 from gflow_cli.diagnostics import CLI_FLAGS
+from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
@@ -239,25 +240,30 @@ _JSON_OUTPUT_META: Final = "gflow.json_output"
 @contextlib.contextmanager
 def json_usage_errors(as_json: bool) -> Generator[None]:
     """Under ``--json``, flag the context for the preflight helpers and turn a
-    ``ClickException`` raised in the block into one JSON error (#1589)."""
-    if not as_json:
-        yield
-        return
+    ``ClickException`` raised in the block into one JSON error (#1589).
+
+    A :class:`NameRuleError` is a usage error in both modes (#1808); under ``--json`` its
+    ``errors`` member names the field, the rule and the limit."""
     ctx = click.get_current_context(silent=True)
-    if ctx is not None:
+    if as_json and ctx is not None:
         ctx.meta[_JSON_OUTPUT_META] = True
     try:
         yield
-    except click.ClickException as exc:
+    except (click.ClickException, NameRuleError) as exc:
+        usage = exc if isinstance(exc, click.ClickException) else click.BadParameter(str(exc))
+        if not as_json:
+            raise usage from None
+        extra: dict[str, Any] = {"errors": [exc.member()]} if isinstance(exc, NameRuleError) else {}
         json_output.emit(
             json_output.preflight_payload(
-                exc.format_message(),
+                usage.format_message(),
                 kind="bad-parameter",
-                cls=type(exc).__name__,
-                exit_code=exc.exit_code,
+                cls=type(usage).__name__,
+                exit_code=usage.exit_code,
+                **extra,
             )
         )
-        sys.exit(exc.exit_code)
+        sys.exit(usage.exit_code)
 
 
 def output_format_option(
@@ -405,7 +411,20 @@ def default_project(project_id: str | None, project_name: str | None, profile: s
     from that variable (not the command line) does not ask for a new one. Project ids
     are account-scoped and the pin is not, so a pin the catalog records only under other
     profiles is refused before any browser starts.
+
+    A ``project_name`` that will title a new project must pass the name rule (#1808); one
+    that names an existing project is a lookup and is refused only when empty.
     """
+    resolved = _pinned_or_given_project(project_id, project_name, profile)
+    if project_name is not None:
+        rule = check_name if resolved is None else check_lookup_name
+        rule(project_name, field="project_name")
+    return resolved
+
+
+def _pinned_or_given_project(
+    project_id: str | None, project_name: str | None, profile: str
+) -> str | None:
     settings = get_settings()
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.get_parameter_source("project_name") == ParameterSource.ENVIRONMENT:
@@ -1276,7 +1295,7 @@ def run_with_handlers(
     except (KeyboardInterrupt, click.Abort):
         _report_interrupt()
         sys.exit(130)
-    except click.UsageError:
+    except (click.UsageError, NameRuleError):
         # Click (or the outer JSON usage handler) renders input errors and exits with 2.
         raise
     except SystemExit:

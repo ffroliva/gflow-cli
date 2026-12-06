@@ -28,6 +28,7 @@ from gflow_cli.data.models import ProjectRecord
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
+from gflow_cli.display_names import check_name
 from gflow_cli.profile_store import account_locale_for
 
 if TYPE_CHECKING:
@@ -188,6 +189,8 @@ def create_subcommand(
     title: str | None, profile: str | None, output_format: str, as_json: bool
 ) -> None:
     """Create a fresh Flow project and report its saved title."""
+    if title is not None:
+        title = check_name(title, field="title")
     profile_name = _resolve_profile(profile)
     provider_dir = _make_provider_dir(profile_name)
 
@@ -249,6 +252,7 @@ def rename_subcommand(
     project_id: str, new_title: str, profile: str | None, output_format: str, as_json: bool
 ) -> None:
     """Rename a Flow project with dual-side title synchronization."""
+    new_title = check_name(new_title, field="new_title")
     profile_name = _resolve_profile(profile)
     provider_dir = _make_provider_dir(profile_name)
 
