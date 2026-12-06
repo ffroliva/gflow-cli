@@ -244,3 +244,20 @@ def test_no_spend_refuses_without_calling_the_tool(
 
     assert resp.status_code == 403, resp.text
     assert fake_tool.calls == []
+
+
+def test_zero_for_stream_is_accepted_like_json_false(
+    client: TestClient, fake_tool: FakeTool
+) -> None:
+    resp = _edit(client, [("image", ("in.png", _png(8, 8), "image/png"))], stream="0")
+
+    assert resp.status_code == 200, resp.text
+
+
+def test_n_too_long_to_convert_is_400_not_a_server_error(
+    client: TestClient, fake_tool: FakeTool
+) -> None:
+    resp = _edit(client, [("image", ("in.png", _png(8, 8), "image/png"))], n="9" * 5000)
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["error"]["param"] == "n"

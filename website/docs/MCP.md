@@ -650,8 +650,9 @@ into the project like `gflow image i2i --ref`. `prompt`, `model`, `n`, `size`,
 | `size` | absent or `auto` → the aspect nearest the first image's own shape; otherwise as above |
 
 The uploaded files are written to a temporary folder for the request and deleted when it
-returns. One reference image in a pinned project is a measured headless shape; more
-references, or a request that has to create a project, open a visible browser
+returns. One reference image in a pinned project is a measured headless shape only for
+`nano2`; for `nano-pro`, `nano2-lite` and `image4`, for more references, and for a request
+that has to create a project, the request opens a visible browser
 ([BROWSER_MODES](BROWSER_MODES.md)), which fails with exit 28 on a machine without a
 display.
 

@@ -320,9 +320,10 @@ def _form_fields(form: FormData) -> dict[str, Any]:
     """The text fields, typed as :func:`parse_request` expects; multipart sends only strings."""
     fields: dict[str, Any] = {k: v for k, v in form.multi_items() if isinstance(v, str)}
     n = fields.get("n")
-    if isinstance(n, str) and n.isascii() and n.isdigit():
+    # A longer digit string stays a string: parse_request refuses it (400); ``int`` would raise.
+    if isinstance(n, str) and n.isascii() and n.isdigit() and len(n) <= 9:
         fields["n"] = int(n)
-    if fields.get("stream") in ("true", "false"):
+    if fields.get("stream") in ("true", "false", "0"):  # "0": JSON's 0 is accepted as false
         fields["stream"] = fields["stream"] == "true"
     return fields
 
