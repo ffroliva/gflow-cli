@@ -59,8 +59,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
   through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** The plan
-  is checked before any request: its structural problems are reported together in one error,
-  then every sound's length against ElevenLabs' limits in another; a sound whose file exists is
+  is checked before any request (exit 11): structural problems first (a sound with a missing or
+  invalid `id` is reported for its `id` only), then, once the structure is valid, every sound's
+  length against ElevenLabs' limits; a sound whose file exists is
   kept unless `--force`; `--dry-run` needs no key and reports the seconds and expected cost;
   `--max-credits` refuses a request whose estimated cost (10 credits per second) would bring the
   run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
