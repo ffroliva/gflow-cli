@@ -18,6 +18,8 @@ SoundStatus = Literal["made", "kept", "planned", "skipped", "failed"]
 SUPPORTED_SOURCES = ("elevenlabs",)
 
 _SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+# File names stop at 255 bytes; a paid attempt is saved as <id>.<attempt>.mp3.part (+32).
+_MAX_ID_LENGTH = 200
 _SOUND_FIELDS = frozenset({"id", "prompt", "seconds", "influence", "source"})
 _PLAN_FIELDS = frozenset({"out", "sounds"})
 
@@ -121,6 +123,9 @@ def _checked_id(index: int, sound_id: Any, errors: list[str]) -> str | None:
         return None
     if not isinstance(sound_id, str) or not _SAFE_ID.fullmatch(sound_id):
         errors.append(f"{sound_id!r}: the id must be a plain file name (letters, digits, - _ .).")
+        return None
+    if len(sound_id) > _MAX_ID_LENGTH:
+        errors.append(f"sound {index}: the id must be at most {_MAX_ID_LENGTH} characters.")
         return None
     return sound_id
 

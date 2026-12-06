@@ -131,3 +131,9 @@ def test_ids_that_differ_only_in_case_are_duplicates() -> None:
 
 def test_an_unknown_top_level_key_is_refused() -> None:
     assert "unknown top-level field 'outdir'" in _refusal(_plan(_sound(), outdir="sounds"))
+
+
+def test_an_id_too_long_for_its_attempt_file_name_is_refused() -> None:
+    # <id>.<attempt>.mp3.part adds 32 characters; file names stop at 255 bytes.
+    assert "at most 200 characters" in _refusal(_plan(_sound(id="a" * 201)))
+    assert parse_sound_plan(_plan(_sound(id="a" * 200))).sounds[0].id == "a" * 200
