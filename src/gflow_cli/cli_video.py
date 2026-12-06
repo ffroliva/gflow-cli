@@ -89,7 +89,6 @@ from gflow_cli.errors import (
     DataStoreError,
     GFlowError,
     SceneConcatError,
-    free_read,
 )
 from gflow_cli.image_batch import resolve_jitter_range
 from gflow_cli.paths import (
@@ -2180,8 +2179,7 @@ async def _extend_session(  # noqa: PLR0913
         refusal = migrated_extend.unported_refusal(segments=segments, scene_id=scene_id, seed=seed)
         if refusal is not None and client.served_route(prefer_migrated=False) != "labs":
             raise refusal
-        with free_read():  # before the first segment is submitted
-            listing = await client.capability_listing(project_id)
+        listing = await client.capability_listing(project_id)
         tier = video_extend.account_service_tier(listing)
         model_key, unit = video_extend.resolve_extend_model(
             listing, service_tier=tier, aspect=aspect
