@@ -644,7 +644,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_WIRE_WRITES`
 
-`1`: `project create` makes the project with no browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`.
+`1`: `project create` makes the project with no browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`; on macOS it can raise a Keychain prompt.
 
 ### `GFLOW_CLI_AGENT_CONFIRM`
 

@@ -159,7 +159,7 @@ def test_a_lost_reply_is_reported_and_never_created_through_the_browser(
     code, payload, client_cls = _run(
         monkeypatch, tmp_path, browser, _Wire(lost), "--name", "My film", env=_ON
     )
-    assert code != 0
+    assert code == 7  # RpcResponseUnavailableError, as USAGE and CHANGELOG promise
     assert payload["status"] == "fail"
     assert (payload["error"]["charged"], payload["error"]["next_action"]) == ("no", "reconcile")
     client_cls.assert_not_called()

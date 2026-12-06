@@ -13,10 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
   `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` sends flow.google.com's own create
   RPC (`jHPbke`) with the profile's saved cookies before any browser starts, and `--json` gains
-  `route` (`direct` or `browser`). A stop before the request is sent, HTTP 401 and an RPC error
-  fall back to the browser create; a reply lost after the send exits 7
-  (`RpcResponseUnavailableError`, `charged: no`, `next_action: reconcile`) and is never retried
-  through the browser. A throttle names project creation, not the credit balance. Skipped under
+  `route` (`direct` or `browser`). A stop before the request is sent, an HTTP 4xx and RPC code
+  3, 7 or 16 fall back to the browser create; a reply lost or unreadable after the send (a 5xx,
+  any other RPC code, a reply with no title) exits 7 (`RpcResponseUnavailableError`,
+  `charged: no`, `next_action: reconcile`) and is never retried through the browser. A throttle
+  (HTTP 429, RPC code 8) names project creation, not the credit balance, and a credits throttle
+  does not hold a create back. Skipped under
   `GFLOW_CLI_FLOW_HOST=labs.google`; generation commands, the MCP tools and the queued worker
   keep the browser path.
 - **Project titles and character names are validated before anything reaches Flow

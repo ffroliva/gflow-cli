@@ -774,11 +774,12 @@ class Settings(BaseSettings):
             "flow.google.com (RPC jHPbke) with the profile's saved cookies, before any "
             "browser starts (#1798). A stop before the request is sent (signed-out session, "
             "unreadable cookie store, a configured proxy, a network error) or a definite "
-            "refusal (HTTP 401, an RPC error) falls back to the browser create; a reply lost "
-            "after the send is reported for reconciliation and never retried through the "
+            "refusal (HTTP 4xx, RPC code 3, 7 or 16) falls back to the browser create; a reply "
+            "lost after the send is reported for reconciliation and never retried through the "
             "browser. Skipped under GFLOW_CLI_FLOW_HOST=labs.google. Other commands that "
-            "create a project keep the browser path. Default off: GFLOW_CLI_WIRE_WRITES=1 "
-            "turns it on."
+            "create a project keep the browser path. Default off on every platform: "
+            "GFLOW_CLI_WIRE_WRITES=1 turns it on. On macOS reading the cookies can raise a "
+            "Keychain prompt, as for GFLOW_CLI_WIRE_READS."
         ),
     )
     agent_confirm: Literal["account", "always", "never"] = Field(

@@ -18,13 +18,16 @@ same RPCs to a throttled account. Media mutations via ``pGCYOe`` carry their own
 remediation hint without entering the credits throttle window. An RPC rejection from Flow on
 ``pGCYOe`` raises a typed ``FlowApiError`` rather than falling back.
 
+``pGCYOe`` is idempotent (it sets an archived flag), so its fallback after a lost reply is safe.
 ``jHPbke`` is a write that is not safe to send twice: once its POST has left, a lost, timed-out
-or unreadable reply (:attr:`WireFallbackReason.REPLY_LOST`, a 5xx, no frame) raises
+or unreadable reply (:attr:`WireFallbackReason.REPLY_LOST`: a 5xx, a status other than 200 that
+is not a 4xx, no frame, an RPC code outside the definite refusals) raises
 ``RpcResponseUnavailableError`` (``charged: no``, ``next_action: reconcile``), never a fallback
-that could create a second project. A stop before the send, HTTP 401 and an RPC error frame
-created nothing and raise :class:`WireReadUnavailable`, so ``gflow project create`` creates
-through the browser instead. Its throttle (HTTP 429, 503, in-band code 8) names project
-creation and opens no credits throttle window.
+that could create a second project. A stop before the send (including any shell failure but a
+429), a 4xx on the POST and the RPC codes 3, 7 and 16 created nothing and raise
+:class:`WireReadUnavailable`, so ``gflow project create`` creates through the browser instead.
+Its throttle (HTTP 429 on either request, in-band code 8) names project creation; the reads'
+throttle window neither opens on it nor holds it back.
 
 Nothing here retries a 4xx, follows a redirect, keeps a cookie Flow sets, or executes
 unallowed RPCs outside the reads ``nzlxg``, ``HTrJv``, ``UpteDb`` and the writes ``pGCYOe``,
@@ -156,6 +159,9 @@ AUTH_REASONS = frozenset(
 )
 # gRPC RESOURCE_EXHAUSTED: an in-band throttle, the same window an HTTP 429 opens.
 _RPC_THROTTLED = 8
+# gRPC INVALID_ARGUMENT, PERMISSION_DENIED, UNAUTHENTICATED: refused before the write ran.
+# Any other code (DEADLINE_EXCEEDED, ABORTED, INTERNAL, ...) can follow a committed write (#723).
+_RPC_REFUSED = frozenset({3, 7, 16})
 
 
 # Named for what it signals (fall back to the browser), not as an error: hence N818.
@@ -275,21 +281,26 @@ def _throttled_error(status: int, retry_after: float) -> RateLimitError | Networ
     return NetworkError(f"HTTP {status}", status=status, route=_ROUTE)
 
 
-def _gate(profile_dir: Path) -> None:
-    """Refuse a read this profile must not make: signed out, or inside a throttle window."""
+def _gate(profile_dir: Path, rpcid: str = "nzlxg") -> None:
+    """Refuse a read this profile must not make: signed out, or inside a throttle window.
+
+    The window is the reads' own (its error names the balance): a write is never held by it."""
     if (marked := _signed_out.get(profile_dir)) is not None:
         deadline, reason = marked
         if deadline - _clock() > 0:
             raise WireReadUnavailable(reason)  # never DISABLED: that one names the kill switch
         del _signed_out[profile_dir]
-    if (window := _throttled.get(profile_dir)) is not None:
+    if rpcid in _READ_RPCIDS and (window := _throttled.get(profile_dir)) is not None:
         deadline, status = window
         if (remaining := deadline - _clock()) > 0:
             raise _throttled_error(status, remaining)
         del _throttled[profile_dir]
 
 
-def _check(response: httpx.Response, profile_dir: Path, *, rpcid: str = "nzlxg") -> None:
+def _check(
+    response: httpx.Response, profile_dir: Path, *, rpcid: str = "nzlxg", posted: bool = True
+) -> None:
+    """Raise unless ``response`` is a 200. ``posted`` is False for the shell GET: nothing sent."""
     if names := sorted(
         {h.split("=", 1)[0].strip() for h in response.headers.get_list("set-cookie")}
     ):
@@ -298,6 +309,8 @@ def _check(response: httpx.Response, profile_dir: Path, *, rpcid: str = "nzlxg")
     if status == 200:
         return
     _tokens.pop(profile_dir, None)  # a stale `at` must not stick in a long-lived process
+    if rpcid == "jHPbke" and status != 401:
+        raise _create_status_error(response, posted=posted)
     if 300 <= status < 400:
         raise WireReadUnavailable(WireFallbackReason.REDIRECT)
     if status == 401:
@@ -311,9 +324,27 @@ def _check(response: httpx.Response, profile_dir: Path, *, rpcid: str = "nzlxg")
         raise _throttled_error(status, window)
     if status == 400:
         raise WireReadUnavailable(WireFallbackReason.HTTP_400)
-    if rpcid in _WRITE_RPCIDS and status >= 500:  # the write reached Flow; outcome unknown
+    if posted and rpcid in _WRITE_RPCIDS and status >= 500:  # reached Flow; outcome unknown
         raise WireReadUnavailable(WireFallbackReason.REPLY_LOST)
     raise WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
+
+
+def _create_status_error(
+    response: httpx.Response, *, posted: bool
+) -> RateLimitError | WireReadUnavailable:
+    """A create's non-200, non-401 status: a 429 throttles (nothing was processed); before the
+    send anything else falls back; after it, a 4xx is a refusal and the rest outcome unknown."""
+    status = response.status_code
+    if status == 429:
+        window = parse_retry_after(response) or _THROTTLE_DEFAULT_S
+        return _write_throttled("jHPbke", f"HTTP {status}", window, status=status)
+    if posted and not 400 <= status < 500:  # a 5xx, a 202/204, a 3xx: the write may have run
+        return WireReadUnavailable(WireFallbackReason.REPLY_LOST)
+    if 300 <= status < 400:
+        return WireReadUnavailable(WireFallbackReason.REDIRECT)
+    if status == 400:
+        return WireReadUnavailable(WireFallbackReason.HTTP_400)
+    return WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
 
 
 def _write_throttled(
@@ -376,10 +407,10 @@ user_agent = _user_agent
 
 
 async def _shell_tokens(
-    client: httpx.AsyncClient, profile_dir: Path, headers: dict[str, str]
+    client: httpx.AsyncClient, profile_dir: Path, headers: dict[str, str], rpcid: str = "nzlxg"
 ) -> _Tokens:
     async with _locks.setdefault(profile_dir, asyncio.Lock()):  # single flight per profile
-        _gate(profile_dir)  # a read that held the lock may just have closed the door
+        _gate(profile_dir, rpcid)  # a read that held the lock may just have closed the door
         if (cached := _tokens.get(profile_dir)) is not None:
             return cached
         nav = {
@@ -392,7 +423,7 @@ async def _shell_tokens(
             "sec-fetch-user": "?1",
         }
         response = await _send(client, client.build_request("GET", f"{_ORIGIN}/", headers=nav))
-        _check(response, profile_dir)
+        _check(response, profile_dir, rpcid=rpcid, posted=False)
         if not (at := _wiz(response.text, "SNlM0e")):
             _mark_signed_out(profile_dir, WireFallbackReason.SIGNED_OUT_SHELL)
             raise WireReadUnavailable(WireFallbackReason.SIGNED_OUT_SHELL)
@@ -457,7 +488,7 @@ async def _execute_direct_rpc(
     total_s: float | None = None,
 ) -> tuple[httpx.Response, float]:
     require_in_home(profile_dir)  # before anything reads the profile (row 19)
-    _gate(profile_dir)
+    _gate(profile_dir, rpcid)
     if _proxy_configured(settings or get_settings()):
         raise WireReadUnavailable(WireFallbackReason.PROXY_CONFIGURED)
     if (ua := _user_agent(profile_dir)) is None:
@@ -490,15 +521,15 @@ async def _execute_direct_rpc(
                 cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
             ) as client,
         ):
-            tokens = await _shell_tokens(client, profile_dir, headers)
-            _gate(profile_dir)  # another read's POST may have been throttled meanwhile
+            tokens = await _shell_tokens(client, profile_dir, headers, rpcid)
+            _gate(profile_dir, rpcid)  # another read's POST may have been throttled meanwhile
             request = _rpc_request(rpcid, tokens, headers, payload=payload)
             sent = rpcid in _WRITE_RPCIDS
             response = await _send(client, request)
             _check(response, profile_dir, rpcid=rpcid)
     except (httpx.ConnectError, httpx.ConnectTimeout):  # nothing reached Flow
         raise WireReadUnavailable(WireFallbackReason.NETWORK) from None
-    except (TimeoutError, httpx.TransportError):
+    except (TimeoutError, httpx.RequestError):  # incl. DecodingError, a reply read badly
         # A write cut off after its POST left may have committed: never "nothing happened".
         reason = WireFallbackReason.REPLY_LOST if sent else WireFallbackReason.NETWORK
         raise WireReadUnavailable(reason) from None
@@ -652,12 +683,18 @@ _OUTCOME_UNKNOWN = (
 )
 
 
-def _create_outcome_unknown() -> RpcResponseUnavailableError:
+def _create_outcome_unknown(project_id: str | None = None) -> RpcResponseUnavailableError:
     # charged is set explicitly: the class default is "maybe", and a project costs no credits.
+    hint = _OUTCOME_UNKNOWN
+    if project_id is not None:
+        hint = (
+            f"Flow created project {project_id} but its reply named no title. Check the title "
+            f"on Flow's projects page and reuse the project with --project {project_id}."
+        )
     return RpcResponseUnavailableError(
         "jHPbke reply unavailable",
         route="project_create_wire",
-        remediation_hint=_OUTCOME_UNKNOWN,
+        remediation_hint=hint,
         charged="no",
         next_action="reconcile",
     )
@@ -670,9 +707,9 @@ def _created_project(frame: object, title: str) -> ProjectInfo:
     if not isinstance(project_id, str) or not project_id:
         raise _create_outcome_unknown()
     titles = cast("list[object]", row[1]) if len(row) > 1 and isinstance(row[1], list) else []
-    saved = titles[0] if titles and isinstance(titles[0], str) else None
-    if saved is None:  # created, but Flow named no title
-        return ProjectInfo(project_id, title, title_unconfirmed=True)
+    saved = titles[0] if titles and isinstance(titles[0], str) else ""
+    if not saved.strip():  # as the browser path: a blank title is never the saved one (#1804)
+        raise _create_outcome_unknown(project_id)
     return ProjectInfo(project_id, saved, title_unconfirmed=saved != title)
 
 
@@ -681,8 +718,8 @@ async def direct_create_project(
 ) -> ProjectInfo:
     """Create a titled project on flow.google.com over the wire (``jHPbke``, #1798).
 
-    :class:`WireReadUnavailable` means nothing was created (stopped before the send, HTTP
-    401, an RPC error frame): the caller may create through the browser. A reply lost or
+    :class:`WireReadUnavailable` means nothing was created (stopped before the send, a 4xx,
+    RPC code 3, 7 or 16): the caller may create through the browser. A reply lost or
     unreadable after the send raises ``RpcResponseUnavailableError``; a throttle raises
     ``RateLimitError``. Neither may be retried through the browser.
     """
@@ -704,7 +741,7 @@ async def direct_create_project(
             log.info("project.create_wire_rpc_error", codes=codes)  # only the numeric status
         if _RPC_THROTTLED in codes:
             raise _write_throttled("jHPbke", f"RPC status {_RPC_THROTTLED}", _THROTTLE_DEFAULT_S)
-        if codes:
+        if codes and set(codes) <= _RPC_REFUSED:
             raise WireReadUnavailable(WireFallbackReason.RPC_ERROR)
         raise _create_outcome_unknown()
     info = _created_project(frames[0], title)

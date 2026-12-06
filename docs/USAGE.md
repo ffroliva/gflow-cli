@@ -1328,10 +1328,11 @@ gflow video t2v "a tram at dusk"     # so does this
 
 `project create --json` reports `route`: `browser` (the default) or `direct`. With
 [`GFLOW_CLI_WIRE_WRITES=1`](CONFIGURATION.md#gflow_cli_wire_writes) a standalone
-`gflow project create` creates the project on flow.google.com with the profile's saved
-cookies and starts no browser (#1798). If that stops before anything is sent, or Flow refuses
-it outright (HTTP 401, an RPC error), gflow creates the project through the browser instead. If
-the reply is lost after the request was sent, the command exits 7
+`gflow project create` creates the project on flow.google.com with the profile's saved cookies
+and starts no browser (#1798). If that stops before anything is sent, or Flow refuses it
+outright (an HTTP 4xx other than 429, or RPC code 3, 7 or 16), gflow creates the project
+through the browser instead. If the reply is lost or unreadable after the request was sent
+(including a 5xx, any other RPC code, or a reply that names no title), the command exits 7
 (`RpcResponseUnavailableError`, `next_action: reconcile`) without retrying: the project may
 exist, so look for its title on Flow's projects page before creating it again.
 Generation commands that create a project keep the browser path.

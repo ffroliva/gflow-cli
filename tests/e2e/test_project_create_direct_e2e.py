@@ -67,10 +67,14 @@ async def _call(
     return response.status_code, frames[0] if frames else None, codes
 
 
-async def _listed_then_deleted(profile_dir: Path, project_id: str) -> tuple[bool, bool]:
-    """(listed by UpteDb before the delete, gone from ngNC2 after the QI2zvc delete)."""
+async def _listed(profile_dir: Path, project_id: str) -> bool:
+    """Whether the first UpteDb page lists the project."""
     page: Any = await flow_wire.read_project_page(profile_dir, None)
-    listed = any(isinstance(r, list) and r and r[0] == project_id for r in (page or [[]])[0] or [])
+    return any(isinstance(r, list) and r and r[0] == project_id for r in (page or [[]])[0] or [])
+
+
+async def _deleted(profile_dir: Path, project_id: str) -> bool:
+    """Delete the project with QI2zvc; True once ngNC2 no longer finds it (code 5)."""
     ua = flow_wire.user_agent(profile_dir)
     assert ua, "no Chrome version recorded for the profile"
     cookies = flow_wire.read_cookies_for(profile_dir)
@@ -89,7 +93,9 @@ async def _listed_then_deleted(profile_dir: Path, project_id: str) -> tuple[bool
         status, _, codes = await _call(
             client, tokens, headers, "QI2zvc", [f"projects/{project_id}"]
         )
-        assert (status, codes) == (200, []), f"QI2zvc delete: HTTP {status}, codes {codes}"
+        if (status, codes) != (200, []):
+            print(json.dumps({"QI2zvc_delete": {"status": status, "codes": codes}}))
+            return False
         status, frame, codes = await _call(
             client,
             tokens,
@@ -98,7 +104,7 @@ async def _listed_then_deleted(profile_dir: Path, project_id: str) -> tuple[bool
             [f"tools/PINHOLE/projects/{project_id}"],
             f"/project/{project_id}",
         )
-    return listed, status == 200 and frame is None and codes == [5]
+    return status == 200 and frame is None and codes == [5]
 
 
 @pytest.mark.e2e_auth
@@ -133,10 +139,12 @@ def test_e2e_project_create_goes_direct_and_is_deleted(
     title = f"gflow-e2e-1798-{uuid.uuid4().hex[:8]}"
     result = CliRunner().invoke(main, ["project", "create", "--name", title, "--json"])
     monkeypatch.setattr(httpx, "AsyncClient", real)
-    assert result.exit_code == 0, result.output[-600:]
-    payload = json.loads(result.output[result.output.index("{\n") :])
-    project_id = payload["project_id"]
+    project_id: str | None = None
+    gone = False
     try:
+        assert result.exit_code == 0, result.output[-600:]
+        payload = json.loads(result.output[result.output.index("{\n") :])
+        project_id = payload["project_id"]
         print(json.dumps({"jHPbke_request_header_names": [h for r, h in sent if r == "jHPbke"]}))
         assert payload["route"] == "direct", "the direct tier fell back; see the log line"
         assert payload["title"] == title
@@ -146,7 +154,9 @@ def test_e2e_project_create_goes_direct_and_is_deleted(
         record_ = DataRepository(DataStore.open(db)).get_project(profile_name, project_id)
         assert record_ is not None
         assert record_.title == title
-    finally:
-        listed, gone = asyncio.run(_listed_then_deleted(pdir, project_id))
-    assert listed, "Flow does not list the project the direct create reported"
+        listed = asyncio.run(_listed(pdir, project_id))
+        assert listed, "Flow does not list the project the direct create reported"
+    finally:  # as soon as an id is known, a failed assertion never leaves the project behind
+        if project_id:
+            gone = asyncio.run(_deleted(pdir, project_id))
     assert gone, "QI2zvc did not delete the test project; remove it in Flow"

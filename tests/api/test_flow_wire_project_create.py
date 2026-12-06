@@ -96,12 +96,19 @@ async def test_a_reply_title_other_than_the_requested_one_is_unconfirmed(
     assert (info.title, info.title_unconfirmed) == ("My fil", True)
 
 
-async def test_a_reply_with_an_id_and_no_title_is_created_and_unconfirmed(
-    profile: Path, flow: _Flow
+@pytest.mark.parametrize(
+    "frame", [[PID, None], [PID], [PID, [""]], [PID, ["  "]]], ids=["null", "absent", "", "blank"]
+)
+async def test_a_reply_with_a_blank_or_missing_title_is_reconciled_by_its_id(
+    profile: Path, flow: _Flow, frame: object
 ) -> None:
-    flow.rpc = lambda _r: httpx.Response(200, text=_create_reply([PID, None]))
-    info = await flow_wire.direct_create_project(profile, "My film")
-    assert (info.project_id, info.title, info.title_unconfirmed) == (PID, "My film", True)
+    # The browser path never takes a blank title as saved (#1804): the project exists, its
+    # title is unproven, so the caller reuses the id rather than cataloguing a title.
+    flow.rpc = lambda _r: httpx.Response(200, text=_create_reply(frame))
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await flow_wire.direct_create_project(profile, "My film")
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+    assert PID in (exc.value.remediation_hint or "")
 
 
 async def test_a_title_the_name_rule_refuses_sends_nothing(profile: Path, flow: _Flow) -> None:
@@ -140,6 +147,13 @@ async def test_the_write_has_its_own_longer_deadline(
         lambda _r: httpx.Response(200, text=_create_reply("not-a-project")),
         lambda _r: httpx.Response(200, text=_create_reply([None, ["My film"]])),
         lambda _r: httpx.Response(500, text="oops"),
+        lambda _r: httpx.Response(502, text=""),
+        lambda _r: httpx.Response(503, text=""),
+        lambda _r: httpx.Response(202, text=""),
+        lambda _r: httpx.Response(204),
+        lambda _r: httpx.Response(302, headers={"location": "https://accounts.google.com/"}),
+        _raise(httpx.DecodingError("bad gzip")),
+        lambda _r: httpx.Response(200, text=_error_reply(4)),
     ],
     ids=[
         "read-timeout",
@@ -150,6 +164,13 @@ async def test_the_write_has_its_own_longer_deadline(
         "bad-frame",
         "no-id",
         "http-500",
+        "http-502",
+        "http-503",
+        "http-202",
+        "http-204",
+        "http-302",
+        "decoding",
+        "rpc-4",
     ],
 )
 async def test_a_lost_or_unreadable_reply_is_outcome_unknown_not_charged(
@@ -204,11 +225,44 @@ async def test_http_401_on_the_post_is_a_definite_refusal(profile: Path, flow: _
     assert exc.value.reason is WireFallbackReason.HTTP_401
 
 
-async def test_an_rpc_error_frame_is_a_definite_refusal(profile: Path, flow: _Flow) -> None:
-    flow.rpc = lambda _r: httpx.Response(200, text=_error_reply(3))
+# gRPC INVALID_ARGUMENT, PERMISSION_DENIED, UNAUTHENTICATED: refused before anything ran.
+@pytest.mark.parametrize("code", [3, 7, 16])
+async def test_a_refusal_code_is_a_definite_refusal(profile: Path, flow: _Flow, code: int) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_error_reply(code))
     with pytest.raises(WireReadUnavailable) as exc:
         await flow_wire.direct_create_project(profile, "My film")
     assert exc.value.reason is WireFallbackReason.RPC_ERROR
+
+
+# DEADLINE_EXCEEDED, NOT_FOUND, ABORTED, INTERNAL, UNAVAILABLE can follow a committed write;
+# Flow once answered [5] after running a submit (#723).
+@pytest.mark.parametrize("code", [4, 5, 10, 13, 14])
+async def test_any_other_rpc_code_is_outcome_unknown(profile: Path, flow: _Flow, code: int) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_error_reply(code))
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await flow_wire.direct_create_project(profile, "My film")
+    assert (exc.value.charged, exc.value.next_action) == ("no", "reconcile")
+
+
+@pytest.mark.parametrize("status", [400, 403, 404])
+async def test_another_4xx_on_the_post_is_a_definite_refusal(
+    profile: Path, flow: _Flow, status: int
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(status, text="")
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.direct_create_project(profile, "My film")
+    assert exc.value.reason in (WireFallbackReason.HTTP_400, WireFallbackReason.HTTP_ERROR)
+
+
+@pytest.mark.parametrize("status", [500, 502, 503])
+async def test_a_server_error_on_the_shell_falls_back_before_the_send(
+    profile: Path, flow: _Flow, status: int
+) -> None:
+    flow.shell = lambda _r: httpx.Response(status, text="")
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.direct_create_project(profile, "My film")
+    assert exc.value.reason is WireFallbackReason.HTTP_ERROR
+    assert flow.posts == []
 
 
 async def test_a_connect_error_is_pre_send(profile: Path, flow: _Flow) -> None:
@@ -235,10 +289,9 @@ async def test_a_configured_proxy_stops_before_any_request(
     "rpc",
     [
         lambda _r: httpx.Response(429, text=""),
-        lambda _r: httpx.Response(503, text=""),
         lambda _r: httpx.Response(200, text=_error_reply(8)),
     ],
-    ids=["http-429", "http-503", "rpc-8"],
+    ids=["http-429", "rpc-8"],
 )
 async def test_a_throttle_on_jhpbke_names_project_creation(
     profile: Path, flow: _Flow, rpc: object
@@ -265,3 +318,30 @@ def test_jhpbke_is_a_wire_write_and_never_a_gateway_write() -> None:
     assert not reads & writes
     assert reads | writes == flow_wire._ALLOWED_RPCIDS  # pyright: ignore[reportPrivateUsage]
     assert "jHPbke" not in _gateway.WRITE_RPCIDS
+
+
+async def test_a_throttled_shell_names_project_creation_and_opens_no_window(
+    profile: Path, flow: _Flow
+) -> None:
+    healthy, flow.shell = flow.shell, lambda _r: httpx.Response(429, text="")
+    with pytest.raises(RateLimitError) as exc:
+        await flow_wire.direct_create_project(profile, "My film")
+    hint = exc.value.remediation_hint or ""
+    assert "project" in hint.lower()
+    assert "balance" not in hint.lower()
+    assert exc.value.route == "project_create_wire"
+    assert flow.posts == []
+    flow.shell = healthy
+    flow.rpc = lambda _r: httpx.Response(200, text=_REPLY)
+    assert (await flow_wire.read_credits(profile)).credits == 42
+
+
+async def test_an_open_credits_window_does_not_block_a_create(profile: Path, flow: _Flow) -> None:
+    flow.rpc = lambda _r: httpx.Response(429, text="")
+    with pytest.raises(RateLimitError):
+        await flow_wire.read_credits(profile)
+    with pytest.raises(RateLimitError):  # the window holds the next read, nothing sent
+        await flow_wire.read_credits(profile)
+    flow.rpc = lambda _r: httpx.Response(200, text=_create_reply([PID, ["My film"]]))
+    info = await flow_wire.direct_create_project(profile, "My film")
+    assert info.project_id == PID
