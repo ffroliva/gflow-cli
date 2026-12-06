@@ -11,16 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Project titles and character names are validated before anything reaches Flow
   ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).** `project create`,
-  `project rename`, a `--project-name` or `GFLOW_CLI_PROJECT_NAME` that titles a new project,
-  `character create --name`, an entity character's `name` in a movie manifest, and their MCP twins strip
-  the value, then refuse it when it is empty, over 255 code points (gflow's cap; Flow stores
-  longer titles), or holds a control or invisible formatting character (bidi controls,
-  U+FEFF, U+2060–U+2064, U+2028, U+2029). Zero-width joiners and tag characters stay valid. A refusal is
-  `bad-parameter`, exit 2, `charged: no`, `next_action: fix_input`; the CLI `--json` error and
-  the MCP envelope gain an `errors` member of `{field, rule, limit}`, and the value is never
-  echoed. Lookups (`character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the pinned
-  project) refuse only an empty name. `character create --name` with a blank value now
-  reports `bad-parameter` with this rule instead of the former usage message.
+  `project rename`, a `--project-name` or `GFLOW_CLI_PROJECT_NAME` that titles a new project
+  (and the MCP generation tools' `project_name`), `character create --name` (and
+  `gflow_character_create`), and an entity character's `name` in a movie manifest (and
+  `gflow_movie_run`) strip the value, then refuse it when it is empty, over 255 code points
+  (gflow's cap; Flow stores longer titles), or holds a control character, a lone surrogate, or
+  an invisible formatting character (bidi controls, U+FEFF, U+2060–U+2064, U+2028, U+2029).
+  Zero-width joiners and tag characters stay valid. A refusal is `bad-parameter`, exit 2,
+  `charged: no`, `next_action: fix_input`, including for queued MCP work; the CLI `--json`
+  error and the MCP envelope gain an `errors` member of `{field, rule, limit}`, and the value
+  is never echoed. Lookups (`character show/rm --name`) refuse only an empty name, and a
+  `GFLOW_CLI_PROJECT_NAME` naming the pinned project is not checked. `character create
+  --name` with a blank value now reports `bad-parameter` with this rule instead of the former
+  usage message, and the MCP envelope's title for it is `Invalid Parameter` instead of
+  `Blank Name`. `video extend --dry-run` does not resolve the project, so it does not check
+  the title.
 - **`gflow data sync --names` syncs project titles on flow.google.com.** A project renamed in
   Flow now shows its new title in the local catalog (`gflow data`, `project show`). The command
   pages through Flow's own project listing (`UpteDb`, 100 projects per call) with a direct read

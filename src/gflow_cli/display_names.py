@@ -56,7 +56,8 @@ def check_name(value: str, *, field: str) -> str:
     """*value* stripped, or :class:`NameRuleError` for a value gflow must not create."""
     name = check_lookup_name(value, field=field).strip()
     for char in name:
-        if ord(char) in _INVISIBLE or unicodedata.category(char) == "Cc":
+        # Cs: a lone surrogate (POSIX argv with invalid bytes) cannot be encoded for Flow.
+        if ord(char) in _INVISIBLE or unicodedata.category(char) in ("Cc", "Cs"):
             raise NameRuleError(
                 field,
                 "forbidden_character",

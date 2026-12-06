@@ -843,11 +843,6 @@ def t2i(  # NOSONAR
         model,
         count,
     )
-    # --tool now works on the batch path too (PR2): apply each tool per prompt
-    # before submission (sequential Gemini calls, never fatal). Validation of an
-    # unknown tool/style raises a UsageError here, before any browser opens.
-    if tool_specs:
-        batch_prompts = _apply_tools_to_batch_prompts(batch_prompts, tool_specs)
     _execute_t2i_batch(
         batch_prompts,
         count,
@@ -858,6 +853,7 @@ def t2i(  # NOSONAR
         jitter_spec,
         project_id,
         project_name,
+        tool_specs,
     )
 
 
@@ -933,6 +929,7 @@ def _execute_t2i_batch(
     jitter_spec: str | None = None,
     project_id: str | None = None,
     project_name: str | None = None,
+    tool_specs: tuple[str, ...] = (),
 ) -> None:
     """Run a multi-prompt t2i batch and print the summary table.
 
@@ -942,6 +939,10 @@ def _execute_t2i_batch(
     jitter_range = resolve_jitter_range(jitter_spec)
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
+    # --tool rewrites each prompt (sequential LLM calls, never fatal) after the project
+    # title passed the name rule (#1808); an unknown tool/style is a UsageError here.
+    if tool_specs:
+        batch_prompts = _apply_tools_to_batch_prompts(batch_prompts, tool_specs)
     provider_dir = _make_provider_dir(profile_name)
     settings = get_settings()
     output_dir = resolve_batch_output_dir(

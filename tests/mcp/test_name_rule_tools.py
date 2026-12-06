@@ -104,3 +104,24 @@ async def test_a_character_lookup_refuses_only_an_empty_name(
         mcp_server, "gflow_character_show", {"project": _PROJECT_ID, "name": " "}
     )
     assert payload["error"]["errors"] == [{"field": "name", "rule": "required", "limit": 1}]
+
+
+def test_a_refused_name_in_queued_work_fails_as_bad_parameter() -> None:
+    # A task queued before the rule, or a manifest edited after queuing, fails as input (#1808).
+    from gflow_cli.display_names import NameRuleError
+    from gflow_cli.worker.daemon import _error_payload_for  # pyright: ignore[reportPrivateUsage]
+
+    payload = _error_payload_for(
+        NameRuleError("characters[0].name", "forbidden_character", None, "has U+202E.")
+    )
+
+    assert payload["type"] == "https://gflow-cli.dev/errors/bad-parameter"
+    assert (payload["exit_code"], payload["charged"], payload["next_action"]) == (
+        2,
+        "no",
+        "fix_input",
+    )
+    assert payload["retryable"] is False
+    assert payload["errors"] == [
+        {"field": "characters[0].name", "rule": "forbidden_character", "limit": None}
+    ]

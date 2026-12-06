@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import structlog
 
-from gflow_cli import telemetry
+from gflow_cli import json_output, telemetry
 from gflow_cli._cli_helpers import (
     image_visibility,
     slugify_project_name,
@@ -49,6 +49,7 @@ from gflow_cli.data.recorder import (
 from gflow_cli.data.redaction import redact_error_detail
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
+from gflow_cli.display_names import NameRuleError
 from gflow_cli.error_docs import cli_docs_pointer
 from gflow_cli.errors import (
     DataIntegrityError,
@@ -115,6 +116,11 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
         if "detail" in error_payload:
             error_payload["detail"] = redact_error_detail(str(error_payload["detail"]))
         return error_payload
+    if isinstance(exc, NameRuleError):  # #1808: queued input the rule refuses, not a crash
+        problem = json_output.preflight_payload(
+            str(exc), kind="bad-parameter", cls="NameRuleError", errors=[exc.member()]
+        )["error"]
+        return {**problem, "status": 400, "retryable": False}
     unknown_type = "https://gflow-cli.dev/errors/unknown"
     return {
         "type": unknown_type,

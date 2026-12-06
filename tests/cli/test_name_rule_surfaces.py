@@ -127,7 +127,8 @@ _JSON_SURFACES = [s for s in _SURFACES if s != "movie run"]
 def _invoke(args: list[str], env: dict[str, str | None] | None = None) -> tuple[Result, str]:
     from gflow_cli.cli import main
 
-    with structlog.testing.capture_logs() as logs:
+    # main's configure_logging() would replace capture_logs' processors and capture nothing.
+    with patch("gflow_cli.cli.configure_logging"), structlog.testing.capture_logs() as logs:
         result = CliRunner().invoke(main, args, env=env, catch_exceptions=False)
     return result, repr(logs)
 
@@ -250,3 +251,19 @@ def test_video_extend_refuses_the_name_before_asking_to_submit(
 
     assert result.exit_code == 2, result.output
     assert "Submit" not in result.output
+
+
+def test_a_t2i_batch_refuses_the_name_before_any_tool_rewrite(
+    tmp_path: Path, image: Path, no_flow: None
+) -> None:
+    from gflow_cli.cli import main
+
+    with patch("gflow_cli.cli_image._apply_tools_to_batch_prompts") as rewrite:
+        result = CliRunner().invoke(
+            main,
+            ["image", "t2i", "a", "b", "--tool", "creative-director", "--project-name", BAD]
+            + ["--profile", "probe"],
+        )
+
+    assert result.exit_code == 2, result.output
+    rewrite.assert_not_called()
