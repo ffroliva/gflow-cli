@@ -101,7 +101,8 @@ class ElevenLabsSoundGenerator:
                 attribution="",
                 cost=None if cost is None else Cost(cost, "credits"),
                 requested_seconds=sound.seconds,
-                # The provider returns the requested length (measured exact at 2 s).
+                # shortcut: records the requested length, measured exact only at 2 s; a source
+                # that trims or loops its audio must measure the delivered file instead.
                 delivered_seconds=sound.seconds,
                 public_url=None,
             ),

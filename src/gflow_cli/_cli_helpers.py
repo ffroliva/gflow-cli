@@ -546,12 +546,13 @@ _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
-    """Record whether a leaf command submits a Flow generation (#1203).
+    """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 
     Goes OUTERMOST, above ``@<group>.command(...)``, so it marks the Command object.
-    True means a new generation is submitted: a video spends Veo credits, an image spends
-    the daily image quota. Every leaf needs a decision; ``tests/cli/test_help_json.py``
-    fails on an undecorated one.
+    True means a new generation is submitted that the user pays for: a video spends Veo
+    credits, an image spends the daily image quota, and ``audio generate`` spends the
+    provider credits of the user's ElevenLabs account (#1797). Every leaf needs a decision;
+    ``tests/cli/test_help_json.py`` fails on an undecorated one.
     """
 
     def mark(cmd: _CommandT) -> _CommandT:

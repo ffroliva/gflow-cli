@@ -106,7 +106,8 @@ off switch of an on/off pair such as `--on/--off`), `type` (`flag` for an on/off
 params are read from the CLI itself, so they cannot drift. `spends_credits` is set by hand on
 each command, and a test fails when a command has none or when it disagrees with the MCP
 server's spend gate. A bare group that runs on its own, such as `gflow auth`, is listed as a
-command too. **`spends_credits` is `true` for a command that submits a new Flow generation**: the
+command too. **`spends_credits` is `true` for a command that spends the user's credits on Flow
+or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
 generations too, and images bill the daily image quota rather than credits. Reads, exports

@@ -29,8 +29,9 @@ REPO = Path(__file__).resolve().parents[2]
 # Snapshot of every leaf and its `spends_credits` decision. Paths and the decision only,
 # never help prose, so a wording edit does not break it. A new command fails here AND in
 # the coverage test below until it carries `@spends_credits(True|False)`.
-# Rule: True means the command submits a new Flow generation (video spends Veo credits,
-# image spends the daily image quota). Reads, exports, upscales and local work are False.
+# Rule: True means the command spends the user's credits on Flow or another provider (video
+# spends Veo credits, image spends the daily image quota, `audio generate` spends ElevenLabs
+# credits). Reads, exports, upscales and local work are False.
 EXPECTED_TREE: dict[str, bool] = {
     "audio narrate": False,
     "audio generate": True,
@@ -259,9 +260,17 @@ def test_plain_help_is_unchanged() -> None:
 def test_every_leaf_has_a_spends_credits_decision() -> None:
     undecided = [" ".join(p) for p, c, _ in cli_leaves(main) if spends_credits_decision(c) is None]
     assert not undecided, (
-        "Decorate these commands with @spends_credits(True) if they submit a Flow "
-        f"generation, else @spends_credits(False): {undecided}"
+        "Decorate these commands with @spends_credits(True) if they spend the user's "
+        f"credits on Flow or another provider, else @spends_credits(False): {undecided}"
     )
+
+
+def test_the_spend_mark_is_defined_to_cover_provider_credits() -> None:
+    # `audio generate` is True while spending no Flow credit, so the definition must say so.
+    usage = (Path(__file__).parents[2] / "docs" / "USAGE.md").read_text(encoding="utf-8")
+    definition = "spends the user's credits on Flow or another provider"
+    assert definition in " ".join((spends_credits.__doc__ or "").split())
+    assert definition in " ".join(usage.split())
 
 
 def test_tree_snapshot() -> None:
