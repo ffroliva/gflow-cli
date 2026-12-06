@@ -288,18 +288,20 @@ def _default_generator(settings: Settings) -> SoundGenerator:
 
 
 def _publish(path: Path, data: bytes) -> None:
-    """Write beside *path*, then rename, so a later run never keeps a partial sound.
+    """Write a fresh file, rename it to ``<file>.part``, then to *path*.
 
-    The sound is paid for once it arrives: when only the rename fails, its bytes stay in the
-    ``.part`` file, because generating it again would charge for it again.
+    The sound is paid for once it arrives, so no failing step drops paid bytes: a failed write
+    removes only its own partial file, never a ``.part`` an earlier run left, and a failed
+    rename leaves the bytes in the file it could not rename. Generating again charges again.
     """
     part = path.with_name(f"{path.name}.part")
+    fresh = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
     try:
-        part.write_bytes(data)
+        fresh.write_bytes(data)
     except OSError as exc:
-        part.unlink(missing_ok=True)
+        fresh.unlink(missing_ok=True)
         error = ConfigurationError(
-            f"Could not write {part}; the sound was charged and is lost.",
+            f"Could not write {fresh}; the sound was charged and was not saved.",
             charged="yes",
             remediation_hint=(
                 "Free disk space or fix the folder's permissions; "
@@ -307,18 +309,21 @@ def _publish(path: Path, data: bytes) -> None:
             ),
         )
         raise _NotPublishedError(error, None) from exc
+    held = fresh
     try:
+        os.replace(fresh, part)
+        held = part
         os.replace(part, path)
     except OSError as exc:
         error = ConfigurationError(
-            f"Could not rename {part} to {path.name}; the paid sound is kept in {part}.",
+            f"Could not rename {held} to {path.name}; the paid sound is kept in {held}.",
             charged="yes",
             remediation_hint=(
-                f"Close any program holding {path.name}, then rename {part.name} to "
+                f"Close any program holding {path.name}, then rename {held.name} to "
                 f"{path.name}; generating the sound again is charged again."
             ),
         )
-        raise _NotPublishedError(error, part) from exc
+        raise _NotPublishedError(error, held) from exc
 
 
 def _write_atomically(path: Path, data: bytes, *, charged: Literal["no", "yes"]) -> None:

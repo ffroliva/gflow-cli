@@ -281,6 +281,34 @@ def test_a_forced_sound_whose_rename_fails_keeps_the_earlier_provenance(
     assert door["failed_attempt"]["part"] == str(sounds / "door.mp3.part")
 
 
+def test_a_failed_write_says_the_charged_sound_was_not_saved_and_keeps_an_earlier_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    sounds = tmp_path / "sounds"
+    sounds.mkdir()
+    (sounds / "door.mp3.part").write_bytes(b"paid earlier")
+    real_write = Path.write_bytes
+
+    def refuse_sound(self: Path, data: bytes) -> int:
+        if "door.mp3" in self.name:
+            raise OSError("disk full")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", refuse_sound)
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "yes"
+    assert "was charged and was not saved" in report.halted.detail
+    assert report.spent == 20
+    assert (sounds / "door.mp3.part").read_bytes() == b"paid earlier"
+    assert not list(sounds.glob("*.tmp"))  # its own partial file is removed
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "failed"
+    assert door["failed_attempt"]["cost"] == {"amount": 20, "unit": "credits"}
+    assert door["failed_attempt"]["part"] is None
+
+
 def test_the_default_generator_reads_the_key_from_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
