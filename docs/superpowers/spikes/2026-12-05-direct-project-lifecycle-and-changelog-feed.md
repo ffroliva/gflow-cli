@@ -51,6 +51,23 @@ The direct writes still hold on the current build.
 
 Reading every project title costs one direct call per 100 projects.
 
+**Page size limit and the last page ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), same day, same account).**
+[`scripts/dev/spike_project_listing_page_size.py`](../../../scripts/dev/spike_project_listing_page_size.py),
+read only:
+
+- Page sizes 200, 500 and 1000 answer HTTP 200 with an error frame (code 3) and no rows; 100 is
+  the largest size measured to work. Sizes between 101 and 199 were not tried.
+- Paging at 100 from the first page read 2,198 projects in 22 pages with no repeated id. The
+  next token is 28 or 24 characters long, so its length is not fixed.
+- The last page is `[rows]`, with no token slot. Sending a token that is not one Flow issued
+  returns an empty frame, `[]`.
+- Flow answers each 100-row page in about 3 s (the cookie read takes about 0.1 s), against the
+  5 s budget of the direct credits read.
+- Untitled projects: over the same 2,198-project listing, a read-only count found every row's
+  title slot a non-blank string; none was null, empty, whitespace, equal to or containing its
+  project id, or contained "untitled" in any case. No untitled placeholder was observed, so the
+  title sync keeps skipping a missing or blank title and needs no placeholder filter.
+
 ### 3. Changelog feed
 
 `spike_changelog_feed.py`:
