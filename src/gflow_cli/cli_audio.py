@@ -176,8 +176,10 @@ def narrate_command(
     type=click.IntRange(min=0),
     default=None,
     help=(
-        "Stop before a request that would bring the run's provider cost over this cap, "
-        "counted in the provider's own unit (ElevenLabs credits)."
+        "Cap the run's provider cost, in the provider's own unit (ElevenLabs credits). A "
+        "request is refused when its estimated cost would bring the run over the cap; a reply "
+        "that charges more than its estimate can pass the cap by the difference, and the run "
+        "then stops."
     ),
 )
 @output_format_option()
