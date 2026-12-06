@@ -106,7 +106,7 @@ class CharacterSurface(MediaEditSurface):
             url = f"{routes.PROJECT_INITIAL_DATA_URL}?input={quote(trpc_input, safe='')}"
             try:
                 data = await self._get_json(url, route_name="projectInitialData")
-                chars = parse_characters(_unwrap_trpc(data, read_only=True))
+                chars = parse_characters(_unwrap_trpc(data))
                 route = "projectInitialData"
             except (AuthExpiredError, WireFormatError) as exc:
                 if not migrated_read or not self._labs_project_route_refused(

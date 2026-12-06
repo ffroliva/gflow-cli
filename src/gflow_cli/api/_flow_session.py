@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 import structlog
 from playwright.async_api import BrowserContext, Page, Playwright
 
-from gflow_cli._errors.base import Charged, NextAction
 from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api._retry import MAX_ATTEMPTS, parse_retry_after, post_with_retry
 from gflow_cli.api.generation_route import Route, plan_visibility
@@ -245,9 +244,7 @@ def _labs_rpc_retired_hint(body_text: str, *, route: str) -> str | None:
     )
 
 
-def _raise_for_non_retryable(
-    resp: Any, body_text: str, *, route: str, read_only: bool = False
-) -> None:
+def _raise_for_non_retryable(resp: Any, body_text: str, *, route: str) -> None:
     """Classify a response that survived the retry loop.
 
     Called on responses that EITHER succeeded (2xx) OR fell through with a
@@ -314,20 +311,18 @@ def _raise_for_non_retryable(
     if 400 <= resp.status < 500:
         detail = sanitized_msg if sanitized_msg else f"HTTP {resp.status} on 4xx fallthrough"
         retired_hint = _labs_rpc_retired_hint(body_text, route=route)
-        charged: Charged | None = "no" if (read_only or retired_hint is not None) else None
-        next_action: NextAction | None = (
-            ("none" if retired_hint is not None else "fix_input") if charged == "no" else None
-        )
+        # A retired route did nothing, and no caller action revives it (#1810). None
+        # keeps the class defaults for every other 4xx (#875).
+        retired = retired_hint is not None
         raise WireFormatError(
             detail=detail,
             status=resp.status,
             instance=instance,
             route=route,
-            # None keeps the class default for every other 4xx (#875).
             remediation_hint=retired_hint,
             discovery=_build_wire_format_discovery(resp, body_text, route),
-            charged=charged,
-            next_action=next_action,
+            charged="no" if retired else None,
+            next_action="none" if retired else None,
         )
 
 
@@ -1047,7 +1042,7 @@ class FlowSession:
 
         resp = await self._run_with_aisandbox_retry(attempt, route=route, is_aisandbox=is_aisandbox)
         text = await resp.text()
-        _raise_for_non_retryable(resp, text, route=route, read_only=True)
+        _raise_for_non_retryable(resp, text, route=route)
         try:
             return json.loads(text)
         except json.JSONDecodeError as e:
@@ -1057,8 +1052,6 @@ class FlowSession:
                 instance=_make_instance(),
                 route=route,
                 discovery=_build_wire_format_discovery(resp, text, route),
-                charged="no",
-                next_action="none",
             ) from e
 
     async def _run_with_retry(self, attempt: Any, *, route: str, billed: bool = False) -> Any:

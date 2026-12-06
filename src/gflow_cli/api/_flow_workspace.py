@@ -16,7 +16,6 @@ from urllib.parse import quote
 
 import structlog
 
-from gflow_cli._errors.base import Charged, NextAction
 from gflow_cli.api import routes
 from gflow_cli.api._engine import retryable_engine_errors
 from gflow_cli.api.dto import (
@@ -186,7 +185,7 @@ async def validate_video_file(video_path: Path) -> None:
         raise ValueError(msg)
 
 
-def _unwrap_trpc(data: Any, *, read_only: bool = False) -> JsonObject:
+def _unwrap_trpc(data: Any) -> JsonObject:
     """Unwrap the tRPC envelope ``result.data.json`` and return the inner dict.
 
     Only the standard tRPC v10 shape is accepted:
@@ -202,14 +201,10 @@ def _unwrap_trpc(data: Any, *, read_only: bool = False) -> JsonObject:
     Raises :class:`~gflow_cli.errors.WireFormatError` when the envelope is
     malformed or when the extracted payload is not a dict.
     """
-    charged: Charged | None = "no" if read_only else None
-    next_action: NextAction | None = "none" if read_only else None
     if not isinstance(data, dict):
         raise WireFormatError(
             detail=f"tRPC response is not a dict; got {type(data).__name__}",
             route="tRPC",
-            charged=charged,
-            next_action=next_action,
         )
     data_dict = cast("JsonObject", data)
     result = data_dict.get("result")
@@ -217,8 +212,6 @@ def _unwrap_trpc(data: Any, *, read_only: bool = False) -> JsonObject:
         raise WireFormatError(
             detail="tRPC reply missing 'result' dict",
             route="tRPC",
-            charged=charged,
-            next_action=next_action,
         )
     result_dict = cast("JsonObject", result)
     data_obj = result_dict.get("data")
@@ -226,8 +219,6 @@ def _unwrap_trpc(data: Any, *, read_only: bool = False) -> JsonObject:
         raise WireFormatError(
             detail="tRPC reply missing result.data dict",
             route="tRPC",
-            charged=charged,
-            next_action=next_action,
         )
     data_obj_dict = cast("JsonObject", data_obj)
     inner: Any = data_obj_dict.get("json")
@@ -235,8 +226,6 @@ def _unwrap_trpc(data: Any, *, read_only: bool = False) -> JsonObject:
         raise WireFormatError(
             detail=f"tRPC reply missing result.data.json dict; got {type(inner).__name__}",
             route="tRPC",
-            charged=charged,
-            next_action=next_action,
         )
     return cast("JsonObject", inner)
 
@@ -399,7 +388,7 @@ class WorkspaceSurface(FlowSession):
         trpc_input = json.dumps({"json": {"projectId": project_id}}, separators=(",", ":"))
         url = f"{routes.PROJECT_INITIAL_DATA_URL}?input={quote(trpc_input, safe='')}"
         data = await self._get_json(url, route_name="projectInitialData")
-        inner = _unwrap_trpc(data, read_only=True)
+        inner = _unwrap_trpc(data)
         agent_info = inner.get("agentInfo")
         typed = cast("JsonObject", agent_info) if isinstance(agent_info, dict) else None
         return ProjectBrief.from_agent_info(typed)
@@ -703,7 +692,7 @@ class WorkspaceSurface(FlowSession):
 
         resp = await self._run_with_retry(attempt, route=route)
         text = await resp.text()
-        _raise_for_non_retryable(resp, text, route=route, read_only=True)
+        _raise_for_non_retryable(resp, text, route=route)
         # Single-channel rule (docs/SECURITY.md): id + size only — never
         # display names / captions.
         logger.info(
@@ -720,8 +709,6 @@ class WorkspaceSurface(FlowSession):
                 instance=_make_instance(),
                 route=route,
                 discovery=_build_wire_format_discovery(resp, text, route),
-                charged="no",
-                next_action="none",
             ) from e
         if not isinstance(parsed, dict):
             raise WireFormatError(
@@ -729,7 +716,5 @@ class WorkspaceSurface(FlowSession):
                 status=resp.status,
                 instance=_make_instance(),
                 route=route,
-                charged="no",
-                next_action="none",
             )
         return cast("JsonObject", parsed)
