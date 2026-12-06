@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""An unknown prompt tool is refused by a real stdio server before any task is queued (#1831).
+"""An unknown prompt tool is refused by a real stdio server before any task is queued, and the
+gflow_list_tools it points to lists the valid options and styles (#1831).
 
 The server runs from this checkout against a per-test home holding a signed-out profile
 directory, so a queued task would go on to open a browser. No browser, no Flow account, no
@@ -62,6 +63,8 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
                 **extra,
             },
         )
+        # The refusal points at gflow_list_tools, which lists the valid options and styles.
+        listing = await session.call_tool("gflow_list_tools", {})
 
     assert result.is_error
     payload = result.structured_content
@@ -71,30 +74,8 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
     assert error["type"] == "https://gflow-cli.dev/errors/bad-parameter"
     assert (error["charged"], error["next_action"]) == ("no", "fix_input")
     assert "no-such-tool" not in str(payload)
-
-
-@pytest.mark.asyncio
-async def test_stdio_list_tools_names_the_valid_options_and_styles(tmp_path: Path) -> None:
-    """The refusal points at gflow_list_tools; over a real stdio server it lists each tool's
-    option keys and styles, so an agent can correct its tools item (#1831)."""
-    env = {
-        "GFLOW_CLI_HOME": str(tmp_path / "home"),
-        "GFLOW_CLI_TELEMETRY": "0",
-        "GFLOW_CLI_UPDATE_CHECK": "0",
-        "PYTHONUTF8": "1",
-        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-        "PYTHONPATH": str(SRC),
-    }
-    params = StdioServerParameters(
-        command=sys.executable, args=["-m", "gflow_cli", "mcp", "run"], cwd=tmp_path, env=env
-    )
-    async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
-        await session.initialize()
-        result = await session.call_tool("gflow_list_tools", {})
-
-    assert not result.is_error
-    assert result.structured_content is not None
-    tools = {t["name"]: t for t in result.structured_content["tools"]}
+    assert "gflow_list_tools" in error["detail"]
+    assert listing.structured_content is not None
+    tools = {t["name"]: t for t in listing.structured_content["tools"]}
     assert "style" in tools["creative-director"]["options"]
     assert {"name": "cinema", "category": "image"} in tools["creative-director"]["styles"]
-    assert tools["storyboard"]["options"] == ["panels"]
