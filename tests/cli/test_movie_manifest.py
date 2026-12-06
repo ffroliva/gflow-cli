@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.composition import Scene, StyleSpec
+from gflow_cli.display_names import NameRuleError
 from gflow_cli.errors import ConfigurationError
 from gflow_cli.movie_manifest import (
     CharacterState,
@@ -254,6 +255,66 @@ ref = ["./fog.png"]
         assert c.identity == "entity"
         assert c.face_prompt == "a face"
 
+    def test_a_text_character_name_is_not_held_to_the_name_rule(self, tmp_path: Path) -> None:
+        # Only an entity character is created in Flow (#1808); a text name is prompt words.
+        name = "x" * 300
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                f'[[characters]]\nname = "{name}"\n'
+                '[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        assert name in MovieManifest.from_toml_path(path).characters
+
+    def test_an_entity_character_name_is_held_to_the_name_rule(self, tmp_path: Path) -> None:
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                f'[[characters]]\nname = "{"x" * 300}"\nidentity = "entity"\n'
+                'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        manifest = MovieManifest.from_toml_path(path)  # parsing never refuses a name (#1808)
+        with pytest.raises(NameRuleError) as info:
+            manifest.check_new_character_names(set())
+        assert info.value.member()["field"] == "characters[0].name"
+
+    def test_a_character_the_state_recorded_resumes_whatever_its_name(self, tmp_path: Path) -> None:
+        # A manifest written before the rule, whose entity Flow already holds, must still
+        # reach its recorded (billed) scenes.
+        name = "x" * 300
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                f'[[characters]]\nname = "{name}"\nidentity = "entity"\n'
+                'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        MovieManifest.from_toml_path(path).check_new_character_names({name})
+
+    def test_a_blank_entity_character_name_takes_the_rules_required_error(
+        self, tmp_path: Path
+    ) -> None:
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                '[[characters]]\nname = "  "\nidentity = "entity"\n'
+                'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        with pytest.raises(NameRuleError) as info:
+            MovieManifest.from_toml_path(path).check_new_character_names(set())
+        assert info.value.member() == {
+            "field": "characters[0].name",
+            "rule": "required",
+            "limit": 1,
+        }
+
 
 # ---------------------------------------------------------------------------
 # MovieManifest — invalid inputs
@@ -372,8 +433,25 @@ variant="white"
                 '[[scenes]]\nid = "s"\naction = "z"\n'
             ),
         )
-        with pytest.raises(ConfigurationError, match="Duplicate character"):
+        with pytest.raises(ConfigurationError, match=r"characters\[1\]\.name repeats") as info:
             MovieManifest.from_toml_path(path)
+        assert "Alice" not in str(info.value)  # an unchecked name is never quoted (#1808)
+
+    def test_a_variant_error_never_quotes_an_entity_name(self, tmp_path: Path) -> None:
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                '[[characters]]\nname = "SECRET-NAME"\nidentity = "entity"\n'
+                'face_prompt = "a face"\n'
+                '[[scenes]]\nid = "s"\naction = "z"\ncharacters = ["SECRET-NAME"]\n'
+                'speaker = "SECRET-NAME"\n'
+                'line = "hi"\nvariant = "coat"\n'
+            ),
+        )
+        with pytest.raises(ConfigurationError, match="is not a variant") as info:
+            MovieManifest.from_toml_path(path)
+        assert "SECRET-NAME" not in str(info.value)
 
     def test_duplicate_scene_id_raises(self, tmp_path: Path) -> None:
         path = _write_toml(

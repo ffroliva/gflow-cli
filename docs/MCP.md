@@ -196,11 +196,12 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 * `gflow_character_voices()`: Lists the preset voices available for Character TTS (name, description, sample URL). A static in-process lookup — no network, no browser, no profile, no cost. Call it to pick a valid voice name.
 * `gflow_list_projects(profile, limit, offset)`: Queries the SQLite catalog for recent generation folders, paginated — the response carries `count` (rows in this page), `offset`, `has_more`, and `next_offset` (pass it back as `offset` for the next page; `null` on the last page).
 * `gflow_usage_stats(weeks)`: Summarize local gflow-cli usage statistics over the last N weeks (default 12, range 1..53). Returns command invocation counts across surfaces from local telemetry (or null when telemetry is off) and generation counts by command, model, status, and month from the local catalog. Its `telemetry` block includes `state`, `switch`, `upload` (`enabled` and `reason`), and the current report (#1164). The tool reads local data and spends no credits; like other MCP calls, its telemetry hook may start a separate weekly upload when eligible. MCP does not expose telemetry `on` or `off`; those controls are CLI-only by design.
+* `gflow_feedback(incident_id)`: Drafts a GitHub issue from the newest complete local incident bundle, or from `incident_id` (1-80 letters, digits, `_` or `-`; anything else is a `bad-parameter` error before any file is read). Returns `{status, title, body, url}`, the same draft as `gflow feedback --json`: allow-listed manifest fields only (versions, OS, command and flag names, error class, exit code, Flow host), each checked against the values gflow writes, never a prompt, path, project or media id, token or error text; the incident id is a local correlation id. The `url` opens the repository's Bug report form, prefilled. It reads local files only, sends no incident data, has no parameter that files the issue and spends no credits; like other MCP calls, its telemetry hook may start the separate weekly usage upload when eligible. No bundle is a `configuration` error (CLI exit 11) naming `GFLOW_CLI_INCIDENT_CAPTURE`. Over `gflow serve`, a remote client can read this allow-listed metadata (#1803).
 * `gflow_check_media(media_id, profile)`: Reads the catalog row to resolve the profile and project, then opens the clip's Flow route and reads the same generation record used by `gflow data download`. It does not download the clip or spend credits. Returns `status: "ok"` as the MCP envelope and the CLI result fields `media_id`, `state`, `profile`, `project_id`, `workflow_id`, `flow_status`, `failure_message`, `local_state`, `catalog_status` and `local_files`. `state` is Flow's answer (`generated`, `still_running`, `failed`, `unknown` or `not_found_on_flow`); an unreadable reply on every load, or an error reply in place of a record, raises the typed wire-format error rather than reporting absence. A clip in Flow's Trash still reads as `generated`, since Trash keeps it restorable. The check waits for other work of this server on the same profile. `local_state` gives an existing local file priority (`stored`), then a successful asset status (`generated_not_stored`), then failed or pending catalog state. An ID missing from the catalog or ambiguous across profiles returns the standard error envelope.
 * `gflow_download_media(media_id, out_dir, profile)`: Fetches an already-generated video by its Flow media ID and writes it to disk, like `gflow download` or `gflow data download` — the recovery path for a generation that was billed but whose download failed. Spends no credits. The bytes are verified against the size Flow reports before the file is written, and the catalog's `local_files` row is updated. Returns `path`, `bytes`, `media_id`, `workflow_id`, `project_id` and `profile`. The transfer retries a dropped connection internally ([#895](https://github.com/ffroliva/gflow-cli/issues/895)), so a failure marked `retryable` means pause and call again — not immediately, and not in a tight loop: each call opens a browser under a per-profile lease, and a second concurrent call fails on that lease instead (exit 11).
 * `gflow_upscale_image(media_id, scale, project, out_dir, profile)`: Upscales an already-generated image to 2K or 4K; it opens a headed browser under `auto` (a headless 2K upscale was refused as unusual activity on one of two accounts, #1554). `scale` is `2k` or `4k` (4K requires Ultra; Pro accounts support 2K). A scale the download menu does not list is exit 22 (`upscale-unavailable`), naming the listed scales. 2K spends zero Flow credits. No-spend mode refuses 4K before profile lookup with a `configuration` error (403, `charged: no`, `next_action: fix_input`). Outside no-spend mode, a 4K refusal from Flow reports `charged: maybe` and `next_action: reconcile` because the credit cost is unmeasured.
 * `gflow_upscale_video(media_id, scale, project, out_dir, profile, browser_visibility)`: Upscales or exports an already-generated video to 4K Ultra (spends credits), 1080p Full HD, downloads it at 720p (the original, or for a clip with a smaller original Flow's 720p upscale), or exports a 270p animated GIF. `scale` is `4k`, `1080p`, `720p`, or `270p`. Flow decides which scales each clip offers (a Veo 3.1 Lite clip lists no 1080p; `4k` requires Flow Ultra); a scale the clip's download menu does not list returns `UpscaleUnavailableError` (exit 22) naming the listed scales (#1338). With `scale` omitted, the tool exports 1080p, else 720p, else the 270p GIF, whichever the clip's menu lists enabled (never `4k`, which needs an explicit `scale`), and the result's `scale` names the scale exported (#1344). Driven on `flow.google.com` only; 1080p was measured free (2026-10-07), as were 720p and the 270p GIF (2026-11-29) while 4K spends credits (measured 50 credits on Omni 1.2 Flash, 2026-11-23). A 1080p upscale of a clip the local catalog records as Omni 1.2 Flash, 4 s, 16:9 goes over direct HTTP with a headless browser that only mints the reCAPTCHA token; 1080p planned through the menu drives it in a headed browser. The result names the `route` the upscale took (`ui` when a planned direct attempt fell back to the menu) and the `visibility`. Under `auto`, the download-menu scales (720p, 270p, and 4K unmeasured) run in a headless browser (#1554).
-* `gflow_list_tools()`: Lists the prompt tools (name/title/description/category) accepted by the generate tools' `tools` param. Each `tools` item is `{"name": <slug>, "options": {...}}`, e.g. `[{"name": "creative-director"}]`. If a requested expansion falls back, completed and failed task replies include a `prompt_tool_fallback` warning and continue with the original prompt.
+* `gflow_list_tools()`: Lists the prompt tools (name/title/description/category) accepted by the generate tools' `tools` param. Each `tools` item is `{"name": <slug>, "options": {...}}`, e.g. `[{"name": "creative-director"}]` or `[{"name": "storyboard", "options": {"panels": "6"}}]` (integers 1 to 20, default 4). If a requested expansion falls back, completed and failed task replies include a `prompt_tool_fallback` warning and continue with the original prompt.
 * `gflow_list_models(profile, refresh)`: The image and video model catalog, the same object as `gflow models --json` ([#883](https://github.com/ffroliva/gflow-cli/issues/883)); each model entry is what `gflow models show <id> --json` prints ([#1196](https://github.com/ffroliva/gflow-cli/issues/1196)): per model `name`, `label` (image: Flow's menu name), the CLI's `--model` `aliases` (the generate tools accept each of them as `model`, plus wider spellings such as `narwhal` or `veo_lite`), `ref_cap`, `default` (image), and `max_duration`, `durations` (video: the clip lengths `duration` accepts for that model), `retires_on` (video: the ISO date Flow retires the model, or `null`; [#1375](https://github.com/ffroliva/gflow-cli/issues/1375)), `retires_on_source` (`"live"` or `"static"`), and `retires_on_observed_at` (UTC ISO-8601 timestamp or `null`). Top-level `provenance` records `{"source": "live" | "static", "observed_at": ...}`. `aspects` and video `tiers` sit on each section (`image` / `video`), not on the per-model entry, so `models show --json` does not carry them. Retirement dates are read from Flow's live `HTrJv` catalog (page-free, cached 24 h per profile under `GFLOW_CLI_HOME`) when direct reads are enabled and a profile is available, falling back to the static table; pass `refresh=true` to bypass a fresh snapshot. Never opens a browser and spends no credits. Built from the same enums the generate tools use, so every alias it lists is accepted back.
 * `gflow_instructions_list(project, profile)`: Lists a project's persistent Agent-Mode instruction cards (live server brief; credits-free).
 * `gflow_instructions_add(project, title, text, refs, enabled, profile)`: Adds a persistent instruction card. Each ref is classified automatically — local image path → uploaded image reference, asset UUID → image reference, anything else → character id/name (mirrors CLI `instructions add --ref`).
@@ -214,6 +215,22 @@ is [BROWSER_MODES](BROWSER_MODES.md).
 * `gflow_media_restore(media_id, project_id, profile)`: Restores a trashed media item back to its Flow project over the wire using batchexecute RPC `pGCYOe`. Credit-free (0 credits). Clears the `metadata.archived` flag, resets `collection_id`, and restores the catalog asset status to `ready`.
 
 CLI↔MCP parity is enforced programmatically: `tests/mcp/test_cli_parity.py` walks every CLI leaf command and fails when one has neither a mapped MCP tool nor an explicit exemption with a stated reason. Note the deliberate asymmetry: `gflow_generate_video` has **no** `instructions` param (unlike `gflow_generate_image`) because the video pipeline (`GenerateVideoRequest` / the worker) has no instructions support — agentic-video is a typed divergence, and a dead parameter would be silently dropped. Both `gflow_generate_image` and `gflow_generate_video` support an `out_file` parameter mirroring the CLI `--out-file` flag (#414, #415, #1158), decoding explicit output destinations in the worker path (legacy `output` parameter removed in #1158). Both tools refuse an output path that names a directory (including the output directory itself) with a 400 `Invalid Output` envelope before anything is queued, as the CLI's `--out-file` refuses one ([#1114](https://github.com/ffroliva/gflow-cli/issues/1114)). Unlike the CLI's `--out-file`, an MCP `out_file` — and the `out_dir` of `gflow_download_media`, `gflow_upscale_image` and `gflow_upscale_video` — must resolve **inside the configured output directory** ([`GFLOW_CLI_OUTPUT_DIR`](CONFIGURATION.md#gflow_cli_output_dir)): a relative value is taken relative to it, and a value that resolves outside it (`..`, an absolute path elsewhere, a link leading out) is refused with a 400 `Invalid Output` / `Invalid out_dir` envelope before anything runs. An MCP client may be steered by untrusted content, so it cannot choose where on disk the server writes; for the same reason a tool that opens a browser profile takes `profile` only as a plain name, never a path ([GHSA-hqfj-4jww-76f2](https://github.com/ffroliva/gflow-cli/security/advisories/GHSA-hqfj-4jww-76f2)). `gflow update` is a considered exemption, not a backlog item: the package manager would replace the venv under a live `gflow mcp run` and write its output onto the JSON-RPC stdout channel — the operator runs it and restarts the server. A read-only twin of `gflow update --check` would be harmless; it is the upgrade path if agents ever need version awareness beyond the `initialize` handshake.
+
+When an image, extend or edit task, or a video task given `project_name`, creates a
+project on `flow.google.com` and Flow keeps a different saved title, its reply includes a warning
+`{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ..., "message": ...}`.
+The generation uses that project.
+
+A `project_name` that titles a new project (`gflow_generate_image`, `gflow_generate_video`,
+`gflow_edit_video`, `gflow_extend_video`), the `name` of `gflow_character_create` and a
+`name` of a manifest character with `identity = "entity"` in `gflow_movie_run` follow the CLI's name rule
+([USAGE.md](USAGE.md)): stripped, then refused when empty, over 255 code points, or holding a
+control character (Unicode Cc), a lone surrogate, a bidi embedding, override or isolate
+(U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, U+2028 or U+2029. Zero-width joiners
+(U+200C, U+200D), the directional marks and tag characters are accepted. The tool returns the `bad-parameter` envelope
+before any Flow request, with an `errors` member of `{"field", "rule", "limit"}` and no echo
+of the value ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).
+`gflow_character_show` looks a name up and refuses only an empty one.
 
 ### Prompts (Orchestration templates)
 * `expand_prompt`: Helps the agent structure simple ideas into Google's official 5-component prompt formula (Subject + Action + Location + Composition + Style) before sending them to the generation tools.
@@ -559,8 +576,8 @@ unauthenticated, which is the local single-user default.
 
 ### OpenAI-compatible image endpoint
 
-`gflow serve` (either transport) also answers `POST /v1/images/generations` in the
-OpenAI Images schema ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
+`gflow serve` (either transport) also answers `POST /v1/images/generations` and
+`POST /v1/images/edits` in the OpenAI Images schema, and `GET /v1/models` as an OpenAI model list ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
 OpenAI SDK code can generate Flow images by changing its base URL:
 
 ```python
@@ -612,6 +629,33 @@ return fewer images than `n`; the response is then still 200 with the images pro
 (they are billed), and the `x-gflow-images-returned` header, present on every 200,
 carries the count, so `data` stays in OpenAI's schema.
 
+`GET /v1/models` lists the four names `model` accepts, one per Flow image model, so a
+client that lists models before it generates (Open WebUI, LibreChat) can pick one:
+`nano2`, `nano-pro`, `nano2-lite`, `image4`, each as OpenAI's model object with
+`owned_by: "google-flow"` and `created: 0`. The list is static, needs no Flow session and
+spends nothing; it sits behind the same daemon token, and other methods are 405.
+`GET /v1/models/{id}` is not served.
+
+`POST /v1/images/edits` is image-to-image: a `multipart/form-data` body as the OpenAI SDK's
+`client.images.edit(image=..., prompt=...)` sends it. Each file under `image` (or `image[]`,
+the SDK's name for a list) becomes a reference image of `gflow_generate_image`, uploaded
+into the project like `gflow image i2i --ref`. `prompt`, `model`, `n`, `size`,
+`response_format` and `stream` take the values in the table above; form strings such as
+`n=2` and `stream=false` are read as their types. Differences:
+
+| Field | Accepted |
+|---|---|
+| `image` / `image[]` | required: 1 or more PNG, JPEG, WebP or GIF files, up to the model's reference cap (10 for `nano2` and `nano-pro`, 3 for `nano2-lite` and `image4`), 50 MiB for the whole body (413 above it) |
+| `mask` | 400 `param: "mask"`: Flow redraws the whole image from the prompt and has no inpainting |
+| `size` | absent or `auto` → the aspect nearest the first image's own shape; otherwise as above |
+
+The uploaded files are written to a temporary folder for the request and deleted when it
+returns. One reference image in a pinned project is a measured headless shape only for
+`nano2`; for `nano-pro`, `nano2-lite` and `image4`, for more references, and for a request
+that has to create a project, the request opens a visible browser
+([BROWSER_MODES](BROWSER_MODES.md)), which fails with exit 28 on a machine without a
+display.
+
 **Contract decision — Flow models only.** The endpoint is a facade over Google Flow, not
 an OpenAI emulator: it speaks OpenAI's request and response schema, but the images come
 from Flow's models. A request naming an OpenAI model (`gpt-image-1`, `dall-e-3`, …) is
@@ -620,9 +664,11 @@ silently substituting one. A caller that keeps OpenAI's model name gets an error
 says what to send instead, and a generation is never billed under a model it did not
 name.
 
-**Request checks.** Every request must be a `POST` (405 otherwise) with
+**Request checks.** `POST /v1/images/generations` must be a `POST` (405 otherwise) with
 `Content-Type: application/json` (415) and a body of at most 4 MiB, the MCP SDK's own
-request-body cap, whether the length is declared or the body is chunked (413). With no token
+request-body cap, whether the length is declared or the body is chunked (413).
+`POST /v1/images/edits` takes `multipart/form-data` (415) and up to 50 MiB, and `GET /v1/models`
+takes no body and skips the Host and Origin checks. With no token
 configured, the route also refuses a non-loopback `Host` (421, DNS rebinding) and a
 non-loopback `Origin` (403): a web page in the user's browser can send a `text/plain`
 POST without a CORS preflight, and these checks keep it from starting a generation.
@@ -842,7 +888,11 @@ there, never to the stdio pipe.
 Include the verbatim `detail` string, the `retryable`/`status` pair, the two cohort
 commands from §6.1, and `gflow --version`. **Redact** account identifiers, cookie and token
 values, and signed media URLs before pasting anything into an issue. If you have an
-incident bundle, say so — but do not paste it: it contains prompts and can contain
-identity-bearing attributes.
+incident bundle, `gflow_feedback` (or `gflow feedback`) drafts the issue from its
+allow-listed manifest fields and returns `{status, title, body, url}`; it reads local files only,
+sends no incident data and cannot file the issue, so hand the `url` to the user: it opens the
+repository's Bug report form, prefilled, for review before submitting. Do not paste the bundle's other files:
+its manifest and JSON journals hold no prompt or raw page text by design, but a screenshot
+under `sensitive/` can show account and media data, so review it before attaching it.
 
 Omni 1.2 uses `model="omni_1_2_flash"` (alias `omni-1.2-flash`), integer durations 3–15 (at most 10 with an `end_frame`: above that Flow drops the end frame and bills a start-only clip, so it is refused before queueing, [#1178](https://github.com/ffroliva/gflow-cli/issues/1178)) and optional 360p/720p. CLI, direct MCP and queued MCP preserve the explicit model and duration. Unavailable account durations fail before Send; no model fallback or rounding is performed.

@@ -16,6 +16,7 @@ from gflow_cli.api.character import VOICES, canonical_voice
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
+from gflow_cli.display_names import check_name
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.character_create import character_create_from_files
@@ -32,8 +33,7 @@ def _check_inputs(
     none = (Path(), None)
     if (bad := common._validate_project(project)) is not None:  # pyright: ignore[reportPrivateUsage]
         return bad, *none
-    if not name.strip():
-        return common._bad_param("Blank Name", "name must not be blank."), *none  # pyright: ignore[reportPrivateUsage]
+    check_name(name, field="name")
     portrait, bad = common._resolve_image_path(image, title="Invalid Image", label="image")  # pyright: ignore[reportPrivateUsage]
     if bad is not None or portrait is None:
         return bad, *none

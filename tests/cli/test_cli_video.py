@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.video import VideoModel
 from gflow_cli.cli_video import video
 from gflow_cli.data.models import AssetKind
@@ -184,6 +185,8 @@ def test_t2v_records_started_then_completed(tmp_path: Path) -> None:
         from gflow_cli.api.client import FlowApiClient
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_video = fake_generate_video
         mock_enter.return_value = fake_client
 
@@ -239,6 +242,8 @@ def test_a_retirement_warning_reaches_stderr_and_leaves_json_stdout_clean(
         from gflow_cli.api.client import FlowApiClient
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_video = fake_generate_video
         enter.return_value = fake_client
         result = runner.invoke(main, ["video", "t2v", "a sunset", "--model", "veo-fast", "--json"])
@@ -292,6 +297,8 @@ def test_t2v_json_emits_clean_machine_readable_result(tmp_path: Path) -> None:
         from gflow_cli.api.client import FlowApiClient
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_video = fake_generate_video
         mock_enter.return_value = fake_client
 
@@ -362,6 +369,8 @@ def test_t2v_json_failed_gen_emits_exactly_one_payload(tmp_path: Path) -> None:
         from gflow_cli.api.client import FlowApiClient
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_video = fake_generate_video
         mock_enter.return_value = fake_client
 
@@ -442,6 +451,8 @@ def test_t2v_records_cloud_storage_info_for_downloaded_video(tmp_path: Path) -> 
         from gflow_cli.api.client import FlowApiClient
 
         fake_client = MagicMock(spec=FlowApiClient)
+
+        fake_client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         fake_client.generate_video = fake_generate_video
         mock_enter.return_value = fake_client
 
@@ -1554,6 +1565,10 @@ class TestVideoProjectFlag:
             from gflow_cli.api.client import FlowApiClient
 
             fake_client = MagicMock(spec=FlowApiClient)
+
+            fake_client.create_project = AsyncMock(
+                return_value=ProjectInfo(project_id="p1", title="t")
+            )
             fake_client.generate_video = fake_generate_video
             mock_enter.return_value = fake_client
 

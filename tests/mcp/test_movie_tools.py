@@ -112,6 +112,20 @@ def test_a_refused_inline_manifest_never_replaces_the_stored_one(world: dict[str
     assert not list(stored.parent.glob("*.pending"))  # the refused staging file is gone
 
 
+def test_an_unreadable_state_file_refuses_without_keeping_the_staged_manifest(
+    world: dict[str, Any],
+) -> None:
+    # The state is read before the name rule runs (#1808), so its error must clean up too.
+    run = world["out"] / "movies" / "corrupt"
+    run.mkdir(parents=True)
+    (run / "movie-state.json").write_text("not json", encoding="utf-8")
+
+    _refused(_call(world, manifest_toml=_manifest(), run_id="corrupt", max_credits=100), "state")
+
+    assert not (run / "movie.toml").exists()
+    assert not list(run.glob("*.pending"))
+
+
 def test_the_worker_rechecks_a_manifest_changed_after_it_was_queued(world: dict[str, Any]) -> None:
     """Defence in depth: a manifest edited on disk after the tool checked it is refused when
     the worker starts, before any browser."""

@@ -136,7 +136,7 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         "preserve source aspect at 720p, and refuse reference_images (exit 11, not ported "
         "yet: download the clip with gflow data download and pass the file). "
         "out_file, if given, must resolve inside the configured output directory. "
-        "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
+        "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

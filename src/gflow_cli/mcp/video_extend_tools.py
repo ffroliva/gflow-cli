@@ -184,7 +184,7 @@ def _preflight_extend_inputs(
         "Drives Flow's Extend control in a headless browser by default; browser_visibility "
         "'headed' shows the window (so does the server's GFLOW_CLI_TRANSPORT=ui_automation). "
         "Spends video credits; returns the local file path to the extended clip, with route "
-        "('ui'), visibility and retried."
+        "('ui'), visibility and retried; warnings may carry project_title_unconfirmed."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

@@ -137,7 +137,7 @@ _VALID_PROJECT = _PROJECT
     ("kwargs", "title"),
     [
         ({"project": "not a project", "name": "Nora"}, "Invalid Project Id"),
-        ({"project": _VALID_PROJECT, "name": "   "}, "Blank Name"),
+        ({"project": _VALID_PROJECT, "name": "   "}, "Invalid Parameter"),
         ({"project": _VALID_PROJECT, "name": "Nora", "image": ""}, "Invalid Image"),
         (
             {"project": _VALID_PROJECT, "name": "Nora", "body_image": "/no/such/body.png"},

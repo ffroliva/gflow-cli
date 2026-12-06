@@ -69,6 +69,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "data sync": False,
     "doctor": False,
     "docs": False,
+    "feedback": False,
     "update": False,
     "movie template": False,
     "movie run": True,

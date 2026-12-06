@@ -235,6 +235,8 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
         return f"Warning: {media} is {got}, not the requested {warning['requested']}."
     if kind == "echoed_reference":
         return f"Warning: {media} is byte-identical to a reference image."
+    if kind == "project_title_unconfirmed":
+        return f"Warning: {warning['message']}"
     return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."
 
 
@@ -583,6 +585,17 @@ class AgentInstruction:
             return f"{first_line[:57]}…" if len(first_line) > 58 else first_line  # noqa: PLR2004
         ref = self.image_media_ids or self.character_ids
         return f"Reference {ref[0][:8]}" if ref else "Instruction"
+
+    def as_card(self) -> dict[str, Any]:
+        """The card's stable JSON shape, shared by `gflow instructions --json` and MCP."""
+        return {
+            "id": self.id,
+            "title": self.resolved_title(),
+            "enabled": self.enabled,
+            "text": self.text,
+            "image_media_ids": list(self.image_media_ids),
+            "character_ids": list(self.character_ids),
+        }
 
 
 def build_agent_brief_cards(

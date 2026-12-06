@@ -1,9 +1,9 @@
 # Development Workflow
 
-> For _contributing_ (TDD, quality gates, commit style, how to add a route) see [CONTRIBUTING.md](../CONTRIBUTING.md).
+> For _contributing_ (TDD, quality gates, commit style, how to add a route) see [CONTRIBUTING.md](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md).
 > This document covers the **internal development process**: branching model, PR protocol, e2e gate, and release pipeline.
 > For scenario-based GitHub PR triage, external fork handling, and SonarCloud
-> decisions, see [docs/GITHUB.md](GITHUB.md).
+> decisions, see [docs/GITHUB.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/GITHUB.md).
 
 ---
 
@@ -84,12 +84,14 @@ Local agents running inside an MCP/context sandbox may need to split the
 marker-filtered pytest suite by path and omit coverage locally; CI remains the
 authoritative coverage gate.
 
-A sixth gate runs after the scan: the **SonarCloud quality gate** (new-code
-coverage ≥ 80 %, rating A, duplication ≤ 3 %). It blocks merge via
+A sixth gate runs after the scan: the **SonarCloud quality gate** (`Pristine (AAA, 90% coverage)` —
+new-code coverage ≥ 90 % (target 95 %), rating A, duplication ≤ 3 %). On a pull request the gate checks
+new-code conditions only; overall coverage ≥ 90 % is enforced by CI's
+`coverage report --fail-under=90` step. The gate blocks merge via
 `sonar.qualitygate.wait=true`, so a failed gate turns the `SonarCloud analysis`
 check red rather than reporting silently on the dashboard. Browser-automation
 and live-auth transports are coverage-excluded (e2e-tested, not unit-tested).
-See [docs/GITHUB.md § SonarCloud Quality Gate](GITHUB.md#sonarcloud-quality-gate).
+See [docs/GITHUB.md § SonarCloud Quality Gate](https://github.com/ffroliva/gflow-cli/blob/develop/docs/GITHUB.md#sonarcloud-quality-gate).
 
 ### Mutation testing (mutmut)
 
@@ -154,7 +156,7 @@ export GFLOW_CLI_E2E_PROFILE=<your-profile-name>
 uv run pytest -m e2e -v
 ```
 
-All `@pytest.mark.e2e` scenarios must pass. See [CONTRIBUTING § E2e tests](../CONTRIBUTING.md#test-categories) for the full marker reference.
+All `@pytest.mark.e2e` scenarios must pass. See [CONTRIBUTING § E2e tests](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md#test-categories) for the full marker reference.
 
 ---
 
@@ -175,7 +177,7 @@ Version bumps belong in the **`develop → main` release PR**, not in feature PR
 
 ## AI-assisted development (Claude Code)
 
-This repo is actively developed with Claude Code (see [CLAUDE.md](../CLAUDE.md)). A few conventions that keep the workflow clean:
+This repo is actively developed with Claude Code (see [CLAUDE.md](https://github.com/ffroliva/gflow-cli/blob/develop/CLAUDE.md)). A few conventions that keep the workflow clean:
 
 - Claude branches are renamed to the appropriate `feature/`, `fix/`, `docs/` prefix before the PR is opened. The `claude/` prefix is internal scaffolding.
 - Claude never bumps the version or cuts a release without explicit instruction — use `/release`.
@@ -188,9 +190,9 @@ This repo is actively developed with Claude Code (see [CLAUDE.md](../CLAUDE.md))
 
 ## See also
 
-- [CONTRIBUTING.md](../CONTRIBUTING.md) — TDD, quality gates, how to add a route, commit style
-- [docs/GOVERNANCE_BENCHMARK.md](GOVERNANCE_BENCHMARK.md) — calibrating the advisory materiality gate (false-positive / coverage backtest)
-- [docs/GITHUB.md](GITHUB.md) — GitHub PR triage, external fork handling, SonarCloud scenarios
-- [RELEASE.md](../RELEASE.md) — release checklist, PyPI/GitHub publishing, tag protocol
-- [CHANGELOG.md](../CHANGELOG.md) — version history
-- [CLAUDE.md](../CLAUDE.md) — project memory hub for AI agents
+- [CONTRIBUTING.md](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md) — TDD, quality gates, how to add a route, commit style
+- [docs/GOVERNANCE_BENCHMARK.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/GOVERNANCE_BENCHMARK.md) — calibrating the advisory materiality gate (false-positive / coverage backtest)
+- [docs/GITHUB.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/GITHUB.md) — GitHub PR triage, external fork handling, SonarCloud scenarios
+- [RELEASE.md](https://github.com/ffroliva/gflow-cli/blob/develop/RELEASE.md) — release checklist, PyPI/GitHub publishing, tag protocol
+- [CHANGELOG.md](https://github.com/ffroliva/gflow-cli/blob/develop/CHANGELOG.md) — version history
+- [CLAUDE.md](https://github.com/ffroliva/gflow-cli/blob/develop/CLAUDE.md) — project memory hub for AI agents

@@ -304,12 +304,12 @@ Scenes then name the costume state, and continuity is a lookup rather than a hop
 **The full identity resolution ladder** — entity, then the entity's own plate, then a plate cut
 from a take, then prose canon, with the rule that descending a rung is recorded next to the
 shot — lives in
-[`skills/video-production/SKILL.md`](../skills/video-production/SKILL.md) step 4a. Read it
+[`skills/video-production/SKILL.md`](https://github.com/ffroliva/gflow-cli/blob/develop/skills/video-production/SKILL.md) step 4a. Read it
 before planning a multi-shot piece; a manifest that silently lands on the bottom rung produces
 a different actor in every scene.
 
 See [CHARACTER.md](CHARACTER.md) for the underlying entity model and
-[CHARACTER_RECON.md](CHARACTER_RECON.md) for the reverse-engineered wire
+[CHARACTER_RECON.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/CHARACTER_RECON.md) for the reverse-engineered wire
 protocol.
 
 ## Scene instructions (project brief cards)

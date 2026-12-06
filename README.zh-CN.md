@@ -70,7 +70,6 @@
 | `character list` | headed | 在 UI 中读取项目的角色（`character show` 和 `character rm` 同样） |
 | `instructions add` | headed | Agent 模式指令卡是 UI 界面（所有 `instructions` 子命令） |
 | `project create` | headed | 在 UI 中创建项目（`project rename` 同样） |
-| `data sync` | headed | 在该配置文件的浏览器中读取项目 |
 | `doctor --composer` | headed | 打开一个项目并读取渲染的编辑器类型，不点击项目页面上的任何内容；普通 `doctor` 不打开浏览器 |
 | `video t2v --max-credits` (other shapes) | headed | 未测量形态的积分上限视频在 UI 中读取 Flow 的报价；直连视频没有线上报价 |
 
@@ -84,6 +83,7 @@
 | `audio narrate` | none | 调用已配置的文字转语音服务 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
+| `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
 | `telemetry status` | none | 本地设置和每周一次上传（所有 `telemetry` 子命令） |
 | `update` | none | 运行安装程序 |
 | `models list` | none | 静态模型目录（`models show` 同样） |
@@ -103,7 +103,7 @@ Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览
 | | |
 |---|---|
 | **它是什么** | 一个 Python 包，同时是 Google Flow 的命令行工具（`gflow`）和 MCP 服务器（`gflow mcp run`、`gflow serve`） |
-| **面向 Agent** | **32 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
+| **面向 Agent** | **33 个 MCP 工具**，外加资源和提示词，支持 stdio 和 Streamable HTTP；已在[官方 MCP Registry](https://registry.modelcontextprotocol.io/) 中登记为 `io.github.ffroliva/gflow-cli` |
 | **面向终端** | 70 多个命令，退出码有明确类型，大多数支持 `--json` 输出；`gflow --help --json` 可为 Agent 输出完整命令树 |
 | **视频模型** | Veo 3.1 Lite、Fast 和 Quality；Omni Flash 和 Omni 1.2 Flash（最长 15 秒，最多 7 张参考图） |
 | **图片模型** | Nano Banana 2.1、Nano Banana Pro、Nano Banana 2 Lite、Imagen 4 |
@@ -141,7 +141,7 @@ gflow auth login --browser chrome
 | **VS Code** | `gflow mcp setup --target vscode` |
 | **Codex** | 技能：在克隆的仓库中运行 `codex plugin marketplace add .`，然后 `codex plugin add gflow@gflow-cli`；MCP：将 `gflow mcp run` 注册为 stdio 服务器 |
 | **任意 MCP 客户端** | 命令 `uvx`，参数 `gflow-cli mcp run`；或用 `gflow serve` 在 `/mcp` 提供 Streamable HTTP |
-| **OpenAI SDK 代码** | 运行 `gflow serve`，然后设置 `base_url="http://127.0.0.1:8000/v1"`：`POST /v1/images/generations`，使用 Flow 图片模型，返回 `b64_json`（[docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)） |
+| **OpenAI SDK 代码** | 运行 `gflow serve`，然后设置 `base_url="http://127.0.0.1:8000/v1"`：`POST /v1/images/generations` 和 `POST /v1/images/edits`，使用 Flow 图片模型，返回 `b64_json`；`GET /v1/models` 返回模型对象列表（[docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)） |
 
 Claude Code 插件默认处于禁用状态，因为启用后会启动一个可能消耗你 Veo 积分的服务器。如需硬性保证，请注册 `gflow mcp run --no-spend`，它不会注册任何消耗积分的工具。完整配置：[docs/MCP.md](docs/MCP.md)。
 
@@ -293,7 +293,7 @@ gflow auth login --browser chrome
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| 使用方式 | 命令行和 MCP 服务器（32 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
+| 使用方式 | 命令行和 MCP 服务器（33 个工具），两者一致性由 CI 保证 | MCP 服务器、本地网页面板 | MCP 服务器 | 命令行、MCP 服务器（5 个工具）、OpenAI 兼容 REST API | 命令行 | Chrome 扩展、本地 REST API、仪表盘 |
 | 安装 | `uv tool install gflow-cli`（PyPI） | git clone，npm 构建 | npm、二进制文件 | 克隆、`pip install -e`、未打包的 Chrome 扩展、桥接进程 | npm | git clone，加载未打包的扩展 |
 | 官方 MCP Registry | 是 | — | — | — | 无 MCP | 无 MCP |
 | 通过 HTTP 提供 MCP | 是（`gflow serve`） | — | — | SSE（见其 `docs/MCP_GUIDE.md`） | 无 MCP | 无 MCP |
@@ -303,7 +303,7 @@ gflow auth login --browser chrome
 | 延长到 8 秒以上 | 是 | 是 | 是 | — | 是（最长 148 秒） | — |
 | 角色 | 是 | 是，可编辑 | 是，可编辑 | — | 是 | 是 |
 | 超分 / 高清导出 | 视频 4K/1080p，图片 2K/4K | 1080p、2K | — | — | 2K、4K | 图片 2K/4K 导出；视频超分尚未移植 |
-| OpenAI 兼容 API | 图片（`gflow serve` 上的 `POST /v1/images/generations`）；视频计划中（[#1365](https://github.com/ffroliva/gflow-cli/issues/1365)） | — | — | 是 | — | — |
+| OpenAI 兼容 API | 图片（`gflow serve` 上的 `POST /v1/images/generations` 和 `/v1/images/edits`）；视频计划中（[#1365](https://github.com/ffroliva/gflow-cli/issues/1365)） | — | — | 是 | — | — |
 | 在多个 Google 账号间合并积分 | 否（每次调用使用一个账号配置；用 `gflow auth use` 切换） | — | — | 是 | — | — |
 | 禁止 Agent 花费积分（`--no-spend`） | 是 | — | — | — | — | — |
 | 每个错误都带 `charged` 字段 | 是 | — | — | — | — | — |
@@ -355,7 +355,7 @@ Python 3.11 或更高版本。`uv tool install gflow-cli` 会自动处理。
 
 ### Google Flow 有 API 吗？
 
-Google 没有公开的 Flow API。gflow-cli 驱动你自己已登录的 Flow 会话，并把它提供为命令行工具、MCP 工具和 OpenAI 兼容的图片接口（`gflow serve`，`POST /v1/images/generations`）。
+Google 没有公开的 Flow API。gflow-cli 驱动你自己已登录的 Flow 会话，并把它提供为命令行工具、MCP 工具和 OpenAI 兼容的图片接口（`gflow serve`：`POST /v1/images/generations`、`/v1/images/edits`、`GET /v1/models`）。
 
 ### 有 Veo 3 的命令行工具吗？
 

@@ -21,11 +21,14 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    attach_result_warnings,
     browser_visibility_option,
     default_project,
+    ensure_project,
     no_max_credits_option,
     out_file_option,
     output_format_option,
+    reported_on_failure,
     resolve_max_credits,
     run_with_handlers,
     set_interrupt_context,
@@ -323,15 +326,14 @@ async def _generate_and_report(
         console.print("[dim]Generating video — this takes ~2 minutes…[/dim]")
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         visibility = await video_client_visibility(settings, profile_dir, request=request)
         async with FlowApiClient(
             profile_dir=profile_dir, out_dir=out_dir, visibility=visibility
         ) as client:
-            if project_id is None and project_name is not None:
-                p_info = await client.create_project(title=project_name)
-                project_id = p_info.project_id
-
+            if project_name is not None:
+                project_id, title_warnings = await ensure_project(client, project_id, project_name)
             # Resolve @-mentions and expand --tool specs (shared helper).
             from gflow_cli.services.mentions import resolve_and_apply
 
@@ -396,6 +398,7 @@ async def _generate_and_report(
             cloud_info_fn=cloud_info_from_path,
         )
     except Exception as exc:
+        attach_result_warnings(exc, title_warnings)  # #1804/#1820: whatever step failed
         # #341: persist the failure before re-raising — the STARTED row (if
         # on_started fired) is updated to FAILED, else a fresh row is inserted.
         record_failed_operation_safe(
@@ -420,6 +423,7 @@ async def _generate_and_report(
         output_format=output_format,
         is_json=is_json,
         console=console,
+        warnings=title_warnings,
     )
 
 
@@ -2096,50 +2100,45 @@ async def _extend_migrated_session(  # noqa: PLR0913
     )
     path_key = source_video.stem if source_video is not None else media_id
     out_path = output_file or extend_output_path(get_settings().output_dir, media_id=path_key)
-    quiet_output = as_json or output_format in (
-        OutputFormat.JSON.value,
-        OutputFormat.ID.value,
-    )
+    quiet_output = as_json or output_format in (OutputFormat.JSON.value, OutputFormat.ID.value)
     visibility = ui_surface_visibility(get_settings(), "video extend")
     async with FlowApiClient(profile_dir=profile_dir, visibility=visibility) as client:
-        resolved_project = project_id
-        if resolved_project is None:
-            created = await client.create_project(
-                title=project_name or slugify_project_name(prompt)
+        resolved_project, title_warnings = await ensure_project(
+            client, project_id, project_name or slugify_project_name(prompt)
+        )
+        with reported_on_failure(title_warnings):  # #1804, catalog write included
+            outcome, target = await client.extend_video_migrated(
+                media_id=None if source_video is not None else media_id,
+                source_video=source_video,
+                project_id=resolved_project,
+                prompt=prompt,
+                aspect=aspect,
+                duration=duration,
+                reference_images=refs,
+                max_credits=max_credits,
+                out_path=out_path,
+                on_started=make_migrated_extend_on_started(
+                    profile_name=profile_name,
+                    profile_dir=profile_dir,
+                    project_id=resolved_project,
+                    source_media_id=None if source_video is not None else media_id,
+                    aspect=aspect,
+                    as_json=quiet_output,
+                    recorder=recorder,
+                    console=console,
+                ),
             )
-            resolved_project = created.project_id
-        outcome, target = await client.extend_video_migrated(
-            media_id=None if source_video is not None else media_id,
-            source_video=source_video,
-            project_id=resolved_project,
-            prompt=prompt,
-            aspect=aspect,
-            duration=duration,
-            reference_images=refs,
-            max_credits=max_credits,
-            out_path=out_path,
-            on_started=make_migrated_extend_on_started(
+            effective_media = outcome.source_media_id or media_id
+            _record_migrated_extend(
+                recorder,
+                target,
                 profile_name=profile_name,
                 profile_dir=profile_dir,
+                media_id=effective_media,
                 project_id=resolved_project,
-                source_media_id=None if source_video is not None else media_id,
-                aspect=aspect,
-                as_json=quiet_output,
-                recorder=recorder,
-                console=console,
-            ),
-        )
-    effective_media = outcome.source_media_id or media_id
-    _record_migrated_extend(
-        recorder,
-        target,
-        profile_name=profile_name,
-        profile_dir=profile_dir,
-        media_id=effective_media,
-        project_id=resolved_project,
-        outcome=outcome,
-        visibility=visibility.value,
-    )
+                outcome=outcome,
+                visibility=visibility.value,
+            )
     _report_migrated_extend(
         outcome,
         target,
@@ -2150,6 +2149,7 @@ async def _extend_migrated_session(  # noqa: PLR0913
         as_json=as_json,
         output_format=output_format,
         visibility=visibility.value,
+        warnings=title_warnings,
     )
 
 
@@ -2525,11 +2525,9 @@ def extend(  # noqa: PLR0913
     )
     if dry_run:
         return
-    if not yes:
-        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
 
     profile_name = _resolve_profile(profile)
-    try:
+    try:  # before the prompt: a refused --project-name must not ask to submit first (#1808)
         project_id = resolve_extend_project(
             project_id=project_id,
             project_name=project_name,
@@ -2539,6 +2537,8 @@ def extend(  # noqa: PLR0913
     except ConfigurationError as exc:
         refuse_unported_extend(exc, is_json=is_json, output_format=output_format)
         return
+    if not yes:
+        click.confirm(f"Submit {count} extend segment(s)?", abort=True)
     provider_dir = _make_provider_dir(profile_name)
     run_with_handlers(
         lambda: _run_extend(

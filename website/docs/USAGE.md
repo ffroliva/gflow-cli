@@ -73,6 +73,7 @@ Commands:
   mcp       MCP server over stdio (run) + client-config generator (setup).
   serve     MCP server over Streamable HTTP at /mcp.
   update    Upgrade gflow-cli in place via uv tool / pipx / pip (--check to only report).
+  feedback  Draft a GitHub issue from the newest local incident bundle (sends no incident data).
 ```
 
 Global flags:
@@ -143,7 +144,7 @@ back. `--search "r2v duration"` narrows that to a handful with the host-specific
 at the top.
 
 Curated answers rank first: the `**"How do I …?"** →` rows in
-[INDEX](INDEX.md#topic-shortcuts) were each written to *be* an answer, so they come above
+[INDEX](https://github.com/ffroliva/gflow-cli/blob/develop/docs/INDEX.md#topic-shortcuts) were each written to *be* an answer, so they come above
 raw body-text matches for the same term.
 
 Piping works — the page is emitted as its own Markdown, not as rendered boxes:
@@ -481,7 +482,7 @@ Notes:
 - **flow.google.com only.** There is no labs.google route; `GFLOW_CLI_FLOW_HOST=labs.google`
   refuses the command with exit 36.
 - **Cost:** the 1080p export was measured free (1 observation, 2026-10-07), as were the 720p
-  export and the 270p GIF ([2026-11-29](superpowers/spikes/2026-11-29-export-billing-720p-270p.md)); the 4K export on Flow Ultra spends credits (measured 50 credits on Omni 1.2 Flash, 2026-11-23).
+  export and the 270p GIF ([2026-11-29](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-29-export-billing-720p-270p.md)); the 4K export on Flow Ultra spends credits (measured 50 credits on Omni 1.2 Flash, 2026-11-23).
 - Saved as `<output_dir>/videos/<YYYY-MM-DD>/<mediaId>_<scale>.<ext>` (`.mp4` or `.gif`).
 
 ## `gflow image generate` / `gflow video generate`
@@ -872,7 +873,7 @@ entities (it carries start/end frames instead). `--ref` is different: it
 attaches an arbitrary **image** (`referenceImages`), not a saved identity, and can
 be combined with a `@Name` for "this identity, in this look".
 
-See [REFERENCE_STRATEGIES.md](REFERENCE_STRATEGIES.md) for the full decision guide.
+See [REFERENCE_STRATEGIES.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/REFERENCE_STRATEGIES.md) for the full decision guide.
 
 ## `gflow image batch`
 
@@ -886,7 +887,7 @@ Tab-separated columns. Only `prompt` is required; remaining columns fall back to
 prompt<TAB>count<TAB>aspect_ratio<TAB>model
 ```
 
-Lines starting with `#` and blank lines are skipped. Example: [`test_assets/sample_batch.tsv`](../test_assets/sample_batch.tsv).
+Lines starting with `#` and blank lines are skipped. Example: [`test_assets/sample_batch.tsv`](https://github.com/ffroliva/gflow-cli/blob/develop/test_assets/sample_batch.tsv).
 
 ```tsv
 a small calico kitten sitting on a windowsill
@@ -908,7 +909,7 @@ an isometric pixel-art bakery	1	1:1	nano2
 ]
 ```
 
-Example: [`test_assets/sample_batch.json`](../test_assets/sample_batch.json).
+Example: [`test_assets/sample_batch.json`](https://github.com/ffroliva/gflow-cli/blob/develop/test_assets/sample_batch.json).
 
 ### Session behaviour
 
@@ -923,7 +924,7 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 
 - `MAX_BATCH_PROMPTS = 5` (defined in `src/gflow_cli/image_batch.py`). To raise, edit the constant.
 
-### Exit codes
+### Batch exit codes
 
 - `0` — all rows succeeded.
 - `1` — invalid manifest (file not found, parse error, unknown aspect/model).
@@ -1049,7 +1050,7 @@ Options:
 > are not ported to the migrated composer yet; `r2v` takes a character with
 > `--reference-entity` paired with `--reference-entity-name` (#723). `image t2i` and local-file `image i2i` also run on a moved
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
-> (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
+> (see [REFERENCE_STRATEGIES § flow.google.com](https://github.com/ffroliva/gflow-cli/blob/develop/docs/REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project` and keeps its Flow caption
 > ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); any other UUID, and instruction/Imagen-4
 > image forms, still exit 36. `flow.google.com` forces the migrated composer,
@@ -1085,7 +1086,7 @@ the editor's frame slot via the media dialog, then Flow fires
 > - **Default shape (direct HTTP, since v0.108.0):** a local `--initial-frame` at 9:16 with
 >   the default Veo 3.1 Lite model and no `--duration`, `--resolution`, `--end-frame`, or
 >   `--max-credits` uploads the frame and submits over direct HTTP with a headless browser
->   ([DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)).
+>   ([DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)).
 > - **Local files (UI route):** other local start-frame shapes and local `--end-frame`
 >   interpolation upload the file through the editor's own Upload entry (it stays in the
 >   project's library like any upload — a second run uploads it again), find it in the Frames
@@ -1142,7 +1143,7 @@ gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
-[exit codes](#exit-codes-1)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
+[exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
 Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
 as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
 been measured (#1603).
@@ -1307,11 +1308,13 @@ To make that the default, set **`GFLOW_CLI_PROJECT=<id>`** in the environment or
 `video t2v`/`i2v`/`r2v`, `gflow run` and the MCP generate tools then generate into that
 project whenever no project is named, and print `Using the default project <id>
 (GFLOW_CLI_PROJECT).` on stderr. `--project` (or `"project"` in a `gflow run` config)
-and `--project-name`, which asks for a new named project, both win over it. It never
-applies where `--project` names the project that owns existing media (`video extend`,
-`image`/`video upscale`) or is required (`scene`, `character`, `instructions`), and
-`image batch`, which has no `--project`, still creates its own (`image upload` follows
-the pin). A
+and `--project-name`, which asks for a new named project, both win over it. For
+`video extend` and `video edit` on a Flow media id, the project the local catalog records
+for that media wins over the pin, which applies only when the catalog has no project for
+it; a local source file follows the pin. It never applies where `--project` names the
+project that owns existing media (`image`/`video upscale`) or is required (`scene`,
+`character`, `instructions`), and `image batch`, which has no `--project`, still creates
+its own (`image upload` follows the pin). A
 `GFLOW_CLI_PROJECT_NAME` set in the environment names the pinned project rather than
 asking for a new one. Project
 ids belong to one Google account, so a pin the local catalog records only under another
@@ -1323,12 +1326,87 @@ gflow image t2i "a red bicycle"      # lands in my-batch
 gflow video t2v "a tram at dusk"     # so does this
 ```
 
+`project create --json` reports `route`: `browser` (the default) or `direct`. With
+[`GFLOW_CLI_WIRE_WRITES=1`](CONFIGURATION.md#gflow_cli_wire_writes), the default `direct_http`
+transport (`GFLOW_CLI_TRANSPORT=ui_automation` or an experimental transport skips the direct
+tier) and a host other than `GFLOW_CLI_FLOW_HOST=labs.google`, a standalone
+`gflow project create` creates the project on flow.google.com with the profile's saved cookies
+and starts no browser (#1798). If that stops before anything is sent, or Flow refuses it
+outright (an HTTP 4xx other than 429, or an RPC error whose codes are all 3, 7 or 16),
+gflow creates the project
+through the browser instead. A throttle (HTTP 429 or RPC code 8) is reported as a rate limit
+(`next_action: retry_after`), with no browser fallback. If the reply is lost or unreadable
+after the request was sent (including a 5xx, any other RPC code, or a reply that names no
+title or project id), the command exits 7
+(`RpcResponseUnavailableError`, `next_action: reconcile`) without retrying: the project may
+exist, so look for its title on Flow's projects page before creating it again.
+Generation commands that create a project keep the browser path.
+
 To read one project back from the local catalog, or rename it on Flow and in the catalog:
 
 ```bash
 gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
+
+**Titles and character names gflow creates or renames** (#1808): `project create --name`,
+`project rename NEW_TITLE`, a `--project-name` (or `GFLOW_CLI_PROJECT_NAME`) that titles a
+new project, `character create --name`, and the `name` of a movie manifest character with
+`identity = "entity"` that the run has not created yet (the only kind gflow creates in
+Flow; a run resuming from its state file keeps the characters it already made). Each
+value is stripped of surrounding whitespace, then refused when it is empty, longer than
+255 code points, or holds a control character (Unicode category Cc), a bidi embedding,
+override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, the line
+or paragraph separator (U+2028, U+2029), or a lone surrogate. Zero-width
+joiners (U+200C, U+200D), the directional marks (U+200E, U+200F) and tag characters are
+kept, so emoji sequences and Persian or
+Indic titles pass. Flow itself stores far longer titles; the 255 cap is gflow's
+([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-05-title-and-name-limits.md)). A refusal exits 2 with
+`bad-parameter` before any Flow request, names the code point, never echoes the value,
+and under `--json` lists `{"field", "rule", "limit"}` in `errors` ([ERRORS.md](ERRORS.md)).
+Lookups stay lenient: `character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+`GFLOW_CLI_PROJECT` pin, and a `--project-name` given with `--project` accept any name Flow
+holds and refuse only an empty one. `video extend --dry-run` previews without resolving the project, so it does not check
+the title; the run itself does, before it asks to submit.
+
+On `flow.google.com`, a project can keep a title other than the one requested. A newly
+created project continues under Flow's title when the title reply is unavailable and gflow
+can still verify the project, or when the reply names another title and a readback
+confirms it. A standalone `project rename` continues only in the second case; a rename
+whose reply is lost still requires confirmation of the requested title. The command warns
+about the title and continues with the same project ID. The warning is
+`{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
+"message": ...}`. Every command that creates a project under a requested title reports it:
+
+| Command | When it creates the project | Where the warning goes |
+|---|---|---|
+| `project create` | always | `--json` `warnings`, console line |
+| `image t2i`, `image i2i` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `image upload` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `video t2v`, `i2v`, `r2v` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `video extend`, `video edit` | a local source file, no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `gflow run`, multi-prompt `image t2i` | no `--project`, `GFLOW_CLI_PROJECT` or config `project` | console line under the summary table |
+
+Without `--project-name`, a video command titles the project it creates from the prompt (`video t2v "a sunset"` asks for `a-sunset`), so the warning can
+appear without `--project-name`. A run whose title Flow kept adds no
+`project_title_unconfirmed` warning; other warnings, such as an aspect warning, are unaffected.
+
+A command that fails after Flow created or renamed its project still reports the title:
+`project create` and `project rename` when the catalog write fails, `image upload` when the
+upload fails, and the video commands (`t2v`, `i2v`, `r2v`, `extend`, `edit`). Under
+`--json` the error object carries the same list as a `warnings` member, including the
+`UnexpectedError` object of an error gflow did not classify, whose details stay private
+and whose exit code stays 1; the console prints the line before the error. When the batch
+of `gflow run` or a multi-prompt `image t2i` raises, the line is printed before the error.
+Under `-o id`, stdout stays the bare id, the warning goes to stderr, and the exit code is
+unchanged.
+
+`project rename` returns the title Flow saved and catalogues that title, not the requested
+one. When they differ, `--json` carries `"title"` with Flow's title and the same warning,
+the console prints it, and `-o id` writes it to stderr. On `flow.google.com`, a rename
+reply naming another title is accepted only when the project's saved title reads back the
+same; otherwise it is a wire-format error. A rename whose reply is lost still requires
+confirmation of the requested title.
 
 ## Batch video generation (shell loop)
 
@@ -1694,7 +1772,7 @@ or use this group standalone. Full reference: [TOOLS.md](TOOLS.md) · [PROMPT_EX
 ```text
 gflow tools list [--json]
 gflow tools show NAME
-gflow tools run NAME "INPUT" [--style MODE] [--json]
+gflow tools run NAME "INPUT" [--style MODE] [--panels N] [--json]
 ```
 
 - **`list`** — registered tools (name, title, category, description). Includes your own
@@ -1706,8 +1784,10 @@ gflow tools run NAME "INPUT" [--style MODE] [--json]
 ```bash
 gflow tools list
 gflow tools show creative-director
-# Preview an expansion (needs GFLOW_CLI_LLM_API_KEY or _BASE_URL); never fatal
+# Preview an expansion (needs GFLOW_CLI_LLM_API_KEY or _BASE_URL)
 gflow tools run creative-director "a cat on a couch" --style cinema --json
+# Request six storyboard panels (1..20, default 4)
+gflow tools run storyboard "a rooftop chase" --panels 6
 ```
 
 To author your own tool, drop a TOML in `<GFLOW_CLI_HOME>/tools/` — see
@@ -2248,20 +2328,81 @@ picker searches by. **Credit-free**: one listing GET per project (~0.5s,
 session-cookie auth); no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
+**On flow.google.com: project titles ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).** Flow retired the labs
+listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
+**project titles** instead: it pages through Flow's own project listing
+(`UpteDb`, 100 projects per call, the largest page Flow accepts) with a direct
+read, no browser, and sets the stored title of every catalog project Flow lists.
+Flow's title wins; `source` and `created_at` keep their own rules, a project the
+catalog does not hold is never inserted, and an unchanged title is not counted.
+Every page is read before anything is written, and the titles are written in one
+transaction, so a failure on any page or row changes nothing. Media display names and presence
+are not synced on this host yet. The route follows the host Flow served:
+`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
+last observed host is flow.google.com; otherwise the labs sync below runs.
+`--project` limits which catalog projects are written, and paging stops once
+every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
+apply to the labs sync only (their `--help` says so). Under `auto`, a profile
+with no observed host runs the labs sync; when that ends in exit `7` on an
+account Flow now serves on flow.google.com, the hint says to run `gflow credits user --profile NAME`
+once for that profile, which records the host.
+
+- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
+  `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+  With `--dry-run`, `titles_written` counts the titles that would change; nothing
+  is written. In text mode, `reading page N` goes to stderr for each page, unless
+  text logs at INFO or DEBUG are on, which replace the progress lines and log no
+  page; `--json` prints no progress.
+- Paging stops at the last page (no next token), on a repeated token, or at a
+  cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
+  a warning; projects past that point are not synced. An empty first page with
+  no next token is an account with no projects; an empty page after the first,
+  an empty page that still carries a next token, a reply that is not a list, or
+  a page whose rows are not a list, is an unreadable listing (`unparseable`,
+  below).
+- When the direct read is unavailable, the command says so and changes nothing.
+  The exit codes below are the legacy ones; with `GFLOW_CLI_EXIT_CODES=2` they
+  follow the [stable core mapping](ERRORS.md#legacy-to-stable-core-mapping).
+  Signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
+  (`AuthExpiredError`, run `gflow auth renew --profile NAME` for the profile the
+  sync used); an unreadable profile
+  (`store_unreadable`, `no_chrome_version`) is exit `8` (`AuthMissingError`); a
+  network failure is exit `6` (`NetworkError`); Flow refusing the read
+  (`http_400`, `http_error`, or an in-band status code, `rpc_error`) is exit `1`
+  (`FlowApiError`); a reply gflow cannot read (`unparseable`, `unexpected`) is
+  exit `7` (`WireFormatError`); `GFLOW_CLI_WIRE_READS=0` (the macOS default) or
+  a configured proxy is exit `11` (`ConfigurationError`; `gflow doctor` shows
+  the direct read's health). Each names the route `project_titles_wire`, reads
+  `charged: no` and names the reason in its detail. A throttle (HTTP 429, or the
+  in-band status code 8) is exit `4` (`RateLimitError`) and an HTTP 503 exit `6`
+  (`NetworkError`), both with this route and `charged: no`.
+- The read is fresh and uncached, and no generation command sends it.
+- A row whose title is missing, blank or only control characters is skipped, so it
+  never overwrites a stored title. Measured on 2026-12-05 over a 2,198-project
+  listing: every row carried a non-blank title; none was empty, equal to its
+  project id, or a placeholder such as "Untitled".
+
 ```text
 gflow data sync --names [OPTIONS]
 
 Options:
-  --names               Sync display names + presence (required; the only
-                        sync mode, explicit by design).
-  --project ID          Limit the sweep to specific Flow project id(s).
-                        Repeatable.
+  --names               Sync display names + presence; on flow.google.com,
+                        project titles instead (required; the only sync
+                        mode, explicit by design).
+  --project ID          Limit the sweep to specific Flow project id(s); on
+                        flow.google.com, the projects whose titles are
+                        written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
+                        Not used by the flow.google.com title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00).
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
+                        by the flow.google.com title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope).
-  --max-projects N      Hard cap on projects visited per run.  [default: 50]
+                        (this is also the default scope). Not used by the
+                        flow.google.com title sync.
+  --max-projects N      Hard cap on projects visited per run. Not used by
+                        the flow.google.com title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.
@@ -2391,6 +2532,25 @@ gflow telemetry off [--delete]
 - **`gflow telemetry off [--delete]`** — Stops local counting and weekly uploads (writes `<home>/telemetry.off`). `--delete` also removes the local usage data. `GFLOW_CLI_TELEMETRY=0` or `DO_NOT_TRACK=1` do the same without a command.
 
 These commands spend no credits and make no network requests themselves. The upload runs from other gflow commands, in a detached background process.
+
+## `gflow feedback`
+
+Drafts a GitHub issue from the newest complete incident bundle, or from the bundle with
+`INCIDENT_ID`, and prints the title, the Markdown body and a URL that opens the
+repository's Bug report form, prefilled. It sends no incident data, starts no process for the draft and opens no
+browser; the form is reviewed before anything is filed. 0 credits, no Flow account.
+
+```text
+gflow feedback [INCIDENT_ID] [--json]
+```
+
+The body holds allow-listed manifest fields only: versions, OS, the command and its flag
+names (never values), the error class, exit code and the Flow host served, never a project
+or media id; the incident id is a local correlation id. A value gflow does not write (outside
+its enum, class set or pattern) renders `unknown`. `--json` returns `{status, title, body, url}`; the MCP twin `gflow_feedback` returns the same
+draft. Exit 2: unsafe incident id, nothing read. Exit 11: no complete bundle, or a linked
+incidents folder, with a message naming `GFLOW_CLI_INCIDENT_CAPTURE`. Details:
+[DEBUGGING § Filing an issue from a bundle](DEBUGGING.md#filing-an-issue-from-a-bundle-gflow-feedback).
 
 ## `gflow doctor`
 
@@ -2790,7 +2950,8 @@ use. When set:
   aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
   a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
   and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each
-  entry carries the image's `media_name` and joins the same `warnings` list; without
+  entry carries the image's `media_name` and joins the same `warnings` list, after a
+  `project_title_unconfirmed` entry when a project gflow created kept another title; without
   `--json` it is a yellow line under the table, and `gflow run` / `gflow image batch`
   add it to the row. A check never fails the run and never moves or deletes the file.
   Single-prompt only — `--json` rejects
@@ -3165,7 +3326,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `28` | `UiModeUnavailableError` | The Flow UI arm this command required (`--ui-mode`/`GFLOW_CLI_UI_MODE`; `-i` forces agentic for images; **labs video always requires classic** — no agentic labs video driver exists; an agent-only `flow.google.com` composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed before this policy and never exits 28) couldn't be reached after a switch attempt; aborted before submitting — no credits spent (issue #299) | Retry (the cohort flaps per load); try another `--profile`; for images you can also relax `GFLOW_CLI_UI_MODE` — for video there is nothing to relax |
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |
-| `31` | `FlowAppError`        | Flow did not serve the page gflow asked for. Two shapes: its error-boundary page rendered instead of the editor (a transient client-side crash), or it redirected to `flow.google.com/about` instead of the project ([#756](https://github.com/ffroliva/gflow-cli/issues/756)) | Crash: retry shortly; if it persists, Flow itself is degraded. `/about`: run `gflow auth login --profile <name>` and finish Google's "Confirm it's you" if it asks; then open the project in a browser on that host and confirm this account can reach it. A retry is **measured** not to help — 5/5 consecutive attempts during a live occurrence landed on `/about` again ([2026-09-11](superpowers/spikes/2026-09-11-about-redirect-is-stable-for-an-account.md); the [2026-09-10 run](superpowers/spikes/2026-09-10-about-redirect-stability.md) got 0/5 only because the redirect had stopped reproducing) — so gflow does not flag it retryable. One cause is measured since: Google wanted the account to "Confirm it's you" while its cookies were healthy ([2026-09-23](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-23-about-cta-leads-to-google-reauth.md)); `gflow auth login` waits on that check ([#902](https://github.com/ffroliva/gflow-cli/issues/902)) |
+| `31` | `FlowAppError`        | Flow did not serve the page gflow asked for. Two shapes: its error-boundary page rendered instead of the editor (a transient client-side crash), or it redirected to `flow.google.com/about` instead of the project ([#756](https://github.com/ffroliva/gflow-cli/issues/756)) | Crash: retry shortly; if it persists, Flow itself is degraded. `/about`: run `gflow auth login --profile <name>` and finish Google's "Confirm it's you" if it asks; then open the project in a browser on that host and confirm this account can reach it. A retry is **measured** not to help — 5/5 consecutive attempts during a live occurrence landed on `/about` again ([2026-09-11](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-11-about-redirect-is-stable-for-an-account.md); the [2026-09-10 run](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-10-about-redirect-stability.md) got 0/5 only because the redirect had stopped reproducing) — so gflow does not flag it retryable. One cause is measured since: Google wanted the account to "Confirm it's you" while its cookies were healthy ([2026-09-23](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-23-about-cta-leads-to-google-reauth.md)); `gflow auth login` waits on that check ([#902](https://github.com/ffroliva/gflow-cli/issues/902)) |
 | `32` | `ReferenceNotFoundError` | A referenced media NAME is not in this project's picker. Flow indexes a short auto-caption, not the generation prompt, so a prompt used as a reference name never matches. On flow.google.com this includes an unmatched `@Name` when the catalog is available. For an image character (#723) it is also raised when no picker option is titled exactly the name, several are, or the match is media; after up to ~90 s of reloads, for a catalogued same-`--project` UUID ref (`image i2i --ref`, #995, or `video i2v` Start/End frame, #1542) whose image is no longer in the project grid (deleted in Flow); and when an `@` reference attaches out of order, landing before a chip already in the prompt (#997); and when a local `--ref` upload does not become the `@` picker's active row within 8 s, or the new chip is not that upload (`video extend`, `video r2v`, and the `image i2i` fallback, [#1581](https://github.com/ffroliva/gflow-cli/issues/1581)), before anything is submitted | Reference the asset by its media UUID (if Flow deleted it, regenerate it or pass its local file), pass a local file with `--ref`, or check what exists with `gflow data list images`. For a character the picker never offers (#1333), check the name with `gflow character list --project <id>`; when several options or a media asset share the name, rename the colliding asset in Flow, or give the character a unique one-word name. Out of order: re-run; if it repeats, report it with the reference count and window size |
 | `33` | — (`gflow doctor` verdict) | Doctor found warn/fail findings — a successful diagnosis, not an error class | Review the report; see [`gflow doctor`](#gflow-doctor) |
 | `34` | `SyncPartialError`    | `gflow data sync` failed on some projects but succeeded on others — completed writes stay committed | Retryable: re-run the same command; it resumes with what is still nameless (see [`gflow data sync`](#gflow-data-sync)) |
@@ -3318,5 +3479,5 @@ async with FlowApiClient(profile_dir=profile_dir) as client:
 - [AUTHENTICATION](AUTHENTICATION.md) — auth flow + multi-account
 - [ARCHITECTURE](ARCHITECTURE.md) — internal structure (for contributors)
 - [TELEMETRY](TELEMETRY.md) — local weekly usage metrics, telemetry.db, and kill switches
-- [PLAN](../PLAN.md) — what ships in which phase
+- [PLAN](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) — what ships in which phase
 

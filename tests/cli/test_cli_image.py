@@ -145,6 +145,52 @@ class TestImageUploadMigrated:
         client.upload_reference_in_place.assert_awaited_once_with(_PROJECT, png)
         client.upload_image.assert_not_called()  # the labs REST route is never tried
 
+    @pytest.mark.parametrize("unconfirmed", [True, False])
+    def test_a_new_project_titled_by_flow_is_reported(
+        self, runner: CliRunner, tmp_path: Path, unconfirmed: bool
+    ) -> None:
+        """#1804: ``--project`` omitted creates one; a title Flow did not keep is a warning."""
+        import json
+
+        from gflow_cli.api.dto import ProjectInfo
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        made = ProjectInfo(_PROJECT, "Flow default", title_unconfirmed=unconfirmed)
+        client.create_project = AsyncMock(return_value=made)
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--json")
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert payload.get("warnings", []) == made.title_warnings()
+
+    @pytest.mark.parametrize("as_json", [True, False])
+    def test_an_upload_failing_after_the_create_still_reports_the_title(
+        self, runner: CliRunner, tmp_path: Path, as_json: bool
+    ) -> None:
+        """#1820: the project exists even though the upload failed, so its title is reported."""
+        from gflow_cli.api.dto import ProjectInfo
+        from gflow_cli.api.image import describe_result_warning
+        from gflow_cli.errors import MediaUploadRejectedError
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        made = ProjectInfo(_PROJECT, "Flow default", title_unconfirmed=True)
+        client.create_project = AsyncMock(return_value=made)
+        client.upload_reference_in_place = AsyncMock(
+            side_effect=MediaUploadRejectedError("upload refused")
+        )
+        args = [str(png), *(["--json"] if as_json else [])]
+        result = _invoke_upload(runner, tmp_path, client, *args)
+        assert result.exit_code != 0, result.output
+        if as_json:
+            payload = json.loads(result.stdout)
+            assert payload["error"]["warnings"] == made.title_warnings()
+        else:
+            line = describe_result_warning(made.title_warnings()[0])
+            assert line in " ".join(result.output.split())
+
     def test_the_uploaded_id_round_trips_into_ref_in_the_same_project(
         self, runner: CliRunner, tmp_path: Path
     ) -> None:
@@ -617,6 +663,42 @@ class TestImageJsonOutput:
         warnings = _json.loads(result.stdout)["warnings"]  # stdout: logs go to stderr
         assert [w for w in warnings if w["type"] == "images_missing"] == [
             {"type": "images_missing", "requested": 2, "returned": 1}
+        ]
+
+    @pytest.mark.parametrize(
+        "args",
+        [["t2i", "a cat"], ["i2i", "a cat", "--ref", "11111111-1111-1111-1111-111111111111"]],
+    )
+    def test_json_warns_when_flow_kept_another_project_title(
+        self, runner: CliRunner, tmp_path: Path, args: list[str]
+    ) -> None:
+        """#1784: the requested title did not stick; the run succeeds and says so."""
+        import json as _json
+
+        from gflow_cli.api.dto import ProjectInfo
+
+        client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+        client.create_project.return_value = ProjectInfo(
+            "proj-x", "Flow default", title_unconfirmed=True
+        )
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            from gflow_cli.cli import main
+
+            result = runner.invoke(
+                main,
+                ["image", *args, "--json", "--out", str(tmp_path / "out")],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 0, result.output
+        warnings = _json.loads(result.stdout)["warnings"]
+        unconfirmed = [w for w in warnings if w["type"] == "project_title_unconfirmed"]
+        assert [(w["project_id"], w["saved_title"]) for w in unconfirmed] == [
+            ("proj-x", "Flow default")
         ]
 
 

@@ -2,7 +2,7 @@
 
 > Where to look and which tool to reach for when something breaks. Per-release
 > evidence (e.g. live verification runs) lives in sibling docs like
-> [`LIVE_VERIFICATION_v0.7.0.md`](LIVE_VERIFICATION_v0.7.0.md). This file is
+> [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md). This file is
 > evergreen.
 
 ## Quick reference
@@ -10,6 +10,7 @@
 | Symptom | First thing to try | Read |
 |---|---|---|
 | Any operational failure (crash, drift, timeout, WAF, lock) | Open the incident bundle path printed with the error | [Automatic incident bundles](#automatic-incident-bundles) |
+| Filing a bug after a failure | `gflow feedback` prints an issue draft and a URL to the prefilled Bug report form, and sends no incident data | [Filing an issue from a bundle](#filing-an-issue-from-a-bundle-gflow-feedback) |
 | `gflow image t2i` hangs ≥ 3 min then fails with `TimeoutError` | Re-run with `--verbose` and grep for `batch_response_seen` | [Listener log keys](#listener-http-layer-debugging) |
 | `aspect_ratio_set_failed` warning then wrong-aspect output | The aspect-tab selector cascade missed; capture a DOM snapshot of the gen-settings panel | [Inspecting Flow's live UI](#inspecting-flows-live-ui) |
 | `UnicodeEncodeError: 'charmap' codec can't encode` on Windows | Set `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8="1"`) before any `gflow` invocation | [Windows console](#windows-console-encoding) |
@@ -45,7 +46,7 @@ Confirm by checking for `ui_automation.image_mode_entered` in the log; if it
 is missing, the mode switch did not run.  If `image_mode_entered` is present
 but `batch_response_seen` is still missing, the remaining hypothesis is the
 historical UI-flake noted in
-[`LIVE_VERIFICATION_v0.7.0.md`](LIVE_VERIFICATION_v0.7.0.md#open-follow-ups)
+[`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md#open-follow-ups-not-blocking-v070)
 (transient overlay swallowed the arrow-forward click).
 
 **Two extra artifact file names worth searching for in the out dir** when the
@@ -156,6 +157,47 @@ Capture is **observation-only** (it never retries, navigates, or submits)
 and best-effort: the original error, exit code, and traceback always win,
 and a capture problem surfaces only as an `incident.capture_failed` log
 event.
+
+### Filing an issue from a bundle: `gflow feedback`
+
+`gflow feedback` drafts a GitHub issue from the newest complete bundle, or from
+`gflow feedback <incident-id>`. It prints a title, a Markdown body for copy-paste and a URL
+that opens the repository's **Bug report** form, prefilled
+(`https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title=...`, one
+query parameter per text field: version, OS, command, expected vs actual, problem
+details; GitHub does not prefill the form's dropdowns, so the Flow host is in the problem
+details and the install method, surface and host are chosen in the form). It sends no incident data, starts no process for the draft and does not open a browser (as with any command, the weekly usage upload may run when telemetry is on and one is due): opening the URL
+shows the form, where everything is reviewed and edited before anything is filed. `--json`
+returns `{status, title, body, url}`; the MCP tool `gflow_feedback` returns the same draft
+and has no parameter that files it. Both spend 0 credits and need no Flow account.
+
+The draft carries allow-listed manifest fields only, and each value is checked against what
+gflow itself writes, not only its shape: a closed enum (OS, provider, host, transport,
+phase), an error class and problem type gflow defines (or a builtin exception class), a
+command path from gflow's own command tree, the incident id format, a PEP 440 version. A
+flag renders only if it is an option of that command; any other flag is dropped. A crash
+fingerprint renders only if every frame names a gflow module and a function or class that
+module defines, or an installed package. A value that fails its check renders `unknown`, so
+a hand-edited manifest cannot carry a prompt, a path, an id or a name into the draft.
+
+| Section | Fields |
+|---|---|
+| Environment | gflow-cli and Python versions, OS family, headless or headed, provider, the Flow host served (`labs`, `flow` or `unknown`) |
+| Failure | the command path and its flag **names** (never values), transport, error class, problem type, exit code, retryable, phase, crash fingerprint, incident id and time |
+
+The exception text never reaches the draft, redacted or not: it can hold a prompt, a local
+path, a project or media id or a character name. Nor do artifacts: attach `ui.json`,
+`network.json` or a screenshot only after reviewing them. The incident id is shown: it is a
+local correlation id that names the bundle on this machine, not a project or media id.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Draft printed |
+| 2 | The incident id is not 1-80 letters, digits, `_` or `-`; nothing was read |
+| 11 | No complete bundle (or none with that id), or `<GFLOW_CLI_HOME>/incidents` is a link, which is not followed. The message names `GFLOW_CLI_INCIDENT_CAPTURE` |
+
+Bundles written before `gflow feedback` existed have no `host` or `flags` field; they render the
+host as `unknown` and say no flags were recorded.
 
 ### Escalation path
 
@@ -275,7 +317,7 @@ For health probes from a worker process, use
 
 ## Reproducing image gen end-to-end
 
-See [`LIVE_VERIFICATION_v0.7.0.md`](LIVE_VERIFICATION_v0.7.0.md) for the
+See [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md) for the
 canonical example. Short form:
 
 ```bash
@@ -372,7 +414,7 @@ remediations. The most-hit categories:
 - [`AUTHENTICATION.md`](AUTHENTICATION.md) — sign-in flow details
 - [`DEVELOPMENT.md`](DEVELOPMENT.md) — branching, PRs, quality gates
 - [`USAGE.md`](USAGE.md) — CLI surface
-- [`LIVE_VERIFICATION_v0.7.0.md`](LIVE_VERIFICATION_v0.7.0.md) —
+- [`LIVE_VERIFICATION_v0.7.0.md`](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.7.0.md) —
   per-release end-to-end evidence
 - `/gflow:known-issues` — surface open known issues from the CLI
 - `/gflow:check` — local quality gate (lint, format, types, tests)

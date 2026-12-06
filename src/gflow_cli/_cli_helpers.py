@@ -60,21 +60,33 @@ from gflow_cli import json_output, profile_store
 from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
 from gflow_cli.config import UiMode, get_settings, reset_settings
+from gflow_cli.diagnostics import CLI_FLAGS
+from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
 )
 from gflow_cli.observability import emit_error_event, emit_unhandled_event
-from gflow_cli.tools.runtime import apply_tool
+from gflow_cli.tools.runtime import apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
+    from collections.abc import (
+        Callable,
+        Coroutine,
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
+    from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.video import GenerateVideoRequest
     from gflow_cli.config import Settings
     from gflow_cli.tools.invocation import AppliedTool
+    from gflow_cli.tools.spec import ToolSpec
 
 _logger = structlog.get_logger(__name__)
 _CommandT = TypeVar("_CommandT", bound=click.Command)
@@ -101,14 +113,18 @@ __all__ = [
     "_resolve_profile",
     "_validate_project_id",
     "apply_tool_option",
+    "attach_result_warnings",
     "BridgeCommand",
     "bridge_params",
     "cli_leaves",
     "command_tree",
     "help_json_path",
     "default_project",
+    "ensure_project",
     "out_file_option",
     "output_format_option",
+    "print_result_warnings",
+    "reported_on_failure",
     "run_with_handlers",
     "safe_path_text",
     "slugify_project_name",
@@ -224,25 +240,30 @@ _JSON_OUTPUT_META: Final = "gflow.json_output"
 @contextlib.contextmanager
 def json_usage_errors(as_json: bool) -> Generator[None]:
     """Under ``--json``, flag the context for the preflight helpers and turn a
-    ``ClickException`` raised in the block into one JSON error (#1589)."""
-    if not as_json:
-        yield
-        return
+    ``ClickException`` raised in the block into one JSON error (#1589).
+
+    A :class:`NameRuleError` is a usage error in both modes (#1808); under ``--json`` its
+    ``errors`` member names the field, the rule and the limit."""
     ctx = click.get_current_context(silent=True)
-    if ctx is not None:
+    if as_json and ctx is not None:
         ctx.meta[_JSON_OUTPUT_META] = True
     try:
         yield
-    except click.ClickException as exc:
+    except (click.ClickException, NameRuleError) as exc:
+        usage = exc if isinstance(exc, click.ClickException) else click.BadParameter(str(exc))
+        if not as_json:
+            raise usage from None
+        extra: dict[str, Any] = {"errors": [exc.member()]} if isinstance(exc, NameRuleError) else {}
         json_output.emit(
             json_output.preflight_payload(
-                exc.format_message(),
+                usage.format_message(),
                 kind="bad-parameter",
-                cls=type(exc).__name__,
-                exit_code=exc.exit_code,
+                cls=type(usage).__name__,
+                exit_code=usage.exit_code,
+                **extra,
             )
         )
-        sys.exit(exc.exit_code)
+        sys.exit(usage.exit_code)
 
 
 def output_format_option(
@@ -390,7 +411,20 @@ def default_project(project_id: str | None, project_name: str | None, profile: s
     from that variable (not the command line) does not ask for a new one. Project ids
     are account-scoped and the pin is not, so a pin the catalog records only under other
     profiles is refused before any browser starts.
+
+    A ``project_name`` that will title a new project must pass the name rule (#1808); one
+    that names an existing project is a lookup and is refused only when empty.
     """
+    resolved = _pinned_or_given_project(project_id, project_name, profile)
+    if project_name is not None:
+        rule = check_name if resolved is None else check_lookup_name
+        rule(project_name, field="project_name")
+    return resolved
+
+
+def _pinned_or_given_project(
+    project_id: str | None, project_name: str | None, profile: str
+) -> str | None:
     settings = get_settings()
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.get_parameter_source("project_name") == ParameterSource.ENVIRONMENT:
@@ -443,6 +477,47 @@ def slugify_project_name(prompt: str | None, prefix: str = "gflow") -> str:
     return slug or f"{prefix}-project"
 
 
+async def ensure_project(
+    client: FlowApiClient, project_id: str | None, title: str
+) -> tuple[str, list[dict[str, str]]]:
+    """The project a command runs in, and the result warnings from creating it (#1804).
+
+    ``project_id`` as given; else a new project titled ``title``, whose
+    ``project_title_unconfirmed`` warning is returned when Flow kept another title."""
+    if project_id is not None:
+        return project_id, []
+    created = await client.create_project(title=title)
+    return created.project_id, created.title_warnings()
+
+
+def attach_result_warnings(exc: BaseException, warnings: list[dict[str, str]]) -> None:
+    """#1804/#1820: *exc*, gflow's own or not, carries ``warnings`` (if any) to the error output."""
+    if not warnings:
+        return
+    try:
+        exc.result_warnings = warnings  # type: ignore[attr-defined]
+    except (AttributeError, TypeError):  # __slots__/immutable exceptions
+        pass
+
+
+@contextlib.contextmanager
+def reported_on_failure(warnings: list[dict[str, str]]) -> Generator[None]:
+    """#1804: an error raised inside carries ``warnings`` to the CLI's error output."""
+    try:
+        yield
+    except Exception as exc:
+        attach_result_warnings(exc, warnings)
+        raise
+
+
+def print_result_warnings(console: Console, warnings: Iterable[Mapping[str, Any]]) -> None:
+    """#1804: one yellow console line per result warning, the text ``image t2i`` prints."""
+    from gflow_cli.api.image import describe_result_warning
+
+    for warning in warnings:
+        console.print(escape(describe_result_warning(warning)), style="yellow")
+
+
 _TOOL_OPTION_HELP = (
     "Apply a prompt tool before generating, e.g. --tool creative-director or "
     "--tool creative-director:style=cinema. Repeatable. Needs an OpenAI-compatible "
@@ -462,6 +537,7 @@ def tool_option(func: Callable[..., Any]) -> Callable[..., Any]:
         "--tool",
         "tool_specs",
         multiple=True,
+        callback=_preflight_tool_panels,
         help=_TOOL_OPTION_HELP,
     )(func)
 
@@ -632,6 +708,39 @@ def _parse_tool_spec(spec: str) -> tuple[str, dict[str, str]]:
     return name.strip(), options
 
 
+def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
+    from gflow_cli.errors import ConfigurationError
+    from gflow_cli.tools.registry import get_tool
+
+    try:
+        spec = get_tool(name)
+    except ConfigurationError as exc:
+        raise click.UsageError(str(exc)) from exc
+    unknown_keys = sorted(options.keys() - spec.options_schema.keys())
+    if unknown_keys:
+        raise click.UsageError(
+            f"tool {name!r}: unknown option(s) {unknown_keys!r}; "
+            f"valid options: {sorted(spec.options_schema)!r}"
+        )
+    if "panels" in options:
+        try:
+            parse_panels_option(options["panels"])
+        except ValueError as exc:
+            raise click.UsageError(f"tool {name!r}: {exc}") from exc
+    return spec
+
+
+def _preflight_tool_panels(
+    _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
+) -> tuple[str, ...]:
+    # Some commands resolve a project over the network before expanding the prompt.
+    for spec_str in tool_specs:
+        name, options = _parse_tool_spec(spec_str)
+        if "panels" in options:
+            _resolve_tool_options(name, options)
+    return tool_specs
+
+
 def apply_tool_option(
     text: str,
     tool_specs: tuple[str, ...],
@@ -650,32 +759,16 @@ def apply_tool_option(
     under a monkeypatched ``apply_tool`` in tests. ``apply_tool`` is imported at
     MODULE scope so tests can monkeypatch it.
     """
-    from gflow_cli.errors import ConfigurationError
     from gflow_cli.tools.invocation import applied_tool_from_spec
-    from gflow_cli.tools.registry import get_tool
 
     if not tool_specs:
         return text, None, None
-    original = text
-    current = text
-    changed = False
-    applied: AppliedTool | None = None
+    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)
-        try:
-            spec = get_tool(name)
-        except ConfigurationError as exc:
-            raise click.UsageError(str(exc)) from exc
+        spec = _resolve_tool_options(name, options)
         if not spec.supports(category):
             raise click.UsageError(f"tool {name!r} does not support {category} generation.")
-        # Validate option keys against the tool's declared schema.
-        if options:
-            unknown_keys = sorted(set(options) - set(spec.options_schema))
-            if unknown_keys:
-                valid = sorted(spec.options_schema)
-                raise click.UsageError(
-                    f"tool {name!r}: unknown option(s) {unknown_keys!r}; valid options: {valid!r}"
-                )
         # Validate the style value when provided — must match a declared domain
         # for THIS generation category (an image style is invalid on video, etc).
         style_val = options.get("style")
@@ -687,6 +780,14 @@ def apply_tool_option(
                 f"tool {name!r}: unknown {category} style {style_val!r}; "
                 f"valid {category} styles: {valid_styles!r}"
             )
+        resolved.append((spec, options))
+
+    # Validate the whole chain before making the first LLM request.
+    original = text
+    current = text
+    changed = False
+    applied: AppliedTool | None = None
+    for spec, options in resolved:
         result = apply_tool(spec, current, options, category=category)
         if result.was_expanded:
             changed = True
@@ -970,6 +1071,7 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
 
     emit_error_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, exc.result_warnings or [])  # #1804
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
     if exc.remediation_hint:
         console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")
@@ -1003,6 +1105,7 @@ def _handle_unhandled_error(exc: BaseException, *, cli_command: str, stderr: boo
     """
     emit_unhandled_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, getattr(exc, "result_warnings", None) or [])  # #1820
     if get_settings().debug_traceback:
         console.print(
             "[yellow]GFLOW_CLI_DEBUG_TRACEBACK is set — the output below may "
@@ -1175,6 +1278,7 @@ def run_with_handlers(
     # manifest's `command`, log correlation) can read it from contextvars —
     # the CLI boundary is the one place that knows it.
     structlog.contextvars.bind_contextvars(cli_command=cli_command)
+    flags_token = CLI_FLAGS.set(_cli_flag_names())
     # Long-lived processes (MCP server, `gflow serve`, the worker, a test
     # session) run many commands. Without this, a finished `video extend`
     # leaves its resume id behind and an unrelated Ctrl+C later prints it.
@@ -1191,6 +1295,9 @@ def run_with_handlers(
     except (KeyboardInterrupt, click.Abort):
         _report_interrupt()
         sys.exit(130)
+    except (click.UsageError, NameRuleError):
+        # Click (or the outer JSON usage handler) renders input errors and exits with 2.
+        raise
     except SystemExit:
         # A coroutine that has already taken responsibility for its own exit
         # (e.g. `video t2v --json` emits the failed `video_result` payload and
@@ -1206,7 +1313,9 @@ def run_with_handlers(
             debug_exc = e if get_settings().debug_traceback else None
             json_output.emit(
                 json_output.unexpected_payload(
-                    debug=debug_exc, incident_ref=getattr(e, "incident_ref", None)
+                    debug=debug_exc,
+                    incident_ref=getattr(e, "incident_ref", None),
+                    warnings=getattr(e, "result_warnings", None),
                 )
             )
             sys.exit(1)
@@ -1222,6 +1331,23 @@ def run_with_handlers(
         # bodies were `project.createProject`. `sys.exit` raises SystemExit, so this
         # runs on every path out, including the error ones.
         structlog.contextvars.unbind_contextvars("cli_command")
+        CLI_FLAGS.reset(flags_token)
+
+
+def _cli_flag_names() -> tuple[str, ...] | None:
+    """The running command's registered flag names, no values; ``None`` outside Click.
+
+    Best-effort metadata for the incident manifest: it never raises, so it cannot fail
+    the command it describes (it runs before ``run_with_handlers``' ``try``)."""
+    from gflow_cli import telemetry
+
+    ctx = click.get_current_context(silent=True)
+    if ctx is None or not isinstance(root := ctx.find_root().command, click.Group):
+        return None
+    try:
+        return tuple(telemetry.leaf_and_flags(root, ctx.meta.get(telemetry.ARGV_META, []))[1])
+    except Exception:  # noqa: BLE001 — a missing flag list beats a failed command
+        return None
 
 
 # ---------------------------------------------------------------------------

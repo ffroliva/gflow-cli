@@ -74,6 +74,8 @@ def error_payload(exc: GFlowError) -> dict[str, Any]:
         "exit_code_legacy": legacy_exit_code_for(exc),
         "retryable": is_retryable(exc),
     }
+    if exc.result_warnings:  # #1804: e.g. the project it made before failing kept no title
+        error["warnings"] = exc.result_warnings
     ref = exc.incident_ref
     if ref is not None and ref.path is not None:
         # Local CLI surface only: enrich the remote-safe {id, capture_status}
@@ -111,7 +113,8 @@ def preflight_payload(
 
     ``kind`` is ``no-profile`` (no profile, or no saved session for it),
     ``no-default-profile`` or ``bad-parameter`` (a usage error raised by the command).
-    ``title`` and ``extra`` members follow the MCP envelope for the same failure.
+    ``title`` and ``extra`` members follow the MCP envelope for the same failure, such as
+    the ``errors`` list of ``{field, rule, limit}`` a refused title or name carries (#1808).
     """
     default_title, next_action = _PREFLIGHT_KINDS[kind]
     problem_type = f"https://gflow-cli.dev/errors/{kind}"
@@ -132,7 +135,10 @@ def preflight_payload(
 
 
 def unexpected_payload(
-    debug: BaseException | None = None, *, incident_ref: Any = None
+    debug: BaseException | None = None,
+    *,
+    incident_ref: Any = None,
+    warnings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Privacy-safe payload for a non-:class:`GFlowError`, by default.
 
@@ -142,7 +148,8 @@ def unexpected_payload(
     which case ``detail``/``traceback`` carry the real exception. Always exit
     code 1. ``incident_ref`` (an ``IncidentRef``, when capture staged a bundle
     for the unexpected exception) surfaces the local bundle path — without it
-    the evidence would be written and never found.
+    the evidence would be written and never found. ``warnings`` (#1820) are the
+    command's result warnings, e.g. a project title Flow did not keep.
     """
     error: dict[str, Any] = {
         "class": "UnexpectedError",
@@ -165,6 +172,8 @@ def unexpected_payload(
             "path": str(incident_ref.path),
             "artifacts": list(incident_ref.artifacts),
         }
+    if warnings:
+        error["warnings"] = warnings
     return {"status": "fail", "error": error}
 
 
@@ -256,9 +265,16 @@ def _path_fields(result: GeneratedImage | VideoResult) -> dict[str, Any]:
 
 
 def _clip_payload(
-    command: str, result: VideoResult, request_block: dict[str, Any], **ids: Any
+    command: str,
+    result: VideoResult,
+    request_block: dict[str, Any],
+    warnings: list[dict[str, Any]] | None = None,
+    **ids: Any,
 ) -> dict[str, Any]:
-    """The result fields every one-clip video command shares, plus its ``request`` block."""
+    """The result fields every one-clip video command shares, plus its ``request`` block.
+
+    ``warnings`` (#1804, e.g. a project Flow saved under another title) adds the key only
+    when there is something to say, as ``image_result`` does."""
     st = result.status
     payload: dict[str, Any] = {
         "status": "ok" if st.succeeded else "fail",
@@ -275,6 +291,8 @@ def _clip_payload(
     }
     if result.quoted_credits is not None:
         payload["quoted_credits"] = result.quoted_credits
+    if warnings:
+        payload["warnings"] = warnings
     if not st.succeeded:
         # #1201: Flow took the submit, so the clip's outcome needs settling (#1159).
         payload.update(charged="maybe", next_action="reconcile")
@@ -288,6 +306,7 @@ def video_result(
     command: str,
     request: GenerateVideoRequest,
     result: VideoResult,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a ``video t2v`` / ``i2v`` / ``r2v`` run.
 
@@ -311,6 +330,7 @@ def video_result(
             "count": request.count,
             "seed": request.seed,
         },
+        warnings,
     )
 
 
@@ -319,6 +339,7 @@ def edit_video_result(
     command: str,
     request: EditVideoRequest,
     result: VideoResult,
+    warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a ``video edit`` run (the video shape plus project and workflow)."""
     return _clip_payload(
@@ -333,6 +354,7 @@ def edit_video_result(
             "resolution": request.resolution,
             "reference_count": len(request.reference_images),
         },
+        warnings,
         project_id=result.project_id,
         workflow_id=result.workflow_id,
     )

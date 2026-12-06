@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.video import EditVideoRequest, VideoModel, VideoResult, VideoStatus
 from gflow_cli.config import reset_settings
 from gflow_cli.data.models import OperationKind, OperationStatus
@@ -170,8 +171,9 @@ async def test_mcp_edit_video_validation_and_confinement(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("creates_project", [False, True])
 async def test_worker_processes_edit_task_end_to_end(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, creates_project: bool
 ) -> None:
     db_path = tmp_path / "gflow.db"
     clip = tmp_path / "in.mp4"
@@ -195,6 +197,10 @@ async def test_worker_processes_edit_task_end_to_end(
         async def __aexit__(self, *_exc: Any) -> None:
             return None
 
+        async def create_project(self, *, title: str) -> ProjectInfo:
+            # #1784: Flow kept its default title; the task must say so.
+            return ProjectInfo(_PID, "Flow default", title_unconfirmed=True)
+
         async def edit_video(self, **kwargs: Any) -> VideoResult:
             if kwargs.get("on_started"):
                 from gflow_cli.api.video import VideoStarted
@@ -208,6 +214,7 @@ async def test_worker_processes_edit_task_end_to_end(
                 quoted_credits=9,
             )
 
+    project = {"project_name": "Reel"} if creates_project else {"project_id": _PID}
     try:
         with DataStore.open(db_path) as store:
             DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
@@ -219,7 +226,7 @@ async def test_worker_processes_edit_task_end_to_end(
                     "schema_version": 1,
                     "prompt": "lantern glow",
                     "source_video": str(clip),
-                    "project_id": _PID,
+                    **project,
                     "model": "omni-1.2",
                     "output_file": str(dest),
                 },
@@ -240,6 +247,12 @@ async def test_worker_processes_edit_task_end_to_end(
             )
             assert op is not None
             assert op.status == OperationStatus.SUCCEEDED
+            warned = [
+                w["project_id"]
+                for w in codec.task_warnings(done).get("warnings", [])
+                if w["type"] == "project_title_unconfirmed"
+            ]
+            assert warned == ([_PID] if creates_project else [])
         finally:
             worker.close()
     finally:

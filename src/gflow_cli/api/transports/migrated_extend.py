@@ -71,7 +71,7 @@ from gflow_cli.api.transports.migrated_composer import (
     attach_submit_evidence,
     request_body,
 )
-from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL
+from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL, NAMED_VERSION_WAIT_S
 from gflow_cli.api.transports.migrated_upscale import is_menu_item_disabled
 from gflow_cli.api.video_extend import (
     EXTEND_MAX_DURATION,
@@ -1306,7 +1306,12 @@ async def run_extend(  # noqa: PLR0913
                 log.debug("migrated_extend.unroute_failed", error=type(exc).__name__)
         url = str(page.url)
         scene_id = url.split("/scene/", 1)[1].split("?")[0] if "/scene/" in url else None
-        video = await MigratedComposer.clip_bytes(page, record) if record.is_done else None
+        # Flow can list the extension's version a minute after its reply (#1769).
+        video = (
+            await MigratedComposer.clip_bytes(page, record, wait_s=NAMED_VERSION_WAIT_S)
+            if record.is_done
+            else None
+        )
     except Exception as exc:
         attach_submit_evidence(exc, quoted_credits=quoted, started_ids=started_ids)
         raise

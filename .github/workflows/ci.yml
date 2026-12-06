@@ -402,6 +402,11 @@ jobs:
       # from a local page and drives the model and aspect pickers against it (#1772).
       # A tenth, test_closed_page_after_click_bdd.py, serves a composer whose submit button closes
       # the page, and checks a page closed after the click is not a retryable closed browser (#1761).
+      # The project title readback test intercepts creation and drops the rename reply (#1784).
+      # test_feedback_e2e.py stages an incident bundle with the installed wheel's recorder and drafts
+      # an issue from it through `gflow feedback` and `gflow_feedback` (#1803): no browser, no Flow.
+      # test_name_rule_e2e.py runs the installed wheel with a refused project title and checks it
+      # exits 2 before any Flow request, writing nothing to the gflow home (#1808).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -415,7 +420,10 @@ jobs:
           tests/e2e/test_landing_state_diagnosis_bdd.py
           tests/e2e/test_no_spend_e2e.py
           tests/e2e/test_config_e2e.py
+          tests/e2e/test_feedback_e2e.py
           tests/e2e/test_catalog_aliases_e2e.py
+          tests/e2e/test_unconfirmed_project_title_bdd.py
+          tests/e2e/test_name_rule_e2e.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
@@ -485,7 +493,7 @@ jobs:
         run: |
           uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
           uv run --no-sync coverage xml -o coverage.xml
-          uv run --no-sync coverage report --format=total
+          uv run --no-sync coverage report --format=total --fail-under=90
 
       # Upload coverage XML so the sonar job can consume it. It must come from the
       # Chromium-installing 3.13 shards: the real-DOM fixture tests skip everywhere

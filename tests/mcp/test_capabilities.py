@@ -88,6 +88,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "data stats": None,
     "docs": None,
     "doctor": None,
+    "feedback": None,  # local issue draft, outside the generation lifecycle (#1803)
     "image upscale": None,
     "instructions add": None,
     "instructions apply": None,

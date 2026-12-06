@@ -143,8 +143,9 @@ _FIXED: dict[str, Entry] = {
     ),
     "reconcile": (
         "partial",
-        "`gflow data sync --names` refreshes catalog names and presence from Flow "
-        "(CLI only, #543). No `reconcile <id>` yet (#1199).",
+        "`gflow data sync --names` refreshes catalog names and presence from Flow on "
+        "labs.google (#543), and project titles on flow.google.com (#1799); CLI only. "
+        "No `reconcile <id>` yet (#1199).",
     ),
     "credits.balance": (
         "partial",

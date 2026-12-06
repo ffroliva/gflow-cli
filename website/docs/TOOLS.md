@@ -26,7 +26,7 @@ A tool is invoked uniformly in two ways:
 Tools are **pure prompt transforms** today: they read a prompt and return a (possibly rewritten)
 prompt. The richer `Tool.apply(ctx) → outcome` dispatch framework (workflow tools beyond prompt
 rewriting) is a deferred design — see
-[the tool-abstraction evaluation](superpowers/research/2026-06-27-tool-abstraction-evaluation.md).
+[the tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md).
 
 ### Lineage
 
@@ -70,7 +70,7 @@ Styles: cinema (image), product (image), portrait (image), editorial (image), ui
 
 `--json` emits the full spec.
 
-### `gflow tools run <name> "<input>" [--style <mode>] [--json]`
+### `gflow tools run <name> "<input>" [--style <mode>] [--panels N] [--json]`
 
 Run a tool standalone. Useful for previewing an expansion, scripting, or piping into another
 command:
@@ -111,9 +111,11 @@ blocked in a previs tool or handed to a video model as a shot contract:
   off") and the duration in seconds, and for an image target it leaves movement and duration
   out. Consecutive panels differ in shot scale or angle so the cut reads as a cut, and screen
   direction is kept across panels. The output is plain paragraphs separated by a blank line,
-  with no labels. The default is 4 panels; `--tool storyboard:panels=N` is accepted as an
-  option, but the value does not reach the model yet, so ask for the panel count in the
-  prompt.
+  with no labels. The template asks for 4 panels by default. To request an exact count from
+  1 to 20, use `--tool storyboard:panels=N` during generation or
+  `gflow tools run storyboard "chase" --panels N` for a standalone rewrite. In an MCP
+  generation request, pass `{"name": "storyboard", "options": {"panels": "6"}}` in the
+  `tools` array to ask the model for six panels.
 
 The target comes from the command: `gflow video …` sends `Target medium: video` and
 `gflow image …` sends `Target medium: image`. `gflow tools run` has no target, so the model
@@ -193,7 +195,7 @@ without collision — e.g. `creative-director` has both a `product` *image* styl
 ## 5. The TOML schema
 
 A tool is a single TOML file validated into a Pydantic `ToolSpec`
-([`src/gflow_cli/tools/spec.py`](../src/gflow_cli/tools/spec.py)). All models are **frozen**
+([`src/gflow_cli/tools/spec.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/spec.py)). All models are **frozen**
 (immutable after load).
 
 ### Top-level (`ToolSpec`)
@@ -233,12 +235,13 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 
 ## 6. How a tool is applied (runtime contract)
 
-[`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
+[`src/gflow_cli/tools/runtime.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/runtime.py):
 
-1. **`build_instruction(config, style, category)`** — starts from `config.system_template`,
+1. **`build_instruction(config, style, category, *, panels=None)`** — starts from `config.system_template`,
    appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
-   given, appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
-   `"\n\nUser prompt: "` marker **exactly once**. An unknown style is ignored with a
+   given, then appends the selected domain's `vocabulary` (if any, gated by `category`).
+   An explicit panel count adds an exact-count instruction before the final
+   `"\n\nUser prompt: "` marker. An unknown style is ignored with a
    `tool_unknown_style` warning (never fatal).
 2. **`apply_tool(spec, prompt, options, *, category, expander)`** — builds the instruction, calls
    the prompt rewriter (the Gemini-backed `PromptExpander`), and returns a frozen
@@ -261,8 +264,8 @@ generation. `gflow tools run` reports a typed error because expansion is its onl
 1. Write `src/gflow_cli/tools/builtin/<name>.toml` following the schema in §5.
 2. That's it — the loader auto-discovers every `*.toml` in the `builtin/` package via
    `importlib.resources` at startup
-   ([`loader.py`](../src/gflow_cli/tools/loader.py)), validates it into a `ToolSpec`, and the
-   registry ([`registry.py`](../src/gflow_cli/tools/registry.py)) exposes it under `spec.name`.
+   ([`loader.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/loader.py)), validates it into a `ToolSpec`, and the
+   registry ([`registry.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/registry.py)) exposes it under `spec.name`.
    Invalid TOML or a schema violation **fails loud** (`ConfigurationError`) the first time any
    `tools` / `--tool` path runs.
 3. Bump the tool's `version` whenever you change behavior; the `config_hash` (a SHA-256 of the
@@ -293,7 +296,7 @@ analogue of Flow's Tools menu.)
 ## 8. MCP exposure
 
 Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MCP server
-([`src/gflow_cli/mcp/`](../src/gflow_cli/mcp/)):
+([`src/gflow_cli/mcp/`](https://github.com/ffroliva/gflow-cli/tree/develop/src/gflow_cli/mcp)):
 
 - **`gflow_list_tools`** — mirrors `gflow tools list`; returns `[{name, title, description,
   category}, …]`.
@@ -303,15 +306,10 @@ Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MC
   the **container** `tools` param exists on both surfaces, so symmetry stays fixed as tools accrue
   (no per-tool flag sprawl).
 
-The MCP `list[dict]` form is validated and adapted to the CLI `--tool name[:k=v]` form by
-`tool_specs_from_invocations` ([`invocation.py`](../src/gflow_cli/tools/invocation.py)) — e.g.
-`{"name": "creative-director", "options": {"style": "cinema"}}` → `"creative-director:style=cinema"`.
-Malformed entries return a structured `{"status": "invalid_tools", ...}` error to the agent rather
-than raising.
-
-> **Note:** MCP generation tools are currently scaffolding (`status: pending`) — tool validation
-> and adaptation work end-to-end, but the generation call itself is wired through the forthcoming
-> daemon, not yet executed in-process. See [MCP.md](MCP.md).
+MCP validates each entry before queuing the job. For example, a `storyboard` entry with
+`"options": {"panels": "6"}` becomes `storyboard:panels=6`. The worker applies it through
+the same prompt-rewrite path as the CLI. An invalid panel count returns
+`{"status": "invalid_tools", ...}` before the model is called. See [MCP.md](MCP.md).
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 
@@ -332,5 +330,5 @@ for the full comparison and migration guidance.
 - [CONFIGURATION.md](CONFIGURATION.md) — `GFLOW_CLI_LLM_BASE_URL` / `_API_KEY` / `_MODEL`.
 - [DATA_LAYER.md](DATA_LAYER.md) — how `expanded_prompt` and `metadata_json.tool` are recorded.
 - [MCP.md](MCP.md) — the MCP server.
-- [tool-abstraction evaluation](superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
+- [tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
   the deferred S3 dispatch-framework design.

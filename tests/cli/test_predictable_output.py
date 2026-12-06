@@ -50,6 +50,8 @@ class TestPredictableOutputFlag:
             return out_path
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_image = AsyncMock(return_value=_make_gen_image("media-1"))
@@ -87,6 +89,8 @@ class TestPredictableOutputFlag:
             return out_path
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_images_batch = AsyncMock(
@@ -127,6 +131,8 @@ class TestPredictableOutputFlag:
             return out_path
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_images_batch = AsyncMock(return_value=[_make_gen_image("media-1")])
@@ -166,6 +172,8 @@ class TestPredictableOutputFlag:
             return out_path
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_image = AsyncMock(return_value=_make_gen_image("media-1"))
@@ -203,6 +211,8 @@ class TestPredictableOutputFlag:
             return out_path
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_image = AsyncMock(return_value=_make_gen_image("media-1"))
@@ -249,6 +259,8 @@ class TestPredictableOutputFlag:
             )
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_video = AsyncMock(side_effect=_mock_generate_video)
@@ -285,6 +297,8 @@ class TestPredictableOutputFlag:
             )
 
         client = AsyncMock()
+
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=None)
         client.generate_video = AsyncMock(side_effect=_mock_generate_video)

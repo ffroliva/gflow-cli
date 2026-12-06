@@ -806,7 +806,7 @@ def test_a_blank_name_is_refused_before_any_client(tmp_path: Path) -> None:
     face = _jpeg(tmp_path / "face.jpg")
     out, files_saga, _ = _invoke_files(tmp_path, "--image", str(face), "--name", "   ")
     assert out.exit_code == 2  # type: ignore[attr-defined]
-    assert "blank" in out.output  # type: ignore[attr-defined]
+    assert "name must not be empty" in out.output  # type: ignore[attr-defined]
     files_saga.assert_not_awaited()
 
 
