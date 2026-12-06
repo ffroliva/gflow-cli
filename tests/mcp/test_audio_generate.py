@@ -198,3 +198,22 @@ def test_a_halted_run_is_an_mcp_failure_with_the_cli_exit_code_and_problem_type(
     assert mcp["error"]["docs"].startswith("gflow://docs/")
     assert [s["status"] for s in mcp["sounds"]] == ["failed"]
     assert mcp["spent"] == 20
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_plan_is_refused_before_a_rate_limit_token_is_taken(
+    output_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp import tools as common
+
+    taken: list[bool] = []
+
+    async def take() -> bool:
+        taken.append(True)
+        return True
+
+    monkeypatch.setattr(common._rate_limiter, "acquire", take)
+    (output_dir / "plan.toml").write_text('[[sounds]]\nid = "x"\n', encoding="utf-8")
+    response = await gflow_generate_audio("plan.toml")
+    assert response["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+    assert taken == []
