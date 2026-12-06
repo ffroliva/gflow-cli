@@ -218,10 +218,11 @@ place today:
   re-running writes nothing and spends nothing; `reauth`, `fix_input` and `retry_after` are
   kept. Every other read keeps its class outcome, so a read that runs during or after a write
   or a billed step is not reported as free: the re-read after a character's portrait upload,
-  the scene read-back after a scene write, and the download of a clip a generation just
-  billed. One answer reads `no` / `none` on every route, including after a billed step: Flow
-  replying that a labs route no longer exists (a retired route). That request ran nothing,
-  and nothing a caller does revives the route.
+  the scene read-back after a scene write, and the download of a clip a generation or
+  `movie run` just billed. A labs route Flow has retired (Flow replies that the route no
+  longer exists) is raised as `no` / `none`, because that request ran nothing; a command
+  that had already billed work, such as a chain, an extend or a credit-capped run, reports
+  that earlier work's outcome instead.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
   `charged: no` (#1320): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer

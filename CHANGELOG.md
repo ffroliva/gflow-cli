@@ -35,8 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `charged: no` and `next_action: retry` instead of `charged: maybe` and
   `next_action: reconcile`; sign-in, input and rate-limit errors keep their own action. Other
   reads keep their class outcome, so a read that runs after a write or a billed step is not
-  reported as free. On any route, a labs route that Flow answers no longer exists reports
-  `charged: no` and `next_action: none`, because nothing ran.
+  reported as free. A labs route that Flow answers no longer exists is raised as `charged: no`
+  and `next_action: none`, because that request ran nothing; a command that had already billed
+  work reports that earlier work's outcome instead.
 
 ### Upcoming breaking change
 
