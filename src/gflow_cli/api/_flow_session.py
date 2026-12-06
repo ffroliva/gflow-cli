@@ -310,14 +310,19 @@ def _raise_for_non_retryable(resp: Any, body_text: str, *, route: str) -> None:
             )
     if 400 <= resp.status < 500:
         detail = sanitized_msg if sanitized_msg else f"HTTP {resp.status} on 4xx fallthrough"
+        retired_hint = _labs_rpc_retired_hint(body_text, route=route)
+        # A retired route did nothing, and no caller action revives it (#1810). None
+        # keeps the class defaults for every other 4xx (#875).
+        retired = retired_hint is not None
         raise WireFormatError(
             detail=detail,
             status=resp.status,
             instance=instance,
             route=route,
-            # None keeps the class default for every other 4xx (#875).
-            remediation_hint=_labs_rpc_retired_hint(body_text, route=route),
+            remediation_hint=retired_hint,
             discovery=_build_wire_format_discovery(resp, body_text, route),
+            charged="no" if retired else None,
+            next_action="none" if retired else None,
         )
 
 

@@ -39,6 +39,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     TransportTimeoutError,
     WafRejectionError,
+    WireFormatError,
 )
 from gflow_cli.services.catalog_sync import (
     ListingParse,
@@ -508,6 +509,19 @@ def test_run_sync_all_projects_failed_reraises_first_typed_error() -> None:
         _run(client, repo)
 
     assert "first failure" in str(excinfo.value)
+
+
+def test_run_sync_listing_failure_is_an_uncharged_retry_1810() -> None:
+    """The listing read writes nothing in Flow: its failure is not a charge to reconcile."""
+    project = new_id()
+    client = FakeClient({project: WireFormatError(detail="listing is not a dict")})
+    repo = FakeRepo([_work(project, new_id())])
+
+    with pytest.raises(WireFormatError) as excinfo:
+        _run(client, repo)
+
+    problem = excinfo.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
 
 
 def test_run_sync_dry_run_fetches_but_never_writes() -> None:
