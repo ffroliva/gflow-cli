@@ -579,3 +579,35 @@ def test_run_with_handlers_lets_usage_errors_exit_2() -> None:
     result = CliRunner().invoke(cmd, [])
     assert result.exit_code == 2, result.output
     assert "tool 'nope' is not registered" in result.output
+
+
+def test_apply_tool_option_warns_specifically_when_reply_is_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, TRUNCATED_OUTPUT
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+    warnings: list[dict[str, str]] = []
+
+    sent, original, applied = _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=False, warning_sink=warnings
+    )
+
+    assert sent == "story premise"
+    assert original is None
+    assert applied is None
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+    assert "token limit" in warnings[0]["message"]
+    assert "finish_reason=length" in warnings[0]["message"]
+    err = " ".join(capsys.readouterr().err.split())
+    assert "cut off at the token limit" in err
+    assert "finish_reason=length" in err

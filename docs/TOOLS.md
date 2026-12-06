@@ -96,7 +96,9 @@ Standalone `tools run` reports an unconfigured LLM as `ConfigurationError` (exit
 settings to configure. Network, HTTP and timeout failures are `NetworkError` (exit 6). The call
 never reaches Flow, so the error always carries `charged: no`. Its `next_action` is `fix_input`
 when the LLM endpoint refuses the request (a bad key, an unserved model: HTTP 4xx other than 408
-and 429) and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx.
+and 429) or cuts off the reply at its output token limit (`finish_reason: length` or
+`max_tokens`), and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx. A reply
+cut off at the token limit never reports partial text as `was_expanded: true`.
 
 ### Camera position and movement per shot
 
