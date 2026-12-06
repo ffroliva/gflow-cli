@@ -257,3 +257,30 @@ def test_tools_run_truncated_hint_suggests_fewer_panels_only_for_tools_with_pane
     assert result.exit_code == 6
     hint = json.loads(result.output)["error"]["remediation_hint"]
     assert ("fewer panels" in hint) is suggests_panels
+
+
+def test_tools_run_truncated_hint_names_the_tools_own_model_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+    from gflow_cli.tools.registry import get_tool
+
+    spec = get_tool("creative-director")
+    pinned = spec.model_copy(
+        update={"config": spec.config.model_copy(update={"model": "pinned-reasoner"})}
+    )
+    monkeypatch.setattr("gflow_cli.cli_tools.get_tool", lambda _name: pinned)
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(prompt, prompt, False, TRUNCATED_OUTPUT),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(main, ["tools", "run", "creative-director", "a fox", "-o", "json"])
+
+    assert result.exit_code == 6
+    hint = json.loads(result.output)["error"]["remediation_hint"]
+    assert "pinned-reasoner" in hint
+    assert "GFLOW_CLI_LLM_MODEL" not in hint

@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete
   expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)). `gflow tools run`
   exits 6 (`NetworkError`, `charged: no`, `next_action: fix_input`) with advice to use a
-  non-reasoning model or lower its reasoning effort. A generation that uses `--tool` keeps the
+  non-reasoning model, naming the tool's own model pin when it has one. A generation that uses `--tool` keeps the
   original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
   MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
 
