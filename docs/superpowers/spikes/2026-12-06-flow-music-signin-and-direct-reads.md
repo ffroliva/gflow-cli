@@ -80,4 +80,5 @@ different browser, a window closed early, and a cancelled run.
   write-back kept the earlier ones.
 - The generation request, job polling, download and their auth (Task 7).
 - Whether a repeat sign-in from the same profile skips the chooser and consent.
-- What `/__api/models` lists, and the shape of the credit records.
+- What `/__api/models` lists and the shape of the credit records: measured in the
+  [generation-wire spike](2026-12-06-flow-music-generation-wire.md).

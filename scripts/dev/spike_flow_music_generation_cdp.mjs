@@ -1,6 +1,7 @@
 // Record one Flow Music generation as a redacted HAR through an ego lite task space (CDP Network).
 // Plan: docs/superpowers/plans/2026-12-05-audio-spikes/PLAN.md, Task 7. Spends one song of credits.
 // Run: ego-browser nodejs -e "await import('file:///<absolute path to this file>')"
+// Optional local dependency: ego-browser (ego lite); any CDP-attached Chrome with the same script works.
 // The ego lite profile must already be signed in to Flow Music. Output: _spike_out/ego/ (gitignored).
 const fs = await import("node:fs/promises");
 const { fileURLToPath } = await import("node:url");

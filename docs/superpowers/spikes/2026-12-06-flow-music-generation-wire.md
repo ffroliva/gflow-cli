@@ -17,7 +17,7 @@ read-only routes are in the
   prompt and pressed Send. POST bodies (`Network.getRequestPostData`) and response bodies,
   including the event stream (`Network.getResponseBody`), were saved as a redacted HAR.
 
-Two accounts, each on the free tier. Secret-named fields, JWTs, URL queries and
+Two accounts, one on the free tier and one with a Google One plan. Secret-named fields, JWTs, URL queries and
 authorization headers were redacted before anything was written; captures stay in the
 gitignored `scripts/dev/_spike_out/`.
 
