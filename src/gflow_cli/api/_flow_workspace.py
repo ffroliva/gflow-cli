@@ -29,6 +29,7 @@ from gflow_cli.api.video import (
     VIDEO_FILE_EXTENSIONS,
     is_media_uuid,
 )
+from gflow_cli.display_names import check_name
 from gflow_cli.errors import (
     AuthExpiredError,
     BrowserSessionClosedError,
@@ -255,7 +256,7 @@ class WorkspaceSurface(FlowSession):
         Maps to `POST .../trpc/project.createProject`, and to flow.google.com's projects
         page when that route refuses (#864, see :meth:`_labs_project_route_refused`).
         """
-        title = title or _default_project_title()
+        title = check_name(title, field="title") if title is not None else _default_project_title()
         if self.settings.flow_host != _MIGRATED_FLOW_HOST:
             body = {"json": {"projectTitle": title, "toolName": "PINHOLE"}}
             try:
@@ -305,6 +306,7 @@ class WorkspaceSurface(FlowSession):
         so there the requested one is returned; ``title_unconfirmed`` is set when the saved
         title is not the requested one.
         """
+        new_title = check_name(new_title, field="new_title")
         if self.settings.flow_host != _MIGRATED_FLOW_HOST:
             body = {"json": {"projectId": project_id, "projectTitle": new_title}}
             try:

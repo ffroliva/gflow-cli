@@ -370,17 +370,7 @@ def _brief_payload(project_id: str, brief: ProjectBrief) -> dict[str, Any]:
         "command": "instructions list",
         "project_id": project_id,
         "enabled": brief.enabled,
-        "cards": [
-            {
-                "id": c.id,
-                "title": c.resolved_title(),
-                "enabled": c.enabled,
-                "text": c.text,
-                "image_media_ids": list(c.image_media_ids),
-                "character_ids": list(c.character_ids),
-            }
-            for c in brief.cards
-        ],
+        "cards": [c.as_card() for c in brief.cards],
     }
 
 

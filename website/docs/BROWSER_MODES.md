@@ -64,8 +64,7 @@ browser has been measured, so `auto` runs them headless.
 | `character create` | headed | On an account served flow.google.com, `--image` / `--body-image` creates the character in Flow's editor; `--face-prompt` still reads a labs.google route that host refuses (exit 7, [#1587](https://github.com/ffroliva/gflow-cli/issues/1587)); headless is unmeasured |
 | `character list` | headed | Reads the project's characters (also `character show` and `character rm`, which moves a character to Flow's Trash on flow.google.com); headless is unmeasured |
 | `instructions add` | headed | Every `instructions` subcommand reads a labs.google route that an account served flow.google.com refuses, identically headless and headed, so headless is unmeasured ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) |
-| `project create` | headed | Creates the project in the UI (also `project rename`) |
-| `data sync` | headed | Reads the project in the profile's browser |
+| `project create` | headed | Creates the project in the UI (also `project rename`). With [`GFLOW_CLI_WIRE_WRITES=1`](CONFIGURATION.md#gflow_cli_wire_writes), the default `direct_http` transport and no `GFLOW_CLI_FLOW_HOST=labs.google`, it creates the project directly, with no browser, when Flow accepts the request; a stop before the send or a definite refusal falls back to this headed path, a throttle (HTTP 429, RPC code 8) is reported with no fallback, and a reply lost after the send exits 7 (`next_action: reconcile`) with no browser retry ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)) |
 | `doctor --composer` | headed | Opens one project in the profile's browser and reads which composer rendered, clicking nothing on the project page ([#1386](https://github.com/ffroliva/gflow-cli/issues/1386)); not measured headless. Plain `doctor` opens no browser |
 | `video t2v --max-credits` (other shapes) | headed | A credit-capped video (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) whose shape is not a measured direct key reads Flow's quote in the UI; direct video has no wire quote |
 
@@ -84,9 +83,11 @@ These conditions also send a request that would otherwise go direct to the heade
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
 | `video transcribe` | none | Calls the configured transcription endpoint |
-| `audio narrate` | none | Calls the configured text-to-speech service |
+| `voice tts` | none | Calls the configured text-to-speech service |
+| `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
+| `data sync` | none on the title route; headed on the labs sync | The title route reads project titles from Flow's listing (`UpteDb`) directly, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)); it runs when `GFLOW_CLI_FLOW_HOST=flow.google.com`, or under `auto` when the profile's last observed host is flow.google.com. Otherwise, including `auto` with no observed host, the labs sync reads each project in the profile's browser |
 | `telemetry status` | none | Local settings and one weekly upload (every `telemetry` subcommand) |
 | `update` | none | Runs the installer |
 | `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |

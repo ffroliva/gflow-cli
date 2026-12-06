@@ -17,6 +17,7 @@ import json
 import os
 import time
 import tomllib
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -32,6 +33,7 @@ from gflow_cli.composition import (
     StyleSpec,
     resume_hash,
 )
+from gflow_cli.display_names import check_name
 from gflow_cli.errors import ConfigurationError
 
 __all__ = [
@@ -181,6 +183,16 @@ class MovieManifest:
             raise ConfigurationError(f"Failed to parse {path}: {exc}") from exc
         return cls._from_dict(cast(_TomlObj, _raw))
 
+    def check_new_character_names(self, recorded: Collection[str]) -> None:
+        """Hold each entity character the run has not created yet to the name rule (#1808).
+
+        Only an entity is created in Flow. One the run's state already *recorded* exists, so
+        a manifest written before the rule still resumes to its billed scenes.
+        """
+        for idx, char in enumerate(self.characters.values()):
+            if char.identity == "entity" and char.name not in recorded:
+                check_name(char.name, field=f"characters[{idx}].name")
+
     @classmethod
     def _from_dict(cls, data: dict[str, object]) -> MovieManifest:
         _reject_unknown_keys(data, _TOP_LEVEL_KEYS, "movie.toml")
@@ -329,11 +341,16 @@ def _parse_characters(data: dict[str, object]) -> dict[str, Character]:
         raise ConfigurationError("'characters' must be a TOML array.")
     chars_list = cast(_TomlList, chars_raw)
     characters: dict[str, Character] = {}
+    first: dict[str, int] = {}
     for i, c in enumerate(chars_list):
         parsed = _parse_character(c, i)
         if parsed.name in characters:
-            raise ConfigurationError(f"Duplicate character name: {parsed.name!r}")
+            # By index: an entity name is not checked yet and may hold control characters (#1808).
+            raise ConfigurationError(
+                f"characters[{i}].name repeats characters[{first[parsed.name]}].name."
+            )
         characters[parsed.name] = parsed
+        first[parsed.name] = i
     return characters
 
 
@@ -482,12 +499,13 @@ def _parse_character(data: object, idx: int) -> Character:
     _reject_unknown_keys(d, _CHARACTER_KEYS, f"characters[{idx}]")
 
     name = d.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ConfigurationError(f"characters[{idx}].name must be a non-empty string.")
-
     identity = d.get("identity", "text")
     if identity not in ("text", "entity"):
         raise ConfigurationError(f"characters[{idx}].identity must be 'text' or 'entity'.")
+    # An entity name follows the name rule (blank included) once the run's state is known:
+    # see MovieManifest.check_new_character_names (#1808).
+    if not isinstance(name, str) or (identity != "entity" and not name.strip()):
+        raise ConfigurationError(f"characters[{idx}].name must be a non-empty string.")
 
     variants = _parse_character_variants(d, idx)
 
@@ -614,9 +632,11 @@ def _validate_scene_variant(
         return
     ch = characters.get(chars[0])
     if ch is not None and variant not in ch.variants:
+        # An entity name is not checked yet (#1808), so it is never quoted.
+        who = f"scenes[{idx}]'s character" if ch.identity == "entity" else repr(chars[0])
         raise ConfigurationError(
             f"scenes[{idx}].variant {variant!r} is not a variant of "
-            f"character {chars[0]!r} (defined: {sorted(ch.variants)!r})."
+            f"character {who} (defined: {sorted(ch.variants)!r})."
         )
 
 

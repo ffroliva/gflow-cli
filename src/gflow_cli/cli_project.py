@@ -12,6 +12,7 @@ from rich.markup import escape
 
 from gflow_cli import json_output
 from gflow_cli._cli_helpers import (
+    _direct_transport,  # pyright: ignore[reportPrivateUsage]
     _make_provider_dir,
     _resolve_profile,
     _validate_project_id,
@@ -21,19 +22,28 @@ from gflow_cli._cli_helpers import (
     run_with_handlers,
     spends_credits,
 )
-from gflow_cli.api import routes
-from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api import flow_wire, routes
+from gflow_cli.api.client import (
+    FlowApiClient,
+    _default_project_title,  # pyright: ignore[reportPrivateUsage]
+)
+from gflow_cli.api.flow_wire import WireReadUnavailable
 from gflow_cli.cli_data import _db_path, _emit_projects_table
+from gflow_cli.config import get_settings
 from gflow_cli.data.models import ProjectRecord
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
+from gflow_cli.display_names import check_name
 from gflow_cli.profile_store import account_locale_for
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from gflow_cli.api.dto import ProjectInfo
+
+#: ``route`` in ``project create --json``: no browser started, or Flow's own page/session.
+ROUTE_DIRECT, ROUTE_BROWSER = "direct", "browser"
 
 console = Console()
 logger = structlog.get_logger(__name__)
@@ -158,25 +168,54 @@ def show_subcommand(
             console.print(f"[bold]URL:[/bold] {url}", soft_wrap=True)
 
 
+async def _direct_create(provider_dir: Path, title: str | None) -> ProjectInfo | None:
+    """The direct tier (#1798): ``None`` when it is off or Flow created nothing.
+
+    Runs before any browser opens, because a running browser locks the cookie store. A
+    reply lost after the send propagates: a browser create then could make a second project.
+    """
+    settings = get_settings()
+    if (
+        not settings.wire_writes
+        or settings.flow_host == "labs.google"
+        or not _direct_transport(settings.transport)  # the kill switch pins the UI route
+    ):
+        return None
+    try:
+        return await flow_wire.direct_create_project(
+            provider_dir, title or _default_project_title(), settings=settings
+        )
+    except WireReadUnavailable as exc:
+        logger.info("project.create_wire_fallback", reason=exc.reason.value)
+        return None
+
+
+async def _browser_create(provider_dir: Path, title: str | None) -> ProjectInfo:
+    async with FlowApiClient(profile_dir=provider_dir) as client:
+        return await client.create_project(title=title)
+
+
 async def _run_create_project(
     profile_name: str,
     provider_dir: Path,
     title: str | None,
-) -> tuple[str, str, list[dict[str, str]]]:
-    async with FlowApiClient(profile_dir=provider_dir) as client:
-        info = await client.create_project(title=title)
-        with reported_on_failure(info.title_warnings()):  # Flow's create already happened
-            repo = DataRepository(DataStore.open(_db_path()))
-            repo.upsert_profile(profile_name, provider_dir)
-            rec = ProjectRecord(
-                id=str(uuid.uuid4()),
-                profile_name=profile_name,
-                flow_project_id=info.project_id,
-                title=info.title,
-                source="gflow-cli",
-            )
-            repo.upsert_project(rec)
-        return info.project_id, info.title, info.title_warnings()
+) -> tuple[ProjectInfo, str]:
+    """Create the project, catalog it, and return it with the route that created it."""
+    info, route = await _direct_create(provider_dir, title), ROUTE_DIRECT
+    if info is None:
+        info, route = await _browser_create(provider_dir, title), ROUTE_BROWSER
+    with reported_on_failure(info.title_warnings()):  # Flow's create already happened
+        repo = DataRepository(DataStore.open(_db_path()))
+        repo.upsert_profile(profile_name, provider_dir)
+        rec = ProjectRecord(
+            id=str(uuid.uuid4()),
+            profile_name=profile_name,
+            flow_project_id=info.project_id,
+            title=info.title,
+            source="gflow-cli",
+        )
+        repo.upsert_project(rec)
+    return info, route
 
 
 @spends_credits(False)
@@ -188,12 +227,17 @@ def create_subcommand(
     title: str | None, profile: str | None, output_format: str, as_json: bool
 ) -> None:
     """Create a fresh Flow project and report its saved title."""
+    if title is not None:
+        title = check_name(title, field="title")
     profile_name = _resolve_profile(profile)
     provider_dir = _make_provider_dir(profile_name)
 
     async def _act() -> None:
-        project_id, project_title, title_warnings = await _run_create_project(
-            profile_name, provider_dir, title
+        info, route = await _run_create_project(profile_name, provider_dir, title)
+        project_id, project_title, title_warnings = (
+            info.project_id,
+            info.title,
+            info.title_warnings(),
         )
         if output_format == "json":
             json_output.emit(
@@ -202,6 +246,7 @@ def create_subcommand(
                     "project_id": project_id,
                     "title": project_title,
                     "profile": profile_name,
+                    "route": route,
                     **({"warnings": title_warnings} if title_warnings else {}),
                 }
             )
@@ -249,6 +294,7 @@ def rename_subcommand(
     project_id: str, new_title: str, profile: str | None, output_format: str, as_json: bool
 ) -> None:
     """Rename a Flow project with dual-side title synchronization."""
+    new_title = check_name(new_title, field="new_title")
     profile_name = _resolve_profile(profile)
     provider_dir = _make_provider_dir(profile_name)
 

@@ -33,6 +33,7 @@ REPO = Path(__file__).resolve().parents[2]
 # image spends the daily image quota). Reads, exports, upscales and local work are False.
 EXPECTED_TREE: dict[str, bool] = {
     "audio narrate": False,
+    "voice tts": False,
     "auth": False,
     "auth login": False,
     "auth status": False,

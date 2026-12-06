@@ -42,6 +42,7 @@ from gflow_cli.composition import (
     compose_prompt,
 )
 from gflow_cli.config import get_settings
+from gflow_cli.display_names import NameRuleError
 from gflow_cli.errors import (
     ConfigurationError,
 )
@@ -250,6 +251,10 @@ def run(
     except ConfigurationError as exc:
         console.print(f"[red]State error:[/red] {escape(str(exc))}")
         sys.exit(11)
+    try:
+        manifest.check_new_character_names(state.characters)
+    except NameRuleError as exc:  # #1808: a character name gflow would create
+        raise click.BadParameter(str(exc)) from None
 
     _print_header(manifest, out_dir=out_dir, dry_run=dry_run)
 

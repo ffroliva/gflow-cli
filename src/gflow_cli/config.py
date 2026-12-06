@@ -767,6 +767,24 @@ class Settings(BaseSettings):
             "prompt). Set GFLOW_CLI_WIRE_READS=0 to always use the browser."
         ),
     )
+    wire_writes: bool = Field(
+        default=False,
+        description=(
+            "Let a standalone `gflow project create` create the project directly on "
+            "flow.google.com (RPC jHPbke) with the profile's saved cookies, before any "
+            "browser starts (#1798). A stop before the request is sent (signed-out session, "
+            "unreadable cookie store, a configured proxy, a network error) or a definite "
+            "refusal (an HTTP 4xx other than 429, an RPC error whose codes are all 3, 7 or 16) "
+            "falls back to the browser create; a throttle (HTTP 429, RPC code 8) is reported "
+            "with no fallback; a reply lost after the send is reported for reconciliation and "
+            "never retried through the browser. Used only with the default direct_http "
+            "transport (not under GFLOW_CLI_TRANSPORT=ui_automation or an experimental "
+            "transport) and skipped under GFLOW_CLI_FLOW_HOST=labs.google. Other commands that "
+            "create a project keep the browser path. Default off on every platform: "
+            "GFLOW_CLI_WIRE_WRITES=1 turns it on. On macOS reading the cookies can raise a "
+            "Keychain prompt, as for GFLOW_CLI_WIRE_READS."
+        ),
+    )
     agent_confirm: Literal["account", "always", "never"] = Field(
         default="account",
         description=(

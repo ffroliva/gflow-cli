@@ -471,10 +471,11 @@ async def run_manifest(
     state_path = MovieState.state_path_for(manifest_path)
     with run_lock(manifest_path, owner):
         manifest = MovieManifest.from_toml_path(manifest_path)
+        state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
+        manifest.check_new_character_names(state.characters)  # #1808, as the tool orders it
         refusal = check(manifest) if check is not None else None
         if refusal is not None:
             raise ConfigurationError(detail=refusal)
-        state = MovieState.load(state_path, title=manifest.title, project=manifest.project)
         result = await run_movie(
             manifest=manifest,
             state=state,

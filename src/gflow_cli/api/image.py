@@ -586,6 +586,17 @@ class AgentInstruction:
         ref = self.image_media_ids or self.character_ids
         return f"Reference {ref[0][:8]}" if ref else "Instruction"
 
+    def as_card(self) -> dict[str, Any]:
+        """The card's stable JSON shape, shared by `gflow instructions --json` and MCP."""
+        return {
+            "id": self.id,
+            "title": self.resolved_title(),
+            "enabled": self.enabled,
+            "text": self.text,
+            "image_media_ids": list(self.image_media_ids),
+            "character_ids": list(self.character_ids),
+        }
+
 
 def build_agent_brief_cards(
     instructions: tuple[AgentInstruction, ...], *, project_id: str
