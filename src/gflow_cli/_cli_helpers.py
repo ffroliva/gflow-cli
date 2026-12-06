@@ -528,20 +528,23 @@ _TOOL_OPTION_HELP = (
 )
 
 
-def tool_option(func: Callable[..., Any]) -> Callable[..., Any]:
-    """Reusable ``-t/--tool`` Click option (DRY across t2i/i2i/t2v/i2v/r2v/chain).
+def tool_option(
+    category: Literal["image", "video"],
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Reusable ``-t/--tool`` Click option (DRY across t2i/i2i/t2v/i2v/r2v/chain/edit/batch).
 
     Binds to the ``tool_specs: tuple[str, ...]`` parameter. One definition keeps
-    the help text and flag spelling identical on every generation command.
+    the help text and flag spelling identical on every generation command; ``category``
+    is the command's, so a style for the other category is refused while parsing.
     """
     return click.option(
         "-t",
         "--tool",
         "tool_specs",
         multiple=True,
-        callback=_preflight_tool_panels,
+        callback=_TOOL_SPEC_CALLBACKS[category],
         help=_TOOL_OPTION_HELP,
-    )(func)
+    )
 
 
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
@@ -758,24 +761,42 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     return spec
 
 
-def _preflight_tool_panels(
-    _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
+def _preflight_tool_specs(
+    ctx: click.Context,
+    _param: click.Parameter,
+    tool_specs: tuple[str, ...],
+    *,
+    category: Literal["image", "video"],
 ) -> tuple[str, ...]:
-    # Some commands resolve a project over the network before expanding the prompt, and some
-    # apply tools outside run_with_handlers: check here, before any of that runs.
-    if not tool_specs or _ctx.resilient_parsing:  # tab completion must print nothing
+    """Check every ``--tool`` spec while Click parses (#1844, #1846): some commands resolve a
+    project or open a browser before applying tools, and some apply them outside
+    ``run_with_handlers``. No LLM call and no network here; the rewrite itself runs later."""
+    if not tool_specs or ctx.resilient_parsing:  # tab completion must print nothing
         return tool_specs
-    from gflow_cli.tools.registry import tool_names
-
+    group, argv = _invocation(ctx)
     try:
-        tool_names()  # a malformed user tool file raises its ConfigurationError (#1844)
-        for spec_str in tool_specs:
-            name, options = _parse_tool_spec(spec_str)
-            if "panels" in options:
-                _resolve_tool_options(name, options)
-    except GFlowError as exc:
-        _exit_while_parsing(_ctx, exc)
+        with json_usage_errors(group is not None and wants_json_output(group, argv)):
+            resolve_tool_specs(tool_specs, category=category)
+    except GFlowError as exc:  # a malformed user tool file: exit 11
+        _exit_while_parsing(ctx, exc)
     return tool_specs
+
+
+# One callback object per category: the gen bridge checks that same-named options agree.
+_TOOL_SPEC_CALLBACKS = {
+    category: functools.partial(_preflight_tool_specs, category=category)
+    for category in ("image", "video")
+}
+
+
+def _invocation(ctx: click.Context) -> tuple[click.Group | None, list[str]]:
+    """The root group and the argv it parsed, as option callbacks see them; no group when a
+    command is invoked on its own."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    group = root.command if isinstance(root.command, click.Group) else None
+    return group, root.meta.get(telemetry.ARGV_META, [])
 
 
 def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
@@ -783,12 +804,9 @@ def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
     before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
     from gflow_cli import telemetry
 
-    root = ctx.find_root()
-    argv: list[str] = root.meta.get(telemetry.ARGV_META, [])
-    group = root.command
-    assert isinstance(group, click.Group)
-    command = telemetry.command_name(group, argv)
-    if wants_json_output(group, argv):
+    group, argv = _invocation(ctx)
+    command = telemetry.command_name(group, argv) if group else ctx.command_path
+    if group is not None and wants_json_output(group, argv):
         emit_error_event(_logger, exc, cli_command=command)
         json_output.emit(json_output.error_payload(exc))
         ctx.exit(exit_code_for(exc))

@@ -728,7 +728,7 @@ _ui_mode_option = click.option(
 )
 @out_file_option(help="Explicit output file path for the generated asset.")
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("image")
 @click.option(
     "--transport",
     type=click.Choice(transport_choices(), case_sensitive=False),
@@ -1432,7 +1432,7 @@ _BATCH_TITLE = "gflow-cli image batch"
     ),
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("image")
 @click.option(
     "--transport",
     type=click.Choice(transport_choices(), case_sensitive=False),
@@ -1596,7 +1596,7 @@ def batch(
     ),
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("image")
 @click.option(
     "--transport",
     type=click.Choice(transport_choices(), case_sensitive=False),

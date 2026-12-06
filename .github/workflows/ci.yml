@@ -413,6 +413,7 @@ jobs:
       # refused with bad-parameter before anything is queued (#1831).
       # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
       # checks --tool exits 11 with the configuration error, in text and --json (#1844).
+      # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >

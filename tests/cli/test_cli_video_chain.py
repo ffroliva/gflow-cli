@@ -125,7 +125,7 @@ def test_chain_dry_run_reports_pending_operations_and_variable_cost(tmp_path: Pa
     ):
         result = runner.invoke(
             video,
-            ["chain", str(manifest), "--tool", "rewrite", "--dry-run"],
+            ["chain", str(manifest), "--tool", "creative-director", "--dry-run"],
         )
 
     assert result.exit_code == 0, result.output
@@ -196,7 +196,7 @@ def test_chain_resume_with_all_links_completed_returns_before_external_work(
     ):
         result = runner.invoke(
             video,
-            ["chain", str(manifest), "--resume-from", "chain-abc", "--tool", "rewrite"],
+            ["chain", str(manifest), "--resume-from", "chain-abc", "--tool", "creative-director"],
         )
 
     assert result.exit_code == 0, result.output
@@ -222,7 +222,7 @@ def test_chain_declined_confirmation_performs_no_external_work(tmp_path: Path) -
     ):
         result = runner.invoke(
             video,
-            ["chain", str(manifest), "--tool", "rewrite"],
+            ["chain", str(manifest), "--tool", "creative-director"],
             input="n\n",
         )
 

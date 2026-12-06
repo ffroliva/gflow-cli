@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every command that takes `--tool` refuses an unknown tool, option or style while it parses
+  its options, with exit 2, before it reads a profile, creates a project or starts a browser.
+  Single-prompt `image t2i` previously started the browser first
+  ([#1846](https://github.com/ffroliva/gflow-cli/issues/1846)).
 - A malformed user tool file (`<home>/tools/*.toml`) makes every command that takes `--tool`
   fail with exit 11, before it reads a profile or starts a browser, with the configuration
   error that names the broken tool (a `configuration` payload under `--json`), as the MCP tools

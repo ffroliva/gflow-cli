@@ -79,3 +79,34 @@ def test_a_malformed_user_tool_file_exits_11(
         assert "malformed TOML" in result.stderr
         assert "broken" in result.stderr
     assert _snapshot(home) == before  # no profile, catalog or browser state was written
+
+
+def test_a_bad_tool_spec_is_refused_before_anything_is_written(
+    installed_gflow: InstalledGFlow, env: dict[str, str]
+) -> None:
+    """#1846: an image-only style on a video command is a usage error found while parsing."""
+    home = Path(env["GFLOW_CLI_HOME"])
+    (home / "tools" / "broken.toml").unlink()
+    before = _snapshot(home)
+
+    result = subprocess.run(
+        [
+            str(installed_gflow.gflow),
+            "video",
+            "t2v",
+            "a tram at dusk",
+            "--tool",
+            "creative-director:style=cinema",
+        ],
+        cwd=home,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert "unknown video style 'cinema'" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert _snapshot(home) == before
