@@ -579,3 +579,43 @@ def test_run_with_handlers_lets_usage_errors_exit_2() -> None:
     result = CliRunner().invoke(cmd, [])
     assert result.exit_code == 2, result.output
     assert "tool 'nope' is not registered" in result.output
+
+
+@pytest.fixture
+def broken_user_tool_file():
+    """A malformed ``<home>/tools/*.toml``; the registry is reset around the test."""
+    from gflow_cli.config import get_settings
+    from gflow_cli.tools.registry import reset_registry
+
+    tools_dir = get_settings().user_tools_dir()
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    (tools_dir / "broken.toml").write_text("this is = not valid = toml", encoding="utf-8")
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_a_malformed_user_tool_file_is_a_configuration_error_not_a_usage_error() -> None:
+    """The tool name is valid; the fault is the user's tool file, so exit 11 (#1844)."""
+    from gflow_cli._cli_helpers import apply_tool_option
+    from gflow_cli.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError):
+        apply_tool_option("cat", ("creative-director",), category="image", quiet=True)
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_image_t2i_exits_11_on_a_malformed_user_tool_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``panels`` pre-flight callback raises while Click parses, before any command body
+    can catch it; the root group still maps it to exit 11 (#1844)."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(main, ["image", "t2i", "chase", "--tool", "storyboard:panels=4"])
+    resolve_profile.assert_not_called()
+    assert result.exit_code == 11, result.output
+    assert "malformed TOML" in result.output

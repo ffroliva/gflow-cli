@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A malformed user tool file (`<home>/tools/*.toml`) makes `--tool` fail with exit 11 and
+  the configuration error that names the file, as the MCP tools already report it. It
+  previously exited 2 as a usage error, or, when the `panels` check found it while the
+  options were parsed, ended in a traceback with exit 1. Any gflow error that escapes a
+  command now exits with its class's code
+  ([#1844](https://github.com/ffroliva/gflow-cli/issues/1844)).
 - The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description and
   input schema. Eleven descriptions and six schemas had drifted from the server: the generate
   tools still listed the removed `output` parameter and lacked `max_credits` and

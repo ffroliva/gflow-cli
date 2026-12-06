@@ -737,8 +737,9 @@ def _parse_tool_spec(spec: str) -> tuple[str, dict[str, str]]:
 
 def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     from gflow_cli.errors import ConfigurationError
-    from gflow_cli.tools.registry import get_tool
+    from gflow_cli.tools.registry import get_tool, tool_names
 
+    tool_names()  # a malformed user tool file raises its ConfigurationError (exit 11) here
     try:
         spec = get_tool(name)
     except ConfigurationError as exc:
@@ -772,7 +773,8 @@ def resolve_tool_specs(
     tool_specs: tuple[str, ...], *, category: Literal["image", "video"]
 ) -> list[tuple[ToolSpec, dict[str, str]]]:
     """Resolve ``--tool`` specs against the registry, pre-network. An unknown tool, option or
-    style, invalid ``panels``, or a tool without ``category`` support raises UsageError.
+    style, invalid ``panels``, or a tool without ``category`` support raises UsageError; a
+    malformed user tool file raises ConfigurationError.
     Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
     resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
@@ -817,9 +819,9 @@ def apply_tool_option(
 
     if not tool_specs:
         return text, None, None
+    # Validate the whole chain before making the first LLM request.
     resolved = resolve_tool_specs(tool_specs, category=category)
 
-    # Validate the whole chain before making the first LLM request.
     original = text
     current = text
     changed = False

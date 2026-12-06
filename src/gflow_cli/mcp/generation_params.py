@@ -22,7 +22,6 @@ from gflow_cli.data.models import AssetLookup
 from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.errors import NextAction, outcome_members
 from gflow_cli.tools.invocation import ToolInvocation
-from gflow_cli.tools.registry import tool_names
 
 log = structlog.get_logger()
 
@@ -227,7 +226,6 @@ def adapt_tools(
     """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
     if not tools:
         return ()
-    tool_names()  # a malformed user tool file raises its ConfigurationError here, not as bad input
     specs: list[str] = []
     for index, item in enumerate(tools):
         try:
