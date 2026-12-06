@@ -247,7 +247,7 @@ def adapt_tools(
             errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in errors]
             log.warning("mcp.tool.invalid_tools", index=index, errors=errs)
             reason = next(
-                (e["msg"] for e in errors if e["type"] == "invalid_panels"),
+                (e["msg"] for e in errors if e["type"] in ("invalid_panels", "invalid_option")),
                 "each item must be {'name': <slug>, 'options': {k: v}}.",
             )
             msg = f"Item {index} in 'tools' is invalid: {reason}"

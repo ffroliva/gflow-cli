@@ -9,11 +9,13 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
+import click
 import structlog
 
 from gflow_cli import json_output, telemetry
 from gflow_cli._cli_helpers import (
     image_visibility,
+    resolve_tool_specs,
     slugify_project_name,
     ui_surface_visibility,
     video_client_visibility,
@@ -99,6 +101,19 @@ def with_browser_visibility(settings: Any, visibility: VisibilitySetting | None)
     )
 
 
+# The message never quotes the payload's own names, as the MCP refusal does not (#1831).
+_TOOL_SPEC_REFUSED = (
+    "A tool, option or style in this task's tool_specs does not exist (any more) for this "
+    "generation; gflow_list_tools lists the current ones."
+)
+
+
+def _check_tool_specs(task: QueueTask) -> None:
+    """Refuse a queued spec that no longer resolves before any client or project (#1840)."""
+    if specs := tuple(task.payload.get("tool_specs") or ()):
+        resolve_tool_specs(specs, category="image" if task.task_type in ("t2i", "i2i") else "video")
+
+
 def _error_payload_for(exc: Exception) -> dict[str, Any]:
     """Build the redacted problem-details error payload persisted on a failed queue row."""
     if isinstance(exc, GFlowError):
@@ -119,6 +134,11 @@ def _error_payload_for(exc: Exception) -> dict[str, Any]:
     if isinstance(exc, NameRuleError):  # #1808: queued input the rule refuses, not a crash
         problem = json_output.preflight_payload(
             str(exc), kind="bad-parameter", cls="NameRuleError", errors=[exc.member()]
+        )["error"]
+        return {**problem, "status": 400, "retryable": False}
+    if isinstance(exc, click.UsageError):  # #1840: only a queued tool spec raises it here
+        problem = json_output.preflight_payload(
+            _TOOL_SPEC_REFUSED, kind="bad-parameter", cls="UsageError"
         )["error"]
         return {**problem, "status": 400, "retryable": False}
     unknown_type = "https://gflow-cli.dev/errors/unknown"
@@ -357,6 +377,7 @@ class FlowWorker:
         built_requests: list[Any] = []
 
         try:
+            _check_tool_specs(task)
             if task.task_type in ("t2i", "i2i"):
                 req = (
                     cast("GenerateImageRequest", task.decoded.request)

@@ -316,8 +316,15 @@ MCP validates each entry before queuing the job. For example, a `storyboard` ent
 the same prompt-rewrite path as the CLI. An invalid panel count, or a tool, option or
 style that does not exist for the generation category, returns
 `{"status": "invalid_tools", ...}` (`bad-parameter`, `charged: no`, `next_action: fix_input`)
-before the task is queued, as the CLI refuses it with exit 2. The reply names the item's index,
-never the agent's own text. See [MCP.md](MCP.md).
+before the task is queued, as the CLI refuses it with exit 2. So does an option value that
+contains `,`, or an option name that is empty or contains `,` or `=`: the
+`name:key=value,...` spec could not carry it unchanged (#1841). The reply names the item's
+index, never the agent's own text. See [MCP.md](MCP.md).
+
+A task queued before such a check, or whose user tool file changed after it was queued, is
+checked again when the worker claims it, before any browser or project. A spec that no longer
+resolves fails the task as `bad-parameter` with `charged: no` and `next_action: fix_input`; a
+malformed tool file fails it as a configuration error, exit 11 (#1840).
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 

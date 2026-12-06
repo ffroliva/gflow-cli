@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A queued task whose `tool_specs` no longer resolve is a refusal.** The worker checks the
+  task's prompt tools when it claims it, before any browser or project, and a tool, option or
+  style that no longer exists ends the task as `bad-parameter` with `charged: no` and
+  `next_action: fix_input` instead of an unknown error with `charged: maybe`
+  ([#1840](https://github.com/ffroliva/gflow-cli/issues/1840)).
+- **An MCP `tools` option that the spec cannot carry is refused with the reason.** An option
+  value containing `,`, or an option name that is empty or contains `,` or `=`, returns
+  `invalid_tools` saying so, instead of reaching the tool split into an option that does not
+  exist ([#1841](https://github.com/ffroliva/gflow-cli/issues/1841)).
 - A prompt tool whose model stops at its output token limit (`finish_reason: length` or
   `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete
   expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)). `gflow tools run`
