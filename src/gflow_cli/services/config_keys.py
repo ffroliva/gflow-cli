@@ -57,6 +57,7 @@ _SPECS: tuple[KeySpec, ...] = (
     _s("db_path"),
     _s("history_prompts"),
     _s("profile", delegation="profile"),
+    _s("profile_dir"),
     _s("provider"),
     _s("llm_base_url", url=True),
     _s("llm_api_key", sensitive=True),

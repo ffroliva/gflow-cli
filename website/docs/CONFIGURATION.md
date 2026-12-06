@@ -76,6 +76,14 @@ A profile maps to a directory `$GFLOW_CLI_HOME/profile_<name>/`. Profiles are is
 4. Auto: if exactly one `profile_*` dir exists, it's the de-facto default
 5. Fail with the list of available profiles (lowest)
 
+### `GFLOW_CLI_PROFILE_DIR`
+
+**What:** Explicit Chromium `user-data-dir` path overriding `$GFLOW_CLI_HOME/profile_<name>/`.
+**Default:** unset (uses `$GFLOW_CLI_HOME/profile_<name>/`). An empty value (`GFLOW_CLI_PROFILE_DIR=`) means unset.
+**CLI override:** `--profile-dir <path>`
+
+When set, `gflow` uses the specified directory directly for browser launches, session verification, and cookie reads without requiring a `profile_<name>` directory inside `$GFLOW_CLI_HOME`. Boundary checks continue to reject any path outside `$GFLOW_CLI_HOME` other than the explicitly configured `GFLOW_CLI_PROFILE_DIR`.
+
 ### `GFLOW_CLI_PROJECT`
 
 **What:** Default Flow project id for generation runs that name no project

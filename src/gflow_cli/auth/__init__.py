@@ -63,8 +63,9 @@ async def login(name: str = "default", browser: str = "auto", headless: bool = F
     # name must never create — let alone re-ACL — a directory outside
     # GFLOW_CLI_HOME. The strategies re-validate, but they run too late to
     # guard the orchestrator-level mkdir/harden below.
-    home = get_settings().home.resolve()
-    if not pdir.resolve().is_relative_to(home):
+    settings = get_settings()
+    home = settings.home.resolve()
+    if not settings.is_allowed_profile_dir(pdir, strict=False):
         msg = f"Profile directory {pdir} is outside of GFLOW_CLI_HOME ({home})."
         raise SecurityError(msg)
     # Harden BEFORE the browser runs so cookies never land in a dir with

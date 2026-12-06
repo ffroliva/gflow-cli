@@ -293,9 +293,10 @@ _WIRE_HOST = "flow.google.com"
 
 
 def require_in_home(profile_dir: Path) -> None:
-    """Raise SecurityError for a profile outside GFLOW_CLI_HOME (the browser path's check)."""
-    home = get_settings().home.resolve()
-    if not profile_dir.resolve().is_relative_to(home):
+    """Raise SecurityError when profile_dir is outside allowed GFLOW_CLI_HOME / profile_dir."""
+    settings = get_settings()
+    home = settings.home.resolve()
+    if not settings.is_allowed_profile_dir(profile_dir, strict=False):
         msg = f"Profile directory {profile_dir} is outside of GFLOW_CLI_HOME ({home})."
         raise SecurityError(msg)
 
