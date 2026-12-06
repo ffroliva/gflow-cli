@@ -153,6 +153,18 @@ async def _run_tool(
                     "GFLOW_CLI_LLM_BASE_URL`."
                 ),
             )
+        if result.was_truncated:
+            raise NetworkError(
+                detail=f"Prompt expansion failed: {result.failure_reason}.",
+                charged="no",
+                next_action="fix_input",
+                remediation_hint=(
+                    "Nothing was sent to Flow. The model hit its output token limit "
+                    "(reasoning models count thinking tokens against max_tokens). "
+                    "Use a non-reasoning model via GFLOW_CLI_LLM_MODEL, lower its "
+                    "reasoning effort, or request fewer panels."
+                ),
+            )
         # No Flow call happens here, so nothing was charged. An endpoint that refused the
         # request (bad key, unserved model) will refuse it again; a timeout or 5xx may not.
         status = result.failure_status

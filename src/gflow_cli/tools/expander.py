@@ -151,6 +151,11 @@ NOT_CONFIGURED = "prompt-tool LLM is not configured"
 FRAME_FAILURE = "prompt-tool input could not be processed (frame extraction failed)"
 """The ``failure_reason`` when a video or URL yielded no frames to send."""
 
+TRUNCATED_OUTPUT = "prompt-tool LLM reply was cut off at the token limit (finish_reason=length)"
+"""The ``failure_reason`` when the endpoint stopped on its output token limit."""
+
+_TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens"})
+
 
 @dataclass(frozen=True)
 class ExpansionResult:
@@ -172,6 +177,11 @@ class ExpansionResult:
     def not_configured(self) -> bool:
         """No call was attempted because no key or endpoint is set."""
         return self.failure_reason == NOT_CONFIGURED
+
+    @property
+    def was_truncated(self) -> bool:
+        """The endpoint stopped on its output token limit before finishing."""
+        return self.failure_reason == TRUNCATED_OUTPUT
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -269,6 +279,7 @@ class PromptExpander:
         self._sleep = sleep
         self._clock = clock
         self._failure_status: int | None = None
+        self._failure_reason: str | None = None
         self._transport: Transport
         if transport is not None:
             self._transport = transport
@@ -311,6 +322,7 @@ class PromptExpander:
         a signal to fall back to the original prompt.
         """
         self._failure_status = None
+        self._failure_reason = None
         start = self._clock()
         delay = 1.0
         for attempt in range(self._max_retries + 1):
@@ -347,6 +359,20 @@ class PromptExpander:
                 return None
 
             expanded = self._extract_text(data)
+            finish_reason = self._extract_finish_reason(data)
+            if (
+                finish_reason is not None
+                and finish_reason.strip().lower() in _TRUNCATED_FINISH_REASONS
+            ):
+                self._failure_reason = TRUNCATED_OUTPUT
+                log.warning(
+                    "prompt_expander_truncated",
+                    finish_reason=finish_reason,
+                    max_tokens=payload.get("max_tokens"),
+                    visible_len=len(expanded),
+                    model=self._model,
+                )
+                return None
             if not expanded:
                 log.warning("prompt_expander_empty_response")
                 return None
@@ -398,7 +424,7 @@ class PromptExpander:
                 prompt,
                 prompt,
                 was_expanded=False,
-                failure_reason="prompt-tool LLM request failed",
+                failure_reason=self._failure_reason or "prompt-tool LLM request failed",
                 failure_status=self._failure_status,
             )
         cleaned = _clean(expanded)[: self._max_output_chars]
@@ -495,6 +521,16 @@ class PromptExpander:
         except (KeyError, IndexError, TypeError):
             return ""
         return text if isinstance(text, str) else ""
+
+    @staticmethod
+    def _extract_finish_reason(data: dict[str, object]) -> str | None:
+        """Pull ``choices[0].finish_reason`` out of a ``chat/completions`` response."""
+        node: Any = data
+        try:
+            reason: Any = node["choices"][0].get("finish_reason")
+        except (AttributeError, KeyError, IndexError, TypeError):
+            return None
+        return reason if isinstance(reason, str) else None
 
 
 def _clean(text: str) -> str:

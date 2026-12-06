@@ -200,3 +200,31 @@ def test_tools_run_unreachable_endpoint_remediation_names_the_base_url(
     assert result.exit_code == 6
     error = json.loads(result.output)["error"]
     assert ("GFLOW_CLI_LLM_BASE_URL" in error["remediation_hint"]) is names_endpoint
+
+
+def test_tools_run_truncated_reply_fails_with_fix_input_and_non_unreachable_hint(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(prompt, prompt, False, TRUNCATED_OUTPUT),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main, ["tools", "run", "storyboard", "chase", "--panels", "6", "-o", "json"]
+    )
+
+    assert result.exit_code == 6
+    error = json.loads(result.output)["error"]
+    assert error["class"] == "NetworkError"
+    assert error["charged"] == "no"
+    assert error["next_action"] == "fix_input"
+    assert error["retryable"] is False
+    assert "finish_reason=length" in error["detail"]
+    assert "GFLOW_CLI_LLM_MODEL" in error["remediation_hint"]
+    assert "reachable OpenAI-compatible endpoint" not in error["remediation_hint"]

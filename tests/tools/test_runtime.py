@@ -343,3 +343,19 @@ def test_reverse_engineer_image_reports_an_unconfigured_llm(tmp_path: object) ->
 
     assert result.was_expanded is False
     assert result.not_configured is True
+
+
+def test_apply_tool_does_not_return_truncated_reply() -> None:
+    def transport(url, payload, timeout):  # noqa: ANN001
+        return {
+            "choices": [
+                {"message": {"content": "Panel 1: half a sentence"}, "finish_reason": "length"}
+            ]
+        }
+
+    expander = PromptExpander("key", transport=transport)
+    result = apply_tool(get_tool("storyboard"), "chase premise", {"panels": "6"}, expander=expander)
+
+    assert result.was_expanded is False
+    assert result.was_truncated is True
+    assert result.expanded == "chase premise"
