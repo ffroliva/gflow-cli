@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).** `project create`,
   `project rename`, a `--project-name` or `GFLOW_CLI_PROJECT_NAME` that titles a new project
   (and the MCP generation tools' `project_name`), `character create --name` (and
-  `gflow_character_create`), and an entity character's `name` in a movie manifest (and
-  `gflow_movie_run`) strip the value, then refuse it when it is empty, over 255 code points
+  `gflow_character_create`), and an entity character's `name` in a movie manifest that the run has not created yet
+  (and `gflow_movie_run`; a resumed run keeps the characters its state records) strip the value, then refuse it when it is empty, over 255 code points
   (gflow's cap; Flow stores longer titles), or holds a control character, a lone surrogate, a
   bidi embedding, override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064,
   U+2028 or U+2029. Zero-width joiners, the directional marks and tag characters stay valid. A refusal is `bad-parameter`, exit 2,

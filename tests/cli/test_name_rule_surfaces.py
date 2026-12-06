@@ -54,7 +54,7 @@ def _manifest(tmp_path: Path) -> Path:
             'title = "Film"\nproject = "' + _PROJECT_ID + '"\n\n'
             '[[characters]]\nname = "' + MARKER + '\\u202e"\n'
             'identity = "entity"\nface_prompt = "a face"\n\n'
-            '[[scenes]]\nid = "s1"\nprompt = "a scene"\n'
+            '[[scenes]]\nid = "s1"\naction = "a scene"\n'
         ).encode()
     )
     return path

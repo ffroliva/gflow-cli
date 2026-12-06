@@ -277,9 +277,24 @@ ref = ["./fog.png"]
                 'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
             ),
         )
+        manifest = MovieManifest.from_toml_path(path)  # parsing never refuses a name (#1808)
         with pytest.raises(NameRuleError) as info:
-            MovieManifest.from_toml_path(path)
+            manifest.check_new_character_names(set())
         assert info.value.member()["field"] == "characters[0].name"
+
+    def test_a_character_the_state_recorded_resumes_whatever_its_name(self, tmp_path: Path) -> None:
+        # A manifest written before the rule, whose entity Flow already holds, must still
+        # reach its recorded (billed) scenes.
+        name = "x" * 300
+        path = _write_toml(
+            tmp_path,
+            (
+                'title = "T"\nproject = "p"\n'
+                f'[[characters]]\nname = "{name}"\nidentity = "entity"\n'
+                'face_prompt = "a face"\n[[scenes]]\nid = "s"\naction = "z"\n'
+            ),
+        )
+        MovieManifest.from_toml_path(path).check_new_character_names({name})
 
     def test_a_blank_entity_character_name_takes_the_rules_required_error(
         self, tmp_path: Path
@@ -293,7 +308,7 @@ ref = ["./fog.png"]
             ),
         )
         with pytest.raises(NameRuleError) as info:
-            MovieManifest.from_toml_path(path)
+            MovieManifest.from_toml_path(path).check_new_character_names(set())
         assert info.value.member() == {
             "field": "characters[0].name",
             "rule": "required",

@@ -1336,7 +1336,8 @@ gflow project rename PROJ123 "Storyboard v2" [--json]
 **Titles and character names gflow creates or renames** (#1808): `project create --name`,
 `project rename NEW_TITLE`, a `--project-name` (or `GFLOW_CLI_PROJECT_NAME`) that titles a
 new project, `character create --name`, and the `name` of a movie manifest character with
-`identity = "entity"` (the only kind gflow creates in Flow). Each
+`identity = "entity"` that the run has not created yet (the only kind gflow creates in
+Flow; a run resuming from its state file keeps the characters it already made). Each
 value is stripped of surrounding whitespace, then refused when it is empty, longer than
 255 code points, or holds a control character (Unicode category Cc), a bidi embedding,
 override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, the line

@@ -235,8 +235,6 @@ def run(
     except ConfigurationError as exc:
         console.print(f"[red]Manifest error:[/red] {escape(str(exc))}")
         sys.exit(11)
-    except NameRuleError as exc:  # #1808: a character name gflow would create
-        raise click.BadParameter(str(exc)) from None
 
     settings = get_settings()
     effective_max_credits = resolve_max_credits(max_credits, settings.max_credits)
@@ -253,6 +251,10 @@ def run(
     except ConfigurationError as exc:
         console.print(f"[red]State error:[/red] {escape(str(exc))}")
         sys.exit(11)
+    try:
+        manifest.check_new_character_names(state.characters)
+    except NameRuleError as exc:  # #1808: a character name gflow would create
+        raise click.BadParameter(str(exc)) from None
 
     _print_header(manifest, out_dir=out_dir, dry_run=dry_run)
 

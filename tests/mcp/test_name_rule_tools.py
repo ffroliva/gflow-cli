@@ -27,7 +27,7 @@ _MANIFEST = (
     f'title = "Film"\nproject = "{_PROJECT_ID}"\n\n'
     f'[[characters]]\nname = "{MARKER}\\u202e"\nidentity = "entity"\n'
     'face_prompt = "a face"\n\n'
-    '[[scenes]]\nid = "s1"\nprompt = "a scene"\n'
+    '[[scenes]]\nid = "s1"\naction = "a scene"\n'
 )
 
 #: tool -> (arguments, the ``field`` the refusal names). The parity gate in

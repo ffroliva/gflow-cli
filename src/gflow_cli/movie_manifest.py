@@ -17,6 +17,7 @@ import json
 import os
 import time
 import tomllib
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -181,6 +182,16 @@ class MovieManifest:
         except tomllib.TOMLDecodeError as exc:
             raise ConfigurationError(f"Failed to parse {path}: {exc}") from exc
         return cls._from_dict(cast(_TomlObj, _raw))
+
+    def check_new_character_names(self, recorded: Collection[str]) -> None:
+        """Hold each entity character the run has not created yet to the name rule (#1808).
+
+        Only an entity is created in Flow. One the run's state already *recorded* exists, so
+        a manifest written before the rule still resumes to its billed scenes.
+        """
+        for idx, char in enumerate(self.characters.values()):
+            if char.identity == "entity" and char.name not in recorded:
+                check_name(char.name, field=f"characters[{idx}].name")
 
     @classmethod
     def _from_dict(cls, data: dict[str, object]) -> MovieManifest:
@@ -486,10 +497,9 @@ def _parse_character(data: object, idx: int) -> Character:
     identity = d.get("identity", "text")
     if identity not in ("text", "entity"):
         raise ConfigurationError(f"characters[{idx}].identity must be 'text' or 'entity'.")
-    if isinstance(name, str) and identity == "entity":
-        # Only an entity is created in Flow, so only its name follows the rule (#1808).
-        check_name(name, field=f"characters[{idx}].name")
-    if not isinstance(name, str) or not name.strip():  # a text name is prompt words
+    # An entity name follows the name rule (blank included) once the run's state is known:
+    # see MovieManifest.check_new_character_names (#1808).
+    if not isinstance(name, str) or (identity != "entity" and not name.strip()):
         raise ConfigurationError(f"characters[{idx}].name must be a non-empty string.")
 
     variants = _parse_character_variants(d, idx)
