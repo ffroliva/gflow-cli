@@ -130,6 +130,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `title_unconfirmed` set when it is not the requested one, instead of the reply object
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)).
 
+### Deprecated
+
+- **`gflow audio narrate` and `gflow_narrate` are deprecated** in favour of `gflow voice tts` and
+  `gflow_voice_tts`. Both names keep working with unchanged arguments, stdout, `--json` output,
+  exit codes and MCP input schema. The CLI command prints
+  `Warning: 'gflow audio narrate' is deprecated; use 'gflow voice tts'.` on stderr when it runs,
+  and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
+  The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
+
 ### Fixed
 
 - Every command that creates or renames a Flow project reports when Flow saves a
@@ -174,6 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that version ends after the listing grace (and at least half a second); these reloads do
   not count against the three loads allowed for a lost status reply, and
   `gflow data media --check` is unchanged (#1769).
+
+### Upcoming breaking change
+
+- `gflow audio narrate` is removed no sooner than 90 days after the release that ships
+  `gflow voice tts`. Use `gflow voice tts`. `gflow_narrate` stays until 1.0; use `gflow_voice_tts`.
 
 ## [0.114.0] — 2026-12-04
 
