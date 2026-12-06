@@ -387,32 +387,37 @@ influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
 source = "elevenlabs"   # optional; the only source today
 ```
 
-- **Validation first.** Every problem in the plan (a missing or duplicate `id`, a non-numeric
-  `seconds`, an unknown field, a length outside 0.5–30 s) is reported at once, before any
-  request (exit 11).
-- **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it.
+- **Validation first.** The plan is checked in stages before any request, each failing with
+  exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
+  non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
+  or invalid is reported for its `id` only. Once the structure is valid, every length outside
+  0.5–30 s is reported together. A folder at a sound's path (`<id>.mp3`) is then refused.
+- **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it and
+  replaces that file, so copy the file first to keep it.
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
   cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
   (exit 45) when the expected cost exceeds the cap.
-- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits. Before each request
-  the run adds the next sound's expected cost (10 per second) to what it has spent, as reported
-  by the reply's `character-cost` header, and stops before a request that would exceed the cap
-  (exit 45). If a reply's charge exceeds its estimate and brings the run over the cap, the run
+- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits, checked against
+  estimates. Before each request the run adds the next sound's expected cost (10 per second) to
+  what it has spent, as reported by the reply's `character-cost` header, and refuses a request
+  whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
+  reply charges more than its estimate, the run can pass the cap by the difference; it then
   stops after that sound, also with exit 45. `GFLOW_CLI_MAX_CREDITS` does not apply: it counts
   Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.
 - **One run per output folder.** A run holds a lock in the output folder; a second run on the
-  same folder fails at once with exit 11 and names the holder. The MCP twin also passes the
+  same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
   generation rate limit the other billed tools use (a dry run does not).
 - **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
   further request, marks the remaining sounds `skipped` and writes the manifest.
-- **Paid sounds are never discarded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
+- **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
   unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
-  attempt's file. If the rename fails (for example a media player holds the file), the run
-  halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails, the
-  run halts with exit 11 saying the sound was charged and not saved. Either way the charge is
+  attempt's `.part` file (`--force` does replace `<id>.mp3`). If the rename fails (for example a media player holds the file), the run
+  halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails (for
+  example a full disk), the run halts with exit 11 saying the sound was charged and not saved:
+  no bytes are kept, and generating it again is charged again. Either way the charge is
   counted and appended to the sound's `failed_attempts` list (each entry: its provenance,
   including `cost`; `part`, the file holding the bytes, or `null`; and `sha256`, the hash of
   the paid bytes). The list is kept by every later run and dropped when a run makes the sound.
@@ -427,7 +432,8 @@ source = "elevenlabs"   # optional; the only source today
   charged again.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`) and provenance: `source`, `prompt`, `licence` (ElevenLabs'
-  output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` and
+  output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` (for
+  ElevenLabs, the requested length: the reply does not state the audio's length) and
   `public_url`. It is rewritten atomically after every sound, so a run that stops part-way
   keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
   replacing its file keeps its earlier record; only its `status` (and its

@@ -58,18 +58,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
-  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** Every
-  problem in the plan is reported before any request; a sound whose file exists is kept unless
-  `--force`; `--dry-run` needs no key and reports the seconds and expected cost; `--max-credits`
-  caps the run's summed ElevenLabs cost, read from each reply's `character-cost` header; an
-  authentication, quota or validation refusal halts the run. `manifest.json` in the output
-  folder records each sound's status and provenance (source, licence, cost, requested and
-  delivered seconds), rewritten after every sound. Ctrl-C stops the run before its next request,
-  one run holds an output folder at a time, and a charged sound that is not saved keeps its paid
-  bytes in a `.part` file unique to the attempt and is listed under `failed_attempts` (output,
-  `--json` and the manifest) until the sound is made; renaming that file to the sound's file and
-  running again keeps it with that attempt's provenance, matched by the bytes' `sha256`, without
-  a new charge. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** The plan
+  is checked before any request: its structural problems are reported together in one error,
+  then every sound's length against ElevenLabs' limits in another; a sound whose file exists is
+  kept unless `--force`; `--dry-run` needs no key and reports the seconds and expected cost;
+  `--max-credits` refuses a request whose estimated cost (10 credits per second) would bring the
+  run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
+  charges more than its estimate can pass the cap by the difference, after which the run stops;
+  an authentication, quota or validation refusal halts the run. `manifest.json` in the output
+  folder records each sound's status and provenance (source, licence, cost, requested seconds,
+  and delivered seconds, which for ElevenLabs is the requested length), rewritten after every
+  sound. Ctrl-C stops the run before its next request, one run holds an output folder at a
+  time, and a charged sound that is not saved is listed under `failed_attempts` (output, `--json`
+  and the manifest) until the sound is made. When the rename fails, the paid bytes stay in a
+  `.part` file unique to the attempt; renaming that file to the sound's file and running again
+  keeps it with that attempt's provenance, matched by the bytes' `sha256`, without a new charge.
+  When the write itself fails, no bytes are kept, and generating the sound again is charged
+  again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
   `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
   tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
   as `InsufficientCreditsError`).

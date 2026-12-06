@@ -104,10 +104,12 @@ is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the sep
 `GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
 ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
 credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
-needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` caps the
-run's summed provider cost: the run stops before a request that would exceed it, or after a
-charge above its estimate that exceeds it, with `CreditCapExceededError` (exit 45); a dry run
-applies the cap to the expected cost. An authentication or validation refusal
+needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` is checked
+against each sound's estimated cost (10 credits per second): a request whose estimate would
+bring the run's spend over the cap is refused. The estimate does not bound the charge: a sound
+estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
+Both halts are `CreditCapExceededError` (exit 45); a dry run applies the cap to the expected
+cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
 provider error halts the run: the result is the standard failure envelope (`status: "error"`,
 the problem details with `message`, `docs` and `exit_code` under `error`, the same `exit_code`
@@ -116,7 +118,8 @@ failed as `failed` and the remaining sounds as `skipped`. A billed call passes t
 limit as the other spending tools (`status: "rate_limited"`); a dry run does not. Cancelling the
 call stops the run before its next request, and a second run on the same output folder is refused
 while one holds it. Every sound's outcome and provenance is written to `manifest.json` in the
-output folder after every sound.
+output folder after every sound. A dry run takes no lock on the output folder and writes no
+manifest.
 
 The server registers three protocol surfaces:
 
