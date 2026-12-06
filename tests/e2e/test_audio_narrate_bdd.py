@@ -96,8 +96,8 @@ def cli_narration(narration_case: dict[str, Any]) -> None:
     result = subprocess.run(
         [
             str(installed.gflow),
-            "audio",
-            "narrate",
+            "voice",
+            "tts",
             "A clear voice speaks.",
             "--out-file",
             str(voice),
@@ -129,9 +129,9 @@ def mcp_narration(narration_case: dict[str, Any]) -> None:
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 names = {tool.name for tool in (await session.list_tools()).tools}
-                assert "gflow_narrate" in names
+                assert "gflow_voice_tts" in names
                 result = await session.call_tool(
-                    "gflow_narrate",
+                    "gflow_voice_tts",
                     {
                         "text": "A clear voice speaks.",
                         "out_file": "mcp-voice.mp3",
@@ -197,8 +197,8 @@ def test_gemini_narration_e2e_skips_without_dedicated_key(
     result = subprocess.run(
         [
             str(installed.gflow),
-            "audio",
-            "narrate",
+            "voice",
+            "tts",
             "A clear voice speaks.",
             "--out-file",
             str(voice),
