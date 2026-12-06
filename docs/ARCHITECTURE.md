@@ -464,19 +464,19 @@ The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvi
 - macOS: `~/Library/Application Support/gflow-cli/profile_default/`
 - Linux: `~/.local/share/gflow-cli/profile_default/`
 
-Subsequent commands launch a Playwright context using that profile and call REST endpoints via Playwright's HTTP client — which auto-attaches the cookies. No tokens to refresh manually, no SSO scraping. Auth is the only browser interaction users see, and it is a one-time event. One read skips the browser when it can: the credit balance (see [Reads without a browser](#reads-without-a-browser)).
+Subsequent commands launch a Playwright context using that profile and call REST endpoints via Playwright's HTTP client — which auto-attaches the cookies. No tokens to refresh manually, no SSO scraping. Auth is the only browser interaction users see, and it is a one-time event. A few reads, and one opt-in write (`project create`), skip the browser when they can (see [Reads without a browser](#reads-without-a-browser)).
 
 See [docs/AUTHENTICATION.md](AUTHENTICATION.md) for the full lifecycle, multi-account workflows, and recovery paths.
 
 ## Reads without a browser
 
-Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), one read, the credit balance, is first made without starting Chrome. Everything else still goes through the browser: generation submits, uploads, reCAPTCHA, and every other read.
+Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit balance is first read without starting Chrome. The same wire now also carries the model catalog (`HTrJv`), media trash and restore (`pGCYOe`), the flow.google.com project list for `data sync --names` (`UpteDb`, #1799) and, with `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` (`jHPbke`, #1798). Everything else still goes through the browser: generation submits, uploads, reCAPTCHA, and every other read.
 
 **Where it sits.** `services/credits.py::_fetch_once` calls `api/flow_wire.py::read_credits` **before** it builds a `FlowApiClient`, because building one launches Chrome. Putting the choice lower, inside the client, would launch the browser anyway. The kill switch (`GFLOW_CLI_WIRE_READS`) is checked at the same spot.
 
 **What it sends.** The profile's saved cookies, read from its own cookie file (`auth/cookies.py::read_cookies_for`: the profile's own cookie file, and on Windows its own key file, named explicitly so the user's personal Chrome jar is never read; only cookies a browser would send to `https://flow.google.com/`, kept in memory, never written back). With them: one GET of the app shell, for the page's `at` token, session id and build label, then one batchexecute POST of `nzlxg`, whose reply `CreditsInfo.from_nzlxg` already decodes for the browser path. The rules in code:
 
-- an rpcid allow-list that holds only `nzlxg` (credits), `HTrJv` (model catalog) and `pGCYOe` (media trash/restore)
+- an rpcid allow-list that holds only the reads `nzlxg` (credits), `HTrJv` (model catalog) and `UpteDb` (project list), and the writes `pGCYOe` (media trash/restore) and `jHPbke` (project create)
 - no redirect is followed and no 4xx is retried (one retry only for a connect error, when nothing reached Flow)
 - two time limits in sequence: 5 s for the cookie read, then 5 s for both requests (3 s to connect), so a read that hangs gives way to the browser after about 10 s at most
 - a reject-all cookie jar, so every cookie Flow sets in a reply is dropped
@@ -490,7 +490,9 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), one read, the 
 
 **Where it is off.** On macOS by default, where reading Chrome's cookies can raise a Keychain prompt; while any proxy is configured (`GFLOW_CLI_BROWSER_PROXY`, or an environment/system proxy found by `urllib.request.getproxies()`), so the cookies never leave from a different address than the browser's; and wherever `GFLOW_CLI_WIRE_READS=0`. The account risk of using the saved session outside Chrome is written up in [KNOWN_ISSUES](../KNOWN_ISSUES.md#the-direct-credits-read-uses-the-profiles-saved-google-session-outside-chrome).
 
-**Plain-function module.** `flow_wire` exposes direct-RPC functions consumed by `services/credits.py` (`nzlxg`), `services/doctor.py` and `services/model_catalog.py` (`HTrJv`, #1550 / #1375 — cached per profile for 24 h as parsed family fields under `GFLOW_CLI_HOME` with owner-only permissions; generation paths read at most that local snapshot and never hit the network or launch a browser for catalog reads), and `services/media_trash.py` (`pGCYOe`, #1363). Keeping `flow_wire` as plain functions avoids a speculative `FlowReader` protocol until a second transport implementation exists.
+**Plain-function module.** `flow_wire` exposes direct-RPC functions consumed by `services/credits.py` (`nzlxg`), `services/doctor.py` and `services/model_catalog.py` (`HTrJv`, #1550 / #1375 — cached per profile for 24 h as parsed family fields under `GFLOW_CLI_HOME` with owner-only permissions; generation paths read at most that local snapshot and never hit the network or launch a browser for catalog reads), `services/media_trash.py` (`pGCYOe`, #1363), `services/project_title_sync.py` (`UpteDb`, #1799; it has no browser fallback: an unavailable read exits with `charged: no`), and `cli_project.py::_direct_create` (`jHPbke`, #1798, only with `GFLOW_CLI_WIRE_WRITES=1`). Keeping `flow_wire` as plain functions avoids a speculative `FlowReader` protocol until a second transport implementation exists.
+
+**Writes.** A direct write falls back to the browser only when nothing was created: a stop before the request is sent, or a definite refusal (an HTTP 4xx other than 429, an RPC error whose codes are all 3, 7 or 16). Once the request may have reached Flow, a write that is not safe to send twice is never retried through the browser: `jHPbke` answers a lost, timed-out or unreadable reply with `RpcResponseUnavailableError` (exit 7, `charged: no`, `next_action: reconcile`), and a throttle (HTTP 429, RPC code 8) is a `RateLimitError` with no fallback. `pGCYOe` is idempotent (it sets an archived flag), so its fallback after a lost reply is safe. A new direct write follows the same rule.
 
 ## Browser use — current architecture
 

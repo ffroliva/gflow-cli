@@ -24,7 +24,7 @@ or unreadable reply (:attr:`WireFallbackReason.REPLY_LOST`: a 5xx, a status othe
 is not a 4xx, no frame, an RPC code outside the definite refusals) raises
 ``RpcResponseUnavailableError`` (``charged: no``, ``next_action: reconcile``), never a fallback
 that could create a second project. A stop before the send (including any shell failure but a
-429), a 4xx on the POST and the RPC codes 3, 7 and 16 created nothing and raise
+429), a 4xx on the POST and an RPC error whose codes are all 3, 7 or 16 created nothing and raise
 :class:`WireReadUnavailable`, so ``gflow project create`` creates through the browser instead.
 Its throttle (HTTP 429 on either request, in-band code 8) names project creation; the reads'
 throttle window neither opens on it nor holds it back.
@@ -719,7 +719,7 @@ async def direct_create_project(
     """Create a titled project on flow.google.com over the wire (``jHPbke``, #1798).
 
     :class:`WireReadUnavailable` means nothing was created (stopped before the send, a 4xx,
-    RPC code 3, 7 or 16): the caller may create through the browser. A reply lost or
+    RPC codes all 3, 7 or 16): the caller may create through the browser. A reply lost or
     unreadable after the send raises ``RpcResponseUnavailableError``; a throttle raises
     ``RateLimitError``. Neither may be retried through the browser.
     """

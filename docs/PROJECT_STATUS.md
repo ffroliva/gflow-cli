@@ -6,6 +6,27 @@
 
 ## Current release
 
+**v0.115.0 — beta.** Names are checked before anything reaches Flow, every command that creates or renames a project reports a title Flow did not keep, and a standalone project create can skip the browser.
+
+**Added.**
+- **Direct project creation, off by default (#1798).** With `GFLOW_CLI_WIRE_WRITES=1`, the default `direct_http` transport and a host other than labs.google, `gflow project create` sends Flow's own create RPC with no browser. A stop before the send or a definite refusal (an HTTP 4xx other than 429, RPC codes all 3, 7 or 16) falls back to the browser; a throttle (HTTP 429, RPC code 8) is reported with no fallback; a reply lost after the send exits 7 with `next_action: reconcile` and is never retried through the browser. `--json` names the `route`.
+- **Name rule (#1808).** Project titles and character names are validated on every CLI and MCP surface before anything reaches Flow; a refused name exits 2 and spends nothing.
+- **`gflow data sync --names` on flow.google.com (#1799)** reads titles from Flow's paged project list with no browser.
+- **`gflow feedback [INCIDENT_ID]` and `gflow_feedback` (#1803)** draft a GitHub issue from the newest local incident bundle and send nothing.
+- **A daily `flow-changelog` job (#1800)** opens one issue per new entry on flow.google.com/changelogs.
+
+**Changed.**
+- **`gflow data sync --names` on flow.google.com (#1799)** no longer exits 7: it syncs titles and exits 0, or 1, 3, 4, 6, 7, 8 or 11 with `charged: no`, and its `--json` summary is `mode: "titles"`. A script that branches on exit 7 or on the labs fields for that host needs updating.
+- **A usage error found while a generation runs (#1754)**, such as an unknown `--tool`, exits 2 with the usage message instead of 1.
+
+**Fixed.**
+- **A title Flow did not keep is reported (#1804, #1784)** on every command that creates or renames a project, and a verified new project is kept when its rename reply is lost.
+- **`video extend` saves the extension when Flow lists its version late (#1769);** the storyboard tool sends the requested panel count (#1754).
+
+Full ledger: [LIVE_VERIFICATION_v0.115.0](LIVE_VERIFICATION_v0.115.0.md).
+
+<details><summary>v0.114.0 — image model picker on every pane variant, accepted videos reconciled, credit price drift</summary>
+
 **v0.114.0 — beta.** Image runs reach the model picker on every settings-pane variant, an accepted video is never reported as safe to retry, and the doctor watches credit prices.
 
 **Added.**
@@ -17,6 +38,8 @@
 - **Retirement dates (#1775, #1767).** The static date is 2026-12-07, as Flow's catalog reports; the composer's model refusal names the running profile's date.
 
 Full ledger: [LIVE_VERIFICATION_v0.114.0](LIVE_VERIFICATION_v0.114.0.md).
+
+</details>
 
 <details><summary>v0.113.0 — gflow config, data media --check, the right clip on every failure path</summary>
 
@@ -1269,6 +1292,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Name rule before anything reaches Flow; unkept project titles reported on every create and rename; direct project create (off by default, reconcile never twice); `data sync --names` from Flow's project list; `gflow feedback` issue drafts; changelog watch | ✅ done (v0.115.0) |
 | Image model picker on the dropdown aspect variant; accepted videos reconciled, not retried (incl. a page closed after the click); credit price drift in `gflow doctor`; retirement date 2026-12-07 and the running profile's date in the refusal | ✅ done (v0.114.0) |
 | `gflow config` (list/get/set/unset/path, validated, masked, origins; doctor unknown-key check); `data media --check` and `gflow_check_media`; model retirement dates from Flow's catalog; extended clips download their current version; accepted direct videos named on failure; missing `@mention` refused on the direct route; prompt-tool failures reported | ✅ done (v0.113.0) |
 | `gflow_movie_run` over MCP (manifest path or inline text with `run_id`, required cap, confined paths, per-scene status, resume without re-billing); movie scenes recorded when sent and when accepted; billed-but-undownloaded clips fetched on re-run and exit 80 on a partial movie run; no-spend from `.env`; documentation sections over MCP | ✅ done (v0.112.0) |
