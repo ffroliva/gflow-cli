@@ -13,7 +13,10 @@ from gflow_cli.services.audio_narration import Provider
 
 @click.group()
 def voice() -> None:
-    """Synthesize speech from text (Flow Character voice presets: `gflow character voices`)."""
+    """Synthesize speech from text.
+
+    Flow Character voice presets are listed by `gflow character voices`.
+    """
 
 
 @spends_credits(False)

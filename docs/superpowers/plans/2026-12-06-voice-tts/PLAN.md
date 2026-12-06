@@ -1,10 +1,11 @@
 # `gflow voice tts` Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Run `/gflow:status --feature voice-tts` to find the next
+> unchecked task. Implement one task at a time. Run `/gflow:check` before every commit.
 
 **Goal:** Add `gflow voice tts` and the MCP tool `gflow_voice_tts`, keep `gflow audio narrate` and `gflow_narrate` working as deprecated names, and expose deprecation in `gflow --help --json`.
 
-**Architecture:** A `voice` group holds speech; `audio` keeps music, effects and mastering. The shared CLI body stays in `cli_audio.py` and the shared MCP body stays in `mcp/audio_tools.py`, so existing test patches of `gflow_cli.cli_audio.narrate` and `gflow_cli.mcp.audio_tools.narrate` cover both names, and the new tool is registered by the module the server already imports (`mcp/server.py:294`).
+**Architecture:** A `voice` group holds speech; speech moves to `voice`; `audio` keeps the deprecated `narrate` until its removal. The shared CLI body stays in `cli_audio.py` and the shared MCP body stays in `mcp/audio_tools.py`, so existing test patches of `gflow_cli.cli_audio.narrate` and `gflow_cli.mcp.audio_tools.narrate` cover both names, and the new tool is registered by the module the server already imports (`mcp/server.py:294`).
 
 **Tech Stack:** Python, click ≥ 8.2 (8.5.1 installed), FastMCP, pytest.
 
@@ -38,7 +39,7 @@ scripts and agents can see deprecations without parsing help text; the schema nu
 - MCP descriptions, exact: `gflow_voice_tts` uses the current `gflow_narrate` description verbatim (it keeps "inside the configured output directory", "text is sent to the selected provider" and "Flow credits"). `gflow_narrate` becomes `"Deprecated: use gflow_voice_tts. "` + that same text. `lhm.plugin.json` gets the same two descriptions.
 - `gflow_narrate` keeps its name and input schema.
 - Generated trees (`website/docs/`, `plugins/gflow/skills/`) are regenerated with their scripts, never edited by hand.
-- `docs/USAGE.md` keeps the `#gflow-audio-narrate` anchor (linked from `docs/INDEX.md:115` and `docs/MCP.md:97`).
+- `docs/USAGE.md` keeps the `#gflow-audio-narrate` anchor.
 
 ## Review Focus
 
@@ -70,7 +71,7 @@ scripts and agents can see deprecations without parsing help text; the schema nu
 **Interfaces:**
 - Produces: `cli_audio.tts_options(fn)`; `cli_audio.run_tts(*, text, text_file, out_file, provider, voice, rate, pitch, as_json, output_format, cli_command: str) -> None` (calls the module-level `narrate`, so patches of `gflow_cli.cli_audio.narrate` apply to both commands); `cli_voice.voice` group; `cli_voice.tts_command`; `_cli_helpers.deprecated(replaced_by: tuple[str, ...])`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 NOTICE = "Warning: 'gflow audio narrate' is deprecated; use 'gflow voice tts'."
@@ -88,10 +89,10 @@ def test_click_deprecated_flag_unused(): ...                  # no command in th
 def test_tts_params_equal_narrate_params(): ...
 ```
 
-- [ ] **Step 2: Run to verify they fail** — `uv run pytest tests/cli/test_cli_voice.py tests/cli/test_help_json.py -q` → FAIL (`cli_voice` missing).
-- [ ] **Step 3: Implement** to the interfaces and Global Constraints.
-- [ ] **Step 4: Run** — `uv run pytest tests/cli tests/mcp/test_capabilities.py tests/features -q` → PASS. (`tests/mcp/test_cli_parity.py` fails only on the missing `gflow_voice_tts` until Task 2; Tasks 1 and 2 are committed together.)
-- [ ] **Step 5: Regenerate** — `uv run python scripts/ci/generate_website_docs.py` and `uv run python scripts/ci/generate_plugin_skills.py`; then both with `--check` → clean.
+- [x] **Step 2: Run to verify they fail** — `uv run pytest tests/cli/test_cli_voice.py tests/cli/test_help_json.py -q` → FAIL (`cli_voice` missing).
+- [x] **Step 3: Implement** to the interfaces and Global Constraints.
+- [x] **Step 4: Run** — `uv run pytest tests/cli tests/mcp/test_capabilities.py tests/features -q` → PASS. (`tests/mcp/test_cli_parity.py` fails only on the missing `gflow_voice_tts` until Task 2; Tasks 1 and 2 are committed together.)
+- [x] **Step 5: Regenerate** — `uv run python scripts/ci/generate_website_docs.py` and `uv run python scripts/ci/generate_plugin_skills.py`; then both with `--check` → clean.
 
 ---
 
@@ -105,7 +106,7 @@ def test_tts_params_equal_narrate_params(): ...
 - Consumes: nothing from Task 1.
 - Produces: `async def gflow_voice_tts(text: str, *, out_file: str, provider: Literal["edge", "gemini"] = "edge", voice: str | None = None, rate: str = "+0%", pitch: str = "+0Hz") -> dict[str, Any]`, same decorators as `gflow_narrate` (`@server.tool(name="gflow_voice_tts", ...)`, `@common._guarded`); both call `_synthesize`, which calls the module-level `narrate`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_voice_tts_matches_narrate_output(...): ...      # same dict for the same inputs; patch gflow_cli.mcp.audio_tools.narrate
@@ -116,12 +117,12 @@ def test_fresh_server_lists_both_tools(): ...             # subprocess: start th
 def test_manifest_matches_live_tools(mcp_server): ...     # lhm.plugin.json entries for both tools: input schema and description equal the live tool's (pattern: tests/mcp/test_video_captions_mcp.py:275)
 ```
 
-- [ ] **Step 2: Run to verify they fail** — `uv run pytest tests/mcp/test_audio_narrate.py -q` → FAIL.
-- [ ] **Step 3: Implement** to the interface.
-- [ ] **Step 4: Run** — `uv run pytest tests/mcp tests/cli -q` → PASS (parity, capabilities, manifest, README counts).
-- [ ] **Step 5:** Regenerate again (Task 2 edits `docs/MCP.md`, mirrored to `website/docs/MCP.md`): both generators, then both `--check` → clean.
-- [ ] **Step 6:** Full gate (Global Constraints, suite in the background) → green.
-- [ ] **Step 7: Commit Tasks 1–2** — `feat(voice): add gflow voice tts and gflow_voice_tts; deprecate audio narrate and gflow_narrate`
+- [x] **Step 2: Run to verify they fail** — `uv run pytest tests/mcp/test_audio_narrate.py -q` → FAIL.
+- [x] **Step 3: Implement** to the interface.
+- [x] **Step 4: Run** — `uv run pytest tests/mcp tests/cli -q` → PASS (parity, capabilities, manifest, README counts).
+- [x] **Step 5:** Regenerate again (Task 2 edits `docs/MCP.md`, mirrored to `website/docs/MCP.md`): both generators, then both `--check` → clean.
+- [x] **Step 6:** Full gate (Global Constraints, suite in the background) → green.
+- [x] **Step 7: Commit Tasks 1–2** — `feat(voice): add gflow voice tts and gflow_voice_tts; deprecate audio narrate and gflow_narrate`
 
 ---
 
@@ -130,16 +131,17 @@ def test_manifest_matches_live_tools(mcp_server): ...     # lhm.plugin.json entr
 **Files:**
 - Modify: `CHANGELOG.md` `## [Unreleased]`: Added (`gflow voice tts`, `gflow_voice_tts`, help-JSON `deprecated`/`replaced_by`), Deprecated (`gflow audio narrate`, `gflow_narrate`), and an `### Upcoming breaking change` subsection (heading precedent: search `### Upcoming breaking change`, about line 1150): `audio narrate` is removed no sooner than 90 days after the release that ships `voice tts`; `gflow_narrate` stays until 1.0. Also `docs/OVERVIEW.md`, `docs/CONFIGURATION.md`, `docs/INDEX.md`, `.env.template:96`, `src/gflow_cli/api/model_catalog.py:98` (comment/help text only), `skills/gflow-cli/SKILL.md`, `skills/video-production/*.md`.
 
-- [ ] **Step 1:** `git ls-files | grep -vE "^(CHANGELOG.md|docs/superpowers/|website/docs/|plugins/gflow/)|LIVE_VERIFICATION" | xargs grep -n "audio narrate\|gflow_narrate"` — each hit names `voice tts` / `gflow_voice_tts` or states the deprecation (tests that exercise the old name are expected hits).
-- [ ] **Step 2:** Regenerate website docs and plugin skills; `--check` both → clean.
-- [ ] **Step 3:** Full gate (background) → green.
-- [ ] **Step 4: Commit** — `docs: gflow voice tts replaces gflow audio narrate`
+- [x] **Step 1:** `git ls-files | grep -vE "^(CHANGELOG.md|docs/superpowers/|website/docs/|plugins/gflow/)|LIVE_VERIFICATION" | xargs grep -n "audio narrate\|gflow_narrate"` — each hit names `voice tts` / `gflow_voice_tts` or states the deprecation (tests that exercise the old name are expected hits).
+- [x] **Step 2:** Regenerate website docs and plugin skills; `--check` both → clean.
+- [x] **Step 3:** Full gate (background) → green.
+- [x] **Step 4: Commit** — `docs: gflow voice tts replaces gflow audio narrate`
 
 ---
 
 ### Task 4: Live check and PR
 
-- [ ] **Step 1:** `uv run gflow voice tts "Voice check." --out-file <tmp>/a.mp3 --provider edge` and the same with `gflow audio narrate` to `b.mp3`. Expected: both exit 0 and play; narrate prints the notice on stderr. Edge needs no key and spends no Flow credits.
-- [ ] **Step 2:** `uv run gflow --help --json` shows `voice tts` (`deprecated: false`) and `audio narrate` (`deprecated: true`, `replaced_by: ["voice", "tts"]`).
-- [ ] **Step 3:** Record the live run as `/gflow:live-verify` (`skills/live-verify/SKILL.md`) prescribes, and run the Sonar gate (`AGENTS.md:148`).
+- [x] **Step 1:** `uv run gflow voice tts "Voice check." --out-file <tmp>/a.mp3 --provider edge` and the same with `gflow audio narrate` to `b.mp3`. Expected: both exit 0 and play; narrate prints the notice on stderr. Edge needs no key and spends no Flow credits.
+- [x] **Step 2:** `uv run gflow --help --json` shows `voice tts` (`deprecated: false`) and `audio narrate` (`deprecated: true`, `replaced_by: ["voice", "tts"]`).
+- [x] **Step 3:** Record the live run as `/gflow:live-verify` (`skills/live-verify/SKILL.md`) prescribes.
+- [ ] **Step 3b:** SonarCloud gate on the PR (`AGENTS.md:148`).
 - [ ] **Step 4:** Open the PR into `develop` with the gate output and the live result.

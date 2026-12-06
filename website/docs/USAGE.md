@@ -36,10 +36,10 @@ Commands:
     transcribe                  Transcribe a local video or catalog video to SubRip (.srt).
     captions                    Burn captions into a local MP4 (credit-free).
 
-  voice     Speech synthesis (no Flow credits). Flow Character presets: `character voices`.
+  voice     Synthesize speech from text.
     tts                         Create a narration track from text (Edge or Gemini TTS).
 
-  audio     Local audio commands (narration moved to `voice tts`).
+  audio     Local audio commands (narration moved to `gflow voice tts`).
     narrate                     Deprecated: use `voice tts`.
 
   media     Manage generated media items.
@@ -101,7 +101,8 @@ gflow video t2v --help --json | jq '.commands[0].params[].name'
 ```
 
 Shape: `{"schema": 1, "name": "gflow", "version": "...", "commands": [...]}`. Each command
-has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params` and `spends_credits`.
+has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params`, `spends_credits`, `deprecated` (bool) and `replaced_by` (a path
+list, or null). A command with `deprecated: true` still works and names its successor in `replaced_by`.
 Each param has `name` as typed (`--json`, `PROMPT`), `opts` (every spelling, including the
 off switch of an on/off pair such as `--on/--off`), `type` (`flag` for an on/off switch),
 `choices`, `multiple` (repeatable), `nargs`, `default`, `required` and `help`. Paths and
