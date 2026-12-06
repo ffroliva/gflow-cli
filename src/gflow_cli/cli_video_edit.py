@@ -199,7 +199,7 @@ async def _edit_and_report(
     help="Refuse before submit if Flow's quote exceeds this cap (default: GFLOW_CLI_MAX_CREDITS).",
 )
 @no_max_credits_option
-@tool_option
+@tool_option("video")
 @click.option(
     "--project",
     "project_id",

@@ -675,9 +675,56 @@ def test_tab_completion_skips_the_tool_file_check() -> None:
     shell's completion output."""
     import click
 
-    from gflow_cli._cli_helpers import _preflight_tool_panels
+    from gflow_cli._cli_helpers import _preflight_tool_specs
     from gflow_cli.cli import main
 
     ctx = click.Context(main, resilient_parsing=True)
     param = click.Option(["--tool"], multiple=True)
-    assert _preflight_tool_panels(ctx, param, ("creative-director",)) == ("creative-director",)
+    specs = ("creative-director",)
+    assert _preflight_tool_specs(ctx, param, specs, category="image") == specs
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["image", "t2i", "chase", "--tool", "nosuch"], "unknown tool 'nosuch'"),
+        (["image", "t2i", "chase", "--tool", "storyboard:nope=1"], "unknown option(s)"),
+        (
+            ["video", "t2v", "a tram", "--tool", "creative-director:style=cinema"],
+            "unknown video style 'cinema'",
+        ),
+    ],
+    ids=["unknown-tool", "unknown-option", "image-style-on-video"],
+)
+def test_a_bad_tool_spec_is_refused_while_parsing(
+    monkeypatch: pytest.MonkeyPatch, args: list[str], message: str
+) -> None:
+    """#1846: refused before the command body resolves a profile or starts a browser."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    for module in ("gflow_cli.cli_image", "gflow_cli.cli_video"):
+        monkeypatch.setattr(
+            f"{module}._resolve_profile", Mock(side_effect=AssertionError("setup started"))
+        )
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+
+
+def test_a_valid_tool_spec_passes_the_parse_time_check() -> None:
+    import click
+
+    from gflow_cli._cli_helpers import tool_option
+
+    @click.command()
+    @tool_option("image")
+    def cmd(tool_specs: tuple[str, ...]) -> None:
+        click.echo(",".join(tool_specs))
+
+    from click.testing import CliRunner
+
+    result = CliRunner().invoke(cmd, ["--tool", "creative-director:style=cinema"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "creative-director:style=cinema"
