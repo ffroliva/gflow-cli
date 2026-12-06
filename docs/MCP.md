@@ -125,9 +125,13 @@ output folder after every sound. If a pending record cannot be written, the paid
 renamed and the run returns the typed error; its attempt is added to the manifest if the later
 error-result write succeeds. A pending publication resumes without a request and replaces the
 target even without `force=true`, so copy any existing file to keep first. A dry run reports it
-as kept and moves nothing. If its digest mismatches and the target is absent, the next run may
-make another paid request. Manual recovery by renaming a `.part` is adopted only when exactly
-one matching attempt has a missing part file; ambiguous attempts retain their records. A dry run
+as kept and moves nothing. If the rename succeeded but the final manifest write failed, the
+record stays pending with its `.part` gone; the next run, with or without `force=true`, keeps
+the published file with that attempt's provenance and makes no request. If its digest
+mismatches and the target is absent, the next run may make another paid request. Manual
+recovery by renaming a `.part` is adopted only when exactly one matching attempt has a missing
+part file and the recorded digest no longer matches the file; ambiguous attempts retain their
+records. A dry run
 takes no lock on the output folder and writes no manifest.
 
 The server registers three protocol surfaces:

@@ -36,6 +36,7 @@ class FakeGenerator:
     fail: dict[str, GFlowError] = field(default_factory=dict[str, GFlowError])
     report_cost: bool = True
     overcharge: int = 0  # added to the charge the reply reports, above the estimate
+    variant: str = ""  # appended to the bytes, so two takes of one sound can differ
     made: list[str] = field(default_factory=list[str])
 
     def check(self, sound: Sound) -> None:
@@ -50,7 +51,7 @@ class FakeGenerator:
             raise self.fail[sound.id]
         self.made.append(sound.id)
         return GeneratedSound(
-            f"audio:{sound.id}".encode(),
+            f"audio:{sound.id}{self.variant}".encode(),
             Provenance(
                 source="elevenlabs",
                 prompt=sound.prompt,
@@ -655,7 +656,7 @@ def test_a_part_renamed_after_a_forced_rerun_replaces_the_earlier_provenance(
     plan = _write_plan(tmp_path, ("door", 2))
     generate_sounds(plan, generator=FakeGenerator())
     _refuse_mp3_renames(monkeypatch)
-    generate_sounds(plan, generator=FakeGenerator(overcharge=5), force=True)
+    generate_sounds(plan, generator=FakeGenerator(overcharge=5, variant=" take 2"), force=True)
     monkeypatch.undo()
     (part,) = _parts(plan)
     os.replace(part, tmp_path / "sounds" / "door.mp3")
@@ -791,6 +792,41 @@ def test_a_pending_manifest_write_failure_leaves_paid_bytes_unpublished_and_reco
     assert door["failed_attempts"][0]["cost"] == {"amount": 20, "unit": "credits"}
 
 
+def test_a_forced_rerun_after_a_lost_final_record_keeps_the_published_sound_without_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    real_replace = os.replace
+    writes = 0
+
+    def refuse_the_final_manifest_write(source: Path, target: Path) -> None:
+        nonlocal writes
+        if Path(target).name == "manifest.json":
+            writes += 1
+            if writes == 2:  # the pending record landed and the sound was renamed
+                raise PermissionError("manifest locked")
+        real_replace(source, target)
+
+    monkeypatch.setattr(
+        "gflow_cli.services.sound_generation.os.replace", refuse_the_final_manifest_write
+    )
+    with pytest.raises(ConfigurationError):
+        generate_sounds(plan, generator=FakeGenerator())
+    monkeypatch.undo()
+    assert _manifest(plan)["sounds"]["door"]["status"] == "pending"
+    assert _parts(plan) == []
+
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator, force=True)
+
+    assert generator.made == []
+    assert report.spent == 0
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+    assert "failed_attempts" not in door
+
+
 def test_a_forced_run_whose_pending_write_fails_leaves_the_existing_sound_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -891,6 +927,11 @@ def test_resuming_a_pending_attempt_keeps_its_provenance_when_an_older_match_is_
     door = _manifest(plan)["sounds"]["door"]
     assert door["status"] == "kept"
     assert door["cost"] == pending["cost"] == {"amount": 25, "unit": "credits"}
+    assert [attempt["part"] for attempt in door["failed_attempts"]] == [first["part"]]
+
+    generate_sounds(plan, generator=FakeGenerator())  # the older equal-bytes attempt stays one
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["cost"] == {"amount": 25, "unit": "credits"}
     assert [attempt["part"] for attempt in door["failed_attempts"]] == [first["part"]]
 
 

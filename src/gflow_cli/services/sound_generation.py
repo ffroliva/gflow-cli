@@ -50,11 +50,15 @@ class SoundOutcome:
     # file holding the paid bytes (None when they were lost), and their ``sha256``. Dropped
     # once ``made``, or when a kept file holds that attempt's bytes.
     failed_attempts: tuple[dict[str, Any], ...] = ()
+    # The digest of the bytes *provenance* paid for, so a later run knows the file is still them.
+    sha256: str | None = None
 
     def record(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.sound.id, "file": self.sound.file, "status": self.status}
         if self.provenance is not None:
             out.update(self.provenance.payload())
+        if self.sha256 is not None:
+            out["sha256"] = self.sha256
         if self.error is not None:
             out["error"] = self.error
         if self.failed_attempts:
@@ -290,21 +294,32 @@ def _resume_pending(
     if attempt is None:
         return None
     part = Path(attempt["part"])
-    if _sha256(part) == attempt["sha256"]:
-        if report.dry_run:  # moves nothing; the real run would keep it without a request
-            return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
-        try:
-            _rename(part, path)
-        except _NotPublishedError as exc:
-            report.halted = exc.error
-            error = f"{exc.error.title}: {exc.error.detail}"
-            attempts = _earlier_attempts(earlier)  # still the paid record of the .part file
-            return SoundOutcome(sound, path, "pending", error=error, failed_attempts=attempts)
-        attempts = _earlier_attempts(earlier)
-        return SoundOutcome(
-            sound, path, "kept", _earlier_provenance(attempt), failed_attempts=attempts[:-1]
-        )
-    return None
+    if not part.exists() and _sha256(path) == attempt["sha256"]:  # renamed; the record was not
+        return _resumed(sound, path, attempt, earlier)
+    if _sha256(part) != attempt["sha256"]:
+        return None
+    if report.dry_run:  # moves nothing; the real run would keep it without a request
+        return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
+    try:
+        _rename(part, path)
+    except _NotPublishedError as exc:
+        report.halted = exc.error
+        error = f"{exc.error.title}: {exc.error.detail}"
+        attempts = _earlier_attempts(earlier)  # still the paid record of the .part file
+        return SoundOutcome(sound, path, "pending", error=error, failed_attempts=attempts)
+    return _resumed(sound, path, attempt, earlier)
+
+
+def _resumed(sound: Sound, path: Path, attempt: dict[str, Any], earlier: Any) -> SoundOutcome:
+    """*path* holds the pending *attempt*'s bytes: kept with its provenance and digest."""
+    return SoundOutcome(
+        sound,
+        path,
+        "kept",
+        _earlier_provenance(attempt),
+        failed_attempts=_earlier_attempts(earlier)[:-1],
+        sha256=attempt["sha256"],
+    )
 
 
 def _pending_attempt(earlier: Any, path: Path) -> dict[str, Any] | None:
@@ -330,10 +345,14 @@ def _is_own_part(part: Path, path: Path) -> bool:
 def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:
     provenance = _earlier_provenance(earlier)
     attempts = _earlier_attempts(earlier)
-    if attempts:  # the file may hold a failed attempt's paid bytes, renamed by the user
+    digest = _sha256(path)
+    recorded = cast(dict[str, Any], earlier).get("sha256") if isinstance(earlier, dict) else None
+    same = digest is not None and recorded == digest
+    if attempts and not same:  # the user may have renamed a failed attempt's bytes
         adopted, attempts = _adopt_by_content(path, attempts)
-        provenance = adopted or provenance
-    return SoundOutcome(sound, path, "kept", provenance, failed_attempts=attempts)
+        provenance, same = adopted or provenance, adopted is not None
+    sha256 = digest if same else None
+    return SoundOutcome(sound, path, "kept", provenance, failed_attempts=attempts, sha256=sha256)
 
 
 def _adopt_by_content(
@@ -450,7 +469,7 @@ def _generate(
         )
         halted.charged, halted.next_action = "yes", "reconcile"  # the sound was paid and saved
         report.halted = halted
-    return SoundOutcome(sound, path, "made", provenance)
+    return SoundOutcome(sound, path, "made", provenance, sha256=paid["sha256"])
 
 
 def _count_charge(report: SoundReport, sound: Sound, cost: Cost | None) -> None:

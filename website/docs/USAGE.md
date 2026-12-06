@@ -435,12 +435,14 @@ source = "elevenlabs"   # optional; the only source today
   `door.20261206T101500-a1b2c3.mp3.part` to `door.mp3`) and run the plan again: the file is
   `kept` with that attempt's provenance, replacing any earlier one, and is not charged again.
   An attempt is taken only when its `.part` file is gone and the sound's file has its
-  `sha256`, and only when exactly one attempt fits; otherwise every record stays as it was.
+  `sha256`, the sound's recorded `sha256` is not already that file's, and only when exactly
+  one attempt fits; otherwise every record stays as it was.
   Generating the sound again instead is charged again.
 - **Interrupted publication.** Before the `.part` file is renamed, the sound's record is saved
   with `status: "pending"` and the attempt at the end of `failed_attempts`. If the run stops
   there (killed before the rename, or the final manifest cannot be written after it), the next
-  run finishes it without a request. A valid pending `.part` replaces the target even without
+  run finishes it without a request, with or without `--force`: a published file whose
+  `sha256` matches the pending attempt is kept with its provenance. A valid pending `.part` replaces the target even without
   `--force`; copy any existing `<id>.mp3` you want to keep first. A dry run reports it as `kept`
   and moves nothing. If the pending `.part` digest no longer matches its record and the target
   is absent, recovery falls through to normal generation and may make another paid request.

@@ -84,7 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must be gone and the file must hold the attempt's `sha256`, for exactly one attempt). A sound
   is recorded as `pending` before its rename, so a run stopped in between is finished by the
   next one without a request, replacing an existing file even without `--force` (copy it first
-  to keep it). A dry run moves nothing. If the pending part's digest mismatches and the target
+  to keep it); a sound already renamed whose final record was lost is kept with that attempt's
+  provenance, also under `--force`. A dry run moves nothing. If the pending part's digest mismatches and the target
   is absent, recovery falls through to generation and may make another paid request. When the
   write itself fails, no bytes are kept, and generating
   the sound again is charged again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
