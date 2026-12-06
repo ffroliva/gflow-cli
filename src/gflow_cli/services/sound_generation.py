@@ -20,6 +20,7 @@ from typing import Any, Literal, cast
 from gflow_cli import json_output
 from gflow_cli.config import Settings, get_settings
 from gflow_cli.errors import ConfigurationError, CreditCapExceededError, GFlowError
+from gflow_cli.services.run_lock import run_lock
 from gflow_cli.services.sound_generators import ElevenLabsSoundGenerator
 from gflow_cli.services.sound_plan import (
     Cost,
@@ -134,18 +135,29 @@ def generate_sounds(
         )
     gen = generator or _default_generator(settings or get_settings())
     _check_limits(plan, gen)
-    previous = _read_manifest(out_dir / MANIFEST)
     report = SoundReport(plan_file, out_dir, dry_run)
-    if not dry_run:
-        _make_folder(out_dir)
-    for sound in plan.sounds:
-        report.stopped = report.stopped or should_stop()
-        outcome = _run_one(sound, out_dir / sound.file, gen, report, force, max_credits, previous)
-        report.outcomes.append(outcome)
-        if not dry_run:  # after every sound, so a run that dies keeps what it paid for
-            _write_manifest(report, previous)
-        if progress is not None:
-            progress(_progress_line(outcome))
+
+    def run_all() -> None:
+        previous = _read_manifest(out_dir / MANIFEST)
+        for sound in plan.sounds:
+            report.stopped = report.stopped or should_stop()
+            outcome = _run_one(
+                sound, out_dir / sound.file, gen, report, force, max_credits, previous
+            )
+            report.outcomes.append(outcome)
+            if not dry_run:  # after every sound, so a run that dies keeps what it paid for
+                _write_manifest(report, previous)
+            if progress is not None:
+                progress(_progress_line(outcome))
+
+    if dry_run:
+        run_all()
+        return report
+    _make_folder(out_dir)
+    with run_lock(
+        out_dir / MANIFEST, f"gflow audio generate, pid {os.getpid()}", label="Sound plan"
+    ):
+        run_all()
     return report
 
 

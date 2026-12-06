@@ -6,10 +6,14 @@ import asyncio
 from pathlib import Path
 from typing import Any, Literal
 
+import structlog
+
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
 from gflow_cli.services.sound_generation import generate_sounds, generate_sounds_until_cancelled
+
+log = structlog.get_logger(__name__)
 
 
 @server.tool(
@@ -95,6 +99,9 @@ async def gflow_generate_audio(
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Parameter", "max_credits must be 0 or more."
         )
+    if not dry_run and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
+        log.warning("mcp.tool.rate_limited", tool="gflow_generate_audio")
+        return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
     report = await generate_sounds_until_cancelled(  # a cancel stops before the next request
         generate_sounds, plan_path, force=force, dry_run=dry_run, max_credits=max_credits
     )

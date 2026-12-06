@@ -414,3 +414,15 @@ async def test_a_cancelled_run_is_stopped_and_finishes_before_the_cancel_returns
     with pytest.raises(asyncio.CancelledError):
         await task
     assert seen.is_set()
+
+
+def test_a_second_run_on_the_same_output_folder_fails_fast(tmp_path: Path) -> None:
+    from gflow_cli.services.run_lock import run_lock
+
+    plan = _write_plan(tmp_path, ("door", 2))
+    (tmp_path / "sounds").mkdir()
+    generator = FakeGenerator()
+    with run_lock(tmp_path / "sounds" / "manifest.json", "another run"):
+        with pytest.raises(ConfigurationError, match="already running"):
+            generate_sounds(plan, generator=generator)
+    assert generator.made == []

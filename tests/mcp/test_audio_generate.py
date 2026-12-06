@@ -135,3 +135,31 @@ def test_the_tool_spends_and_is_hidden_by_no_spend(mcp_server: Any) -> None:
     tool = mcp_server._tool_manager._tools["gflow_generate_audio"]
     assert "ELEVENLABS_API_KEY" in tool.description
     assert "no Flow credits" in tool.description
+
+
+@pytest.fixture
+def empty_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.mcp import tools as common
+
+    async def refuse() -> bool:
+        return False
+
+    monkeypatch.setattr(common._rate_limiter, "acquire", refuse)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("empty_bucket")
+async def test_a_billed_run_passes_the_generation_rate_limit(
+    output_dir: Path, provider: dict[str, Any]
+) -> None:
+    response = await gflow_generate_audio(_plan(output_dir, ("door", 2)))
+    assert response["status"] == "rate_limited"
+    assert response["error"]["type"] == "https://gflow-cli.dev/errors/rate-limit"
+    assert provider["requests"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("empty_bucket")
+async def test_a_dry_run_is_not_rate_limited(output_dir: Path, provider: dict[str, Any]) -> None:
+    response = await gflow_generate_audio(_plan(output_dir, ("door", 2)), dry_run=True)
+    assert response["status"] == "ok"

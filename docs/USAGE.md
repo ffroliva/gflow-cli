@@ -390,6 +390,9 @@ source = "elevenlabs"   # optional; the only source today
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.
+- **One run per output folder.** A run holds a lock in the output folder; a second run on the
+  same folder fails at once with exit 11 and names the holder. The MCP twin also passes the
+  generation rate limit the other billed tools use (a dry run does not).
 - **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
   further request, marks the remaining sounds `skipped` and writes the manifest.
 - **Paid sounds are never discarded.** A sound is written to `<id>.mp3.part` and then renamed.
