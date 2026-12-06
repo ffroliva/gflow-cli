@@ -28,6 +28,7 @@ class FakeGenerator:
 
     fail: dict[str, GFlowError] = field(default_factory=dict[str, GFlowError])
     report_cost: bool = True
+    overcharge: int = 0  # added to the charge the reply reports, above the estimate
     made: list[str] = field(default_factory=list[str])
 
     def check(self, sound: Sound) -> None:
@@ -48,7 +49,11 @@ class FakeGenerator:
                 prompt=sound.prompt,
                 licence="terms",
                 attribution="",
-                cost=Cost(self.expected_cost(sound), "credits") if self.report_cost else None,
+                cost=(
+                    Cost(self.expected_cost(sound) + self.overcharge, "credits")
+                    if self.report_cost
+                    else None
+                ),
                 requested_seconds=sound.seconds,
                 delivered_seconds=sound.seconds,
                 public_url=None,
@@ -339,4 +344,36 @@ def test_an_output_folder_that_is_a_file_is_a_configuration_error(tmp_path: Path
     generator = FakeGenerator()
     with pytest.raises(ConfigurationError, match="output folder"):
         generate_sounds(plan, generator=generator)
+    assert generator.made == []
+
+
+def test_a_dry_run_over_the_cap_fails_as_the_run_would(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator, dry_run=True, max_credits=30)
+    assert _statuses(report) == {"door": "planned", "wind": "skipped"}
+    assert isinstance(report.halted, CreditCapExceededError)
+    assert report.halted.quoted == 50
+    assert generator.made == []
+
+
+def test_a_charge_above_the_estimate_that_passes_the_cap_halts_the_run(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
+    generator = FakeGenerator(overcharge=20)
+    report = generate_sounds(plan, generator=generator, max_credits=30)
+    assert _statuses(report) == {"door": "made", "wind": "skipped"}
+    assert report.spent == 40
+    assert isinstance(report.halted, CreditCapExceededError)
+    assert report.halted.quoted == 40
+    assert generator.made == ["door"]
+
+
+def test_every_sound_outside_the_provider_limits_is_reported_at_once(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("storm", 45), ("door", 2), ("flood", 50))
+    generator = FakeGenerator()
+    with pytest.raises(ConfigurationError) as caught:
+        generate_sounds(plan, generator=generator)
+    assert "storm" in caught.value.detail
+    assert "flood" in caught.value.detail
+    assert caught.value.charged == "no"
     assert generator.made == []

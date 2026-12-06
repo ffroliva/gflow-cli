@@ -379,11 +379,14 @@ source = "elevenlabs"   # optional; the only source today
   request (exit 11).
 - **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it.
 - **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
-  cost; it needs no key and sends nothing.
+  cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
+  (exit 45) when the expected cost exceeds the cap.
 - **`--max-credits N`** caps the run's summed cost in ElevenLabs credits. Before each request
   the run adds the next sound's expected cost (10 per second) to what it has spent, as reported
   by the reply's `character-cost` header, and stops before a request that would exceed the cap
-  (exit 45). `GFLOW_CLI_MAX_CREDITS` does not apply: it counts Flow credits.
+  (exit 45). If a reply's charge exceeds its estimate and brings the run over the cap, the run
+  stops after that sound, also with exit 45. `GFLOW_CLI_MAX_CREDITS` does not apply: it counts
+  Flow credits.
 - **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
   a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
   rest `skipped`, and sounds already made are kept.

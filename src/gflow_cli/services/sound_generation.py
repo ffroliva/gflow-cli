@@ -125,8 +125,7 @@ def generate_sounds(
             remediation_hint="Use a relative out folder without '..'.",
         )
     gen = generator or _default_generator(settings or get_settings())
-    for sound in plan.sounds:
-        gen.check(sound)
+    _check_limits(plan, gen)
     previous = _read_manifest(out_dir / MANIFEST)
     report = SoundReport(plan_file, out_dir, dry_run)
     if not dry_run:
@@ -139,6 +138,22 @@ def generate_sounds(
         if progress is not None:
             progress(_progress_line(outcome))
     return report
+
+
+def _check_limits(plan: SoundPlan, gen: SoundGenerator) -> None:
+    """Every sound outside the generator's limits, in one error, before any request."""
+    problems: list[str] = []
+    for sound in plan.sounds:
+        try:
+            gen.check(sound)
+        except ConfigurationError as exc:
+            problems.append(exc.detail)
+    if problems:
+        raise ConfigurationError(
+            "Sound plan: " + " ".join(problems),
+            charged="no",
+            remediation_hint="Bring each listed sound within its provider's limits.",
+        )
 
 
 def _make_folder(out_dir: Path) -> None:
@@ -166,17 +181,29 @@ def _run_one(
     if report.halted is not None:
         return SoundOutcome(sound, path, "skipped")
     expected = gen.expected_cost(sound)
-    if report.dry_run:
-        report.expected_cost += expected
-        return SoundOutcome(sound, path, "planned")
-    if max_credits is not None and report.spent + expected > max_credits:
+    committed = report.expected_cost if report.dry_run else report.spent
+    if max_credits is not None and committed + expected > max_credits:
         report.halted = CreditCapExceededError(
             f"{sound.id} is expected to cost {expected} credits, bringing the run to "
-            f"{report.spent + expected}, over the cap of {max_credits}.",
-            quoted=report.spent + expected,
+            f"{committed + expected}, over the cap of {max_credits}.",
+            quoted=committed + expected,
             max_credits=max_credits,
         )
         return SoundOutcome(sound, path, "skipped", error=report.halted.detail)
+    if report.dry_run:
+        report.expected_cost += expected
+        return SoundOutcome(sound, path, "planned")
+    return _generate(sound, path, gen, report, expected, max_credits)
+
+
+def _generate(
+    sound: Sound,
+    path: Path,
+    gen: SoundGenerator,
+    report: SoundReport,
+    expected: int,
+    max_credits: int | None,
+) -> SoundOutcome:
     try:
         made = gen.generate(sound)
     except GFlowError as exc:
@@ -189,6 +216,13 @@ def _run_one(
     except ConfigurationError as exc:
         report.halted = exc
         return SoundOutcome(sound, path, "failed", made.provenance, f"{exc.title}: {exc.detail}")
+    if max_credits is not None and report.spent > max_credits:
+        report.halted = CreditCapExceededError(
+            f"{sound.id} was charged more than the {expected} credits expected, bringing the "
+            f"run to {report.spent}, over the cap of {max_credits}.",
+            quoted=report.spent,
+            max_credits=max_credits,
+        )
     return SoundOutcome(sound, path, "made", made.provenance)
 
 
