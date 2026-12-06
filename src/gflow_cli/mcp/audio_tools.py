@@ -1,4 +1,4 @@
-"""Direct, credit-free MCP tool for local text-to-speech narration."""
+"""MCP audio tools: local narration and generated sound effects."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any, Literal
 from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
+from gflow_cli.services.sound_generation import generate_sounds
 
 
 @server.tool(
@@ -54,3 +55,51 @@ async def gflow_narrate(
         pitch=pitch,
     )
     return result.payload()
+
+
+@server.tool(
+    name="gflow_generate_audio",
+    description=(
+        "Generate the sound effects listed in a TOML plan file (twin of `gflow audio generate`). "
+        "The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with "
+        "`id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs), optional `influence` (0 to 1) "
+        "and optional `source` (`elevenlabs`). Each sound is sent to ElevenLabs "
+        "(ELEVENLABS_API_KEY), which bills the provider account in its own credits (about 10 "
+        "per second); no Flow credits are used. Existing files are kept unless force=true. "
+        "dry_run=true needs no key, sends nothing and returns the seconds and expected cost. "
+        "max_credits stops the run before a request that would bring the summed provider cost "
+        "over the cap. An authentication, quota or validation refusal halts the run; the "
+        "result then has status 'error' and the remaining sounds are 'skipped'. manifest.json "
+        "in the output folder records each sound's status and provenance (source, licence, "
+        "cost, seconds). The plan path stays inside the configured output directory."
+    ),
+)
+@common._guarded  # pyright: ignore[reportPrivateUsage]
+async def gflow_generate_audio(
+    plan: str,
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    max_credits: int | None = None,
+) -> dict[str, Any]:
+    """Generate every sound of a plan file."""
+    try:
+        plan_path = common._confine_to_output_dir(plan)  # pyright: ignore[reportPrivateUsage]
+    except ValueError as exc:
+        return common._bad_param("Invalid Plan", str(exc))  # pyright: ignore[reportPrivateUsage]
+    if not plan_path.is_file():
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Plan", f"Plan file '{plan}' does not exist."
+        )
+    if max_credits is not None and max_credits < 0:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Parameter", "max_credits must be 0 or more."
+        )
+    report = await asyncio.to_thread(
+        generate_sounds, plan_path, force=force, dry_run=dry_run, max_credits=max_credits
+    )
+    payload = report.payload()
+    if report.halted is not None:
+        payload["status"] = "error"
+        payload["error"] = common._gflow_error_dict(report.halted)  # pyright: ignore[reportPrivateUsage]
+    return payload

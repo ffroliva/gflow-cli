@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
+  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** Every
+  problem in the plan is reported before any request; a sound whose file exists is kept unless
+  `--force`; `--dry-run` needs no key and reports the seconds and expected cost; `--max-credits`
+  caps the run's summed ElevenLabs cost, read from each reply's `character-cost` header; an
+  authentication, quota or validation refusal halts the run. `manifest.json` in the output
+  folder records each sound's status and provenance (source, licence, cost, requested and
+  delivered seconds). The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  `gflow_generate_audio`, removed under `--no-spend`. A quota refusal raises the new
+  `ProviderCreditsError` (exit 37, as `InsufficientCreditsError`).
+
 - **`gflow project create` can create the project without a browser, off by default
   ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
   `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` sends flow.google.com's own create

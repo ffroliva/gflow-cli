@@ -1,8 +1,9 @@
-"""Local speech synthesis commands."""
+"""Audio commands: local narration and generated sound effects."""
 
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
 
 import click
@@ -14,12 +15,14 @@ from gflow_cli._cli_helpers import (
     run_with_handlers,
     spends_credits,
 )
+from gflow_cli.errors import exit_code_for
 from gflow_cli.services.audio_narration import Provider, narrate
+from gflow_cli.services.sound_generation import SoundReport, generate_sounds
 
 
 @click.group()
 def audio() -> None:
-    """Create local narration audio from text."""
+    """Create narration from text and sound effects from a plan file."""
 
 
 @spends_credits(False)
@@ -99,3 +102,75 @@ def narrate_command(
     run_with_handlers(
         execute, cli_command="audio narrate", as_json=is_json, output_format=output_format
     )
+
+
+@spends_credits(True)
+@audio.command("generate")
+@click.argument("plan", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--force", is_flag=True, help="Regenerate sounds whose file already exists.")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="List what would be generated, its seconds and expected cost; no key, no request.",
+)
+@click.option(
+    "--max-credits",
+    type=click.IntRange(min=0),
+    default=None,
+    help=(
+        "Stop before a request that would bring the run's provider cost over this cap, "
+        "counted in the provider's own unit (ElevenLabs credits)."
+    ),
+)
+@output_format_option()
+def generate_command(
+    plan: Path,
+    force: bool,
+    dry_run: bool,
+    max_credits: int | None,
+    as_json: bool,
+    output_format: str = "table",
+) -> None:
+    """Generate the sound effects listed in the TOML file PLAN.
+
+    Each sound is sent to its provider (ElevenLabs, key in ELEVENLABS_API_KEY), which bills
+    the provider account; no Flow credits are used. Existing files are kept unless --force,
+    and manifest.json in the output folder records every sound's provenance.
+    """
+    is_json = as_json or output_format == OutputFormat.JSON.value
+
+    async def execute() -> None:
+        report = await asyncio.to_thread(
+            generate_sounds,
+            plan.expanduser(),
+            force=force,
+            dry_run=dry_run,
+            max_credits=max_credits,
+            progress=lambda line: click.echo(line, err=True),
+        )
+        if is_json:
+            json_output.emit(report.payload())
+        elif output_format == OutputFormat.ID.value:
+            for outcome in report.outcomes:
+                if outcome.status in ("made", "kept"):
+                    click.echo(outcome.path)
+        else:
+            _print_summary(report)
+        if report.halted is not None:
+            if is_json:
+                sys.exit(exit_code_for(report.halted))
+            raise report.halted
+
+    run_with_handlers(
+        execute, cli_command="audio generate", as_json=is_json, output_format=output_format
+    )
+
+
+def _print_summary(report: SoundReport) -> None:
+    if report.dry_run:
+        click.echo(
+            f"Dry run: {report.seconds:g} s to generate, expected cost "
+            f"{report.expected_cost} credits."
+        )
+    else:
+        click.echo(f"Spent {report.spent} credits; manifest: {report.manifest}")

@@ -1461,6 +1461,45 @@
       }
     },
     {
+      "name": "gflow_generate_audio",
+      "description": "Generate the sound effects listed in a TOML plan file (twin of `gflow audio generate`). The plan holds `out` (output folder, relative to the plan) and [[sounds]] tables with `id`, `prompt`, `seconds` (0.5 to 30 for ElevenLabs), optional `influence` (0 to 1) and optional `source` (`elevenlabs`). Each sound is sent to ElevenLabs (ELEVENLABS_API_KEY), which bills the provider account in its own credits (about 10 per second); no Flow credits are used. Existing files are kept unless force=true. dry_run=true needs no key, sends nothing and returns the seconds and expected cost. max_credits stops the run before a request that would bring the summed provider cost over the cap. An authentication, quota or validation refusal halts the run; the result then has status 'error' and the remaining sounds are 'skipped'. manifest.json in the output folder records each sound's status and provenance (source, licence, cost, seconds). The plan path stays inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "max_credits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "title": "gflow_generate_audioArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "gflow_video_assemble",
       "description": "Join local video files or locally available catalog video IDs with optional music and voiceover. Ducking lowers music and clip audio under voiceover by default. This is local, credit-free processing; out_file must be inside the configured output directory. Geometry and frame rate follow the first clip.",
       "inputSchema": {

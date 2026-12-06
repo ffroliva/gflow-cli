@@ -98,6 +98,19 @@ credit-free twin of `gflow audio narrate`; the Edge provider needs the `tts` ext
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 
+`gflow_generate_audio(plan, force, dry_run, max_credits)` is the twin of `gflow audio generate`
+([plan format](USAGE.md#gflow-audio-generate)). `plan` is a TOML plan file resolved inside
+`GFLOW_CLI_OUTPUT_DIR`; its output folder stays inside the plan's folder. Each sound is sent to
+ElevenLabs with `ELEVENLABS_API_KEY` and billed to that account in ElevenLabs credits; no Flow
+credit is used. Because it spends provider credits, `--no-spend` removes it. `dry_run: true`
+needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_credits` caps the
+run's summed provider cost: the run stops before a request that would exceed it, with
+`CreditCapExceededError` (exit 45). An authentication or validation refusal
+(`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
+provider error halts the run: the result has `status: "error"`, the problem details under
+`error`, the sound that failed as `failed` and the remaining sounds as `skipped`. Every sound's
+outcome and provenance is also written to `manifest.json` in the output folder.
+
 The server registers three protocol surfaces:
 
 ### Tools (Executable actions)
@@ -469,7 +482,7 @@ Use this if you installed `gflow-cli` globally (e.g. via `uv tool install gflow-
 ##### Option A2: Read-only server
 
 Use this when the agent must never be able to spend credits (#496). The six
-credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) are then
+credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are then
 **never registered**, so they do not appear in `tools/list` at all — invisible
 rather than refused. Every read-only tool stays available. Image upscale stays available for `2k` only.
 
@@ -736,7 +749,7 @@ Because the MCP server runs locally, inheriting the host user's permissions and 
    This prevents crashes caused by non-ASCII prompt strings on Windows.
 4. **Local Rate-Limiting:** Enforces a token-bucket rate limiter with a capacity of 8 tokens and a refill rate of 1 token every 20 seconds (allowing burst filmmaking tasks without timeouts). It limits call rate, not spend. Spend is bounded per call by `max_credits` on `gflow_generate_video` (or the server's `GFLOW_CLI_MAX_CREDITS` default), which refuses before submit when Flow's quote is unreadable or exceeds the cap (exit 45, #1355), and `--no-spend` (item 6) removes the credit-spending tools altogether. There is no per-session or daily cap (#495).
 5. **CLI-MCP Parameter Symmetry:** Two CI layers guard the surfaces against drift: `tests/mcp/test_cli_parity.py` forces an explicit MCP decision (mapped tool or stated exemption) for every CLI leaf command, and `tests/mcp/test_server.py::TestCliMcpParameterSymmetry` compares CLI Click parameters against registered tool signatures for the two generate tools. Parameter-level comparison does not yet cover the other tools.
-6. **No-Spend Mode (#496):** `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`, which also covers `gflow serve`) removes `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video` and `gflow_movie_run` from `tools/list`. The server keeps `gflow_upscale_image` available for `2k` and refuses `4k` before profile lookup.
+6. **No-Spend Mode (#496):** `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`, which also covers `gflow serve`) removes `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run` and `gflow_generate_audio` from `tools/list`. The server keeps `gflow_upscale_image` available for `2k` and refuses `4k` before profile lookup.
 
 ---
 

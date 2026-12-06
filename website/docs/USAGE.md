@@ -36,8 +36,9 @@ Commands:
     transcribe                  Transcribe a local video or catalog video to SubRip (.srt).
     captions                    Burn captions into a local MP4 (credit-free).
 
-  audio     Local narration (no Flow credits).
+  audio     Narration and sound effects (no Flow credits).
     narrate                     Create a narration track from text (Edge or Gemini TTS).
+    generate                    Generate sound effects from a TOML plan (ElevenLabs credits).
 
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
@@ -349,6 +350,53 @@ LGPL/GPL license terms.
 Gemini defaults to the `Algieba` voice and requires the dedicated
 `GFLOW_CLI_GEMINI_TTS_API_KEY`; it does not reuse `GFLOW_CLI_LLM_API_KEY`. Gemini does not support
 custom rate or pitch. Provider errors are typed and do not expose the narration text or key.
+
+## `gflow audio generate`
+
+Generate sound effects and ambience from a TOML plan file through ElevenLabs
+(`POST /v1/sound-generation`). Each sound's prompt is sent to ElevenLabs and billed to that
+account in ElevenLabs credits (measured: 20 for a 2-second sound); no Flow credit is used and no
+browser opens. The key is read from `ELEVENLABS_API_KEY` (environment or `.env`) and is never
+printed.
+
+```text
+gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--json]
+```
+
+```toml
+out = "sounds"          # output folder, relative to the plan file (default ".")
+
+[[sounds]]
+id = "door-kick"        # file name: sounds/door-kick.mp3
+prompt = "a wooden door kicked open, splintering"
+seconds = 2.0           # ElevenLabs accepts 0.5 to 30
+influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
+source = "elevenlabs"   # optional; the only source today
+```
+
+- **Validation first.** Every problem in the plan (a missing or duplicate `id`, a non-numeric
+  `seconds`, an unknown field, a length outside 0.5–30 s) is reported at once, before any
+  request (exit 11).
+- **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it.
+- **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
+  cost; it needs no key and sends nothing.
+- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits. Before each request
+  the run adds the next sound's expected cost (10 per second) to what it has spent, as reported
+  by the reply's `character-cost` header, and stops before a request that would exceed the cap
+  (exit 45). `GFLOW_CLI_MAX_CREDITS` does not apply: it counts Flow credits.
+- **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
+  a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
+  rest `skipped`, and sounds already made are kept.
+- **Manifest.** `manifest.json` in the output folder records each sound's `status`
+  (`made | kept | skipped | failed`) and provenance: `source`, `prompt`, `licence` (ElevenLabs'
+  output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` and
+  `public_url`. Records of sounds outside the current plan are preserved. A dry run writes no
+  manifest.
+- **`--json`** prints the report (the same fields plus `seconds`, `expected_cost` and `spent`);
+  per-sound progress goes to stderr, so stdout stays valid JSON. On a halt the report also
+  carries `status: "fail"` and the problem details under `error`.
+
+MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
 
 ## `gflow video transcribe` and `gflow video captions`
 
@@ -3004,7 +3052,7 @@ independent of the output channel.
 
 Model Context Protocol server for IDE/agent integration. Full reference: [MCP.md](MCP.md).
 
-- **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
+- **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
 - **`gflow mcp setup [--target claude-desktop|cursor|vscode]`** — write the gflow server entry into the target client's config. Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
 
 For MCP over HTTP, see `gflow serve` and [MCP.md](MCP.md).

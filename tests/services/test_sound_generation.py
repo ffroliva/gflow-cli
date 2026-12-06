@@ -1,0 +1,267 @@
+"""The generate-sounds use case with a fake generator (#1797)."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gflow_cli.errors import (
+    ConfigurationError,
+    CreditCapExceededError,
+    GFlowError,
+    NetworkError,
+    ProviderCreditsError,
+)
+from gflow_cli.services.sound_generation import generate_sounds, load_sound_plan
+from gflow_cli.services.sound_plan import Cost, Provenance, Sound
+from gflow_cli.services.speech_ports import GeneratedSound
+
+
+@dataclass
+class FakeGenerator:
+    """Charges 10 per second; ``fail`` maps a sound id to the error its request raises."""
+
+    fail: dict[str, GFlowError] = field(default_factory=dict[str, GFlowError])
+    report_cost: bool = True
+    made: list[str] = field(default_factory=list[str])
+
+    def check(self, sound: Sound) -> None:
+        if sound.seconds > 30:
+            raise ConfigurationError(f"{sound.id}: too long", charged="no")
+
+    def expected_cost(self, sound: Sound) -> int:
+        return round(sound.seconds * 10)
+
+    def generate(self, sound: Sound) -> GeneratedSound:
+        if sound.id in self.fail:
+            raise self.fail[sound.id]
+        self.made.append(sound.id)
+        return GeneratedSound(
+            f"audio:{sound.id}".encode(),
+            Provenance(
+                source="elevenlabs",
+                prompt=sound.prompt,
+                licence="terms",
+                attribution="",
+                cost=Cost(self.expected_cost(sound), "credits") if self.report_cost else None,
+                requested_seconds=sound.seconds,
+                delivered_seconds=sound.seconds,
+                public_url=None,
+            ),
+        )
+
+
+def _write_plan(tmp_path: Path, *sounds: tuple[str, float], out: str = "sounds") -> Path:
+    body = f'out = "{out}"\n' + "".join(
+        f'[[sounds]]\nid = "{sid}"\nprompt = "{sid} sound"\nseconds = {secs}\n'
+        for sid, secs in sounds
+    )
+    plan = tmp_path / "sounds.toml"
+    plan.write_text(body, encoding="utf-8")
+    return plan
+
+
+def _statuses(report: Any) -> dict[str, str]:
+    return {o.sound.id: o.status for o in report.outcomes}
+
+
+def _manifest(plan: Path) -> dict[str, Any]:
+    return json.loads((plan.parent / "sounds" / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_every_sound_is_made_written_and_recorded(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
+    progress: list[str] = []
+    report = generate_sounds(plan, generator=FakeGenerator(), progress=progress.append)
+    assert _statuses(report) == {"door": "made", "wind": "made"}
+    assert (tmp_path / "sounds" / "door.mp3").read_bytes() == b"audio:door"
+    assert report.spent == 50
+    assert report.halted is None
+    assert len(progress) == 2 and "door" in progress[0]
+    manifest = _manifest(plan)
+    door = manifest["sounds"]["door"]
+    assert door["status"] == "made"
+    assert door["file"] == "door.mp3"
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+    assert door["requested_seconds"] == door["delivered_seconds"] == 2.0
+    assert manifest["spent"] == 50
+    assert not list((tmp_path / "sounds").glob("*.tmp"))
+
+
+def test_an_existing_file_is_kept_with_its_earlier_record(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
+    generate_sounds(plan, generator=FakeGenerator())
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator)
+    assert _statuses(report) == {"door": "kept", "wind": "kept"}
+    assert generator.made == []
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "kept"
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+
+
+def test_force_regenerates_an_existing_file(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    (tmp_path / "sounds").mkdir()
+    (tmp_path / "sounds" / "door.mp3").write_bytes(b"old")
+    report = generate_sounds(plan, generator=FakeGenerator(), force=True)
+    assert _statuses(report) == {"door": "made"}
+    assert (tmp_path / "sounds" / "door.mp3").read_bytes() == b"audio:door"
+
+
+def test_a_dry_run_makes_no_request_and_writes_nothing(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator, dry_run=True)
+    assert _statuses(report) == {"door": "planned", "wind": "planned"}
+    assert generator.made == []
+    assert report.seconds == 5.0
+    assert report.expected_cost == 50
+    assert not (tmp_path / "sounds").exists()
+    payload = report.payload()
+    assert payload["status"] == "ok"
+    assert payload["manifest"] is None
+    assert payload["sounds"][0]["status"] == "planned"
+
+
+def test_a_dry_run_still_checks_the_provider_limits(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("storm", 45))
+    with pytest.raises(ConfigurationError, match="storm"):
+        generate_sounds(plan, generator=FakeGenerator(), dry_run=True)
+
+
+def test_provider_limits_are_checked_before_the_first_request(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("storm", 45))
+    generator = FakeGenerator()
+    with pytest.raises(ConfigurationError):
+        generate_sounds(plan, generator=generator)
+    assert generator.made == []
+
+
+def test_the_cap_halts_before_the_request_that_would_exceed_it(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3), ("rain", 1))
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator, max_credits=30)
+    assert _statuses(report) == {"door": "made", "wind": "skipped", "rain": "skipped"}
+    assert isinstance(report.halted, CreditCapExceededError)
+    assert report.halted.quoted == 50
+    assert report.halted.max_credits == 30
+    assert generator.made == ["door"]
+    assert report.payload()["status"] == "fail"
+    assert _manifest(plan)["sounds"]["wind"]["status"] == "skipped"
+
+
+def test_a_cap_equal_to_the_cost_lets_the_sound_through(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    report = generate_sounds(plan, generator=FakeGenerator(), max_credits=20)
+    assert _statuses(report) == {"door": "made"}
+
+
+def test_an_unreported_cost_counts_the_expected_cost_against_the_cap(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
+    report = generate_sounds(plan, generator=FakeGenerator(report_cost=False), max_credits=25)
+    assert _statuses(report) == {"door": "made", "wind": "skipped"}
+    assert report.spent == 20
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConfigurationError("bad key", charged="no"),
+        ProviderCreditsError("quota"),
+        NetworkError("down", charged="maybe"),
+    ],
+)
+def test_a_refusal_halts_the_run(tmp_path: Path, error: GFlowError) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3), ("rain", 1))
+    generator = FakeGenerator(fail={"wind": error})
+    report = generate_sounds(plan, generator=generator)
+    assert _statuses(report) == {"door": "made", "wind": "failed", "rain": "skipped"}
+    assert report.halted is error
+    assert generator.made == ["door"]
+    manifest = _manifest(plan)
+    assert manifest["sounds"]["wind"]["status"] == "failed"
+    assert manifest["sounds"]["wind"]["error"]
+
+
+def test_records_of_sounds_outside_the_plan_are_preserved(tmp_path: Path) -> None:
+    generate_sounds(_write_plan(tmp_path, ("door", 2)), generator=FakeGenerator())
+    plan = _write_plan(tmp_path, ("wind", 3))
+    generate_sounds(plan, generator=FakeGenerator())
+    assert set(_manifest(plan)["sounds"]) == {"door", "wind"}
+
+
+def test_a_corrupt_manifest_is_refused_rather_than_overwritten(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    (tmp_path / "sounds").mkdir()
+    (tmp_path / "sounds" / "manifest.json").write_text("{not json", encoding="utf-8")
+    generator = FakeGenerator()
+    with pytest.raises(ConfigurationError, match="manifest"):
+        generate_sounds(plan, generator=generator)
+    assert generator.made == []
+
+
+def test_an_output_folder_outside_the_plan_folder_is_refused(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), out="../elsewhere")
+    with pytest.raises(ConfigurationError, match="inside the plan"):
+        generate_sounds(plan, generator=FakeGenerator())
+
+
+def test_a_failed_write_halts_and_says_the_sound_was_charged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
+
+    real_replace = os.replace
+
+    def refuse_sounds(source: Path, target: Path) -> None:
+        if Path(target).suffix == ".mp3":
+            raise OSError("disk full")
+        real_replace(source, target)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", refuse_sounds)
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert _statuses(report) == {"door": "failed", "wind": "skipped"}
+    assert isinstance(report.halted, ConfigurationError)
+    assert report.halted.charged == "yes"
+    assert not list((tmp_path / "sounds").glob("*.tmp"))
+
+
+def test_the_default_generator_reads_the_key_from_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli import config
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "sk-from-env")
+    config.reset_settings()
+    try:
+        captured: dict[str, Any] = {}
+
+        def spy(**kwargs: Any) -> FakeGenerator:
+            captured.update(kwargs)
+            return FakeGenerator()
+
+        monkeypatch.setattr("gflow_cli.services.sound_generation.ElevenLabsSoundGenerator", spy)
+        generate_sounds(_write_plan(tmp_path, ("door", 2)))
+        assert captured == {"api_key": "sk-from-env"}
+    finally:
+        config.reset_settings()
+
+
+@pytest.mark.parametrize(
+    ("content", "fragment"),
+    [("not = = toml", "TOML"), (None, "Could not read")],
+)
+def test_an_unreadable_plan_is_a_configuration_error(
+    tmp_path: Path, content: str | None, fragment: str
+) -> None:
+    plan = tmp_path / "plan.toml"
+    if content is not None:
+        plan.write_text(content, encoding="utf-8")
+    with pytest.raises(ConfigurationError, match=fragment):
+        load_sound_plan(plan)

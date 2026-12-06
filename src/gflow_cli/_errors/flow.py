@@ -205,6 +205,22 @@ class InsufficientCreditsError(GFlowError):
     )
 
 
+class ProviderCreditsError(InsufficientCreditsError):
+    """A third-party audio provider refused a request because the account's quota is spent.
+
+    Shares exit 37 with its parent: the caller's branch is the same, top up or wait. Only
+    the title and remediation differ, because no Flow credit is involved (#1797).
+    """
+
+    title = "Insufficient provider credits"
+    charged = "no"
+    next_action = "wait"
+    _default_remediation = (
+        "The provider's account has no quota left for this request. Top up the provider "
+        "account or wait for its allowance to reset; sounds already made are kept."
+    )
+
+
 class FlowAgentUiError(GFlowError):
     """Raised when a Flow composer replaces the classic generation controls with a
     chat interface gflow-cli cannot drive. Exit 25 instead of a timeout or a drift

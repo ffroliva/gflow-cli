@@ -1,0 +1,242 @@
+"""Generate a sound plan: keep what exists, cap the spend, halt on a refusal (#1797).
+
+The use case behind ``gflow audio generate`` and the ``gflow_generate_audio`` MCP tool.
+Every sound's outcome and provenance is recorded in ``manifest.json`` in the output folder.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import tomllib
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast
+
+from gflow_cli import json_output
+from gflow_cli.config import Settings, get_settings
+from gflow_cli.errors import ConfigurationError, CreditCapExceededError, GFlowError
+from gflow_cli.services.sound_generators import ElevenLabsSoundGenerator
+from gflow_cli.services.sound_plan import (
+    Cost,
+    Provenance,
+    Sound,
+    SoundPlan,
+    SoundStatus,
+    parse_sound_plan,
+)
+from gflow_cli.services.speech_ports import SoundGenerator
+
+MANIFEST = "manifest.json"
+
+
+@dataclass(frozen=True)
+class SoundOutcome:
+    sound: Sound
+    path: Path
+    status: SoundStatus
+    provenance: Provenance | None = None
+    error: str | None = None
+
+    def record(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"id": self.sound.id, "file": self.sound.file, "status": self.status}
+        if self.provenance is not None:
+            out.update(self.provenance.payload())
+        if self.error is not None:
+            out["error"] = self.error
+        return out
+
+
+@dataclass
+class SoundReport:
+    plan_file: Path
+    out_dir: Path
+    dry_run: bool
+    outcomes: list[SoundOutcome] = field(default_factory=list[SoundOutcome])
+    spent: int = 0
+    expected_cost: int = 0
+    halted: GFlowError | None = None
+
+    @property
+    def manifest(self) -> Path | None:
+        return None if self.dry_run else self.out_dir / MANIFEST
+
+    @property
+    def seconds(self) -> float:
+        """The length generated, or to be generated on a dry run."""
+        return sum(o.sound.seconds for o in self.outcomes if o.status in ("made", "planned"))
+
+    def payload(self) -> dict[str, Any]:
+        """The report shared by the CLI's ``--json`` and the MCP tool."""
+        out: dict[str, Any] = {
+            "status": "ok",
+            "plan": str(self.plan_file),
+            "out_dir": str(self.out_dir),
+            "manifest": None if self.manifest is None else str(self.manifest),
+            "dry_run": self.dry_run,
+            "seconds": self.seconds,
+            "expected_cost": self.expected_cost,
+            "spent": self.spent,
+            "sounds": [o.record() for o in self.outcomes],
+        }
+        if self.halted is not None:
+            out.update(json_output.error_payload(self.halted))
+        return out
+
+
+def load_sound_plan(plan_file: Path) -> SoundPlan:
+    try:
+        data = tomllib.loads(plan_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as exc:
+        raise ConfigurationError(
+            f"Could not read the sound plan {plan_file}.",
+            charged="no",
+            remediation_hint="Pass the path of a readable UTF-8 TOML file.",
+        ) from exc
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigurationError(
+            f"The sound plan {plan_file} is not valid TOML: {exc}",
+            charged="no",
+            remediation_hint="Fix the TOML syntax of the plan file.",
+        ) from exc
+    return parse_sound_plan(data)
+
+
+def generate_sounds(
+    plan_file: Path,
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    max_credits: int | None = None,
+    generator: SoundGenerator | None = None,
+    settings: Settings | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> SoundReport:
+    """Run *plan_file*; every validation error is raised before any request."""
+    plan = load_sound_plan(plan_file)
+    plan_dir = plan_file.resolve().parent
+    out_dir = (plan_dir / plan.out).resolve()
+    if not out_dir.is_relative_to(plan_dir):
+        raise ConfigurationError(
+            f"The sound plan's out folder {plan.out!r} must be inside the plan's folder.",
+            charged="no",
+            remediation_hint="Use a relative out folder without '..'.",
+        )
+    gen = generator or _default_generator(settings or get_settings())
+    for sound in plan.sounds:
+        gen.check(sound)
+    previous = _read_manifest(out_dir / MANIFEST)
+    report = SoundReport(plan_file, out_dir, dry_run)
+    if not dry_run:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    for sound in plan.sounds:
+        outcome = _run_one(sound, out_dir / sound.file, gen, report, force, max_credits, previous)
+        report.outcomes.append(outcome)
+        if progress is not None:
+            progress(_progress_line(outcome))
+    if not dry_run:
+        _write_manifest(report, previous)
+    return report
+
+
+def _run_one(
+    sound: Sound,
+    path: Path,
+    gen: SoundGenerator,
+    report: SoundReport,
+    force: bool,
+    max_credits: int | None,
+    previous: dict[str, Any],
+) -> SoundOutcome:
+    if report.halted is not None:
+        return SoundOutcome(sound, path, "skipped")
+    if path.exists() and not force:
+        return SoundOutcome(sound, path, "kept", _earlier_provenance(previous.get(sound.id)))
+    expected = gen.expected_cost(sound)
+    if report.dry_run:
+        report.expected_cost += expected
+        return SoundOutcome(sound, path, "planned")
+    if max_credits is not None and report.spent + expected > max_credits:
+        report.halted = CreditCapExceededError(
+            f"{sound.id} is expected to cost {expected} credits, bringing the run to "
+            f"{report.spent + expected}, over the cap of {max_credits}.",
+            quoted=report.spent + expected,
+            max_credits=max_credits,
+        )
+        return SoundOutcome(sound, path, "skipped", error=report.halted.detail)
+    try:
+        made = gen.generate(sound)
+        _write_atomically(path, made.audio_bytes)
+    except GFlowError as exc:
+        report.halted = exc
+        return SoundOutcome(sound, path, "failed", error=f"{exc.title}: {exc.detail}")
+    cost = made.provenance.cost
+    report.spent += expected if cost is None else cost.amount
+    return SoundOutcome(sound, path, "made", made.provenance)
+
+
+def _default_generator(settings: Settings) -> SoundGenerator:
+    key = settings.elevenlabs_api_key
+    return ElevenLabsSoundGenerator(api_key=key.get_secret_value() if key else None)
+
+
+def _write_atomically(path: Path, data: bytes) -> None:
+    """Publish the whole file or nothing, so a later run never keeps a partial sound."""
+    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        temporary.write_bytes(data)
+        os.replace(temporary, path)
+    except OSError as exc:
+        temporary.unlink(missing_ok=True)
+        raise ConfigurationError(
+            f"Could not write {path}.",
+            charged="yes",
+            remediation_hint="Free disk space or fix the folder's permissions, then run again.",
+        ) from exc
+
+
+def _read_manifest(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        sounds = json.loads(path.read_text(encoding="utf-8"))["sounds"]
+        if not isinstance(sounds, dict):
+            raise TypeError("sounds is not an object")
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
+        raise ConfigurationError(
+            f"The existing manifest {path} cannot be read.",
+            charged="no",
+            remediation_hint="Fix or remove manifest.json; it is rewritten after the run.",
+        ) from exc
+    return cast(dict[str, Any], sounds)
+
+
+def _earlier_provenance(record: Any) -> Provenance | None:
+    """The provenance a previous run recorded for a kept file, when it is intact."""
+    if not isinstance(record, dict):
+        return None
+    entry = cast(dict[str, Any], record)
+    try:
+        fields: dict[str, Any] = {name: entry[name] for name in Provenance.__dataclass_fields__}
+        cost: Any = fields["cost"]
+        fields["cost"] = None if cost is None else Cost(**cast(dict[str, Any], cost))
+        return Provenance(**fields)
+    except (KeyError, TypeError):
+        return None
+
+
+def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
+    sounds = {**previous, **{o.sound.id: o.record() for o in report.outcomes}}
+    body = {"plan": report.plan_file.name, "spent": report.spent, "sounds": sounds}
+    _write_atomically(report.out_dir / MANIFEST, json.dumps(body, indent=2).encode("utf-8"))
+
+
+def _progress_line(outcome: SoundOutcome) -> str:
+    sound = outcome.sound
+    line = f"{outcome.status:<7} {sound.file} ({sound.seconds:g} s)"
+    cost = outcome.provenance.cost if outcome.provenance else None
+    if outcome.status == "made" and cost is not None:
+        line += f", {cost.amount} {cost.unit}"
+    return line
