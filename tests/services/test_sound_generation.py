@@ -829,3 +829,48 @@ def test_a_pending_part_that_still_cannot_be_renamed_stays_recorded_and_is_not_s
     door = _manifest(plan)["sounds"]["door"]
     assert door["status"] == "failed"
     assert [a["part"] for a in door["failed_attempts"]] == [str(part)]
+
+
+def _kill_before_the_rename(plan: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    real_replace = os.replace
+
+    def die_before_the_rename(source: Path, target: Path) -> None:
+        if Path(target).suffix == ".mp3":
+            raise RuntimeError("process killed")
+        real_replace(source, target)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", die_before_the_rename)
+    with pytest.raises(RuntimeError):
+        generate_sounds(plan, generator=FakeGenerator())
+    monkeypatch.undo()
+    [part] = _parts(plan)
+    return part
+
+
+def test_a_dry_run_reports_a_pending_sound_as_kept_and_moves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    part = _kill_before_the_rename(plan, monkeypatch)
+    generator = FakeGenerator()
+    report = generate_sounds(plan, generator=generator, dry_run=True)
+    assert generator.made == []
+    assert _parts(plan) == [part]
+    assert not (tmp_path / "sounds" / "door.mp3").exists()
+    assert [o.status for o in report.outcomes] == ["kept"]
+    assert report.expected_cost == 0
+
+
+def test_a_pending_record_naming_a_folder_elsewhere_moves_nothing(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (tmp_path / "sounds").mkdir()
+    record = {"id": "door", "file": "door.mp3", "status": "pending"}
+    record["failed_attempts"] = [{"part": str(elsewhere)}]  # type: ignore[assignment]
+    manifest = {"plan": "sounds.toml", "sounds": {"door": record}}
+    (tmp_path / "sounds" / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    report = generate_sounds(plan, generator=FakeGenerator())
+    assert elsewhere.is_dir()
+    assert report.halted is None
+    assert _manifest(plan)["sounds"]["door"]["status"] == "made"

@@ -285,11 +285,13 @@ def _resume_pending(
     holds them the sound is kept with that attempt's provenance. None when there is nothing
     to finish, so the sound goes through the usual steps.
     """
-    attempt = _pending_attempt(earlier)
+    attempt = _pending_attempt(earlier, path)
     if attempt is None:
         return None
-    part = Path(str(attempt.get("part")))
-    if _sha256(part) == attempt.get("sha256"):
+    part = Path(attempt["part"])
+    if _sha256(part) == attempt["sha256"]:
+        if report.dry_run:  # moves nothing; the real run would keep it without a request
+            return SoundOutcome(sound, path, "kept", _earlier_provenance(attempt))
         try:
             _rename(part, path)
         except _NotPublishedError as exc:
@@ -300,12 +302,17 @@ def _resume_pending(
     return _kept(sound, path, earlier) if _renamed_to(attempt, _sha256(path)) else None
 
 
-def _pending_attempt(earlier: Any) -> dict[str, Any] | None:
-    """The attempt a run recorded as pending: the last of the record's failed attempts."""
+def _pending_attempt(earlier: Any, path: Path) -> dict[str, Any] | None:
+    """The attempt a run recorded as pending: the last of the record's failed attempts.
+
+    The manifest is only trusted to name a ``.part`` file beside *path*, with its digest.
+    """
     attempts = _earlier_attempts(earlier)
     if not attempts or cast(dict[str, Any], earlier).get("status") != "pending":
         return None
-    return attempts[-1]
+    part, digest = attempts[-1].get("part"), attempts[-1].get("sha256")
+    beside = isinstance(part, str) and Path(part).parent == path.parent
+    return attempts[-1] if beside and isinstance(digest, str) else None
 
 
 def _kept(sound: Sound, path: Path, earlier: Any) -> SoundOutcome:

@@ -108,7 +108,9 @@ needs no key, sends nothing and returns `seconds` and `expected_cost`. `max_cred
 against each sound's estimated cost (10 credits per second): a request whose estimate would
 bring the run's spend over the cap is refused. The estimate does not bound the charge: a sound
 estimated at 20 credits that is charged 25 passes a cap of 20 by 5, and the run then stops.
-Both halts are `CreditCapExceededError` (exit 45); a dry run applies the cap to the expected
+A reply that states no charge leaves that sound's `cost` null (its `estimated_cost` is kept),
+makes `spent` a lower bound (`spent_is_lower_bound: true`) and, with `max_credits`, stops the
+run before its next request. All three halts are `CreditCapExceededError` (exit 45); a dry run applies the cap to the expected
 cost. An authentication or validation refusal
 (`ConfigurationError`, exit 11), an exhausted quota (`ProviderCreditsError`, exit 37) or any other
 provider error halts the run: the result is the standard failure envelope (`status: "error"`,

@@ -439,13 +439,14 @@ source = "elevenlabs"   # optional; the only source today
   with `status: "pending"` and the attempt at the end of `failed_attempts`. If the run stops
   there (killed, or the manifest cannot be written after the rename), the next run finishes it
   without a request: it renames a `.part` file that still holds the paid bytes, and keeps the
-  sound with that attempt's provenance, even with `--force`.
+  sound with that attempt's provenance, even with `--force`. A dry run reports such a sound as
+  `kept` and moves nothing.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`, or `pending` between payment and rename) and provenance:
   `source`, `prompt`, `licence` (ElevenLabs' output terms), `attribution`, `cost`,
   `estimated_cost`, `requested_seconds`, `delivered_seconds` (for
   ElevenLabs, the requested length: the reply does not state the audio's length) and
-  `public_url`. It is rewritten atomically after every sound, so a run that stops part-way
+  `public_url`. It is rewritten atomically before each rename and after every sound, so a run that stops part-way
   keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
   replacing its file keeps its earlier record; only its `status` (and its
   `failed_attempts`) changes. Records of sounds
