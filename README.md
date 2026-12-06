@@ -88,7 +88,8 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
 | `video transcribe` | none | Calls the configured transcription endpoint |
-| `audio narrate` | none | Calls the configured text-to-speech service |
+| `voice tts` | none | Calls the configured text-to-speech service |
+| `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on flow.google.com; headed on labs.google | Project titles read directly on flow.google.com ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)); on labs.google, reads each project in the profile's browser |
@@ -111,7 +112,7 @@ An independent project, not affiliated with Google. It works on your own signed-
 | | |
 |---|---|
 | **What it is** | One Python package that is both a CLI (`gflow`) and an MCP server (`gflow mcp run`, `gflow serve`) for Google Flow |
-| **Agent surface** | **34 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
+| **Agent surface** | **35 MCP tools** plus resources and prompts, over stdio and Streamable HTTP; listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/) as `io.github.ffroliva/gflow-cli` |
 | **Terminal surface** | 70+ commands with typed exit codes, most with `--json` output; `gflow --help --json` prints the whole tree for agents |
 | **Video models** | Veo 3.1 Lite, Fast and Quality; Omni Flash and Omni 1.2 Flash (up to 15 s, up to 7 reference images) |
 | **Image models** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Imagen 4 |
@@ -170,7 +171,7 @@ Compatible with **macOS** (Apple Silicon & Intel), **Windows**, and **Linux** (x
 # 1 · Install (uv recommended; also: pip install gflow-cli)
 uv tool install gflow-cli
 uv tool run --from gflow-cli playwright install chromium     # one-time, ~150 MB
-# optional extras: 'gflow-cli[tts]' for `audio narrate` (Edge), 'gflow-cli[chain]' for `video chain`/`assemble`/`captions`
+# optional extras: 'gflow-cli[tts]' for `voice tts` (Edge), 'gflow-cli[chain]' for `video chain`/`assemble`/`captions`
 # later: `gflow update` upgrades in place (other commands show a banner when a newer release is out)
 # Windows pip install at 0.99.0 or older? Upgrade once by hand first (#1298):
 #   close every gflow process, then <venv>\Scripts\python.exe -m pip install --upgrade gflow-cli
@@ -254,7 +255,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Surfaces | CLI and MCP server (34 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
+| Surfaces | CLI and MCP server (35 tools), parity enforced in CI | MCP server, local web panel | MCP server | CLI, MCP server (5 tools), OpenAI-compatible REST API | CLI | Chrome extension, local REST API, dashboards |
 | Install | `uv tool install gflow-cli` (PyPI) | git clone, npm build | npm, binaries | clone, `pip install -e`, unpacked Chrome extension, bridge process | npm | git clone, load unpacked extension |
 | Official MCP Registry | Yes | — | — | — | no MCP | no MCP |
 | MCP over HTTP | Yes (`gflow serve`) | — | — | SSE (per its `docs/MCP_GUIDE.md`) | no MCP | no MCP |
@@ -270,7 +271,7 @@ Compared from each project's own README on 2026-11-25. "—" means that README d
 | `charged` field on every error | Yes | — | — | — | — | — |
 | Per-call credit cap | Yes (`--max-credits`, read from Flow's own quote) | Yes (`max_credits`) | — | — | — | — |
 | Video-to-video edit | Yes (`video edit`, flow.google.com; local file with up to 5 references, or a clip) | Yes | Yes | — | — | — |
-| Narration audio | Yes (audio narrate: edge-tts or Gemini voices) | Yes | — | — | — | Yes |
+| Narration audio | Yes (voice tts: edge-tts or Gemini voices) | Yes | — | — | — | Yes |
 | Captions | Yes (`video captions`, `.srt` export) | Yes | — | — | — | — |
 | Join clips | Yes, server-side (`scene create`) or local with music and voiceover (`video assemble`) | Yes, with music and voiceover | — | — | Yes (scene) | Yes, with music and narration |
 | Bulk agent-mode image batch | Planned ([#1361](https://github.com/ffroliva/gflow-cli/issues/1361)) | Yes | — | — | — | — |

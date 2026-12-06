@@ -34,6 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 # credits). Reads, exports, upscales and local work are False.
 EXPECTED_TREE: dict[str, bool] = {
     "audio narrate": False,
+    "voice tts": False,
     "audio generate": True,
     "auth": False,
     "auth login": False,

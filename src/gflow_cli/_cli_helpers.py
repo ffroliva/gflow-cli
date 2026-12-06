@@ -131,6 +131,8 @@ __all__ = [
     "run_bridged",
     "spends_credits",
     "spends_credits_decision",
+    "deprecated",
+    "replaced_by",
     "tool_option",
     "upscale_out_dir_option",
 ]
@@ -567,6 +569,29 @@ def spends_credits_decision(cmd: click.Command) -> bool | None:
     return getattr(cmd, _SPENDS_CREDITS_ATTR, None)
 
 
+_REPLACED_BY_ATTR = "_gflow_replaced_by"
+
+
+def deprecated(replaced_by: tuple[str, ...]) -> Callable[[_CommandT], _CommandT]:
+    """Mark a leaf command as superseded by the command at path *replaced_by*.
+
+    Goes below ``@spends_credits`` and above ``@<group>.command(...)``. It is not click's
+    ``deprecated=`` flag, which makes ``--help`` print a warning; ``--help --json`` reads
+    the marker instead and the command prints its own notice when it runs.
+    """
+
+    def mark(cmd: _CommandT) -> _CommandT:
+        setattr(cmd, _REPLACED_BY_ATTR, replaced_by)
+        return cmd
+
+    return mark
+
+
+def replaced_by(cmd: click.Command) -> tuple[str, ...] | None:
+    """The path of the command that supersedes *cmd*, or None when it is current."""
+    return getattr(cmd, _REPLACED_BY_ATTR, None)
+
+
 def cli_leaves(
     group: click.Group, path: tuple[str, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], click.Command, list[str]]]:
@@ -628,6 +653,8 @@ def command_tree(root: click.Group, prefix: tuple[str, ...] = ()) -> dict[str, A
                 "aliases": aliases,
                 "params": [_param_json(p) for p in cmd.params if not getattr(p, "hidden", False)],
                 "spends_credits": spends_credits_decision(cmd),
+                "deprecated": (successor := replaced_by(cmd)) is not None,
+                "replaced_by": list(successor) if successor is not None else None,
             }
             for path, cmd, aliases in cli_leaves(root)
             if path[: len(prefix)] == prefix
@@ -711,8 +738,9 @@ def _parse_tool_spec(spec: str) -> tuple[str, dict[str, str]]:
 
 def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     from gflow_cli.errors import ConfigurationError
-    from gflow_cli.tools.registry import get_tool
+    from gflow_cli.tools.registry import get_tool, tool_names
 
+    tool_names()  # a malformed user tool file raises its ConfigurationError (exit 11) here
     try:
         spec = get_tool(name)
     except ConfigurationError as exc:
@@ -734,12 +762,66 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
 def _preflight_tool_panels(
     _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
 ) -> tuple[str, ...]:
-    # Some commands resolve a project over the network before expanding the prompt.
+    # Some commands resolve a project over the network before expanding the prompt, and some
+    # apply tools outside run_with_handlers: check here, before any of that runs.
+    if not tool_specs or _ctx.resilient_parsing:  # tab completion must print nothing
+        return tool_specs
+    from gflow_cli.tools.registry import tool_names
+
+    try:
+        tool_names()  # a malformed user tool file raises its ConfigurationError (#1844)
+        for spec_str in tool_specs:
+            name, options = _parse_tool_spec(spec_str)
+            if "panels" in options:
+                _resolve_tool_options(name, options)
+    except GFlowError as exc:
+        _exit_while_parsing(_ctx, exc)
+    return tool_specs
+
+
+def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
+    """Exit as ``run_with_handlers`` would for an error raised while Click parses options,
+    before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    argv: list[str] = root.meta.get(telemetry.ARGV_META, [])
+    group = root.command
+    assert isinstance(group, click.Group)
+    command = telemetry.command_name(group, argv)
+    if wants_json_output(group, argv):
+        emit_error_event(_logger, exc, cli_command=command)
+        json_output.emit(json_output.error_payload(exc))
+        ctx.exit(exit_code_for(exc))
+    ctx.exit(_handle_gflow_error(exc, cli_command=command, stderr=True))
+
+
+def resolve_tool_specs(
+    tool_specs: tuple[str, ...], *, category: Literal["image", "video"]
+) -> list[tuple[ToolSpec, dict[str, str]]]:
+    """Resolve ``--tool`` specs against the registry, pre-network. An unknown tool, option or
+    style, invalid ``panels``, or a tool without ``category`` support raises UsageError; a
+    malformed user tool file raises ConfigurationError.
+    Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
+    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)
-        if "panels" in options:
-            _resolve_tool_options(name, options)
-    return tool_specs
+        spec = _resolve_tool_options(name, options)
+        if not spec.supports(category):
+            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
+        # Validate the style value when provided — must match a declared domain
+        # for THIS generation category (an image style is invalid on video, etc).
+        style_val = options.get("style")
+        if style_val is not None and spec.config.domain(style_val, category) is None:
+            valid_styles = sorted(
+                d.name for d in spec.config.domains if d.category in (category, "both")
+            )
+            raise click.UsageError(
+                f"tool {name!r}: unknown {category} style {style_val!r}; "
+                f"valid {category} styles: {valid_styles!r}"
+            )
+        resolved.append((spec, options))
+    return resolved
 
 
 def apply_tool_option(
@@ -764,26 +846,9 @@ def apply_tool_option(
 
     if not tool_specs:
         return text, None, None
-    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
-    for spec_str in tool_specs:
-        name, options = _parse_tool_spec(spec_str)
-        spec = _resolve_tool_options(name, options)
-        if not spec.supports(category):
-            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
-        # Validate the style value when provided — must match a declared domain
-        # for THIS generation category (an image style is invalid on video, etc).
-        style_val = options.get("style")
-        if style_val is not None and spec.config.domain(style_val, category) is None:
-            valid_styles = sorted(
-                d.name for d in spec.config.domains if d.category in (category, "both")
-            )
-            raise click.UsageError(
-                f"tool {name!r}: unknown {category} style {style_val!r}; "
-                f"valid {category} styles: {valid_styles!r}"
-            )
-        resolved.append((spec, options))
-
     # Validate the whole chain before making the first LLM request.
+    resolved = resolve_tool_specs(tool_specs, category=category)
+
     original = text
     current = text
     changed = False

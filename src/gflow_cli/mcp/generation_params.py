@@ -8,17 +8,23 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import Field
+import click
+import structlog
+from pydantic import Field, ValidationError
 
-from gflow_cli._cli_helpers import upscale_route
+from gflow_cli._cli_helpers import resolve_tool_specs, upscale_route
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.config import UiMode
 from gflow_cli.data.models import AssetLookup
 from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.errors import NextAction, outcome_members
+from gflow_cli.tools.invocation import ToolInvocation
+from gflow_cli.tools.registry import tool_names
+
+log = structlog.get_logger()
 
 _BAD_PARAM_TYPE = "https://gflow-cli.dev/errors/bad-parameter"
 
@@ -76,9 +82,9 @@ BrowserVisibilityParam = Annotated[
             "'auto' (the default): shapes the direct path can send run with a headless "
             "browser that only mints the reCAPTCHA token, and a refusal Flow did not charge "
             "is retried once from a new headless browser; shapes it cannot send open a "
-            "visible browser, except the Flow UI shapes measured headless (a video extend on "
-            "flow.google.com, a capped text-to-video of an explicit measured key, an r2v "
-            "from one local reference image). 'headed' "
+            "visible browser, except the Flow UI shapes that run headless, listed with "
+            "their conditions in gflow://docs/browser-modes. "
+            "'headed' "
             "always shows the window. 'headless' also runs other Flow UI shapes headless, "
             "which is unsupported. "
             "Case-insensitive; any other value is a 400."
@@ -213,3 +219,45 @@ def upscale_route_for(
     from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
 
     return upscale_route(scale, upscale_catalog_row(settings, profile_dir, media_id))
+
+
+def adapt_tools(
+    tools: list[dict[str, Any]] | None, *, category: Literal["image", "video"]
+) -> tuple[str, ...] | dict[str, Any]:
+    """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
+    if not tools:
+        return ()
+    tool_names()  # a malformed user tool file raises its ConfigurationError here, not as bad input
+    specs: list[str] = []
+    for index, item in enumerate(tools):
+        try:
+            spec = ToolInvocation.model_validate(item).to_spec()
+            resolve_tool_specs((spec,), category=category)  # the CLI's pre-network checks
+            specs.append(spec)
+        except click.UsageError:
+            # The message quotes the agent's own names, so only the index goes back (#1831).
+            log.warning("mcp.tool.unknown_tool", index=index, category=category)
+            msg = (
+                f"Item {index} in 'tools' names a tool, option or style that does not exist "
+                f"for {category} generation; gflow_list_tools lists tools, options and styles."
+            )
+            return _invalid_tools(msg, rule="registered")
+        except ValidationError as exc:
+            errors = exc.errors(include_input=False, include_context=False)
+            errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in errors]
+            log.warning("mcp.tool.invalid_tools", index=index, errors=errs)
+            reason = next(
+                (e["msg"] for e in errors if e["type"] == "invalid_panels"),
+                "each item must be {'name': <slug>, 'options': {k: v}}.",
+            )
+            msg = f"Item {index} in 'tools' is invalid: {reason}"
+            return _invalid_tools(msg, rule="schema")
+    return tuple(specs)
+
+
+def _invalid_tools(detail: str, *, rule: str) -> dict[str, Any]:
+    member: dict[str, Any] = {"field": "tools", "rule": rule, "limit": None}
+    return {
+        "status": "invalid_tools",
+        "error": bad_param("Invalid Tools", detail, errors=[member])["error"],
+    }

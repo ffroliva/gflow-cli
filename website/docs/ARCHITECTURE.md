@@ -134,7 +134,7 @@ When the project converges on the hexagonal target above, modules graduate to la
 > `telemetry_upload.py`, `update_check.py` (the once-a-day
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and
 > `winsec.py` (refreshed against `src/gflow_cli/`; `AGENTS.md` carries the same list and is the one to diff against).
-> The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_video.py` (`video assemble`), `cli_media.py`
+> The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_voice.py` (`gflow voice`), `cli_video.py` (`video assemble`), `cli_media.py`
 > (`gflow media trash` / `restore`) and `cli_video_captions.py` (`video transcribe` / `video captions`);
 > their MCP twins are `mcp/audio_tools.py`, `mcp/media_trash_tools.py`, `mcp/video_assembly.py` and
 > `mcp/video_captions_tools.py`. The exit-45 credit quote gate on the flow.google.com composer

@@ -56,6 +56,7 @@ from tests.mcp._cli_tree import cli_leaves
 # parameter selects the behaviour (e.g. gflow_generate_video's ``mode``).
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
+    "voice tts": "gflow_voice_tts",
     "audio generate": "gflow_generate_audio",
     "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
@@ -363,6 +364,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 _OPTION_EXEMPT: dict[str, str] = {
     "data media:check": "gflow_check_media always performs the check, so it needs no flag",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
+    "voice tts:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
     "image t2i:continue_on_error": "batch-only semantics — see `image t2i:prompts`",
     "image generate:prompts": "resolves to `image t2i`; same reason as `image t2i:prompts`",

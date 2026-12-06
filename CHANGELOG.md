@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`gflow voice tts` and the MCP tool `gflow_voice_tts`.** Speech synthesis from text with the
+  keyless Edge provider or Gemini TTS, taking the arguments, options and output of
+  `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
+  (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
+  stays 1.
+
+### Deprecated
+
+- **`gflow audio narrate` and `gflow_narrate` are deprecated** in favour of `gflow voice tts` and
+  `gflow_voice_tts`. Both names keep working with unchanged arguments, stdout, `--json` output,
+  exit codes and MCP input schema. The CLI command prints
+  `Warning: 'gflow audio narrate' is deprecated; use 'gflow voice tts'.` on stderr when it runs,
+  and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
+  The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
+
+### Upcoming breaking change
+
+- `gflow audio narrate` is removed no sooner than 90 days after the release that ships
+  `gflow voice tts`. Use `gflow voice tts`. `gflow_narrate` stays until 1.0; use `gflow_voice_tts`.
+
+### Fixed
+
+- A malformed user tool file (`<home>/tools/*.toml`) makes every command that takes `--tool`
+  fail with exit 11, before it reads a profile or starts a browser, with the configuration
+  error that names the broken tool (a `configuration` payload under `--json`), as the MCP tools
+  already report it. It previously exited 2 as a usage error
+  ([#1844](https://github.com/ffroliva/gflow-cli/issues/1844)).
+- The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description and
+  input schema. Eleven descriptions and six schemas had drifted from the server: the generate
+  tools still listed the removed `output` parameter and lacked `max_credits` and
+  `browser_visibility`, `gflow_list_models` listed no parameters, and `gflow_upscale_video`
+  defaulted `scale` to `1080p` where the server's default is none. A test now keeps every
+  entry equal to the registered tool.
+- The MCP generation tools (`gflow_generate_image`, `gflow_generate_video`,
+  `gflow_edit_video`) refuse a `tools` item that names an unknown tool, option or style, or a
+  tool without support for the generation category, before the task is queued: the reply is
+  `invalid_tools` with `bad-parameter`, `charged: no` and `next_action: fix_input`, as the CLI
+  refuses the same input with exit 2. It previously failed in the worker as an unexpected error
+  with `charged: maybe` ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)). The refusal
+  spends no rate-limit token, carries an `errors` entry for the `tools` field, and a malformed
+  user tool file is reported as a configuration error, not as bad input.
+- `gflow_list_tools` returns each tool's option keys and styles (the styles `gflow tools show`
+  prints), so an agent refused for an unknown option or style can find the valid values (#1831).
+
 ## [0.115.0] — 2026-12-06
 
 ### Added

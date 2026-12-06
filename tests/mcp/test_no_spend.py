@@ -73,6 +73,7 @@ def test_no_spend_removes_both_generate_tools(
     assert "gflow_list_models" in names
     assert "gflow_video_assemble" in names
     assert "gflow_narrate" in names
+    assert "gflow_voice_tts" in names
     assert "gflow_upscale_image" in names
 
 

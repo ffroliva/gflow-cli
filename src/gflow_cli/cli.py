@@ -54,6 +54,7 @@ from gflow_cli.cli_telemetry import telemetry as _telemetry_group
 from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
 from gflow_cli.cli_video import video as _video_group
+from gflow_cli.cli_voice import voice as _voice_group
 from gflow_cli.config import get_settings, warn_if_removed_gemini_key_set
 from gflow_cli.observability import DEBUG_LEVEL, configure_logging
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
@@ -725,6 +726,7 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
 
 main.add_command(_cancel_command)
 main.add_command(_audio_group)
+main.add_command(_voice_group)
 main.add_command(_capabilities_command)
 main.add_command(_character_group)
 main.add_command(_config_group)

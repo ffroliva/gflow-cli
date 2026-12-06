@@ -96,8 +96,8 @@ def cli_narration(narration_case: dict[str, Any]) -> None:
     result = subprocess.run(
         [
             str(installed.gflow),
-            "audio",
-            "narrate",
+            "voice",
+            "tts",
             "A clear voice speaks.",
             "--out-file",
             str(voice),
@@ -116,6 +116,35 @@ def cli_narration(narration_case: dict[str, Any]) -> None:
     narration_case["voice"] = voice
 
 
+@when("the installed CLI creates narration audio with the deprecated name")
+def deprecated_cli_narration(narration_case: dict[str, Any]) -> None:
+    installed: InstalledGFlow = narration_case["installed"]
+    root: Path = narration_case["root"]
+    voice = root / "deprecated-voice.mp3"
+    result = subprocess.run(
+        [
+            str(installed.gflow),
+            "audio",
+            "narrate",
+            "A clear voice speaks.",
+            "--out-file",
+            str(voice),
+            "--provider",
+            "edge",
+            "--json",
+        ],
+        cwd=root,
+        env=narration_case["env"],
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout)["provider"] == "edge"
+    assert result.stderr.count("'gflow audio narrate' is deprecated; use 'gflow voice tts'.") == 1
+    narration_case["voice"] = voice
+
+
 @when("the installed MCP tool creates narration audio in no-spend mode")
 def mcp_narration(narration_case: dict[str, Any]) -> None:
     installed: InstalledGFlow = narration_case["installed"]
@@ -129,9 +158,9 @@ def mcp_narration(narration_case: dict[str, Any]) -> None:
             async with ClientSession(reader, writer) as session:
                 await session.initialize()
                 names = {tool.name for tool in (await session.list_tools()).tools}
-                assert "gflow_narrate" in names
+                assert "gflow_voice_tts" in names
                 result = await session.call_tool(
-                    "gflow_narrate",
+                    "gflow_voice_tts",
                     {
                         "text": "A clear voice speaks.",
                         "out_file": "mcp-voice.mp3",
@@ -197,8 +226,8 @@ def test_gemini_narration_e2e_skips_without_dedicated_key(
     result = subprocess.run(
         [
             str(installed.gflow),
-            "audio",
-            "narrate",
+            "voice",
+            "tts",
             "A clear voice speaks.",
             "--out-file",
             str(voice),

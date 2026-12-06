@@ -47,7 +47,8 @@ operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image`. The image upscale tool accepts
+  `gflow_video_captions`, `gflow_voice_tts` (`gflow_narrate` is its deprecated name),
+  `gflow_upscale_image`. The image upscale tool accepts
   `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, `gflow://docs/{topic}/{section}` for one `##` section of a topic, and
