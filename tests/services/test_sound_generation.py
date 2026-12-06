@@ -212,7 +212,7 @@ def test_an_output_folder_outside_the_plan_folder_is_refused(tmp_path: Path) -> 
         generate_sounds(plan, generator=FakeGenerator())
 
 
-def test_a_failed_write_halts_and_says_the_sound_was_charged(
+def test_a_failed_write_keeps_the_paid_bytes_and_records_the_charge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
@@ -221,15 +221,25 @@ def test_a_failed_write_halts_and_says_the_sound_was_charged(
 
     def refuse_sounds(source: Path, target: Path) -> None:
         if Path(target).suffix == ".mp3":
-            raise OSError("disk full")
+            raise PermissionError("locked by a media player")
         real_replace(source, target)
 
     monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", refuse_sounds)
     report = generate_sounds(plan, generator=FakeGenerator())
     assert _statuses(report) == {"door": "failed", "wind": "skipped"}
+    part = tmp_path / "sounds" / "door.mp3.part"
+    assert part.read_bytes() == b"audio:door"
     assert isinstance(report.halted, ConfigurationError)
     assert report.halted.charged == "yes"
-    assert not list((tmp_path / "sounds").glob("*.tmp"))
+    assert "door.mp3.part" in report.halted.detail
+    hint = report.halted.remediation_hint or ""
+    assert "door.mp3.part" in hint
+    assert "run again" not in hint
+    assert report.spent == 20
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "failed"
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+    assert door["prompt"] == "door sound"
 
 
 def test_the_default_generator_reads_the_key_from_settings(

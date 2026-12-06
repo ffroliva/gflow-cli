@@ -13,7 +13,7 @@ import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from gflow_cli import json_output
 from gflow_cli.config import Settings, get_settings
@@ -179,12 +179,16 @@ def _run_one(
         return SoundOutcome(sound, path, "skipped", error=report.halted.detail)
     try:
         made = gen.generate(sound)
-        _write_atomically(path, made.audio_bytes)
     except GFlowError as exc:
         report.halted = exc
         return SoundOutcome(sound, path, "failed", error=f"{exc.title}: {exc.detail}")
     cost = made.provenance.cost
     report.spent += expected if cost is None else cost.amount
+    try:
+        _publish(path, made.audio_bytes)
+    except ConfigurationError as exc:
+        report.halted = exc
+        return SoundOutcome(sound, path, "failed", made.provenance, f"{exc.title}: {exc.detail}")
     return SoundOutcome(sound, path, "made", made.provenance)
 
 
@@ -193,8 +197,39 @@ def _default_generator(settings: Settings) -> SoundGenerator:
     return ElevenLabsSoundGenerator(api_key=key.get_secret_value() if key else None)
 
 
-def _write_atomically(path: Path, data: bytes) -> None:
-    """Publish the whole file or nothing, so a later run never keeps a partial sound."""
+def _publish(path: Path, data: bytes) -> None:
+    """Write beside *path*, then rename, so a later run never keeps a partial sound.
+
+    The sound is paid for once it arrives: when only the rename fails, its bytes stay in the
+    ``.part`` file, because generating it again would charge for it again.
+    """
+    part = path.with_name(f"{path.name}.part")
+    try:
+        part.write_bytes(data)
+    except OSError as exc:
+        part.unlink(missing_ok=True)
+        raise ConfigurationError(
+            f"Could not write {part}; the sound was charged and is lost.",
+            charged="yes",
+            remediation_hint=(
+                "Free disk space or fix the folder's permissions; "
+                "generating the sound again is charged again."
+            ),
+        ) from exc
+    try:
+        os.replace(part, path)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"Could not rename {part} to {path.name}; the paid sound is kept in {part}.",
+            charged="yes",
+            remediation_hint=(
+                f"Close any program holding {path.name}, then rename {part.name} to "
+                f"{path.name}; generating the sound again is charged again."
+            ),
+        ) from exc
+
+
+def _write_atomically(path: Path, data: bytes, *, charged: Literal["no", "yes"]) -> None:
     temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
     try:
         temporary.write_bytes(data)
@@ -203,8 +238,8 @@ def _write_atomically(path: Path, data: bytes) -> None:
         temporary.unlink(missing_ok=True)
         raise ConfigurationError(
             f"Could not write {path}.",
-            charged="yes",
-            remediation_hint="Free disk space or fix the folder's permissions, then run again.",
+            charged=charged,
+            remediation_hint="Free disk space or fix the folder's permissions.",
         ) from exc
 
 
@@ -244,7 +279,8 @@ def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
         **{o.sound.id: _merged(o, previous.get(o.sound.id)) for o in report.outcomes},
     }
     body = {"plan": report.plan_file.name, "last_run_spent": report.spent, "sounds": sounds}
-    _write_atomically(report.out_dir / MANIFEST, json.dumps(body, indent=2).encode("utf-8"))
+    data = json.dumps(body, indent=2).encode("utf-8")
+    _write_atomically(report.out_dir / MANIFEST, data, charged="yes" if report.spent else "no")
 
 
 def _merged(outcome: SoundOutcome, earlier: Any) -> dict[str, Any]:
