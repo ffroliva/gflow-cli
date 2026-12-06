@@ -107,3 +107,32 @@ async def test_a_tool_file_broken_after_queueing_is_a_configuration_refusal(
     assert row.error["type"].endswith("/configuration")
     assert (row.error["charged"], row.error["exit_code"]) == ("no", 11)
     no_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_stays_charged_no_when_the_checkpoint_cannot_be_read(
+    temp_db: DataStore,
+) -> None:
+    """Nothing was sent, so a database fault on the checkpoint read must not say ``maybe``."""
+    repo = QueueRepository(temp_db)
+    task = repo.enqueue_task(
+        task_id="task-unreadable",
+        profile_name="default",
+        task_type="t2i",
+        payload={**_PAYLOADS["t2i"], "tool_specs": ["nosuchtool"]},
+    )
+    worker = FlowWorker("default", str(temp_db.path))
+    unreadable = MagicMock(side_effect=RuntimeError("database is locked"))
+    try:
+        with (
+            patch("gflow_cli.worker.daemon.FlowApiClient", MagicMock(side_effect=AssertionError)),
+            patch.object(worker.repo, "read_checkpoint", unreadable),
+        ):
+            await worker.process_task(task)
+    finally:
+        worker.close()
+
+    row = repo.get_task(task.task_id)
+    assert row is not None and row.error is not None
+    assert row.status == "failed"
+    assert (row.error["charged"], row.error["next_action"]) == ("no", "fix_input")
