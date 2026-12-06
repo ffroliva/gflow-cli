@@ -576,9 +576,8 @@ unauthenticated, which is the local single-user default.
 
 ### OpenAI-compatible image endpoint
 
-`gflow serve` (either transport) also answers `POST /v1/images/generations`, `POST /v1/images/edits`
-and `GET /v1/models` in the
-OpenAI Images schema ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
+`gflow serve` (either transport) also answers `POST /v1/images/generations` and
+`POST /v1/images/edits` in the OpenAI Images schema, and `GET /v1/models` as an OpenAI model list ([#1365](https://github.com/ffroliva/gflow-cli/issues/1365)), so
 OpenAI SDK code can generate Flow images by changing its base URL:
 
 ```python

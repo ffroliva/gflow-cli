@@ -38,7 +38,7 @@ An MCP tool call that returns `status: "error"` (or `failed`, `rate_limited`,
 [#1604](https://github.com/ffroliva/gflow-cli/issues/1604). Note that `https://gflow-cli.dev/errors/...`
 `type` URIs are stable RFC 9457 identifiers and do **not** resolve over HTTP; read `docs`
 instead (`gflow docs <topic>` or `gflow://docs/<topic>`). The OpenAI-compatible HTTP error
-responses on the OpenAI-compatible image routes (`/v1/images/generations`, `/v1/images/edits`) keep OpenAI's schema rather than adding `docs`.
+responses the OpenAI-compatible image routes (`/v1/images/generations`, `/v1/images/edits`) return for a handled error keep OpenAI's schema rather than adding `docs`.
 These additions are backwards-compatible: no existing member changed.
 
 `CreditCapExceededError` (exit 45) is gflow's refusal when Flow's pre-submit quote is missing
