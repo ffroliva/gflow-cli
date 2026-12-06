@@ -99,6 +99,26 @@ is planned now; the sound-generation port keeps room for one.
 - Flow Music's commercial-rights terms per plan. The general terms do not state them; Flow
   Music's help pages were not read here.
 - Whether Flow Music generation needs an anti-bot token, and its actual REST routes (Task 7).
-- Openverse's `length` filter itself (only the reported `duration` was compared), and sources
-  other than Freesound and Jamendo, which these queries did not return.
+- Sources other than Freesound and Jamendo, which these queries did not return.
 - Quality of any model or library file. No listening check was recorded.
+
+## Addendum, 2026-12-06: the `length` filter
+
+One anonymous query (`q=rain`, `page_size=20`) per value, plus a control without the filter, compared
+with each result's reported `duration`:
+
+| `length` | Durations in the 20 results |
+|---|---|
+| none (control) | 37.4–334 s |
+| `shortest` | 1.3–28.3 s |
+| `short` | 30.2–113 s |
+| `medium` | 122–358.6 s |
+| `long` | 600.4–12,173 s |
+| `bogus` | HTTP 400: `Allowed values: {'medium', 'shortest', 'short', 'long'}` |
+
+The filter selects by duration bucket: under 30 s, 30 s to about 2 minutes, about 2 to 10 minutes,
+over 10 minutes (bounds inferred from the samples, not documented). It combines with `license`
+(`q=door slam&length=short&license=cc0,by`: 30.9–100 s). `result_count` stayed at 240 with and
+without the filter, so the count is not a reliable size of a filtered result set. A library source
+can narrow candidates with the bucket and then pick by the reported `duration`; exact fitting to a cue
+is a trim or loop after download.

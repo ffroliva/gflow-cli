@@ -104,8 +104,9 @@ Cheapest first. A result early in the list can stop a later spike.
 - [x] Download one file per `source` and check with ffprobe whether `url` is the full file or a
       preview (duration and bitrate against the reported values).
 - [x] Record the anonymous rate limit from the response headers and the official documentation.
-- [ ] Record whether the `length` filter and the reported `duration` are precise enough to pick
-      a recording that fits a cue without cutting it.
+- [x] Record whether the `length` filter and the reported `duration` are precise enough to pick
+      a recording that fits a cue without cutting it (addendum in the findings doc: duration
+      buckets only; exact fit is a trim or loop).
 
 | Outcome | Reading |
 |---|---|
