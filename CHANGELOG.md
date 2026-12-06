@@ -62,13 +62,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`gflow serve` answers `GET /v1/models`.** OpenAI-compatible clients that list models
   before they generate (Open WebUI, LibreChat) now see the four Flow image models
   `POST /v1/images/generations` accepts: `nano2`, `nano-pro`, `nano2-lite`, `image4`. The
-  list is static and spends nothing; it needs the daemon token when one is set.
+  list is static and spends nothing; it needs the daemon token when one is set ([#1830](https://github.com/ffroliva/gflow-cli/pull/1830)).
 - **`gflow serve` answers `POST /v1/images/edits`.** OpenAI SDK code calling
   `client.images.edit(image=..., prompt=...)` now runs image-to-image on Flow: each uploaded
   file (PNG, JPEG, WebP or GIF; `image` or the SDK's `image[]`) becomes a reference image,
   and an absent or `auto` `size` follows the first image's shape. A `mask` is refused with
   400, since Flow has no inpainting; the body is capped at 50 MiB. Same token, rate limit,
-  `GFLOW_MCP_NO_SPEND` and error shape as `/v1/images/generations`.
+  `GFLOW_MCP_NO_SPEND` and error shape as `/v1/images/generations` ([#1830](https://github.com/ffroliva/gflow-cli/pull/1830)).
 - **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
   sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
   a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
@@ -106,6 +106,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not support the generation category, an unknown tool option or style) now exits with code 2
   and the usage message, as other usage errors do. It previously exited with code 1 and an
   "Unexpected error" report ([#1754](https://github.com/ffroliva/gflow-cli/issues/1754)).
+  Known issue: over MCP, `gflow_generate_image` with an unknown tool still returns an
+  unexpected error with `charged: maybe`, although nothing reached Flow
+  ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)).
 - `FlowApiClient.rename_project` returns a `ProjectInfo` with the title Flow saved, and
   `title_unconfirmed` set when it is not the requested one, instead of the reply object
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)).
