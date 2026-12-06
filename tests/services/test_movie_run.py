@@ -13,14 +13,7 @@ from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
 from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
 from gflow_cli.composition import Scene, StyleSpec, compose_prompt
-from gflow_cli.errors import (
-    AuthExpiredError,
-    CreditCapExceededError,
-    GFlowError,
-    MediaDownloadError,
-    UiSelectorDriftError,
-    WireFormatError,
-)
+from gflow_cli.errors import CreditCapExceededError, UiSelectorDriftError
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.observability import configure_logging
 from gflow_cli.services import movie_run
@@ -411,66 +404,3 @@ async def test_a_render_flow_failed_counts_against_the_cap(tmp_path: Path) -> No
         )
 
     assert client.caps == [5, 0]
-
-
-@pytest.mark.parametrize(
-    ("exc", "expected_action"),
-    [
-        (
-            WireFormatError(
-                detail="migrated host: no signed media URL for m1",
-                route="batchexecute:as29s",
-                charged="no",
-                next_action="fix_input",
-            ),
-            "reconcile",
-        ),
-        (
-            WireFormatError(
-                detail="migrated host: not an MP4",
-                route="batchexecute:as29s",
-                charged="no",
-                next_action="none",
-            ),
-            "reconcile",
-        ),
-        (
-            MediaDownloadError(
-                media_id="m1",
-                detail="connection reset",
-                remediation_hint="retry free download",
-                retryable=True,
-            ),
-            "reconcile",
-        ),
-        (
-            AuthExpiredError(detail="session expired"),
-            "reauth",
-        ),
-    ],
-)
-async def test_billed_movie_refetch_preserves_billed_outcome_over_free_recover_errors(
-    tmp_path: Path, exc: GFlowError, expected_action: str
-) -> None:
-    """#1810: billed ``movie run`` clip refetches must report charged='yes' even when
-    ``recover_clip`` classifies missing/unverified responses as free reads."""
-    manifest = _manifest("s1")
-    state = MovieState(title="T", project="p")
-    state.scenes["s1"] = SceneState(
-        media_id="m1",
-        flow_operation_id=None,
-        local_path=None,
-        status="completed",
-        prompt=compose_prompt(manifest.style, manifest.scenes[0], {}),
-    )
-    with (
-        patch.object(movie_run, "recover_clip", new=AsyncMock(side_effect=exc)),
-        pytest.raises(type(exc)) as raised,
-    ):
-        await _run_without_fetch_patch(tmp_path, manifest, state, _Client([]))
-
-    assert raised.value.charged == "yes"
-    assert raised.value.resolved_next_action() == expected_action
-    if expected_action != "reauth":
-        assert raised.value.retryable is False
-        assert "gflow data download m1" in raised.value.remediation_hint

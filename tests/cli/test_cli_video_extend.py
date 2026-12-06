@@ -231,6 +231,39 @@ async def test_session_creates_a_scene_and_chains(
 
 
 @pytest.mark.asyncio
+async def test_a_failed_capability_read_before_any_segment_is_uncharged_1810(
+    _patched_client: _FakeClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model and tier read runs before the first segment is submitted."""
+    from gflow_cli.cli_video import _extend_session
+    from gflow_cli.errors import WireFormatError
+
+    async def _drift(_project_id: str) -> dict[str, Any]:
+        raise WireFormatError(detail="tRPC reply missing 'result' dict")
+
+    monkeypatch.setattr(_patched_client, "capability_listing", _drift)
+    with pytest.raises(WireFormatError) as exc:
+        await _extend_session(
+            profile_name="p",
+            profile_dir=tmp_path,
+            media_id=MEDIA,
+            prompts=("a",),
+            segments=1,
+            aspect="16:9",
+            jitter_range=(0.0, 0.0),
+            output_file=None,
+            project_id=PROJECT,
+            scene_id=None,
+            seed=None,
+            as_json=False,
+            recorder=None,
+        )
+    problem = exc.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    assert _patched_client.submitted == []
+
+
+@pytest.mark.asyncio
 async def test_session_refuses_when_the_balance_cannot_finish_the_run(
     _patched_client: _FakeClient, tmp_path: Path
 ) -> None:
