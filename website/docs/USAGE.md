@@ -2313,9 +2313,11 @@ once for that profile, which records the host.
 
 - Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
   `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
-  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`. In
-  text mode, `reading page N` goes to stderr for each page; `--json` prints no
-  progress.
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+  With `--dry-run`, `titles_written` counts the titles that would change; nothing
+  is written. In text mode, `reading page N` goes to stderr for each page, unless
+  text logs at INFO or DEBUG are on, which replace the progress lines and log no
+  page; `--json` prints no progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
   a warning; projects past that point are not synced. An empty first page with
@@ -2323,9 +2325,12 @@ once for that profile, which records the host.
   an empty page that still carries a next token, a reply that is not a list, or
   a page whose rows are not a list, is an unreadable listing (`unparseable`,
   below).
-- When the direct read is unavailable, the command says so and changes nothing:
-  signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
-  (`AuthExpiredError`, run `gflow auth renew`); an unreadable profile
+- When the direct read is unavailable, the command says so and changes nothing.
+  The exit codes below are the legacy ones; with `GFLOW_CLI_EXIT_CODES=2` they
+  follow the [stable core mapping](ERRORS.md#legacy-to-stable-core-mapping).
+  Signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
+  (`AuthExpiredError`, run `gflow auth renew --profile NAME` for the profile the
+  sync used); an unreadable profile
   (`store_unreadable`, `no_chrome_version`) is exit `8` (`AuthMissingError`); a
   network failure is exit `6` (`NetworkError`); Flow refusing the read
   (`http_400`, `http_error`, or an in-band status code, `rpc_error`) is exit `1`
