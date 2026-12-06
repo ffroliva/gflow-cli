@@ -390,8 +390,11 @@ source = "elevenlabs"   # optional; the only source today
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`) and provenance: `source`, `prompt`, `licence` (ElevenLabs'
   output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` and
-  `public_url`. Records of sounds outside the current plan are preserved. A dry run writes no
-  manifest.
+  `public_url`. It is rewritten atomically after every sound, so a run that stops part-way
+  keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
+  replacing its file keeps its earlier record; only its `status` changes. Records of sounds
+  outside the current plan are preserved. `last_run_spent` is the last run's summed cost. A dry
+  run writes no manifest. An output folder that cannot be created is exit 11.
 - **`--json`** prints the report (the same fields plus `seconds`, `expected_cost` and `spent`);
   per-sound progress goes to stderr, so stdout stays valid JSON. On a halt the report also
   carries `status: "fail"` and the problem details under `error`.

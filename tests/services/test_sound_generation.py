@@ -89,7 +89,7 @@ def test_every_sound_is_made_written_and_recorded(tmp_path: Path) -> None:
     assert door["file"] == "door.mp3"
     assert door["cost"] == {"amount": 20, "unit": "credits"}
     assert door["requested_seconds"] == door["delivered_seconds"] == 2.0
-    assert manifest["spent"] == 50
+    assert manifest["last_run_spent"] == 50
     assert not list((tmp_path / "sounds").glob("*.tmp"))
 
 
@@ -271,3 +271,62 @@ def test_a_plan_saved_with_a_byte_order_mark_is_read(tmp_path: Path) -> None:
     plan = tmp_path / "plan.toml"
     plan.write_bytes(b'\xef\xbb\xbf[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 2\n')
     assert load_sound_plan(plan).sounds[0].id == "door"
+
+
+def test_an_existing_file_after_a_halt_is_kept_with_its_record(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
+    generate_sounds(plan, generator=FakeGenerator())
+    (tmp_path / "sounds" / "door.mp3").unlink()
+    halting = FakeGenerator(fail={"door": NetworkError("down", charged="maybe")})
+    report = generate_sounds(plan, generator=halting)
+    assert _statuses(report) == {"door": "failed", "wind": "kept"}
+    wind = _manifest(plan)["sounds"]["wind"]
+    assert wind["status"] == "kept"
+    assert wind["cost"] == {"amount": 30, "unit": "credits"}
+
+
+def test_a_forced_sound_that_fails_keeps_its_earlier_record(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())
+    failing = FakeGenerator(fail={"door": NetworkError("down", charged="maybe")})
+    generate_sounds(plan, generator=failing, force=True)
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "failed"
+    assert door["error"]
+    assert door["cost"] == {"amount": 20, "unit": "credits"}
+    assert door["prompt"] == "door sound"
+
+
+def test_the_manifest_is_written_after_every_sound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 3))
+    generator = FakeGenerator()
+    real_generate = generator.generate
+
+    def die_on_wind(sound: Sound) -> GeneratedSound:
+        if sound.id == "wind":
+            raise RuntimeError("process killed")
+        return real_generate(sound)
+
+    monkeypatch.setattr(generator, "generate", die_on_wind)
+    with pytest.raises(RuntimeError):
+        generate_sounds(plan, generator=generator)
+    assert _manifest(plan)["sounds"]["door"]["status"] == "made"
+
+
+def test_the_manifest_names_the_last_runs_spend(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())
+    manifest = _manifest(plan)
+    assert manifest["last_run_spent"] == 20
+    assert "spent" not in manifest
+
+
+def test_an_output_folder_that_is_a_file_is_a_configuration_error(tmp_path: Path) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    (tmp_path / "sounds").write_text("not a folder", encoding="utf-8")
+    generator = FakeGenerator()
+    with pytest.raises(ConfigurationError, match="output folder"):
+        generate_sounds(plan, generator=generator)
+    assert generator.made == []

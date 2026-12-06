@@ -130,15 +130,26 @@ def generate_sounds(
     previous = _read_manifest(out_dir / MANIFEST)
     report = SoundReport(plan_file, out_dir, dry_run)
     if not dry_run:
-        out_dir.mkdir(parents=True, exist_ok=True)
+        _make_folder(out_dir)
     for sound in plan.sounds:
         outcome = _run_one(sound, out_dir / sound.file, gen, report, force, max_credits, previous)
         report.outcomes.append(outcome)
+        if not dry_run:  # after every sound, so a run that dies keeps what it paid for
+            _write_manifest(report, previous)
         if progress is not None:
             progress(_progress_line(outcome))
-    if not dry_run:
-        _write_manifest(report, previous)
     return report
+
+
+def _make_folder(out_dir: Path) -> None:
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ConfigurationError(
+            f"Could not create the output folder {out_dir}.",
+            charged="no",
+            remediation_hint="Set the plan's out to a writable folder path that is not a file.",
+        ) from exc
 
 
 def _run_one(
@@ -150,10 +161,10 @@ def _run_one(
     max_credits: int | None,
     previous: dict[str, Any],
 ) -> SoundOutcome:
-    if report.halted is not None:
-        return SoundOutcome(sound, path, "skipped")
     if path.exists() and not force:
         return SoundOutcome(sound, path, "kept", _earlier_provenance(previous.get(sound.id)))
+    if report.halted is not None:
+        return SoundOutcome(sound, path, "skipped")
     expected = gen.expected_cost(sound)
     if report.dry_run:
         report.expected_cost += expected
@@ -228,9 +239,21 @@ def _earlier_provenance(record: Any) -> Provenance | None:
 
 
 def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
-    sounds = {**previous, **{o.sound.id: o.record() for o in report.outcomes}}
-    body = {"plan": report.plan_file.name, "spent": report.spent, "sounds": sounds}
+    sounds = {
+        **previous,
+        **{o.sound.id: _merged(o, previous.get(o.sound.id)) for o in report.outcomes},
+    }
+    body = {"plan": report.plan_file.name, "last_run_spent": report.spent, "sounds": sounds}
     _write_atomically(report.out_dir / MANIFEST, json.dumps(body, indent=2).encode("utf-8"))
+
+
+def _merged(outcome: SoundOutcome, earlier: Any) -> dict[str, Any]:
+    """An outcome without provenance keeps the earlier record's: its file was not replaced."""
+    record = outcome.record()
+    if outcome.provenance is not None or not isinstance(earlier, dict):
+        return record
+    kept = {k: v for k, v in cast(dict[str, Any], earlier).items() if k != "error"}
+    return {**kept, **record}
 
 
 def _progress_line(outcome: SoundOutcome) -> str:
