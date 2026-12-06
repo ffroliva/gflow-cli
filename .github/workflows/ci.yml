@@ -411,6 +411,8 @@ jobs:
       # whose reply stops at the token limit, and checks it is refused (#1793): no browser, no Flow.
       # test_mcp_tool_refusal_e2e.py starts a stdio server and checks an unknown prompt tool is
       # refused with bad-parameter before anything is queued (#1831).
+      # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
+      # checks --tool exits 11 with the configuration error, in text and --json (#1844).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -430,6 +432,7 @@ jobs:
           tests/e2e/test_name_rule_e2e.py
           tests/e2e/test_tools_truncation_e2e.py
           tests/e2e/test_mcp_tool_refusal_e2e.py
+          tests/e2e/test_malformed_tool_file_e2e.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)

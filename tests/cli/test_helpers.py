@@ -611,3 +611,105 @@ def test_apply_tool_option_warns_specifically_when_reply_is_truncated(
     err = " ".join(capsys.readouterr().err.split())
     assert "cut off at the token limit" in err
     assert "finish_reason=length" in err
+
+
+@pytest.fixture
+def broken_user_tool_file():
+    """A malformed ``<home>/tools/*.toml``; the registry is reset around the test."""
+    from gflow_cli.config import get_settings
+    from gflow_cli.tools.registry import reset_registry
+
+    tools_dir = get_settings().user_tools_dir()
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    (tools_dir / "broken.toml").write_text("this is = not valid = toml", encoding="utf-8")
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_a_malformed_user_tool_file_is_a_configuration_error_not_a_usage_error() -> None:
+    """The tool name is valid; the fault is the user's tool file, so exit 11 (#1844)."""
+    from gflow_cli._cli_helpers import apply_tool_option
+    from gflow_cli.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError):
+        apply_tool_option("cat", ("creative-director",), category="image", quiet=True)
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_image_t2i_exits_11_on_a_malformed_user_tool_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``--tool`` callback finds it while Click parses, before any command body can catch
+    it, and exits 11 (#1844)."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(main, ["image", "t2i", "chase", "--tool", "storyboard:panels=4"])
+    resolve_profile.assert_not_called()
+    assert result.exit_code == 11, result.output
+    assert "malformed TOML" in result.output
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["video", "i2v", "{frame}", "a tram", "--tool", "creative-director"],
+        ["image", "t2i", "one", "two", "--tool", "creative-director"],
+        ["video", "t2v", "a tram", "--tool", "creative-director"],
+    ],
+    ids=["video-i2v", "image-t2i-multi", "video-t2v"],
+)
+def test_any_tool_spec_exits_11_on_a_malformed_user_tool_file(
+    tmp_path: Path, args: list[str]
+) -> None:
+    """Without ``panels`` too: the file is checked while the options are parsed, before a body
+    that applies tools outside ``run_with_handlers`` can let the error escape as exit 1."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    frame = tmp_path / "f.png"
+    frame.write_bytes(b"PNG")  # existence is all click.Path checks
+    argv = [a.replace("{frame}", str(frame)) for a in args]
+    result = CliRunner().invoke(main, argv)
+    assert result.exit_code == 11, result.output
+    assert "malformed TOML" in result.output
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_image_t2i_json_reports_a_malformed_user_tool_file_as_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--json", "--tool", "storyboard:panels=4"]
+    )
+    assert result.exit_code == 11, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    assert payload["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_tab_completion_skips_the_tool_file_check() -> None:
+    """Click runs option callbacks while completing; a check there would print into the
+    shell's completion output."""
+    import click
+
+    from gflow_cli._cli_helpers import _preflight_tool_panels
+    from gflow_cli.cli import main
+
+    ctx = click.Context(main, resilient_parsing=True)
+    param = click.Option(["--tool"], multiple=True)
+    assert _preflight_tool_panels(ctx, param, ("creative-director",)) == ("creative-director",)
