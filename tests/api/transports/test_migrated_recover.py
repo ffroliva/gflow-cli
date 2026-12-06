@@ -902,52 +902,30 @@ async def test_a_read_keeps_the_short_wait_unless_the_caller_asks_1769(
     assert seen == [migrated_recover.SIGNED_URL_WAIT_S]
 
 
-class TestFreeReadWireFormatOutcome:
-    def test_verify_failures_report_charged_no_and_next_action_none(self) -> None:
-        with pytest.raises(WireFormatError) as exc_magic:
-            _verify(b"<!DOCTYPE html><html>", expected=None, media_id=MEDIA_ID)
-        assert exc_magic.value.charged == "no"
-        assert exc_magic.value.resolved_next_action() == "none"
+class TestSharedReadKeepsTheClassOutcome:
+    """#1810: these helpers also serve billed fetches, so they keep ``maybe`` /
+    ``reconcile``; only a free entry point (``data media --check``, ``data download``)
+    reclassifies its own failure."""
 
-        with pytest.raises(WireFormatError) as exc_size:
-            _verify(MP4, expected=2_410_295, media_id=MEDIA_ID)
-        assert exc_size.value.charged == "no"
-        assert exc_size.value.resolved_next_action() == "none"
+    def test_verify_failures_keep_maybe_and_reconcile(self) -> None:
+        for body, expected in ((b"<!DOCTYPE html><html>", None), (MP4, 2_410_295)):
+            with pytest.raises(WireFormatError) as exc:
+                _verify(body, expected=expected, media_id=MEDIA_ID)
+            problem = exc.value.to_problem_details()
+            assert (problem["charged"], problem["next_action"]) == ("maybe", "reconcile")
 
     @pytest.mark.asyncio
-    async def test_free_recover_and_status_wire_errors_report_charged_no(
-        self, tmp_path: Path
-    ) -> None:
-        # Missing signed URL -> free read, user should check id / project (fix_input).
-        with pytest.raises(WireFormatError) as exc_missing:
-            await _recover(FakePage(frames=[]), tmp_path, wait_s=0.05)
-        assert exc_missing.value.charged == "no"
-        assert exc_missing.value.resolved_next_action() == "fix_input"
-
-        # Untrusted download host / HTTP 403 -> free read, next_action none.
-        with pytest.raises(WireFormatError) as exc_host:
-            await _recover(
-                FakePage(frames=[_as29s_frame(url="https://evil.example.com/v")]), tmp_path
-            )
-        assert exc_host.value.charged == "no"
-        assert exc_host.value.resolved_next_action() == "none"
-
-        with pytest.raises(WireFormatError) as exc_cdn:
-            await _recover(FakePage(http_status=403), tmp_path)
-        assert exc_cdn.value.charged == "no"
-        assert exc_cdn.value.resolved_next_action() == "none"
-
-        # Status check unreadable reply -> charged no, next_action none.
-        class _LostOnly(FakePage):
-            async def goto(self, url: str, **_: Any) -> None:
-                self.gotos.append(url)
-                for handler in list(self._handlers):
-                    await handler(_UnreadableFor(MEDIA_ID))
-
-        with pytest.raises(WireFormatError) as exc_unreadable:
-            await _read_record(_LostOnly(), wait_s=0.01)
-        assert exc_unreadable.value.charged == "no"
-        assert exc_unreadable.value.resolved_next_action() == "none"
+    async def test_recover_failures_keep_maybe_and_reconcile(self, tmp_path: Path) -> None:
+        pages = (
+            FakePage(frames=[]),
+            FakePage(frames=[_as29s_frame(url="https://evil.example.com/v")]),
+            FakePage(http_status=403),
+        )
+        for page in pages:
+            with pytest.raises(WireFormatError) as exc:
+                await _recover(page, tmp_path, wait_s=0.05)
+            problem = exc.value.to_problem_details()
+            assert (problem["charged"], problem["next_action"]) == ("maybe", "reconcile")
 
     @pytest.mark.asyncio
     async def test_billed_clip_bytes_still_wraps_into_charged_yes_media_download_error(

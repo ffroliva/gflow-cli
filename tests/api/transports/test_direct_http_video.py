@@ -613,6 +613,18 @@ async def test_download_rejects_size_mismatch(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_billed_download_of_a_non_mp4_body_keeps_reconcile_1810(tmp_path: Path) -> None:
+    """#1810: the byte check is shared with the free recovery, but here it runs after a
+    billed submit, so it must not read as a free read."""
+    flow = _happy()
+    flow.download = lambda: httpx.Response(200, content=b"<!DOCTYPE html><html>")
+    ended = await _download_failure(tmp_path, flow)
+    assert isinstance(ended.error, WireFormatError)
+    problem = ended.error.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("maybe", "reconcile")
+
+
+@pytest.mark.asyncio
 async def test_video_retries_only_exact_unusual_activity(tmp_path: Path) -> None:
     """A reason that only starts with UNUSUAL_ACTIVITY is not a refusal: no relaunch."""
     near_miss = _error_frame("YhhmEf", UNUSUAL_ACTIVITY_REASON + "_V2")

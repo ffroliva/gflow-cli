@@ -312,10 +312,30 @@ def test_character_doc_matches_zzl0ze_row_and_voice_layout() -> None:
     assert "[entityId, projectId," not in doc
 
 
-def test_project_read_drift_reports_charged_no_and_next_action_none() -> None:
+async def test_a_reread_that_drifts_after_the_upload_still_warns_a_character_may_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1810: the project read is a free read only on its own. After the portrait upload
+    left the page with no reply, a drifting re-read must keep the reconcile warning."""
+
+    async def _sent_without_reply(
+        _page: object, _project: str, _portrait: Path, sent: set[str]
+    ) -> tuple[dict[str, Any], set[str]]:
+        sent.add(migrated_character.CREATE_RPC)
+        return {}, sent
+
+    async def _drifting_read(_page: object, _project: str) -> ProjectRead:
+        return parse_project_read(["bad"])
+
+    monkeypatch.setattr(migrated_character, "_create_attempt", _sent_without_reply)
+    monkeypatch.setattr(migrated_character, "read_project", _drifting_read)
+
     with pytest.raises(WireFormatError) as exc:
-        parse_project_read(["bad"])
-    assert not is_retryable(exc.value)
+        await migrated_character._attempt_once(  # pyright: ignore[reportPrivateUsage]
+            Mock(url=""), "proj-1", Path("portrait.png"), set()
+        )
+
     problem = exc.value.to_problem_details()
-    assert problem["charged"] == "no"
-    assert problem["next_action"] == "none"
+    assert problem["charged"] == "maybe"
+    assert problem["next_action"] == "reconcile"
+    assert "may have created a character" in problem.get("remediation_hint", "")
