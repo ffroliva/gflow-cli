@@ -42,6 +42,8 @@ class SoundOutcome:
     status: SoundStatus
     provenance: Provenance | None = None
     error: str | None = None
+    # A charged sound that did not replace the file: its provenance and the file holding it.
+    failed_attempt: dict[str, Any] | None = None
 
     def record(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.sound.id, "file": self.sound.file, "status": self.status}
@@ -49,7 +51,18 @@ class SoundOutcome:
             out.update(self.provenance.payload())
         if self.error is not None:
             out["error"] = self.error
+        if self.failed_attempt is not None:
+            out["failed_attempt"] = self.failed_attempt
         return out
+
+
+class _NotPublishedError(Exception):
+    """A charged sound that was not saved under its name; *kept* holds its bytes, if any."""
+
+    def __init__(self, error: ConfigurationError, kept: Path | None) -> None:
+        super().__init__(error.detail)
+        self.error = error
+        self.kept = kept
 
 
 @dataclass
@@ -254,9 +267,11 @@ def _generate(
     report.spent += expected if cost is None else cost.amount
     try:
         _publish(path, made.audio_bytes)
-    except ConfigurationError as exc:
-        report.halted = exc
-        return SoundOutcome(sound, path, "failed", made.provenance, f"{exc.title}: {exc.detail}")
+    except _NotPublishedError as exc:
+        report.halted = exc.error
+        attempt = {**made.provenance.payload(), "part": None if exc.kept is None else str(exc.kept)}
+        error = f"{exc.error.title}: {exc.error.detail}"
+        return SoundOutcome(sound, path, "failed", error=error, failed_attempt=attempt)
     if max_credits is not None and report.spent > max_credits:
         report.halted = CreditCapExceededError(
             f"{sound.id} was charged more than the {expected} credits expected, bringing the "
@@ -283,25 +298,27 @@ def _publish(path: Path, data: bytes) -> None:
         part.write_bytes(data)
     except OSError as exc:
         part.unlink(missing_ok=True)
-        raise ConfigurationError(
+        error = ConfigurationError(
             f"Could not write {part}; the sound was charged and is lost.",
             charged="yes",
             remediation_hint=(
                 "Free disk space or fix the folder's permissions; "
                 "generating the sound again is charged again."
             ),
-        ) from exc
+        )
+        raise _NotPublishedError(error, None) from exc
     try:
         os.replace(part, path)
     except OSError as exc:
-        raise ConfigurationError(
+        error = ConfigurationError(
             f"Could not rename {part} to {path.name}; the paid sound is kept in {part}.",
             charged="yes",
             remediation_hint=(
                 f"Close any program holding {path.name}, then rename {part.name} to "
                 f"{path.name}; generating the sound again is charged again."
             ),
-        ) from exc
+        )
+        raise _NotPublishedError(error, part) from exc
 
 
 def _write_atomically(path: Path, data: bytes, *, charged: Literal["no", "yes"]) -> None:
@@ -359,11 +376,15 @@ def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
 
 
 def _merged(outcome: SoundOutcome, earlier: Any) -> dict[str, Any]:
-    """An outcome without provenance keeps the earlier record's: its file was not replaced."""
+    """An outcome without provenance keeps the earlier record's: its file was not replaced.
+
+    A failed attempt's charge sits in ``failed_attempt``, never over that provenance.
+    """
     record = outcome.record()
     if outcome.provenance is not None or not isinstance(earlier, dict):
         return record
-    kept = {k: v for k, v in cast(dict[str, Any], earlier).items() if k != "error"}
+    stale = ("error", "failed_attempt")
+    kept = {k: v for k, v in cast(dict[str, Any], earlier).items() if k not in stale}
     return {**kept, **record}
 
 

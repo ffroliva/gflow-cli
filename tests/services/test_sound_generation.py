@@ -249,8 +249,36 @@ def test_a_failed_write_keeps_the_paid_bytes_and_records_the_charge(
     assert report.spent == 20
     door = _manifest(plan)["sounds"]["door"]
     assert door["status"] == "failed"
+    assert door["failed_attempt"]["cost"] == {"amount": 20, "unit": "credits"}
+    assert door["failed_attempt"]["prompt"] == "door sound"
+    assert door["failed_attempt"]["part"] == str(part)
+
+
+def _refuse_mp3_renames(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_replace = os.replace
+
+    def refuse(source: Path, target: Path) -> None:
+        if Path(target).suffix == ".mp3":
+            raise PermissionError("locked by a media player")
+        real_replace(source, target)
+
+    monkeypatch.setattr("gflow_cli.services.sound_generation.os.replace", refuse)
+
+
+def test_a_forced_sound_whose_rename_fails_keeps_the_earlier_provenance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2))
+    generate_sounds(plan, generator=FakeGenerator())
+    _refuse_mp3_renames(monkeypatch)
+    generate_sounds(plan, generator=FakeGenerator(overcharge=5), force=True)
+    sounds = tmp_path / "sounds"
+    assert (sounds / "door.mp3").read_bytes() == b"audio:door"
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["status"] == "failed"
     assert door["cost"] == {"amount": 20, "unit": "credits"}
-    assert door["prompt"] == "door sound"
+    assert door["failed_attempt"]["cost"] == {"amount": 25, "unit": "credits"}
+    assert door["failed_attempt"]["part"] == str(sounds / "door.mp3.part")
 
 
 def test_the_default_generator_reads_the_key_from_settings(
