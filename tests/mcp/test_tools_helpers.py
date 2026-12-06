@@ -477,7 +477,8 @@ def test_adapt_tools_returns_structured_bad_param_without_echoing_input() -> Non
             [
                 {"name": "creative-director", "options": {}},
                 {"name": "BAD!TOKEN", "options": {"secret_option_key": 123}},
-            ]
+            ],
+            category="image",
         )
 
     assert isinstance(res, dict)

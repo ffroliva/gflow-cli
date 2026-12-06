@@ -21,7 +21,7 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file, if given, must resolve inside the configured output directory (output is deprecated: use out_file). Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. The prompt supports @AssetName mentions to tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. A character attaches there by name (@Name, or reference_entities paired with reference_entity_names); a UUID media reference the local catalog records in that same project is referenced in place (#995), but any other UUID, an entity id without a name, and image4 are not ported to that composer yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Returns local file paths to the generated images; fewer than count adds images_missing to warnings.",
+      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file, if given, must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. The prompt supports @AssetName mentions to tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. A UUID media reference the local catalog records in that same project is referenced in place (#995), but any other UUID, an entity id with no name (neither in reference_entity_names nor from an @Name in the prompt), and image4 are not ported to that composer yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved under another title adds project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -71,7 +71,7 @@
               }
             ],
             "default": null,
-            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names, or the call fails before submit; gflow_character_list returns both.",
+            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names or a matching @Name in the prompt. gflow_character_list returns ids and names.",
             "title": "Reference Entities"
           },
           "reference_entity_names": {
@@ -87,7 +87,7 @@
               }
             ],
             "default": null,
-            "description": "Display name of each reference_entities id, same order. Required on flow.google.com, where an id without its name fails before submit.",
+            "description": "Display names in reference_entities order. On flow.google.com, a matching @Name in the prompt can supply a missing name.",
             "title": "Reference Entity Names"
           },
           "tools": {
@@ -104,7 +104,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -163,6 +163,18 @@
             "default": null,
             "title": "Ui Mode"
           },
+          "thinking_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Thinking Level"
+          },
           "out_file": {
             "anyOf": [
               {
@@ -176,7 +188,13 @@
             "description": "Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
             "title": "Out File"
           },
-          "output": {
+          "wait": {
+            "default": true,
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "title": "Wait",
+            "type": "boolean"
+          },
+          "browser_visibility": {
             "anyOf": [
               {
                 "type": "string"
@@ -186,14 +204,8 @@
               }
             ],
             "default": null,
-            "description": "Deprecated: use out_file (removed in a future release). Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
-            "title": "Output"
-          },
-          "wait": {
-            "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
-            "title": "Wait",
-            "type": "boolean"
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image, an image-to-image whose only references are local files, in an existing project, a movie run without characters or instruction cards, and a video upscale to 720p, the 270p GIF or 4K, the last by decision rather than measurement). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -205,7 +217,7 @@
     },
     {
       "name": "gflow_generate_video",
-      "description": "Generate a video using Google Flow's Veo model. Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). Aspects: 9:16, 16:9. Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), and count select the Veo model, clip length, and batch size (CLI parity). The prompt supports @CharacterName mentions to tag saved project characters by name (resolves to referenceEntities). Reference a SAVED character via @Name; pass one-off ingredient images via reference_images. See docs/REFERENCE_STRATEGIES.md. Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit and aborts before spending credits if unreachable; 'agentic' is not supported for video. out_file, if given, must resolve inside the configured output directory (output is deprecated: use out_file). Returns the local file path to the generated video; a model Flow is retiring adds model_retiring to warnings.",
+      "description": "Generate a video using Google Flow's Veo model. Modes: t2v (text-to-video), i2v (image-to-video), r2v (reference-to-video). Aspects: 9:16, 16:9. Optional model (veo_lite/veo_fast/veo_quality/omni_flash/omni_1_2_flash), duration (seconds; omni_1_2_flash takes 3-15, at most 10 with an end_frame), and count select the Veo model, clip length, and batch size (CLI parity). Tag a saved project character by name with @CharacterName (referenceEntities). On flow.google.com, video mentions require r2v. For r2v, supply reference_images or reference_entities alongside the mention. A matching @Name can supply an explicit id's name on flow.google.com. Use reference_images for one-off ingredients. See docs/REFERENCE_STRATEGIES.md. A video clip is not a reference: to edit a clip with reference images, call gflow_edit_video(source=<clip>, prompt, reference_images=[<image>]). max_credits uses Flow's quote as a hard cap and refuses missing or over-limit quotes. Optional ui_mode ('classic'/'auto') verifies the classic editor pre-submit on the UI path and aborts before spending credits if unreachable (the direct path has no editor); 'agentic' is not supported for video. out_file, if given, must resolve inside the configured output directory. Text-to-video and start-frame image-to-video at measured model keys go over direct HTTP with a headless browser that only mints the reCAPTCHA token; a refusal Flow did not charge is retried once from a new headless browser, and a second one is final (retryable false, next_action wait). A capped text-to-video of an explicit measured key reads the quote in a headless browser, and an r2v from one local reference image runs headless; other shapes and other capped videos open a visible one; browser_visibility overrides. The result names route, visibility and retried. On flow.google.com, an i2v initial_frame or end_frame may be a Flow image UUID the catalog records in project with a caption; it is bound on the UI path with no upload, while a cross-project UUID (or un-captioned UUID with a local fallback) returns the exit-36 envelope and an uncatalogued/unusable UUID returns 400. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -274,7 +286,7 @@
               }
             ],
             "default": null,
-            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names, or the call fails before submit; gflow_character_list returns both. Character references need mode r2v there.",
+            "description": "Saved character entity ids to attach. On flow.google.com each id needs its display name at the same position in reference_entity_names or a matching @Name in the prompt. gflow_character_list returns ids and names. Character references need mode r2v there.",
             "title": "Reference Entities"
           },
           "reference_entity_names": {
@@ -290,7 +302,7 @@
               }
             ],
             "default": null,
-            "description": "Display name of each reference_entities id, same order. Required on flow.google.com, where an id without its name fails before submit.",
+            "description": "Display names in reference_entities order. On flow.google.com, a matching @Name in the prompt can supply a missing name.",
             "title": "Reference Entity Names"
           },
           "model": {
@@ -334,6 +346,19 @@
             "title": "Count",
             "type": "integer"
           },
+          "max_credits": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Credits"
+          },
           "tools": {
             "anyOf": [
               {
@@ -348,7 +373,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -405,7 +430,13 @@
             "description": "Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
             "title": "Out File"
           },
-          "output": {
+          "wait": {
+            "default": true,
+            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
+            "title": "Wait",
+            "type": "boolean"
+          },
+          "browser_visibility": {
             "anyOf": [
               {
                 "type": "string"
@@ -415,14 +446,8 @@
               }
             ],
             "default": null,
-            "description": "Deprecated: use out_file (removed in a future release). Optional file to write, inside the configured output dir: a relative path is taken relative to it; an escape or a directory is refused.",
-            "title": "Output"
-          },
-          "wait": {
-            "default": true,
-            "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
-            "title": "Wait",
-            "type": "boolean"
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image, an image-to-image whose only references are local files, in an existing project, a movie run without characters or instruction cards, and a video upscale to 720p, the 270p GIF or 4K, the last by decision rather than measurement). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -434,7 +459,7 @@
     },
     {
       "name": "gflow_extend_video",
-      "description": "Continue an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) by one segment on flow.google.com with a text prompt, optional duration (3-10 seconds), and 0-3 reference_images. max_credits reads Flow's pre-submit quote in the extend settings popover and refuses missing or over-limit quotes before anything is billed. Existing Flow media UUIDs require project (or a catalogued UUID); local video files auto-create a project when project is omitted. Preserves the source clip's aspect (optional aspect '9:16'/'16:9' verifies a match and refuses mismatches pre-submit). out_file, if given, must resolve inside the configured output directory. Spends video credits; returns the local file path to the extended clip.",
+      "description": "Continue an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) by one segment on flow.google.com with a text prompt, optional duration (3-10 seconds), and 0-3 reference_images. max_credits reads Flow's pre-submit quote in the extend settings popover and refuses missing or over-limit quotes before anything is billed. Existing Flow media UUIDs require project (or a catalogued UUID); local video files auto-create a project when project is omitted. Preserves the source clip's aspect (optional aspect '9:16'/'16:9' verifies a match and refuses mismatches pre-submit). out_file, if given, must resolve inside the configured output directory. Drives Flow's Extend control in a headless browser by default; browser_visibility 'headed' shows the window (so does the server's GFLOW_CLI_TRANSPORT=ui_automation). Spends video credits; returns the local file path to the extended clip, with route ('ui'), visibility and retried; warnings may carry project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "source": {
@@ -546,6 +571,19 @@
             "description": "true (default): run the generation inside this call and return the finished result. The call stays open for the whole generation, minutes for a video, which can outlast an MCP client's tool timeout; raise that timeout, or use false. false: return {status: 'pending', task_id} at once and run the job in the background of this server process. With the SEP-2663 Tasks extension, poll tasks/get by task_id: while it runs the status is working; once done it is completed and its result field holds the same reply wait=true would (files, project id, seed). A failed generation is also completed, with result.isError true, so check isError. tasks/cancel aborts the job locally; tasks/get then reads cancelled. A job not yet submitted to Flow stops before submitting and nothing is charged; once a gflow worker has submitted it, Flow cannot cancel it, so it may still be charged (statusMessage says which). gflow cancel <id> is the CLI twin. The job runs only while this server runs: if the client closes the server, it is cancelled.",
             "title": "Wait",
             "type": "boolean"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image, an image-to-image whose only references are local files, in an existing project, a movie run without characters or instruction cards, and a video upscale to 720p, the 270p GIF or 4K, the last by decision rather than measurement). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -558,7 +596,7 @@
     },
     {
       "name": "gflow_edit_video",
-      "description": "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) with a text prompt on flow.google.com, plus 0-5 reference_images for a local file only (single-clip output; Omni models only, default omni-1.2). max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit quotes. Local files support optional aspect ('16:9'/'9:16') and resolution ('360p'/'720p'); existing Flow media UUIDs require project (or a catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11, not ported yet: download the clip with gflow data download and pass the file). out_file, if given, must resolve inside the configured output directory. Returns the local file path; a model Flow is retiring adds model_retiring to warnings.",
+      "description": "Edit an existing video (local .mp4/.mov/.m4v/.3gp/.avi file or Flow clip media UUID) with a text prompt on flow.google.com, plus 0-5 reference_images for a local file only (single-clip output; Omni models only, default omni-1.2). max_credits uses Flow's pre-submit quote as a hard cap and refuses missing or over-limit quotes. Local files support optional aspect ('16:9'/'9:16') and resolution ('360p'/'720p'); existing Flow media UUIDs require project (or a catalogued UUID), preserve source aspect at 720p, and refuse reference_images (exit 11, not ported yet: download the clip with gflow data download and pass the file). out_file, if given, must resolve inside the configured output directory. Returns the local path; warnings may carry model_retiring or project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "source": {
@@ -640,7 +678,7 @@
               }
             ],
             "default": null,
-            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names.",
+            "description": "Prompt tools applied before generation. Each item is {\"name\": <slug>, \"options\": {...}}, e.g. [{\"name\": \"creative-director\"}]. gflow_list_tools lists the valid names. For storyboard, set \"options\": {\"panels\": \"6\"} to request a panel count (1-20, default 4).",
             "title": "Tools"
           },
           "profile": {
@@ -702,7 +740,7 @@
     },
     {
       "name": "gflow_list_tools",
-      "description": "List available gflow prompt tools (name, title, description, category).",
+      "description": "List available gflow prompt tools: name, title, description, category, options (option keys) and styles (name and the generation category each applies to).",
       "inputSchema": {
         "properties": {},
         "title": "gflow_list_toolsArguments",
@@ -711,9 +749,27 @@
     },
     {
       "name": "gflow_list_models",
-      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), accepted aliases, reference cap, max duration and retires_on (video; the ISO date Flow retires the model, or null), aspects and tiers. Static catalog, the same as `gflow models --json`; no browser, no spend.",
+      "description": "List the image and video models the generate tools accept: name, Flow's menu label (image), aliases, reference cap, max duration, retires_on (video; ISO date or null), retires_on_source/retires_on_observed_at and catalog provenance (live vs static, observed_at), aspects and tiers. Reads retirement dates from Flow's live HTrJv catalog (or its 24 h per-profile snapshot) with no browser and no spend, falling back to static; set refresh=true to bypass the snapshot. Same as `gflow models --json`.",
       "inputSchema": {
-        "properties": {},
+        "properties": {
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Profile"
+          },
+          "refresh": {
+            "default": false,
+            "title": "Refresh",
+            "type": "boolean"
+          }
+        },
         "title": "gflow_list_modelsArguments",
         "type": "object"
       }
@@ -745,7 +801,7 @@
     },
     {
       "name": "gflow_character_list",
-      "description": "List the saved Flow CHARACTER entities in a project. Read-only, spends no credits. On flow.google.com, returns each character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id. Pass entity_id in reference_entities paired with display_name in reference_entity_names (image and video r2v). On flow.google.com, an image @Name still attaches the first word after @ by name via the @ picker without reading the character catalog, while video @Name is not supported yet (exit 29, mention index unavailable); video r2v takes reference_entities plus reference_entity_names. Drives a browser.",
+      "description": "List the saved Flow CHARACTER entities in a project. Read-only, spends no credits. On flow.google.com, returns each character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id; characters moved to the project's Trash are omitted. Pass entity_id in reference_entities paired with display_name in reference_entity_names (image and video r2v). Trashed characters are omitted from this catalog and from @Name lookup. If the catalog is unavailable, image mentions can still use the @ picker and video mentions fail with exit 29 (mention index unavailable). Drives a browser.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -776,7 +832,7 @@
     },
     {
       "name": "gflow_character_show",
-      "description": "Show one saved Flow CHARACTER entity by id or by exact display name. Read-only, spends no credits. On flow.google.com, returns the character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id. Exactly one of entity_id or name is required; ambiguous names fail. Drives a browser.",
+      "description": "Show one saved Flow CHARACTER entity by id or by exact display name. Read-only, spends no credits. On flow.google.com, returns the character's entity_id, display_name, voice, personality, workflow_ids and thumbnail_media_id; a character in the project's Trash is not found (character-not-found, exit 11). Exactly one of entity_id or name is required; ambiguous names fail. Drives a browser.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -914,7 +970,7 @@
     },
     {
       "name": "gflow_upscale_image",
-      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). Spends no credits: image upscale is free.",
+      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). A scale the image's download menu does not list returns UpscaleUnavailableError (exit 22) naming the listed scales. No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. Under auto, it opens a headed browser.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -965,7 +1021,7 @@
     },
     {
       "name": "gflow_upscale_video",
-      "description": "Upscale or export a platform-generated Flow video to 1080p Full HD (or 270p GIF). media_id is the UUID of the video to upscale. scale is '1080p' (Full HD), '720p' (original), or '270p' (animated GIF). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured videos directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). Measured free (1 observation, 2026-10-07): the 1080p export spent no credits.",
+      "description": "Upscale or export a platform-generated Flow video to 4K Ultra, 1080p Full HD, 720p, or 270p GIF. media_id is the UUID of the video to upscale. scale is '4k' (Ultra 2160p upscale; spends credits), '1080p' (Full HD), '720p' (original, or Flow's upscale of a smaller original), or '270p' (animated GIF). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured videos directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; 4k requires Flow Ultra); a scale the clip's menu does not list returns UpscaleUnavailableError (exit 22) naming the scales it does list. With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu lists (never 4k, which spends credits), planned like 1080p; the result's scale names the scale exported. Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF (2026-11-29); 4k Ultra export spends credits (measured 50 credits on Omni 1.2 Flash, 2026-11-23). A 1080p upscale of a catalogued measured source goes over direct HTTP with a headless browser that only mints the reCAPTCHA token. Under auto, the download-menu scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; 1080p planned through the menu opens a visible one (browser_visibility overrides). The result names route and visibility.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -973,9 +1029,16 @@
             "type": "string"
           },
           "scale": {
-            "default": "1080p",
-            "title": "Scale",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scale"
           },
           "project": {
             "anyOf": [
@@ -1005,6 +1068,19 @@
             "default": "default",
             "title": "Profile",
             "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image, an image-to-image whose only references are local files, in an existing project, a movie run without characters or instruction cards, and a video upscale to 720p, the 270p GIF or 4K, the last by decision rather than measurement). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
           }
         },
         "required": [
@@ -1300,7 +1376,7 @@
     },
     {
       "name": "gflow_media_trash",
-      "description": "Move a generated media item (image or video) to Flow's Trash over the wire (RPC pGCYOe). Credit-free (0 credits). Trashed items are hidden from project views but can be recovered using gflow_media_restore. Requires explicit confirm=True to prevent accidental deletion.",
+      "description": "Move a generated media item (image or video) to Flow's Trash over the wire (RPC pGCYOe). Credit-free (0 credits). Trashed items are hidden from project views but can be recovered using gflow_media_restore. Requires explicit confirm=True to prevent accidental deletion. Sent directly with no browser when the direct read is available; otherwise from a flow.google.com page, headless under the default auto visibility. The result reports route (direct|ui) and visibility.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1346,7 +1422,7 @@
     },
     {
       "name": "gflow_media_restore",
-      "description": "Restore a trashed media item back to its Flow project over the wire (RPC pGCYOe). Credit-free (0 credits). Returns the restored item status and ID.",
+      "description": "Restore a trashed media item back to its Flow project over the wire (RPC pGCYOe). Credit-free (0 credits). Returns the restored item status and ID. Sent directly with no browser when the direct read is available; otherwise from a flow.google.com page, headless under the default auto visibility. The result reports route (direct|ui) and visibility.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1924,7 +2000,7 @@
               }
             ],
             "default": null,
-            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes measured headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless (a video extend on flow.google.com, a capped text-to-video of an explicit measured key, an r2v from one local reference image, an image-to-image whose only references are local files, in an existing project, a movie run without characters or instruction cards, and a video upscale to 720p, the 270p GIF or 4K, the last by decision rather than measurement). 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
             "title": "Browser Visibility"
           }
         },
