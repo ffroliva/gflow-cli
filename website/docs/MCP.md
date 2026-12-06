@@ -889,7 +889,7 @@ Include the verbatim `detail` string, the `retryable`/`status` pair, the two coh
 commands from §6.1, and `gflow --version`. **Redact** account identifiers, cookie and token
 values, and signed media URLs before pasting anything into an issue. If you have an
 incident bundle, `gflow_feedback` (or `gflow feedback`) drafts the issue from its
-allow-listed manifest fields and returns `{title, body, url}`; it reads local files only,
+allow-listed manifest fields and returns `{status, title, body, url}`; it reads local files only,
 sends no incident data and cannot file the issue, so hand the `url` to the user: it opens the
 repository's Bug report form, prefilled, for review before submitting. Do not paste the bundle's other files:
 its manifest and JSON journals hold no prompt or raw page text by design, but a screenshot

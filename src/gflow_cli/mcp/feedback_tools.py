@@ -16,12 +16,12 @@ from gflow_cli.services.incident_reader import read_manifest
     name="gflow_feedback",
     description=(
         "Draft a GitHub issue from the newest local incident bundle, or from incident_id. "
-        "Returns {title, body, url}: allow-listed metadata only (versions, OS, command and flag "
-        "names, error class, exit code, Flow host), never a prompt, path, project or media id, "
-        "token or error text; the incident id is a local correlation id. Reads local files "
-        "only; sends no incident data and cannot file the issue. The url opens the "
-        "repository's Bug report form prefilled; give it to the user, who reviews it before "
-        "submitting."
+        "Returns {status, title, body, url}: allow-listed metadata only (versions, OS, command "
+        "and flag names, error class, exit code, Flow host), never a prompt, path, project or "
+        "media id, token or error text; the incident id is a local correlation id. "
+        "Reads local files only; sends no incident data and cannot file the issue. The url "
+        "opens the repository's Bug report form prefilled; give it to the user, who reviews it "
+        "before submitting."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
