@@ -49,8 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   complete expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)).
   `PromptExpander` sets `was_expanded=False` and `was_truncated=True`, returns the
   original prompt, `gflow tools run` exits 6 (`NetworkError`, `charged: no`,
-  `next_action: fix_input`), and inline `--tool` / MCP `warning_sink` emit a
-  truncation fallback warning.
+  `next_action: fix_input`), MCP `warning_sink` records each truncation fallback, and
+  inline `--tool` prints a truncation fallback notice (limited to one fallback notice per
+  process in quiet batches).
 - Every command that creates or renames a Flow project reports when Flow saves a
   different title from the requested one, with the `project_title_unconfirmed` warning
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,
