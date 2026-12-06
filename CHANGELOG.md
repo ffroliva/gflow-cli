@@ -17,8 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   authentication, quota or validation refusal halts the run. `manifest.json` in the output
   folder records each sound's status and provenance (source, licence, cost, requested and
   delivered seconds), rewritten after every sound. Ctrl-C stops the run before its next request,
-  one run holds an output folder at a time, and a sound whose final rename fails keeps its paid
-  bytes in a `.part` file. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  one run holds an output folder at a time, and a charged sound that is not saved keeps its paid
+  bytes in a `.part` file unique to the attempt and is listed under `failed_attempts` (output,
+  `--json` and the manifest) until the sound is made; renaming that file to the sound's file and
+  running again keeps it with its provenance, without a new charge. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
   `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
   tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
   as `InsufficientCreditsError`).

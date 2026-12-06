@@ -84,7 +84,10 @@ async def gflow_narrate(
         "(sounds, spent); the remaining sounds are 'skipped'. Cancelling the call stops the run "
         "before its next request. One run per output folder at a time. manifest.json in the "
         "output folder records each sound's status and provenance (source, licence, cost, "
-        "seconds), rewritten after every sound. The plan path stays inside the configured "
+        "seconds), rewritten after every sound; a charged sound that could not be saved stays in "
+        "its 'failed_attempts' (provenance, cost and the .part file holding it) until the "
+        "sound is made, and renaming that .part file to the sound's file keeps it with its "
+        "provenance on the next run, uncharged. The plan path stays inside the configured "
         "output directory."
     ),
 )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import sys
 from pathlib import Path
+from typing import Any
 
 import click
 import structlog
@@ -183,6 +184,22 @@ def _print_summary(report: SoundReport) -> None:
         )
     else:
         click.echo(f"Spent {report.spent} credits; manifest: {report.manifest}")
+    for outcome in report.outcomes:
+        for attempt in outcome.failed_attempts:
+            click.echo(_failed_attempt_line(outcome.sound.file, attempt))
+
+
+def _failed_attempt_line(file: str, attempt: dict[str, Any]) -> str:
+    """A charged sound that was not saved, and how to recover it without paying again."""
+    cost: Any = attempt.get("cost") or {}
+    charge = f"{cost.get('amount', '?')} {cost.get('unit', 'credits')}"
+    part = attempt.get("part")
+    if part is None:
+        return f"{file}: a paid attempt ({charge}) was not saved."
+    return (
+        f"{file}: a paid attempt ({charge}) is in {part}; rename it to {file} "
+        "and run again to keep it without a new charge."
+    )
 
 
 def _progress_to_stderr(line: str) -> None:

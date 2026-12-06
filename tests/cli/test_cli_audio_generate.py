@@ -94,3 +94,39 @@ def test_a_halt_under_json_emits_the_error_event(
     result = _invoke(monkeypatch, _report(tmp_path, halted=halted), str(plan), "--json")
     assert result.exit_code == 45
     assert events == [(halted, "audio generate")]
+
+
+def _failed_report(tmp_path: Path) -> SoundReport:
+    door = Sound("door", "door", 2.0)
+    part = tmp_path / "sounds" / "door.20261206T101500-a1b2c3.mp3.part"
+    attempts = (
+        {"cost": {"amount": 20, "unit": "credits"}, "part": str(part)},
+        {"cost": {"amount": 25, "unit": "credits"}, "part": None},
+    )
+    report = SoundReport(tmp_path / "plan.toml", tmp_path / "sounds", dry_run=False, spent=25)
+    report.outcomes = [
+        SoundOutcome(door, tmp_path / "sounds" / "door.mp3", "failed", failed_attempts=attempts)
+    ]
+    return report
+
+
+def test_the_table_summary_lists_failed_paid_attempts_for_recovery(
+    tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _invoke(monkeypatch, _failed_report(tmp_path), str(plan))
+    assert result.exit_code == 0
+    assert "door.20261206T101500-a1b2c3.mp3.part" in result.stdout
+    assert "20 credits" in result.stdout
+    assert "25 credits" in result.stdout
+    assert "rename" in result.stdout
+
+
+def test_json_lists_failed_paid_attempts(
+    tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    result = _invoke(monkeypatch, _failed_report(tmp_path), str(plan), "--json")
+    assert result.exit_code == 0
+    (door,) = json.loads(result.stdout)["sounds"]
+    assert [a["cost"]["amount"] for a in door["failed_attempts"]] == [20, 25]

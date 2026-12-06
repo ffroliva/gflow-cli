@@ -396,20 +396,27 @@ source = "elevenlabs"   # optional; the only source today
   generation rate limit the other billed tools use (a dry run does not).
 - **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
   further request, marks the remaining sounds `skipped` and writes the manifest.
-- **Paid sounds are never discarded.** A sound is written to a new temporary file, renamed to
-  `<id>.mp3.part`, then to `<id>.mp3`. If a rename fails (for example a media player holds the
-  file), the run halts with exit 11 and the file it could not rename keeps the paid bytes. If
-  the write itself fails, the run halts with exit 11 saying the sound was charged and not saved;
-  a `.part` file an earlier run left is untouched. Either way the charge is counted and recorded
-  on the `failed` sound under `failed_attempt` (its provenance and `part`, the file holding the
-  bytes, or `null`). Rename that file by hand: generating the sound again is charged again.
+- **Paid sounds are never discarded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
+  unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
+  attempt's file. If the rename fails (for example a media player holds the file), the run
+  halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails, the
+  run halts with exit 11 saying the sound was charged and not saved. Either way the charge is
+  counted and appended to the sound's `failed_attempts` list (each entry: its provenance,
+  including `cost`, and `part`, the file holding the bytes, or `null`). The list is kept by
+  every later run and dropped only when a run makes the sound. The table output and `--json`
+  list every failed attempt with its file and charge.
+- **Recovering a paid sound.** Rename the `.part` file to the sound's file name (for example
+  `door.20261206T101500-a1b2c3.mp3.part` to `door.mp3`) and run the plan again: the file is
+  `kept` with that attempt's provenance and is not charged again. When several attempts' files
+  are gone, the most recent is adopted and the others stay in `failed_attempts`. Generating the
+  sound again instead is charged again.
 - **Manifest.** `manifest.json` in the output folder records each sound's `status`
   (`made | kept | skipped | failed`) and provenance: `source`, `prompt`, `licence` (ElevenLabs'
   output terms), `attribution`, `cost`, `requested_seconds`, `delivered_seconds` and
   `public_url`. It is rewritten atomically after every sound, so a run that stops part-way
   keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
-  replacing its file keeps its earlier record; only its `status` (and a
-  `failed_attempt`) changes. Records of sounds
+  replacing its file keeps its earlier record; only its `status` (and its
+  `failed_attempts`) changes. Records of sounds
   outside the current plan are preserved. `last_run_spent` is the last run's summed cost. A dry
   run writes no manifest. An output folder that cannot be created is exit 11.
 - **`--json`** prints the report (the same fields plus `seconds`, `expected_cost` and `spent`);
