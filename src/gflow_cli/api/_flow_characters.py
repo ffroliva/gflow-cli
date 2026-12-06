@@ -348,7 +348,7 @@ class CharacterSurface(MediaEditSurface):
         except Exception:  # noqa: BLE001 - diagnostic read, never fatal
             logger.warning("character.workflow_media_lookup_failed", exc_info=True)
             return None
-        payload = _unwrap_trpc(listing, read_only=True)
+        payload = _unwrap_trpc(listing)
         contents = payload.get("projectContents")
         if not isinstance(contents, dict):
             return None

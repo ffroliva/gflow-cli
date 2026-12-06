@@ -212,8 +212,10 @@ place today:
   free clip status or `gflow data download` reads) or a retired labs tRPC route reads
   `charged: no` and `next_action: none` (or `fix_input` on a non-retired 4xx or absent
   clip record) instead of `maybe` / `reconcile` ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).
-  Finished-clip downloads inside a billed generation still wrap into `MediaDownloadError`
-  (`charged: yes`, `next_action: reconcile`).
+  Finished-clip downloads inside a billed generation (or billed `movie run` clip
+  refetches) still report `charged: yes` and `next_action: reconcile`: `WireFormatError`
+  for a disallowed host or non-MP4 response from the clip's own URL, and
+  `MediaDownloadError` for a failed route read, HTTP error, or unexpected fetch failure.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
   `charged: no` (#1320): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer

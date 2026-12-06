@@ -275,3 +275,9 @@ async def test_free_read_methods_report_charged_no_and_next_action_none() -> Non
         _unwrap_trpc({"unexpected": 1}, read_only=True)
     assert exc_read_trpc.value.charged == "no"
     assert exc_read_trpc.value.resolved_next_action() == "none"
+
+    # 6. _workflow_primary_media_id runs during billed character timeout recovery -> maybe/reconcile
+    with pytest.raises(WireFormatError) as exc_wf_trpc:
+        await _client(200, '{"unexpected": 1}')._workflow_primary_media_id(pid, "wf-1")
+    assert exc_wf_trpc.value.charged == "maybe"
+    assert exc_wf_trpc.value.resolved_next_action() == "reconcile"

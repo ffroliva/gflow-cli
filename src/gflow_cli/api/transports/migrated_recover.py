@@ -497,8 +497,10 @@ async def recover_clip(
     """Retrieve an already-generated clip by media id and write it to ``out_dir``.
 
     Spends no credits: the generation already happened. Raises
-    :class:`WireFormatError` when the app never reports a signed URL for this media id,
-    or when the bytes it serves are not the recorded asset.
+    :class:`WireFormatError` (with ``charged="no"`` for free recovery callers; billed
+    callers such as ``movie_run`` reclassify it to ``charged="yes"`` / ``reconcile``)
+    when the app never reports a signed URL for this media id, or when the bytes it
+    serves are not the recorded asset.
     """
     validate_job_id(media_id)  # it becomes the filename below (#1004)
     workflow_id, body = await read_clip(
