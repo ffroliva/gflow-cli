@@ -154,6 +154,7 @@ async def _run_tool(
                 ),
             )
         if result.was_truncated:
+            fewer_panels = ", or request fewer panels" if "panels" in spec.options_schema else ""
             raise NetworkError(
                 detail=f"Prompt expansion failed: {result.failure_reason}.",
                 charged="no",
@@ -161,8 +162,8 @@ async def _run_tool(
                 remediation_hint=(
                     "Nothing was sent to Flow. The model hit its output token limit "
                     "(reasoning models count thinking tokens against max_tokens). "
-                    "Use a non-reasoning model via GFLOW_CLI_LLM_MODEL, lower its "
-                    "reasoning effort, or request fewer panels."
+                    "Use a non-reasoning model via GFLOW_CLI_LLM_MODEL or lower its "
+                    f"reasoning effort{fewer_panels}."
                 ),
             )
         # No Flow call happens here, so nothing was charged. An endpoint that refused the
