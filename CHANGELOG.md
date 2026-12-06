@@ -16,9 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caps the run's summed ElevenLabs cost, read from each reply's `character-cost` header; an
   authentication, quota or validation refusal halts the run. `manifest.json` in the output
   folder records each sound's status and provenance (source, licence, cost, requested and
-  delivered seconds). The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
-  `gflow_generate_audio`, removed under `--no-spend`. A quota refusal raises the new
-  `ProviderCreditsError` (exit 37, as `InsufficientCreditsError`).
+  delivered seconds), rewritten after every sound. Ctrl-C stops the run before its next request,
+  one run holds an output folder at a time, and a sound whose final rename fails keeps its paid
+  bytes in a `.part` file. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
+  tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
+  as `InsufficientCreditsError`).
 
 - **`gflow project create` can create the project without a browser, off by default
   ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
