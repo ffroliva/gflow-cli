@@ -137,17 +137,7 @@ def generate_sounds(
     *should_stop* is asked before every request; once it answers True the remaining sounds
     are ``skipped`` and the manifest is still written.
     """
-    plan = load_sound_plan(plan_file)
-    plan_dir = plan_file.resolve().parent
-    out_dir = (plan_dir / plan.out).resolve()
-    if not out_dir.is_relative_to(plan_dir):
-        raise ConfigurationError(
-            f"The sound plan's out folder {plan.out!r} must be inside the plan's folder.",
-            charged="no",
-            remediation_hint="Use a relative out folder without '..'.",
-        )
-    gen = generator or _default_generator(settings or get_settings())
-    _check_limits(plan, gen)
+    plan, out_dir, gen = check_sound_plan(plan_file, generator=generator, settings=settings)
     report = SoundReport(plan_file, out_dir, dry_run)
 
     def run_all() -> None:
@@ -172,6 +162,27 @@ def generate_sounds(
     ):
         run_all()
     return report
+
+
+def check_sound_plan(
+    plan_file: Path,
+    *,
+    generator: SoundGenerator | None = None,
+    settings: Settings | None = None,
+) -> tuple[SoundPlan, Path, SoundGenerator]:
+    """The plan, its output folder and generator; reads only the plan, sends and writes nothing."""
+    plan = load_sound_plan(plan_file)
+    plan_dir = plan_file.resolve().parent
+    out_dir = (plan_dir / plan.out).resolve()
+    if not out_dir.is_relative_to(plan_dir):
+        raise ConfigurationError(
+            f"The sound plan's out folder {plan.out!r} must be inside the plan's folder.",
+            charged="no",
+            remediation_hint="Use a relative out folder without '..'.",
+        )
+    gen = generator or _default_generator(settings or get_settings())
+    _check_limits(plan, gen)
+    return plan, out_dir, gen
 
 
 async def generate_sounds_until_cancelled(

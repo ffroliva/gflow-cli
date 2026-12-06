@@ -217,3 +217,32 @@ async def test_an_invalid_plan_is_refused_before_a_rate_limit_token_is_taken(
     response = await gflow_generate_audio("plan.toml")
     assert response["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
     assert taken == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        'out = "../elsewhere"\n[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 2\n',
+        'out = "sounds"\n[[sounds]]\nid = "door"\nprompt = "door"\nseconds = 40\n',
+    ],
+    ids=["out-folder", "provider-limit"],
+)
+async def test_a_refused_out_folder_or_limit_takes_no_rate_limit_token(
+    output_dir: Path, provider: dict[str, Any], monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    from gflow_cli.mcp import tools as common
+
+    taken: list[bool] = []
+
+    async def take() -> bool:
+        taken.append(True)
+        return True
+
+    monkeypatch.setattr(common._rate_limiter, "acquire", take)
+    (output_dir / "plan.toml").write_text(body, encoding="utf-8")
+    response = await gflow_generate_audio("plan.toml")
+    assert response["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+    assert taken == []
+    assert provider["requests"] == 0
+    assert not (output_dir / "sounds").exists()

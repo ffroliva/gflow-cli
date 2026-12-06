@@ -14,9 +14,9 @@ from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
 from gflow_cli.services.sound_generation import (
     SoundReport,
+    check_sound_plan,
     generate_sounds,
     generate_sounds_until_cancelled,
-    load_sound_plan,
 )
 
 log = structlog.get_logger(__name__)
@@ -109,7 +109,7 @@ async def gflow_generate_audio(
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Parameter", "max_credits must be 0 or more."
         )
-    load_sound_plan(plan_path)  # an invalid plan is refused before a token is taken
+    check_sound_plan(plan_path)  # pure checks: a refused plan takes no token
     if not dry_run and not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool="gflow_generate_audio")
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
