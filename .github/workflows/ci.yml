@@ -407,6 +407,8 @@ jobs:
       # an issue from it through `gflow feedback` and `gflow_feedback` (#1803): no browser, no Flow.
       # test_name_rule_e2e.py runs the installed wheel with a refused project title and checks it
       # exits 2 before any Flow request, writing nothing to the gflow home (#1808).
+      # test_tools_truncation_e2e.py runs `gflow tools run` against a loopback OpenAI-compatible stub
+      # whose reply stops at the token limit, and checks it is refused (#1793): no browser, no Flow.
       # test_mcp_tool_refusal_e2e.py starts a stdio server and checks an unknown prompt tool is
       # refused with bad-parameter before anything is queued (#1831).
       # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
@@ -429,6 +431,7 @@ jobs:
           tests/e2e/test_catalog_aliases_e2e.py
           tests/e2e/test_unconfirmed_project_title_bdd.py
           tests/e2e/test_name_rule_e2e.py
+          tests/e2e/test_tools_truncation_e2e.py
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
           --junitxml=pytest-e2e-hermetic.xml

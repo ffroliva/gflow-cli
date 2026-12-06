@@ -581,6 +581,68 @@ def test_run_with_handlers_lets_usage_errors_exit_2() -> None:
     assert "tool 'nope' is not registered" in result.output
 
 
+def test_apply_tool_option_warns_specifically_when_reply_is_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, TRUNCATED_OUTPUT
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+    warnings: list[dict[str, str]] = []
+
+    sent, original, applied = _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=False, warning_sink=warnings
+    )
+
+    assert sent == "story premise"
+    assert original is None
+    assert applied is None
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+    assert "token limit" in warnings[0]["message"]
+    assert "finish_reason=length" in warnings[0]["message"]
+    err = " ".join(capsys.readouterr().err.split())
+    assert "cut off at the token limit" in err
+    assert "finish_reason=length" in err
+
+
+def test_truncation_warning_names_the_tools_own_model_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A tool's pin wins over GFLOW_CLI_LLM_MODEL, so the advice names the pin."""
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+    from gflow_cli.tools.registry import get_tool
+
+    base = get_tool("storyboard")
+    pinned = base.model_copy(
+        update={"config": base.config.model_copy(update={"model": "pinned-reasoner"})}
+    )
+    monkeypatch.setattr(_cli_helpers, "resolve_tool_specs", lambda specs, category: [(pinned, {})])
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, TRUNCATED_OUTPUT
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+
+    _cli_helpers.apply_tool_option("story", ("storyboard",), category="video", quiet=False)
+
+    err = " ".join(capsys.readouterr().err.split())
+    assert "pinned-reasoner" in err
+    assert "GFLOW_CLI_LLM_MODEL" not in err
+
+
 @pytest.fixture
 def broken_user_tool_file():
     """A malformed ``<home>/tools/*.toml``; the registry is reset around the test."""

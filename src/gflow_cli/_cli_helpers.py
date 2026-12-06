@@ -879,9 +879,18 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
+            _warn_tool_skipped(
+                spec.title,
+                model_setting=llm_model_setting(spec),
+                quiet=quiet,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
+            )
             _record_prompt_tool_warning(
-                warning_sink, spec.name, not_configured=result.not_configured
+                warning_sink,
+                spec.name,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
             )
     return current, (original if changed else None), applied
 
@@ -895,23 +904,45 @@ def _record_prompt_tool_warning(
     tool_name: str,
     *,
     not_configured: bool,
+    was_truncated: bool = False,
 ) -> None:
     if warning_sink is not None:
+        if was_truncated:
+            message = (
+                "Prompt tool reply was cut off at the token limit (finish_reason=length); "
+                "the original prompt was used."
+            )
+        elif not_configured:
+            message = (
+                "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+            )
+        else:
+            message = "Prompt tool expansion failed; the original prompt was used."
         warning_sink.append(
             {
                 "type": "prompt_tool_fallback",
                 "tool": tool_name,
-                "message": (
-                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
-                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
-                    if not_configured
-                    else "Prompt tool expansion failed; the original prompt was used."
-                ),
+                "message": message,
             }
         )
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
+def llm_model_setting(spec: ToolSpec) -> str:
+    """Name the model setting in effect: a tool's pin wins over GFLOW_CLI_LLM_MODEL."""
+    if spec.config.model:
+        return f"the model pinned in the tool's definition ({spec.config.model!r})"
+    return "GFLOW_CLI_LLM_MODEL"
+
+
+def _warn_tool_skipped(
+    title: str,
+    *,
+    model_setting: str = "GFLOW_CLI_LLM_MODEL",
+    quiet: bool,
+    not_configured: bool,
+    was_truncated: bool = False,
+) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -924,6 +955,15 @@ def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    if was_truncated:
+        click.secho(
+            f"{title} skipped — reply was cut off at the token limit (finish_reason=length); "
+            f"the prompt was sent unchanged. Use a non-reasoning model in {model_setting}, lower "
+            'its reasoning effort, or run `gflow tools run <tool> "test" --json` to see why.',
+            err=True,
+            fg="yellow",
+        )
+        return
     reason = (
         "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
     )
