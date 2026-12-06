@@ -207,6 +207,13 @@ place today:
   submitted ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
   guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
+- `WireFormatError` raised on a read-only Flow route (`_get_json`, `fetch_project_listing`,
+  `projectInitialData`, `getSceneWorkflows`, `flow.google.com` `Zzl0ze` character reads, and
+  free clip status or `gflow data download` reads) or a retired labs tRPC route reads
+  `charged: no` and `next_action: none` (or `fix_input` on a non-retired 4xx or absent
+  clip record) instead of `maybe` / `reconcile` ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).
+  Finished-clip downloads inside a billed generation still wrap into `MediaDownloadError`
+  (`charged: yes`, `next_action: reconcile`).
 - On flow.google.com, a gflow error raised before the generation's submit click reads
   `charged: no` (#1320): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer

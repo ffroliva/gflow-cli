@@ -900,3 +900,70 @@ async def test_a_read_keeps_the_short_wait_unless_the_caller_asks_1769(
             MagicMock(), project_id="p", media_id="m", workflow_id=workflow_id
         )
     assert seen == [migrated_recover.SIGNED_URL_WAIT_S]
+
+
+class TestFreeReadWireFormatOutcome:
+    def test_verify_failures_report_charged_no_and_next_action_none(self) -> None:
+        with pytest.raises(WireFormatError) as exc_magic:
+            _verify(b"<!DOCTYPE html><html>", expected=None, media_id=MEDIA_ID)
+        assert exc_magic.value.charged == "no"
+        assert exc_magic.value.resolved_next_action() == "none"
+
+        with pytest.raises(WireFormatError) as exc_size:
+            _verify(MP4, expected=2_410_295, media_id=MEDIA_ID)
+        assert exc_size.value.charged == "no"
+        assert exc_size.value.resolved_next_action() == "none"
+
+    @pytest.mark.asyncio
+    async def test_free_recover_and_status_wire_errors_report_charged_no(
+        self, tmp_path: Path
+    ) -> None:
+        # Missing signed URL -> free read, user should check id / project (fix_input).
+        with pytest.raises(WireFormatError) as exc_missing:
+            await _recover(FakePage(frames=[]), tmp_path, wait_s=0.05)
+        assert exc_missing.value.charged == "no"
+        assert exc_missing.value.resolved_next_action() == "fix_input"
+
+        # Untrusted download host / HTTP 403 -> free read, next_action none.
+        with pytest.raises(WireFormatError) as exc_host:
+            await _recover(
+                FakePage(frames=[_as29s_frame(url="https://evil.example.com/v")]), tmp_path
+            )
+        assert exc_host.value.charged == "no"
+        assert exc_host.value.resolved_next_action() == "none"
+
+        with pytest.raises(WireFormatError) as exc_cdn:
+            await _recover(FakePage(http_status=403), tmp_path)
+        assert exc_cdn.value.charged == "no"
+        assert exc_cdn.value.resolved_next_action() == "none"
+
+        # Status check unreadable reply -> charged no, next_action none.
+        class _LostOnly(FakePage):
+            async def goto(self, url: str, **_: Any) -> None:
+                self.gotos.append(url)
+                for handler in list(self._handlers):
+                    await handler(_UnreadableFor(MEDIA_ID))
+
+        with pytest.raises(WireFormatError) as exc_unreadable:
+            await _read_record(_LostOnly(), wait_s=0.01)
+        assert exc_unreadable.value.charged == "no"
+        assert exc_unreadable.value.resolved_next_action() == "none"
+
+    @pytest.mark.asyncio
+    async def test_billed_clip_bytes_still_wraps_into_charged_yes_media_download_error(
+        self,
+    ) -> None:
+        from gflow_cli.api.transports._mc_media import MediaMixin
+        from gflow_cli.api.transports.batchexecute import GenerationRecord
+        from gflow_cli.errors import MediaDownloadError
+
+        rec = GenerationRecord(
+            workflow_id=WORKFLOW_ID,
+            project_id=PROJECT_ID,
+            media_id=MEDIA_ID,
+            status=2,
+        )
+        with pytest.raises(MediaDownloadError) as exc:
+            await MediaMixin.clip_bytes(FakePage(frames=[]), rec, wait_s=0.05)  # type: ignore[arg-type]
+        assert exc.value.charged == "yes"
+        assert exc.value.resolved_next_action() == "reconcile"

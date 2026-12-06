@@ -106,7 +106,7 @@ class CharacterSurface(MediaEditSurface):
             url = f"{routes.PROJECT_INITIAL_DATA_URL}?input={quote(trpc_input, safe='')}"
             try:
                 data = await self._get_json(url, route_name="projectInitialData")
-                chars = parse_characters(_unwrap_trpc(data))
+                chars = parse_characters(_unwrap_trpc(data, read_only=True))
                 route = "projectInitialData"
             except (AuthExpiredError, WireFormatError) as exc:
                 if not migrated_read or not self._labs_project_route_refused(
@@ -348,7 +348,7 @@ class CharacterSurface(MediaEditSurface):
         except Exception:  # noqa: BLE001 - diagnostic read, never fatal
             logger.warning("character.workflow_media_lookup_failed", exc_info=True)
             return None
-        payload = _unwrap_trpc(listing)
+        payload = _unwrap_trpc(listing, read_only=True)
         contents = payload.get("projectContents")
         if not isinstance(contents, dict):
             return None

@@ -132,10 +132,13 @@ class ProjectRead:
 
 
 def _drift(payload: object, what: str, rpcid: str = PROJECT_READ_RPC) -> WireFormatError:
+    read_only = rpcid == PROJECT_READ_RPC
     return WireFormatError(
         detail=f"batchexecute {rpcid}: {what}",
         route=f"batchexecute:{rpcid}",
         discovery={"rpcid": rpcid, "payload_head": discovery_head(payload)},
+        charged="no" if read_only else None,
+        next_action="none" if read_only else None,
     )
 
 

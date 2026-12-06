@@ -310,3 +310,12 @@ def test_character_doc_matches_zzl0ze_row_and_voice_layout() -> None:
     assert '[[null, "<wire id>"]]' in doc
     assert "voiceRefs[0][0]" not in doc
     assert "[entityId, projectId," not in doc
+
+
+def test_project_read_drift_reports_charged_no_and_next_action_none() -> None:
+    with pytest.raises(WireFormatError) as exc:
+        parse_project_read(["bad"])
+    assert not is_retryable(exc.value)
+    problem = exc.value.to_problem_details()
+    assert problem["charged"] == "no"
+    assert problem["next_action"] == "none"

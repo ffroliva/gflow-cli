@@ -164,3 +164,114 @@ def test_an_ordinary_4xx_keeps_the_class_default_remediation() -> None:
         _raise_for_non_retryable(resp, body, route="commitWorkflow")
 
     assert "File a bug" in exc_info.value.remediation_hint
+    assert exc_info.value.charged == "maybe"
+    assert exc_info.value.resolved_next_action() == "reconcile"
+
+
+def test_retired_labs_rpc_reports_charged_no_and_next_action_none() -> None:
+    from gflow_cli.errors import is_retryable
+    from gflow_cli.json_output import error_payload
+
+    resp = MagicMock(status=404)
+
+    with pytest.raises(WireFormatError) as exc_info:
+        _raise_for_non_retryable(resp, _RETIRED_BODY, route="projectInitialData")
+
+    err = exc_info.value
+    assert err.charged == "no"
+    assert err.resolved_next_action() == "none"
+    assert not is_retryable(err)
+    problem = err.to_problem_details()
+    assert problem["charged"] == "no"
+    assert problem["next_action"] == "none"
+    assert error_payload(err)["error"]["retryable"] is False
+
+
+def test_read_only_non_retired_4xx_reports_charged_no_and_fix_input() -> None:
+    from gflow_cli.errors import is_retryable
+    from gflow_cli.json_output import error_payload
+
+    resp = MagicMock(status=404)
+
+    with pytest.raises(WireFormatError) as exc_info:
+        _raise_for_non_retryable(
+            resp, '{"error": {"message": "not found"}}', route="getSceneWorkflows", read_only=True
+        )
+
+    err = exc_info.value
+    assert err.charged == "no"
+    assert err.resolved_next_action() == "fix_input"
+    assert not is_retryable(err)
+    assert error_payload(err)["error"]["retryable"] is False
+
+
+@pytest.mark.asyncio
+async def test_free_read_methods_report_charged_no_and_next_action_none() -> None:
+    from unittest.mock import AsyncMock
+
+    from gflow_cli.api.client import FlowApiClient, _unwrap_trpc
+    from gflow_cli.config import Settings
+
+    class _FakeResp:
+        def __init__(self, status: int, body: str) -> None:
+            self.status = status
+            self.url = "https://labs.google/fx/api/trpc/flow.projectInitialData"
+            self.headers: dict[str, str] = {}
+            self._body = body
+
+        async def text(self) -> str:
+            return self._body
+
+    def _client(status: int, body: str) -> FlowApiClient:
+        resp = _FakeResp(status, body)
+        req = MagicMock()
+        req.get = AsyncMock(return_value=resp)
+        page = MagicMock()
+        page.request = req
+        ctx = MagicMock()
+        ctx.request = req
+        c = FlowApiClient.__new__(FlowApiClient)
+        c.settings = Settings(flow_host="auto")
+        c._page = page
+        c._page_queue = None
+        c._context = ctx
+        c._access_token = "ya29.test"
+        c._access_token_exp = 9_999_999_999
+        return c
+
+    # 1. Retired 404 on _get_json (instructions list path -> get_agent_info)
+    with pytest.raises(WireFormatError) as exc_get:
+        await _client(404, _RETIRED_BODY).get_agent_info("00000000-0000-4000-8000-000000000001")
+    assert exc_get.value.charged == "no"
+    assert exc_get.value.resolved_next_action() == "none"
+
+    # 2. Non-JSON 200 on _get_json
+    with pytest.raises(WireFormatError) as exc_bad_json:
+        await _client(200, "not-json")._get_json("https://labs.google/x", route_name="r")
+    assert exc_bad_json.value.charged == "no"
+    assert exc_bad_json.value.resolved_next_action() == "none"
+
+    # 3. Retired 404, non-JSON 200, and non-dict JSON on fetch_project_listing (data sync --names)
+    pid = "00000000-0000-4000-8000-000000000001"
+    for status, body in [(404, _RETIRED_BODY), (200, "not-json"), (200, "[]")]:
+        with pytest.raises(WireFormatError) as exc_listing:
+            await _client(status, body).fetch_project_listing(pid)
+        assert exc_listing.value.charged == "no"
+        assert exc_listing.value.resolved_next_action() == "none"
+
+    # 4. Malformed tRPC envelope in get_agent_info -> read_only=True
+    with pytest.raises(WireFormatError) as exc_trpc:
+        await _client(200, '{"unexpected": 1}').get_agent_info(pid)
+    assert exc_trpc.value.charged == "no"
+    assert exc_trpc.value.resolved_next_action() == "none"
+
+    # 5. _unwrap_trpc default remains maybe/reconcile for writes; read_only=True sets no/none
+    with pytest.raises(WireFormatError) as exc_write_trpc:
+        _unwrap_trpc({"unexpected": 1})
+    assert exc_write_trpc.value.charged == "maybe"
+    assert exc_write_trpc.value.resolved_next_action() == "reconcile"
+
+    with pytest.raises(WireFormatError) as exc_read_trpc:
+        _unwrap_trpc({"unexpected": 1}, read_only=True)
+    assert exc_read_trpc.value.charged == "no"
+    assert exc_read_trpc.value.resolved_next_action() == "none"

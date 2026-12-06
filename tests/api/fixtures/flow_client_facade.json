@@ -1066,9 +1066,9 @@
   "_is_profile_access_denied": "function _is_profile_access_denied(exc: 'BaseException') -> 'bool'",
   "_is_supported_image_header": "function _is_supported_image_header(header: 'bytes') -> 'bool'",
   "_is_target_closed": "function _is_target_closed(exc: 'BaseException') -> 'bool'",
-  "_raise_for_non_retryable": "function _raise_for_non_retryable(resp: 'Any', body_text: 'str', *, route: 'str') -> 'None'",
+  "_raise_for_non_retryable": "function _raise_for_non_retryable(resp: 'Any', body_text: 'str', *, route: 'str', read_only: 'bool' = False) -> 'None'",
   "_storage_key_from_path": "function _storage_key_from_path(out_path: 'Path', output_dir: 'Path') -> 'str'",
-  "_unwrap_trpc": "function _unwrap_trpc(data: 'Any') -> 'JsonObject'",
+  "_unwrap_trpc": "function _unwrap_trpc(data: 'Any', *, read_only: 'bool' = False) -> 'JsonObject'",
   "async_playwright": "function async_playwright() -> playwright.async_api._context_manager.PlaywrightContextManager",
   "validate_image_file": "function validate_image_file(image_path: 'Path') -> 'None'"
  }
