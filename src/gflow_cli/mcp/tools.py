@@ -1568,7 +1568,10 @@ async def gflow_generate_video(  # NOSONAR
     name="gflow_list_tools",
     description=(
         "List available gflow prompt tools: name, title, description, category, options "
-        "(option keys) and styles (name and the generation category each applies to)."
+        "(option keys), styles (name and the generation category each applies to) and "
+        "requires_env (the settings the tool names; an LLM endpoint is GFLOW_CLI_LLM_API_KEY "
+        "or a non-default GFLOW_CLI_LLM_BASE_URL alone, and without one the original prompt is "
+        "used unchanged)."
     ),
 )
 @_guarded
@@ -1577,7 +1580,7 @@ async def gflow_list_tools() -> dict[str, Any]:
 
     Returns:
         Dict with 'tools' list; each entry has name, title, description, category,
-        options and styles.
+        options, styles and requires_env.
     """
     from gflow_cli.tools.registry import iter_tools
 
@@ -1590,6 +1593,7 @@ async def gflow_list_tools() -> dict[str, Any]:
                 "category": s.category,
                 "options": sorted(s.options_schema),
                 "styles": [{"name": d.name, "category": d.category} for d in s.config.domains],
+                "requires_env": list(s.requires_env),
             }
             for s in iter_tools()
         ]

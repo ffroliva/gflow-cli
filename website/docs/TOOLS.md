@@ -302,8 +302,11 @@ Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MC
 
 - **`gflow_list_tools`** — mirrors `gflow tools list`, and carries the styles `gflow tools show`
   prints; returns
-  `[{name, title, description, category, options, styles}, …]`, where `options` lists the
-  option keys and each style is `{name, category}`.
+  `[{name, title, description, category, options, styles, requires_env}, …]`, where `options`
+  lists the option keys, each style is `{name, category}`, and `requires_env` lists the
+  settings the tool names, as `gflow tools list --json` does. An LLM endpoint is configured by
+  `GFLOW_CLI_LLM_API_KEY` or by a non-default `GFLOW_CLI_LLM_BASE_URL` alone (a keyless local gateway); a tool
+  that needs one hands back the original prompt unchanged when neither is set.
 - **`tools` array parameter** on `gflow_generate_image`, `gflow_generate_video` and
   `gflow_edit_video` — a list of
   `{"name": str, "options": dict}` objects, e.g.
