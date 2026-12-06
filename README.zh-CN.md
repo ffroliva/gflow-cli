@@ -81,7 +81,7 @@
 | `video captions` | none | 本地 ffmpeg 处理 |
 | `video transcribe` | none | 调用已配置的转写端点 |
 | `voice tts` | none | 调用已配置的文字转语音服务 |
-| `audio narrate`（已弃用） | none | 调用已配置的文字转语音服务 |
+| `audio narrate` (deprecated) | none | 调用已配置的文字转语音服务 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
 | `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
