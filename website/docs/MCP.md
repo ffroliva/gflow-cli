@@ -92,9 +92,10 @@ credit-free calls and need the `chain` extra ([install](USAGE.md#gflow-video-tra
 is refused before audio is sent. Configure an OpenAI, Groq, or local Whisper-compatible URL.
 `gflow_video_assemble` needs the `chain` extra too.
 
-`gflow_narrate(text, out_file, provider, voice, rate, pitch)` is the direct,
-credit-free twin of `gflow audio narrate`; the Edge provider needs the `tts` extra
-([install](USAGE.md#gflow-audio-narrate)). It stays registered under `--no-spend`. Narration text
+`gflow_voice_tts(text, out_file, provider, voice, rate, pitch)` is the direct,
+credit-free twin of `gflow voice tts`; the Edge provider needs the `tts` extra
+([install](USAGE.md#gflow-voice-tts)). `gflow_narrate` is the deprecated name of the same tool,
+with the same input schema. Both stay registered under `--no-spend`. Narration text
 is sent to the selected provider, Edge Read Aloud or Gemini; Gemini uses the separate
 `GFLOW_CLI_GEMINI_TTS_API_KEY`. Output paths are confined to `GFLOW_CLI_OUTPUT_DIR`.
 

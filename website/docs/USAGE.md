@@ -36,8 +36,11 @@ Commands:
     transcribe                  Transcribe a local video or catalog video to SubRip (.srt).
     captions                    Burn captions into a local MP4 (credit-free).
 
-  audio     Local narration (no Flow credits).
-    narrate                     Create a narration track from text (Edge or Gemini TTS).
+  voice     Synthesize speech from text.
+    tts                         Create a narration track from text (Edge or Gemini TTS).
+
+  audio     Local audio commands (narration moved to `gflow voice tts`).
+    narrate                     Deprecated: use 'gflow voice tts'.
 
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
@@ -98,7 +101,8 @@ gflow video t2v --help --json | jq '.commands[0].params[].name'
 ```
 
 Shape: `{"schema": 1, "name": "gflow", "version": "...", "commands": [...]}`. Each command
-has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params` and `spends_credits`.
+has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params`, `spends_credits`, `deprecated` (bool) and `replaced_by` (a path
+list, or null). A command with `deprecated: true` still works and names its successor in `replaced_by`.
 Each param has `name` as typed (`--json`, `PROMPT`), `opts` (every spelling, including the
 off switch of an on/off pair such as `--on/--off`), `type` (`flag` for an on/off switch),
 `choices`, `multiple` (repeatable), `nargs`, `default`, `required` and `help`. Paths and
@@ -328,7 +332,7 @@ Notes:
 - The result is saved as `<output_dir>/images/<YYYY-MM-DD>/<mediaId>_<scale>.<ext>`
   (extension matches the returned format — usually `.jpg`).
 
-## `gflow audio narrate`
+## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
 narration text is sent to the selected provider; this opens no browser and uses no Flow credits.
@@ -338,7 +342,7 @@ Parent directory must already exist. Edge writes MP3; Gemini writes WAV. Then pa
 `gflow video assemble --voiceover`.
 
 ```text
-gflow audio narrate TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
+gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
   [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--json]
 ```
 
@@ -349,6 +353,14 @@ LGPL/GPL license terms.
 Gemini defaults to the `Algieba` voice and requires the dedicated
 `GFLOW_CLI_GEMINI_TTS_API_KEY`; it does not reuse `GFLOW_CLI_LLM_API_KEY`. Gemini does not support
 custom rate or pitch. Provider errors are typed and do not expose the narration text or key.
+
+## `gflow audio narrate`
+
+Deprecated: use [`gflow voice tts`](#gflow-voice-tts). `gflow audio narrate` takes the same
+arguments, options and output, and prints `Warning: 'gflow audio narrate' is deprecated; use
+'gflow voice tts'.` on stderr. Its stdout, `--json` payload and exit codes are unchanged.
+`gflow --help --json` marks it with `deprecated: true` and `replaced_by: ["voice", "tts"]`; the
+MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the same way.
 
 ## `gflow video transcribe` and `gflow video captions`
 

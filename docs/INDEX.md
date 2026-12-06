@@ -112,7 +112,7 @@ Slash commands for Claude Code, stored in `.claude/commands/gflow/`. All prefixe
 **"How do I generate an image from an earlier image in the same batch, or from a local file, without re-uploading?"** → [USAGE § Referencing an earlier row](USAGE.md#referencing-an-earlier-row) · [Referencing a local file](USAGE.md#referencing-a-local-file) (`gflow run --config`)
 **"How do I chain clips into one continuous video (initial-frame I2V)?"** → [USAGE § `gflow video chain`](USAGE.md#gflow-video-chain)
 **"How do I stitch existing clips into one extended .mp4 (credit-free, no ffmpeg)?"** → [USAGE § `gflow scene`](USAGE.md#gflow-scene) (server-side, clips in a Flow project) · [USAGE § `gflow video assemble`](USAGE.md#gflow-video-assemble) (local files, optional music and voiceover)
-**"How do I create a narration track from text?"** → [USAGE § `gflow audio narrate`](USAGE.md#gflow-audio-narrate)
+**"How do I create a narration track from text?"** → [USAGE § `gflow voice tts`](USAGE.md#gflow-voice-tts)
 **"How do I transcribe a clip or burn captions into it?"** → [USAGE § `gflow video transcribe` and `gflow video captions`](USAGE.md#gflow-video-transcribe-and-gflow-video-captions)
 **"How do I move a generated item to Flow's Trash, or restore it?"** → [USAGE § `gflow media trash` and `gflow media restore`](USAGE.md#gflow-media-trash-and-gflow-media-restore)
 **"How do I cap what a video command may spend?"** → [CONFIGURATION § `GFLOW_CLI_MAX_CREDITS`](CONFIGURATION.md#gflow_cli_max_credits) (`--max-credits` / `--no-max-credits`; refusal is exit 45)
