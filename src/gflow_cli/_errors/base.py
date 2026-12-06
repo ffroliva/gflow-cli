@@ -234,6 +234,5 @@ class free_read:  # noqa: N801 - used as a lowercase `with` statement
 #: read has none of them.
 _FREE_READ_RETRY_HINT = (
     "This read writes nothing and spends no credits. Re-run the command; if it keeps "
-    "failing, file a bug at https://github.com/ffroliva/gflow-cli/issues with the "
-    "discovery payload above."
+    "failing, file a bug at https://github.com/ffroliva/gflow-cli/issues."
 )

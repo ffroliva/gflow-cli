@@ -834,6 +834,8 @@ def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
         raise TransportTimeoutError(detail="read timed out", retryable=False)
     problem = info.value.to_problem_details()
     assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    # A timeout carries no discovery payload, so the hint must not point at one.
+    assert "discovery payload" not in info.value.remediation_hint
 
 
 def test_free_read_keeps_a_site_specific_hint_1810() -> None:
