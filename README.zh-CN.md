@@ -141,7 +141,7 @@ gflow auth login --browser chrome
 | **VS Code** | `gflow mcp setup --target vscode` |
 | **Codex** | 技能：在克隆的仓库中运行 `codex plugin marketplace add .`，然后 `codex plugin add gflow@gflow-cli`；MCP：将 `gflow mcp run` 注册为 stdio 服务器 |
 | **任意 MCP 客户端** | 命令 `uvx`，参数 `gflow-cli mcp run`；或用 `gflow serve` 在 `/mcp` 提供 Streamable HTTP |
-| **OpenAI SDK 代码** | 运行 `gflow serve`，然后设置 `base_url="http://127.0.0.1:8000/v1"`：`POST /v1/images/generations`，使用 Flow 图片模型，返回 `b64_json`（[docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)） |
+| **OpenAI SDK 代码** | 运行 `gflow serve`，然后设置 `base_url="http://127.0.0.1:8000/v1"`：`POST /v1/images/generations` 和 `POST /v1/images/edits`，使用 Flow 图片模型，返回 `b64_json`；`GET /v1/models` 返回模型对象列表（[docs/MCP.md](docs/MCP.md#openai-compatible-image-endpoint)） |
 
 Claude Code 插件默认处于禁用状态，因为启用后会启动一个可能消耗你 Veo 积分的服务器。如需硬性保证，请注册 `gflow mcp run --no-spend`，它不会注册任何消耗积分的工具。完整配置：[docs/MCP.md](docs/MCP.md)。
 
@@ -303,7 +303,7 @@ gflow auth login --browser chrome
 | 延长到 8 秒以上 | 是 | 是 | 是 | — | 是（最长 148 秒） | — |
 | 角色 | 是 | 是，可编辑 | 是，可编辑 | — | 是 | 是 |
 | 超分 / 高清导出 | 视频 4K/1080p，图片 2K/4K | 1080p、2K | — | — | 2K、4K | 图片 2K/4K 导出；视频超分尚未移植 |
-| OpenAI 兼容 API | 图片（`gflow serve` 上的 `POST /v1/images/generations`）；视频计划中（[#1365](https://github.com/ffroliva/gflow-cli/issues/1365)） | — | — | 是 | — | — |
+| OpenAI 兼容 API | 图片（`gflow serve` 上的 `POST /v1/images/generations` 和 `/v1/images/edits`）；视频计划中（[#1365](https://github.com/ffroliva/gflow-cli/issues/1365)） | — | — | 是 | — | — |
 | 在多个 Google 账号间合并积分 | 否（每次调用使用一个账号配置；用 `gflow auth use` 切换） | — | — | 是 | — | — |
 | 禁止 Agent 花费积分（`--no-spend`） | 是 | — | — | — | — | — |
 | 每个错误都带 `charged` 字段 | 是 | — | — | — | — | — |
@@ -355,7 +355,7 @@ Python 3.11 或更高版本。`uv tool install gflow-cli` 会自动处理。
 
 ### Google Flow 有 API 吗？
 
-Google 没有公开的 Flow API。gflow-cli 驱动你自己已登录的 Flow 会话，并把它提供为命令行工具、MCP 工具和 OpenAI 兼容的图片接口（`gflow serve`，`POST /v1/images/generations`）。
+Google 没有公开的 Flow API。gflow-cli 驱动你自己已登录的 Flow 会话，并把它提供为命令行工具、MCP 工具和 OpenAI 兼容的图片接口（`gflow serve`：`POST /v1/images/generations`、`/v1/images/edits`、`GET /v1/models`）。
 
 ### 有 Veo 3 的命令行工具吗？
 

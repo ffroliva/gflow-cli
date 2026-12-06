@@ -1410,7 +1410,8 @@ transport (`GFLOW_CLI_TRANSPORT=ui_automation` or an experimental transport skip
 tier) and a host other than `GFLOW_CLI_FLOW_HOST=labs.google`, a standalone
 `gflow project create` creates the project on flow.google.com with the profile's saved cookies
 and starts no browser (#1798). If that stops before anything is sent, or Flow refuses it
-outright (an HTTP 4xx other than 429, or RPC code 3, 7 or 16), gflow creates the project
+outright (an HTTP 4xx other than 429, or an RPC error whose codes are all 3, 7 or 16),
+gflow creates the project
 through the browser instead. A throttle (HTTP 429 or RPC code 8) is reported as a rate limit
 (`next_action: retry_after`), with no browser fallback. If the reply is lost or unreadable
 after the request was sent (including a 5xx, any other RPC code, or a reply that names no
@@ -1435,7 +1436,8 @@ value is stripped of surrounding whitespace, then refused when it is empty, long
 255 code points, or holds a control character (Unicode category Cc), a bidi embedding,
 override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, the line
 or paragraph separator (U+2028, U+2029), or a lone surrogate. Zero-width
-joiners (U+200C, U+200D) and tag characters are kept, so emoji sequences and Persian or
+joiners (U+200C, U+200D), the directional marks (U+200E, U+200F) and tag characters are
+kept, so emoji sequences and Persian or
 Indic titles pass. Flow itself stores far longer titles; the 255 cap is gflow's
 ([spike](superpowers/spikes/2026-12-05-title-and-name-limits.md)). A refusal exits 2 with
 `bad-parameter` before any Flow request, names the code point, never echoes the value,
