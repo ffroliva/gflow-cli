@@ -211,15 +211,17 @@ place today:
   guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
 - A failed free read reads `no`
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)): `gflow data media --check`,
-  `gflow data download`, `gflow instructions list`, `gflow character list` and their MCP tools,
-  and the listing read of `gflow data sync --names` on an account Flow serves on labs.google
-  (on flow.google.com that command already reads `no`). Where the class says `reconcile`,
-  these read `retry`, because re-running writes nothing and spends nothing; `reauth`,
-  `fix_input` and `retry_after` are kept. A read that runs during or after a write or a
-  billed step is never `no`: the re-read after a character's portrait upload, the scene
-  read-back after a scene write, and the download of a clip a generation or `movie run`
-  billed, which reads `maybe` or `yes`. A labs route Flow has retired reads `no` / `none`:
-  nothing was done, and nothing a caller does revives it.
+  `gflow data download`, `gflow instructions list`, `gflow character list`,
+  `gflow character show` and their MCP tools, `gflow scene show`, and the listing read of
+  `gflow data sync --names` on an account Flow serves on labs.google (on flow.google.com that
+  command already reads `no`). Where the class says `reconcile`, these read `retry`, because
+  re-running writes nothing and spends nothing; `reauth`, `fix_input` and `retry_after` are
+  kept. Every other read keeps its class outcome, so a read that runs during or after a write
+  or a billed step is not reported as free: the re-read after a character's portrait upload,
+  the scene read-back after a scene write, and the download of a clip a generation just
+  billed. One answer reads `no` / `none` on every route, including after a billed step: Flow
+  replying that a labs route no longer exists (a retired route). That request ran nothing,
+  and nothing a caller does revives the route.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
   `charged: no` (#1320): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer

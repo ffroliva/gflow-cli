@@ -28,13 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
-  `gflow data download`, `gflow instructions list`, `gflow character list` (and the MCP tools
-  `gflow_check_media`, `gflow_download_media`, `gflow_instructions_list` and `gflow_character_list`)
-  or the listing read of `gflow data sync --names` on an account Flow serves on labs.google fails,
-  the error reports `charged: no` and `next_action: retry` instead of
-  `charged: maybe` and `next_action: reconcile`; sign-in, input and rate-limit errors keep their
-  own action. A read that runs after a write or a billed step keeps `maybe` / `reconcile`. A labs
-  route that Flow has retired reports `charged: no` and `next_action: none`.
+  `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`
+  (and the MCP tools `gflow_check_media`, `gflow_download_media`, `gflow_instructions_list`,
+  `gflow_character_list` and `gflow_character_show`), `gflow scene show`, or the listing read of
+  `gflow data sync --names` on an account Flow serves on labs.google fails, the error reports
+  `charged: no` and `next_action: retry` instead of `charged: maybe` and
+  `next_action: reconcile`; sign-in, input and rate-limit errors keep their own action. Other
+  reads keep their class outcome, so a read that runs after a write or a billed step is not
+  reported as free. On any route, a labs route that Flow answers no longer exists reports
+  `charged: no` and `next_action: none`, because nothing ran.
 
 ### Upcoming breaking change
 
