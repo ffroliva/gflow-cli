@@ -13,6 +13,7 @@ from gflow_cli.mcp import tools as common
 from gflow_cli.mcp.server import server
 from gflow_cli.services.audio_narration import narrate, validate_narration
 from gflow_cli.services.sound_generation import (
+    SoundReport,
     generate_sounds,
     generate_sounds_until_cancelled,
     load_sound_plan,
@@ -115,8 +116,13 @@ async def gflow_generate_audio(
     report = await generate_sounds_until_cancelled(  # a cancel stops before the next request
         generate_sounds, plan_path, force=force, dry_run=dry_run, max_credits=max_credits
     )
+    return _mcp_result(report)
+
+
+def _mcp_result(report: SoundReport) -> dict[str, Any]:
+    """The run report; a halted run carries the MCP failure envelope, not the CLI's "fail"."""
     out = report.payload()
-    if report.halted is not None:  # the MCP failure envelope, not the CLI's "fail" (#1797)
+    if report.halted is not None:
         error = common._gflow_error_dict(report.halted)  # pyright: ignore[reportPrivateUsage]
         out.update(status="error", error={**error, "exit_code": exit_code_for(report.halted)})
     return out

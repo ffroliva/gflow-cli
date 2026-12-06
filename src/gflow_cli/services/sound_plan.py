@@ -7,7 +7,7 @@ Pure domain: no file, network or provider I/O. A provider's own limits (ElevenLa
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, NoReturn, cast
 
@@ -68,66 +68,113 @@ class Provenance:
 
 def parse_sound_plan(data: Mapping[str, Any]) -> SoundPlan:
     """The plan from a parsed TOML mapping, or one ConfigurationError naming every problem."""
+    entries = _sound_tables(data)
+    out: Any = data.get("out", ".")
+    errors = _plan_problems(data, out)
+    seen: set[str] = set()
+    parsed = [_parse_sound(index, entry, seen, errors) for index, entry in enumerate(entries, 1)]
+    if errors:
+        _refuse(errors)
+    return SoundPlan(out, tuple(sound for sound in parsed if sound is not None))
+
+
+def _sound_tables(data: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The [[sounds]] tables; a plan without them is refused at once."""
     raw: Any = data.get("sounds")
     if not raw:
         _refuse(["the plan has no sounds; add one or more [[sounds]] tables."])
     if not isinstance(raw, list) or not all(isinstance(s, dict) for s in cast(list[Any], raw)):
         _refuse(["sounds must be a list of tables ([[sounds]])."])
-    entries = cast(list[dict[str, Any]], raw)
-    out = data.get("out", ".")
+    return cast(list[dict[str, Any]], raw)
+
+
+def _plan_problems(data: Mapping[str, Any], out: Any) -> list[str]:
     errors: list[str] = [] if isinstance(out, str) else ["out must be a folder path."]
     errors.extend(f"unknown top-level field {key!r}." for key in sorted(data.keys() - _PLAN_FIELDS))
-    seen: set[str] = set()
-    sounds: list[Sound] = []
-    for index, entry in enumerate(entries, start=1):
-        sound = _parse_sound(index, entry, seen, errors)
-        if sound is not None:
-            sounds.append(sound)
-    if errors:
-        _refuse(errors)
-    return SoundPlan(out, tuple(sounds))
+    return errors
 
 
 def _parse_sound(
     index: int, entry: dict[str, Any], seen: set[str], errors: list[str]
 ) -> Sound | None:
-    sound_id = entry.get("id")
+    """The sound, or None with its problems appended to *errors*."""
+    sound_id = _checked_id(index, entry.get("id"), errors)
+    if sound_id is None:
+        return None
+    problems = _identity_problems(sound_id, entry, seen)
+    problems.extend(f"{sound_id}: {problem}" for problem in _field_problems(entry))
+    errors.extend(problems)
+    if problems:
+        return None
+    return Sound(
+        sound_id,
+        entry["prompt"],
+        float(entry["seconds"]),
+        _optional_float(entry.get("influence")),
+        entry.get("source", "elevenlabs"),
+    )
+
+
+def _checked_id(index: int, sound_id: Any, errors: list[str]) -> str | None:
     if not sound_id:
         errors.append(f"sound {index} needs an id.")
         return None
     if not isinstance(sound_id, str) or not _SAFE_ID.fullmatch(sound_id):
         errors.append(f"{sound_id!r}: the id must be a plain file name (letters, digits, - _ .).")
         return None
-    before = len(errors)
+    return sound_id
+
+
+def _identity_problems(sound_id: str, entry: dict[str, Any], seen: set[str]) -> list[str]:
+    problems: list[str] = []
     if sound_id.casefold() in seen:  # door.mp3 and Door.mp3 are one file on Windows and macOS
-        errors.append(f"{sound_id} is listed twice.")
+        problems.append(f"{sound_id} is listed twice.")
     seen.add(sound_id.casefold())
-    errors.extend(
+    problems.extend(
         f"{sound_id}: unknown field {key!r}." for key in sorted(entry.keys() - _SOUND_FIELDS)
     )
-    prompt: Any = entry.get("prompt")
-    if not isinstance(prompt, str) or not prompt.strip():
-        errors.append(f"{sound_id}: prompt must be non-empty text.")
-    seconds: Any = entry.get("seconds")
-    if not _is_number(seconds) or seconds <= 0:
-        errors.append(f"{sound_id}: seconds must be a number above 0.")
-    influence: Any = entry.get("influence")
-    if influence is not None and (not _is_number(influence) or not 0 <= influence <= 1):
-        errors.append(f"{sound_id}: influence must be a number from 0 to 1.")
-    source: Any = entry.get("source", "elevenlabs")
-    if source not in SUPPORTED_SOURCES:
-        errors.append(
-            f"{sound_id}: source {source!r} is not supported; use one of {SUPPORTED_SOURCES}."
-        )
-    if len(errors) > before:
-        return None
-    return Sound(
-        sound_id,
-        prompt,
-        float(seconds),
-        None if influence is None else float(influence),
-        source,
-    )
+    return problems
+
+
+def _is_text(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_positive(value: Any) -> bool:
+    return _is_number(value) and value > 0
+
+
+def _is_influence(value: Any) -> bool:
+    return value is None or (_is_number(value) and 0 <= value <= 1)
+
+
+def _is_source(value: Any) -> bool:
+    return value in SUPPORTED_SOURCES
+
+
+# (field, default, check, message): each [[sounds]] field after the id, in reporting order.
+_FIELD_CHECKS: tuple[tuple[str, Any, Callable[[Any], bool], str], ...] = (
+    ("prompt", None, _is_text, "prompt must be non-empty text."),
+    ("seconds", None, _is_positive, "seconds must be a number above 0."),
+    ("influence", None, _is_influence, "influence must be a number from 0 to 1."),
+    (
+        "source",
+        "elevenlabs",
+        _is_source,
+        "source {value!r} is not supported; use one of {sources}.",
+    ),
+)
+
+
+def _field_problems(entry: dict[str, Any]) -> Iterator[str]:
+    for name, default, check, message in _FIELD_CHECKS:
+        value: Any = entry.get(name, default)
+        if not check(value):
+            yield message.format(value=value, sources=SUPPORTED_SOURCES)
+
+
+def _optional_float(value: Any) -> float | None:
+    return None if value is None else float(value)
 
 
 def _is_number(value: Any) -> bool:

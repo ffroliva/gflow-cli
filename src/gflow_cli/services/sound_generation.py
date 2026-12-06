@@ -62,7 +62,7 @@ class _NotPublishedError(Exception):
     def __init__(self, error: ConfigurationError, kept: Path | None) -> None:
         super().__init__(error.detail)
         self.error = error
-        self.kept = kept
+        self.kept = None if kept is None else str(kept)
 
 
 @dataclass
@@ -269,7 +269,7 @@ def _generate(
         _publish(path, made.audio_bytes)
     except _NotPublishedError as exc:
         report.halted = exc.error
-        attempt = {**made.provenance.payload(), "part": None if exc.kept is None else str(exc.kept)}
+        attempt = {**made.provenance.payload(), "part": exc.kept}
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempt=attempt)
     if max_credits is not None and report.spent > max_credits:
