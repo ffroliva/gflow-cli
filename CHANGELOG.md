@@ -24,6 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
   The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
 
+### Fixed
+
+- **A failed free read no longer asks you to reconcile a charge
+  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
+  `gflow data download`, `gflow instructions list`, `gflow character list` (and the MCP tools
+  `gflow_check_media`, `gflow_download_media`, `gflow_instructions_list` and `gflow_character_list`),
+  the listing read of `gflow data sync`, or the model read before the first `gflow video extend`
+  segment on labs.google fails, the error reports `charged: no` and `next_action: retry` instead of
+  `charged: maybe` and `next_action: reconcile`; sign-in, input and rate-limit errors keep their
+  own action. A read that runs after a write or a billed step keeps `maybe` / `reconcile`. A labs
+  route that Flow has retired reports `charged: no` and `next_action: none`.
+
 ### Upcoming breaking change
 
 - `gflow audio narrate` is removed no sooner than 90 days after the release that ships
@@ -137,12 +149,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Read-only Flow routes (`_get_json`, `fetch_project_listing`, `projectInitialData`,
-  `getSceneWorkflows`, `flow.google.com` `Zzl0ze` character reads, and free clip recovery /
-  status reads) and retired labs tRPC 404 responses no longer raise `WireFormatError` with
-  `charged: maybe` and `next_action: reconcile`; they now report `charged: no` and
-  `next_action: none` (or `fix_input` on a non-retired read 4xx or missing clip URL)
-  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).
 - Every command that creates or renames a Flow project reports when Flow saves a
   different title from the requested one, with the `project_title_unconfirmed` warning
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,

@@ -209,21 +209,17 @@ place today:
   submitted ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
   guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
-- `WireFormatError` raised on a read-only Flow route (`_get_json`, `fetch_project_listing`,
-  `projectInitialData`, `getSceneWorkflows`, `flow.google.com` `Zzl0ze` character reads, and
-  free clip status or `gflow data download` reads) or a retired labs tRPC route reads
-  `charged: no` and `next_action: none` (or `fix_input` on a non-retired 4xx or absent
-  clip record) instead of `maybe` / `reconcile` ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).
-  Finished-clip downloads inside a billed generation still report `charged: yes` and
-  `next_action: reconcile` (`WireFormatError` for a disallowed host or non-MP4 response
-  from the clip's own URL, and `MediaDownloadError` for a failed route read, HTTP status
-  300 or above, or transport error). Billed `movie run` clip refetches also report
-  `charged: yes` and `next_action: reconcile` — preserving `WireFormatError` for a missing
-  signed URL, signed-URL HTTP status 300 or above, disallowed host, or non-MP4 /
-  size-mismatched response, and reporting `MediaDownloadError` for a signed-URL transport
-  failure or any non-gflow exception such as a failed first load of the clip route — except
-  an expired login (`AuthExpiredError`), which reports `charged: yes` and
-  `next_action: reauth` so the caller signs in again before retrying.
+- A failed free read reads `no`
+  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)): `gflow data media --check`,
+  `gflow data download`, `gflow instructions list`, `gflow character list` and their MCP tools,
+  the listing read of `gflow data sync`, and the model read before the first labs.google
+  `gflow video extend` segment. Where the class says `reconcile`, these read `retry`, because
+  re-running writes nothing and spends nothing; `reauth`, `fix_input` and `retry_after` are
+  kept. A read that runs during or after a write or a billed step is never `no`: the re-read
+  after a character's portrait upload, the scene read-back after a scene write, and the
+  download of a clip a generation or `movie run` billed (`maybe` / `reconcile` on the direct
+  route, `yes` / `reconcile` on the browser path). A labs route Flow has retired reads
+  `no` / `none`: nothing was done, and nothing a caller does revives it.
 - On flow.google.com, a gflow error raised before the generation's submit click reads
   `charged: no` (#1320): the settings pane, frame, reference and character attach, the
   prompt, and a submit button that is missing or stays disabled on the classic composer
