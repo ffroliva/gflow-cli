@@ -67,6 +67,10 @@ def run_tool(tmp_path: Path) -> Iterator[object]:
             "GFLOW_CLI_LLM_BASE_URL": f"http://127.0.0.1:{server.server_port}/v1",
             "GFLOW_CLI_LLM_API_KEY": "stub-key",
             "GFLOW_CLI_LLM_MODEL": "stub-model",
+            "GFLOW_CLI_UPDATE_CHECK": "0",
+            "GFLOW_CLI_TELEMETRY": "0",
+            "NO_PROXY": "127.0.0.1",
+            "no_proxy": "127.0.0.1",
         }
         return subprocess.run(
             [exe, "tools", "run", "storyboard", "a lighthouse keeper", "--panels", "2", "--json"],
