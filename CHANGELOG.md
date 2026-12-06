@@ -39,6 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `next_action: none`, because that request ran nothing; a command that had already billed
   work reports that earlier work's outcome instead.
 
+- A prompt tool whose model stops at its output token limit (`finish_reason: length` or
+  `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete
+  expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)). `gflow tools run`
+  exits 6 (`NetworkError`, `charged: no`, `next_action: fix_input`) with advice to use a
+  non-reasoning model, naming the tool's own model pin when it has one. A generation that uses `--tool` keeps the
+  original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
+  MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
+
 ### Upcoming breaking change
 
 - `gflow audio narrate` is removed no sooner than 90 days after the release that ships
@@ -46,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A malformed user tool file (`<home>/tools/*.toml`) makes every command that takes `--tool`
+  fail with exit 11, before it reads a profile or starts a browser, with the configuration
+  error that names the broken tool (a `configuration` payload under `--json`), as the MCP tools
+  already report it. It previously exited 2 as a usage error
+  ([#1844](https://github.com/ffroliva/gflow-cli/issues/1844)).
 - The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description and
   input schema. Eleven descriptions and six schemas had drifted from the server: the generate
   tools still listed the removed `output` parameter and lacked `max_credits` and

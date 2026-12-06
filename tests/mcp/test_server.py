@@ -124,6 +124,21 @@ class TestMcpToolListing:
         ]
         assert stale == []
 
+    def test_every_docs_pointer_in_a_tool_resolves(self, mcp_server: Any) -> None:
+        """A tool or parameter description that names ``gflow://docs/<topic>`` names a
+        topic the docs resource serves, so the pointer cannot go dead silently."""
+        import json
+        import re
+
+        from gflow_cli.mcp.resources import MCP_DOC_SLUGS
+
+        text = json.dumps(
+            [(t.description, t.parameters) for t in mcp_server._tool_manager._tools.values()]
+        )
+        topics = set(re.findall(r"gflow://docs/([a-z0-9-]+)", text))
+        assert "browser-modes" in topics
+        assert topics <= MCP_DOC_SLUGS, sorted(topics - MCP_DOC_SLUGS)
+
 
 # ---------------------------------------------------------------------------
 # gflow_list_tools

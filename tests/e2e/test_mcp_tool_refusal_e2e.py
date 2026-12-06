@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""An unknown prompt tool is refused by a real stdio server before any task is queued (#1831).
+"""An unknown prompt tool is refused by a real stdio server before any task is queued, and the
+gflow_list_tools it points to lists the valid options and styles (#1831).
 
 The server runs from this checkout against a per-test home holding a signed-out profile
 directory, so a queued task would go on to open a browser. No browser, no Flow account, no
@@ -62,6 +63,8 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
                 **extra,
             },
         )
+        # The refusal points at gflow_list_tools, which lists the valid options and styles.
+        listing = await session.call_tool("gflow_list_tools", {})
 
     assert result.is_error
     payload = result.structured_content
@@ -71,3 +74,8 @@ async def test_stdio_refuses_an_unknown_prompt_tool_before_queueing(
     assert error["type"] == "https://gflow-cli.dev/errors/bad-parameter"
     assert (error["charged"], error["next_action"]) == ("no", "fix_input")
     assert "no-such-tool" not in str(payload)
+    assert "gflow_list_tools" in error["detail"]
+    assert listing.structured_content is not None
+    tools = {t["name"]: t for t in listing.structured_content["tools"]}
+    assert "style" in tools["creative-director"]["options"]
+    assert {"name": "cinema", "category": "image"} in tools["creative-director"]["styles"]

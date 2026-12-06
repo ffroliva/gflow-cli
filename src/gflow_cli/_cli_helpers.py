@@ -737,8 +737,9 @@ def _parse_tool_spec(spec: str) -> tuple[str, dict[str, str]]:
 
 def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     from gflow_cli.errors import ConfigurationError
-    from gflow_cli.tools.registry import get_tool
+    from gflow_cli.tools.registry import get_tool, tool_names
 
+    tool_names()  # a malformed user tool file raises its ConfigurationError (exit 11) here
     try:
         spec = get_tool(name)
     except ConfigurationError as exc:
@@ -760,19 +761,46 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
 def _preflight_tool_panels(
     _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
 ) -> tuple[str, ...]:
-    # Some commands resolve a project over the network before expanding the prompt.
-    for spec_str in tool_specs:
-        name, options = _parse_tool_spec(spec_str)
-        if "panels" in options:
-            _resolve_tool_options(name, options)
+    # Some commands resolve a project over the network before expanding the prompt, and some
+    # apply tools outside run_with_handlers: check here, before any of that runs.
+    if not tool_specs or _ctx.resilient_parsing:  # tab completion must print nothing
+        return tool_specs
+    from gflow_cli.tools.registry import tool_names
+
+    try:
+        tool_names()  # a malformed user tool file raises its ConfigurationError (#1844)
+        for spec_str in tool_specs:
+            name, options = _parse_tool_spec(spec_str)
+            if "panels" in options:
+                _resolve_tool_options(name, options)
+    except GFlowError as exc:
+        _exit_while_parsing(_ctx, exc)
     return tool_specs
+
+
+def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
+    """Exit as ``run_with_handlers`` would for an error raised while Click parses options,
+    before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    argv: list[str] = root.meta.get(telemetry.ARGV_META, [])
+    group = root.command
+    assert isinstance(group, click.Group)
+    command = telemetry.command_name(group, argv)
+    if wants_json_output(group, argv):
+        emit_error_event(_logger, exc, cli_command=command)
+        json_output.emit(json_output.error_payload(exc))
+        ctx.exit(exit_code_for(exc))
+    ctx.exit(_handle_gflow_error(exc, cli_command=command, stderr=True))
 
 
 def resolve_tool_specs(
     tool_specs: tuple[str, ...], *, category: Literal["image", "video"]
 ) -> list[tuple[ToolSpec, dict[str, str]]]:
     """Resolve ``--tool`` specs against the registry, pre-network. An unknown tool, option or
-    style, invalid ``panels``, or a tool without ``category`` support raises UsageError.
+    style, invalid ``panels``, or a tool without ``category`` support raises UsageError; a
+    malformed user tool file raises ConfigurationError.
     Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
     resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
@@ -817,9 +845,9 @@ def apply_tool_option(
 
     if not tool_specs:
         return text, None, None
+    # Validate the whole chain before making the first LLM request.
     resolved = resolve_tool_specs(tool_specs, category=category)
 
-    # Validate the whole chain before making the first LLM request.
     original = text
     current = text
     changed = False
@@ -833,9 +861,18 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
+            _warn_tool_skipped(
+                spec.title,
+                model_setting=llm_model_setting(spec),
+                quiet=quiet,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
+            )
             _record_prompt_tool_warning(
-                warning_sink, spec.name, not_configured=result.not_configured
+                warning_sink,
+                spec.name,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
             )
     return current, (original if changed else None), applied
 
@@ -849,23 +886,45 @@ def _record_prompt_tool_warning(
     tool_name: str,
     *,
     not_configured: bool,
+    was_truncated: bool = False,
 ) -> None:
     if warning_sink is not None:
+        if was_truncated:
+            message = (
+                "Prompt tool reply was cut off at the token limit (finish_reason=length); "
+                "the original prompt was used."
+            )
+        elif not_configured:
+            message = (
+                "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+            )
+        else:
+            message = "Prompt tool expansion failed; the original prompt was used."
         warning_sink.append(
             {
                 "type": "prompt_tool_fallback",
                 "tool": tool_name,
-                "message": (
-                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
-                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
-                    if not_configured
-                    else "Prompt tool expansion failed; the original prompt was used."
-                ),
+                "message": message,
             }
         )
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
+def llm_model_setting(spec: ToolSpec) -> str:
+    """Name the model setting in effect: a tool's pin wins over GFLOW_CLI_LLM_MODEL."""
+    if spec.config.model:
+        return f"the model pinned in the tool's definition ({spec.config.model!r})"
+    return "GFLOW_CLI_LLM_MODEL"
+
+
+def _warn_tool_skipped(
+    title: str,
+    *,
+    model_setting: str = "GFLOW_CLI_LLM_MODEL",
+    quiet: bool,
+    not_configured: bool,
+    was_truncated: bool = False,
+) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -878,6 +937,15 @@ def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    if was_truncated:
+        click.secho(
+            f"{title} skipped — reply was cut off at the token limit (finish_reason=length); "
+            f"the prompt was sent unchanged. Use a non-reasoning model in {model_setting}, lower "
+            'its reasoning effort, or run `gflow tools run <tool> "test" --json` to see why.',
+            err=True,
+            fg="yellow",
+        )
+        return
     reason = (
         "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
     )
