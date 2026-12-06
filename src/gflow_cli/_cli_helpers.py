@@ -761,14 +761,20 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
 def _preflight_tool_panels(
     _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
 ) -> tuple[str, ...]:
-    # Some commands resolve a project over the network before expanding the prompt.
-    for spec_str in tool_specs:
-        name, options = _parse_tool_spec(spec_str)
-        if "panels" in options:
-            try:
+    # Some commands resolve a project over the network before expanding the prompt, and some
+    # apply tools outside run_with_handlers: check here, before any of that runs.
+    if not tool_specs or _ctx.resilient_parsing:  # tab completion must print nothing
+        return tool_specs
+    from gflow_cli.tools.registry import tool_names
+
+    try:
+        tool_names()  # a malformed user tool file raises its ConfigurationError (#1844)
+        for spec_str in tool_specs:
+            name, options = _parse_tool_spec(spec_str)
+            if "panels" in options:
                 _resolve_tool_options(name, options)
-            except GFlowError as exc:  # a malformed user tool file (#1844)
-                _exit_while_parsing(_ctx, exc)
+    except GFlowError as exc:
+        _exit_while_parsing(_ctx, exc)
     return tool_specs
 
 

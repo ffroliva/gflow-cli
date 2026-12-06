@@ -607,8 +607,8 @@ def test_a_malformed_user_tool_file_is_a_configuration_error_not_a_usage_error()
 
 @pytest.mark.usefixtures("broken_user_tool_file")
 def test_image_t2i_exits_11_on_a_malformed_user_tool_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The ``panels`` pre-flight callback raises while Click parses, before any command body
-    can catch it; the root group still maps it to exit 11 (#1844)."""
+    """The ``--tool`` callback finds it while Click parses, before any command body can catch
+    it, and exits 11 (#1844)."""
     from click.testing import CliRunner
 
     from gflow_cli.cli import main
@@ -617,6 +617,33 @@ def test_image_t2i_exits_11_on_a_malformed_user_tool_file(monkeypatch: pytest.Mo
     monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
     result = CliRunner().invoke(main, ["image", "t2i", "chase", "--tool", "storyboard:panels=4"])
     resolve_profile.assert_not_called()
+    assert result.exit_code == 11, result.output
+    assert "malformed TOML" in result.output
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["video", "i2v", "{frame}", "a tram", "--tool", "creative-director"],
+        ["image", "t2i", "one", "two", "--tool", "creative-director"],
+        ["video", "t2v", "a tram", "--tool", "creative-director"],
+    ],
+    ids=["video-i2v", "image-t2i-multi", "video-t2v"],
+)
+def test_any_tool_spec_exits_11_on_a_malformed_user_tool_file(
+    tmp_path: Path, args: list[str]
+) -> None:
+    """Without ``panels`` too: the file is checked while the options are parsed, before a body
+    that applies tools outside ``run_with_handlers`` can let the error escape as exit 1."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    frame = tmp_path / "f.png"
+    frame.write_bytes(b"PNG")  # existence is all click.Path checks
+    argv = [a.replace("{frame}", str(frame)) for a in args]
+    result = CliRunner().invoke(main, argv)
     assert result.exit_code == 11, result.output
     assert "malformed TOML" in result.output
 
@@ -640,3 +667,17 @@ def test_image_t2i_json_reports_a_malformed_user_tool_file_as_configuration(
     payload = json.loads(result.stdout)
     assert payload["status"] == "fail"
     assert payload["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_tab_completion_skips_the_tool_file_check() -> None:
+    """Click runs option callbacks while completing; a check there would print into the
+    shell's completion output."""
+    import click
+
+    from gflow_cli._cli_helpers import _preflight_tool_panels
+    from gflow_cli.cli import main
+
+    ctx = click.Context(main, resilient_parsing=True)
+    param = click.Option(["--tool"], multiple=True)
+    assert _preflight_tool_panels(ctx, param, ("creative-director",)) == ("creative-director",)
