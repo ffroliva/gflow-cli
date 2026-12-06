@@ -326,6 +326,8 @@ async def _await_signed_record(
                 "route loads and a slow load can miss the window."
             ),
             route=_ROUTE,
+            charged="no",
+            next_action="fix_input",
         )
     return watch.found
 
@@ -357,6 +359,8 @@ async def read_clip_record(
                 "a slow load can miss the window."
             ),
             route=_ROUTE,
+            charged="no",
+            next_action="none",
         )
     if not watch.found and watch.error_codes:
         raise WireFormatError(
@@ -369,6 +373,8 @@ async def read_clip_record(
                 "to check it, or run the check again later. No credits are spent."
             ),
             route=_ROUTE,
+            charged="no",
+            next_action="none",
         )
     record = watch.found.get("record")
     return record if isinstance(record, GenerationRecord) else None
@@ -424,6 +430,8 @@ async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_i
                 f"{urlsplit(url).hostname!r} (not an allowed Google host)"
             ),
             route=_ROUTE,
+            charged="no",
+            next_action="none",
         )
     # No redirects: an open redirect on the CDN must not rebound the request
     # elsewhere — same posture as every other download in this codebase.
@@ -446,6 +454,8 @@ async def _fetch_verified(page: Page, *, url: str, expected: int | None, media_i
                 "Re-run this command: it opens the clip's own route, so Flow issues a fresh "
                 "link. No credits are spent."
             ),
+            charged="no",
+            next_action="none",
         )
     body = await resp.body()
     _verify(body, expected=expected, media_id=media_id)
@@ -487,8 +497,10 @@ async def recover_clip(
     """Retrieve an already-generated clip by media id and write it to ``out_dir``.
 
     Spends no credits: the generation already happened. Raises
-    :class:`WireFormatError` when the app never reports a signed URL for this media id,
-    or when the bytes it serves are not the recorded asset.
+    :class:`WireFormatError` (with ``charged="no"`` for free recovery callers; billed
+    callers such as ``movie_run`` reclassify it to ``charged="yes"`` / ``reconcile``)
+    when the app never reports a signed URL for this media id, or when the bytes it
+    serves are not the recorded asset.
     """
     validate_job_id(media_id)  # it becomes the filename below (#1004)
     workflow_id, body = await read_clip(
@@ -521,6 +533,8 @@ def _verify(body: bytes, *, expected: int | None, media_id: str) -> None:
                 f"(ftyp magic); got {body[:4].hex()} ({len(body)} B)"
             ),
             route=_ROUTE,
+            charged="no",
+            next_action="none",
         )
     if expected is not None and len(body) != expected:
         raise WireFormatError(
@@ -530,4 +544,6 @@ def _verify(body: bytes, *, expected: int | None, media_id: str) -> None:
                 "lower-resolution transcode"
             ),
             route=_ROUTE,
+            charged="no",
+            next_action="none",
         )

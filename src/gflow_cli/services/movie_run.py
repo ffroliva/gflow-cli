@@ -564,6 +564,11 @@ def _typed_fetch_error(exc: BaseException, media_id: str) -> GFlowError:
     """A fetch failure as a GFlowError, so a run that delivered nothing exits with a typed
     code. The clip is billed and still in Flow."""
     if isinstance(exc, GFlowError):
+        exc.charged = "yes"
+        if exc.resolved_next_action() != "reauth":
+            exc.next_action = "reconcile"
+            exc.retryable = False
+            exc.remediation_hint = recoverable_clip_hint(media_id)
         return exc
     typed = MediaDownloadError(
         media_id=media_id,

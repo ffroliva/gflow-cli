@@ -88,6 +88,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Read-only Flow routes (`_get_json`, `fetch_project_listing`, `projectInitialData`,
+  `getSceneWorkflows`, `flow.google.com` `Zzl0ze` character reads, and free clip recovery /
+  status reads) and retired labs tRPC 404 responses no longer raise `WireFormatError` with
+  `charged: maybe` and `next_action: reconcile`; they now report `charged: no` and
+  `next_action: none` (or `fix_input` on a non-retired read 4xx or missing clip URL)
+  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).
 - Every command that creates or renames a Flow project reports when Flow saves a
   different title from the requested one, with the `project_title_unconfirmed` warning
   ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,
