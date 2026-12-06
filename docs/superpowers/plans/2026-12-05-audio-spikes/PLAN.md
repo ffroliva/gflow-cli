@@ -38,7 +38,7 @@ not changed here.
 | #1539 | Issue comment (read-only pass on the web app) | Reports a REST surface under `/__api/`, sign-in through Supabase with Google OAuth linking, and Lyria 3.5. Not verified first-hand. |
 | #1797 | ElevenLabs API reference (`POST /v1/sound-generation`) | The endpoint the first sound-generation adapter calls; its contract is measured in the [ElevenLabs spike](../../spikes/2026-12-05-elevenlabs-sound-generation.md). |
 | #1797 | Published pricing pages | Disagree on the unit (per second, per minute, per generation). |
-| #1539, #1797 | [spike](../../spikes/2026-12-05-audio-sources-terms-hosts-libraries-licences.md), Tasks 1–4 | Flow Music is under the general Google Terms of Service and its robots.txt allows all paths; `flowmusic.google` redirects to `www.flowmusic.app`; no anti-bot string in the public bundle (settles nothing). Openverse serves full-length files with complete licensing at 100/min, 1,000/day anonymously; Freesound files are HQ preview MP3s. No open-weights model allows uncapped commercial use: Stable Audio Open under USD 1M revenue, MMAudio and Woosh non-commercial. |
+| #1539, #1797 | [spike](../../spikes/2026-12-05-audio-sources-terms-hosts-libraries-licences.md), Tasks 1–4 | Flow Music is under the general Google Terms of Service and its robots.txt allows all paths; `flowmusic.google` redirects to `www.flowmusic.app`; no anti-bot string in the public bundle (settles nothing). In a sample of 30 results from Freesound and Jamendo, Openverse served full-length files with complete licensing (100/min, 1,000/day anonymously); Freesound files are HQ preview MP3s; other sources are not measured. No open-weights model allows uncapped commercial use: Stable Audio Open under USD 1M revenue, MMAudio and Woosh non-commercial. |
 | #1539 | [spike](../../spikes/2026-12-06-flow-music-signin-and-direct-reads.md), Task 5 and Task 7 reads | A gflow profile signs in to Flow Music once (Google account chooser and consent); the session is a Supabase bearer token (3,600 s) plus a refresh token, stored in cookies. `/__api/billing/credits` and `/__api/models` answer 200 outside the browser with the bearer token alone (401/403 with cookies only). The refresh token renews the session with no browser (rotated), and the renewed session written back to the profile works. |
 | #1539 | [spike](../../spikes/2026-12-06-flow-music-generation-wire.md), Task 7 | Generation is `POST /__api/conversation` (JSON chat message, bearer token, no anti-bot field), a server-sent event stream per job and a pollable status route. An agent calls `audio__create_song` and rewrites the prompt; no length, instrumental or seed field; 30 s asked, 59.3 s delivered. The clip's `.m4a` and `.wav` download from a public bucket with no credentials. |
 | #1797 | [spike](../../spikes/2026-12-05-elevenlabs-sound-generation.md), Task 6, one free-tier account | A 2.0 s sound came back as exactly 2.0 s with `character-cost: 20`; `GET /v1/user/subscription` did not move, so it cannot be the quota pre-flight as proposed. |
@@ -50,8 +50,8 @@ was observed, with what was not measured named. Captures stay in the gitignored
 `scripts/dev/_spike_out/`; only redacted summaries and findings are committed.
 
 **Cost.** Spikes 1–5 are free. Spike 6 spends a few provider credits on one 2-second sound.
-Spike 7 spends the credits of one Flow Music generation (Google's help page puts 3,000 credits
-at about 600 songs, so about 5 credits; to be measured). No spike spends Flow video credits.
+Spike 7 spends the credits of the Flow Music generations recorded in its report: two songs and one music video (Google's help page puts 3,000 credits
+at about 600 songs, so about 5 credits per song; the report records the measured spend). No spike spends Flow video credits.
 
 ## Order
 
@@ -130,7 +130,7 @@ Cheapest first. A result early in the list can stop a later spike.
 - [x] Confirm a Chrome profile signed in to Flow Music can be observed: done in-process with
       `scripts/dev/spike_flow_music_signin.py` instead of the HAR harness. Flow Music has its own sign-in, separate from the Flow profile.
 - [ ] Record any harness change needed (target URL, allowed hosts in the summary script).
-- [x] From a gflow profile already signed in to Google, start Flow Music's "Sign in with Google"
+- [ ] From a gflow profile already signed in to Google (repeat sign-in after the first consent is not measured; the second run reused an existing session), start Flow Music's "Sign in with Google"
       and record whether it completes without interaction after the first consent. The public
       bundle shows sign-in is Supabase `signInWithOAuth` with `provider: "google"` through
       `sb.flowmusic.app`, requesting the scope
@@ -191,7 +191,7 @@ Runs only if Task 1 allows it, and after Tasks 2 and 5.
 
 | Outcome | Reading |
 |---|---|
-| No anti-bot token, direct reads accepted | Pure HTTP after one browser sign-in; `/gflow:predict` on that transport |
+| No anti-bot token, direct reads accepted | Pure HTTP for reads after one browser sign-in (generation outside the browser is measured in the open-questions spike, #1832); `/gflow:predict` on that transport |
 | A token is required at generate | The headless-mint pattern used for Flow; `/gflow:predict` weighs it |
 | Direct reads refused outside the browser | UI or in-page transport only; `/gflow:predict` decides whether #1539 is worth it |
 

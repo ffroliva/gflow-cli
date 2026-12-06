@@ -38,7 +38,7 @@ function redactText(text, mime = "") {
   }
   return text.slice(0, 20000);
 }
-const hdrs = (h = {}) => Object.entries(h).map(([name, value]) => ({ name, value: SECRET.test(name) ? "<redacted>" : String(value).slice(0, 300) }));
+const hdrs = (h = {}) => Object.entries(h).map(([name, value]) => ({ name, value: SECRET.test(name) ? "<redacted>" : (/^(referer|location)$/i.test(name) ? String(value).split("?")[0] : String(value)).slice(0, 300) }));
 
 const task = await taskSpace("flow music generation recording");
 const page = (await task.pages())[0] ?? (await task.adopt((await task.tabs())[0].page));

@@ -19,7 +19,8 @@ read-only routes are in the
 
 Two accounts, one on the free tier and one with a Google One plan. Secret-named fields, JWTs, URL queries and
 authorization headers were redacted before anything was written; captures stay in the
-gitignored `scripts/dev/_spike_out/`.
+gitignored `scripts/dev/_spike_out/`. Non-JSON response bodies are truncated, not scanned, so a
+JWT or URL query in one is not redacted; a capture must be inspected before it is shared.
 
 ## Observed
 
@@ -110,8 +111,7 @@ on one account and an in-page read on the other, both with the bearer token):
 ## Reading
 
 - **Pre-registered row "generate is one JSON POST to `/__api/`, no captcha header" holds.**
-  Generation is a JSON POST with the bearer token, and no anti-bot token was seen. Direct REST
-  generation is possible on this evidence, with the caveat below about the agent.
+  Generation is a JSON POST with the bearer token, and no anti-bot token was seen. Direct reads are measured outside the browser; generation outside the browser is measured in the open-questions spike (#1832), with the caveat below about the agent.
 - **Pre-registered row "progress arrives by WebSocket or event stream" holds:** a server-sent
   event stream per job, plus a status route that can be polled by operation id.
 - **Pre-registered row "an audio URL downloads with no credentials" holds,** and the URL is

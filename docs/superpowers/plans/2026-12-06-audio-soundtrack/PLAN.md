@@ -36,7 +36,9 @@ source with other limits fits behind the same port.
 
 In `movie.toml`, an effect's or cue's `source` names how it is obtained: `in-clip` (the generated video's own
 audio), `file` (a local recording, including foley), `elevenlabs`, `library`, or `flow-music`. The
-provenance record names the provider that delivered it.
+provenance record names the provider that delivered it. `in-clip` audio gets a record whose `source` is
+`flow` (the video generator), whose licence is Flow's output terms, whose cost is included in the video's
+own charge (none is recorded separately) and whose length is the clip's.
 
 ## Decision log
 

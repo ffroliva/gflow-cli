@@ -190,7 +190,11 @@ async def capture(profile: str, wait_s: int) -> Path:
 
     with httpx.Client(follow_redirects=True, timeout=60) as client:
         for i, url in enumerate(sorted(audio_urls)[:6]):
-            reply = client.get(url)
+            try:
+                reply = client.get(url)
+            except httpx.HTTPError as exc:
+                emit("download_no_auth", url=_strip_query(url), error=type(exc).__name__)
+                continue
             dest = OUT / f"flow_music_track_{stamp}_{i}{Path(urlsplit(url).path).suffix}"
             if reply.status_code == 200:
                 dest.write_bytes(reply.content)

@@ -235,7 +235,9 @@ async def watch(profile: str, *, fresh: bool, rotate: bool, wait_s: int = WAIT_S
                 if me_before.get("signed_in"):
                     break
                 await asyncio.sleep(2)
-                if (await _me_shape(page)) != me_before:
+                now_shape = await _me_shape(page)
+                # status None is the failure fallback (e.g. navigation), not a completed sign-in
+                if now_shape.get("status") is not None and now_shape != me_before:
                     break
                 found = await _find_session(context, page)
                 now = {

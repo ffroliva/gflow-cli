@@ -50,12 +50,25 @@ _RATE_HEADERS = ("x-ratelimit", "retry-after")
 
 
 def _ffprobe_seconds(path: Path) -> float | None:
-    out = subprocess.run(  # noqa: S603 - fixed executable; arguments are constructed here
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        out = subprocess.run(  # noqa: S603 - fixed executable; arguments are constructed here
+            [
+                "ffprobe",  # noqa: S607 - PATH-resolved
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None  # the record is still written; a missing duration marks the failed probe
     try:
         return float(out.stdout.strip())
     except ValueError:

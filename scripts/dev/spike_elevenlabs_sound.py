@@ -105,7 +105,11 @@ def main() -> int:
         if reply.status_code == 200:
             mp3 = OUT / f"elevenlabs_sound_{stamp}.mp3"
             mp3.write_bytes(reply.content)
-            record["file"] = {"bytes": len(reply.content), "ffprobe_seconds": _ffprobe_seconds(mp3)}
+            record["file"] = {"bytes": len(reply.content)}
+            try:
+                record["file"]["ffprobe_seconds"] = _ffprobe_seconds(mp3)
+            except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                record["file"]["ffprobe_error"] = type(exc).__name__
         record["after"] = _subscription(client)
         record["bad_duration"] = _shape(_post(client, {"text": "a door", "duration_seconds": -1}))
     with httpx.Client(headers={"xi-api-key": "invalid"}, timeout=30) as bad:
