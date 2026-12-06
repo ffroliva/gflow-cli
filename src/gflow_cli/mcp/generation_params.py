@@ -82,7 +82,7 @@ BrowserVisibilityParam = Annotated[
             "'auto' (the default): shapes the direct path can send run with a headless "
             "browser that only mints the reCAPTCHA token, and a refusal Flow did not charge "
             "is retried once from a new headless browser; shapes it cannot send open a "
-            "visible browser, except the Flow UI shapes measured headless, listed with "
+            "visible browser, except the Flow UI shapes that run headless, listed with "
             "their conditions in gflow://docs/browser-modes. "
             "'headed' "
             "always shows the window. 'headless' also runs other Flow UI shapes headless, "
