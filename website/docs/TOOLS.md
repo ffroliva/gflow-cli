@@ -298,10 +298,12 @@ analogue of Flow's Tools menu.)
 Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MCP server
 ([`src/gflow_cli/mcp/`](https://github.com/ffroliva/gflow-cli/tree/develop/src/gflow_cli/mcp)):
 
-- **`gflow_list_tools`** — mirrors `gflow tools list` and `gflow tools show`; returns
+- **`gflow_list_tools`** — mirrors `gflow tools list`, and carries the styles `gflow tools show`
+  prints; returns
   `[{name, title, description, category, options, styles}, …]`, where `options` lists the
   option keys and each style is `{name, category}`.
-- **`tools` array parameter** on `gflow_generate_image` and `gflow_generate_video` — a list of
+- **`tools` array parameter** on `gflow_generate_image`, `gflow_generate_video` and
+  `gflow_edit_video` — a list of
   `{"name": str, "options": dict}` objects, e.g.
   `[{"name": "creative-director", "options": {"style": "cinema"}}]`. The §61 parity test asserts
   the **container** `tools` param exists on both surfaces, so symmetry stays fixed as tools accrue

@@ -39,8 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `charged: maybe` ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)). The refusal
   spends no rate-limit token, carries an `errors` entry for the `tools` field, and a malformed
   user tool file is reported as a configuration error, not as bad input.
-- `gflow_list_tools` returns each tool's option keys and styles, as `gflow tools show` prints
-  them, so an agent refused for an unknown option or style can find the valid values (#1831).
+- `gflow_list_tools` returns each tool's option keys and styles (the styles `gflow tools show`
+  prints), so an agent refused for an unknown option or style can find the valid values (#1831).
 
 ## [0.115.0] — 2026-12-06
 
