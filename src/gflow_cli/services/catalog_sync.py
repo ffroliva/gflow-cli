@@ -39,6 +39,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     SyncPartialError,
     WafRejectionError,
+    free_read,
 )
 
 if TYPE_CHECKING:
@@ -359,7 +360,8 @@ def run_sync(
             on_progress(f"[{index + 1}/{len(work)}] project {project_id}")
         log.info("sync.project_started", project_id=project_id, index=index, total=len(work))
         try:
-            parsed = parse_project_listing(client.fetch_project_listing(project_id))
+            with free_read():  # the listing read writes nothing in Flow
+                parsed = parse_project_listing(client.fetch_project_listing(project_id))
         except (WafRejectionError, AuthExpiredError):
             # Systemic failures abort the whole run, propagated raw. WAF 403:
             # continuing escalates the WAF score. Auth expiry: every later
