@@ -233,6 +233,11 @@ def _print_summary(report: SoundReport) -> None:
             f"Dry run: {report.seconds:g} s to generate, expected cost "
             f"{report.expected_cost} credits."
         )
+    elif report.unknown:
+        click.echo(
+            f"Spent at least {report.spent} credits (the charge for {', '.join(report.unknown)} "
+            f"is unknown); manifest: {report.manifest}"
+        )
     else:
         click.echo(f"Spent {report.spent} credits; manifest: {report.manifest}")
     for outcome in report.outcomes:

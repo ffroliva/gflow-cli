@@ -47,6 +47,14 @@ def test_the_table_summary_names_the_spend_and_manifest(
     assert "manifest.json" in result.stdout
 
 
+def test_the_table_summary_flags_a_spend_with_an_unknown_charge_as_a_lower_bound(
+    tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _invoke(monkeypatch, _report(tmp_path, unknown=["door"]), str(plan))
+    assert result.exit_code == 0
+    assert "Spent at least 20 credits (the charge for door is unknown)" in result.stdout
+
+
 def test_a_dry_run_summary_gives_seconds_and_expected_cost(
     tmp_path: Path, plan: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -63,6 +63,8 @@ class Provenance:
     requested_seconds: float
     delivered_seconds: float
     public_url: str | None
+    # What the run expected to be charged; with ``cost`` None it is the only figure there is.
+    estimated_cost: int | None = None
 
     def payload(self) -> dict[str, Any]:
         return asdict(self)

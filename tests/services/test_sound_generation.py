@@ -191,11 +191,44 @@ def test_a_cap_equal_to_the_cost_lets_the_sound_through(tmp_path: Path) -> None:
     assert _statuses(report) == {"door": "made"}
 
 
-def test_an_unreported_cost_counts_the_expected_cost_against_the_cap(tmp_path: Path) -> None:
+def test_an_unknown_charge_under_a_cap_stops_the_run_before_the_next_request(
+    tmp_path: Path,
+) -> None:
+    from gflow_cli.errors import exit_code_for
+
     plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
-    report = generate_sounds(plan, generator=FakeGenerator(report_cost=False), max_credits=25)
+    generator = FakeGenerator(report_cost=False)
+    report = generate_sounds(plan, generator=generator, max_credits=100)
     assert _statuses(report) == {"door": "made", "wind": "skipped"}
-    assert report.spent == 20
+    assert generator.made == ["door"]
+    assert isinstance(report.halted, CreditCapExceededError)
+    assert exit_code_for(report.halted) == 45
+    assert "door" in report.halted.detail and "unknown" in report.halted.detail
+    assert report.spent == 0
+    assert report.payload()["spent_is_lower_bound"] is True
+    door = _manifest(plan)["sounds"]["door"]
+    assert door["cost"] is None
+    assert door["estimated_cost"] == 20
+    assert (tmp_path / "sounds" / "door.mp3").read_bytes() == b"audio:door"
+
+
+def test_an_unknown_charge_without_a_cap_is_a_lower_bound_and_the_run_continues(
+    tmp_path: Path,
+) -> None:
+    plan = _write_plan(tmp_path, ("door", 2), ("wind", 1))
+    generator = FakeGenerator(report_cost=False)
+    report = generate_sounds(plan, generator=generator)
+    assert _statuses(report) == {"door": "made", "wind": "made"}
+    assert report.halted is None
+    assert report.spent == 0
+    assert report.payload()["spent_is_lower_bound"] is True
+    assert generate_sounds(plan, generator=FakeGenerator()).payload()["spent_is_lower_bound"] is (
+        False
+    )
+    wind = _manifest(plan)["sounds"]["wind"]
+    assert wind["status"] == "kept"
+    assert wind["cost"] is None
+    assert wind["estimated_cost"] == 10
 
 
 @pytest.mark.parametrize(

@@ -121,6 +121,7 @@ def test_a_provenance_record_serialises_every_contract_field() -> None:
         "requested_seconds": 2.0,
         "delivered_seconds": 2.0,
         "public_url": None,
+        "estimated_cost": None,
     }
 
 

@@ -76,7 +76,8 @@ class SoundReport:
     out_dir: Path
     dry_run: bool
     outcomes: list[SoundOutcome] = field(default_factory=list[SoundOutcome])
-    spent: int = 0
+    spent: int = 0  # the charges the replies stated; a lower bound while ``unknown`` is not empty
+    unknown: list[str] = field(default_factory=list[str])  # sounds charged an unstated amount
     expected_cost: int = 0
     halted: GFlowError | None = None
     stopped: bool = False  # the caller asked the run to stop (Ctrl-C, an MCP cancel)
@@ -101,6 +102,7 @@ class SoundReport:
             "seconds": self.seconds,
             "expected_cost": self.expected_cost,
             "spent": self.spent,
+            "spent_is_lower_bound": bool(self.unknown),
             "sounds": [o.record() for o in self.outcomes],
         }
         if self.halted is not None:
@@ -337,6 +339,14 @@ def _attempt(
 def _cap_refusal(
     sound: Sound, expected: int, report: SoundReport, max_credits: int | None
 ) -> CreditCapExceededError | None:
+    if max_credits is not None and report.unknown:
+        return CreditCapExceededError(
+            f"The charge for {', '.join(report.unknown)} is unknown (the reply stated none), "
+            f"so {sound.id} is not sent: the run cannot tell whether it stays within the cap "
+            f"of {max_credits}.",
+            quoted=None,
+            max_credits=max_credits,
+        )
     committed = report.expected_cost if report.dry_run else report.spent
     if max_credits is None or committed + expected <= max_credits:
         return None
@@ -361,14 +371,14 @@ def _generate(
     except GFlowError as exc:
         report.halted = exc
         return SoundOutcome(sound, path, "failed", error=f"{exc.title}: {exc.detail}")
-    cost = made.provenance.cost
-    report.spent += expected if cost is None else cost.amount
+    provenance = replace(made.provenance, estimated_cost=expected)
+    _count_charge(report, sound, provenance.cost)
     try:
         _publish(path, made.audio_bytes)
     except _NotPublishedError as exc:
         report.halted = exc.error
         sha256 = hashlib.sha256(made.audio_bytes).hexdigest()
-        attempt = {**made.provenance.payload(), "part": exc.kept, "sha256": sha256}
+        attempt = {**provenance.payload(), "part": exc.kept, "sha256": sha256}
         error = f"{exc.error.title}: {exc.error.detail}"
         return SoundOutcome(sound, path, "failed", error=error, failed_attempts=(attempt,))
     if max_credits is not None and report.spent > max_credits:
@@ -380,7 +390,15 @@ def _generate(
         )
         halted.charged, halted.next_action = "yes", "reconcile"  # the sound was paid and saved
         report.halted = halted
-    return SoundOutcome(sound, path, "made", made.provenance)
+    return SoundOutcome(sound, path, "made", provenance)
+
+
+def _count_charge(report: SoundReport, sound: Sound, cost: Cost | None) -> None:
+    """A stated charge adds to ``spent``; an unstated one is never replaced by its estimate."""
+    if cost is None:
+        report.unknown.append(sound.id)
+    else:
+        report.spent += cost.amount
 
 
 def _default_generator(settings: Settings) -> SoundGenerator:
@@ -463,8 +481,9 @@ def _earlier_provenance(record: Any) -> Provenance | None:
         return None
     entry = cast(dict[str, Any], record)
     try:
-        fields: dict[str, Any] = {name: entry[name] for name in Provenance.__dataclass_fields__}
-        cost: Any = fields["cost"]
+        names = Provenance.__dataclass_fields__
+        fields: dict[str, Any] = {name: entry[name] for name in names if name in entry}
+        cost: Any = fields["cost"]  # a missing required field is a KeyError or a TypeError
         fields["cost"] = None if cost is None else Cost(**cast(dict[str, Any], cost))
         return Provenance(**fields)
     except (KeyError, TypeError):
@@ -489,7 +508,8 @@ def _write_manifest(report: SoundReport, previous: dict[str, Any]) -> None:
     }
     body = {"plan": report.plan_file.name, "last_run_spent": report.spent, "sounds": sounds}
     data = json.dumps(body, indent=2).encode("utf-8")
-    _write_atomically(report.out_dir / MANIFEST, data, charged="yes" if report.spent else "no")
+    charged = "yes" if report.spent or report.unknown else "no"
+    _write_atomically(report.out_dir / MANIFEST, data, charged=charged)
 
 
 def _merged(outcome: SoundOutcome, earlier: Any) -> dict[str, Any]:
