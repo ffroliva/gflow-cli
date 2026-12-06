@@ -1,8 +1,11 @@
 # gflow-cli — examples
 
-Runnable example scripts demonstrating how to drive Google Flow's image
-generation surface from Python on a **Google AI Pro or Ultra**
-subscription.
+Examples for generating images with Google Flow on a **Google AI Pro or Ultra**
+subscription and preparing a movie manifest locally.
+
+The [reference-to-story example](story-from-reference/README.md) is a local
+dry run. You can edit its scene plan before previewing it without a Flow
+profile.
 
 > gflow-cli does not bypass billing, plan tiers, or usage limits. It
 > consumes them on the authenticated profile's behalf — the same way

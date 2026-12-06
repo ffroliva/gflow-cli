@@ -1,0 +1,71 @@
+{
+  "title": "The Paper Bridge",
+  "duration_s": 26,
+  "source": "Original tabletop illustration with synthetic narration. The drawings are a visual demonstration.",
+  "beats": [
+    {
+      "id": "question",
+      "start_s": 0,
+      "end_s": 1.8,
+      "observation": "One coin above a flat span. The opening question makes weight visible before the narration explains it.",
+      "device": "Show the problem in frame one."
+    },
+    {
+      "id": "sag",
+      "start_s": 1.8,
+      "end_s": 4.2,
+      "observation": "A cut reveals the center bending. The first spoken line carries over the visual cut.",
+      "device": "Let the audio bridge a fast answer."
+    },
+    {
+      "id": "change",
+      "start_s": 4.2,
+      "end_s": 8,
+      "observation": "A single raised fold fills the middle of the frame. The paper color and supports stay consistent.",
+      "device": "Show one change clearly."
+    },
+    {
+      "id": "setup",
+      "start_s": 8,
+      "end_s": 13,
+      "observation": "Return to the original two supports, now with the folded span.",
+      "device": "Keep the comparison conditions in view."
+    },
+    {
+      "id": "test",
+      "start_s": 13,
+      "end_s": 19,
+      "observation": "Two coin symbols rest across the fold.",
+      "device": "Use an observable check before stating the result."
+    },
+    {
+      "id": "compare",
+      "start_s": 19,
+      "end_s": 26,
+      "observation": "Both silhouettes share the same baseline and span; the flat paper's sag is drawn underneath.",
+      "device": "End on the comparison."
+    }
+  ],
+  "narration": [
+    {
+      "start_s": 0.35,
+      "text": "One sheet of paper. Two supports. Will it hold the coin?"
+    },
+    {
+      "start_s": 4.45,
+      "text": "Give the paper a fold down the middle."
+    },
+    {
+      "start_s": 8.25,
+      "text": "Set the folded sheet on the same two supports."
+    },
+    {
+      "start_s": 13.3,
+      "text": "Try the coin again. Now add a second."
+    },
+    {
+      "start_s": 19.3,
+      "text": "Same paper, same distance. The shape is what changed."
+    }
+  ]
+}
