@@ -121,8 +121,8 @@ DESCRIPTIONS: dict[str, str] = {
         "renewal, several accounts, and how to revoke a saved session."
     ),
     "BROWSER_MODES.md": (
-        "When gflow-cli opens a browser: headless Chrome only to mint reCAPTCHA tokens, a visible "
-        "window for Flow interface surfaces, and the mode of each command."
+        "When gflow-cli opens a browser: headless to mint reCAPTCHA tokens or drive measured Flow "
+        "surfaces, a visible window for the rest, and the mode of each command."
     ),
     "CAPABILITIES.md": (
         "What gflow-cli can and cannot drive on Google Flow, declared by gflow capabilities so "
@@ -141,8 +141,8 @@ DESCRIPTIONS: dict[str, str] = {
         "how to query it, and how to sync it with your Google Flow projects."
     ),
     "DEBUGGING.md": (
-        "Where to look when gflow-cli breaks: structured logs, gflow doctor, saved incident "
-        "evidence and the tools for diagnosing a failed Google Flow request."
+        "Where to look when gflow-cli breaks: HTTP-layer logs, automatic incident bundles, gflow "
+        "feedback, and the tools for inspecting Google Flow's live interface."
     ),
     "DEVELOPMENT.md": (
         "The gflow-cli development process for contributors: branching model, pull request "
@@ -181,8 +181,8 @@ DESCRIPTIONS: dict[str, str] = {
         "while driving it, reverse-engineered from live observation."
     ),
     "MOVIE.md": (
-        "gflow movie turns one TOML manifest into a sequence of Veo clips that keep the same "
-        "characters, face and voice, across every scene. The manifest reference."
+        "gflow movie turns one TOML manifest into a sequence of Veo clips that reuse the same "
+        "characters in every scene, on a best-effort basis. The manifest reference."
     ),
     "OVERVIEW.md": (
         "A one-page brief for agents using gflow-cli: the CLI and MCP surfaces, JSON envelopes, "
@@ -228,7 +228,8 @@ def _front_matter(dest_name: str) -> str:
 
 
 _DESCRIPTION_LINE = re.compile(
-    r'\A---\n(?:.*\n)*?description: ("(?:[^"\\]|\\.)*")\n(?:.*\n)*?---\n'
+    # each line group stops at the closing delimiter, so a later `description:` never matches
+    r'\A---\n(?:(?!---\n).*\n)*?description: ("(?:[^"\\]|\\.)*")\n(?:(?!---\n).*\n)*?---\n'
 )
 
 

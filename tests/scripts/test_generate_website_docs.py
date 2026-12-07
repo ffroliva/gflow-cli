@@ -654,7 +654,11 @@ def test_check_reports_missing_and_out_of_range_descriptions(
     (web / "b.md").write_text('---\ndescription: "short"\n---\n# B\n', encoding="utf-8")
     good = "x" * 140
     (web / "c.md").write_text(f'---\ntitle: C\ndescription: "{good}"\n---\n', encoding="utf-8")
+    # a description after the closing delimiter is page body, not front matter
+    body = f'---\ntitle: D\n---\n# D\n---\ndescription: "{good}"\n---\n'
+    (web / "d.md").write_text(body, encoding="utf-8")
     assert list(_gen._description_problems()) == [  # noqa: SLF001
         "MISSING-DESCRIPTION: website/docs/a.md",
         "DESCRIPTION-LENGTH: website/docs/b.md: 5 chars, want 120-160",
+        "MISSING-DESCRIPTION: website/docs/d.md",
     ]

@@ -1,5 +1,5 @@
 ---
-description: "Where to look when gflow-cli breaks: structured logs, gflow doctor, saved incident evidence and the tools for diagnosing a failed Google Flow request."
+description: "Where to look when gflow-cli breaks: HTTP-layer logs, automatic incident bundles, gflow feedback, and the tools for inspecting Google Flow's live interface."
 ---
 
 # Debugging, testing & troubleshooting

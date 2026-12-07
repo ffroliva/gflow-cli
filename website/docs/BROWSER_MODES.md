@@ -1,5 +1,5 @@
 ---
-description: "When gflow-cli opens a browser: headless Chrome only to mint reCAPTCHA tokens, a visible window for Flow interface surfaces, and the mode of each command."
+description: "When gflow-cli opens a browser: headless to mint reCAPTCHA tokens or drive measured Flow surfaces, a visible window for the rest, and the mode of each command."
 ---
 
 # Browser modes: does this command open a window?
