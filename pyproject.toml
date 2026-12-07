@@ -233,6 +233,7 @@ ignore = ["S101", "S110", "S112"]
 "eval/**" = ["T20"]
 # skills/ ships runnable helper tools alongside each SKILL.md; a CLI helper prints.
 "skills/**" = ["T20"]
+"plugins/gflow/skills/**" = ["T20"]  # the plugin's byte copy of skills/
 
 # Size/complexity thresholds read by scripts/ci/check_size.py, which runs C901, PLR0915 and
 # PLR0904 on src/ against a shrink-only baseline (#1249). They are not in `select` above:

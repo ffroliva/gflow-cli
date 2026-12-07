@@ -391,3 +391,12 @@ def test_the_audio_measured_is_the_stream_that_was_probed(good_clip: Path, tmp_p
 
     assert clip_qa.measure(tmp_path / "sa01.mp4")[1]["sync_r"] >= clip_qa.SYNC_MIN_R
     clip_qa.selftest(tmp_path / "sa01.mp4")  # shifts that same stream
+
+
+def test_frame_rate_ignores_the_side_data_field(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A stream with side data (an ICC profile) makes ffprobe's CSV end in a comma (#1873)."""
+    monkeypatch.setattr(clip_qa, "ffprobe", lambda *_a, **_k: "24/1,")
+
+    assert clip_qa.probe_fps(tmp_path / "tv01.mp4") == 24.0
