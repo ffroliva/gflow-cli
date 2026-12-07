@@ -4,6 +4,9 @@
 #
 # Usage, from the root of a gflow-cli checkout (Bash; Git Bash on Windows):
 #   PROFILE=my-profile OUT=avatar-out GFLOW_REPO="$PWD" bash examples/avatar-video/make_video.sh
+# PROFILE falls back to GFLOW_EXAMPLE_PROFILE, as in the other examples.
+#
+# The script checks lip sync, not the words: watch every take before you use the cut.
 #
 # Needs gflow-cli with the `chain` extra (`gflow video assemble` uses PyAV), and ffmpeg and
 # ffprobe on PATH for the lip-sync check.
@@ -22,8 +25,9 @@ OUT=${OUT:-avatar-out}
 AVATAR_NAME=${AVATAR_NAME:-Avalyn}
 VOICE=${VOICE:-Sulafat}
 PY=${PYTHON:-python3}
+PROFILE=${PROFILE:-${GFLOW_EXAMPLE_PROFILE:-}}
 PROFILE_ARGS=()
-if [ -n "${PROFILE:-}" ]; then PROFILE_ARGS=(--profile "$PROFILE"); fi
+if [ -n "$PROFILE" ]; then PROFILE_ARGS=(--profile "$PROFILE"); fi
 mkdir -p "$OUT"
 
 # run CMD... and keep its stdout in FILE only when it succeeds: to_file FILE CMD...
@@ -36,6 +40,9 @@ for k in sys.argv[2:]:
     d = d[k]
 print(d)' "$@"; }
 
+# the saved image NAME.*: gflow fixes the suffix to the bytes Flow sent (portrait.jpg for a JPEG)
+saved() { ls "$OUT/$1".* 2>/dev/null | head -1; }
+
 # 1. A Flow project holds the character and every generation.
 if [ -z "${PROJECT:-}" ]; then
   [ -s "$OUT/project.json" ] || to_file "$OUT/project.json" gflow project create --name "$AVATAR_NAME avatar" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} --json
@@ -44,18 +51,19 @@ fi
 echo "project: $PROJECT"
 
 # 2. A front-on portrait is the face the character keeps (image quota, no video credits).
-[ -s "$OUT/portrait.png" ] || gflow image t2i "$(cat "$PROMPTS/portrait.txt")" \
+[ -n "$(saved portrait)" ] || gflow image t2i "$(cat "$PROMPTS/portrait.txt")" \
   --model nano2 --aspect 1:1 --project "$PROJECT" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} --out-file "$OUT/portrait.png"
+PORTRAIT=$(saved portrait)
 
 # 3. The character: face, voice and personality, reusable in every take.
 [ -s "$OUT/character.json" ] || to_file "$OUT/character.json" gflow character create --project "$PROJECT" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
-  --name "$AVATAR_NAME" --image "$OUT/portrait.png" --voice "$VOICE" \
+  --name "$AVATAR_NAME" --image "$PORTRAIT" --voice "$VOICE" \
   --personality "$(cat "$PROMPTS/personality.txt")" --json
 ENTITY=$(field "$OUT/character.json" character entity_id)
 echo "character: $AVATAR_NAME ($ENTITY)"
 
 # 4. A teaser still of the character in the set: thumbnail, and a check of the look.
-[ -s "$OUT/teaser.png" ] || gflow image t2i "$(cat "$PROMPTS/teaser.txt")" \
+[ -n "$(saved teaser)" ] || gflow image t2i "$(cat "$PROMPTS/teaser.txt")" \
   --aspect 16:9 --project "$PROJECT" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
   --reference-entity "$ENTITY" --reference-entity-name "$AVATAR_NAME" --out-file "$OUT/teaser.png"
 
@@ -67,7 +75,7 @@ take() { # take N SECONDS CAP
   gflow video r2v "$(cat "$PROMPTS/take$1.txt")" --project "$PROJECT" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     --reference-entity "$ENTITY" --reference-entity-name "$AVATAR_NAME" \
     --model omni-1.2-flash --duration "$2" --aspect 16:9 --max-credits "$3" \
-    --out-file "$out" --json > "$OUT/tk0$1.json" || { cat "$OUT/tk0$1.json" >&2; return 1; }
+    --out-file "$out" --json > "$OUT/tk0$1.json" || { rm -f "$out"; cat "$OUT/tk0$1.json" >&2; return 1; } # no half-copied take to skip next run
 }
 take 1 5 15
 take 2 5 15
