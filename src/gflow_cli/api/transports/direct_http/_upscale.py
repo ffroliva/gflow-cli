@@ -21,7 +21,7 @@ from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
 from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
 from gflow_cli.api.transports.direct_http._route import upscale_route
-from gflow_cli.api.transports.direct_http._session import _session_headers, _shell
+from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
 from gflow_cli.api.transports.direct_http._video import _fetch_clip, _poll, _reader
 from gflow_cli.api.transports.frame_builder import build_rpc_body
 from gflow_cli.api.transports.migrated_video_upscale import _check_mp4_resolution
@@ -90,7 +90,7 @@ async def run_direct_upscale(
     started = time.perf_counter()
     attempt = SubmitAttempt(_P0UKFB, profile_dir, tokens, on_before_submit=on_before_submit)
     async with _client(http_transport) as client, attempt:
-        shell = await _shell(client, page, profile_dir)
+        shell = await _project_shell(client, page, profile_dir, project_id)
         token = await attempt.mint()
         body = build_rpc_body("p0UkFb", _payload(source, project_id, token), shell.at)
         headers = await _session_headers(page, profile_dir)
