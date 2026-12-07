@@ -16,6 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.image import AgentInstruction, ProjectBrief
 
 _PROJECT = "12345678-1234-1234-1234-123456789abc"
@@ -40,11 +41,13 @@ class _FakeClient:
         return False
 
     async def get_agent_info(self, project_id: str) -> ProjectBrief:
+        require_labs_instructions(self, route="projectInitialData")  # as FlowApiClient does
         return self.brief
 
     async def patch_agent_info(
         self, project_id: str, *, enabled: bool, cards: tuple[AgentInstruction, ...] | None = None
     ) -> None:
+        require_labs_instructions(self, route="agentInfo")  # as FlowApiClient does
         self.patch_calls.append({"project_id": project_id, "enabled": enabled, "cards": cards})
 
     async def upload_image(self, project_id: str, path: Any) -> SimpleNamespace:
@@ -293,3 +296,26 @@ class TestInstructionsApply:
         assert res_apply["error"]["type"].endswith("/flow-host-migrated")
         assert fake_apply.uploads == []
         assert fake_apply.patch_calls == []
+
+    @pytest.mark.asyncio
+    async def test_refusal_names_the_route_the_cli_names(self) -> None:
+        """#1812: the reads report projectInitialData, the writes agentInfo, as on the CLI."""
+        res_list = await _call(
+            "gflow_instructions_list", _FakeClient(_brief(), route="migrated"), project=_PROJECT
+        )
+        assert res_list["error"]["route"] == "projectInitialData"
+
+        fake_toggle = _FakeClient(_brief(), route="migrated")
+        res_toggle = await _call(
+            "gflow_instructions_toggle_mode", fake_toggle, project=_PROJECT, enabled=True
+        )
+        assert res_toggle["error"]["route"] == "agentInfo"
+        assert fake_toggle.patch_calls == []
+
+        res_apply = await _call(
+            "gflow_instructions_apply",
+            _FakeClient(_brief(), route="migrated"),
+            project=_PROJECT,
+            cards=[{"title": "T", "text": "body"}],
+        )
+        assert res_apply["error"]["route"] == "agentInfo"

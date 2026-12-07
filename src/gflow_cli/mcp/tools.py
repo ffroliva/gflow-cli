@@ -2380,7 +2380,6 @@ async def _run_instructions_op(
             # paths/URLs and must fall through to @_guarded's masked envelope
             # instead (council review of #473).
             try:
-                require_labs_instructions(client)
                 return await op(client)
             except ValueError as exc:
                 return _bad_param("Invalid Instructions Request", str(exc))
@@ -2633,6 +2632,7 @@ async def gflow_instructions_apply(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
+        require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
         built: list[AgentInstruction] = []
         for entry in cards:
             raw_refs = entry.get("ref", [])

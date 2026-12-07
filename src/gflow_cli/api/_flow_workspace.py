@@ -84,8 +84,9 @@ def require_labs_instructions(client: Any, *, route: str = "projectInitialData")
         raise FlowHostMigratedError(
             detail=(
                 "Flow served this account flow.google.com, and gflow cannot drive instruction "
-                "cards on an account served flow.google.com yet (#639, #1812): it reads and "
-                "writes them only through the labs.google brief route."
+                "cards on an account served flow.google.com yet (#639, #1812): the card routes "
+                "it knows need a labs.google session, which such an account does not have "
+                "(the projectInitialData read answers 404; the agentInfo write needs its token)."
             ),
             remediation_hint=(
                 "Remove the instruction cards from the command or manifest and put the "

@@ -20,6 +20,7 @@ from gflow_cli.composition import (
     compose_prompt,
     resume_hash,
 )
+from gflow_cli.config import Settings
 from gflow_cli.errors import CreditCapExceededError, FlowHostMigratedError, UiSelectorDriftError
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.observability import configure_logging
@@ -247,7 +248,12 @@ async def test_a_failed_fetch_after_a_stop_keeps_the_stopping_error(tmp_path: Pa
 
 
 async def _run_without_fetch_patch(
-    tmp_path: Path, manifest: MovieManifest, state: MovieState, client: _Client
+    tmp_path: Path,
+    manifest: MovieManifest,
+    state: MovieState,
+    client: _Client,
+    *,
+    settings: Settings | None = None,
 ) -> movie_run.MovieRunResult:
     with (
         patch.object(movie_run, "OperationRecorder") as recorder,
@@ -264,6 +270,7 @@ async def _run_without_fetch_patch(
             profile_dir=tmp_path / "profile",
             out_dir=tmp_path / "out",
             continue_on_error=True,
+            settings=settings,
         )
 
 
@@ -605,3 +612,112 @@ async def test_movie_run_refuses_host_switching_plan_on_auto_before_scene_1(
     )
     assert res.status == "ok"
     assert client_labs.submits == 2
+
+
+def _labs_client(outcomes: list[Any]) -> _Client:
+    """A client on a labs.google page whose ``auto`` text-to-video goes to flow.google.com."""
+    from gflow_cli.api.image import ProjectBrief
+
+    client = _Client(outcomes)
+    client.served_route = (  # type: ignore[attr-defined]
+        lambda *, prefer_migrated=False: "migrated" if prefer_migrated else "labs"
+    )
+    client.get_agent_info = AsyncMock(  # type: ignore[attr-defined]
+        return_value=ProjectBrief(enabled=True, cards=())
+    )
+    client.patch_agent_info = AsyncMock(return_value={})  # type: ignore[attr-defined]
+    return client
+
+
+_GLOBAL = (ManifestCard(title="Global", text="Noir."),)
+
+
+async def test_a_one_scene_labs_movie_with_global_cards_runs_under_auto(tmp_path: Path) -> None:
+    """#1812: the card scene syncs before its own submit, so it is not an earlier scene."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        instructions=_GLOBAL,
+        scenes=(Scene(id="s1", action="plain intro"),),
+    )
+    client = _labs_client(["m1"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client
+    )
+
+    assert res.status == "ok"
+    assert client.submits == 1
+
+
+async def test_a_brief_synced_once_is_not_synced_after_the_switch(tmp_path: Path) -> None:
+    """#1812: scene 2 shares scene 1's cards, so _BriefSyncCache skips its sync: no refusal."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        instructions=_GLOBAL,
+        scenes=(Scene(id="s1", action="intro"), Scene(id="s2", action="finale")),
+    )
+    client = _labs_client(["m1", "m2"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client
+    )
+
+    assert res.status == "ok"
+    assert client.submits == 2
+    client.get_agent_info.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+async def test_an_invalid_scene_fails_on_its_own_instead_of_aborting_the_run(
+    tmp_path: Path,
+) -> None:
+    """#1812: a scene whose request is invalid keeps its per-scene failure under
+    --continue-on-error; the pre-run scan does not raise its ValueError for the whole run."""
+    card = SceneInstructions(card=(ManifestCard(title="L", text="Warm."),))
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="bad model", model="bogus"),
+            Scene(id="s2", action="styled", instructions=card),
+        ),
+    )
+    client = _labs_client(["m2"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client
+    )
+
+    assert client.submits == 1
+    assert res.status != "ok"
+
+
+async def test_flow_host_labs_google_skips_the_switch_scan(tmp_path: Path) -> None:
+    """#1812: pinned to labs.google, no scene switches the run, so the scan never refuses."""
+    card = SceneInstructions(card=(ManifestCard(title="L", text="Warm."),))
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(Scene(id="s1", action="intro"), Scene(id="s2", action="styled", instructions=card)),
+    )
+    client = _labs_client(["m1", "m2"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path,
+        manifest,
+        MovieState(title="T", project="p"),
+        client,
+        settings=Settings(home=tmp_path, flow_host="labs.google"),
+    )
+
+    assert res.status == "ok"
+    assert client.submits == 2

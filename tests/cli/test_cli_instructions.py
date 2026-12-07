@@ -8,6 +8,7 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from gflow_cli import cli_instructions
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.dto import AssetInfo
 from gflow_cli.api.image import AgentInstruction, ProjectBrief
 from gflow_cli.cli import main
@@ -60,6 +61,7 @@ class _FakeClient:
         return False
 
     async def get_agent_info(self, project_id: str) -> ProjectBrief:
+        require_labs_instructions(self, route="projectInitialData")  # as FlowApiClient does
         return self.brief
 
     async def patch_agent_info(
@@ -69,6 +71,7 @@ class _FakeClient:
         enabled: bool | None = None,
         cards: tuple[AgentInstruction, ...] | None = None,
     ) -> ProjectBrief:
+        require_labs_instructions(self, route="agentInfo")  # as FlowApiClient does
         payload = {"project_id": project_id}
         if enabled is not None:
             payload["enabled"] = enabled
@@ -446,4 +449,10 @@ def test_instructions_commands_refuse_migrated_host_exit_36(monkeypatch, tmp_pat
     )
     assert res_apply.exit_code == 36, res_apply.output
     assert client.uploads == []
+    assert client.patched_payloads == []
+
+    res_toggle = CliRunner().invoke(
+        main, ["instructions", "toggle-mode", "--on", "--project", "proj-123"]
+    )
+    assert res_toggle.exit_code == 36, res_toggle.output
     assert client.patched_payloads == []

@@ -887,6 +887,12 @@ async def test_agent_info_methods_refuse_migrated_host_before_io(
     assert exc_patch.value.charged == "no"
     assert exc_patch.value.resolved_next_action() == "none"
     c._patch_json.assert_not_awaited()  # type: ignore[attr-defined]
+    # Measured: the agentInfo write needs a labs.google session token, which an account
+    # served flow.google.com does not have (exit 3 on develop, 2026-12-07).
+    detail = exc_patch.value.detail
+    assert "cannot drive instruction cards on an account served flow.google.com yet" in detail
+    assert "labs.google session" in detail
+    assert "only through" not in detail
 
 
 # ---------------------------------------------------------------------------
