@@ -3,9 +3,9 @@ upload-rights dialog? ($0, #1496)
 
 The 2026-12-01 spike record rests on a contributor's report that Flow keeps the video
 consent only in the page's localStorage under that key, with no request. #1496 would let
-an owner opt in (``GFLOW_CLI_ACCEPT_VIDEO_UPLOAD_CONSENT=1``) and have gflow write the key
-before a video upload. That design is only sound if the key is the whole gate, and if
-gflow can write it at a moment the app honours.
+the account owner record the acceptance in a gflow profile by writing the key (the design
+that shipped is a per-profile command, ``gflow auth accept-upload-terms``). That is only sound
+if the key is the whole gate, and if gflow can write it at a moment the app honours.
 
 Each arm drives the shipped upload path (``_mc_upload_video._upload``) and records
 whether ``<flow-upload-consent-dialog>`` appeared and whether the upload request left the
@@ -20,6 +20,12 @@ Arms:
   C  key = "true",  then reload         (does the app keep, or overwrite, a value set
                                          before it boots?)
   D  key removed,   then reload         (what does the app write by itself on load?)
+  E  the home page (no project): key removed + reload, then "true" + reload
+  F  back in the editor after E          (is a value written on the home page honoured?)
+
+Readings for E/F (registered 2026-12-07, before the home-page run): E writes "false" and keeps
+"true", F proceeds -> a per-profile command can work on the home page. E writes nothing ->
+the home page does not boot the code that owns the key; the command must open a project.
 
 Pre-registered readings (written before the run):
 
@@ -58,6 +64,9 @@ KEY = "flow-video-upload-consent-dismissed"
 #: Long enough for the dialog or the request to show; the full size-scaled budget is not
 #: needed, because an aborted request never gets a reply.
 _ARM_BUDGET_S = 25.0
+_HOME = "https://flow.google.com/"
+#: The home page has no editor to wait for; give the app time to boot and write its default.
+_HOME_SETTLE_MS = 8_000
 
 
 def _make_clip() -> Path:
@@ -158,11 +167,34 @@ async def _main(profile: str, project_id: str, out: Path) -> int:
             await fresh()
             rows.append({"arm": "D removed/reload", "key_written_by_app": await _get_key(page)})
             step("D", json.dumps(rows[-1]))
+            # E/F: the home page, which a per-profile command would open (no project).
+            await page.goto(_HOME)
+            await _set_key(page, None)
+            await page.reload()
+            await page.wait_for_timeout(_HOME_SETTLE_MS)
+            home_default = await _get_key(page)
+            await _set_key(page, "true")
+            await page.reload()
+            await page.wait_for_timeout(_HOME_SETTLE_MS)
+            rows.append(
+                {
+                    "arm": "E home",
+                    "url": page.url[:80],
+                    "key_written_by_app": home_default,
+                    "true_after_reload": await _get_key(page),
+                }
+            )
+            step("E", json.dumps(rows[-1]))
+            await composer.ensure_editor(page, project_id)
+            rows.append(await _arm(page, project_id, clip, "F home-true/editor", aborted))
         finally:
             await _set_key(page, original)
             step("restore", f"{KEY}={await _get_key(page)!r}")
-    out.write_text(json.dumps({"profile": profile, "original": original, "arms": rows}, indent=2))
-    step("out", str(out))
+            # Written here so the rows of a run that failed part-way are kept.
+            out.write_text(
+                json.dumps({"profile": profile, "original": original, "arms": rows}, indent=2)
+            )
+            step("out", str(out))
     return 0
 
 

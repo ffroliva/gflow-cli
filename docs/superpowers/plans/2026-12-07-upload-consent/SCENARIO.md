@@ -1,15 +1,18 @@
 # Scenario: per-profile video upload consent (#1496)
 
 **Feature.** `gflow auth accept-upload-terms --profile NAME` records the account owner's
-acceptance of Flow's one-time video upload-rights confirmation in that gflow profile, by
-writing the `localStorage` value Flow reads at page load. A video upload that meets the
-confirmation on a profile without it fails with a dedicated error,
-`UploadConsentRequiredError` (exit 46, `next_action: "consent"`), instead of the generic
-exit 27.
+acceptance of Flow's one-time video upload-rights confirmation in that gflow profile. It writes
+the `localStorage` value Flow reads at page load, and runs only in a terminal with a typed
+confirmation. When an upload meets the confirmation, the dedicated error
+`UploadConsentRequiredError` (exit 46, `next_action: "consent"`) replaces the generic exit 27,
+whether or not the profile has the acceptance.
 
-**Evidence.** [2026-12-07 spike](../../spikes/2026-12-07-video-upload-consent-key.md): the
-key `flow-video-upload-consent-dismissed` is the whole gate; Flow reads it only at page
-load; it writes `"false"` when the key is absent and never overwrites `"true"`.
+**Evidence.** [2026-12-07 spike](../../spikes/2026-12-07-video-upload-consent-key.md):
+- The key `flow-video-upload-consent-dismissed` is the whole gate, and Flow reads it only at
+  page load.
+- The project editor writes `"false"` when the key is absent. The home page writes nothing.
+- A `"true"` written on the home page is honoured by the editor.
+- Flow never overwrites `"true"`.
 
 ## Coverage map
 
@@ -33,35 +36,37 @@ load; it writes `"false"` when the key is absent and never overwrites `"true"`.
 
 | # | Dimension | Scenario | Severity | Expected behaviour | Test category |
 |---|---|---|---|---|---|
-| 1 | D7 | A video upload meets `<flow-upload-consent-dialog>` on a profile without the acceptance | High | `UploadConsentRequiredError`, exit 46, `charged: "no"`, `next_action: "consent"`, `retryable: false`, remediation names `gflow auth accept-upload-terms --profile <name>` and says the account owner must run it | Integration + E2E (`e2e_auth`) |
+| 1 | D7 | A video upload meets `<flow-upload-consent-dialog>` on a profile without the acceptance | High | `UploadConsentRequiredError`, exit 46, `charged: "no"`, `next_action: "consent"`, `retryable: false`; remediation names `gflow auth accept-upload-terms --profile <name>` and says the account owner runs it in a terminal | Integration + E2E (`e2e_auth`) |
 | 2 | D7 | `EXIT_CODE_MAP` is resolved with `isinstance` in order | Critical | the subclass resolves to 46, not the parent's 27, in default and `GFLOW_CLI_EXIT_CODES=2` modes | Unit |
 | 3 | D9 | A dialog that is NOT the consent element opens and no upload request leaves the page | High | stays `MediaUploadRejectedError` exit 27 with today's "most likely" wording; never exit 46 | Integration |
-| 4 | D9 | An image upload meets the consent element | Medium | exit 46 with image wording: the image acceptance follows the Google account (accept it once in Flow); the command does not cover images | Integration |
-| 5 | D11/D13 | The command runs without a TTY on stdin or stdout (agent, CI, pipe) | Critical | refused before any browser starts, exit 2, message: the account owner must run it in a terminal; nothing written | Unit (CLI) |
-| 6 | D11 | The owner types anything other than the confirmation phrase | High | nothing written, exit 2 (aborted), no browser started | Unit (CLI) |
-| 7 | D11 | `--profile` names a profile that does not exist, or contains a path separator | Medium | the existing profile-resolution error (exit 11 / `SecurityError`), before any prompt | Unit |
-| 8 | D10 | The value is written, the page reloaded, the browser closed | Critical | on the next launch of that profile, `localStorage` still holds `"true"` (persistence across close; unmeasured by the spike) | E2E (`e2e_auth`) |
-| 9 | D3 | Flow renamed or stopped reading the key | High | after removing the key and reloading, Flow did not write its default `"false"` → `UiSelectorDriftError` (exit 23) naming the key; nothing claimed as recorded | Integration |
-| 10 | D3 | Flow reset `"true"` back on reload | High | verification read is not `"true"` → exit 23, nothing claimed as recorded | Integration |
-| 11 | D5 | `gflow serve` / `mcp run` holds the profile | Medium | `ProfileLockedError` exit 11 from the lease, before any write | Integration |
-| 12 | D1 | The profile's session is signed out | Medium | the value is per-origin storage, not account state, so the write still applies; the command does not require a signed-in page. If Flow redirects away from `flow.google.com`, exit 39 naming the host served | Integration |
-| 13 | D1 | Flow served `labs.google` (never observed here) | Low | "gflow cannot record this on labs.google yet", exit 39; no claim that labs has no dialog | Unit |
-| 14 | D10 | The browser mode | Medium | headed until headless persistence is measured (BROWSER_MODES rule: unmeasured → headed); flip only with a measurement | E2E |
-| 15 | D12 | An acceptance is recorded | Low | one `upload_consent.recorded` event with the profile name only, never page content | Unit |
-| 16 | D13 | An MCP tool (`gflow_extend_video`, `gflow_edit_video`, `gflow_generate_video` r2v clip) meets the dialog | High | the Problem Details envelope carries `type: …/upload-consent-required`, `next_action: "consent"`; the tool docstrings say to ask the owner; no MCP tool records consent | Integration (MCP) |
-| 17 | D13 | Parity gate | High | `auth accept-upload-terms` listed in `_MCP_EXEMPT` with the reason: the rights affirmation is the owner's and needs a terminal | Unit |
-| 18 | D7 | The `consent` value reaches clients | Medium | listed in `docs/ERRORS.md`, `mcp/instructions.py`, `error_docs.ERROR_TYPE_TO_TOPIC`; `consent` is not in `RETRY_ACTIONS` | Unit |
-| 19 | D8 | Windows console without `PYTHONUTF8` | Low | prompt text is ASCII-safe | Unit |
+| 4 | D9 | An image upload (`image i2i` / `image upload` / `video i2v` frame / `character create --image`) meets the consent element | Medium | exit 46 with the image wording: the image acceptance follows the Google account, accept it once in Flow; the command is not offered for images | Integration |
+| 5 | D11/D13 | The command runs without a TTY on stdin or stdout (an agent's shell, CI, a pipe) | Critical | refused before any browser starts, exit 2, message: the account owner must run it in a terminal; nothing written | Unit (CLI) |
+| 6 | D11 | The owner types anything other than the profile name at the confirmation | High | nothing written, exit 2 (aborted), no browser started | Unit (CLI) |
+| 7 | D11 | `--profile` contains a path separator or `..`, or names a profile that does not exist | High | refused before the prompt: an unsafe name is exit 2 (`is_valid_profile_name`), a missing profile the existing exit 11 | Unit (CLI) |
+| 8 | D10 | The value is written, the page reloaded, the browser closed | Critical | on the next launch of that profile, `localStorage` still holds `"true"` | E2E (`e2e_auth`) |
+| 9 | D3 | Flow renamed or stopped reading the key after the command ran | High | the next video upload meets the dialog again and exits 46; the remediation says that if the command was already run on this profile, Flow changed where it keeps the acceptance and to report it | Integration (text) + E2E (scenario 20 fails loudly) |
+| 10 | D3 | Flow resets `"true"` on reload | High | the read-back after the reload is not `"true"` → `UiSelectorDriftError` (exit 23) naming the key; nothing reported as recorded | Integration |
+| 11 | D5 | `gflow serve` / `mcp run` holds the profile | Medium | `ProfileLockedError` exit 11 from the lease, before Chrome starts | Integration |
+| 12 | D1 | The page is not on `https://flow.google.com` after navigation (signed-out redirect, a host gflow cannot drive yet) | High | nothing read or written; `ConfigurationError` (exit 11) naming the origin served, with `gflow auth login --profile <name>` when it is a Google sign-in page | Integration |
+| 13 | D11 | The profile already holds `"true"` (accepted by hand or by an earlier run) | Medium | after the confirmation, nothing is written and the command says it was already recorded; an earlier acceptance is never cleared | Integration |
+| 14 | D10 | `GFLOW_CLI_BROWSER_VISIBILITY=headless` is set | Medium | the command still opens headed (explicit visibility); headless is unmeasured for it | Unit |
+| 15 | D12 | An acceptance is recorded | Low | one `upload_consent.recorded` event with the profile name only; the typed confirmation is never logged | Unit |
+| 16 | D13 | An MCP video tool (`gflow_extend_video`, `gflow_edit_video`) meets the dialog | High | the envelope carries `type …/upload-consent-required`, `next_action: "consent"`; the tool docstrings say to ask the owner to run the command; no MCP tool records consent | Integration (MCP) |
+| 17 | D13 | An MCP image tool (`gflow_generate_image` with a local reference, `gflow_generate_video` with a local frame, `gflow_character_create`) meets the image dialog | Medium | same envelope with the image remediation | Integration (MCP) |
+| 18 | D13 | Parity gate | High | `auth accept-upload-terms` in `_MCP_EXEMPT` with the reason: the rights affirmation is the account owner's and needs a terminal | Unit |
+| 19 | D7 | The `consent` value reaches clients | Medium | listed wherever `next_action` values are enumerated (ERRORS, OVERVIEW, MCP.md, SKILL.md, `mcp/instructions.py`); not in `RETRY_ACTIONS` | Unit (existing doc tests) |
 | 20 | D9 | After the command, a real video upload on that profile | High | no dialog; the upload request leaves the page (route abort, zero credits) | E2E (`e2e_auth`) |
 
 ## Must-cover before merge (Critical + High)
 
-1, 2, 3, 5, 6, 8, 9, 10, 16, 17, 20.
+1, 2, 3, 5, 6, 7, 8, 9, 10, 12, 16, 18, 20.
 
-## Deferred (Medium + Low — issues, not blockers)
+## Deferred (issues, not blockers)
 
-- `--revoke` (write `"false"`): add when asked.
-- A TTY prompt at the point of failure, and MCP elicitation: cut from v1 by predict.
-- Headless mode for the command: after a measurement.
-- The no-reply / unconfirmed `next_action` corrections of `MediaUploadRejectedError`: own issue
-  and PR, with #719 evidence.
+- `--revoke` (write `"false"`).
+- A prompt at the point of failure, and MCP elicitation. An automated MCP client can answer an
+  elicitation, so it would not prove the owner's consent.
+- Headless mode for the command, after a measurement.
+- `gflow doctor` reporting a profile's consent state.
+- The no-reply and unconfirmed `next_action` corrections of `MediaUploadRejectedError`, in
+  their own issue with the evidence from #719.

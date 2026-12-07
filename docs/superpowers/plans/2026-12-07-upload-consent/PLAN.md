@@ -5,37 +5,39 @@
 > commit. Base branch: `feature/upload-consent-1496` (never `develop`).
 
 **Goal:** The account owner runs `gflow auth accept-upload-terms --profile NAME` once in a
-terminal; every later automated video upload on that profile proceeds. A video upload that
-meets Flow's rights confirmation without it fails with exit 46 and `next_action: "consent"`,
-which tells an agent to ask its human.
+terminal, and every later automated video upload on that profile proceeds. A video upload
+that meets Flow's rights confirmation without it fails with exit 46 and
+`next_action: "consent"`, which tells an agent to ask the account owner.
 
 **Architecture:**
-- A new error class, `UploadConsentRequiredError`, a subclass of `MediaUploadRejectedError`.
-  It is raised only when `<flow-upload-consent-dialog>` is positively detected.
-- The page operations live in the existing adapter `api/transports/_mc_upload_consent.py`:
-  read, write and remove the key, reload, and verify.
-- The use case is a new module, `auth/upload_terms.py`. It takes the profile lease through
-  `FlowApiClient`, opens `flow.google.com`, proves Flow still uses the key, writes `"true"`,
-  reloads and verifies.
-- The CLI command lives in a new `cli_auth_upload_terms.py`, registered on the `auth` group.
-  It is CLI-only: there is no MCP twin, and the reason is recorded in the parity test.
-- No setting, no init script, and no change to the upload path itself.
+- **Error.** `UploadConsentRequiredError`, a subclass of `MediaUploadRejectedError`, raised
+  only when `<flow-upload-consent-dialog>` is positively detected. The remediation text is
+  chosen at the raise sites, which already know the noun (video or image).
+- **Adapter.** The page operations on the key go in the existing
+  `api/transports/_mc_upload_consent.py`.
+- **Use case.** `auth/upload_terms.py` opens `https://flow.google.com/` through
+  `FlowApiClient` (lease first, headed), checks the origin, reads the key, and if it is not
+  already `"true"`, writes it, reloads and verifies.
+- **CLI.** The command lives in `cli_auth_upload_terms.py` and is registered on `auth`. It is
+  CLI-only.
+- Nothing changes on the upload path except the error class it raises.
 
-**Predict verdict:** CAUTION, 4.8/10. Average 6.8, then −2 for the simpler alternative the
-devil's advocate found, which became this design. The maintainer chose the per-profile
-command and split the remaining `MediaUploadRejectedError` causes into a separate PR.
+**Predict verdict:** CAUTION, 4.8/10. The mitigations are folded into the tasks below, and the
+simpler per-profile alternative is the design adopted.
 
 **Risk register:**
 
 | Severity | Risk | Mitigation |
 |---|---|---|
-| Critical | `EXIT_CODE_MAP` is resolved with `isinstance` in order. A subclass placed below its parent exits 27 and no test fails | A unit test pins `exit_code_for(UploadConsentRequiredError())` to 46 in both exit-code modes (Task 1) |
-| Critical | An agent records consent for the owner | The command refuses without a TTY on both stdin and stdout. It needs the confirmation phrase typed, has no `--yes` flag and no MCP twin. Remediation says "the account owner runs…" |
-| High | Persistence after the browser closes is unmeasured | The Task 6 e2e reopens the profile and reads the value |
-| High | Flow renames the key, or stops reading it | Before writing, check that Flow writes its default `"false"` itself; after writing, check that `"true"` survived a reload. Either miss is exit 23, never a false "recorded" |
-| High | A different dialog is reported as consent | Exit 46 only on the `<flow-upload-consent-dialog>` element; every other dialog stays on exit 27 |
-| Medium | New `next_action` value breaks clients that switch on the known set | Listed in `docs/ERRORS.md`, `mcp/instructions.py` and the CHANGELOG as a contract change |
-| Medium | Remediation names an unmerged command (`gflow auth open`, #1790) | Not named. Reconcile when #1790 merges |
+| Critical | `EXIT_CODE_MAP` is resolved with `isinstance` in order; a subclass placed below its parent exits 27 and no test fails | Unit test pins 46 in both exit-code modes (Task 1) |
+| Critical | An agent records consent for the owner | The command needs a TTY on stdin and stdout and has the profile name typed back. No `--yes`, no MCP twin. Agent-facing docs say never to run it, including through a terminal emulator. The remediation says "the account owner runs…" |
+| Critical | Consent written into the wrong profile | `is_valid_profile_name` before the prompt; the typed confirmation is the resolved profile name |
+| High | An earlier acceptance is lost on failure | The key is never cleared: an existing `"true"` is reported, not rewritten |
+| High | Persistence after the browser closes is unmeasured | The Task 8 e2e relaunches the profile and reads the value |
+| High | Flow renames the key | Undetectable on the home page (spike arm E). It shows up as the dialog returning; the exit-46 remediation names that case, and the e2e catches it |
+| High | A different dialog is reported as consent | Exit 46 only when the consent element count rose; other dialogs stay on 27 |
+| Medium | New `next_action` value breaks clients switching on the known set | Every enumeration updated in the same PR; the CHANGELOG states the contract change |
+| Medium | Remediation names an unmerged command (`gflow auth open`, #1790) | Not named; reconcile when #1790 merges |
 
 ---
 
@@ -44,12 +46,11 @@ command and split the remaining `MediaUploadRejectedError` causes into a separat
 ### New files
 ```
 src/gflow_cli/auth/upload_terms.py
-  Use case: record the video upload acceptance in one profile (lease, verify, write, verify).
+  Use case: record the video upload acceptance in one profile.
 src/gflow_cli/cli_auth_upload_terms.py
   `gflow auth accept-upload-terms`: TTY gate, rights statement, typed confirmation.
 tests/auth/test_upload_terms.py
 tests/cli/test_auth_accept_upload_terms.py
-tests/api/transports/test_mc_upload_consent.py   (extend if it exists)
 tests/e2e/test_upload_consent_e2e.py
 ```
 
@@ -57,143 +58,187 @@ tests/e2e/test_upload_consent_e2e.py
 ```
 src/gflow_cli/_errors/flow.py          UploadConsentRequiredError
 src/gflow_cli/_errors/base.py          NextAction gains "consent"
-src/gflow_cli/errors.py                export + EXIT_CODE_MAP 46, above MediaUploadRejectedError
+src/gflow_cli/errors.py                export; EXIT_CODE_MAP 46 above MediaUploadRejectedError
 src/gflow_cli/error_docs.py            ERROR_TYPE_TO_TOPIC entry
-src/gflow_cli/api/transports/_mc_common.py         raise the subclass on positive detection (~1984)
-src/gflow_cli/api/transports/migrated_character.py raise the subclass at ~999 only if positive
-src/gflow_cli/api/transports/_mc_upload_consent.py key adapter + remediation text
+src/gflow_cli/api/transports/_mc_common.py         consent-element flag; raise the subclass
+src/gflow_cli/api/transports/migrated_character.py consent_count baseline; raise the subclass
+src/gflow_cli/api/transports/_mc_upload_consent.py key adapter; docstring; remediation
 src/gflow_cli/cli.py                   register the command on `auth`
-src/gflow_cli/mcp/instructions.py      next_action list (lines ~25, ~60)
-src/gflow_cli/mcp/video_extend_tools.py, video_edit_tools.py, tools.py   one docstring line
+src/gflow_cli/mcp/instructions.py      next_action list (~line 60)
+src/gflow_cli/mcp/video_extend_tools.py, video_edit_tools.py, tools.py (gflow_generate_image,
+  gflow_generate_video), character_tools.py   one docstring line each
 tests/mcp/test_cli_parity.py           _MCP_EXEMPT entry
 tests/cli/test_help_json.py            snapshot
-docs/ERRORS.md, docs/AUTHENTICATION.md, docs/USAGE.md, docs/BROWSER_MODES.md, docs/MCP.md,
-KNOWN_ISSUES.md (video consent entry ~920-945), skills/gflow-cli/SKILL.md, AGENTS.md (auth
-command list), CHANGELOG.md, website/docs + plugins mirrors (generated)
+tests/api/test_credit_cap.py           "3–46 by default"
+tests/api/transports/test_migrated_extend.py   consent tests (existing home of them)
+tests/e2e/conftest.py                  opt-in docstring
+docs: ERRORS.md, OVERVIEW.md, USAGE.md, AUTHENTICATION.md, BROWSER_MODES.md, MCP.md,
+  E2E_TESTING.md, DEBUGGING.md, INDEX.md; KNOWN_ISSUES.md; AGENTS.md; skills/gflow-cli/SKILL.md;
+  CHANGELOG.md; generated website/docs + plugins mirrors
 ```
 
 ---
 
-## Task 1 — The error contract (red, then green)
+## Task 1 — The error contract
 
-**What:** Add `UploadConsentRequiredError` with its own exit code and the `consent` value.
+**What:** `UploadConsentRequiredError` with exit 46 and the `consent` value.
 **Files:** `_errors/flow.py`, `_errors/base.py`, `errors.py`, `error_docs.py`, tests.
 **Steps:**
-- [ ] Red tests first, committed with the failure line in the message.
-- [ ] Class: `problem_type …/upload-consent-required`, `charged = "no"`,
-  `next_action = "consent"`, and a title. Default remediation chosen by noun (video: the
-  command; image: accept once in Flow, because it follows the account).
-- [ ] `NextAction` gains `"consent"`, kept out of `RETRY_ACTIONS`.
+- [ ] Commit the red tests first, with the failure line in the commit message.
+- [ ] The class: `problem_type …/upload-consent-required`, `charged = "no"`,
+  `next_action = "consent"`, a title, and a generic default remediation. The callers pass
+  the per-noun text.
+- [ ] `NextAction` gains `"consent"`, outside `RETRY_ACTIONS`.
 - [ ] `EXIT_CODE_MAP`: `UploadConsentRequiredError: 46`, placed above `MediaUploadRejectedError: 27`.
-- [ ] Add the `ERROR_TYPE_TO_TOPIC` entry.
+- [ ] Add the `ERROR_TYPE_TO_TOPIC` entry, plus the exit-46 rows in `docs/OVERVIEW.md` and
+  `docs/ERRORS.md` that the existing error-docs tests require.
+- [ ] `AGENTS.md`: change "3–45 by default" to "3–46" and add the 46 example. Update the
+  `tests/api/test_credit_cap.py` literal.
 
 **Tests (red first):**
-- [ ] `exit_code_for(UploadConsentRequiredError())` is 46, and 46 under `GFLOW_CLI_EXIT_CODES=2` (scenario 2).
-- [ ] The envelope has `next_action == "consent"`, `retryable is False`, `charged == "no"` (scenario 1).
-- [ ] It is an instance of `MediaUploadRejectedError`, so existing `except` clauses still catch it.
-- [ ] The existing per-class `next_action` declaration test passes (`tests/test_problem_details_extensions.py`).
-- [ ] Every problem type has a docs topic (the existing error-docs test).
+- [ ] `exit_code_for(UploadConsentRequiredError())` is 46, also under `GFLOW_CLI_EXIT_CODES=2` (scenario 2).
+- [ ] The envelope has `next_action == "consent"`, `retryable is False`, `charged == "no"`.
+- [ ] `isinstance(err, MediaUploadRejectedError)`.
+- [ ] The existing per-class `next_action` test and the error-docs tests pass.
 
 ## Task 2 — Raise it only on the consent element
 
-**What:** Route the positive detection to the new class. The generic "a dialog opened" case is unchanged.
-**Files:** `_mc_common.py` (~1940-1990), `migrated_character.py` (~995-1006), tests.
+**What:** Route the positive detection to the new class, keeping today's remediation text for now.
+**Files:** `_mc_common.py` (~1940-1990), `migrated_character.py` (~990-1010),
+`tests/api/transports/test_migrated_extend.py` and the character tests.
 **Steps:**
-- [ ] Red test: a fake page where `await_reply_or_consent` returns `None` because the consent
-  element appeared → `UploadConsentRequiredError` with the video or image remediation by noun.
-- [ ] Red test: some other dialog opened and no request was sent → `MediaUploadRejectedError`,
-  not the subclass (scenario 3).
-- [ ] Carry the "consent element seen" flag out of the wait (the existing `blocked` wording
-  branch), and raise the subclass only on it.
-- [ ] `migrated_character.py` counts generic dialogs. It raises the subclass only if the
-  consent element is among them; otherwise it keeps the parent.
+- [ ] Red: the consent element appears and no request left the page → the subclass, video
+  wording for a video upload and image wording for an image one (scenarios 1, 4).
+- [ ] Red: another dialog opened and no request left the page → the parent class
+  (scenario 3), including the timeout branch where the generic dialog count rose.
+- [ ] `_mc_common.toolbar_upload`: carry a "consent element seen" flag out of
+  `await_reply_or_consent`. In the timeout branch, also check `consent_count` against its
+  baseline before choosing the class.
+- [ ] `migrated_character._create_attempt`: take a `consent_count` baseline next to the
+  dialog baseline, and raise the subclass only when the consent count rose.
 
 ## Task 3 — The key adapter
 
-**What:** Page operations on `flow-video-upload-consent-dismissed`, next to `UPLOAD_CONSENT_DIALOG`.
-**Files:** `_mc_upload_consent.py`, `tests/api/transports/test_mc_upload_consent.py`.
+**What:** Page operations on `flow-video-upload-consent-dismissed`.
+**Files:** `_mc_upload_consent.py`; tests in `tests/api/transports/test_migrated_extend.py` (or
+a new `test_mc_upload_consent.py`).
 **Steps:**
-- [ ] `VIDEO_CONSENT_KEY` constant; `read_video_consent(page)`; `write_video_consent(page)`
-  (sets `"true"`); `clear_video_consent(page)`. The JavaScript touches only that key.
-- [ ] Remediation: `VIDEO_CONSENT_REMEDIATION` names
-  `gflow auth accept-upload-terms --profile <name>`, says the account owner must run it, and
-  keeps the manual Chrome path as the fallback.
+- [ ] `VIDEO_CONSENT_KEY`; `read_video_consent(page) -> str | None`; `write_video_consent(page)`
+  (sets `"true"`). There is no clear helper, and the JavaScript calls only `getItem` /
+  `setItem` on that key.
+- [ ] Update the module docstring: gflow never accepts on its own; the account owner's
+  command records it.
 
-**Tests:** read/write/clear against a fake page that records the `evaluate` script; the
-remediation names the command and the word "owner".
+**Tests:** a fake page records the evaluated scripts, and the test asserts the only key named is `VIDEO_CONSENT_KEY`.
 
 ## Task 4 — The use case
 
-**What:** `auth/upload_terms.py::accept_video_upload_terms(profile_dir, *, client_factory)`.
+**What:** `auth/upload_terms.py::accept_video_upload_terms(profile_dir) -> bool`, which
+returns `True` if it wrote the value and `False` if the value was already recorded.
 **Steps:**
-- [ ] Red tests with a fake client/page (scenarios 9, 10, 11, 12, 13, 15).
-- [ ] Open through `FlowApiClient` (lease first, headed), navigate to `https://flow.google.com/`.
-- [ ] Served host is not `flow.google.com` → exit 39, naming the host it was served.
-- [ ] Clear the key, reload. If Flow did not write `"false"` → `UiSelectorDriftError` (exit 23)
-  naming the key (Flow no longer uses it).
-- [ ] Write `"true"`, reload. If the value read back is not `"true"` → exit 23.
-- [ ] Log `upload_consent.recorded` with the profile name only.
-- [ ] Return a small result: profile, value, host.
+- [ ] Red tests with a fake client and page for scenarios 10, 11, 12, 13, 14 and 15.
+- [ ] Open through `FlowApiClient(profile_dir=…, visibility=BrowserVisibility.HEADED)`, which
+  takes the lease before Chrome. Then `goto("https://flow.google.com/")`.
+- [ ] Origin check after navigation. If the origin is not `https://flow.google.com`, raise
+  `ConfigurationError` (exit 11) naming the origin served. A Google sign-in origin points to
+  `gflow auth login --profile <name>`.
+- [ ] Read the key. If it is `"true"`, return `False`.
+- [ ] Otherwise write `"true"`, reload and read again. If the value is not `"true"`, raise
+  `UiSelectorDriftError` (exit 23) naming the key.
+- [ ] Log `upload_consent.recorded` with the profile name only, and return `True`.
 
 ## Task 5 — The CLI command
 
-**What:** `gflow auth accept-upload-terms --profile NAME [--json]`.
+**What:** `gflow auth accept-upload-terms --profile NAME`.
 **Files:** `cli_auth_upload_terms.py`, `cli.py` (one `add_command`), tests.
 **Steps:**
-- [ ] Red CLI tests (scenarios 5, 6, 7, 19).
-- [ ] Refuse with exit 2 before anything else unless both stdin and stdout are a TTY. The
-  message says the account owner must run it in a terminal.
-- [ ] Print the rights statement (it affirms YOU hold the rights to every video gflow uploads
-  on this profile). Require the profile name to be typed back as confirmation. A mismatch
-  aborts with exit 2 and writes nothing. There is no `--yes`.
-- [ ] Profile resolution through `_resolve_profile` (existing errors).
-- [ ] Output: one line, or `--json` with `{profile, recorded: true, host}`.
-- [ ] `tests/cli/test_help_json.py` snapshot updated.
+- [ ] Red CLI tests for scenarios 5, 6 and 7. The TTY checks are injectable helpers: reuse
+  the stdin helper pattern in `cli_media.py:28` and `cli_config.py:195`, and add a stdout
+  twin, so `CliRunner` can drive both branches.
+- [ ] Order: (1) both stdin and stdout are a TTY, else exit 2 with "the account owner must
+  run this in a terminal". (2) `is_valid_profile_name`, else exit 2. (3) Resolve the
+  profile; a missing one gives the existing exit 11. (4) Print the rights statement.
+  (5) Prompt for the profile name, mismatch → exit 2. (6) Call the use case.
+- [ ] The rights statement says:
+  - it affirms that the account owner holds the rights to every video gflow uploads with
+    this profile;
+  - it is stored in the profile and stays there, and covers every later upload by any gflow
+    process on it (CLI, `serve`, `mcp run`, agents) with no further prompt;
+  - it is tied to the profile, not to the Google account;
+  - gflow has no command to undo it yet; it can be undone by hand by clearing the key in
+    that profile's Chrome.
+- [ ] Output: one line, either "recorded" or "already recorded". No `--json`.
+- [ ] Update the `tests/cli/test_help_json.py` snapshot.
 
-## Task 6 — MCP surface (task 5 exists, so this one does too)
+## Task 6 — Remediation text
 
-**What:** No twin, and the error is visible to MCP callers.
-**Files:** `tests/mcp/test_cli_parity.py`, `mcp/instructions.py`, the three tool docstrings.
+**What:** Now that the command exists, point the errors at it.
+**Steps:**
+- [ ] `VIDEO_CONSENT_REMEDIATION`: "the account owner runs
+  `gflow auth accept-upload-terms --profile <name>` in a terminal". The manual Chrome path
+  stays as the fallback. Add: "if it was already run on this profile, Flow changed where it
+  keeps the acceptance; report it" (scenario 9).
+- [ ] Image wording unchanged in substance: accept once in Flow; the acceptance follows the account.
+- [ ] Tests: the video text names the command and the owner; the image text does not name the command.
+
+## Task 7 — MCP surface
+
+**What:** No twin, and the error reaches MCP callers.
 **Steps:**
 - [ ] `_MCP_EXEMPT["auth accept-upload-terms"]`: the rights affirmation is the account
-  owner's and needs a terminal; an MCP client must not make it (scenario 17).
-- [ ] `mcp/instructions.py`: add `consent` to the `next_action` list: "ask the account owner,
-  do not retry".
-- [ ] `gflow_extend_video`, `gflow_edit_video`, `gflow_generate_video`: one docstring line
-  saying exit 46 / `next_action: "consent"` means ask the owner to run the command.
-- [ ] Test: an MCP tool call whose transport raises the error returns the envelope with
-  `type` and `next_action` (scenario 16).
-- [ ] Six mirror axes per `skills/check/SKILL.md` step 1b.
+  owner's and needs a terminal (scenario 18).
+- [ ] `mcp/instructions.py` (~60): add `consent` = "ask the account owner; do not retry; never
+  run `gflow auth accept-upload-terms` yourself".
+- [ ] Docstrings: `gflow_extend_video` and `gflow_edit_video` get the video line;
+  `gflow_generate_image`, `gflow_generate_video` and `gflow_character_create` get the image line.
+- [ ] Tests: an MCP call whose transport raises the error returns the envelope's `type` and
+  `next_action`, for one video tool and one image tool (scenarios 16, 17).
+- [ ] Check the six mirror axes per `skills/check/SKILL.md` step 1b. Axis E: no capability
+  row changes; `gflow doctor` support is deferred.
 
-## Task 7 — E2E (zero credits, `e2e_auth`, probe profile)
+## Task 8 — E2E (zero credits, `e2e_auth`, probe profile)
 
-**What:** `tests/e2e/test_upload_consent_e2e.py`, opt in with `GFLOW_CLI_E2E_RUN_CONSENT=1`
-(it changes the probe profile's consent).
+**What:** `tests/e2e/test_upload_consent_e2e.py`, opt-in `GFLOW_CLI_E2E_RUN_CONSENT=1`
+(it changes the probe profile's consent), using `GFLOW_CLI_E2E_PROFILE` and
+`GFLOW_CLI_E2E_PROJECT`.
 **Steps:**
-- [ ] Setup: clear the key on the probe profile, using the adapter.
-- [ ] A video upload in a fresh project, with the upload route aborted → exit 46 envelope (scenario 1).
-- [ ] Run the use case (the command's core; the TTY gate is covered offline).
-- [ ] Close, relaunch, read the key: `"true"` (scenario 8).
-- [ ] The same video upload, route aborted → the request left the page, no dialog (scenario 20).
-- [ ] Teardown: clear the key to restore the probe state; delete the project.
-- [ ] Record the run in the PR. Headless stays off for the command until a separate measurement (scenario 14).
+- [ ] Read the key's original value. A `finally` restores it, relaunching the profile if the
+  browser died.
+- [ ] Set `"false"`. Call `_mc_upload_video._upload` in-process with the upload route aborted,
+  and expect `UploadConsentRequiredError` with `exit_code_for(...) == 46` (scenario 1).
+- [ ] Run the real command through `CliRunner` with the TTY helpers patched to `True` and
+  `input="<profile>\n"`, then assert exit 0 and the output.
+- [ ] Relaunch the profile and read the key: `"true"` (scenario 8).
+- [ ] Upload again with the route aborted: the request left the page and no dialog appeared (scenario 20).
+- [ ] Document the opt-in in `AGENTS.md` (e2e opt-in list), `docs/E2E_TESTING.md` and the
+  `tests/e2e/conftest.py` docstring.
+- [ ] Run it, and paste the result into the PR with account identifiers redacted.
 
-## Task 8 — Docs
+## Task 9 — Docs
 
-- [ ] `docs/ERRORS.md`: exit 46 row, the `consent` row in the `next_action` table, problem type.
-- [ ] `docs/AUTHENTICATION.md` + `docs/USAGE.md`: the command, the one-time per-profile
-  nature, that it covers video only, and that there is no revoke yet.
-- [ ] `docs/BROWSER_MODES.md`: the command is headed.
-- [ ] `docs/MCP.md`: CLI-only, and why.
-- [ ] `KNOWN_ISSUES.md` video consent entry: the command first, the manual path second.
-- [ ] `skills/gflow-cli/SKILL.md`, the `AGENTS.md` auth list, the CHANGELOG (Added: the
-  command; Changed: exit 46 / `consent` as a contract change for scripts matching 27).
+- [ ] `docs/ERRORS.md`: the `consent` row in the `next_action` table, the problem type, and
+  the 46 row (if not already added in Task 1).
+- [ ] `docs/OVERVIEW.md`: the `consent` row in the `next_action` decision table.
+- [ ] `docs/USAGE.md`: the command section and the exit-code table row for 46.
+- [ ] `docs/AUTHENTICATION.md`: the command — one time per profile, video only, no revoke yet,
+  how to undo it by hand.
+- [ ] `docs/BROWSER_MODES.md` and the AGENTS.md "Browser use" list: the command is headed.
+- [ ] `docs/MCP.md`: the `next_action` list (~391) gains `consent`; the command is CLI-only, and why.
+- [ ] `skills/gflow-cli/SKILL.md`: the `next_action` list (~356), and "never run
+  `accept-upload-terms` for the owner, including through a terminal emulator".
+- [ ] `docs/DEBUGGING.md` (~128): add exit 46 next to the exit-27 class.
+- [ ] `docs/INDEX.md`: an exit-46 row and a row for the spike record.
+- [ ] `KNOWN_ISSUES.md`, the video consent entry: the command first, the manual path second.
+- [ ] `AGENTS.md`: add the command to the auth command list.
+- [ ] `CHANGELOG.md`. Added: the command. Changed: an upload refused at the consent dialog
+  now exits 46 with `next_action: "consent"` (it was 27, `fix_input`), a contract change for
+  scripts matching 27.
 - [ ] Regenerate the `website/docs` and plugin mirrors.
 
-## Task 9 — Gates, council, sonar
+## Task 10 — Gates, council, sonar
 
 - [ ] `/gflow:check` green.
-- [ ] `/gflow:branch-review` + `/code-review xhigh` + `/ponytail-review xhigh`, re-run after every fix commit.
+- [ ] `/gflow:branch-review`, `/code-review xhigh` and `/ponytail-review xhigh`, re-run after every fix commit.
 - [ ] Draft PR (`Closes #1496`), then `/gflow:sonar`, then the merge gate.
 
 ---
@@ -203,20 +248,24 @@ remediation names the command and the word "owner".
 - [ ] All task steps checked off
 - [ ] `/gflow:check` green (ruff / format / pyright / pytest ≥ 90 % coverage, 95 % target)
 - [ ] `CHANGELOG.md` `[Unreleased]` updated
-- [ ] Docs updated (Task 8)
-- [ ] Every Critical and High scenario from SCENARIO.md covered by a test
+- [ ] Docs updated (Task 9)
+- [ ] Every Critical and High scenario in SCENARIO.md covered by a test
 - [ ] Task 1's red tests failed on the unfixed code
-- [ ] E2E (Task 7) run and pasted, account identifiers redacted
+- [ ] E2E (Task 8) run and pasted, account identifiers redacted
 - [ ] Worktree clean
 
 ## Decision log
 
 | Date | Decision | Why | Rejected |
 |---|---|---|---|
-| 2026-12-07 | Write the key, never click the dialog | Spike: the key is the gate, read at page load; clicking needs locale-bound anchors | Clicking "I agree, do not show again" |
-| 2026-12-07 | Per-profile one-shot command | Consent belongs to one Google account; Flow keeps `"true"` in the profile forever; #1496 item 3 | Global `GFLOW_CLI_ACCEPT_VIDEO_UPLOAD_CONSENT` (consents for every account; turning it off revokes nothing; settings cache) |
-| 2026-12-07 | TTY + typed confirmation, no `--yes`, no MCP twin | The affirmation must be the owner's, not an agent's (#719) | MCP elicitation (automated clients can answer), per-call MCP parameter |
-| 2026-12-07 | Exit 46 + `next_action: "consent"` only on the consent element | An agent can tell "ask the owner" from "fix your file" | Reusing `fix_input`; keeping 27 |
-| 2026-12-07 | No-reply / unconfirmed `next_action` fixes in a separate PR | Unrelated to consent; the no-reply cause is open in #719 | Four-way split in this PR |
-| 2026-12-07 | No revoke, no TTY prompt at failure | YAGNI for v1 | `--revoke`, failure-time y/N prompt |
-| 2026-12-07 | Command headed | Headless persistence unmeasured (BROWSER_MODES rule) | Headless under `auto` |
+| 2026-12-07 | Write the key, never click the dialog | The key is the gate and is read at page load; clicking needs locale-bound anchors | Clicking "I agree, do not show again" |
+| 2026-12-07 | Per-profile one-shot command | Consent belongs to one Google account; Flow keeps `"true"` in the profile until cleared; #1496 item 3 | A global setting: it consents for every account on the machine, turning it off revokes nothing, and a cached setting is not seen by a running server |
+| 2026-12-07 | Terminal plus typed profile name; no `--yes`; no MCP twin | The affirmation must come from the account owner, not an agent (#719). A terminal is a speed bump, not a lock: defeating it on purpose with a terminal emulator is deliberate, and agent-facing docs forbid it | MCP elicitation (an automated client can answer it); a per-call MCP parameter; a fixed phrase (no more effort to automate, and it loses the profile binding) |
+| 2026-12-07 | Home page, no project | Spike arms E-F: a value written there is honoured by the editor | Opening a project (needs one; creates state) |
+| 2026-12-07 | Never clear the key; report an existing `"true"` | A failure must not lose an acceptance given by hand | A clear-then-reload check that Flow writes its default (it does not on the home page, spike arm E) |
+| 2026-12-07 | Exit 46 + `consent` only on the consent element | Lets an agent tell "ask the owner" from "fix your file" | Reusing `fix_input`; keeping 27 |
+| 2026-12-07 | Origin check → exit 11 | The value must land on `https://flow.google.com`; exit 11 is the existing code for "gflow cannot drive this host" | Exit 39 (it means Flow showed its no-access screen) |
+| 2026-12-07 | No `--json`, no result object | A terminal-only command has no machine caller | JSON output |
+| 2026-12-07 | No-reply and unconfirmed `next_action` fixes in a separate PR | Unrelated to consent; the no-reply cause is open in #719 | A four-way split in this PR |
+| 2026-12-07 | No revoke, no prompt at the point of failure, no `doctor` row | Not needed for v1 | `--revoke`, a y/N prompt when an upload fails, a `doctor` consent finding |
+| 2026-12-07 | The command opens headed | Headless persistence is unmeasured (BROWSER_MODES rule) | Headless under `auto` |
