@@ -10,7 +10,7 @@ The files to copy are in [`examples/avatar-video/`](https://github.com/ffroliva/
 
 | Requirement | Why |
 |---|---|
-| A Google account with Flow access and about 50 Flow credits | Three video takes with `omni-1.2-flash` cost about 3 credits per second: 15 + 15 + 18 = 48 credits. Images use the daily image quota, not credits. |
+| A Google account with Flow access and 48 Flow credits | `--max-credits` caps the three video takes at 15 + 15 + 18 = 48 credits, so a run cannot spend more. Flow has quoted `omni-1.2-flash` at about 1 credit per second, so the takes usually cost less. Images use the daily image quota, not credits. |
 | Python 3.11+ and gflow-cli 0.115.0 or later, with the `chain` extra | `uv tool install "gflow-cli[chain]"` or `pip install "gflow-cli[chain]"`. The extra adds PyAV, which `gflow video assemble` needs to join the takes. |
 | A signed-in gflow profile | `gflow auth login --browser chrome`, once per account |
 | ffmpeg and ffprobe on `PATH` | The completeness and lip-sync checks read the takes with them. |
@@ -34,7 +34,7 @@ gflow doctor
 |---|---|---|---|
 | Portrait and teaser still | Nano Banana 2 (`nano2`) on Flow | `gflow image t2i` | Image quota |
 | Character: face, voice, personality | Flow Characters, voice Sulafat | `gflow character create` | None |
-| Three spoken takes | Veo Omni 1.2 Flash (`omni-1.2-flash`), reference-to-video | `gflow video r2v --reference-entity` | About 3 credits per second |
+| Three spoken takes | Veo Omni 1.2 Flash (`omni-1.2-flash`), reference-to-video | `gflow video r2v --reference-entity` | Flow's quote, capped at 48 credits in total |
 | Lip-sync and completeness check | ffmpeg and `clip_qa.py` | none | None |
 | Joining the takes | PyAV (FFmpeg) | `gflow video assemble` | None |
 | TV graphics (optional) | Remotion 4 | none | None |
@@ -56,7 +56,7 @@ examples/avatar-video/
 Run it all at once, from the root of a gflow-cli checkout:
 
 ```bash
-PROFILE=my-profile OUT=avatar-out GFLOW_REPO="$PWD" bash examples/avatar-video/make_video.sh
+PROFILE=my-profile OUT=avatar-out bash examples/avatar-video/make_video.sh
 ```
 
 A step whose output file already exists is skipped, so a re-run after a failure does not pay again for a take that was saved. If Flow billed a take but the download failed, recover the clip with `gflow data media <id> --check` and `gflow download <id>` before re-running. The script stops before joining the takes when the lip-sync check reports `DRIFT` or `REFUSED`; it does not check that every word was spoken or that the take ends on a silent hold, so watch each take (step 6) before you use the cut. It rebuilds the cut whenever a take is newer than it. The prompt files describe Avalyn; to use another name, set `AVATAR_NAME` and edit the prompts to match.
@@ -64,7 +64,7 @@ A step whose output file already exists is skipped, so a re-run after a failure 
 The steps below explain what the script does and how to change it. Run their commands from the same checkout root, in one shell:
 
 ```bash
-export GFLOW_REPO="$PWD" P=examples/avatar-video/prompts
+export P=examples/avatar-video/prompts
 mkdir -p avatar-out
 ```
 
@@ -89,7 +89,7 @@ gflow character create --project "$PROJECT" --name Avalyn \
 ENTITY=$(python3 -c 'import json; print(json.load(open("avatar-out/character.json"))["character"]["entity_id"])')
 ```
 
-`gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The video used the teaser still from step 3 for this, on a second account.
+`gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The video used the teaser still from step 3 for this.
 
 ## 3. Make a teaser still
 
@@ -133,7 +133,7 @@ take 3 6 18
 Two checks, both deterministic:
 
 1. **The line is complete.** The last half second of the take should be close to silent (a silent hold), not speech. `ffmpeg -i avatar-out/tk01.mp4 -af silencedetect=noise=-32dB:d=0.25 -f null -` shows where speech ends. A take can also drop its last words and still end in silence, so listen to it against the prompt's line.
-2. **The lips are in sync.** `python3 "$GFLOW_REPO/skills/video-production/clip_qa.py" avatar-out` checks every take in the folder and prints, per take, a verdict (`fluid`, `DRIFT` or `CHECK`) followed by `sync=<lag>s r=<correlation>`, or `REFUSED` when a take is truncated or has no audio (re-download or regenerate it). It accepts a lag from −0.045 s to +0.125 s when `r` is at least 0.3. It judges a file as a single take only when its name is two letters and two digits (`tk01.mp4`), which is why the takes are named that way; the cut is skipped. When `r` is below 0.3, as on a wide shot where the face is small, the verdict ignores sync and can still say `fluid`: read `r` yourself, and watch that take.
+2. **The lips are in sync.** `python3 skills/video-production/clip_qa.py avatar-out` checks every take in the folder and prints, per take, a verdict (`fluid`, `DRIFT` or `CHECK`) followed by `sync=<lag>s r=<correlation>`, or `REFUSED` when a take is truncated or has no audio (re-download or regenerate it). It accepts a lag from −0.045 s to +0.125 s when `r` is at least 0.3. It judges a file as a single take only when its name is two letters and two digits (`tk01.mp4`), which is why the takes are named that way; the cut is skipped. When `r` is below 0.3, as on a wide shot where the face is small, the verdict ignores sync and can still say `fluid`: read `r` yourself, and watch that take.
 
 A take with the audio late by `<lag>` seconds is fixed without a new generation:
 
@@ -168,7 +168,7 @@ Remotion's own audio track measured 43 ms late on this composition; after step 4
 
 ## Let an agent do it
 
-With the MCP server connected (`gflow mcp setup`), an assistant such as Claude Code, Cursor or Codex can run the same steps from a request like:
+With the MCP server connected (`gflow mcp setup`), an assistant such as Claude Code, Cursor or Codex can create the character, generate the takes and join them from a request like the one below. The lip-sync check is `clip_qa.py` in this repository, not an MCP tool, so that step needs an assistant with a shell and a checkout.
 
 > Create a character called Avalyn from a front-on portrait, give her the Sulafat voice, and make three 5 to 6 second takes from three angles where she introduces gflow. Cap each take at 18 credits, check the lip sync of every take, and join them.
 
