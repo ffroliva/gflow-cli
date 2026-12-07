@@ -77,15 +77,13 @@ def playwright_profile(tmp_path: Path, cookie_url: str, chrome_exe: str) -> Path
     return profile
 
 
-def _bare_chrome_cookie_value(chrome_exe: str, profile: Path, *, mock_keychain: bool) -> str | None:
+def _bare_chrome_cookie_value(chrome_exe: str, profile: Path) -> str | None:
     """Launch Chrome the way gflow's fallback does and read the cookie back over CDP."""
     from playwright.sync_api import sync_playwright
 
     from gflow_cli.auth.real_chrome import _build_chrome_args
 
     args = _build_chrome_args(chrome_exe, profile, headless=False)
-    if not mock_keychain:
-        args.remove("--use-mock-keychain")
     # Swap the Flow URL for a blank page and open a CDP port, for this test only.
     args[-1:] = ["--remote-debugging-port=0", "about:blank"]
     port_file = profile / "DevToolsActivePort"
@@ -112,14 +110,5 @@ def _bare_chrome_cookie_value(chrome_exe: str, profile: Path, *, mock_keychain: 
 def test_bare_chrome_reads_a_playwright_cookie_with_the_mock_keychain(
     chrome_exe: str, playwright_profile: Path
 ) -> None:
-    value = _bare_chrome_cookie_value(chrome_exe, playwright_profile, mock_keychain=True)
+    value = _bare_chrome_cookie_value(chrome_exe, playwright_profile)
     assert value == COOKIE_VALUE
-
-
-def test_bare_chrome_without_the_mock_keychain_is_observed(
-    chrome_exe: str, playwright_profile: Path
-) -> None:
-    """Observation only, printed under ``-rA``: the cookie read back as None on the first
-    macos-latest run, but one runner is not enough to assert it."""
-    value = _bare_chrome_cookie_value(chrome_exe, playwright_profile, mock_keychain=False)
-    print(f"#1787 without --use-mock-keychain: cookie value read back = {value!r}")

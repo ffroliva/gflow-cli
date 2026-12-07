@@ -586,7 +586,7 @@ jobs:
 
       - name: Test-count guard (keychain parity ran, not skipped)
         if: runner.os == 'macOS'
-        run: uv run python scripts/ci/check_test_count.py pytest-keychain.xml 2
+        run: uv run python scripts/ci/check_test_count.py pytest-keychain.xml 1
 
   # ── Browser-engine contract (#1319) ────────────────────────────────────────
   # patchright 1.61.2 counted 0 for `.last` on a single match, and no job saw it:

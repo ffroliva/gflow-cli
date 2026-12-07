@@ -1128,9 +1128,9 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                     "login` cannot clear: open Chrome by hand on the profile directory "
                     '(chrome --user-data-dir="<profile dir>" --password-store=basic '
                     "https://flow.google.com/ on Linux, adding --use-mock-keychain on macOS "
-                    "so Chrome reads gflow's saved sign-in, #222, #1787), click "
-                    "through, finish Google's \"Confirm it's you\", wait for the app, close "
-                    "Chrome and re-run. See KNOWN_ISSUES."
+                    "so Chrome reads gflow's saved sign-in, #222, #1787; Chrome ignores both "
+                    "on Windows), click through, finish Google's \"Confirm it's you\", wait "
+                    "for the app, close Chrome and re-run. See KNOWN_ISSUES."
                 ),
                 retryable=False,
                 charged="no",  # a balance read spends nothing
