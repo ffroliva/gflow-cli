@@ -1,3 +1,7 @@
+---
+description: "gflow movie turns one TOML manifest into a sequence of Veo clips that keep the same characters, face and voice, across every scene. The manifest reference."
+---
+
 # Movie — multi-scene, character-consistent films
 
 `gflow movie` turns a single TOML manifest into a sequence of generated video

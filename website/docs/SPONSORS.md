@@ -1,3 +1,7 @@
+---
+description: "Sponsor gflow-cli, the open-source MCP server and CLI for Google Flow kept working by one maintainer, and see who funds its upkeep and live testing."
+---
+
 # Sponsors
 
 <!-- sponsors-gold:start -->

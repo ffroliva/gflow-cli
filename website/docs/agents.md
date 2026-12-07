@@ -1,3 +1,7 @@
+---
+description: "Drive gflow-cli from an AI assistant: connect Claude Code, Cursor, Codex or VS Code through its MCP server, with CLI-to-MCP parity enforced in CI."
+---
+
 # Let your assistant drive it
 
 gflow-cli is built to be driven by an AI assistant. It ships an **MCP server**, so Claude Code, Cursor, Codex, or VS Code connects to it natively — no pasting docs, no copying commands back and forth. CLI-to-MCP parity is enforced in CI: anything the terminal can do, your assistant can do.

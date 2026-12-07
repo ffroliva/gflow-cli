@@ -1,3 +1,7 @@
+---
+description: "The gflow-cli command reference: every command and option for auth, image, video, character, movie, data, MCP and serve, with examples and exit codes."
+---
+
 # Usage
 
 CLI command reference. For environment variables see [CONFIGURATION](CONFIGURATION.md). For auth see [AUTHENTICATION](AUTHENTICATION.md).

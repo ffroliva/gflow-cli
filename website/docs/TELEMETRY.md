@@ -1,3 +1,7 @@
+---
+description: "What gflow-cli telemetry collects: local command counters and one weekly report with no install or account identifier, and how to turn uploads off."
+---
+
 # Usage data and privacy notice
 
 gflow-cli counts command use locally, then sends one small report of weekly totals after you have seen

@@ -1,3 +1,7 @@
+---
+description: "A recipe for film character and prop sheets with gflow-cli: generate the first image with image t2i, then carry its look into the next ones with image i2i."
+---
+
 # Make images for a film template with gflow
 
 A film template supplies the brief, image sizes and filenames. Use `gflow image t2i` for the first character or prop sheet and `gflow image i2i` to carry its look into the next one. Each call uses the signed-in Google account's image quota. Image generation spends no Veo video credits.

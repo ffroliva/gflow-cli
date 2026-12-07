@@ -1,3 +1,7 @@
+---
+description: "Persistent Agent-Mode instruction cards in gflow-cli: the --instruction flag, the gflow instructions commands, movie.toml blocks and the matching MCP tools."
+---
+
 # Agent Instructions — project brief cards for Google Flow's Agent Mode
 
 > **Status.** The ephemeral `-i / --instruction` flag on `gflow image t2i` / `i2i`

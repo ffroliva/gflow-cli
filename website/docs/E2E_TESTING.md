@@ -1,3 +1,7 @@
+---
+description: "How gflow-cli tests against the live Google Flow API: the layered strategy, the cost of each end-to-end marker, how to run each layer and how to add tests."
+---
+
 # E2E Testing Strategy
 
 `gflow-cli` tests the real Google Flow API by necessity — the project drives a

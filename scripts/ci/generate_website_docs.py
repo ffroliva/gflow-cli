@@ -14,7 +14,8 @@ Keep the two in sync.
 Relative links are resolved against the canonical file: a link to a published page becomes
 a site-relative path, and a link to any other repository file or directory becomes an absolute
 GitHub URL on ``develop``, the default branch. ``--check`` reports, as ``UNRESOLVED-LINK``, any
-published page that still holds a relative link resolving to no published file.
+published page that still holds a relative link resolving to no published file, and as
+``MISSING-DESCRIPTION`` / ``DESCRIPTION-LENGTH`` any page without its own meta description.
 
 Usage:
     python scripts/ci/generate_website_docs.py           # write the mirror
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import bisect
 import html
+import json
 import os
 import posixpath
 import re
@@ -99,6 +101,146 @@ FILE_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
         ),
     ),
 }
+
+# Each mirrored page's meta description, written into its front matter (Material reads
+# `page.meta.description`). Without one every page falls back to `site_description`, and search
+# engines report the duplicates. Site-only pages carry the same field by hand. `--check` fails on
+# any published page whose description is missing or outside DESCRIPTION_LENGTH.
+DESCRIPTION_LENGTH = range(120, 161)
+DESCRIPTIONS: dict[str, str] = {
+    "ACCOUNT_SAFETY.md": (
+        "How gflow-cli limits account risk when it automates Google Flow: human-like pacing, "
+        "loud failures instead of retries, and honest reports when Google blocks."
+    ),
+    "ARCHITECTURE.md": (
+        "How gflow-cli is organised: a modular monolith with CLI and MCP interfaces, transports "
+        "for Google Flow, a local catalog, and the rules between modules."
+    ),
+    "AUTHENTICATION.md": (
+        "How gflow-cli signs in to Google Flow: one browser login, a reusable profile, headless "
+        "renewal, several accounts, and how to revoke a saved session."
+    ),
+    "BROWSER_MODES.md": (
+        "When gflow-cli opens a browser: headless Chrome only to mint reCAPTCHA tokens, a visible "
+        "window for Flow interface surfaces, and the mode of each command."
+    ),
+    "CAPABILITIES.md": (
+        "What gflow-cli can and cannot drive on Google Flow, declared by gflow capabilities so "
+        "agents and pipelines can plan instead of learning by failing."
+    ),
+    "CHARACTER.md": (
+        "Reusable Google Flow Characters with gflow-cli: create a face and voice once, attach it "
+        "to Veo video and images, and keep the same actor across scenes."
+    ),
+    "CONFIGURATION.md": (
+        "Every gflow-cli setting: CLI flags, GFLOW_CLI_ environment variables and .env files, "
+        "their precedence and defaults, and how gflow config reads and writes them."
+    ),
+    "DATA_LAYER.md": (
+        "The gflow-cli local SQLite catalog: what it records for every image, batch and video, "
+        "how to query it, and how to sync it with your Google Flow projects."
+    ),
+    "DEBUGGING.md": (
+        "Where to look when gflow-cli breaks: structured logs, gflow doctor, saved incident "
+        "evidence and the tools for diagnosing a failed Google Flow request."
+    ),
+    "DEVELOPMENT.md": (
+        "The gflow-cli development process for contributors: branching model, pull request "
+        "protocol, quality and end-to-end gates, and the signed release pipeline."
+    ),
+    "E2E_TESTING.md": (
+        "How gflow-cli tests against the live Google Flow API: the layered strategy, the cost of "
+        "each end-to-end marker, how to run each layer and how to add tests."
+    ),
+    "ERRORS.md": (
+        "The gflow-cli error reference: RFC 9457 Problem Details from the CLI and MCP server, "
+        "stable exit codes per error class, and the recovery step for each."
+    ),
+    "EXTERNAL_STORAGE.md": (
+        "Write gflow-cli images and videos straight to Google Cloud Storage, Amazon S3 or an "
+        "S3-compatible bucket such as MinIO by setting GFLOW_CLI_STORAGE_URI."
+    ),
+    "FILM_IMAGE_RECIPE.md": (
+        "A recipe for film character and prop sheets with gflow-cli: generate the first image "
+        "with image t2i, then carry its look into the next ones with image i2i."
+    ),
+    "INSTRUCTIONS.md": (
+        "Persistent Agent-Mode instruction cards in gflow-cli: the --instruction flag, the gflow "
+        "instructions commands, movie.toml blocks and the matching MCP tools."
+    ),
+    "KNOWN_ISSUES.md": (
+        "Known gflow-cli issues: behaviour that is broken, surprising or limited by design when "
+        "driving Google Flow, each with its workaround and tracking issue."
+    ),
+    "MCP.md": (
+        "The gflow-cli MCP server connects Claude Code, Cursor, Codex and VS Code to Google Flow "
+        "for Veo video and Nano Banana images: tools, transports and security."
+    ),
+    "MEDIA_LIBRARY.md": (
+        "How Google Flow stores, names and lists project media, and the pitfalls gflow-cli found "
+        "while driving it, reverse-engineered from live observation."
+    ),
+    "MOVIE.md": (
+        "gflow movie turns one TOML manifest into a sequence of Veo clips that keep the same "
+        "characters, face and voice, across every scene. The manifest reference."
+    ),
+    "OVERVIEW.md": (
+        "A one-page brief for agents using gflow-cli: the CLI and MCP surfaces, JSON envelopes, "
+        "exit codes, and what to read when a Google Flow call fails."
+    ),
+    "PROMPT_EXPANSION.md": (
+        "The creative-director tool in gflow-cli rewrites a terse prompt into a vivid one with "
+        "Google's five-component formula, through any OpenAI-compatible model."
+    ),
+    "SECURITY.md": (
+        "gflow-cli security: the threat model for a local CLI that holds Google session cookies, "
+        "how secrets are stored and redacted, and how to report a vulnerability."
+    ),
+    "SPONSORS.md": (
+        "Sponsor gflow-cli, the open-source MCP server and CLI for Google Flow kept working by "
+        "one maintainer, and see who funds its upkeep and live testing."
+    ),
+    "TELEMETRY.md": (
+        "What gflow-cli telemetry collects: local command counters and one weekly report with no "
+        "install or account identifier, and how to turn uploads off."
+    ),
+    "TOOLS.md": (
+        "gflow-cli tools: TOML-defined prompt transforms, the CLI analogue of Google Flow's Tools "
+        "menu, run with gflow tools or --tool on a generation command."
+    ),
+    "USAGE.md": (
+        "The gflow-cli command reference: every command and option for auth, image, video, "
+        "character, movie, data, MCP and serve, with examples and exit codes."
+    ),
+    "USER_GUIDE.md": (
+        "Task-oriented gflow-cli walkthroughs: sign in, then generate Veo video and Nano "
+        "Banana images on Google Flow from the terminal, in batches or with characters."
+    ),
+}
+
+
+def _front_matter(dest_name: str) -> str:
+    """The YAML front matter carrying ``dest_name``'s description, or "" when it has none."""
+    if dest_name not in DESCRIPTIONS:
+        return ""
+    # A JSON string is a valid double-quoted YAML scalar, so no character needs escaping by hand.
+    return f"---\ndescription: {json.dumps(DESCRIPTIONS[dest_name], ensure_ascii=False)}\n---\n\n"
+
+
+_DESCRIPTION_LINE = re.compile(
+    r'\A---\n(?:.*\n)*?description: ("(?:[^"\\]|\\.)*")\n(?:.*\n)*?---\n'
+)
+
+
+def _description_problems() -> Iterator[str]:
+    """Published pages whose front matter lacks a description of DESCRIPTION_LENGTH chars."""
+    for page in sorted(_WEB.rglob("*.md")):
+        rel = page.relative_to(_REPO).as_posix()
+        m = _DESCRIPTION_LINE.match(page.read_text(encoding="utf-8"))
+        if m is None:
+            yield f"MISSING-DESCRIPTION: {rel}"
+        elif (n := len(json.loads(m[1]))) not in DESCRIPTION_LENGTH:
+            yield f"DESCRIPTION-LENGTH: {rel}: {n} chars, want 120-160"
 
 
 def _source_for(dest_name: str) -> Path | None:
@@ -453,7 +595,7 @@ def main(argv: list[str]) -> int:
         name = dest.relative_to(_WEB).as_posix()
         source = _source_for(name)
         assert source is not None  # _mirrored_targets guarantees it
-        rendered = render(name, source.read_text(encoding="utf-8"))
+        rendered = _front_matter(name) + render(name, source.read_text(encoding="utf-8"))
         current = dest.read_text(encoding="utf-8")
         if rendered == current:
             continue
@@ -465,7 +607,7 @@ def main(argv: list[str]) -> int:
 
     if check:
         orphans = _nav_orphans()
-        unresolved = list(_unresolved_relative_links())
+        unresolved = list(_unresolved_relative_links()) + list(_description_problems())
         if drift or orphans or unresolved:
             if drift:
                 print("website/docs mirror is stale — regenerate with:")
@@ -479,7 +621,7 @@ def main(argv: list[str]) -> int:
             return 1
         print(
             f"website/docs mirror in sync ({len(_mirrored_targets())} files), nav complete, "
-            "relative links resolved."
+            "relative links resolved, descriptions present."
         )
         return 0
     print(f"Regenerated {written} website/docs file(s) from canonical.")

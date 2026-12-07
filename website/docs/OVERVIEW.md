@@ -1,3 +1,7 @@
+---
+description: "A one-page brief for agents using gflow-cli: the CLI and MCP surfaces, JSON envelopes, exit codes, and what to read when a Google Flow call fails."
+---
+
 # gflow-cli Agent Overview
 
 > Read this brief once per session. When an error occurs, read only the topic named in `error.docs` (`gflow docs <topic>` on CLI, `gflow://docs/<topic>` on MCP).
