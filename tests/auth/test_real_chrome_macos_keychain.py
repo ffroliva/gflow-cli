@@ -17,7 +17,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -116,10 +116,10 @@ def test_bare_chrome_reads_a_playwright_cookie_with_the_mock_keychain(
     assert value == COOKIE_VALUE
 
 
-def test_bare_chrome_without_the_mock_keychain_is_recorded(
-    chrome_exe: str, playwright_profile: Path, record_property: Callable[[str, object], None]
+def test_bare_chrome_without_the_mock_keychain_is_observed(
+    chrome_exe: str, playwright_profile: Path
 ) -> None:
-    """Observation only: whether the real Keychain drops the cookie is not asserted."""
+    """Observation only, printed under ``-rA``: the cookie read back as None on the first
+    macos-latest run, but one runner is not enough to assert it."""
     value = _bare_chrome_cookie_value(chrome_exe, playwright_profile, mock_keychain=False)
-    record_property("cookie_survived_without_mock_keychain", value == COOKIE_VALUE)
     print(f"#1787 without --use-mock-keychain: cookie value read back = {value!r}")
