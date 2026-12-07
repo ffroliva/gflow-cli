@@ -46,6 +46,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
+  error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
+  flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
+  `gflow_instructions_*` MCP twins and a `gflow movie run` whose remaining scenes carry cards
+  now stop with exit 36 (`charged: no`, `next_action: none`) before any card read, image
+  upload, character creation or scene submission. They used to fail with exit 7 where they
+  read the cards (a 404) and with exit 3 where they wrote them (`toggle-mode`, `apply`: no
+  labs.google session token). A stopped `movie run` still downloads clips Flow already billed
+  that are missing on disk.
 - **A direct generation into a `--project` id Flow will not open exits `11` again
   ([#1864](https://github.com/ffroliva/gflow-cli/issues/1864)).** Since v0.108.0 the direct route
   (image, video, upload, 1080p upscale; CLI and MCP) sent its request without loading the project

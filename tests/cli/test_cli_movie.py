@@ -1749,3 +1749,35 @@ class TestMovieOutputDirResolution:
         assert result.exit_code == 0, result.output
         unwrapped = "".join(result.output.splitlines())
         assert str(output_root / "videos" / "2026-01-02") in unwrapped
+
+
+def test_cli_movie_run_refuses_instruction_cards_on_migrated_host_exit_36(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1812: `gflow movie run` CLI exits 36 before scene 1 when later scene uses cards."""
+    toml = tmp_path / "movie.toml"
+    toml.write_text(
+        'title = "T"\nproject = "proj-abc"\n'
+        '[[scenes]]\nid = "s1"\naction = "plain intro"\n'
+        '[[scenes]]\nid = "s2"\naction = "styled shot"\n'
+        '[[scenes.instructions.card]]\ntitle = "Look"\ntext = "Warm grade."\n',
+        encoding="utf-8",
+    )
+    client = _mock_client_cm()
+    client.served_route = MagicMock(return_value="migrated")
+    mock_generate = AsyncMock()
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path / "out"))
+    config.reset_settings()
+
+    with (
+        patch("gflow_cli.cli_movie._resolve_profile", return_value="default"),
+        patch("gflow_cli.cli_movie._make_provider_dir", return_value=tmp_path / "prof"),
+        patch("gflow_cli.services.movie_run.FlowApiClient", return_value=client),
+        patch("gflow_cli.services.movie_run.OperationRecorder") as rec,
+        patch("gflow_cli.services.movie_run._generate_scene", new=mock_generate),
+    ):
+        rec.open.return_value = MagicMock()
+        result = CliRunner().invoke(cli_main, ["movie", "run", str(toml)])
+
+    assert result.exit_code == 36, result.output
+    mock_generate.assert_not_called()
