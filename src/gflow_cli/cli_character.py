@@ -14,6 +14,7 @@ from gflow_cli._cli_helpers import (
     _make_provider_dir,
     _resolve_profile,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     spends_credits,
 )
@@ -367,6 +368,7 @@ def _emit_created(result: CharacterCreateResult, output_format: str) -> None:
                     "voice": result.voice,
                     "image_paths": [str(p) if p is not None else None for p in result.image_paths],
                 },
+                **({"warnings": list(result.warnings)} if result.warnings else {}),
             }
         )
     elif output_format == "id":
@@ -380,6 +382,7 @@ def _emit_created(result: CharacterCreateResult, output_format: str) -> None:
         for slot, path in enumerate(result.image_paths):
             label = slot_labels[slot] if slot < len(slot_labels) else f"slot{slot}"
             console.print(f"  {label}: {path if path is not None else '(not saved)'}")
+        print_result_warnings(console, result.warnings)
 
 
 # ---------------------------------------------------------------------------

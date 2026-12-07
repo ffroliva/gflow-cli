@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gflow character create --face-prompt` says when it could not read a generated image's media
+  id ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The per-workflow media id is
+  read from the labs project listing, which answers 404 on an account served flow.google.com. A
+  slot left without a media id was silently returned empty with no local file. It now produces a
+  `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id (yellow
+  text, `warnings` in `--json`, and `warnings` in the `gflow_character_create` MCP reply), the
+  miss is logged with the project and workflow, and gflow no longer sends an empty media id to
+  Flow's workflow commit, which would have cleared the id Flow had already set. The face slot
+  still falls back to the character's thumbnail. Reading the id from flow.google.com itself is
+  not implemented yet.
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not

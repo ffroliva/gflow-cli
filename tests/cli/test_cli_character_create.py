@@ -12,6 +12,7 @@ are made.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -171,6 +172,7 @@ def _invoke_create_with_paths(
     image_paths: tuple[str | None, ...],
     *,
     extra_args: list[str] | None = None,
+    warnings: tuple[dict[str, str], ...] = (),
 ) -> str:
     """Run `character create` with a stubbed saga result carrying image_paths.
 
@@ -181,6 +183,7 @@ def _invoke_create_with_paths(
         primary_media_ids=("media-face-1", "media-body-1"),
         image_paths=image_paths,
     )
+    result = dataclasses.replace(result, warnings=warnings)
     mock_settings = MagicMock()
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
@@ -238,6 +241,32 @@ def test_create_json_includes_image_paths(tmp_path: Path) -> None:
     output = _invoke_create_with_paths(tmp_path, (face_p, None), extra_args=["--json"])
     parsed = json.loads(output)
     assert parsed["character"]["image_paths"] == [face_p, None]
+
+
+_UNREAD = {
+    "type": "character_media_unread",
+    "slot": "body",
+    "workflow_id": "wf-body-1",
+    "message": "the body image was generated but gflow could not read its media id.",
+}
+
+
+def test_create_reports_an_unread_media_id_in_json(tmp_path: Path) -> None:
+    """#1811: the slot whose media id is missing is named in `warnings`, not left silent."""
+    output = _invoke_create_with_paths(
+        tmp_path, ("face.png", None), extra_args=["--json"], warnings=(_UNREAD,)
+    )
+    assert json.loads(output)["warnings"] == [_UNREAD]
+
+
+def test_create_prints_an_unread_media_id_warning(tmp_path: Path) -> None:
+    output = _invoke_create_with_paths(tmp_path, ("face.png", None), warnings=(_UNREAD,))
+    assert "Warning: the body image was generated" in " ".join(output.split())
+
+
+def test_create_json_has_no_warnings_key_when_all_ids_were_read(tmp_path: Path) -> None:
+    output = _invoke_create_with_paths(tmp_path, ("face.png", "body.png"), extra_args=["--json"])
+    assert "warnings" not in json.loads(output)
 
 
 # ---------------------------------------------------------------------------

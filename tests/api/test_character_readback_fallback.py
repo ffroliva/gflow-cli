@@ -252,3 +252,42 @@ async def test_each_slot_gets_its_own_media_id(
     )
 
     assert media == "media-body", f"slot 1 took the face's media id: {media}"
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_body_media_id_is_empty_and_logged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1811: the labs listing 404s on an account served flow.google.com.
+
+    The body slot then has no safe fallback (the thumbnail is the face's), so it
+    comes back with an empty media id and no file, and the miss is logged with
+    the workflow it concerns; the saga turns that empty id into a user warning.
+    """
+    from structlog.testing import capture_logs
+
+    from gflow_cli.errors import WireFormatError
+
+    client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
+    client.get_character = AsyncMock(
+        return_value=_character(workflow_ids=(WF0, "wf-body-1"), thumb=MEDIA0)
+    )
+    client.settings = MagicMock(output_dir=tmp_path)
+    client.download = AsyncMock()
+    client.fetch_project_listing = AsyncMock(
+        side_effect=WireFormatError(detail="HTTP 404", route="projectInitialData")
+    )
+
+    with capture_logs() as logs:
+        result = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+        )
+
+    assert result == ("wf-body-1", "", None)
+    client.download.assert_not_awaited()
+    [event] = [e for e in logs if e["event"] == "character.workflow_media_lookup_failed"]
+    assert (event["log_level"], event["workflow_id"], event["project_id"]) == (
+        "warning",
+        "wf-body-1",
+        PROJECT,
+    )

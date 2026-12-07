@@ -341,12 +341,20 @@ class CharacterSurface(MediaEditSurface):
         Read from the project listing rather than inferred, because inferring it
         is what corrupted a body workflow: the entity exposes one thumbnail id,
         and reusing it across slots wrote the portrait's media onto the body.
-        Best-effort — a listing fault leaves the caller to fall back.
+        Best-effort — a listing fault leaves the caller to fall back. The listing
+        is a labs read: on an account served flow.google.com it answers 404, and
+        no served-host read is known to carry the id yet (#1811). The saga reports
+        the resulting empty id to the user as a ``character_media_unread`` warning.
         """
         try:
             listing = await self.fetch_project_listing(project_id)
         except Exception:  # noqa: BLE001 - diagnostic read, never fatal
-            logger.warning("character.workflow_media_lookup_failed", exc_info=True)
+            logger.warning(
+                "character.workflow_media_lookup_failed",
+                project_id=project_id,
+                workflow_id=workflow_id,
+                exc_info=True,
+            )
             return None
         payload = _unwrap_trpc(listing)
         contents = payload.get("projectContents")

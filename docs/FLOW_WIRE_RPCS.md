@@ -206,7 +206,9 @@ direct call of the caller returned.
   credit balance (`nzlxg` carries the balance) instead of the labs listing.
 - `_workflow_primary_media_id` ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)):
   each workflow's primary media id from a served-host source (a spike decides which; whether
-  `Zzl0ze` carries it is not measured), with a logged, typed outcome instead of a silent `None`.
+  `Zzl0ze` carries it is not measured). The miss is no longer silent: it is logged with the
+  project and workflow, `character create` reports a `character_media_unread` warning for the
+  slot, and an empty id is not committed.
 
 ### Error envelope of a refused free read
 

@@ -2080,7 +2080,12 @@ gflow character create --project <id> --name "Nora"   --image ./nora-face.png --
 There is **no aspect-ratio control** for characters. With `--face-prompt`, generated images are
 **downloaded** to local (or cloud) storage; the signed `fifeUrl` is used only at
 download time and never persisted. The result reports the entity id, the bound
-workflow ids, and each saved slot's local path (face, body).
+workflow ids, and each saved slot's local path (face, body). When gflow cannot read a
+generated slot's media id (on an account served flow.google.com it cannot read a workflow's
+media id yet, #1811), the slot shows `(not saved)` and the command prints a yellow warning;
+`--json` carries it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id",
+"message"}`. The image is still bound to the character in Flow; only gflow's copy of its media
+id and the local file are missing.
 
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends

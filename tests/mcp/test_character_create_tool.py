@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -164,3 +165,22 @@ async def test_a_directory_is_not_an_image(tmp_path: Path) -> None:
             project=_VALID_PROJECT, name="Nora", image=str(tmp_path)
         )
     assert result["status"] == "error"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+async def test_result_warnings_reach_the_mcp_reply(tmp_path: Path) -> None:
+    """#1811: a warning on the result is returned, as ``character create --json`` emits it."""
+    (tmp_path / "f.jpg").write_bytes(b"x")
+    unread = {"type": "character_media_unread", "slot": "body", "workflow_id": "w1"}
+    created = dataclasses.replace(_CREATED, warnings=(unread,))
+    with (
+        patch.object(character_tools, "FlowApiClient", return_value=_client()),
+        patch.object(
+            character_tools, "character_create_from_files", AsyncMock(return_value=created)
+        ),
+        patch.object(character_tools.OperationRecorder, "open", return_value=MagicMock()),
+    ):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", image=str(tmp_path / "f.jpg")
+        )
+    assert result["warnings"] == [unread]
