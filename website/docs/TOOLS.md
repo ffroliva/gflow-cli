@@ -20,8 +20,8 @@ A tool is invoked uniformly in two ways:
 - **Standalone** — `gflow tools run <name> "<input>"` runs the transform and prints the result
   (pipeable). No generation, no credits.
 - **Inline on a generation command** — `--tool/-t <name>[:k=v]` (repeatable) on `image t2i` /
-  `i2i` / `batch`, `video t2v` / `i2v` / `r2v` / `chain`. The tool is applied as
-  **pre-processing**, before the prompt reaches the transport.
+  `i2i` / `generate` / `batch`, `video t2v` / `i2v` / `r2v` / `generate` / `chain` / `edit`. The
+  tool is applied as **pre-processing**, before the prompt reaches the transport.
 
 Tools are **pure prompt transforms** today: they read a prompt and return a (possibly rewritten)
 prompt. The richer `Tool.apply(ctx) → outcome` dispatch framework (workflow tools beyond prompt
@@ -157,11 +157,16 @@ Where it is wired:
 |---|---|---|
 | `image t2i` | image | Single prompt **and** multi-prompt (`--prompts-file` / `--stdin`) batch; applied per item on batch. |
 | `image i2i` | image | Applied to the resolved prompt. |
+| `image generate` (`gen`) | image | Resolves to `image t2i` or `image i2i` and forwards `--tool`. |
 | `image batch` | image | Manifest rows expanded per row; unknown tool/style fails fast pre-network. |
 | `video t2v` | video | |
 | `video i2v` | video | Applied to the resolved prompt. |
 | `video r2v` | video | |
-| `video chain` | video | Applied **per link**, *after* the dry-run / cost-confirmation gate — a rejected or `--dry-run` chain spends nothing and makes no LLM calls. |
+| `video generate` (`gen`) | video | Resolves to `video t2v`, `video i2v` or `video r2v` and forwards `--tool`. |
+| `video edit` | video | Applied to the edit prompt before submitting. |
+| `video chain` | video | `--tool` specs are validated while options are parsed (including `--dry-run`); LLM calls happen **per link** *after* the dry-run / cost-confirmation gate — a rejected or `--dry-run` chain spends nothing and makes no LLM calls. |
+
+On every generation command above, `--tool` specs are validated **while Click parses options** — before any profile, project, or browser is opened (exit 2 for an unknown tool, option, style, or incompatible category; exit 11 for a malformed user tool file), including under `video chain --dry-run`.
 
 On multi-item paths (batch, chain), the tool runs **once per prompt/link, sequentially** — so a
 50-prompt batch with `--tool creative-director` is up to 50 sequential LLM calls. Each call is

@@ -741,13 +741,12 @@ def _parse_tool_spec(spec: str) -> tuple[str, dict[str, str]]:
 
 def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     from gflow_cli.errors import ConfigurationError
-    from gflow_cli.tools.registry import get_tool, tool_names
+    from gflow_cli.tools.registry import get_tool
 
-    tool_names()  # a malformed user tool file raises its ConfigurationError (exit 11) here
     try:
         spec = get_tool(name)
     except ConfigurationError as exc:
-        raise click.UsageError(str(exc)) from exc
+        raise click.UsageError(exc.detail or str(exc)) from exc
     unknown_keys = sorted(options.keys() - spec.options_schema.keys())
     if unknown_keys:
         raise click.UsageError(
@@ -821,6 +820,11 @@ def resolve_tool_specs(
     style, invalid ``panels``, or a tool without ``category`` support raises UsageError; a
     malformed user tool file raises ConfigurationError.
     Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
+    if not tool_specs:
+        return []
+    from gflow_cli.tools.registry import tool_names
+
+    tool_names()  # check user tool files once before looking up any spec
     resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)

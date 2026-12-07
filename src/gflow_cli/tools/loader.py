@@ -14,21 +14,40 @@ from gflow_cli.tools.spec import ToolSpec
 _BUILTIN_PACKAGE = "gflow_cli.tools.builtin"
 
 
-def _parse(name: str, text: str) -> dict[str, object]:
+def _tool_file_remediation(name: str, *, path: Path | None) -> str:
+    """Actionable exit-11 hint for malformed tool TOMLs instead of config's `.env` default."""
+    if path is not None:
+        return (
+            f"Fix or remove the malformed tool file '{path.name}' in your user tools directory "
+            "(see docs/TOOLS.md for the TOML schema)."
+        )
+    return (
+        f"Fix or reinstall the malformed built-in tool definition '{name}.toml' "
+        "(see docs/TOOLS.md for the TOML schema)."
+    )
+
+
+def _parse(name: str, text: str, *, path: Path | None = None) -> dict[str, object]:
     # Wrap BOTH failure modes as ConfigurationError so spec §4.2 holds
     # ("Invalid TOML → ConfigurationError") — syntactic (TOMLDecodeError) and
     # schema (ValidationError, in _validate). (council D2 nice-to-have)
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigurationError(detail=f"malformed TOML in tool {name!r}: {exc}") from exc
+        raise ConfigurationError(
+            detail=f"malformed TOML in tool {name!r}: {exc}",
+            remediation_hint=_tool_file_remediation(name, path=path),
+        ) from exc
 
 
-def _validate(name: str, data: dict[str, object]) -> ToolSpec:
+def _validate(name: str, data: dict[str, object], *, path: Path | None = None) -> ToolSpec:
     try:
         return ToolSpec.model_validate(data)
     except ValidationError as exc:
-        raise ConfigurationError(detail=f"invalid tool definition {name!r}: {exc}") from exc
+        raise ConfigurationError(
+            detail=f"invalid tool definition {name!r}: {exc}",
+            remediation_hint=_tool_file_remediation(name, path=path),
+        ) from exc
 
 
 def load_builtin_tools() -> dict[str, ToolSpec]:
@@ -46,7 +65,11 @@ def load_builtin_tools() -> dict[str, ToolSpec]:
 def _load_dir(directory: Path) -> dict[str, ToolSpec]:
     tools: dict[str, ToolSpec] = {}
     for path in sorted(directory.glob("*.toml")):
-        spec = _validate(path.stem, _parse(path.stem, path.read_text(encoding="utf-8")))
+        spec = _validate(
+            path.stem,
+            _parse(path.stem, path.read_text(encoding="utf-8"), path=path),
+            path=path,
+        )
         tools[spec.name] = spec
     return tools
 
