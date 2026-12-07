@@ -404,36 +404,29 @@ class PageNavigationMixin(UiSessionMixin):
         # banner that the very next line would have accepted.
         await self._require_unblocked(page, out_dir, epoch="gallery")
         for selector in NEW_PROJECT_SELECTORS:
+            loc = page.locator(selector).first
             try:
-                loc = page.locator(selector).first
                 await loc.wait_for(state="visible", timeout=_NEW_PROJECT_PROBE_TIMEOUT_MS)
-                log.info("ui_automation.clicking_new_project", selector=selector)
+            except Exception:  # noqa: BLE001 - not on this page; try the next anchor
+                continue
+            log.info("ui_automation.clicking_new_project", selector=selector)
+            try:
                 # Explicit timeout: a covered-but-visible CTA passes the wait above and
-                # then blocks on the default 30 s, inside `except: continue`. The
-                # element is already known visible, so 5 s is generous for a real click
-                # and bounds the sweep at seconds instead of minutes.
+                # then blocks on the default 30 s. The element is already known visible,
+                # so 5 s is generous for a real click and bounds the sweep at seconds.
                 await loc.click(timeout=5000)
-                try:
-                    await page.wait_for_url(
-                        lambda url: _PROJECT_URL_FRAGMENT in url,
-                        timeout=15_000,
-                    )
-                    log.info("ui_automation.entered_editor", url=page.url)
-                    return
-                except Exception as exc:
-                    log.warning(
-                        "ui_automation.new_project_click_did_not_navigate",
-                        selector=selector,
-                        url=page.url,
-                        error=str(exc)[:200],
-                    )
-            except Exception as exc:  # noqa: BLE001 - next selector; the reason is kept
-                log.info(
-                    "ui_automation.new_project_selector_missed",
+                await page.wait_for_url(lambda url: _PROJECT_URL_FRAGMENT in url, timeout=15_000)
+            except Exception as exc:  # noqa: BLE001 - next anchor; the reason is kept
+                # The tail: Playwright names the element that took the click last (#1866).
+                log.warning(
+                    "ui_automation.new_project_click_did_not_navigate",
                     selector=selector,
-                    error=str(exc)[:200],
+                    url=page.url,
+                    error=str(exc)[-400:],
                 )
                 continue
+            log.info("ui_automation.entered_editor", url=page.url)
+            return
 
         # Before blaming the anchor, ask the prior question: is this the gallery at all?
         # NextAuth mounts Flow's OAuth routes on labs.google itself, so a signed-out

@@ -40,13 +40,14 @@ _GALLERY_HTML = """<!doctype html><html><body>
        style="position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.3)"></div>
   <div class="cdk-overlay-pane flow-g1-promo-dialog-panel"
        style="position:fixed;top:30%;left:30%;z-index:1001;background:#fff">
-    <div role="dialog"><flow-g1-promo-dialog>
+    <mat-dialog-container role="dialog"><flow-g1-promo-dialog>
       <button class="close-button"
               onclick="window.__closed=true;document.querySelector('.cdk-overlay-container').remove()">
-        <i class="google-symbols">close</i></button>
+        <mat-icon>close</mat-icon></button>
       <button class="no-thanks-button" onclick="window.__declined=true">No thanks</button>
       <button class="claim-button" onclick="window.__claimed=true">Claim</button>
-    </flow-g1-promo-dialog></div>
+      <a class="dialog-terms-link" href="https://flow.google.com/credits-terms">Terms</a>
+    </flow-g1-promo-dialog></mat-dialog-container>
   </div>
 </div>
 </body></html>"""
