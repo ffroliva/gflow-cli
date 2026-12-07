@@ -28,7 +28,7 @@ from gflow_cli._cli_helpers import (
     video_client_visibility,
     video_route,
 )
-from gflow_cli.api._flow_workspace import require_labs_instructions
+from gflow_cli.api import require_labs_instructions
 from gflow_cli.api.character import CharacterImageRequest
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
@@ -70,6 +70,7 @@ from gflow_cli.errors import (
     CreditCapExceededError,
     DataStoreError,
     FlowApiError,
+    FlowHostMigratedError,
     GFlowError,
     MediaDownloadError,
     TaskCancelledError,
@@ -855,8 +856,23 @@ async def _run_movie(
             visibility=visibility,
             measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
+            context = MovieRunContext(
+                manifest=manifest,
+                state=state,
+                state_path=state_path,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                out_dir=out_dir,
+                # One memo for the whole run so scenes sharing a brief sync it once.
+                brief_cache=_BriefSyncCache(),
+                budget=budget,
+                errors=errors,
+                run_media_ids=run_media_ids,
+                regenerated=regenerated,
+                on_checkpoint=on_checkpoint,
+            )
             if _manifest_needs_instruction_sync(manifest, state):
-                require_labs_instructions(client, route="projectInitialData")
+                await _refuse_instructions_and_recover_billed(client, context)
             # ------------------------------------------------------------------
             # Phase 1: Characters — create native (entity-identity) characters.
             # text-identity characters need no creation; they are folded into
@@ -877,21 +893,6 @@ async def _run_movie(
             # ------------------------------------------------------------------
             # Scenes — one scene = one clip = one generation
             # ------------------------------------------------------------------
-            context = MovieRunContext(
-                manifest=manifest,
-                state=state,
-                state_path=state_path,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                out_dir=out_dir,
-                # One memo for the whole run so scenes sharing a brief sync it once.
-                brief_cache=_BriefSyncCache(),
-                budget=budget,
-                errors=errors,
-                run_media_ids=run_media_ids,
-                regenerated=regenerated,
-                on_checkpoint=on_checkpoint,
-            )
             await _run_scenes(client, recorder, context, continue_on_error=continue_on_error)
 
     finally:
@@ -1285,8 +1286,9 @@ def uses_cards_or_face_prompts(manifest: MovieManifest) -> bool:
     )
 
 
-def _manifest_needs_instruction_sync(manifest: MovieManifest, state: MovieState) -> bool:
-    """True when at least one unskipped scene will sync non-empty instruction cards."""
+def _pending_scenes(manifest: MovieManifest, state: MovieState) -> list[Scene]:
+    """Scenes that will reach ``_run_one_scene`` (not skipped by ``_handled_before``)."""
+    pending: list[Scene] = []
     for scene in manifest.scenes:
         scene_state = state.scenes.get(scene.id)
         if scene_state is not None:
@@ -1296,9 +1298,77 @@ def _manifest_needs_instruction_sync(manifest: MovieManifest, state: MovieState)
                 compose_prompt(manifest.style, scene, manifest.characters)
             ):
                 continue
-        if manifest.instructions or (scene.instructions and scene.instructions.card):
+        pending.append(scene)
+    return pending
+
+
+def _scene_has_instruction_cards(manifest: MovieManifest, scene: Scene) -> bool:
+    return bool(manifest.instructions or (scene.instructions and scene.instructions.card))
+
+
+def _manifest_needs_instruction_sync(manifest: MovieManifest, state: MovieState) -> bool:
+    """True when at least one unskipped scene will sync non-empty instruction cards."""
+    return any(_scene_has_instruction_cards(manifest, s) for s in _pending_scenes(manifest, state))
+
+
+def _has_migrated_preferred_pending_scene(manifest: MovieManifest, state: MovieState) -> bool:
+    """True if a pending scene up to the last card scene would switch ``auto`` to migrated."""
+    from gflow_cli.api.transports._mc_common import migrated_can_serve  # noqa: PLC0415
+
+    pending = _pending_scenes(manifest, state)
+    card_indices = [i for i, s in enumerate(pending) if _scene_has_instruction_cards(manifest, s)]
+    if not card_indices:
+        return False
+    for scene in pending[: card_indices[-1] + 1]:
+        entity_names = _resolve_entity_names(scene, manifest)
+        req = _scene_request(
+            scene,
+            compose_prompt(manifest.style, scene, manifest.characters),
+            reference_entities=entity_names,
+            reference_entity_names=entity_names,
+        )
+        if migrated_can_serve(req, manifest.project):
             return True
     return False
+
+
+def _check_movie_instructions_host(
+    client: FlowApiClient, manifest: MovieManifest, state: MovieState
+) -> None:
+    """Refuse with exit 36 before characters or scene 1 if cards hit a migrated session."""
+    require_labs_instructions(client, route="projectInitialData")
+    if _has_migrated_preferred_pending_scene(manifest, state):
+        served = getattr(client, "served_route", None)
+        if callable(served) and served(prefer_migrated=True) in ("migrated", "blocked"):
+            raise FlowHostMigratedError(
+                detail=(
+                    "Instruction cards are not ported to flow.google.com yet (#639, #1812), "
+                    "and an earlier pending scene in this manifest would switch the session "
+                    "from labs.google to flow.google.com before instruction sync runs."
+                ),
+                remediation_hint=(
+                    "Remove instruction cards (put the guidance in prompt text), or set "
+                    "GFLOW_CLI_FLOW_HOST=labs.google if Flow still serves this account labs."
+                ),
+                route="projectInitialData",
+                charged="no",
+            )
+
+
+async def _refuse_instructions_and_recover_billed(
+    client: FlowApiClient, context: MovieRunContext
+) -> None:
+    """Refuse unported instruction sync, still fetching already-billed clips missing on disk."""
+    try:
+        _check_movie_instructions_host(client, context.manifest, context.state)
+    except FlowHostMigratedError:
+        to_fetch = _billed_clips_to_fetch(context)
+        if to_fetch:
+            try:
+                await _fetch_billed_clips(client, to_fetch, context)
+            except Exception as fetch_exc:  # noqa: BLE001 - the host refusal is the error to report
+                log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
+        raise
 
 
 def _plain_movie(manifest: MovieManifest) -> bool:

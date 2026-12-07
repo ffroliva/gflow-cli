@@ -210,9 +210,9 @@ place today:
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
   guard (`none`), the `/about` landing (`reauth`), the pre-read / pre-submit
   `flow.google.com` instruction-card refusal (`FlowHostMigratedError`, exit 36,
-  `none` across `gflow instructions`, its MCP twins, and `movie run`,
-  [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)), and both balance-read
-  failures.
+  `none` across `gflow instructions`, its MCP twins, and `movie run` when remaining work
+  requires instruction sync, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)), and both
+  balance-read failures.
 - A failed free read reads `no`
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)): `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`,
