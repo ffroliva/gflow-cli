@@ -247,6 +247,18 @@ def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -
 _NO_CREDITS = "the profile's Veo balance is short of the default model (exit 37, not charged)"
 
 
+def _skip_if_short_and_unbilled(
+    error: dict[str, Any], capture: structlog.testing.LogCapture
+) -> None:
+    """Skip on a short balance, but only once the project half (#864) has been checked
+    and only when the refusal reads not charged: a charged exit 37 is a failure."""
+    if error.get("exit_code") != 37:
+        return
+    assert error.get("charged") == "no", error
+    assert _created_a_project(capture), "no project was created before the refusal"
+    pytest.skip(_NO_CREDITS)
+
+
 def _created_a_project(capture: structlog.testing.LogCapture) -> bool:
     events = {str(e.get("event")) for e in capture.entries}
     return "migrated.project_created" in events
@@ -259,7 +271,11 @@ async def test_video_without_a_project_reaches_the_submit(
     monkeypatch: pytest.MonkeyPatch,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
-    """The client path every CLI video command takes (`FlowApiClient.generate_video`)."""
+    """The client path CLI video commands take (`FlowApiClient.generate_video`).
+
+    Built without a visibility setting, so it launches headed and never relaunches; the
+    MCP twin below covers the headless launch and its headed UI fallback.
+    """
     captured: list[str] = []
     _abort_video_submits(monkeypatch, captured)
     req = GenerateVideoRequest(
@@ -270,8 +286,9 @@ async def test_video_without_a_project_reaches_the_submit(
         try:
             with pytest.raises(TransportTimeoutError):
                 await client.generate_video(req=req, poll_timeout_s=20.0, download=False)
-        except InsufficientCreditsError:
-            pytest.skip(_NO_CREDITS)
+        except InsufficientCreditsError as exc:
+            _skip_if_short_and_unbilled(error_payload(exc)["error"], install_log_capture)
+            raise
 
     assert captured, "no video submit was attempted"
     assert _created_a_project(install_log_capture)
@@ -299,7 +316,6 @@ async def test_mcp_video_without_a_project_reaches_the_submit(
     )
 
     assert result["status"] != "completed", result
-    if result.get("error", {}).get("exit_code") == 37:
-        pytest.skip(_NO_CREDITS)
+    _skip_if_short_and_unbilled(result.get("error") or {}, install_log_capture)
     assert captured, f"no video submit was attempted: {result}"
     assert _created_a_project(install_log_capture)
