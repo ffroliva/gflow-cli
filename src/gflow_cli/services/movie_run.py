@@ -28,6 +28,7 @@ from gflow_cli._cli_helpers import (
     video_client_visibility,
     video_route,
 )
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.character import CharacterImageRequest
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
@@ -854,6 +855,8 @@ async def _run_movie(
             visibility=visibility,
             measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
+            if _manifest_needs_instruction_sync(manifest, state):
+                require_labs_instructions(client, route="projectInitialData")
             # ------------------------------------------------------------------
             # Phase 1: Characters — create native (entity-identity) characters.
             # text-identity characters need no creation; they are folded into
@@ -1280,6 +1283,22 @@ def uses_cards_or_face_prompts(manifest: MovieManifest) -> bool:
         or any(s.instructions for s in manifest.scenes)
         or any(c.face_prompt for c in manifest.characters.values())
     )
+
+
+def _manifest_needs_instruction_sync(manifest: MovieManifest, state: MovieState) -> bool:
+    """True when at least one unskipped scene will sync non-empty instruction cards."""
+    for scene in manifest.scenes:
+        scene_state = state.scenes.get(scene.id)
+        if scene_state is not None:
+            if scene_state.status in ("submitted", "submitting"):
+                continue
+            if scene_state.status == "completed" and not scene_state.is_stale_for(
+                compose_prompt(manifest.style, scene, manifest.characters)
+            ):
+                continue
+        if manifest.instructions or (scene.instructions and scene.instructions.card):
+            return True
+    return False
 
 
 def _plain_movie(manifest: MovieManifest) -> bool:

@@ -24,11 +24,7 @@ from gflow_cli.api.image_upscale import (
     build_upsample_image_body,
 )
 from gflow_cli.api.submit_policy import VisibilitySetting
-from gflow_cli.api.transports._common import (
-    flow_host_kind,
-    migrated_route,
-    raise_if_migrated,
-)
+from gflow_cli.api.transports._common import raise_if_migrated
 from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
     media_name_from_generate_response,
@@ -246,23 +242,6 @@ class MediaEditSurface(GenerationSurface):
             workflow_id=workflow_id,
             model_key=model_key,
             unit_cost=unit_cost,
-        )
-
-    def served_route(self, *, prefer_migrated: bool) -> str:
-        """``migrated_route`` for the host this client's page was actually served."""
-        url = getattr(self._page, "url", None)
-        synthetic = False
-        if flow_host_kind(url) is None and getattr(self.transport, "parked_after_migrated", False):
-            # Parked on about:blank after a migrated run (image, video or upload): the
-            # URL no longer names the host, and reading it as labs mints reCAPTCHA on
-            # about:blank (#914).
-            url = "https://flow.google.com/"
-            synthetic = True
-        return migrated_route(
-            url,
-            self.settings.flow_host,
-            prefer_migrated=prefer_migrated,
-            profile_dir=None if synthetic else self.profile_dir,
         )
 
     async def upsample_image(

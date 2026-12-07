@@ -24,6 +24,7 @@ from gflow_cli.api.dto import (
 )
 from gflow_cli.api.scene import ConcatInput, Scene, SceneWorkflow
 from gflow_cli.api.submit_policy import VisibilitySetting
+from gflow_cli.api.transports._common import flow_host_kind, migrated_route
 from gflow_cli.api.video import (
     VIDEO_FILE_EXTENSIONS,
     is_media_uuid,
@@ -32,6 +33,7 @@ from gflow_cli.display_names import check_name
 from gflow_cli.errors import (
     AuthExpiredError,
     BrowserSessionClosedError,
+    FlowHostMigratedError,
     RpcResponseUnavailableError,
     SceneConcatError,
     TransportTimeoutError,
@@ -73,6 +75,30 @@ MAX_VIDEO_BYTES = 1024 * 1024 * 1024  # 1 GB
 # pathologically long scene; ~350 MB base64 ≈ 260 MB MP4 ≈ a ~4.5-min scene.
 MAX_CONCAT_B64_LEN = 350 * 1024 * 1024
 _MIGRATED_FLOW_HOST = "flow.google.com"
+
+
+def instructions_unported_error(*, route: str = "projectInitialData") -> FlowHostMigratedError:
+    """Exit-36 error when instruction cards run against an account served flow.google.com."""
+    return FlowHostMigratedError(
+        detail=(
+            "Instruction cards are not ported to flow.google.com yet (#639, #1812); "
+            "Flow served this account flow.google.com, where the labs brief route is unavailable."
+        ),
+        remediation_hint=(
+            "Instruction cards work only on accounts Flow serves labs.google. Remove "
+            "instruction cards from the command or manifest, or put the guidance directly "
+            "in the prompt text."
+        ),
+        route=route,
+        charged="no",
+    )
+
+
+def require_labs_instructions(client: Any, *, route: str = "projectInitialData") -> None:
+    """Refuse instruction-card reads/writes with exit 36 when Flow serves flow.google.com."""
+    served = getattr(client, "served_route", None)
+    if callable(served) and served(prefer_migrated=False) in ("migrated", "blocked"):
+        raise instructions_unported_error(route=route)
 
 
 def _is_supported_image_header(header: bytes) -> bool:
@@ -237,6 +263,23 @@ def _default_project_title() -> str:
 class WorkspaceSurface(FlowSession):
     """Flow workspace surface: projects, agent info, uploads, workflows, scenes, project listing."""
 
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        """``migrated_route`` for the host this client's page was actually served."""
+        url = getattr(self._page, "url", None)
+        synthetic = False
+        if flow_host_kind(url) is None and getattr(self.transport, "parked_after_migrated", False):
+            # Parked on about:blank after a migrated run (image, video or upload): the
+            # URL no longer names the host, and reading it as labs mints reCAPTCHA on
+            # about:blank (#914).
+            url = "https://flow.google.com/"
+            synthetic = True
+        return migrated_route(
+            url,
+            self.settings.flow_host,
+            prefer_migrated=prefer_migrated,
+            profile_dir=None if synthetic else self.profile_dir,
+        )
+
     # --- public API -------------------------------------------------------
 
     async def create_project(self, title: str | None = None) -> ProjectInfo:
@@ -362,6 +405,7 @@ class WorkspaceSurface(FlowSession):
 
         if not masks:
             return {}
+        require_labs_instructions(self, route="agentInfo")
 
         mask_str = ",".join(masks)
         url = f"https://aisandbox-pa.googleapis.com/v1/projects/{project_id}/agentInfo?updateMask={mask_str}"
@@ -385,6 +429,7 @@ class WorkspaceSurface(FlowSession):
         """
         from gflow_cli.api.image import ProjectBrief
 
+        require_labs_instructions(self, route="projectInitialData")
         trpc_input = json.dumps({"json": {"projectId": project_id}}, separators=(",", ":"))
         url = f"{routes.PROJECT_INITIAL_DATA_URL}?input={quote(trpc_input, safe='')}"
         data = await self._get_json(url, route_name="projectInitialData")

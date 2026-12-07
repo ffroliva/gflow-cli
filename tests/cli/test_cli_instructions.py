@@ -44,10 +44,14 @@ _BRIEF_STUB = ProjectBrief(
 class _FakeClient:
     """Fake FlowApiClient stubbing instructions methods."""
 
-    def __init__(self, brief: ProjectBrief | None = None, **_kw):
+    def __init__(self, brief: ProjectBrief | None = None, *, route: str = "labs", **_kw):
         self.brief = brief if brief is not None else _BRIEF_STUB
+        self.route = route
         self.patched_payloads: list[dict] = []
         self.uploads: list[tuple[str, Path]] = []
+
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        return self.route
 
     async def __aenter__(self):
         return self
@@ -413,3 +417,33 @@ def test_toggle_mode_off(monkeypatch):
 
     assert len(client.patched_payloads) == 1
     assert client.patched_payloads[0]["enabled"] is False
+
+
+def test_instructions_commands_refuse_migrated_host_exit_36(monkeypatch, tmp_path: Path):
+    """#1812: `instructions` refuses flow.google.com with exit 36 before reads or uploads."""
+    client = _FakeClient(route="migrated")
+    _patch_client(monkeypatch, client)
+
+    res_list = CliRunner().invoke(main, ["instructions", "list", "--project", "proj-123", "--json"])
+    assert res_list.exit_code == 36, res_list.output
+    err = json.loads(res_list.stdout)["error"]
+    assert err["type"].endswith("/flow-host-migrated")
+    assert (err["charged"], err["next_action"]) == ("no", "none")
+
+    res_add = CliRunner().invoke(
+        main, ["instructions", "add", "T", "--text", "body", "--project", "proj-123"]
+    )
+    assert res_add.exit_code == 36, res_add.output
+
+    img = tmp_path / "ref.png"
+    img.write_bytes(b"PNG")
+    apply_file = tmp_path / "brief.json"
+    apply_file.write_text(
+        json.dumps([{"title": "T", "text": "body", "ref": [str(img)]}]), encoding="utf-8"
+    )
+    res_apply = CliRunner().invoke(
+        main, ["instructions", "apply", str(apply_file), "--project", "proj-123"]
+    )
+    assert res_apply.exit_code == 36, res_apply.output
+    assert client.uploads == []
+    assert client.patched_payloads == []

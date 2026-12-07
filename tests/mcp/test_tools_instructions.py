@@ -9,6 +9,7 @@ in tests/test_cli_instructions*.py.
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -23,10 +24,14 @@ _PROJECT = "12345678-1234-1234-1234-123456789abc"
 class _FakeClient:
     """Minimal FlowApiClient stand-in recording brief reads/patches."""
 
-    def __init__(self, brief: ProjectBrief):
+    def __init__(self, brief: ProjectBrief, *, route: str = "labs"):
         self.brief = brief
+        self.route = route
         self.patch_calls: list[dict[str, Any]] = []
         self.uploads: list[str] = []
+
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        return self.route
 
     async def __aenter__(self) -> _FakeClient:
         return self
@@ -261,3 +266,30 @@ class TestInstructionsApply:
         assert result["status"] == "error"
         assert result["error"]["status"] == 400
         assert fake.patch_calls == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("route", ["migrated", "blocked"])
+    async def test_refuses_flow_google_com_before_reads_or_uploads(
+        self, tmp_path: Path, route: str
+    ) -> None:
+        """#1812: MCP instructions tools return flow-host-migrated on served flow.google.com."""
+        img = tmp_path / "ref.png"
+        img.write_bytes(b"PNG")
+
+        fake_list = _FakeClient(_brief(), route=route)
+        res_list = await _call("gflow_instructions_list", fake_list, project=_PROJECT)
+        assert res_list["status"] == "error"
+        assert res_list["error"]["type"].endswith("/flow-host-migrated")
+        assert (res_list["error"]["charged"], res_list["error"]["next_action"]) == ("no", "none")
+
+        fake_apply = _FakeClient(_brief(), route=route)
+        res_apply = await _call(
+            "gflow_instructions_apply",
+            fake_apply,
+            project=_PROJECT,
+            cards=[{"title": "T", "text": "body", "ref": [str(img)]}],
+        )
+        assert res_apply["status"] == "error"
+        assert res_apply["error"]["type"].endswith("/flow-host-migrated")
+        assert fake_apply.uploads == []
+        assert fake_apply.patch_calls == []
