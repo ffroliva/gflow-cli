@@ -1088,7 +1088,7 @@ def _serves_flow_google_com(settings: Any, profile_name: str) -> bool:
 def _title_sync_warnings(summary: TitleSyncSummary) -> list[str]:
     warnings = [
         "Media captions and presence (ghost marks) are not synced on flow.google.com yet; "
-        "only project titles were (#1815)."
+        "this sync covers project titles only (#1815)."
     ]
     if summary.truncated:
         warnings.append(

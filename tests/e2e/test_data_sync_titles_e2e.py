@@ -7,7 +7,8 @@ asserts:
    observed host is flow.google.com runs the title sync. Nothing in the test process reads
    Flow before that run, because a direct read records the host itself.
 2. A dry run over the whole listing reads ``ceil(listed / 100)`` pages (more than one when the
-   account lists more than 100 projects), writes nothing and is not truncated.
+   account lists more than 100 projects), writes nothing and is not truncated; its one
+   warning says media captions and presence are not synced on this host (#1815).
 3. Seeded with one project Flow lists, under a stale title, and with the host now pinned to
    flow.google.com, a ``--project`` run reads one page (the project is on page 1), takes
    Flow's title, and keeps ``source`` and ``created_at`` (#1022); no other listed project is
@@ -122,6 +123,9 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     assert (listing["mode"], listing["route"]) == ("titles", "project_titles_wire")
     listed = listing["projects_listed"]
     assert listing["truncated"] is False
+    # #1815: the one warning says captions and presence were not synced on this host.
+    assert len(listing["warnings"]) == 1, listing["warnings"]
+    assert "captions" in listing["warnings"][0] and "presence" in listing["warnings"][0]
     assert listing["pages"] == max(1, math.ceil(listed / 100)), listing
     if listed > 100:
         assert listing["pages"] > 1
