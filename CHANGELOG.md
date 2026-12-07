@@ -39,6 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a 401 from the labs listing (exit `3`) now gets the hint exit `7` already gives, placed before
   the sign-in advice: run `gflow credits user --profile NAME` once to record the host. Captions
   and presence themselves are still not ported.
+- **An unknown `--tool` no longer reads as a configuration error
+  ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
+  `Error: unknown tool 'nope'. Available: ...` without the `Configuration error:` prefix, and
+  still exits 2. A malformed tool file (exit 11) now gets a hint naming that file and
+  `gflow docs tools` instead of `gflow config list --show-origin`, which is about `.env`
+  settings. `docs/TOOLS.md` lists `image generate`, `video generate` and `video edit` among
+  the commands that take `--tool`, and says the spec is checked while options are parsed,
+  including under `video chain --dry-run`.
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`

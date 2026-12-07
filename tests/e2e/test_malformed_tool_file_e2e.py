@@ -75,9 +75,14 @@ def test_a_malformed_user_tool_file_exits_11(
         payload = json.loads(result.stdout)
         assert payload["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
         assert "broken" in payload["error"]["detail"]
+        assert "broken.toml" in payload["error"]["remediation_hint"]
+        assert "gflow docs tools" in payload["error"]["remediation_hint"]
+        assert "gflow config list --show-origin" not in payload["error"]["remediation_hint"]
     else:
         assert "malformed TOML" in result.stderr
         assert "broken" in result.stderr
+        assert "gflow docs tools" in result.stderr
+        assert "gflow config list --show-origin" not in result.stderr
     assert _snapshot(home) == before  # no profile, catalog or browser state was written
 
 
@@ -109,4 +114,28 @@ def test_a_bad_tool_spec_is_refused_before_anything_is_written(
     assert result.returncode == 2, (result.stdout, result.stderr)
     assert "unknown video style 'cinema'" in result.stderr
     assert "Traceback" not in result.stderr
+    assert _snapshot(home) == before
+
+
+def test_an_unknown_tool_uses_usage_wording_without_configuration_prefix(
+    installed_gflow: InstalledGFlow, env: dict[str, str]
+) -> None:
+    """#1850: `--tool nope` exits 2 with plain usage wording, not 'Configuration error:'."""
+    home = Path(env["GFLOW_CLI_HOME"])
+    (home / "tools" / "broken.toml").unlink()
+    before = _snapshot(home)
+
+    result = subprocess.run(
+        [str(installed_gflow.gflow), "image", "t2i", "a tram at dusk", "--tool", "nosuch"],
+        cwd=home,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+    )
+
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert "unknown tool 'nosuch'" in result.stderr
+    assert "Configuration error:" not in result.stderr
     assert _snapshot(home) == before
