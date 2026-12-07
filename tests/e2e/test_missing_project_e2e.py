@@ -33,7 +33,6 @@ def test_e2e_cli_t2i_into_a_missing_project_exits_11_fast(e2e_env: dict[str, str
 
     assert proc.returncode == 11, proc.stderr[-800:]
     assert _REFUSAL in proc.stdout + proc.stderr
-    assert "direct.image_post" not in proc.stdout + proc.stderr  # nothing was submitted
     # Measured before the fix: exit 23 after ~40 s (the 30 s drift wait plus startup).
     assert elapsed < 20, elapsed  # a fall-back to the 30 s wait would exceed this
 

@@ -18,6 +18,8 @@ Pre-registered readings:
 - missing id -> a distinct answer (an in-band RPC code, e.g. 5 NOT_FOUND or 7
   PERMISSION_DENIED, or a null frame) that the owned id never gives -> usable as a check.
 - missing id answered like the owned id -> the RPC cannot tell them apart.
+- ``--fresh``: a project created (``jHPbke``) right before the read answers like the owned
+  id -> a project gflow creates in the same run is never refused.
 
 Usage:
     uv run python scripts/dev/spike_missing_project_read.py --profile <name>
@@ -58,6 +60,7 @@ def _names(frame: Any, pid: str) -> bool:
 async def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", required=True)
+    ap.add_argument("--fresh", action="store_true", help="also read a project created just now")
     a = ap.parse_args()
     profile_dir = get_settings().profile_subdir(a.profile)
     ua = fw.user_agent(profile_dir)
@@ -80,6 +83,9 @@ async def main() -> None:
         rows = rows_of(listing["frame"])
         assert rows, "no owned project to use as the positive control"
         ids = {"owned": str(rows[0][0]), "all_zero": _ZERO, "random": str(uuid.uuid4())}
+        if a.fresh:  # leaves one empty project behind
+            created = await fw.direct_create_project(profile_dir, "spike 1864 fresh")
+            ids = {"fresh_immediately": created.project_id, **ids}
         for label, pid in ids.items():
             for rpc, payload in (
                 ("ngNC2", [f"tools/PINHOLE/projects/{pid}"]),

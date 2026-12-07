@@ -80,6 +80,7 @@ async def _shell(client: httpx.AsyncClient, page: Page, profile_dir: Path) -> fl
 #: ``scripts/dev/spike_missing_project_read.py``).
 PROJECT_READ_RPC = "ngNC2"
 _NOT_FOUND = 5
+_PROJECT_READ_S = 10.0  # measured 0.1-0.2 s; a hung read must not hold the generation long
 #: Projects this process has read as found, per profile: the check is paid once per project.
 _found_projects: set[tuple[Path, str]] = set()
 
@@ -95,12 +96,16 @@ async def _project_shell(
     leaves the request to Flow, as before this check existed.
     """
     shell = await _shell(client, page, profile_dir)
+    # shortcut: a found project is not re-read, so one deleted later in a long-lived process
+    # goes to Flow unchecked (the pre-#1864 behaviour); re-read per call if that matters.
     if (profile_dir, project_id) in _found_projects:
         return shell
+    headers = await _session_headers(page, profile_dir)  # a cookie failure is NotSent, as below
+    body = build_rpc_body(PROJECT_READ_RPC, [f"tools/PINHOLE/projects/{project_id}"], shell.at)
+    request = _post_request(PROJECT_READ_RPC, "/", shell, headers, body)
+    request.extensions["timeout"] = httpx.Timeout(_PROJECT_READ_S).as_dict()
     try:
-        headers = await _session_headers(page, profile_dir)
-        body = build_rpc_body(PROJECT_READ_RPC, [f"tools/PINHOLE/projects/{project_id}"], shell.at)
-        reply = await client.send(_post_request(PROJECT_READ_RPC, "/", shell, headers, body))
+        reply = await client.send(request)
         text = reply.text if reply.status_code == 200 else ""
     except Exception as exc:  # noqa: BLE001 - an unreadable project never blocks a request
         log.info("direct.project_unread", cause=type(exc).__name__)
