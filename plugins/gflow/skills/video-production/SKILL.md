@@ -433,3 +433,4 @@ python scripts/dev/skillopt/harness.py --skill skills/video-production/SKILL.md 
 - **[`failure-modes.md`](failure-modes.md)** — symptom to cause to fix
 - **[`clip_qa.py`](clip_qa.py)** — the gates
 - **[`tasks.json`](tasks.json)** — the scored set
+- **[Avatar video recipe](https://github.com/ffroliva/gflow-cli/blob/main/docs/AVATAR_VIDEO_RECIPE.md)** — a worked example of these rules end to end: one character, three takes from three angles, the sync gate and the joined cut

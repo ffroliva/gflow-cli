@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
+  to make a talking-avatar video: a character with a voice, three reference-to-video takes from
+  three camera angles, a lip-sync check per take, `gflow video assemble` to join them and
+  optional TV graphics from a Remotion composition. The README links the resulting video
+  ([#1859](https://github.com/ffroliva/gflow-cli/pull/1859)).
 - **`gflow_list_tools` reports `requires_env`.** Each tool lists the settings it names, as
   `gflow tools list --json` does, so an agent can tell that a tool needing an LLM endpoint
   (`GFLOW_CLI_LLM_API_KEY`, or a non-default `GFLOW_CLI_LLM_BASE_URL` alone) hands back the original prompt
