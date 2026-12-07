@@ -13,9 +13,10 @@ The files to copy are in [`examples/avatar-video/`](https://github.com/ffroliva/
 | A Google account with Flow access and about 50 Flow credits | Three video takes with `omni-1.2-flash` cost about 3 credits per second: 15 + 15 + 18 = 48 credits. Images use the daily image quota, not credits. |
 | Python 3.11+ and gflow-cli 0.115.0 or later | `pip install gflow-cli` or `uv tool install gflow-cli` |
 | A signed-in gflow profile | `gflow auth login --browser chrome`, once per account |
-| ffmpeg on `PATH` | `gflow video assemble` joins the takes with it; the sync checks read audio with it |
+| ffmpeg on `PATH` | The completeness and lip-sync checks read audio with it. `gflow video assemble` needs none: it uses the FFmpeg bundled with PyAV. |
 | Bash (Git Bash on Windows) | The example script |
-| Optional: a gflow-cli checkout | `skills/video-production/clip_qa.py`, the lip-sync check |
+| Optional: a gflow-cli checkout | `skills/video-production/clip_qa.py`, the lip-sync check; point `GFLOW_REPO` at it |
+| `python3` on `PATH` | The script reads gflow's JSON with it; set `PYTHON` if yours is called `python` |
 | Optional: Node 22 and pnpm | The TV overlay, rendered with Remotion |
 
 Check the account before you start:
@@ -54,7 +55,7 @@ examples/avatar-video/
 Run it all at once:
 
 ```bash
-PROFILE=my-profile OUT=avatar-out bash examples/avatar-video/make_video.sh
+PROFILE=my-profile OUT=avatar-out GFLOW_REPO="$PWD" bash examples/avatar-video/make_video.sh   # from a gflow-cli checkout
 ```
 
 A step whose output file already exists is skipped, so a re-run after a failure never pays twice for a take. The steps below explain what the script does and how to change it; run their commands from `examples/avatar-video/`.
@@ -62,7 +63,7 @@ A step whose output file already exists is skipped, so a re-run after a failure 
 ## 1. Create a project and a portrait
 
 ```bash
-PROJECT=$(gflow project create --name "Avalyn avatar" --json | python -c 'import json,sys; print(json.load(sys.stdin)["project_id"])')
+PROJECT=$(gflow project create --name "Avalyn avatar" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["project_id"])')
 gflow image t2i "$(cat prompts/portrait.txt)" --model nano2 --aspect 1:1 \
   --project "$PROJECT" --out-file avatar-out/portrait.png
 ```
@@ -75,7 +76,7 @@ The portrait is front-on, evenly lit, on a plain background, with a plain outfit
 gflow character create --project "$PROJECT" --name Avalyn \
   --image avatar-out/portrait.png --voice Sulafat \
   --personality "$(cat prompts/personality.txt)" --json > avatar-out/character.json
-ENTITY=$(python -c 'import json; print(json.load(open("avatar-out/character.json"))["character"]["entity_id"])')
+ENTITY=$(python3 -c 'import json; print(json.load(open("avatar-out/character.json"))["character"]["entity_id"])')
 ```
 
 `gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The video used the teaser still from step 3 for this, on a second account.
@@ -109,7 +110,7 @@ for spec in "1 5 15" "2 5 15" "3 6 18"; do
   gflow video r2v "$(cat prompts/take$1.txt)" --project "$PROJECT" \
     --reference-entity "$ENTITY" --reference-entity-name Avalyn \
     --model omni-1.2-flash --duration "$2" --aspect 16:9 --max-credits "$3" \
-    --out-file "avatar-out/take$1.mp4" --json > "avatar-out/take$1.json"
+    --out-file "avatar-out/tk0$1.mp4" --json > "avatar-out/tk0$1.json"
 done
 ```
 
@@ -119,21 +120,21 @@ done
 
 Two checks, both deterministic:
 
-1. **The line is complete.** The last half second of the take should be close to silent (a silent hold), not speech. `ffmpeg -i take.mp4 -af silencedetect=noise=-32dB:d=0.25 -f null -` shows where speech ends.
-2. **The lips are in sync.** `python skills/video-production/clip_qa.py take.mp4` prints `sync=<lag>s r=<correlation>`. The video-production skill accepts a lag from −0.045 s to +0.125 s when `r` is at least 0.3. A wide shot where the face is small gives a low `r`, and the check then has no opinion; watch that take yourself.
+1. **The line is complete.** The last half second of the take should be close to silent (a silent hold), not speech. `ffmpeg -i avatar-out/tk01.mp4 -af silencedetect=noise=-32dB:d=0.25 -f null -` shows where speech ends.
+2. **The lips are in sync.** `python3 "$GFLOW_REPO/skills/video-production/clip_qa.py" avatar-out/tk01.mp4` prints a verdict (`fluid`, `DRIFT` or `CHECK`) followed by `sync=<lag>s r=<correlation>`. It accepts a lag from −0.045 s to +0.125 s when `r` is at least 0.3. It judges a file as a single take only when its name is two letters and two digits (`tk01.mp4`), which is why the takes are named that way; any other name is checked as an assembled cut. A wide shot where the face is small gives a low `r`, and the check then has no opinion (`CHECK`); watch that take yourself.
 
 A take with the audio late by `<lag>` seconds is fixed without a new generation:
 
 ```bash
-ffmpeg -i take2.mp4 -af "atrim=start=<lag>,asetpts=PTS-STARTPTS,apad" -c:v copy -c:a aac -shortest take2_synced.mp4
+ffmpeg -i avatar-out/tk02.mp4 -af "atrim=start=<lag>,asetpts=PTS-STARTPTS,apad" -c:v copy -c:a aac -shortest avatar-out/tk02_synced.mp4
 ```
 
-Re-run `clip_qa.py` on the result; it should report a lag near 0. In the video, one take came back 0.167 s late and measured 0.000 s after this fix.
+Move the synced file over `tk02.mp4` and re-run `clip_qa.py`; it should report a lag near 0. In the video, one take came back 0.167 s late and measured 0.000 s after this fix.
 
 ## 7. Join the takes
 
 ```bash
-gflow video assemble avatar-out/take1.mp4 avatar-out/take2.mp4 avatar-out/take3.mp4 --out-file avatar-out/cut.mp4
+gflow video assemble avatar-out/tk01.mp4 avatar-out/tk02.mp4 avatar-out/tk03.mp4 --out-file avatar-out/cut.mp4
 ```
 
 `assemble` costs nothing. It trims each clip's audio to that clip's own length, so the sync measured on each take carries into the cut.
