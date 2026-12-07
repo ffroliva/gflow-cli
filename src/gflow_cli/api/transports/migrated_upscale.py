@@ -214,7 +214,9 @@ _UNRESPONSIVE_HINT = (
 
 
 async def click_or_drift(target: Locator, *, what: str, page: Page, route: str) -> None:
-    """Click ``target`` within ``CLICK_TIMEOUT_MS``; a click that never lands is exit 23."""
+    """Click ``target`` within ``CLICK_TIMEOUT_MS``; a click that never lands is exit 23.
+
+    Pre-submit clicks only: the remediation says nothing was submitted."""
     try:
         await target.click(timeout=CLICK_TIMEOUT_MS)
     except PlaywrightTimeoutError as exc:
@@ -223,6 +225,7 @@ async def click_or_drift(target: Locator, *, what: str, page: Page, route: str) 
             f"on {page.url}",
             route=route,
             remediation_hint=_UNRESPONSIVE_HINT,
+            next_action="retry",
         ) from exc
 
 

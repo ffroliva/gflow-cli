@@ -740,7 +740,7 @@ async def test_an_unresponsive_clip_download_button_is_drift_not_an_unexpected_e
     with pytest.raises(UiSelectorDriftError, match="did not respond") as exc_info:
         await _run(page)
     assert exit_code_for(exc_info.value) == 23
-    assert exc_info.value.charged == "no"
+    assert (exc_info.value.charged, exc_info.value.next_action) == ("no", "retry")
     assert "no credits" in exc_info.value.remediation_hint
 
 
