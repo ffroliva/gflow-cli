@@ -41,7 +41,9 @@ def test_invalid_schema_raises_configuration_error(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError) as exc:
         _load_dir(bad)
     assert "broken.toml" in exc.value.remediation_hint
+    assert str(bad / "broken.toml") in exc.value.remediation_hint
     assert "gflow docs tools" in exc.value.remediation_hint
+    assert "gflow://docs/tools" in exc.value.remediation_hint
     assert "gflow config list --show-origin" not in exc.value.remediation_hint
 
 

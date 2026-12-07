@@ -76,10 +76,12 @@ def test_a_malformed_user_tool_file_exits_11(
         assert payload["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
         assert "broken" in payload["error"]["detail"]
         assert "broken.toml" in payload["error"]["remediation_hint"]
+        assert "gflow docs tools" in payload["error"]["remediation_hint"]
         assert "gflow config list --show-origin" not in payload["error"]["remediation_hint"]
     else:
         assert "malformed TOML" in result.stderr
         assert "broken" in result.stderr
+        assert "gflow docs tools" in result.stderr
         assert "gflow config list --show-origin" not in result.stderr
     assert _snapshot(home) == before  # no profile, catalog or browser state was written
 

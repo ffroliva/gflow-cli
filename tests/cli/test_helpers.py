@@ -835,23 +835,15 @@ def test_malformed_tool_file_remediation_names_tool_file_not_config_list() -> No
     assert "gflow config list --show-origin" not in hint
 
 
-def test_resolve_tool_specs_checks_tool_names_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """#1850: resolve_tool_specs verifies user tool files once per call, not per spec."""
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_a_broken_tool_file_wins_over_an_unknown_tool_name() -> None:
+    """#1850: the registry check runs before any spec is looked up, so a broken user tool
+    file is a ConfigurationError (exit 11), never a usage error about the name."""
     from gflow_cli._cli_helpers import resolve_tool_specs
-    from gflow_cli.tools import registry
+    from gflow_cli.errors import ConfigurationError
 
-    calls = 0
-    real_tool_names = registry.tool_names
-
-    def counting() -> tuple[str, ...]:
-        nonlocal calls
-        calls += 1
-        return real_tool_names()
-
-    monkeypatch.setattr(registry, "tool_names", counting)
-    resolved = resolve_tool_specs(("creative-director", "storyboard"), category="video")
-    assert [spec.name for spec, _opts in resolved] == ["creative-director", "storyboard"]
-    assert calls == 1
+    with pytest.raises(ConfigurationError, match="broken"):
+        resolve_tool_specs(("nosuch",), category="video")
 
 
 def test_video_chain_dry_run_refuses_bad_tool_while_parsing(

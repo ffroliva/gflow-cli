@@ -18,8 +18,8 @@ def _tool_file_remediation(name: str, *, path: Path | None) -> str:
     """Actionable exit-11 hint for malformed tool TOMLs instead of config's `.env` default."""
     if path is not None:
         return (
-            f"Fix or remove the tool file '{path.name}' in <GFLOW_CLI_HOME>/tools; "
-            "`gflow docs tools` describes the TOML schema."
+            f"Fix or remove the tool file '{path}'; `gflow docs tools` (MCP resource "
+            "`gflow://docs/tools`) describes the TOML schema."
         )
     return f"The built-in tool definition '{name}.toml' is damaged; reinstall gflow-cli."
 
