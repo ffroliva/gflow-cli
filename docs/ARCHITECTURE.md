@@ -503,7 +503,7 @@ used only where it is strictly necessary.
 - **Direct HTTP with a headless mint (v0.108.0, #1371).** For the measured request shapes
   (text-to-image, image-to-image with one in-project reference or one saved character, the image
   rows of `gflow run` that carry no reference, text-to-video at measured settings, image-to-video
-  from a local start frame, the 1080p upscale), Chrome starts headless on the profile only to mint the
+  from a local start frame, the 1080p and 720p video upscale), Chrome starts headless on the profile only to mint the
   reCAPTCHA Enterprise token, and the request goes to Flow over direct HTTP. A refusal Flow
   reports as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, which is not billed, is retried once from a new
   headless browser process ([KNOWN_ISSUES](../KNOWN_ISSUES.md)). The evidence is
@@ -523,9 +523,16 @@ used only where it is strictly necessary.
 - **Image upscale stays headed.** A headless 2K upscale was refused as unusual activity on one of
   two accounts while headed passed, so no image upscale scale is in `HEADLESS_UI_SURFACES`;
   `upscale_visibility` still decides the launch for the CLI and the MCP tool.
-- **The video download-menu upscales run headless.** 720p and 270p were measured headless (0
-  credits) and are in `HEADLESS_UI_SURFACES`; 4K video (Ultra only) follows them by decision,
-  unmeasured. 1080p through the menu stays headed.
+- **Video upscale of a catalogued clip goes direct** (`choose_upscale_route`,
+  `direct_http/_upscale.py`; [spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
+  1080p and 720p-of-360p through `p0UkFb` with a per-scale upsampler key, the 720p original
+  through `as29s` and a GET, the 270p GIF through `QZasKb`, the last two with no token. The
+  derived record is read before the submit and an existing one is polled, not resubmitted. 4K
+  goes direct by decision, unmeasured, unless a credit cap needs the menu's quote.
+- **The video download-menu upscales run headless.** For a clip the direct route does not
+  cover, 720p and 270p were measured headless (0 credits) and are in `HEADLESS_UI_SURFACES`;
+  4K video (Ultra only) follows them by decision, unmeasured. 1080p through the menu stays
+  headed.
 - **The UI transport (`ui_automation`) for the other surfaces.** `image batch`, `movie run` with characters or instruction cards (a plain movie runs headless, #1554),
   reference-to-video beyond one local image (one local image runs headless, #1554),
   edit, end-frame image-to-video, the 1080p menu upscale, scene and character create,
