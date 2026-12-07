@@ -204,6 +204,28 @@ async def wait_for_or_none(page: Page, selector: str, timeout_ms: int) -> Locato
     return target
 
 
+#: A visible control that has not taken a click in this long will not (#1868).
+CLICK_TIMEOUT_MS = 10_000
+_UNRESPONSIVE_HINT = (
+    "Flow showed the control but it did not respond, which happens when the page has not "
+    "finished loading the media. Re-run the command; nothing was submitted, so no credits "
+    "were spent. If it keeps failing, file a bug at https://github.com/ffroliva/gflow-cli/issues."
+)
+
+
+async def click_or_drift(target: Locator, *, what: str, page: Page, route: str) -> None:
+    """Click ``target`` within ``CLICK_TIMEOUT_MS``; a click that never lands is exit 23."""
+    try:
+        await target.click(timeout=CLICK_TIMEOUT_MS)
+    except PlaywrightTimeoutError as exc:
+        raise UiSelectorDriftError(
+            detail=f"{what} did not respond to a click within {CLICK_TIMEOUT_MS // 1000} s "
+            f"on {page.url}",
+            route=route,
+            remediation_hint=_UNRESPONSIVE_HINT,
+        ) from exc
+
+
 async def click_download_button(page: Page, *, media_id: str, prefix: str, route: str) -> None:
     """Open the download menu of the media shown in the detail view."""
     download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
@@ -212,7 +234,12 @@ async def click_download_button(page: Page, *, media_id: str, prefix: str, route
             detail=f"{prefix}: download button not found for media_id {media_id} on {page.url}",
             route=route,
         )
-    await download_btn.click()
+    await click_or_drift(
+        download_btn,
+        what=f"{prefix}: download button for media_id {media_id}",
+        page=page,
+        route=route,
+    )
     await page.wait_for_timeout(500)
 
 
@@ -253,7 +280,9 @@ async def open_tile_download_menu(
             route=route,
             remediation_hint=missing_tile_hint(media_id, project_id),
         )
-    await tile.click()
+    await click_or_drift(
+        tile, what=f"{prefix}: {kind} tile for media_id {media_id}", page=page, route=route
+    )
     await page.wait_for_timeout(1000)
     await click_download_button(page, media_id=media_id, prefix=prefix, route=route)
 
