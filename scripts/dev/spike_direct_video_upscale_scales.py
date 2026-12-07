@@ -51,6 +51,14 @@ H2 270p GIF:
 | source MP4 GET, no GIF response, GIF blob | client-side encode: direct needs a local encoder |
 | ``QZasKb``, GIF only as a page blob | ``QZasKb`` is a side call; the GIF is client-side |
 
+Added after phase A, before phase B ran: phase A showed ``QZasKb [null, workflow_id]``
+answering one long string. Phase B sends it once, direct, with no reCAPTCHA token:
+
+| Observation | Reading |
+|---|---|
+| reply decodes (base64) to ``GIF89a`` bytes | the GIF is a page-free server read |
+| an error frame or no string | the GIF needs the page (unmeasured why) |
+
 H3 4K: ``p0UkFb`` with ``veo_3_1_upsampler_4k`` (aborted) confirms one RPC family; a
 disabled item or a dialog before any POST leaves the key **unmeasured** on this account.
 
@@ -80,6 +88,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import contextlib
 import copy
 import json
@@ -374,7 +383,7 @@ def _captured_item(capture: Path, arm: str) -> tuple[list[Any], str | None] | No
                 if f["rpcid"] == "p0UkFb":
                     suffix = None
                     for r in rec["replies"]:
-                        m = re.search(r"_[a-z]+", json.dumps(r.get("frames")))
+                        m = re.search(r"(?<=[0-9a-f]{12})_[0-9a-z_]+", json.dumps(r.get("frames")))
                         if "p0UkFb" in r["rpcids"] and m:
                             suffix = m.group(0)
                     return f["payload"][0][0], suffix
@@ -472,6 +481,25 @@ async def phase_b(
                 f"b_{arm['name']}",
                 clip=arm,
                 **await _download(wire, arm["project"], arm["wf"], f"b_{arm['name']}"),
+            )
+            await _balance(wire, arm["project"], f"{arm['name']}:after", before)
+        elif arm["kind"] == "gif":
+            before = await _balance(wire, arm["project"], f"{arm['name']}:before", None)
+            status, text, ms = await wire.rpc("QZasKb", [None, arm["wf"]], arm["project"])
+            gif = b""
+            for rid, data in parse_frames(text) if status == 200 else []:
+                if rid == "QZasKb" and isinstance(data, list) and data and isinstance(data[0], str):
+                    gif = base64.b64decode(data[0])
+            if gif:
+                (_OUT_DIR / f"upscale_scales_b_{arm['name']}.gif").write_bytes(gif)
+            _log(
+                f"b_{arm['name']}",
+                clip=arm,
+                status=status,
+                ms=ms,
+                reply_chars=len(text),
+                head=None if gif else text[:300],
+                **(_describe(gif) if gif else {}),
             )
             await _balance(wire, arm["project"], f"{arm['name']}:after", before)
         else:
@@ -580,6 +608,14 @@ _B_ARMS = [
         "project": "a6811927-e5e3-4d7a-ba67-d426da1ff3e7",
         "media": "68ee962c-d4ff-44e4-9be4-28b34ee59353",
         "wf": "bd7db36e-9bab-4429-b989-222c560f82f6",
+    },
+    {
+        "name": "omni4s_portrait_gif",
+        "kind": "gif",
+        "model": "omni_1_2_flash 4s 9:16",
+        "project": "a6811927-e5e3-4d7a-ba67-d426da1ff3e7",
+        "media": "3649345d-d4cf-4159-8dec-9e717133e9de",
+        "wf": "298b7e9b-3191-4ce7-858b-4b44b09a683c",
     },
     {
         "name": "lite_landscape_original",
