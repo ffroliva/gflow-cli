@@ -122,8 +122,9 @@ _VIDEO_MODEL_FROM_CLI: dict[str, VideoModel] = {
     "omni_1.2_flash": VideoModel.OMNI_1_2_FLASH,
     "omni_1_2_flash": VideoModel.OMNI_1_2_FLASH,
     "omni_1.2": VideoModel.OMNI_1_2_FLASH,
-    "omni": VideoModel.OMNI_FLASH,
-    "flash": VideoModel.OMNI_FLASH,
+    # Short aliases follow the current Omni: Flow retires Omni 1.1 Flash on 2026-12-07 (#1379).
+    "omni": VideoModel.OMNI_1_2_FLASH,
+    "flash": VideoModel.OMNI_1_2_FLASH,
     "veo_3_1_lite": VideoModel.VEO_3_1_LITE,
     "veo_lite": VideoModel.VEO_3_1_LITE,
     "lite": VideoModel.VEO_3_1_LITE,

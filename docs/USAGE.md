@@ -1340,7 +1340,7 @@ Use explicit `--model omni-1.2-flash` (alias `omni-1.2`) with `video t2v`, `i2v`
 or `r2v`. It accepts every integer `--duration` from 3 through 15, and optional
 `--resolution 360p` or `720p`. Start+end `i2v` (`--end-frame`) works since v0.96.1 and stops
 at 10: above that Flow
-drops the end frame and bills a start-only clip, so gflow exits 2 before any upload. Omni 1.1 aliases and model defaults are unchanged.
+drops the end frame and bills a start-only clip, so gflow exits 2 before any upload. The short MCP and manifest aliases `omni` and `flash` select Omni 1.2 Flash (#1379); `omni-flash` is the explicit Omni 1.1 name; model defaults are unchanged.
 On flow.google.com the driver binds the `flow-duration-slider` index and reads
 back the displayed seconds. Missing/changed controls and unavailable durations
 fail before Send; free accounts offer 3–10, Google AI plans offer 3–15.
