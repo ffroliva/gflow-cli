@@ -455,3 +455,212 @@ def test_a_run_made_while_telemetry_was_off_is_not_counted_later(
     telemetry.killed.cache_clear()
     telemetry.record("cli", "docs", [], "0", 0.1)
     assert "engines" not in _report()
+
+
+def test_build_report_monetization_buckets_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(tmp_path / "missing.db"))
+    report = telemetry.build_report("2026-W48")
+    assert report["gen_bucket"] == "0"
+    assert report["active_days"] == "0"
+    assert report["surface"] == "none"
+    assert report["media_mix"] == "none"
+
+
+def _seed_ops(db_path: Path, ops: list[tuple[str, str, str, str]]) -> None:
+    """Seed (mode, model, status, started_at) rows into the catalog operations table."""
+    from gflow_cli.data.models import OperationKind, OperationRecord, OperationStatus, ProjectRecord
+    from gflow_cli.data.repository import DataRepository
+    from gflow_cli.data.store import DataStore
+
+    with DataStore.open(db_path) as store:
+        repo = DataRepository(store)
+        repo.upsert_profile(name="alice", profile_dir=Path("/home/alice"))
+        repo.upsert_project(
+            ProjectRecord(
+                id="proj-1",
+                profile_name="alice",
+                flow_project_id="flow-proj-1",
+                title="test",
+                source="cli",
+                created_at="2026-11-23T00:00:00Z",
+            )
+        )
+        for idx, (mode, model, status, started_at) in enumerate(ops):
+            repo.insert_operation(
+                OperationRecord(
+                    id=f"op-{idx}",
+                    profile_name="alice",
+                    flow_project_id="flow-proj-1",
+                    command="video" if mode in {"t2v", "i2v", "r2v", "extend"} else "image",
+                    mode=OperationKind(mode),
+                    status=OperationStatus(status),
+                    flow_operation_id=None,
+                    flow_batch_id=None,
+                    prompt="p",
+                    prompt_hash=None,
+                    prompt_redacted=False,
+                    model=model,
+                    aspect_ratio="16:9",
+                    error_type=None,
+                    error_detail=None,
+                    started_at=started_at,
+                    completed_at=started_at,
+                )
+            )
+
+
+def test_build_report_excludes_failed_and_started_from_monetization_buckets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    ops = [
+        ("t2v", "veo_3", "failed" if idx % 2 == 0 else "started", f"{day}T12:00:00Z")
+        for day in ("2026-11-23", "2026-11-24", "2026-11-25")
+        for idx in range(10)
+    ]
+    _seed_ops(db_path, ops)
+
+    report = telemetry.build_report("2026-W48")
+    assert report["gen_bucket"] == "0"
+    assert report["active_days"] == "0"
+    assert report["media_mix"] == "none"
+    assert report["outcomes"] == {"failed": 15, "started": 15}
+
+
+@pytest.mark.parametrize(
+    ("count", "expected_bucket"),
+    [
+        (0, "0"),
+        (1, "1-10"),
+        (10, "1-10"),
+        (11, "11-50"),
+        (50, "11-50"),
+        (51, "51-250"),
+        (250, "51-250"),
+        (251, "251+"),
+    ],
+)
+def test_gen_bucket_boundaries(count: int, expected_bucket: str) -> None:
+    assert telemetry._gen_bucket(count) == expected_bucket  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("days", "expected"),
+    [(0, "0"), (1, "1"), (2, "2-3"), (3, "2-3"), (4, "4-5"), (5, "4-5"), (6, "6-7"), (7, "6-7")],
+)
+def test_active_days_bucket(days: int, expected: str) -> None:
+    assert telemetry._active_days_bucket(days) == expected  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("commands", "expected"),
+    [
+        ({"cli": {}, "mcp": {}}, "none"),
+        ({"cli": {"image t2i": 1}, "mcp": {}}, "cli"),
+        ({"cli": {}, "mcp": {"gflow_generate_image": 1}}, "mcp"),
+        ({"cli": {"image t2i": 1}, "mcp": {"gflow_generate_image": 1}}, "both"),
+    ],
+)
+def test_surface_summary(commands: dict[str, dict[str, int]], expected: str) -> None:
+    assert telemetry._surface_summary(commands) == expected  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize(
+    ("modes", "expected"),
+    [
+        ({}, "none"),
+        ({"t2i": 2}, "image_only"),
+        ({"i2i": 1, "edit": 1}, "image_only"),
+        ({"t2v": 1}, "video_only"),
+        ({"i2v": 1, "r2v": 1, "extend": 1}, "video_only"),
+        ({"t2i": 1, "t2v": 1}, "both"),
+        ({"upload_image": 3, "character": 1, "scene_create": 2}, "none"),
+    ],
+)
+def test_monetization_buckets_media_mix_helper(modes: dict[str, int], expected: str) -> None:
+    assert telemetry._media_mix(modes) == expected  # pyright: ignore[reportPrivateUsage]
+
+
+def test_build_report_monetization_buckets_non_generation_ops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    _seed_ops(
+        db_path,
+        [
+            ("upload_image", "veo_3", "succeeded", "2026-11-24T12:00:00Z"),
+            ("character", "veo_3", "succeeded", "2026-11-24T12:00:00Z"),
+            ("scene_create", "veo_3", "succeeded", "2026-11-24T12:00:00Z"),
+        ],
+    )
+
+    report = telemetry.build_report("2026-W48")
+    assert report["gen_bucket"] == "0"
+    assert report["active_days"] == "0"
+    assert report["media_mix"] == "none"
+
+
+def test_build_report_monetization_buckets_utc_normalization(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("TZ", "America/New_York")
+    _seed_ops(
+        db_path,
+        [
+            # Naive timestamp on Monday of 2026-W48 -> treated as UTC (2026-11-23)
+            ("t2i", "imagen_4", "succeeded", "2026-11-23T00:30:00"),
+            # Offset 2026-11-22T23:30:00-02:00 == 2026-11-23T01:30:00Z (2026-W48, same UTC day)
+            ("t2v", "veo_3", "succeeded", "2026-11-22T23:30:00-02:00"),
+            # Offset 2026-11-29T23:30:00-02:00 == 2026-11-30T01:30:00Z (2026-W49, excluded)
+            ("t2v", "veo_3", "succeeded", "2026-11-29T23:30:00-02:00"),
+        ],
+    )
+
+    report = telemetry.build_report("2026-W48")
+    assert report["gen_bucket"] == "1-10"
+    assert report["active_days"] == "1"
+    assert report["media_mix"] == "both"
+    assert report["outcomes"] == {"succeeded": 2}
+
+
+def test_build_report_skips_bad_and_non_string_started_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert telemetry._parse_utc_started_at(9999) is None  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    _seed_ops(db_path, [("t2i", "imagen_4", "succeeded", "2026-11-24T12:00:00Z")])
+
+    from gflow_cli.data.store import DataStore
+
+    with DataStore.open(db_path) as store:
+        # BLOB sorts after TEXT in SQLite, so it passes `started_at >= ...` and yields bytes
+        cols = "(id, profile_name, flow_project_id, command, mode, status, model, started_at)"
+        store.conn.execute(
+            f"INSERT INTO operations {cols} VALUES "
+            "('bad-blob', 'alice', 'flow-proj-1', 'image', 't2i', 'succeeded', "
+            "'imagen_4', X'deadbeef')"
+        )
+        store.conn.execute(
+            f"INSERT INTO operations {cols} VALUES "
+            "('bad-str', 'alice', 'flow-proj-1', 'image', 't2i', 'succeeded', "
+            "'imagen_4', 'not-a-date')"
+        )
+        store.conn.commit()
+
+    report = telemetry.build_report("2026-W48")
+    assert report["gen_bucket"] == "1-10"
+    assert report["active_days"] == "1"
+    assert report["media_mix"] == "image_only"
+    assert report["outcomes"] == {"succeeded": 1}

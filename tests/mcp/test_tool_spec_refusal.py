@@ -93,8 +93,10 @@ def test_a_known_tool_still_adapts_to_its_spec() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_broken_user_tool_file_is_not_reported_as_bad_input() -> None:
-    """A malformed ``<home>/tools/*.toml`` is a configuration fault, not the agent's input."""
+@pytest.mark.parametrize("item", [{"name": "creative-director"}, {"name": "Bad_Name"}])
+async def test_a_broken_user_tool_file_is_not_reported_as_bad_input(item: dict[str, str]) -> None:
+    """A malformed ``<home>/tools/*.toml`` is a configuration fault, not the agent's input,
+    even when the item is also misshapen (#1850)."""
     from gflow_cli.config import get_settings
     from gflow_cli.tools.registry import reset_registry
 
@@ -107,9 +109,7 @@ async def test_a_broken_user_tool_file_is_not_reported_as_bad_input() -> None:
             patch.object(common, "_resolve_and_validate_profile", return_value="default"),
             patch.object(common, "_run_generation_task") as submit,
         ):
-            result = await common.gflow_generate_image(
-                prompt="a cat", tools=[{"name": "creative-director"}]
-            )
+            result = await common.gflow_generate_image(prompt="a cat", tools=[item])
     finally:
         reset_registry()
 

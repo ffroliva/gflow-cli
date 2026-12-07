@@ -773,6 +773,7 @@ def test_a_bad_tool_spec_is_refused_while_parsing(
     result = CliRunner().invoke(main, args)
     assert result.exit_code == 2, result.output
     assert message in result.output
+    assert "Configuration error:" not in result.output
 
 
 def test_a_valid_tool_spec_passes_the_parse_time_check() -> None:
@@ -812,3 +813,56 @@ def test_a_bad_tool_spec_is_a_json_bad_parameter_under_json(
     assert payload["status"] == "fail"
     assert payload["error"]["type"].endswith("/bad-parameter")
     assert "unknown tool 'nosuch'" in payload["error"]["detail"]
+    assert "Configuration error:" not in payload["error"]["detail"]
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_malformed_tool_file_remediation_names_tool_file_not_config_list() -> None:
+    """#1850: exit-11 hint points at the tool file, not `.env` settings."""
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    res = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--json", "--tool", "storyboard:panels=4"]
+    )
+    assert res.exit_code == 11, res.output
+    payload = json.loads(res.stdout)
+    hint = payload["error"]["remediation_hint"]
+    assert "broken.toml" in hint
+    assert "gflow config list --show-origin" not in hint
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_a_broken_tool_file_wins_over_an_unknown_tool_name() -> None:
+    """#1850: the registry check runs before any spec is looked up, so a broken user tool
+    file is a ConfigurationError (exit 11), never a usage error about the name."""
+    from gflow_cli._cli_helpers import resolve_tool_specs
+    from gflow_cli.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError, match="broken"):
+        resolve_tool_specs(("nosuch",), category="video")
+
+
+def test_video_chain_dry_run_refuses_bad_tool_while_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1850: `video chain --dry-run` checks `--tool` during Click option parsing (exit 2)."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    manifest = tmp_path / "chain.toml"
+    manifest.write_text('title = "c"\n[[links]]\nprompt = "a tram"\n', encoding="utf-8")
+    monkeypatch.setattr(
+        "gflow_cli.cli_video._resolve_profile",
+        Mock(side_effect=AssertionError("setup started")),
+    )
+    res = CliRunner().invoke(
+        main, ["video", "chain", str(manifest), "--dry-run", "--tool", "nosuch"]
+    )
+    assert res.exit_code == 2, res.output
+    assert "unknown tool 'nosuch'" in res.output
+    assert "Configuration error:" not in res.output
