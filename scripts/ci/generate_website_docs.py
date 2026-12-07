@@ -124,6 +124,10 @@ DESCRIPTIONS: dict[str, str] = {
         "When gflow-cli opens a browser: headless to mint reCAPTCHA tokens or drive measured Flow "
         "surfaces, a visible window for the rest, and the mode of each command."
     ),
+    "AVATAR_VIDEO_RECIPE.md": (
+        "A gflow-cli recipe for a talking-avatar video: one Google Flow character speaking across "
+        "three camera angles, joined into one cut, with prompts and a script."
+    ),
     "CAPABILITIES.md": (
         "What gflow-cli can and cannot drive on Google Flow, declared by gflow capabilities so "
         "agents and pipelines can plan instead of learning by failing."
