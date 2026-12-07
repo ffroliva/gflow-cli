@@ -89,7 +89,7 @@ gflow character create --project "$PROJECT" --name Avalyn \
 ENTITY=$(python3 -c 'import json; print(json.load(open("avatar-out/character.json"))["character"]["entity_id"])')
 ```
 
-`gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The teaser still from step 3 works for this, but it needs the character to exist first: after step 3, create a second character with the same options plus `--body-image avatar-out/teaser.png`, and use its `entity_id` in the takes.
+`gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The teaser still from step 3 works for this, but it needs the character to exist first: after step 3, create a second character with the same options plus `--body-image "$(ls -t avatar-out/teaser.* | head -1)"` (the teaser can be saved as a JPEG too), and use its `entity_id` in the takes.
 
 ## 3. Make a teaser still
 
