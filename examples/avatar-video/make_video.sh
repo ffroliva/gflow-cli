@@ -67,20 +67,21 @@ take() { # take N SECONDS CAP
   gflow video r2v "$(cat "$PROMPTS/take$1.txt")" --project "$PROJECT" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     --reference-entity "$ENTITY" --reference-entity-name "$AVATAR_NAME" \
     --model omni-1.2-flash --duration "$2" --aspect 16:9 --max-credits "$3" \
-    --out-file "$out" --json > "$OUT/tk0$1.json"
+    --out-file "$out" --json > "$OUT/tk0$1.json" || { cat "$OUT/tk0$1.json" >&2; return 1; }
 }
 take 1 5 15
 take 2 5 15
 take 3 6 18
 
-# 6. Check every take before joining them. A DRIFT verdict stops the script; CHECK means the
-#    detector could not decide, so watch that take. SKIP_QA=1 joins the takes anyway.
+# 6. Check every take before joining them. DRIFT (out of sync) or REFUSED (truncated, or no
+#    audio) stops the script; CHECK means the detector could not decide, so watch that take.
+#    SKIP_QA=1 joins the takes anyway.
 if [ -n "${GFLOW_REPO:-}" ] && [ -z "${SKIP_QA:-}" ]; then
   # given a folder, clip_qa.py checks every <xx00>.mp4 in it: the three takes, not the cut
   qa=$("$PY" "$GFLOW_REPO/skills/video-production/clip_qa.py" "$OUT")
   echo "$qa"
-  if echo "$qa" | grep -q '^DRIFT'; then
-    echo "A take drifts: fix it as in the recipe's step 6, or re-run with SKIP_QA=1." >&2
+  if echo "$qa" | grep -qE '^(DRIFT|REFUSED)'; then
+    echo "A take drifts or is broken: fix or re-download it (recipe step 6), or re-run with SKIP_QA=1." >&2
     exit 3
   fi
 elif [ -z "${GFLOW_REPO:-}" ]; then

@@ -59,7 +59,7 @@ Run it all at once, from the root of a gflow-cli checkout:
 PROFILE=my-profile OUT=avatar-out GFLOW_REPO="$PWD" bash examples/avatar-video/make_video.sh
 ```
 
-A step whose output file already exists is skipped, so a re-run after a failure does not pay again for a take that was saved. If Flow billed a take but the download failed, recover the clip with `gflow data media <id> --check` and `gflow download <id>` before re-running. The script stops before joining the takes when the lip-sync check reports `DRIFT`, and rebuilds the cut whenever a take is newer than it. The prompt files describe Avalyn; to use another name, set `AVATAR_NAME` and edit the prompts to match.
+A step whose output file already exists is skipped, so a re-run after a failure does not pay again for a take that was saved. If Flow billed a take but the download failed, recover the clip with `gflow data media <id> --check` and `gflow download <id>` before re-running. The script stops before joining the takes when the lip-sync check reports `DRIFT` or `REFUSED`, and rebuilds the cut whenever a take is newer than it. The prompt files describe Avalyn; to use another name, set `AVATAR_NAME` and edit the prompts to match.
 
 The steps below explain what the script does and how to change it. Run their commands from the same checkout root, in one shell:
 
@@ -131,7 +131,7 @@ take 3 6 18
 Two checks, both deterministic:
 
 1. **The line is complete.** The last half second of the take should be close to silent (a silent hold), not speech. `ffmpeg -i avatar-out/tk01.mp4 -af silencedetect=noise=-32dB:d=0.25 -f null -` shows where speech ends.
-2. **The lips are in sync.** `python3 "$GFLOW_REPO/skills/video-production/clip_qa.py" avatar-out` checks every take in the folder and prints, per take, a verdict (`fluid`, `DRIFT` or `CHECK`) followed by `sync=<lag>s r=<correlation>`. It accepts a lag from −0.045 s to +0.125 s when `r` is at least 0.3. It judges a file as a single take only when its name is two letters and two digits (`tk01.mp4`), which is why the takes are named that way; the cut is skipped. When `r` is below 0.3, as on a wide shot where the face is small, the verdict ignores sync and can still say `fluid`: read `r` yourself, and watch that take.
+2. **The lips are in sync.** `python3 "$GFLOW_REPO/skills/video-production/clip_qa.py" avatar-out` checks every take in the folder and prints, per take, a verdict (`fluid`, `DRIFT` or `CHECK`) followed by `sync=<lag>s r=<correlation>`, or `REFUSED` when a take is truncated or has no audio (re-download or regenerate it). It accepts a lag from −0.045 s to +0.125 s when `r` is at least 0.3. It judges a file as a single take only when its name is two letters and two digits (`tk01.mp4`), which is why the takes are named that way; the cut is skipped. When `r` is below 0.3, as on a wide shot where the face is small, the verdict ignores sync and can still say `fluid`: read `r` yourself, and watch that take.
 
 A take with the audio late by `<lag>` seconds is fixed without a new generation:
 
