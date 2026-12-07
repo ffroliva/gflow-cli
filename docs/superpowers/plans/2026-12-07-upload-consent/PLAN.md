@@ -152,8 +152,11 @@ returns `True` if it wrote the value and `False` if the value was already record
   value read back in `detail`.
 - [ ] The guarantee is the final check, not the wait: "recorded" is returned only when, after
   the reload, the page is on `https://flow.google.com` and the key reads `"true"`. A redirect
-  that lands after the first check is harmless, because the write goes to Flow's own origin
-  storage, and the reload after it surfaces the redirect.
+  that lands between the first check and the write can put a stray key on another origin;
+  that is harmless, and the reload and second check raise that landing's own exit, so
+  nothing is reported as recorded.
+- [ ] A navigation during a key read or write raises Playwright's "execution context was
+  destroyed". It is caught and sent through the same origin check, never surfaced raw.
 - [ ] Log `upload_consent.recorded` with the profile name only, and return `True`.
 
 ## Task 5 — The CLI command
