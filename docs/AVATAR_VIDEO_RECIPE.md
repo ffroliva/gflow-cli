@@ -59,7 +59,7 @@ Run it all at once, from the root of a gflow-cli checkout:
 PROFILE=my-profile OUT=avatar-out bash examples/avatar-video/make_video.sh
 ```
 
-A step whose output file already exists is skipped, so a re-run after a failure does not pay again for a take that was saved. If Flow billed a take but the download failed, recover the clip with `gflow data media <id> --check` and `gflow download <id> --out avatar-out`, then rename the downloaded file to the take's name (`avatar-out/tk01.mp4` for take 1) before re-running; otherwise the script submits that take again. The script stops before joining the takes when the lip-sync check reports `DRIFT` or `REFUSED`; it does not check that every word was spoken or that the take ends on a silent hold, so watch each take (step 6) before you use the cut. It rebuilds the cut whenever a take is newer than it. The prompt files describe Avalyn; to use another name, set `AVATAR_NAME` and edit the prompts to match.
+A step whose output file already exists is skipped, so a re-run after a failure does not pay again for a take that was saved. If Flow billed a take but the download failed, recover the clip with `gflow data media <id> --check` and `gflow download <id> --out avatar-out`, then rename the downloaded file to the take's name (`avatar-out/tk01.mp4` for take 1) before re-running; otherwise the script submits that take again. The script stops before joining the takes when the lip-sync check reports `DRIFT` or `REFUSED`; it does not check that every word was spoken or that the take ends on a silent hold, so watch each take (step 6) before you use the cut. It rebuilds the cut whenever a take is newer than it. The prompt files describe Avalyn; to use another name, set `AVATAR_NAME`, edit the prompts to match, and set a new `OUT` folder, because the script reuses every file already in the old one.
 
 The steps below explain what the script does and how to change it. Run their commands from the same checkout root, in one shell:
 
@@ -89,7 +89,7 @@ gflow character create --project "$PROJECT" --name Avalyn \
 ENTITY=$(python3 -c 'import json; print(json.load(open("avatar-out/character.json"))["character"]["entity_id"])')
 ```
 
-`gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The video used the teaser still from step 3 for this.
+`gflow character voices` lists the voices. To lock the outfit as well as the face, add `--body-image` with a full or half-body image of the character. The teaser still from step 3 works for this, but it needs the character to exist first: after step 3, create a second character with the same options plus `--body-image avatar-out/teaser.png`, and use its `entity_id` in the takes.
 
 ## 3. Make a teaser still
 
