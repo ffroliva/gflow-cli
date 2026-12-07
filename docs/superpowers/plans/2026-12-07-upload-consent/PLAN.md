@@ -241,8 +241,8 @@ returns `True` if it wrote the value and `False` if the value was already record
   `accept-upload-terms` for the owner, including through a terminal emulator".
 - [ ] `docs/DEBUGGING.md` (~128): add exit 46 next to the exit-27 class.
 - [ ] `docs/INDEX.md`: an exit-46 row and a row for the spike record.
-- [ ] `KNOWN_ISSUES.md`, the upload consent entry (~920-945): the Status line and the
-  paragraph that say "a typed exit 27" become exit 46 for video and image; the paragraph
+- [ ] `KNOWN_ISSUES.md`, the upload consent entry (~920-945): every mention of exit 27 for
+  the consent dialog (about lines 920, 935 and 941) becomes exit 46 for video and image; the paragraph
   saying gflow does not accept it and that automating it would buy nothing is replaced by the
   command; the manual path stays as the fallback.
 - [ ] `README.md` and `README.zh-CN.md`: the browser-mode tables gain the command
@@ -285,7 +285,7 @@ Every task that edits a file under `docs/` regenerates the website mirror
 | 2026-12-07 | Home page, no project | Spike arms E-F: a value written there is honoured by the editor | Opening a project (needs one; creates state) |
 | 2026-12-07 | Never clear the key; report an existing `"true"` | A failure must not lose an acceptance given by hand | A clear-then-reload check that Flow writes its default (it does not on the home page, spike arm E) |
 | 2026-12-07 | Exit 46 + `consent` only on the consent element | Lets an agent tell "ask the owner" from "fix your file" | Reusing `fix_input`; keeping 27 |
-| 2026-12-07 | Settled-URL origin check; known landings through `raise_if_known_landing`, `labs.google` exit 11 | The value must land on `https://flow.google.com`, and a redirect can arrive after `goto` returns (#639); the same landing gets the same exit as every other command | A bare `page.url` check right after `goto`; exit 11 for every landing; exit 39 for every landing |
+| 2026-12-07 | Origin check after every load; known landings through `raise_if_known_landing`, other origins exit 11; "recorded" only after the post-reload check | A redirect can arrive after `goto` returns (#639), and `await_url_settled` does not wait on a page already on flow.google.com; the post-reload check makes a late redirect harmless; the same landing gets the same exit as every other command | `await_url_settled`; waiting for an app-ready anchor (unmeasured on the home page); exit 11 or 39 for every landing |
 | 2026-12-07 | No `--json`, no result object | A terminal-only command has no machine caller | JSON output |
 | 2026-12-07 | No-reply and unconfirmed `next_action` fixes in a separate PR | Unrelated to consent; the no-reply cause is open in #719 | A four-way split in this PR |
 | 2026-12-07 | No revoke, no prompt at the point of failure, no `doctor` row | Not needed for v1 | `--revoke`, a y/N prompt when an upload fails, a `doctor` consent finding |
