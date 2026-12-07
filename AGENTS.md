@@ -61,7 +61,7 @@ In v0.115.0:
 - **Measured request shapes go over direct HTTP.** Chrome starts headless only to mint the
   reCAPTCHA token (text-to-image, image-to-image with one in-project reference or one
   saved character, `gflow run` image rows without a reference, text-to-video at measured settings,
-  image-to-video from a local start frame, 1080p upscale; `serve` and `mcp run` follow the same rules).
+  image-to-video from a local start frame, a 1080p or 720p video upscale; `serve` and `mcp run` follow the same rules).
   An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process.
 - **Two project surfaces can skip the browser.** With `GFLOW_CLI_WIRE_WRITES=1` (off by
   default), a standalone `gflow project create` sends Flow's create RPC (`jHPbke`) with no
@@ -79,8 +79,11 @@ In v0.115.0:
   `image i2i --ref` row: headless under `auto`, by decision (#1200).
 - **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
   two accounts while headed passed (#1554).
-- **`video upscale` 720p / 270p GIF** drive the download menu headless (measured, 0 credits); 4K
-  video follows that path headless by decision (Ultra only, unmeasured; #1554).
+- **`video upscale` of a catalogued clip** (a workflow id, 16:9 or 9:16, any model) goes over
+  direct HTTP: 1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original
+  and the 270p GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). 4K goes
+  direct by decision, not measured (no Ultra account); a credit cap or a refusal before acceptance
+  keeps it on the menu. Other clips drive the download menu headless at 720p / 270p / 4K (#1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.
 - **`video r2v` from one local image** drives Flow's composer in a headless browser under `auto`

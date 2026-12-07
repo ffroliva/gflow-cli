@@ -1,34 +1,53 @@
 # pyright: reportPrivateUsage=false
-"""Direct 1080p video upscale (``p0UkFb``) on flow.google.com.
+"""Direct video upscale on flow.google.com: one route, three request shapes.
 
-One attempt covers the submit and everything after it: the ``jwpduf`` poll of
-``<workflow_id>_upsampled`` (found by its exact id), the ``as29s`` read with that id, the
-original mp4's download and the 1080p dimension check. All of it runs after the POST was
-sent, so a failure there is ``Indeterminate`` and is never resent. A 1080p export costs 0
-credits (spike 2026-11-27, "Direct video works end to end").
+Measured over direct HTTP at 0 credits (spike 2026-12-07-direct-video-upscale-scales):
+
+* 1080p, and 720p of a clip below 720p: ``p0UkFb`` with the scale's upsampler key, then the
+  ``jwpduf`` poll of the derived record (``<wf>_upsampled``, ``<wf>_720p_upsampled``), the
+  ``as29s`` read, the download and the dimension check. Only this shape mints a token.
+* 720p of a 720p clip: the original, ``as29s`` and a GET; no token, no submit.
+* 270p GIF: ``QZasKb``, whose reply is the whole GIF in base64; no token, no submit.
+
+4K goes the ``p0UkFb`` way by decision, unmeasured (it bills about 50 credits on Ultra):
+key ``veo_3_1_upsampler_4k`` from Flow's model catalog and the record id Flow's reply names.
+
+Every read before the submit ends ``NotSent`` on failure, so the retry loop runs the
+download menu instead. The derived record is read first and an existing one is polled, not
+resubmitted. A failure after the POST is ``Indeterminate`` and is never resent.
 """
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
 
 import structlog
 
-from gflow_cli.api.generation_route import Route, catalog_workflow_id
-from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
-from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
+from gflow_cli.api.generation_route import Route, catalog_workflow_id, upscale_aspect_slot
+from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
+from gflow_cli.api.transports.batchexecute import (
+    UNUSUAL_ACTIVITY_REASON,
+    GenerationRecord,
+    parse_frames,
+)
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
+from gflow_cli.api.transports.direct_http._parse import existing_record
 from gflow_cli.api.transports.direct_http._route import upscale_route
 from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
 from gflow_cli.api.transports.direct_http._video import _fetch_clip, _poll, _reader
 from gflow_cli.api.transports.frame_builder import build_rpc_body
-from gflow_cli.api.transports.migrated_video_upscale import _check_mp4_resolution
-from gflow_cli.errors import UpscaleUnavailableError
+from gflow_cli.api.transports.migrated_video_upscale import (
+    _check_mp4_resolution,
+    _decode_export,
+    mp4_track_dimensions,
+)
+from gflow_cli.errors import GFlowError, UpscaleUnavailableError, WireFormatError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     import httpx
@@ -40,26 +59,45 @@ log = structlog.get_logger(__name__)
 
 _RECONCILE_HINT = (
     "Flow may have accepted this upscale before the error, so gflow did not resend it. "
-    "Check the clip in Flow for the 1080p export before running the command again "
-    "(a 1080p upscale spends no credits)."
+    "Check the clip in Flow for the export before running the command again "
+    "(a 1080p or 720p upscale spends no credits; a 4K upscale spends credits)."
 )
 _P0UKFB = ("p0UkFb", "VIDEO_GENERATION", "upscale submit", _RECONCILE_HINT)
 _INVALID_ARGUMENT = 3
 #: The ``route`` of Flow refusing the ``p0UkFb`` submit itself: nothing was accepted or
-#: rendered. A failed ``_upsampled`` record (Flow accepted, then failed) names ``jwpduf``.
+#: rendered. A failed derived record (Flow accepted, then failed) names ``jwpduf``.
 REFUSED_BEFORE_RENDER = "batchexecute:p0UkFb"
-_UPSAMPLER_1080P = "veo_3_1_upsampler_1080p"
-#: The ``_upsampled`` poll's budget, in seconds.
+#: The derived record's poll budget, in seconds.
 _POLL_TIMEOUT_S = 600.0
-#: The wire's 16:9 slot, the only aspect a direct upscale was measured on.
-_LANDSCAPE_SLOT = 2
+#: The 270p GIF read: ``[null, <workflow id>]``, answered with the GIF in base64.
+GIF_EXPORT_RPC = "QZasKb"
+#: The short side below which a 720p request is Flow's upscale rather than the original.
+_ORIGINAL_720P = 720
+
+
+class _Export(NamedTuple):
+    """One ``p0UkFb`` scale: the upsampler key, ``item[6]``, the derived record's suffix."""
+
+    key: str
+    slot6: int
+    suffix: str
+
+
+_EXPORTS = {
+    "1080p": _Export("veo_3_1_upsampler_1080p", 2, "_upsampled"),
+    "720p": _Export("omni_upsampler_360p", 1, "_720p_upsampled"),
+    # By decision, unmeasured: the suffix is a guess; the id Flow's reply names wins.
+    "4k": _Export("veo_3_1_upsampler_4k", 2, "_4k_upsampled"),
+}
 
 
 class UpscaleSource(NamedTuple):
-    """A catalogued clip the ``p0UkFb`` item names: its media id and workflow id."""
+    """A catalogued clip: its media id, workflow id, the scale and its aspect slot."""
 
     media_id: str
     workflow_id: str
+    scale: str = "1080p"
+    aspect_slot: int = 2
 
 
 def upscale_source(
@@ -72,7 +110,10 @@ def upscale_source(
     if upscale_route(scale, catalog_row) is not Route.DIRECT:
         return None
     workflow_id = catalog_workflow_id(catalog_row)
-    return None if workflow_id is None else UpscaleSource(media_id, workflow_id)
+    slot = upscale_aspect_slot(catalog_row)
+    if workflow_id is None or slot is None:  # pragma: no cover - the route requires both
+        return None
+    return UpscaleSource(media_id, workflow_id, scale, slot)
 
 
 async def run_direct_upscale(
@@ -86,48 +127,109 @@ async def run_direct_upscale(
     http_transport: httpx.AsyncBaseTransport | None = None,
     on_before_submit: Callable[[], None] | None = None,
 ) -> bytes:
-    """One direct 1080p upscale: mint, send once, poll, read, download, check; one attempt."""
+    """One direct upscale at ``source.scale``: a token-free read where one serves the file,
+    else read the derived record, submit once if absent, poll, download, check."""
     started = time.perf_counter()
     attempt = SubmitAttempt(_P0UKFB, profile_dir, tokens, on_before_submit=on_before_submit)
     async with _client(http_transport) as client, attempt:
         shell = await _project_shell(client, page, profile_dir, project_id)
-        token = await attempt.mint()
-        body = build_rpc_body("p0UkFb", _payload(source, project_id, token), shell.at)
-        headers = await _session_headers(page, profile_dir)
-        edit_path = f"/project/{project_id}/edit/{source.media_id}"
-        try:
-            await attempt.send(client, _post_request("p0UkFb", edit_path, shell, headers, body))
-        except DirectAttemptEnded as ended:
-            if _flow_refused(ended.outcome):
-                why = f"{', '.join(ended.outcome.reasons)}, gRPC {ended.outcome.code}"
-                raise _unavailable(source.media_id, why, route=REFUSED_BEFORE_RENDER) from ended
-            raise
-        log.info("direct.upscale_post", media_id=source.media_id)
         read = _reader(client, page, profile_dir, shell, f"/project/{project_id}")
-        record = await _poll(
-            read, f"{source.workflow_id}_upsampled", _POLL_TIMEOUT_S, poll_interval_s
-        )
-        if not record.is_done:
-            raise _unavailable(source.media_id, record.failure_message, route="batchexecute:jwpduf")
-        data = await _fetch_clip(client, read, record)
-        _check_mp4_resolution(data, "1080p")
+        try:
+            data, derived_exists = await _before_submit(client, read, source, project_id)
+        except GFlowError as exc:
+            raise not_sent(f"upscale_read:{type(exc).__name__}") from exc
+        if data is None:
+            derived = _expected_id(source)
+            if not derived_exists:
+                token = await attempt.mint()
+                body = build_rpc_body("p0UkFb", _payload(source, project_id, token), shell.at)
+                headers = await _session_headers(page, profile_dir)
+                edit_path = f"/project/{project_id}/edit/{source.media_id}"
+                request = _post_request("p0UkFb", edit_path, shell, headers, body)
+                reply = await _send(attempt, client, request, source)
+                derived = _derived_id(reply.text, source.workflow_id) or derived
+                log.info("direct.upscale_post", media_id=source.media_id, derived=derived)
+            record = await _poll(read, derived, _POLL_TIMEOUT_S, poll_interval_s)
+            if not record.is_done:
+                raise _unavailable(source, record.failure_message, route="batchexecute:jwpduf")
+            data = await _fetch_clip(client, read, record)
+            _check_mp4_resolution(data, source.scale)
     log.info(
         "direct.upscale",
         media_id=source.media_id,
+        scale=source.scale,
         bytes=len(data),
         total_ms=int((time.perf_counter() - started) * 1000),
     )
     return data
 
 
+async def _before_submit(
+    client: httpx.AsyncClient,
+    read: Callable[[str, object], Awaitable[str]],
+    source: UpscaleSource,
+    project_id: str,
+) -> tuple[bytes | None, bool]:
+    """The file when a token-free read serves it; else whether the derived record exists."""
+    if source.scale == "270p":
+        return _gif(await read(GIF_EXPORT_RPC, [None, source.workflow_id])), False
+    if source.scale == "720p":
+        clip = GenerationRecord(source.workflow_id, project_id, source.media_id, None)
+        original = await _fetch_clip(client, read, clip)
+        dims = mp4_track_dimensions(original)
+        if dims is not None and min(dims) >= _ORIGINAL_720P:
+            return original, False
+    derived = _expected_id(source)
+    text = await read("jwpduf", [None, None, [[derived]]])
+    return None, existing_record(text, "jwpduf", derived) is not None
+
+
+def _expected_id(source: UpscaleSource) -> str:
+    return f"{source.workflow_id}{_EXPORTS[source.scale].suffix}"
+
+
+async def _send(
+    attempt: SubmitAttempt, client: httpx.AsyncClient, request: httpx.Request, source: UpscaleSource
+) -> httpx.Response:
+    """Send ``p0UkFb`` once; Flow refusing the item itself is exit 22 (nothing accepted)."""
+    try:
+        return await attempt.send(client, request)
+    except DirectAttemptEnded as ended:
+        if _flow_refused(ended.outcome):
+            why = f"{', '.join(ended.outcome.reasons)}, gRPC {ended.outcome.code}"
+            raise _unavailable(source, why, route=REFUSED_BEFORE_RENDER) from ended
+        raise
+
+
+def _gif(text: str) -> bytes:
+    """The GIF in a ``QZasKb`` reply: one base64 string, checked for the ``GIF8`` header."""
+    for rpcid, payload in parse_frames(text):
+        if rpcid == GIF_EXPORT_RPC and isinstance(payload, list) and payload:
+            first: object = payload[0]  # pyright: ignore[reportUnknownVariableType]
+            if isinstance(first, str):
+                return _decode_export(first, "270p")
+    raise WireFormatError(detail="QZasKb returned no GIF", route="batchexecute:QZasKb")
+
+
+def _derived_id(text: str, workflow_id: str) -> str | None:
+    """The derived record id ``p0UkFb``'s reply names (``<wf>[_<tag>]_upsampled``), if any."""
+    pattern = re.compile(rf"{re.escape(workflow_id)}(?:_[a-z0-9]+)?_upsampled")
+    for _, payload in parse_frames(text):
+        found = pattern.search(str(payload))
+        if found is not None:
+            return found.group(0)
+    return None
+
+
 def _payload(source: UpscaleSource, project_id: str, token: str) -> list[object]:
     """``[[item], ctx, [batch]]``; the item's 32 slots as the spike captured them."""
+    export = _EXPORTS[source.scale]
     item: list[object] = [None] * 32
     item[0] = [None, source.workflow_id]
-    item[2] = _LANDSCAPE_SLOT
+    item[2] = source.aspect_slot
     item[4] = [None, source.media_id, None, None, str(uuid.uuid4()).upper()]
-    item[6] = 2
-    item[31] = _UPSAMPLER_1080P
+    item[6] = export.slot6
+    item[31] = export.key
     ctx: list[object] = [None, 22, None, None, None, project_id, None, None, None, None]
     ctx.append([token, 1])
     return [[item], ctx, [str(uuid.uuid4()).upper()]]
@@ -145,12 +247,13 @@ def _flow_refused(outcome: SubmitOutcome) -> TypeGuard[Indeterminate]:
     )
 
 
-def _unavailable(media_id: str, why: str | None, *, route: str) -> UpscaleUnavailableError:
+def _unavailable(source: UpscaleSource, why: str | None, *, route: str) -> UpscaleUnavailableError:
+    scale, why = source.scale, why or "no reason given"
     return UpscaleUnavailableError(
-        detail=f"Flow refused the 1080p upscale of {media_id} ({why or 'no reason given'})",
+        detail=f"Flow refused the {scale} upscale of {source.media_id} ({why})",
         route=route,
         remediation_hint=(
-            "Flow does not offer a 1080p upscale for this clip. Check the clip's download "
+            f"Flow does not offer a {scale} upscale for this clip. Check the clip's download "
             "options in Google Flow."
         ),
     )

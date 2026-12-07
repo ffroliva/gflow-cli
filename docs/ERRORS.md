@@ -194,7 +194,7 @@ place today:
   (1080p, 720p and 270p video, 2K image) read `no` / `retry` (re-running spends nothing), and
   4K reads `maybe` / `reconcile` and is never retryable
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
-  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct 1080p route a
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct upscale route a
   failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
