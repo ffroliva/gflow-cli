@@ -38,8 +38,10 @@ def test_invalid_schema_raises_configuration_error(tmp_path: Path) -> None:
     bad = tmp_path / "tools"
     bad.mkdir()
     (bad / "broken.toml").write_text('name = "x"\n', encoding="utf-8")  # missing required fields
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError) as exc:
         _load_dir(bad)
+    assert "broken.toml" in exc.value.remediation_hint
+    assert "gflow config list --show-origin" not in exc.value.remediation_hint
 
 
 def test_malformed_toml_raises_configuration_error(tmp_path: Path) -> None:
@@ -48,5 +50,7 @@ def test_malformed_toml_raises_configuration_error(tmp_path: Path) -> None:
     bad = tmp_path / "tools"
     bad.mkdir()
     (bad / "broken.toml").write_text("this is = = not toml", encoding="utf-8")
-    with pytest.raises(ConfigurationError):
+    with pytest.raises(ConfigurationError) as exc:
         _load_dir(bad)
+    assert "broken.toml" in exc.value.remediation_hint
+    assert "gflow config list --show-origin" not in exc.value.remediation_hint
