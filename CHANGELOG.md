@@ -61,6 +61,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   example, a clip editor that has not finished loading) raised a raw Playwright timeout and exit 1.
   It now raises `UiSelectorDriftError` (exit 23, `charged: no`, `next_action: retry`), whose remediation says nothing was
   submitted and the command can be re-run.
+- **The browser transport closes Flow's bonus-credit promo before opening a new project
+  ([#1866](https://github.com/ffroliva/gflow-cli/issues/1866), [#1865](https://github.com/ffroliva/gflow-cli/issues/1865)).**
+  On an account Flow shows the promo, its backdrop took the "New project" click and the run
+  failed with `Could not find 'New project' CTA` (`image batch`, and image and video runs routed
+  through the browser editor). The editor entry now installs the same promo guard the
+  flow.google.com composer uses, which closes the promo through its close control and never
+  claims or declines it. Each failed "New project" attempt now logs why it failed. The credits
+  e2e test closes the promo the same way before it opens the account menu.
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not

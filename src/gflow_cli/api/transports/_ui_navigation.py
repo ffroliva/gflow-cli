@@ -14,6 +14,7 @@ from gflow_cli.api.transports._common import (
     await_url_settled,
     raise_if_known_landing,
 )
+from gflow_cli.api.transports._mc_common import guard_promo
 from gflow_cli.api.transports._ui_common import (
     _BLOCK_PROBE_JS,
     _CHANGELOG_SCOPED_CLOSE,
@@ -334,6 +335,9 @@ class PageNavigationMixin(UiSessionMixin):
         """
         from gflow_cli.api import routes
 
+        # #1866: Flow's bonus-credit promo renders over the gallery after it settles and
+        # its backdrop takes the "New project" click; the migrated paths already guard it.
+        await guard_promo(page)
         if project_id:
             # #580: the ACCOUNT's locale, resolved from where Flow landed at
             # bootstrap — never a hardcoded default. None omits the segment.
@@ -416,12 +420,19 @@ class PageNavigationMixin(UiSessionMixin):
                     )
                     log.info("ui_automation.entered_editor", url=page.url)
                     return
-                except Exception:
+                except Exception as exc:
                     log.warning(
                         "ui_automation.new_project_click_did_not_navigate",
                         selector=selector,
+                        url=page.url,
+                        error=str(exc)[:200],
                     )
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - next selector; the reason is kept
+                log.info(
+                    "ui_automation.new_project_selector_missed",
+                    selector=selector,
+                    error=str(exc)[:200],
+                )
                 continue
 
         # Before blaming the anchor, ask the prior question: is this the gallery at all?
