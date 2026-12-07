@@ -61,7 +61,7 @@ def _build_chrome_args(
     chrome_exe: str, profile_dir: Path, headless: bool, proxy: str | None = None
 ) -> list[str]:
     """Build the Chrome command-line argument list for passive-capture login."""
-    args = [
+    args: list[str] = [
         chrome_exe,
         f"--user-data-dir={profile_dir}",
         "--no-first-run",
