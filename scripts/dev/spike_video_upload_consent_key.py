@@ -4,7 +4,7 @@ upload-rights dialog? ($0, #1496)
 The 2026-12-01 spike record rests on a contributor's report that Flow keeps the video
 consent only in the page's localStorage under that key, with no request. #1496 would let
 the account owner record the acceptance in a gflow profile by writing the key (the design
-that shipped is a per-profile command, ``gflow auth accept-upload-terms``). That is only sound
+adopted is a per-profile command, ``gflow auth accept-upload-terms``). That is only sound
 if the key is the whole gate, and if gflow can write it at a moment the app honours.
 
 Each arm drives the shipped upload path (``_mc_upload_video._upload``) and records
@@ -188,13 +188,13 @@ async def _main(profile: str, project_id: str, out: Path) -> int:
             await composer.ensure_editor(page, project_id)
             rows.append(await _arm(page, project_id, clip, "F home-true/editor", aborted))
         finally:
-            await _set_key(page, original)
-            step("restore", f"{KEY}={await _get_key(page)!r}")
-            # Written here so the rows of a run that failed part-way are kept.
+            # Written first so the rows survive a restore that fails on a dead page.
             out.write_text(
                 json.dumps({"profile": profile, "original": original, "arms": rows}, indent=2)
             )
             step("out", str(out))
+            await _set_key(page, original)
+            step("restore", f"{KEY}={await _get_key(page)!r}")
     return 0
 
 

@@ -120,8 +120,8 @@ docs: ERRORS.md, OVERVIEW.md, USAGE.md, AUTHENTICATION.md, BROWSER_MODES.md, MCP
 ## Task 3 — The key adapter
 
 **What:** Page operations on `flow-video-upload-consent-dismissed`.
-**Files:** `_mc_upload_consent.py`; tests in `tests/api/transports/test_migrated_extend.py` (or
-a new `test_mc_upload_consent.py`).
+**Files:** `_mc_upload_consent.py`; tests in `tests/api/transports/test_migrated_extend.py`,
+where the consent tests live.
 **Steps:**
 - [ ] `VIDEO_CONSENT_KEY`; `read_video_consent(page) -> str | None`; `write_video_consent(page)`
   (sets `"true"`). There is no clear helper, and the JavaScript calls only `getItem` /
@@ -139,12 +139,16 @@ returns `True` if it wrote the value and `False` if the value was already record
 - [ ] Red tests with a fake client and page for scenarios 10, 11, 12, 13, 14 and 15.
 - [ ] Open through `FlowApiClient(profile_dir=…, visibility=BrowserVisibility.HEADED)`, which
   takes the lease before Chrome. Then `goto("https://flow.google.com/")`.
-- [ ] Origin check after navigation. If the origin is not `https://flow.google.com`, raise
-  `ConfigurationError` (exit 11) naming the origin served. A Google sign-in origin points to
-  `gflow auth login --profile <name>`.
+- [ ] Let the URL settle first (`_common.await_url_settled`): Flow can redirect after `goto`
+  returns (#639). Then check the origin. A known landing (Google sign-in, the account chooser,
+  Flow's unavailable screen, `/about`) raises through `_common.raise_if_known_landing`, the
+  same exits every other command gives (3, 38, 39, reauth). `labs.google` raises
+  `ConfigurationError` (exit 11), as `migrated_character.py:971-978` does. Nothing is read or
+  written before this check passes.
 - [ ] Read the key. If it is `"true"`, return `False`.
-- [ ] Otherwise write `"true"`, reload and read again. If the value is not `"true"`, raise
-  `UiSelectorDriftError` (exit 23) naming the key.
+- [ ] Otherwise write `"true"`, reload, let the URL settle, and read again. If the page left
+  `https://flow.google.com`, classify it as above. If the value is not `"true"`, raise
+  `UiSelectorDriftError` (exit 23) naming the key, with the value read back in `detail`.
 - [ ] Log `upload_consent.recorded` with the profile name only, and return `True`.
 
 ## Task 5 — The CLI command
@@ -157,7 +161,8 @@ returns `True` if it wrote the value and `False` if the value was already record
   twin, so `CliRunner` can drive both branches.
 - [ ] Order: (1) both stdin and stdout are a TTY, else exit 2 with "the account owner must
   run this in a terminal". (2) `is_valid_profile_name`, else exit 2. (3) Resolve the
-  profile; a missing one gives the existing exit 11. (4) Print the rights statement.
+  profile through `_resolve_profile` and `_make_provider_dir`; a missing profile exits 2, as
+  elsewhere. (4) Print the rights statement.
   (5) Prompt for the profile name, mismatch → exit 2. (6) Call the use case.
 - [ ] The rights statement says:
   - it affirms that the account owner holds the rights to every video gflow uploads with
@@ -169,6 +174,9 @@ returns `True` if it wrote the value and `False` if the value was already record
     that profile's Chrome.
 - [ ] Output: one line, either "recorded" or "already recorded". No `--json`.
 - [ ] Update the `tests/cli/test_help_json.py` snapshot.
+- [ ] Add `_MCP_EXEMPT["auth accept-upload-terms"]` in `tests/mcp/test_cli_parity.py` here,
+  with the reason: the rights affirmation is the account owner's and needs a terminal
+  (scenario 18). The parity test fails on a new leaf without it.
 
 ## Task 6 — Remediation text
 
@@ -185,12 +193,12 @@ returns `True` if it wrote the value and `False` if the value was already record
 
 **What:** No twin, and the error reaches MCP callers.
 **Steps:**
-- [ ] `_MCP_EXEMPT["auth accept-upload-terms"]`: the rights affirmation is the account
-  owner's and needs a terminal (scenario 18).
 - [ ] `mcp/instructions.py` (~60): add `consent` = "ask the account owner; do not retry; never
   run `gflow auth accept-upload-terms` yourself".
 - [ ] Docstrings: `gflow_extend_video` and `gflow_edit_video` get the video line;
-  `gflow_generate_image`, `gflow_generate_video` and `gflow_character_create` get the image line.
+  `gflow_generate_image`, `gflow_generate_video` and `gflow_character_create` get the image
+  line, worded "when the upload goes through Flow's page" (a local start frame normally goes
+  over direct HTTP; character create reports it only after its reply timeout).
 - [ ] Tests: an MCP call whose transport raises the error returns the envelope's `type` and
   `next_action`, for one video tool and one image tool (scenarios 16, 17).
 - [ ] Check the six mirror axes per `skills/check/SKILL.md` step 1b. Axis E: no capability
@@ -228,12 +236,20 @@ returns `True` if it wrote the value and `False` if the value was already record
   `accept-upload-terms` for the owner, including through a terminal emulator".
 - [ ] `docs/DEBUGGING.md` (~128): add exit 46 next to the exit-27 class.
 - [ ] `docs/INDEX.md`: an exit-46 row and a row for the spike record.
-- [ ] `KNOWN_ISSUES.md`, the video consent entry: the command first, the manual path second.
+- [ ] `KNOWN_ISSUES.md`, the upload consent entry (~920-945): the Status line and the
+  paragraph that say "a typed exit 27" become exit 46 for video and image; the paragraph
+  saying gflow does not accept it and that automating it would buy nothing is replaced by the
+  command; the manual path stays as the fallback.
+- [ ] `README.md` and `README.zh-CN.md`: the browser-mode tables gain the command
+  (`tests/docs/test_browser_modes_table.py` checks they match `docs/BROWSER_MODES.md`).
 - [ ] `AGENTS.md`: add the command to the auth command list.
 - [ ] `CHANGELOG.md`. Added: the command. Changed: an upload refused at the consent dialog
   now exits 46 with `next_action: "consent"` (it was 27, `fix_input`), a contract change for
   scripts matching 27.
 - [ ] Regenerate the `website/docs` and plugin mirrors.
+
+Every task that edits a file under `docs/` regenerates the website mirror
+(`scripts/ci/generate_website_docs.py`) in the same commit, so `--check` stays green per task.
 
 ## Task 10 — Gates, council, sonar
 
@@ -264,7 +280,7 @@ returns `True` if it wrote the value and `False` if the value was already record
 | 2026-12-07 | Home page, no project | Spike arms E-F: a value written there is honoured by the editor | Opening a project (needs one; creates state) |
 | 2026-12-07 | Never clear the key; report an existing `"true"` | A failure must not lose an acceptance given by hand | A clear-then-reload check that Flow writes its default (it does not on the home page, spike arm E) |
 | 2026-12-07 | Exit 46 + `consent` only on the consent element | Lets an agent tell "ask the owner" from "fix your file" | Reusing `fix_input`; keeping 27 |
-| 2026-12-07 | Origin check → exit 11 | The value must land on `https://flow.google.com`; exit 11 is the existing code for "gflow cannot drive this host" | Exit 39 (it means Flow showed its no-access screen) |
+| 2026-12-07 | Settled-URL origin check; known landings through `raise_if_known_landing`, `labs.google` exit 11 | The value must land on `https://flow.google.com`, and a redirect can arrive after `goto` returns (#639); the same landing gets the same exit as every other command | A bare `page.url` check right after `goto`; exit 11 for every landing; exit 39 for every landing |
 | 2026-12-07 | No `--json`, no result object | A terminal-only command has no machine caller | JSON output |
 | 2026-12-07 | No-reply and unconfirmed `next_action` fixes in a separate PR | Unrelated to consent; the no-reply cause is open in #719 | A four-way split in this PR |
 | 2026-12-07 | No revoke, no prompt at the point of failure, no `doctor` row | Not needed for v1 | `--revoke`, a y/N prompt when an upload fails, a `doctor` consent finding |

@@ -52,7 +52,9 @@ files found the key with the value `"false"` (a manual check, not part of the sc
 
 The key is the gate, and the app reads it only when it boots (pre-registered row 2). The home
 page does not boot the code that owns the key, but `localStorage` is shared across the origin,
-so a value written there applies to the next editor load.
+so a value written there applies to the next editor load. The reading registered for arm E
+alone ("E writes nothing: the command must open a project") was incomplete: it did not
+foresee arm F, and arm F is the arm that decides where the command can write.
 
 ## Consequences for gflow
 
