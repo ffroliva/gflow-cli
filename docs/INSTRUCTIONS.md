@@ -9,8 +9,9 @@
 > `movie run` runs whose remaining work requires instruction sync (including runs whose earlier
 > pending scenes would switch `auto` to `flow.google.com`) fail fast with exit 36
 > (`FlowHostMigratedError`, `charged: no`, `next_action: none`) before any read, upload,
-> character creation, or scene submission, while still recovering any already-billed clips missing
-> on disk ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
+> character creation, or scene submission, while still attempting recovery for any already-billed
+> `submitted` or unchanged `completed` clips missing on disk
+> ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
 
 ## What an instruction card is
 
