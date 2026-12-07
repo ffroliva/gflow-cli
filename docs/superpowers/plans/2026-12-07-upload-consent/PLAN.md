@@ -139,16 +139,21 @@ returns `True` if it wrote the value and `False` if the value was already record
 - [ ] Red tests with a fake client and page for scenarios 10, 11, 12, 13, 14 and 15.
 - [ ] Open through `FlowApiClient(profile_dir=…, visibility=BrowserVisibility.HEADED)`, which
   takes the lease before Chrome. Then `goto("https://flow.google.com/")`.
-- [ ] Let the URL settle first (`_common.await_url_settled`): Flow can redirect after `goto`
-  returns (#639). Then check the origin. A known landing (Google sign-in, the account chooser,
-  Flow's unavailable screen, `/about`) raises through `_common.raise_if_known_landing`, the
-  same exits every other command gives (3, 38, 39, reauth). `labs.google` raises
-  `ConfigurationError` (exit 11), as `migrated_character.py:971-978` does. Nothing is read or
-  written before this check passes.
-- [ ] Read the key. If it is `"true"`, return `False`.
-- [ ] Otherwise write `"true"`, reload, let the URL settle, and read again. If the page left
-  `https://flow.google.com`, classify it as above. If the value is not `"true"`, raise
-  `UiSelectorDriftError` (exit 23) naming the key, with the value read back in `detail`.
+- [ ] One origin check, used after every load: wait for the `networkidle` load state
+  (bounded; a timeout is not an error), then classify `page.url`. A known landing (Google
+  sign-in, the account chooser, Flow's unavailable screen, `/about`) raises through
+  `_common.raise_if_known_landing`, the same exits every other command gives (3, 38, 39, 31).
+  `labs.google` and any other origin that is not `https://flow.google.com` raise
+  `ConfigurationError` (exit 11) naming the origin. `_common.await_url_settled` is not used:
+  it returns at once on a page already on flow.google.com.
+- [ ] Check the origin, then read the key. If it is `"true"`, return `False`.
+- [ ] Otherwise write `"true"`, reload, check the origin again, and read the key again. If
+  the value is not `"true"`, raise `UiSelectorDriftError` (exit 23) naming the key, with the
+  value read back in `detail`.
+- [ ] The guarantee is the final check, not the wait: "recorded" is returned only when, after
+  the reload, the page is on `https://flow.google.com` and the key reads `"true"`. A redirect
+  that lands after the first check is harmless, because the write goes to Flow's own origin
+  storage, and the reload after it surfaces the redirect.
 - [ ] Log `upload_consent.recorded` with the profile name only, and return `True`.
 
 ## Task 5 — The CLI command
