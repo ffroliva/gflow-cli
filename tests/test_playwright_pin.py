@@ -71,6 +71,9 @@ def test_pinned_and_locked_playwright_stay_in_the_supported_range() -> None:
     assert supported.contains(Version(locked)), (
         f"uv.lock resolves playwright {locked}, outside {SUPPORTED_PLAYWRIGHT_RANGE}"
     )
+    assert supported.contains(Version(PINNED_PLAYWRIGHT)), (
+        f"PINNED_PLAYWRIGHT {PINNED_PLAYWRIGHT} is outside {SUPPORTED_PLAYWRIGHT_RANGE}"
+    )
     assert Version(PINNED_PLAYWRIGHT) <= Version(locked), (
         f"PINNED_PLAYWRIGHT {PINNED_PLAYWRIGHT} is newer than the locked {locked}"
     )

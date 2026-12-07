@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   newer patch or minor releases of openai, fastapi, platformdirs, pydantic-settings and
   python-multipart ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)). The pinned
   reinstall command in the video stall error, the README and KNOWN_ISSUES now names
-  `playwright==1.65.3`, and a test keeps it equal to the version in `uv.lock`.
+  `playwright==1.65.3`, and a test keeps both it and the `uv.lock` version inside the supported range, with the pin
+  no newer than the lock.
 
 ### Fixed
 
@@ -43,7 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IncompleteAudio` when the service closes the connection after sending part of the audio;
   it is now retried like the other connection failures instead of ending the command with
   exit 1 ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)).
-
+- **`gflow data sync --names` on flow.google.com says what it did not sync
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
+  (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
+  synced on that host yet, after any truncation warning; `--json` `warnings` is therefore
+  non-empty on every flow.google.com title sync. Under `auto`, on a profile with no observed host,
+  a 401 from the labs listing (exit `3`) now gets the hint exit `7` already gives, placed before
+  the sign-in advice: run `gflow credits user --profile NAME` once to record the host. Captions
+  and presence themselves are still not ported.
 - **An unknown `--tool` no longer reads as a configuration error
   ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
   `Error: unknown tool 'nope'. Available: ...` without the `Configuration error:` prefix, and
