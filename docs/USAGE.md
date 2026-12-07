@@ -2459,10 +2459,11 @@ last observed host is flow.google.com; otherwise the labs sync below runs.
 `--project` limits which catalog projects are written, and paging stops once
 every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
 apply to the labs sync only (their `--help` says so). Under `auto`, a profile
-with no observed host runs the labs sync; when that ends in exit `7` (or exit `3`,
-a `401` from a session with no labs token) on an
-account Flow now serves on flow.google.com, the hint says to run `gflow credits user --profile NAME`
-once for that profile, which records the host.
+with no observed host runs the labs sync. When that sync ends in exit `7`, or in
+exit `3` because the labs listing answered 401, the error's hint starts by saying to
+run `gflow credits user --profile NAME` once for that profile, which records the
+host if Flow now serves the account on flow.google.com; for exit `3` the sign-in
+advice follows it. A profile with a recorded host does not get this hint.
 
 - Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
   `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
@@ -2473,8 +2474,9 @@ once for that profile, which records the host.
   page; `--json` prints no progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced. The title sync always adds one more
-  warning: media captions and presence are not synced on this host yet (#1815). An empty first page with
+  a warning; projects past that point are not synced. The title sync always appends
+  one more warning, after any truncation warning: media captions and presence are
+  not synced on this host yet (#1815). An empty first page with
   no next token is an account with no projects; an empty page after the first,
   an empty page that still carries a next token, a reply that is not a list, or
   a page whose rows are not a list, is an unreadable listing (`unparseable`,

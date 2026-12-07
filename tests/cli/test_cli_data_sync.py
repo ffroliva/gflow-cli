@@ -374,7 +374,8 @@ def test_title_sync_json_reports_counts_and_a_truncation_warning(
     )
     assert payload["truncated"] is True
     assert len(payload["warnings"]) == 2
-    assert "50" in payload["warnings"][1]
+    assert "50" in payload["warnings"][0]  # the truncation warning keeps index 0
+    assert "captions" in payload["warnings"][1]
 
 
 def test_title_sync_says_media_captions_and_presence_are_not_synced(
@@ -394,7 +395,8 @@ def test_title_sync_says_media_captions_and_presence_are_not_synced(
     assert len(warnings) == 1
     assert "captions" in warnings[0] and "presence" in warnings[0]
     assert as_text.exit_code == 0, as_text.output
-    assert "captions" in as_text.output and "presence" in as_text.output
+    assert "captions" in as_text.stderr and "presence" in as_text.stderr
+    assert "captions" not in as_text.stdout
 
 
 def test_title_sync_text_warns_when_truncated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -503,7 +505,26 @@ def test_a_labs_auth_failure_under_auto_hints_at_recording_the_host(
 
     assert result.exit_code == 3, result.output
     hint = json.loads(result.stdout)["error"]["remediation_hint"]
-    assert "gflow credits user --profile default" in hint
+    # The host hint comes first, so an agent does not loop on signing in again; both stay.
+    assert "gflow credits user --profile default" in hint and "gflow auth login" in hint
+    assert hint.index("gflow credits user") < hint.index("gflow auth login")
+
+
+@pytest.mark.parametrize("error_class", ["WireFormatError", "AuthExpiredError"])
+def test_a_labs_failure_under_auto_with_an_observed_labs_host_keeps_its_hint(
+    monkeypatch: pytest.MonkeyPatch, error_class: str
+) -> None:
+    """A profile whose last observed host is labs.google has already been recorded: telling
+    it to record the host would send it in a circle."""
+    from gflow_cli import errors
+
+    _served("labs.google")
+    _install(monkeypatch, _RunSyncSpy(raises=getattr(errors, error_class)("labs listing")))
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code in (3, 7), result.output
+    assert "gflow credits" not in json.loads(result.stdout)["error"]["remediation_hint"]
 
 
 def test_a_labs_wire_format_failure_under_an_explicit_host_keeps_its_hint(
