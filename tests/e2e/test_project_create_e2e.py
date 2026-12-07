@@ -212,17 +212,19 @@ def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -
 
     The direct route posts from Python, not from Chrome, so a Chrome route cannot stop it:
     it is ended as not sent, and the retry loop takes the UI path the route aborts (#559,
-    where the direct post billed a clip on each of three nights).
+    where the direct post billed a clip on each of three nights). The route goes on every
+    context the client launches, because the UI fallback relaunches a headless browser
+    headed, with a new context.
     """
-    original = FlowApiClient.__aenter__
+    original = FlowApiClient._launch_persistent_context  # noqa: SLF001
 
     async def no_direct_video(self: DirectHttpTransport, **_kwargs: Any) -> None:
         raise not_sent("e2e_blocks_the_direct_video_submit")
 
     monkeypatch.setattr(DirectHttpTransport, "generate_video", no_direct_video)
 
-    async def enter(self: FlowApiClient) -> FlowApiClient:
-        client = await original(self)
+    async def launch(self: FlowApiClient, kwargs: Any) -> Any:
+        context = await original(self, kwargs)
 
         async def block(route: Any, request: Any) -> None:
             body = getattr(request, "post_data", None) or ""
@@ -235,11 +237,10 @@ def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -
                 return
             await route.continue_()
 
-        assert client._context is not None  # noqa: SLF001
-        await client._context.route("**/batchexecute*", block)  # noqa: SLF001
-        return client
+        await context.route("**/batchexecute*", block)
+        return context
 
-    monkeypatch.setattr(FlowApiClient, "__aenter__", enter)
+    monkeypatch.setattr(FlowApiClient, "_launch_persistent_context", launch)
 
 
 #: Flow replaces the submit control when the balance is short, so no submit can be reached.
