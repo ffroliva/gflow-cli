@@ -40,8 +40,8 @@ for k in sys.argv[2:]:
     d = d[k]
 print(d)' "$@"; }
 
-# the saved image NAME.*: gflow fixes the suffix to the bytes Flow sent (portrait.jpg for a JPEG)
-saved() { ls "$OUT/$1".* 2>/dev/null | head -1; }
+# the newest saved image NAME.*: gflow fixes the suffix to the bytes Flow sent (portrait.jpg for a JPEG)
+saved() { ls -t "$OUT/$1".* 2>/dev/null | head -1; }
 
 # 1. A Flow project holds the character and every generation.
 [ -s "$OUT/project.json" ] || to_file "$OUT/project.json" gflow project create --name "$AVATAR_NAME avatar" --json

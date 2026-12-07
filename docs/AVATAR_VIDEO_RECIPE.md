@@ -84,7 +84,7 @@ The portrait is front-on, evenly lit, on a plain background, with a plain outfit
 
 ```bash
 gflow character create --project "$PROJECT" --name Avalyn \
-  --image "$(ls avatar-out/portrait.* | head -1)" --voice Sulafat \
+  --image "$(ls -t avatar-out/portrait.* | head -1)" --voice Sulafat \
   --personality "$(cat $P/personality.txt)" --json > avatar-out/character.json
 ENTITY=$(python3 -c 'import json; print(json.load(open("avatar-out/character.json"))["character"]["entity_id"])')
 ```
