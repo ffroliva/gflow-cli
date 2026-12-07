@@ -1232,7 +1232,7 @@ def request_body(request: Any) -> str:
     about whether the assertion works.
     """
     try:
-        body = str(request.post_data or "")
+        body = str(getattr(request, "post_data", None) or "")
     except Exception:  # noqa: BLE001 - Playwright's post_data raises on undecodable bytes
         return ""
     return unquote_plus(body) if body else ""
