@@ -44,7 +44,7 @@ from gflow_cli.api.transports.migrated_video_upscale import (
     _decode_export,
     mp4_track_dimensions,
 )
-from gflow_cli.errors import GFlowError, UpscaleUnavailableError, WireFormatError
+from gflow_cli.errors import UpscaleUnavailableError, WireFormatError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -96,8 +96,8 @@ class UpscaleSource(NamedTuple):
 
     media_id: str
     workflow_id: str
-    scale: str = "1080p"
-    aspect_slot: int = 2
+    scale: str
+    aspect_slot: int
 
 
 def upscale_source(
@@ -136,7 +136,9 @@ async def run_direct_upscale(
         read = _reader(client, page, profile_dir, shell, f"/project/{project_id}")
         try:
             data, derived_exists = await _before_submit(client, read, source, project_id)
-        except GFlowError as exc:
+        except DirectAttemptEnded:
+            raise
+        except Exception as exc:  # a read failed before anything billed was sent
             raise not_sent(f"upscale_read:{type(exc).__name__}") from exc
         if data is None:
             derived = _expected_id(source)
@@ -147,7 +149,8 @@ async def run_direct_upscale(
                 edit_path = f"/project/{project_id}/edit/{source.media_id}"
                 request = _post_request("p0UkFb", edit_path, shell, headers, body)
                 reply = await _send(attempt, client, request, source)
-                derived = _derived_id(reply.text, source.workflow_id) or derived
+                if source.scale == "4k":  # unmeasured suffix: read the id Flow's reply names
+                    derived = _derived_id(reply.text, source.workflow_id) or derived
                 log.info("direct.upscale_post", media_id=source.media_id, derived=derived)
             record = await _poll(read, derived, _POLL_TIMEOUT_S, poll_interval_s)
             if not record.is_done:
@@ -177,11 +180,15 @@ async def _before_submit(
         clip = GenerationRecord(source.workflow_id, project_id, source.media_id, None)
         original = await _fetch_clip(client, read, clip)
         dims = mp4_track_dimensions(original)
-        if dims is not None and min(dims) >= _ORIGINAL_720P:
+        if dims is None:
+            raise WireFormatError(detail="720p: the original's size is unreadable", route="as29s")
+        if min(dims) >= _ORIGINAL_720P:
             return original, False
     derived = _expected_id(source)
     text = await read("jwpduf", [None, None, [[derived]]])
-    return None, existing_record(text, "jwpduf", derived) is not None
+    record = existing_record(text, "jwpduf", derived)
+    # A failed export is submitted again; a done or running one is polled, never resent.
+    return None, record is not None and not record.is_failed
 
 
 def _expected_id(source: UpscaleSource) -> str:
@@ -195,7 +202,7 @@ async def _send(
     try:
         return await attempt.send(client, request)
     except DirectAttemptEnded as ended:
-        if _flow_refused(ended.outcome):
+        if _flow_refused(ended.outcome, scale=source.scale):
             why = f"{', '.join(ended.outcome.reasons)}, gRPC {ended.outcome.code}"
             raise _unavailable(source, why, route=REFUSED_BEFORE_RENDER) from ended
         raise
@@ -235,14 +242,15 @@ def _payload(source: UpscaleSource, project_id: str, token: str) -> list[object]
     return [[item], ctx, [str(uuid.uuid4()).upper()]]
 
 
-def _flow_refused(outcome: SubmitOutcome) -> TypeGuard[Indeterminate]:
+def _flow_refused(outcome: SubmitOutcome, *, scale: str) -> TypeGuard[Indeterminate]:
     """HTTP 200 with Flow's error frame for ``p0UkFb`` naming reasons: Flow answered and
-    refused this item. Not gRPC 3 (INVALID_ARGUMENT, our request) nor ``UNUSUAL_ACTIVITY``."""
+    refused this item. Not ``UNUSUAL_ACTIVITY``, nor gRPC 3 (INVALID_ARGUMENT, our request)
+    except at 4K, whose unmeasured item Flow may reject as invalid: the menu then decides."""
     return (
         isinstance(outcome, Indeterminate)
         and outcome.status == 200
         and bool(outcome.reasons)
-        and outcome.code != _INVALID_ARGUMENT
+        and (outcome.code != _INVALID_ARGUMENT or scale == "4k")
         and UNUSUAL_ACTIVITY_REASON not in outcome.reasons
     )
 

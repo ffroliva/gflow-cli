@@ -599,8 +599,8 @@ Notes:
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
   request (`p0UkFb`), whose reCAPTCHA token a headless browser mints; 720p of a 720p clip
-  reads the original and 270p reads the GIF (`QZasKb`), with no token. An export Flow already
-  holds is downloaded without a new request, and a request is never resent after it was sent.
+  reads the original and 270p reads the GIF (`QZasKb`), with no token. A 1080p or 720p
+  export Flow already holds is downloaded without a new request, and a request is never resent after it was sent.
   A read that fails before anything is sent falls back to the menu. `--scale 4k` goes the
   same way by decision, not measured (no Ultra account): with `GFLOW_CLI_MAX_CREDITS` set it
   keeps the menu, whose item carries the quote the cap is checked against, and a 4K request

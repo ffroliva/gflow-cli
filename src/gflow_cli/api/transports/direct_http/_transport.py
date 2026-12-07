@@ -327,7 +327,7 @@ class DirectHttpTransport(UiAutomationTransport):
         The caller routes first (:func:`upscale_source`). As :meth:`generate_video`, every
         other outcome raises ``DirectAttemptEnded`` for the retry loop, whose UI step is the
         download menu. 1080p, 720p and the GIF cost 0 credits, so no balance is read; 4K
-        (direct by decision, unmeasured) is gated by the route's credit-cap rule instead.
+        (direct by decision, unmeasured) reads no quote: a credit cap routes it to the menu.
         """
         if not self._setup_done or self._page is None:
             msg = "DirectHttpTransport.setup() must be called before upscale_video_direct()"

@@ -131,6 +131,10 @@ def _is_png_or_jpeg(data: bytes) -> bool:
     return data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
 
 
+#: Video download-menu scales measured headless (``_cli_helpers.HEADLESS_UI_SURFACES``).
+_HEADLESS_MENU_SCALES = frozenset({"720p", "270p", "4k"})
+
+
 class MediaEditSurface(GenerationSurface):
     """Media edit surface: upscale and extend an existing image or clip."""
 
@@ -498,21 +502,21 @@ class MediaEditSurface(GenerationSurface):
     async def _default_upscale_through_retry(
         self, project_id: str, source: UpscaleSource, scale: str | None
     ) -> bytes:
-        """The direct upscale; a refused submit with no scale asked for, or at 4K, goes to
-        the menu.
+        """The direct upscale; a refused submit goes to the menu unless 1080p was asked for.
 
         Only Flow refusing the ``p0UkFb`` submit itself continues (#1344): nothing was
-        accepted or rendered, and the menu offers the clip's other scales (with no scale) or
-        reads 4K's quote and availability (4K direct is unmeasured). A render that failed
-        after Flow accepted it, another explicit scale, and an error from the retry loop's
-        own menu step propagate unchanged.
+        accepted or rendered, and the menu offers the clip's other scales (with no scale),
+        picks the clip's own 720p item, or reads 4K's quote and availability (4K direct is
+        unmeasured). An explicit 1080p refusal is final (exit 22, the menu would not list
+        it either). A render that failed after Flow accepted it and an error from the retry
+        loop's own menu step propagate unchanged.
         """
         from gflow_cli.api.transports.direct_http._upscale import REFUSED_BEFORE_RENDER
 
         try:
             return await self._upscale_through_retry(project_id, source, scale)
         except UpscaleUnavailableError as exc:
-            if (scale is not None and source.scale != "4k") or self.upscale_route is Route.UI:
+            if (scale is not None and source.scale == "1080p") or self.upscale_route is Route.UI:
                 raise
             if exc.route != REFUSED_BEFORE_RENDER:
                 raise
@@ -521,9 +525,8 @@ class MediaEditSurface(GenerationSurface):
                 media_id=source.media_id,
                 scale=scale or "default",
             )
-            # The menu runs at the UI's own visibility (headed under auto), as the retry
-            # loop's UI step does.
-            ui_visibility = plan_visibility(self.settings.browser_visibility, (Route.UI,))
+            # The menu runs at the UI's own visibility, as the retry loop's UI step does.
+            ui_visibility = plan_visibility(self._menu_setting(scale), (Route.UI,))
             host = cast("RetryHost", self)
             if host.visibility != ui_visibility:
                 await host.relaunch(ui_visibility)
@@ -563,8 +566,17 @@ class MediaEditSurface(GenerationSurface):
                 project_id=project_id, source=source, on_before_submit=before
             ),
             ui=menu,
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=self._menu_setting(scale),
         )
+
+    def _menu_setting(self, scale: str | None) -> VisibilitySetting:
+        """The retry loop's visibility setting: the download menu at 720p, 270p and 4K is a
+        measured headless surface (``HEADLESS_UI_SURFACES``, #1554), so under ``auto`` its
+        fallback stays headless; 1080p and the default rule keep the headed menu."""
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        if setting is VisibilitySetting.AUTO and (scale or "").lower() in _HEADLESS_MENU_SCALES:
+            return VisibilitySetting.HEADLESS
+        return setting
 
     async def extend_video_migrated(  # noqa: PLR0913
         self,

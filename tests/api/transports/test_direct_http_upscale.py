@@ -389,7 +389,7 @@ def test_recorded_omni_clip_routes_direct(tmp_path: Path) -> None:
     source = upscale_source(_SOURCE, "1080p", row)
 
     assert source is not None
-    assert source == UpscaleSource(_SOURCE, _WF)
+    assert source == UpscaleSource(_SOURCE, _WF, "1080p", 2)
 
 
 _MEASURED_ROW = {"model": "omni_1_2_flash", "aspect": "landscape", "duration_seconds": 4.0}
@@ -398,7 +398,10 @@ _MEASURED_ROW = {"model": "omni_1_2_flash", "aspect": "landscape", "duration_sec
 @pytest.mark.parametrize(
     ("ids", "expected"),
     [
-        ({"workflow_id": _WF}, UpscaleSource(_SOURCE, _WF)),  # the route's alias key only
+        (
+            {"workflow_id": _WF},
+            UpscaleSource(_SOURCE, _WF, "1080p", 2),
+        ),  # the route's alias key only
         ({}, None),  # no workflow id at all
         ({"flow_workflow_id": None}, None),
         ({"flow_workflow_id": ""}, None),
@@ -895,3 +898,89 @@ def test_capped_4k_routes_to_the_menu(monkeypatch: pytest.MonkeyPatch) -> None:
         assert upscale_source(_SOURCE, "1080p", row) is not None
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_720p_upscale_refused_before_acceptance_falls_back_to_the_menu(
+    tmp_path: Path,
+) -> None:
+    """720p always had the menu: Flow refusing the 360p upsampler item goes back to it."""
+    _catalog()
+    flow = UpscaleFlow(
+        {
+            "as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL, size=len(_MP4_360))],
+            "jwpduf": [_reply("jwpduf", _UP_720, 4)],
+            "p0UkFb": [_errors("p0UkFb", "PUBLIC_ERROR_UPSCALE_NOT_ALLOWED")],
+        }
+    )
+    _downloads(flow, _MP4_360)
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.count("p0UkFb") == 1
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
+@pytest.mark.asyncio
+async def test_failed_export_record_is_submitted_again(tmp_path: Path) -> None:
+    """A failed derived record is not an export Flow holds: one new ``p0UkFb``."""
+    _catalog()
+    failed = _reply("jwpduf", _UP, 7)
+    flow = _happy(jwpduf=[failed, _done("jwpduf", size=len(_MP4_1080))])
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path)
+
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_network_error_before_the_submit_falls_back_headless(tmp_path: Path) -> None:
+    """A transport error on the 720p original read sent nothing: the menu runs, and under
+    ``auto`` it stays headless (the 720p menu is a measured headless surface)."""
+    _catalog()
+    flow = UpscaleFlow({"as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL)]})
+
+    def timeout() -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    flow.download = timeout
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.count("p0UkFb") == 0
+    assert "relaunch:headed" not in flow.events
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
+@pytest.mark.asyncio
+async def test_4k_invalid_argument_refusal_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """At 4K (unmeasured item) Flow rejecting the item as invalid is still nothing accepted."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_UNSUPPORTED_ITEM", code=3)])
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert flow.count("p0UkFb") == 1
+    assert "relaunch:headed" not in flow.events
+    menu.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_original_size_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """720p: an original whose size cannot be read picks no upsampler; the menu decides."""
+    _catalog()
+    flow = UpscaleFlow({"as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL)]})
+    _downloads(flow, b"\x00\x00\x00\x08ftyp")
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.count("p0UkFb") == 0
+    menu.assert_awaited_once()

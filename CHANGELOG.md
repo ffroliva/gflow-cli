@@ -32,12 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   skips the download menu: 1080p, and 720p of a clip below 720p, send Flow's export request
   (`p0UkFb`) with a reCAPTCHA token minted in a headless browser; 720p of a 720p clip reads the
   original and the 270p GIF is read with `QZasKb`, both with no token. The aspect slot comes
-  from the catalog, an export Flow already holds is downloaded without a new request, and a
+  from the catalog, a 1080p or 720p export Flow already holds is downloaded without a new request, and a
   read that fails before anything is sent falls back to the menu. Measured at 0 credits per
   scale except 4K ([spike](docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)).
   `--scale 4k` goes the same way by decision, not measured (no Ultra account; about 50 credits
   through the menu): with `GFLOW_CLI_MAX_CREDITS` set it keeps the menu, whose item carries the
-  quote, and a 4K request Flow refuses before accepting it falls back to the menu; a request
+  quote, and a 4K or 720p request Flow refuses before accepting it falls back to the menu; a request
   Flow accepted is never resent. The MCP tool `gflow_upscale_video` routes the same way
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
 - **The short video model aliases `omni` and `flash` select Omni 1.2 Flash.** Flow retires
