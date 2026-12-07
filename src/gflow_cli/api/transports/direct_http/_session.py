@@ -80,7 +80,7 @@ async def _shell(client: httpx.AsyncClient, page: Page, profile_dir: Path) -> fl
 #: ``scripts/dev/spike_missing_project_read.py``).
 PROJECT_READ_RPC = "ngNC2"
 _NOT_FOUND = 5
-_PROJECT_READ_S = 10.0  # measured 0.1-0.2 s; a hung read must not hold the generation long
+_PROJECT_READ_S = 3.0  # measured 0.1-0.2 s; a hung read fails open after 3 s
 #: Projects this process has read as found, per profile: the check is paid once per project.
 _found_projects: set[tuple[Path, str]] = set()
 
