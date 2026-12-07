@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
   stays 1.
 
+### Changed
+
+- **The short video model aliases `omni` and `flash` select Omni 1.2 Flash.** Flow retires
+  Omni 1.1 Flash on 2026-12-07, so `omni` and `flash` (accepted over MCP `model` and in movie
+  manifests) now resolve to `omni_1_2_flash` instead of `omni_flash`. Omni 1.2 Flash offers
+  3–15 s and is priced differently (a 4 s clip quoted 12 credits against 7 on Omni 1.1 in the
+  2026-11-19 capture); a `max_credits` cap still refuses before submit. `omni-flash` stays the
+  explicit Omni 1.1 name while Flow lists it
+  ([#1379](https://github.com/ffroliva/gflow-cli/issues/1379)).
+
 ### Deprecated
 
 - **`gflow audio narrate` and `gflow_narrate` are deprecated** in favour of `gflow voice tts` and
