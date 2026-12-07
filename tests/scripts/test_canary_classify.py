@@ -176,7 +176,35 @@ def test_preserve_evidence_is_a_noop_when_pytest_wrote_nothing(tmp_path, monkeyp
     from scripts.canary import run_canary
 
     monkeypatch.setattr(run_canary, "JUNIT_PATH", tmp_path / "absent.xml")
+    monkeypatch.setattr(run_canary, "CANARY_HOME", tmp_path / "home")
     assert run_canary.preserve_evidence("2026-08-20 21:05 UTC") is None
+
+
+def test_a_crashed_tier_keeps_its_output_when_no_junit_was_written(tmp_path, monkeypatch) -> None:
+    """#559 2026-12-07: pytest died (0xC0000005) after 31 min and wrote no JUnit.
+
+    Its stderr held the faulthandler traceback, the only record of where it crashed, and
+    the runner discarded it. Without a JUnit the output is the evidence.
+    """
+    from scripts.canary import run_canary
+
+    monkeypatch.setattr(run_canary, "JUNIT_PATH", tmp_path / "absent.xml")
+    monkeypatch.setattr(run_canary, "CANARY_HOME", tmp_path / "home")
+
+    kept = run_canary.preserve_evidence(
+        "2026-12-07 03:00 UTC", "Fatal Python error: Segmentation fault\n  File x.py"
+    )
+    assert kept is not None and kept.parent == tmp_path / "home"
+    assert "Segmentation fault" in kept.read_text(encoding="utf-8")
+
+
+def test_a_tier_that_exits_without_a_junit_says_so() -> None:
+    """Zero counts from a crashed pytest are not zero failures; the report must say why."""
+    from scripts.canary import run_canary
+
+    note = run_canary.run_note(RED, 3221225477, "", junit_written=False)
+    assert "0xC0000005" in note and "not zero failures" in note
+    assert run_canary.run_note(RED, 1, "", junit_written=True) == ""
 
 
 # --- council-review regression guards (PR #560) -----------------------------

@@ -321,7 +321,7 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
     return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
 
 
-def run_note(state: str, rc: int, output: str) -> str:
+def run_note(state: str, rc: int, output: str, junit_written: bool = True) -> str:
     """The **Reason:** line for a run whose counts alone would mislead."""
     if state == DEFERRED and rc == 0:
         return "every selected test skipped — nothing exercised Flow"
@@ -329,6 +329,12 @@ def run_note(state: str, rc: int, output: str) -> str:
         return (
             f"the tier ran past its {_TIER_TIMEOUT_S // 60}-minute cap and was stopped, so no "
             "test result was recorded; the zero counts are not zero failures"
+        )
+    if not junit_written and rc != 0:
+        # 0xC0000005 is a Windows access violation: pytest itself crashed (#559, 2026-12-07).
+        return (
+            f"pytest exited 0x{rc & 0xFFFFFFFF:08X} before writing a result, so the zero counts "
+            "are not zero failures; its output is kept locally with the evidence"
         )
     return ""
 
@@ -359,21 +365,25 @@ def parse_junit(path: Path) -> tuple[int, int, int, tuple[str, ...]]:
     return total - failed - skipped, failed, skipped, tuple(dict.fromkeys(failing))
 
 
-def preserve_evidence(stamp: str) -> Path | None:
+def preserve_evidence(stamp: str, output: str = "") -> Path | None:
     """Keep the failing JUnit so a RED stays triageable days later.
 
     ``JUNIT_PATH`` is overwritten every run, so without this a Monday red is gone
     by Wednesday. Stays LOCAL and out of the issue — it carries raw tracebacks,
     which the sanitization contract keeps off a public repo. Kept in ``CANARY_HOME``,
-    so re-cloning the checkout does not delete it.
+    so re-cloning the checkout does not delete it. A pytest that crashed writes no
+    JUnit; then its output, which holds the faulthandler traceback, is the evidence.
     """
-    if not JUNIT_PATH.exists():
+    if not JUNIT_PATH.exists() and not output:
         return None
     slug = stamp.replace(":", "").replace(" ", "-")
-    kept = CANARY_HOME / f"canary-red-{slug}.xml"
+    kept = CANARY_HOME / f"canary-red-{slug}.{'xml' if JUNIT_PATH.exists() else 'log'}"
     try:
         CANARY_HOME.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(JUNIT_PATH, kept)
+        if JUNIT_PATH.exists():
+            shutil.copyfile(JUNIT_PATH, kept)
+        else:
+            kept.write_text(output, encoding="utf-8")
     except OSError as exc:
         # Best-effort, like save_state: an unwritable home must not stop the publish.
         print(f"evidence not preserved: {type(exc).__name__}")
@@ -603,6 +613,7 @@ def main() -> int:
         _maybe_rerun_after_pull(digest_before)
     sha = _run(["git", "rev-parse", "--short", "HEAD"]).stdout.strip() or "unknown"
 
+    output = ""
     if refused:
         result = Result(state=DEFERRED, note=refused)
     elif probe_auth(args.profile):
@@ -615,7 +626,7 @@ def main() -> int:
         if rc != 0 and not is_precondition_failure(output):
             after = probe_auth(args.profile)
         state = classify(True, rc, output, after, passed)
-        note = run_note(state, rc, output)
+        note = run_note(state, rc, output, junit_written=JUNIT_PATH.exists())
         result = Result(state, passed, failed, skipped, secs, failing, note)
     else:
         result = Result(state=classify(False, None, ""))
@@ -623,7 +634,7 @@ def main() -> int:
     # A dry run writes nothing to CANARY_HOME: it is shared by every checkout on the
     # machine, so a developer's dry run would overwrite the nightly's streak and evidence.
     if result.state == RED and not args.dry_run:
-        preserve_evidence(stamp)
+        preserve_evidence(stamp, output)
 
     # Continuity is only meaningful for runs that actually reached a verdict about
     # Flow. AUTH-EXPIRED and DEFERRED learned nothing, so they must leave the streak
