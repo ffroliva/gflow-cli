@@ -1,3 +1,7 @@
+---
+description: "How Google Flow stores, names and lists project media, and the pitfalls gflow-cli found while driving it, reverse-engineered from live observation."
+---
+
 # Flow's Media Library — component reference
 
 > How Flow stores, names, lists, and surfaces project media — and every pitfall

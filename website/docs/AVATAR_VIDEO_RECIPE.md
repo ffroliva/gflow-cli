@@ -1,3 +1,7 @@
+---
+description: "A gflow-cli recipe for a talking-avatar video: one Google Flow character speaking across three camera angles, joined into one cut, with prompts and a script."
+---
+
 # Make a talking-avatar video with gflow
 
 [![Avalyn, a Google Flow avatar made with gflow-cli: watch on YouTube](https://img.youtube.com/vi/4In3FZYw5S4/maxresdefault.jpg)](https://youtu.be/4In3FZYw5S4)

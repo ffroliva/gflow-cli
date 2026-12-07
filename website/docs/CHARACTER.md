@@ -1,3 +1,7 @@
+---
+description: "Reusable Google Flow Characters with gflow-cli: create a face and voice once, attach it to Veo video and images, and keep the same actor across scenes."
+---
+
 # Characters — feature spec & system design
 
 > **Status:** SHIPPED (live-verified 2026-06-02) · **Issue:** [#145](https://github.com/ffroliva/gflow-cli/issues/145) · **Branch:** `feature/character-creation`

@@ -1,3 +1,7 @@
+---
+description: "How gflow-cli signs in to Google Flow: one browser login, a reusable profile, headless renewal, several accounts, and how to revoke a saved session."
+---
+
 # Authentication
 
 `gflow-cli` does **not** re-implement Google OAuth. Instead it piggybacks on Playwright's persistent context: you sign in once through a real Chromium window, and the resulting cookie jar is reused by every subsequent CLI invocation as the HTTP transport's session. The actual REST calls go to `aisandbox-pa.googleapis.com` over HTTPS — Playwright's `page.request` API auto-attaches the right cookies, so there is no token to extract or refresh manually.

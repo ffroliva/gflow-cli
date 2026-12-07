@@ -1,3 +1,7 @@
+---
+description: "Every gflow-cli setting: CLI flags, GFLOW_CLI_ environment variables and .env files, their precedence and defaults, and how gflow config reads and writes them."
+---
+
 # Configuration
 
 `gflow-cli` is configured via three layers, with a strict precedence order:

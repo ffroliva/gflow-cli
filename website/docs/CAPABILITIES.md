@@ -1,3 +1,7 @@
+---
+description: "What gflow-cli can and cannot drive on Google Flow, declared by gflow capabilities so agents and pipelines can plan instead of learning by failing."
+---
+
 # Capabilities
 
 `gflow capabilities` declares what this gflow can drive, so an agent or a pipeline can

@@ -1,3 +1,7 @@
+---
+description: "Known gflow-cli issues: behaviour that is broken, surprising or limited by design when driving Google Flow, each with its workaround and tracking issue."
+---
+
 # Known Issues
 
 Living list of behaviour that's broken, surprising, or limited by design — alongside workarounds and a pointer to the issue / version where each is tracked or resolved.

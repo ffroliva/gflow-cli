@@ -1,3 +1,7 @@
+---
+description: "The gflow-cli error reference: RFC 9457 Problem Details from the CLI and MCP server, stable exit codes per error class, and the recovery step for each."
+---
+
 # Error envelope reference
 
 Every gflow failure is an [RFC 9457](https://datatracker.ietf.org/doc/html/rfc9457)

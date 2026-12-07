@@ -1,3 +1,7 @@
+---
+description: "The creative-director tool in gflow-cli rewrites a terse prompt into a vivid one with Google's five-component formula, through any OpenAI-compatible model."
+---
+
 # Prompt Expansion — the Creative Director Tool
 
 `creative-director` is the first built-in [tool](TOOLS.md). It rewrites a terse prompt into a

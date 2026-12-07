@@ -1,3 +1,7 @@
+---
+description: "Where to look when gflow-cli breaks: HTTP-layer logs, automatic incident bundles, gflow feedback, and the tools for inspecting Google Flow's live interface."
+---
+
 # Debugging, testing & troubleshooting
 
 > Where to look and which tool to reach for when something breaks. Per-release

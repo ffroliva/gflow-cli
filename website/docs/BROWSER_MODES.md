@@ -1,3 +1,7 @@
+---
+description: "When gflow-cli opens a browser: headless to mint reCAPTCHA tokens or drive measured Flow surfaces, a visible window for the rest, and the mode of each command."
+---
+
 # Browser modes: does this command open a window?
 
 Since v0.108.0, gflow-cli uses a browser only where it is strictly necessary. For the request

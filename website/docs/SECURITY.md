@@ -1,3 +1,7 @@
+---
+description: "gflow-cli security: the threat model for a local CLI that holds Google session cookies, how secrets are stored and redacted, and how to report a vulnerability."
+---
+
 # Security
 
 ## Threat model

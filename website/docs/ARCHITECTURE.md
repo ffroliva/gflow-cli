@@ -1,3 +1,7 @@
+---
+description: "How gflow-cli is organised: a modular monolith with CLI and MCP interfaces, transports for Google Flow, a local catalog, and the rules between modules."
+---
+
 # Architecture
 
 This document is the steady-state reference for how `gflow-cli` is organised. The intent and sequencing live in [PLAN.md](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) — this file describes the **shape** that PLAN converges on.

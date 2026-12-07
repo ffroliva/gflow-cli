@@ -1,3 +1,7 @@
+---
+description: "How gflow-cli limits account risk when it automates Google Flow: human-like pacing, loud failures instead of retries, and honest reports when Google blocks."
+---
+
 # Account safety — what this tool does, what it doesn't, and what it can't promise
 
 > **The short answer.** Automating a Google product that has no public API carries
