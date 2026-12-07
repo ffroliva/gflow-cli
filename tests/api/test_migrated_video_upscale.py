@@ -21,6 +21,7 @@ from gflow_cli.errors import (
     UpscaleUnavailableError,
     WafRejectionError,
     WireFormatError,
+    exit_code_for,
 )
 from tests.api._upscale_fakes import FakeItem, emit_response, fake_page
 
@@ -454,7 +455,7 @@ async def test_open_download_menu_retries_click_when_menu_delayed(
     clicks = 0
 
     class _Btn:
-        async def click(self) -> None:
+        async def click(self, **_: object) -> None:
             nonlocal clicks
             clicks += 1
 
@@ -481,7 +482,7 @@ async def test_open_download_menu_waits_for_a_slow_menu_instead_of_clicking_agai
     clicks = 0
 
     class _Btn:
-        async def click(self) -> None:
+        async def click(self, **_: object) -> None:
             nonlocal clicks
             clicks += 1
 
@@ -508,7 +509,7 @@ async def test_open_download_menu_returns_after_two_clicks_when_no_menu_opens(
     clicks = 0
 
     class _Btn:
-        async def click(self) -> None:
+        async def click(self, **_: object) -> None:
             nonlocal clicks
             clicks += 1
 
@@ -534,7 +535,7 @@ async def test_open_download_menu_goes_on_when_hydration_is_not_seen(
     clicks = 0
 
     class _Btn:
-        async def click(self) -> None:
+        async def click(self, **_: object) -> None:
             nonlocal clicks
             clicks += 1
 
@@ -559,7 +560,7 @@ async def test_open_download_menu_waits_for_clip_hydration_and_menu_settle(
     timeouts: list[int] = []
 
     class _Btn:
-        async def click(self) -> None:
+        async def click(self, **_: object) -> None:
             return None
 
     async def _fake_wait_for_or_none(_page: object, _sel: str, _timeout_ms: int) -> object:
@@ -729,3 +730,24 @@ async def test_other_as29s_error_during_the_export_is_not_a_failure() -> None:
     holder.append(page)
 
     assert await _run(page, timeout_s=30.0) == _MP4_1080
+
+
+async def test_an_unresponsive_clip_download_button_is_drift_not_an_unexpected_error() -> None:
+    """#1868: the clip editor shows its download button, but the click never lands (the
+    clip has not loaded). A bounded click ends in exit 23 with nothing charged, not exit 1."""
+    page = fake_page(_video_menu(), download_clickable=False)
+
+    with pytest.raises(UiSelectorDriftError, match="did not respond") as exc_info:
+        await _run(page)
+    assert exit_code_for(exc_info.value) == 23
+    assert (exc_info.value.charged, exc_info.value.next_action) == ("no", "retry")
+    assert "no credits" in exc_info.value.remediation_hint
+
+
+async def test_an_unresponsive_grid_tile_is_drift_not_an_unexpected_error() -> None:
+    """#1868, the grid fallback: a listed tile that will not take the click."""
+    page = fake_page(_video_menu(), download=False, tile_clickable=False)
+
+    with pytest.raises(UiSelectorDriftError, match="tile .* did not respond") as exc_info:
+        await _run(page)
+    assert exc_info.value.charged == "no"

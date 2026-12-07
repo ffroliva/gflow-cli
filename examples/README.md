@@ -34,6 +34,7 @@ subscription.
 | [`workflow_chain.py`](workflow_chain.py) | Three-phase chain in ONE Flow session: `t2i` → `i2i` (ref=t2i output) → `i2v` (start=t2i, end=i2i). Demonstrates the in-process API pattern for composing image and video surfaces. |
 | [`batch_from_config.py`](batch_from_config.py) | Run a sequence of prompts from a JSON config file (wraps `gflow run --config ...`). |
 | [`sample_config.json`](sample_config.json) | Template batch config — three prompts at different aspect ratios. Copy and edit. |
+| [`avatar-video/`](avatar-video/) | A three-take talking-avatar video: a character, three camera angles, lip-sync checks and the joined cut. Walkthrough: [docs/AVATAR_VIDEO_RECIPE.md](../docs/AVATAR_VIDEO_RECIPE.md). |
 | [`sample_prompts.txt`](sample_prompts.txt) | Template prompts file for `--prompts-file` / `--stdin`. One prompt per non-empty line; `#` comments skipped. |
 
 ## Quick start

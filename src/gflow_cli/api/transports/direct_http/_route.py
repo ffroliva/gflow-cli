@@ -130,10 +130,12 @@ def headless_video_surface(request: GenerateVideoRequest) -> str | None:
 
 
 def upscale_route(scale: str, catalog_row: object | None) -> Route:
-    """The route a video upscale takes, from the local catalog row alone."""
+    """The route a video upscale takes, from the local catalog row and the settings."""
+    settings = get_settings()
     return choose_upscale_route(
         scale,
         catalog_row,
-        flow_host=get_settings().flow_host,
+        flow_host=settings.flow_host,
         proxy_configured=flow_wire.proxy_configured(),
+        credit_capped=settings.max_credits is not None,
     )

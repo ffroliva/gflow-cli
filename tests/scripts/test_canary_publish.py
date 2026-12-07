@@ -99,7 +99,7 @@ def test_a_dry_run_leaves_the_shared_history_alone(
     monkeypatch.setattr(canary, "rpc_drift_section", lambda write: "")
     monkeypatch.setattr(canary, "model_drift_section", lambda profile: "")
     monkeypatch.setattr(canary, "save_state", lambda *a, **k: writes.append("state"))
-    monkeypatch.setattr(canary, "preserve_evidence", lambda stamp: writes.append("evidence"))
+    monkeypatch.setattr(canary, "preserve_evidence", lambda *a: writes.append("evidence"))
     monkeypatch.setattr("sys.argv", ["run_canary.py", "--profile", "x", "--dry-run"])
 
     assert canary.main() == 0

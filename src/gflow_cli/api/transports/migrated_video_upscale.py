@@ -24,6 +24,7 @@ from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON, rpc_e
 from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL
 from gflow_cli.api.transports.migrated_upscale import (
     DOWNLOAD_BUTTON_SELECTOR,
+    click_or_drift,
     find_download_menu_item,
     install_capture_hooks,
     is_menu_item_disabled,
@@ -192,12 +193,13 @@ async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> 
         download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
         if download_btn:
             await _wait_for_clip_hydrated(page, clip_loaded)
-            await download_btn.click()
+            what = f"migrated video upscale: the clip editor's download button for {media_id}"
+            await click_or_drift(download_btn, what=what, page=page, route="video_upscale")
             # Clicked again only if the menu is still absent: re-clicking the trigger of an
             # open menu closes it, so a menu that opens within the grace is not clicked again.
             if await wait_for_or_none(page, _MENU_ITEM, _MENU_GRACE_MS) is None:
                 log.info("migrated_video_upscale.menu_click_retry", media_id=media_id)
-                await download_btn.click()
+                await click_or_drift(download_btn, what=what, page=page, route="video_upscale")
                 if await wait_for_or_none(page, _MENU_ITEM, 2_000) is None:
                     log.info("migrated_video_upscale.menu_not_open", media_id=media_id)
                     return

@@ -21,6 +21,7 @@ from gflow_cli.api.generation_route import (
     direct_can_serve,
     plan_visibility,
     selected_video_request,
+    upscale_aspect_slot,
     video_target,
 )
 from gflow_cli.api.image import (
@@ -602,109 +603,54 @@ def test_labs_host_routes_ui() -> None:
     )
 
 
-def test_upscale_source_not_in_catalog_routes_ui() -> None:
-    """choose_upscale_route routes DIRECT only for 1080p and measured catalog source."""
-    # Not in catalog
-    assert choose_upscale_route("1080p", None, flow_host="", proxy_configured=False) == Route.UI
+def _upscale(scale: str, row: object | None) -> Route:
+    return choose_upscale_route(scale, row, flow_host="", proxy_configured=False)
 
-    # Missing workflow_id
-    assert (
-        choose_upscale_route(
-            "1080p",
-            FakeCatalogRow(workflow_id=None, flow_workflow_id=None),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
-    )
 
-    # Missing aspect
-    assert (
-        choose_upscale_route(
-            "1080p",
-            FakeCatalogRow(aspect=None, aspect_ratio=None),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
-    )
+def test_upscale_route_needs_a_catalogued_workflow_and_aspect() -> None:
+    """No catalog row, no workflow id, or no aspect: the download menu."""
+    assert _upscale("1080p", None) is Route.UI
+    assert _upscale("1080p", FakeCatalogRow(workflow_id=None, flow_workflow_id=None)) is Route.UI
+    assert _upscale("1080p", FakeCatalogRow(aspect=None, aspect_ratio=None)) is Route.UI
 
-    # Unmeasured model sources
-    assert (
-        choose_upscale_route(
-            "1080p",
-            FakeCatalogRow(model="veo_3_1_lite"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
-    )
-    assert (
-        choose_upscale_route(
-            "1080p",
-            FakeCatalogRow(model="veo_3_1_quality"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
-    )
 
-    # Measured source clips: 1080p -> DIRECT
-    assert (
-        choose_upscale_route(
-            "1080p",
-            FakeCatalogRow(model="omni_1_2_flash"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.DIRECT
-    )
-    assert (
-        choose_upscale_route(
-            "1080p",
-            FakeCatalogRow(aspect_ratio="landscape"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.DIRECT
-    )
-    # A wire key, 9:16, or a source that is not 4 s was never measured -> UI
+@pytest.mark.parametrize("scale", ["1080p", "720p", "270p"])
+@pytest.mark.parametrize("aspect", ["16:9", "landscape", "9:16", "portrait"])
+def test_upscale_route_direct_for_every_measured_scale(scale: str, aspect: str) -> None:
+    """Spike 2026-12-07: 1080p, 720p and 270p go direct whatever the model or duration."""
     for row in (
-        FakeCatalogRow(model="macaron_cookie_t2v_4s_360p"),
-        FakeCatalogRow(aspect_ratio="portrait"),
-        FakeCatalogRow(duration_seconds=8.0),
-        FakeCatalogRow(duration_seconds=None),
+        FakeCatalogRow(aspect_ratio=aspect),
+        FakeCatalogRow(aspect_ratio=aspect, model="veo_3_1_lite", duration_seconds=None),
+        FakeCatalogRow(aspect_ratio=aspect, model=None, duration_seconds=8.0),
     ):
-        assert choose_upscale_route("1080p", row, flow_host="", proxy_configured=False) == Route.UI
+        assert _upscale(scale, row) is Route.DIRECT
 
-    # Non-1080p scales -> UI
-    assert (
-        choose_upscale_route(
-            "4K",
-            FakeCatalogRow(model="omni_1_2_flash"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
+
+def test_upscale_route_4k_direct_by_decision_unless_capped() -> None:
+    """4K goes direct by decision (unmeasured); a credit cap needs the menu's quote."""
+    assert _upscale("4k", FakeCatalogRow()) is Route.DIRECT
+    capped = choose_upscale_route(
+        "4k", FakeCatalogRow(), flow_host="", proxy_configured=False, credit_capped=True
     )
-    assert (
-        choose_upscale_route(
-            "720p",
-            FakeCatalogRow(model="omni_1_2_flash"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
+    assert capped is Route.UI
+    # A cap is irrelevant to the free scales.
+    free = choose_upscale_route(
+        "1080p", FakeCatalogRow(), flow_host="", proxy_configured=False, credit_capped=True
     )
-    assert (
-        choose_upscale_route(
-            "GIF",
-            FakeCatalogRow(model="omni_1_2_flash"),
-            flow_host="",
-            proxy_configured=False,
-        )
-        == Route.UI
-    )
+    assert free is Route.DIRECT
+
+
+def test_upscale_route_ui_for_unmeasured_aspects() -> None:
+    """A square or unknown aspect was never measured."""
+    assert _upscale("1080p", FakeCatalogRow(aspect_ratio="1:1")) is Route.UI
+    assert _upscale("1080p", FakeCatalogRow(aspect_ratio="square")) is Route.UI
+
+
+def test_upscale_aspect_slot() -> None:
+    assert upscale_aspect_slot(FakeCatalogRow(aspect_ratio="16:9")) == 2
+    assert upscale_aspect_slot(FakeCatalogRow(aspect_ratio="portrait")) == 1
+    assert upscale_aspect_slot(FakeCatalogRow(aspect_ratio="1:1")) is None
+    assert upscale_aspect_slot({"aspect_ratio": "9:16"}) == 1
 
 
 def test_plan_visibility_headed_when_any_route_is_ui() -> None:
@@ -776,29 +722,11 @@ def test_auto_ui_route_launches_headed() -> None:
         == BrowserVisibility.HEADED
     )
 
-    # 4K / 720p / GIF upscale
-    valid_row = FakeCatalogRow(model="omni_1_2_flash")
-    assert (
-        plan_visibility(
-            VisibilitySetting.AUTO,
-            [choose_upscale_route("4K", valid_row, flow_host="", proxy_configured=False)],
-        )
-        == BrowserVisibility.HEADED
-    )
-    assert (
-        plan_visibility(
-            VisibilitySetting.AUTO,
-            [choose_upscale_route("720p", valid_row, flow_host="", proxy_configured=False)],
-        )
-        == BrowserVisibility.HEADED
-    )
-    assert (
-        plan_visibility(
-            VisibilitySetting.AUTO,
-            [choose_upscale_route("GIF", valid_row, flow_host="", proxy_configured=False)],
-        )
-        == BrowserVisibility.HEADED
-    )
+    # An upscale the route cannot send direct (a square clip)
+    square = FakeCatalogRow(aspect_ratio="1:1")
+    for scale in ("4k", "720p", "270p"):
+        route = choose_upscale_route(scale, square, flow_host="", proxy_configured=False)
+        assert plan_visibility(VisibilitySetting.AUTO, [route]) == BrowserVisibility.HEADED
 
     # Local --ref I2I (ref_paths or catalogued local path ref)
     local_ref_req = GenerateImageRequest(

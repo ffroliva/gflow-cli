@@ -41,6 +41,10 @@ counts.
 | `hosts` | For the same runs, the Flow site that served them, as observed from the page address when a generation is routed: `labs` (labs.google), `flow` (flow.google.com), or `unknown` when the run routed no generation (for example a credits, project or character read, or a run that failed first). It records which site served a run and says nothing about what that site supports. |
 | `transports` | Counts of runs that generated at least one image, by the transport that made it: `direct` (the experimental direct HTTP transport) or `ui` (UI automation); any other value counts as `other`. One run counts once, by its last image generation. A run that generated no image adds nothing. |
 | `tools` | Counts by packaged prompt-tool name and whether it expanded or left the prompt unchanged. Custom tools, including tools that shadow a packaged name, are counted only as `custom`. |
+| `gen_bucket` | Weekly volume bucket of **succeeded** generation operations (`t2i`, `i2i`, `edit`, `t2v`, `i2v`, `r2v`, `extend`) from the local catalog: `0`, `1-10`, `11-50`, `51-250`, or `251+`. |
+| `active_days` | Bucket of distinct UTC days in the week with at least one **succeeded** generation operation: `0`, `1`, `2-3`, `4-5`, or `6-7`. |
+| `surface` | Surfaces used during the week, derived from command counts: `none`, `cli`, `mcp`, or `both`. |
+| `media_mix` | Media types of **succeeded** generation operations in the week: `none`, `image_only`, `video_only`, or `both`. |
 
 ## What is never sent
 

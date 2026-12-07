@@ -77,11 +77,15 @@ def _balance(ctx: dict[str, Any]) -> None:
 
 async def _menu_balance(profile_dir: Path) -> int:
     from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.transports._mc_common import guard_promo
     from gflow_cli.api.transports.migrated_composer import MIGRATED_ROOT_URL
 
     async with FlowApiClient(profile_dir=profile_dir) as client:
         page = await client._checkout_page()  # noqa: SLF001 - e2e drives the live page
         try:
+            # Flow's bonus-credit promo covers the avatar on some loads (#1865); the
+            # product closes it with this guard, so the menu read does the same.
+            await guard_promo(page)
             await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=60_000)
             await page.locator(_AVATAR).first.click(timeout=30_000)
             text = await page.locator(_MENU_BALANCE).first.inner_text(timeout=15_000)

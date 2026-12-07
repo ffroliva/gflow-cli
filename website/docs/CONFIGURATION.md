@@ -461,7 +461,7 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
 UI launches **headed**, except the surfaces that launch headless (`video extend` on flow.google.com,
-the page fallback of `media trash` / `media restore`, the video download-menu upscales (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
+the page fallback of `media trash` / `media restore`, the video download-menu upscales of a clip the direct route does not cover (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
 file in an existing project on an otherwise direct request, a credit-capped text-to-video of an
 explicit measured key, reference-to-video from one local image, and a `movie run` with no
 characters and no instruction cards), which launch headless. A run that holds any UI item launches headed for the whole run. A

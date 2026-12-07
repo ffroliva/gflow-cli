@@ -341,6 +341,13 @@ cookie" from "the session was genuinely refused"; without it a 401 traceback is 
 same shape either way. The copy stays **local** — it carries raw tracebacks and
 profile paths, which the sanitization contract keeps off the public issue.
 
+**A pytest that crashes may write no JUnit.** A native crash of the test process (on
+Windows, exit `0xC0000005`, an access violation) can end the session before pytest writes its
+result, so the run has no counts. When pytest exits non-zero with no failing test recorded, the
+**Reason:** names the exit code, and a RED keeps the run's output, which holds pytest's
+faulthandler traceback, as `~/.gflow-canary/canary-red-<stamp>.log` (beside the `.xml` when
+one was written).
+
 ### Scope
 
 `-m "e2e_auth or canary"`, $0. `e2e_auth` never mints a reCAPTCHA token, so the

@@ -589,12 +589,22 @@ Notes:
   the clip's menu lists as an enabled item, so a Veo 3.1 Lite clip or a 360p Omni 1.2 Flash
   clip saves 720p instead of exiting 22. The default never picks 4K, which spends credits; a
   menu offering none of the three exits 22, and 4K needs an explicit `--scale 4k`. It is
-  planned like 1080p: a measured direct source tries the direct 1080p first, and if Flow
+  planned like 1080p: a catalogued clip tries the direct 1080p first, and if Flow
   refuses that submit (nothing accepted, 0 credits), the download menu continues in the
   UI's visibility (headed under `auto`). A 1080p render that fails after Flow accepted it is
   not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.
+- **Direct HTTP for a catalogued clip** ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
+  a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
+  duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
+  request (`p0UkFb`), whose reCAPTCHA token a headless browser mints; 720p of a 720p clip
+  reads the original and 270p reads the GIF (`QZasKb`), with no token. A 1080p or 720p
+  export Flow already holds is downloaded without a new request, and a request is never resent after it was sent.
+  A read that fails before anything is sent falls back to the menu. `--scale 4k` goes the
+  same way by decision, not measured (no Ultra account): with `GFLOW_CLI_MAX_CREDITS` set it
+  keeps the menu, whose item carries the quote the cap is checked against, and a 4K request
+  Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
 - **flow.google.com only.** There is no labs.google route; `GFLOW_CLI_FLOW_HOST=labs.google`
   refuses the command with exit 36.
 - **Cost:** the 1080p export was measured free (1 observation, 2026-10-07), as were the 720p
@@ -1340,7 +1350,7 @@ Use explicit `--model omni-1.2-flash` (alias `omni-1.2`) with `video t2v`, `i2v`
 or `r2v`. It accepts every integer `--duration` from 3 through 15, and optional
 `--resolution 360p` or `720p`. Start+end `i2v` (`--end-frame`) works since v0.96.1 and stops
 at 10: above that Flow
-drops the end frame and bills a start-only clip, so gflow exits 2 before any upload. Omni 1.1 aliases and model defaults are unchanged.
+drops the end frame and bills a start-only clip, so gflow exits 2 before any upload. The short MCP and manifest aliases `omni` and `flash` select Omni 1.2 Flash (#1379); `omni-flash` is the explicit Omni 1.1 name; model defaults are unchanged.
 On flow.google.com the driver binds the `flow-duration-slider` index and reads
 back the displayed seconds. Missing/changed controls and unavailable durations
 fail before Send; free accounts offer 3–10, Google AI plans offer 3–15.
@@ -2459,9 +2469,11 @@ last observed host is flow.google.com; otherwise the labs sync below runs.
 `--project` limits which catalog projects are written, and paging stops once
 every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
 apply to the labs sync only (their `--help` says so). Under `auto`, a profile
-with no observed host runs the labs sync; when that ends in exit `7` on an
-account Flow now serves on flow.google.com, the hint says to run `gflow credits user --profile NAME`
-once for that profile, which records the host.
+with no observed host runs the labs sync. When that sync ends in exit `7`, or in
+exit `3` because the labs listing answered 401, the error's hint starts by saying to
+run `gflow credits user --profile NAME` once for that profile, which records the
+host if Flow now serves the account on flow.google.com; for exit `3` the sign-in
+advice follows it. A profile with a recorded host does not get this hint.
 
 - Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
   `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
@@ -2472,7 +2484,9 @@ once for that profile, which records the host.
   page; `--json` prints no progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced. An empty first page with
+  a warning; projects past that point are not synced. The title sync always appends
+  one more warning, after any truncation warning: media captions and presence are
+  not synced on this host yet (#1815). An empty first page with
   no next token is an account with no projects; an empty page after the first,
   an empty page that still carries a next token, a reply that is not a list, or
   a page whose rows are not a list, is an unreadable listing (`unparseable`,

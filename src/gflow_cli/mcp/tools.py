@@ -39,6 +39,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
@@ -1927,10 +1928,14 @@ async def gflow_upscale_image(
         "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
         "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
-        "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
-        "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
-        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
-        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
+        "A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect goes over "
+        "direct HTTP with a headless browser: 1080p and 720p (of a smaller clip) mint a "
+        "reCAPTCHA token for Flow's export request; the 720p original and the 270p GIF are read "
+        "with no token; a 1080p or 720p export Flow already holds is downloaded with no new "
+        "request. 4k goes "
+        "the same way by decision, unmeasured, unless GFLOW_CLI_MAX_CREDITS is set (then the "
+        "menu, whose item carries the quote). Other clips drive the download menu: 720p, 270p "
+        "and 4k headless, 1080p in a visible browser (browser_visibility overrides). The "
         "result names route and visibility."
     ),
 )
@@ -2631,6 +2636,7 @@ async def gflow_instructions_apply(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
+        require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
         built: list[AgentInstruction] = []
         for entry in cards:
             raw_refs = entry.get("ref", [])

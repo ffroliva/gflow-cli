@@ -33,8 +33,7 @@ if TYPE_CHECKING:
 
 scenarios("../features/headless_direct_live.feature")
 
-# Omni 1.2 Flash, 4 s, 360p: the measured text-to-video key; 16:9 is also the measured
-# 1080p upscale source (generation_route.MEASURED_UPSCALE_SOURCES).
+# Omni 1.2 Flash, 4 s, 360p: the measured text-to-video key.
 _T2V_KEY = ("--model", "omni-1.2-flash", "--duration", "4", "--resolution", "360p")
 
 

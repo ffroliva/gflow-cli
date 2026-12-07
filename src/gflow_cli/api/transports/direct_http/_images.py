@@ -25,7 +25,7 @@ from gflow_cli.api.transports.direct_http._gateway import (
     _client,
     _post_request,
 )
-from gflow_cli.api.transports.direct_http._session import _session_headers, _shell
+from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
 from gflow_cli.api.transports.frame_builder import build_maseq_body, build_ogiz0b_body
 from gflow_cli.api.transports.migrated_character import read_project
 from gflow_cli.errors import MediaUploadRejectedError, ReferenceNotFoundError, WireFormatError
@@ -137,7 +137,7 @@ async def run_direct_images(
     started = time.perf_counter()
     attempt = SubmitAttempt(_SUBMIT, profile_dir, tokens, on_before_submit=on_before_submit)
     async with _client(http_transport) as client, attempt:
-        shell = await _shell(client, page, profile_dir)
+        shell = await _project_shell(client, page, profile_dir, project_id)
         characters: tuple[tuple[str, str], ...] = ()
         if request.reference_entity_names:
             async with page_lock:  # a re-arm also holds it, so armed_page() stays open
@@ -201,7 +201,7 @@ async def run_direct_upload(
     started = time.perf_counter()
     attempt = SubmitAttempt(_UPLOAD, profile_dir, tokens)
     async with _client(http_transport) as client, attempt:
-        shell = await _shell(client, page, profile_dir)
+        shell = await _project_shell(client, page, profile_dir, project_id)
         token = await attempt.mint()
         image = await asyncio.to_thread(path.read_bytes)
         display_name = f"{path.stem}-{secrets.token_hex(4)}{path.suffix}"

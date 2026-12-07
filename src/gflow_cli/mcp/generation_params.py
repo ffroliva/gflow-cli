@@ -227,7 +227,7 @@ def adapt_tools(
     """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
     if not tools:
         return ()
-    tool_names()  # a malformed user tool file raises its ConfigurationError here, not as bad input
+    tool_names()  # a broken user tool file is a configuration error even if an item is misshapen
     specs: list[str] = []
     for index, item in enumerate(tools):
         try:
