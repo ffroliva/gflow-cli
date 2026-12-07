@@ -45,9 +45,9 @@ from gflow_cli.api.transports.direct_http._parse import (
     original_video_url,
 )
 from gflow_cli.api.transports.direct_http._session import (
+    _project_shell,
     _prompt_box_settings,
     _session_headers,
-    _shell,
 )
 from gflow_cli.api.transports.frame_builder import build_i2v_body, build_rpc_body, build_t2v_body
 from gflow_cli.api.transports.migrated_recover import _verify
@@ -119,7 +119,7 @@ async def run_direct_video(
     spec = _T2V if start is None else _I2V
     attempt = SubmitAttempt(spec, profile_dir, tokens, on_before_submit=on_before_submit)
     async with _client(http_transport) as client, attempt:
-        shell = await _shell(client, page, profile_dir)
+        shell = await _project_shell(client, page, profile_dir, project_id)
         token = await attempt.mint()
         body = _submit_body(request, target, start, project_id, token, shell.at)
         log.info("direct.frame_built", rpcid=spec[0], wire_key=target.wire_key)

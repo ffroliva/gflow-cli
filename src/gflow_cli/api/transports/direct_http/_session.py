@@ -12,7 +12,12 @@ import structlog
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api.submit_policy import not_sent
+from gflow_cli.api.transports._common import MISSING_PROJECT_HINT
+from gflow_cli.api.transports.batchexecute import parse_frames, rpc_errors
+from gflow_cli.api.transports.direct_http._gateway import _post_request
+from gflow_cli.api.transports.frame_builder import build_rpc_body
 from gflow_cli.auth.cookies import sent_to_flow_host
+from gflow_cli.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -67,6 +72,53 @@ async def _shell(client: httpx.AsyncClient, page: Page, profile_dir: Path) -> fl
         except Exception as exc:
             raise not_sent(f"shell_tokens:{type(exc).__name__}") from exc
     raise AssertionError("unreachable")  # pragma: no cover - the loop returns or raises
+
+
+#: ``ngNC2``, the project read Flow's own project page sends. Its in-band status for a project
+#: id the account cannot open: 5 (NOT_FOUND), for the all-zero id and a random UUID alike,
+#: while an owned project answers a frame naming its id (#1864,
+#: ``scripts/dev/spike_missing_project_read.py``).
+PROJECT_READ_RPC = "ngNC2"
+_NOT_FOUND = 5
+#: Projects this process has read as found, per profile: the check is paid once per project.
+_found_projects: set[tuple[Path, str]] = set()
+
+
+async def _project_shell(
+    client: httpx.AsyncClient, page: Page, profile_dir: Path, project_id: str
+) -> flow_wire.Tokens:
+    """:func:`_shell`, then refuse a ``project_id`` Flow reads as not found, before any mint.
+
+    The page-side check (#974) needs ``/project/<id>`` to load, which the direct route never
+    waits for, and Flow accepts a direct write into a missing project (#1864). Only a
+    positive NOT_FOUND refuses: a read that fails, times out or answers anything else
+    leaves the request to Flow, as before this check existed.
+    """
+    shell = await _shell(client, page, profile_dir)
+    if (profile_dir, project_id) in _found_projects:
+        return shell
+    try:
+        headers = await _session_headers(page, profile_dir)
+        body = build_rpc_body(PROJECT_READ_RPC, [f"tools/PINHOLE/projects/{project_id}"], shell.at)
+        reply = await client.send(_post_request(PROJECT_READ_RPC, "/", shell, headers, body))
+        text = reply.text if reply.status_code == 200 else ""
+    except Exception as exc:  # noqa: BLE001 - an unreadable project never blocks a request
+        log.info("direct.project_unread", cause=type(exc).__name__)
+        return shell
+    if any(rpcid == PROJECT_READ_RPC and frame for rpcid, frame in parse_frames(text)):
+        _found_projects.add((profile_dir, project_id))
+    elif any(e.rpcid == PROJECT_READ_RPC and e.code == _NOT_FOUND for e in rpc_errors(text)):
+        raise ConfigurationError(
+            detail=(
+                f"Flow's project read answered project {project_id} with NOT_FOUND: that "
+                f"project id is not found, or not accessible to this account. Nothing was sent."
+            ),
+            remediation_hint=MISSING_PROJECT_HINT,
+            retryable=False,
+        )
+    else:
+        log.info("direct.project_unread", status=reply.status_code)
+    return shell
 
 
 async def _prompt_box_settings(page: Page) -> dict[str, object] | None:

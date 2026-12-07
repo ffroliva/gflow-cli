@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A direct generation into a `--project` id Flow will not open exits `11` again
+  ([#1864](https://github.com/ffroliva/gflow-cli/issues/1864)).** Since v0.108.0 the direct route
+  (image, video, upload, 1080p upscale; CLI and MCP) sent its request without loading the project
+  page, so the `/404?reason=project` refusal (#974) never ran and Flow accepted a generation into
+  a nonexistent project. The direct route now sends Flow's own project read (`ngNC2`) before any
+  reCAPTCHA mint, and an in-band NOT_FOUND raises `ConfigurationError` (exit `11`, not retryable)
+  with the #974 remediation hint; nothing is minted or sent. A read that fails or answers anything
+  else leaves the request to Flow, as before. A project read as found is not read again in the
+  same process.
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
