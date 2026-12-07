@@ -390,6 +390,42 @@ def test_edge_retries_transient_no_audio(monkeypatch: pytest.MonkeyPatch) -> Non
     assert calls == [2]
 
 
+def test_edge_retries_incomplete_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """edge-tts 7.4 raises IncompleteAudio when the stream drops mid-way; it is retried."""
+
+    class IncompleteAudioError(Exception):
+        pass
+
+    calls = [0]
+
+    class Communicate:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            pass
+
+        async def stream(self) -> AsyncIterator[dict[str, Any]]:
+            calls[0] += 1
+            yield {"type": "audio", "data": b"partial"}
+            if calls[0] == 1:
+                raise IncompleteAudioError("Connection closed before the request finished.")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "edge_tts",
+        types.SimpleNamespace(
+            Communicate=Communicate,
+            exceptions=types.SimpleNamespace(
+                NoAudioReceived=type("NoAudioReceived", (Exception,), {}),
+                IncompleteAudio=IncompleteAudioError,
+            ),
+        ),
+    )
+
+    result = EdgeTtsSynthesizer(attempts=3).synthesize(SynthesisRequest("hello", None))
+
+    assert result.audio_bytes == b"partial"
+    assert calls == [2]
+
+
 def test_edge_persistent_no_audio_refuses_after_retry_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -59,6 +59,15 @@ def test_locked_playwright_satisfies_the_declared_range() -> None:
     )
 
 
+def test_pinned_playwright_matches_the_lockfile() -> None:
+    """The reinstall command must name the version uv.lock actually resolves."""
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = next(p["version"] for p in lock["package"] if p["name"] == "playwright")
+    assert locked == PINNED_PLAYWRIGHT, (
+        f"uv.lock resolves playwright {locked} but PINNED_PLAYWRIGHT is {PINNED_PLAYWRIGHT}"
+    )
+
+
 def test_known_bad_playwright_is_excluded() -> None:
     """1.62.0 is the version observed wedging i2v — it must not resolve."""
     req = _playwright_requirement()
