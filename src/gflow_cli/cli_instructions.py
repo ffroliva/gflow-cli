@@ -34,7 +34,7 @@ from gflow_cli._cli_helpers import (
     run_with_handlers,
     spends_credits,
 )
-from gflow_cli.api import require_labs_instructions
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.transports import transport_choices

@@ -38,7 +38,8 @@ from pydantic import Field
 from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
-from gflow_cli.api import flow_wire, require_labs_instructions, routes
+from gflow_cli.api import flow_wire, routes
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution

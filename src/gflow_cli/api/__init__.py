@@ -6,13 +6,9 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from gflow_cli.api.client import FlowApiClient, FlowApiError
     from gflow_cli.api.dto import AssetInfo, ProjectInfo
     from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, Tier
-
-    require_labs_instructions: Callable[..., None]
 
 __all__ = [
     "Aspect",
@@ -23,7 +19,6 @@ __all__ = [
     "Mode",
     "ProjectInfo",
     "Tier",
-    "require_labs_instructions",
 ]
 
 _VIDEO = "gflow_cli.api.video"
@@ -37,10 +32,6 @@ _DEFERRED_IMPORTS: dict[str, tuple[str, str]] = {
     "GenerateVideoRequest": (_VIDEO, "GenerateVideoRequest"),
     "Mode": (_VIDEO, "Mode"),
     "Tier": (_VIDEO, "Tier"),
-    "require_labs_instructions": (
-        "gflow_cli.api._flow_workspace",
-        "require_labs_instructions",
-    ),
 }
 
 

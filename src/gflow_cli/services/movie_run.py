@@ -28,7 +28,7 @@ from gflow_cli._cli_helpers import (
     video_client_visibility,
     video_route,
 )
-from gflow_cli.api import require_labs_instructions
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.character import CharacterImageRequest
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
@@ -1342,7 +1342,7 @@ def _check_movie_instructions_host(
         if callable(served) and served(prefer_migrated=True) in ("migrated", "blocked"):
             raise FlowHostMigratedError(
                 detail=(
-                    "Instruction cards are not ported to flow.google.com yet (#639, #1812), "
+                    "gflow cannot drive instruction cards on flow.google.com yet (#639, #1812), "
                     "and an earlier pending scene in this manifest would switch the session "
                     "from labs.google to flow.google.com before instruction sync runs."
                 ),

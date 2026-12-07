@@ -77,28 +77,23 @@ MAX_CONCAT_B64_LEN = 350 * 1024 * 1024
 _MIGRATED_FLOW_HOST = "flow.google.com"
 
 
-def instructions_unported_error(*, route: str = "projectInitialData") -> FlowHostMigratedError:
-    """Exit-36 error when instruction cards run against an account served flow.google.com."""
-    return FlowHostMigratedError(
-        detail=(
-            "Instruction cards are not ported to flow.google.com yet (#639, #1812); "
-            "Flow served this account flow.google.com, where the labs brief route is unavailable."
-        ),
-        remediation_hint=(
-            "Instruction cards work only on accounts Flow serves labs.google. Remove "
-            "instruction cards from the command or manifest, or put the guidance directly "
-            "in the prompt text."
-        ),
-        route=route,
-        charged="no",
-    )
-
-
 def require_labs_instructions(client: Any, *, route: str = "projectInitialData") -> None:
     """Refuse instruction-card reads/writes with exit 36 when Flow serves flow.google.com."""
     served = getattr(client, "served_route", None)
     if callable(served) and served(prefer_migrated=False) in ("migrated", "blocked"):
-        raise instructions_unported_error(route=route)
+        raise FlowHostMigratedError(
+            detail=(
+                "Flow served this account flow.google.com, and gflow cannot drive instruction "
+                "cards on an account served flow.google.com yet (#639, #1812): it reads and "
+                "writes them only through the labs.google brief route."
+            ),
+            remediation_hint=(
+                "Remove the instruction cards from the command or manifest and put the "
+                "guidance in the prompt text."
+            ),
+            route=route,
+            charged="no",
+        )
 
 
 def _is_supported_image_header(header: bytes) -> bool:

@@ -31,14 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Instruction-card commands (`gflow instructions` / `gflow_instructions_*`), `FlowApiClient.get_agent_info`
-  / `patch_agent_info`, and `gflow movie run` (both CLI and MCP worker, when pending scenes
-  require instruction sync) now refuse cleanly with exit 36 (`FlowHostMigratedError`,
-  `charged: no`, `next_action: none`) when Flow serves `flow.google.com` or an earlier pending
-  scene would switch the run to `flow.google.com`, before any labs `projectInitialData` read,
-  image upload, character creation, or earlier scene submission — while still attempting recovery
-  for eligible manifest clips missing on disk (`submitted` or unchanged `completed` scenes still
-  in the manifest, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
+- **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
+  error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
+  flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
+  `gflow_instructions_*` MCP twins and a `gflow movie run` whose remaining scenes carry cards
+  now stop with exit 36 (`charged: no`, `next_action: none`) before any card read, image
+  upload, character creation or scene submission, where they used to fail with exit 7 on a
+  404. A stopped `movie run` still downloads clips Flow already billed that are missing on disk.
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`
