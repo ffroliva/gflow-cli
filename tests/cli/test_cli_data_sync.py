@@ -373,7 +373,28 @@ def test_title_sync_json_reports_counts_and_a_truncation_warning(
         7,
     )
     assert payload["truncated"] is True
-    assert payload["warnings"] and "50" in payload["warnings"][0]
+    assert len(payload["warnings"]) == 2
+    assert "50" in payload["warnings"][1]
+
+
+def test_title_sync_says_media_captions_and_presence_are_not_synced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1815: the title sync must not read as a full `--names` run."""
+    _served("flow.google.com")
+    _install_titles(monkeypatch, _TitleSyncSpy())
+
+    as_json = CliRunner().invoke(
+        main, ["data", "sync", "--names", "--profile", "default", "--json"]
+    )
+    as_text = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert as_json.exit_code == 0, as_json.output
+    warnings = json.loads(as_json.output)["warnings"]
+    assert len(warnings) == 1
+    assert "captions" in warnings[0] and "presence" in warnings[0]
+    assert as_text.exit_code == 0, as_text.output
+    assert "captions" in as_text.output and "presence" in as_text.output
 
 
 def test_title_sync_text_warns_when_truncated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -385,7 +406,7 @@ def test_title_sync_text_warns_when_truncated(monkeypatch: pytest.MonkeyPatch) -
     result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
 
     assert result.exit_code == 0, result.output
-    assert "warning" in result.output.lower()
+    assert "cut short" in result.output
 
 
 @pytest.mark.parametrize(
@@ -467,6 +488,22 @@ def test_a_labs_wire_format_failure_under_auto_hints_at_recording_the_host(
     assert result.exit_code == 7, result.output
     hint = json.loads(result.stdout)["error"]["remediation_hint"]
     assert "gflow credits user --profile default" in hint  # bare `gflow credits` only shows help
+
+
+def test_a_labs_auth_failure_under_auto_hints_at_recording_the_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1815: with no labs token the labs route answers 401, and signing in again cannot help
+    an account Flow serves on flow.google.com."""
+    from gflow_cli.errors import AuthExpiredError
+
+    _install(monkeypatch, _RunSyncSpy(raises=AuthExpiredError("projectInitialData answered 401")))
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 3, result.output
+    hint = json.loads(result.stdout)["error"]["remediation_hint"]
+    assert "gflow credits user --profile default" in hint
 
 
 def test_a_labs_wire_format_failure_under_an_explicit_host_keeps_its_hint(

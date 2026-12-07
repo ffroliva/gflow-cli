@@ -31,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`gflow data sync --names` on flow.google.com says what it did not sync
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
+  (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
+  synced on that host yet. Under `auto`, a profile with no observed host that meets a `401` from
+  the labs listing gets the same hint as exit `7`: run `gflow credits user --profile NAME` once to
+  record the host, instead of only being told to sign in again. Captions and presence themselves
+  are still not ported.
+
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`

@@ -45,7 +45,7 @@ from gflow_cli.data.queries import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, SyncPartialError, WireFormatError
+from gflow_cli.errors import AuthExpiredError, DataStoreError, SyncPartialError, WireFormatError
 from gflow_cli.observability import resolves_to_json
 
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
@@ -1086,12 +1086,16 @@ def _serves_flow_google_com(settings: Any, profile_name: str) -> bool:
 
 
 def _title_sync_warnings(summary: TitleSyncSummary) -> list[str]:
-    if not summary.truncated:
-        return []
-    return [
-        f"Flow's project listing was cut short (the {MAX_TITLE_PAGES}-page cap or a repeated "
-        "page token); projects past that point were not synced."
+    warnings = [
+        "Media captions and presence (ghost marks) are not synced on flow.google.com yet; "
+        "only project titles were (#1815)."
     ]
+    if summary.truncated:
+        warnings.append(
+            f"Flow's project listing was cut short (the {MAX_TITLE_PAGES}-page cap or a repeated "
+            "page token); projects past that point were not synced."
+        )
+    return warnings
 
 
 async def _run_title_sync(
@@ -1190,7 +1194,7 @@ async def _run_data_sync(
     try:
         try:
             summary = await asyncio.to_thread(_sync_worker)
-        except WireFormatError as exc:
+        except (WireFormatError, AuthExpiredError) as exc:
             if settings.flow_host == "auto":  # no observation routed here; it may be stale
                 exc.remediation_hint = (
                     f"{exc.remediation_hint} If Flow now serves this account on "
