@@ -631,3 +631,36 @@ def test_build_report_monetization_buckets_utc_normalization(
     assert report["active_days"] == "1"
     assert report["media_mix"] == "both"
     assert report["outcomes"] == {"succeeded": 2}
+
+
+def test_build_report_skips_bad_and_non_string_started_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert telemetry._parse_utc_started_at(9999) is None  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    db_path = tmp_path / "catalog.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    _seed_ops(db_path, [("t2i", "imagen_4", "succeeded", "2026-11-24T12:00:00Z")])
+
+    from gflow_cli.data.store import DataStore
+
+    with DataStore.open(db_path) as store:
+        # BLOB sorts after TEXT in SQLite, so it passes `started_at >= ...` and yields bytes
+        cols = "(id, profile_name, flow_project_id, command, mode, status, model, started_at)"
+        store.conn.execute(
+            f"INSERT INTO operations {cols} VALUES "
+            "('bad-blob', 'alice', 'flow-proj-1', 'image', 't2i', 'succeeded', "
+            "'imagen_4', X'deadbeef')"
+        )
+        store.conn.execute(
+            f"INSERT INTO operations {cols} VALUES "
+            "('bad-str', 'alice', 'flow-proj-1', 'image', 't2i', 'succeeded', "
+            "'imagen_4', 'not-a-date')"
+        )
+        store.conn.commit()
+
+    report = telemetry.build_report("2026-W48")
+    assert report["gen_bucket"] == "1-10"
+    assert report["active_days"] == "1"
+    assert report["media_mix"] == "image_only"
+    assert report["outcomes"] == {"succeeded": 1}

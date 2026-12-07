@@ -1091,9 +1091,9 @@ def _media_mix(modes: dict[str, int]) -> str:
     return "none"
 
 
-def _parse_utc_started_at(started_at: str | None) -> datetime | None:
+def _parse_utc_started_at(started_at: object) -> datetime | None:
     """Parse an ISO timestamp string and normalize it to UTC."""
-    if not started_at:
+    if not isinstance(started_at, str) or not started_at:
         return None
     try:
         dt = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
@@ -1134,13 +1134,9 @@ def _count_catalog_value(
 
 def _add_catalog_operation(
     operation: Any,
-    week: str,
     known: tuple[set[str], set[str], set[str], set[str]],
     targets: dict[str, dict[str, int]],
 ) -> None:
-    dt_utc = _parse_utc_started_at(operation["started_at"])
-    if dt_utc is None or iso_week(dt_utc) != week:
-        return
     _count_catalog_value(targets["modes"], operation["mode"], known[1], include_missing=True)
     _count_catalog_value(targets["outcomes"], operation["status"], known[2], include_missing=True)
     _count_catalog_value(targets["models"], operation["model"], known[0])
@@ -1179,7 +1175,7 @@ def _catalog_summary(
             dt_utc = _parse_utc_started_at(operation["started_at"])
             if dt_utc is None or iso_week(dt_utc) != week:
                 continue
-            _add_catalog_operation(operation, week, known, targets)
+            _add_catalog_operation(operation, known, targets)
             mode = operation["mode"]
             if mode in _GENERATION_MODES and operation["status"] == "succeeded":
                 gen_count += 1
