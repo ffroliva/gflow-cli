@@ -31,14 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Refined `--tool` spec validation follow-ups ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)):
-  - Unknown `--tool` names now raise Click usage error wording directly (`unknown tool '...'`)
-    without the `"Configuration error:"` prefix; exit code stays 2.
-  - Malformed user tool TOMLs (exit 11) are checked once at the top of `resolve_tool_specs` for
-    both CLI and MCP callers, and carry a remediation hint naming the offending tool file rather
-    than `gflow config list --show-origin`.
-  - Documented `image generate`, `video generate`, `video edit`, and parse-time `--tool` checking
-    (including `video chain --dry-run`) in `docs/TOOLS.md`.
+- **An unknown `--tool` no longer reads as a configuration error
+  ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
+  `Error: unknown tool 'nope'. Available: ...` without the `Configuration error:` prefix, and
+  still exits 2. A malformed tool file (exit 11) now gets a hint naming that file and
+  `gflow docs tools` instead of `gflow config list --show-origin`, which is about `.env`
+  settings. `docs/TOOLS.md` lists `image generate`, `video generate` and `video edit` among
+  the commands that take `--tool`, and says the spec is checked while options are parsed,
+  including under `video chain --dry-run`.
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`

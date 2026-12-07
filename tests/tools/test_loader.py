@@ -41,6 +41,7 @@ def test_invalid_schema_raises_configuration_error(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError) as exc:
         _load_dir(bad)
     assert "broken.toml" in exc.value.remediation_hint
+    assert "gflow docs tools" in exc.value.remediation_hint
     assert "gflow config list --show-origin" not in exc.value.remediation_hint
 
 
@@ -54,3 +55,12 @@ def test_malformed_toml_raises_configuration_error(tmp_path: Path) -> None:
         _load_dir(bad)
     assert "broken.toml" in exc.value.remediation_hint
     assert "gflow config list --show-origin" not in exc.value.remediation_hint
+
+
+def test_a_damaged_builtin_tool_says_reinstall() -> None:
+    """A built-in definition has no user file to fix (#1850)."""
+    from gflow_cli.tools.loader import _parse  # pyright: ignore[reportPrivateUsage]
+
+    with pytest.raises(ConfigurationError) as exc:
+        _parse("storyboard", "this is = = not toml")
+    assert "reinstall gflow-cli" in exc.value.remediation_hint
