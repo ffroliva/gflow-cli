@@ -963,12 +963,20 @@ async def _run_scenes(
     try:
         await _generate_scenes(client, recorder, context, continue_on_error)
     except Exception:
-        try:
-            await _fetch_billed_clips(client, to_fetch, context)
-        except Exception as fetch_exc:  # noqa: BLE001 - the run's own error is the one to report
-            log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
+        await _fetch_billed_after_stop(client, to_fetch, context)
         raise
     await _fetch_billed_clips(client, to_fetch, context)
+
+
+async def _fetch_billed_after_stop(
+    client: FlowApiClient, to_fetch: list[tuple[Scene, SceneState]], context: MovieRunContext
+) -> None:
+    """Fetch billed clips while the run's stop error propagates; that error is the one
+    reported, so a failed fetch is only logged."""
+    try:
+        await _fetch_billed_clips(client, to_fetch, context)
+    except Exception as fetch_exc:  # noqa: BLE001 - the run's own error is the one to report
+        log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
 
 
 def _billed_clips_to_fetch(context: MovieRunContext) -> list[tuple[Scene, SceneState]]:
@@ -1352,11 +1360,8 @@ def _check_movie_instructions_host(
     require_labs_instructions(client, route="projectInitialData")
     if flow_host == "labs.google":
         return  # pinned: no scene switches the run to flow.google.com
-    served = getattr(client, "served_route", None)
-    if (
-        callable(served)
-        and served(prefer_migrated=True) in ("migrated", "blocked")
-        and _card_sync_after_switch(context.manifest, context.state, context.brief_cache.signature)
+    if client.served_route(prefer_migrated=True) in ("migrated", "blocked") and (
+        _card_sync_after_switch(context.manifest, context.state, context.brief_cache.signature)
     ):
         raise FlowHostMigratedError(
             detail=(
@@ -1380,12 +1385,7 @@ async def _refuse_instructions_and_recover_billed(
     try:
         _check_movie_instructions_host(client, context, flow_host)
     except FlowHostMigratedError:
-        to_fetch = _billed_clips_to_fetch(context)
-        if to_fetch:
-            try:
-                await _fetch_billed_clips(client, to_fetch, context)
-            except Exception as fetch_exc:  # noqa: BLE001 - the host refusal is the error to report
-                log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
+        await _fetch_billed_after_stop(client, _billed_clips_to_fetch(context), context)
         raise
 
 

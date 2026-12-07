@@ -89,8 +89,8 @@ def require_labs_instructions(client: Any, *, route: str = "projectInitialData")
                 "(the projectInitialData read answers 404; the agentInfo write needs its token)."
             ),
             remediation_hint=(
-                "Remove the instruction cards from the command or manifest and put the "
-                "guidance in the prompt text."
+                "Put the guidance in the prompt text instead; in a movie manifest or an "
+                "`instructions apply` file, remove the instruction cards."
             ),
             route=route,
             charged="no",

@@ -36,8 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
   `gflow_instructions_*` MCP twins and a `gflow movie run` whose remaining scenes carry cards
   now stop with exit 36 (`charged: no`, `next_action: none`) before any card read, image
-  upload, character creation or scene submission, where they used to fail with exit 7 on a
-  404. A stopped `movie run` still downloads clips Flow already billed that are missing on disk.
+  upload, character creation or scene submission. They used to fail with exit 7 where they
+  read the cards (a 404) and with exit 3 where they wrote them (`toggle-mode`, `apply`: no
+  labs.google session token). A stopped `movie run` still downloads clips Flow already billed
+  that are missing on disk.
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not

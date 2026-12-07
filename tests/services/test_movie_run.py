@@ -46,6 +46,9 @@ class _Client:
         self.caps: list[int | None] = []
         self.page = MagicMock()
 
+    def served_route(self, *, prefer_migrated: bool = False) -> str:
+        return "labs"
+
     async def __aenter__(self) -> _Client:
         return self
 
@@ -721,3 +724,36 @@ async def test_flow_host_labs_google_skips_the_switch_scan(tmp_path: Path) -> No
 
     assert res.status == "ok"
     assert client.submits == 2
+
+
+async def test_a_failed_refetch_still_reports_the_instructions_refusal(tmp_path: Path) -> None:
+    """#1812: a billed clip that cannot be fetched is logged; the exit-36 refusal is raised."""
+    card = SceneInstructions(card=(ManifestCard(title="L", text="Warm."),))
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(Scene(id="s1", action="submitted"), Scene(id="s2", action="x", instructions=card)),
+    )
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m-submitted",
+        flow_operation_id=None,
+        local_path=None,
+        status="submitted",
+        prompt=compose_prompt(manifest.style, manifest.scenes[0], manifest.characters),
+    )
+    client = _Client([])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[method-assign]
+
+    with (
+        structlog.testing.capture_logs() as logs,
+        # A fetch that raises past its own per-clip handler (a state-file write, say).
+        patch.object(movie_run, "_fetch_billed_clip", new=AsyncMock(side_effect=OSError("x"))),
+        pytest.raises(FlowHostMigratedError),
+    ):
+        await _run_without_fetch_patch(tmp_path, manifest, state, client)
+
+    assert client.submits == 0
+    assert any(e["event"] == "movie.refetch_after_stop_failed" for e in logs)
