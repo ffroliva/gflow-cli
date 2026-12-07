@@ -46,6 +46,7 @@ _NINE_COMMANDS = (
 # The walk sees every registered name, so the `gen` alias is listed too.
 _OUT_FILE_ONLY = {
     "audio narrate",
+    "voice tts",
     "image generate",
     "video generate",
     "image gen",

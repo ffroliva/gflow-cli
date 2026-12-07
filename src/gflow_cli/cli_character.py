@@ -27,7 +27,8 @@ from gflow_cli.api.character import (
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
-from gflow_cli.errors import FlowHostMigratedError
+from gflow_cli.display_names import check_lookup_name, check_name
+from gflow_cli.errors import FlowHostMigratedError, free_read
 from gflow_cli.services.character_create import character_create, character_create_from_files
 
 console = Console()
@@ -184,8 +185,7 @@ def create(
     files instead: uploaded through Flow's character editor on flow.google.com, then
     named and given the voice and personality. Nothing is generated.
     """
-    if not name.strip():
-        raise click.UsageError("--name must not be blank")
+    name = check_name(name, field="name")
     _check_create_sources(face_prompt, image, body_image, body_prompt, format_prompt, locale)
     voice = _normalize_voice(voice)
     profile_name = _resolve_profile(profile)
@@ -417,7 +417,8 @@ async def _run_list(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        chars = await client.list_characters(project_id)
+        with free_read():
+            chars = await client.list_characters(project_id)
     if output_format == "json":
         json_output.emit({"status": "ok", "characters": [_char_to_dict(c) for c in chars]})
     elif output_format == "id":
@@ -460,6 +461,8 @@ def show(
         raise click.UsageError("Provide either --id or --name.")
     if entity_id is not None and name is not None:
         raise click.UsageError("--id and --name are mutually exclusive.")
+    if name is not None:
+        check_lookup_name(name, field="name")
     profile_name = _resolve_profile(profile)
     pdir = _make_provider_dir(profile_name)
     run_with_handlers(
@@ -487,7 +490,8 @@ async def _run_show(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        char = await client.get_character(project_id, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project_id, entity_id=entity_id, name=name)
     if output_format == "json":
         json_output.emit({"status": "ok", "character": _char_to_dict(char)})
     elif output_format == "id":
@@ -530,6 +534,8 @@ def rm(
         raise click.UsageError("Provide either --id or --name.")
     if entity_id is not None and name is not None:
         raise click.UsageError("--id and --name are mutually exclusive.")
+    if name is not None:
+        check_lookup_name(name, field="name")
     profile_name = _resolve_profile(profile)
     pdir = _make_provider_dir(profile_name)
     run_with_handlers(

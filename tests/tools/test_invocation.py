@@ -7,7 +7,6 @@ from gflow_cli.tools.invocation import (
     ToolInvocation,
     applied_tool_from_spec,
     config_hash,
-    tool_specs_from_invocations,
 )
 from gflow_cli.tools.spec import ToolConfig, ToolSpec
 
@@ -73,29 +72,52 @@ def test_tool_invocation_rejects_bad_name() -> None:
 def test_storyboard_panels_become_a_string_option(panels: object) -> None:
     item = {"name": "storyboard", "options": {"panels": panels}}
     assert ToolInvocation.model_validate(item).options == {"panels": "6"}
-    assert tool_specs_from_invocations([item]) == ("storyboard:panels=6",)
+    assert ToolInvocation.model_validate(item).to_spec() == "storyboard:panels=6"
 
 
 @pytest.mark.parametrize("panels", [True, False, "0", "-1", "21", "abc", "4.5", 6.0, None])
 def test_storyboard_rejects_invalid_panels(panels: object) -> None:
     with pytest.raises(ValidationError, match=r"panels.*1.*20"):
-        tool_specs_from_invocations([{"name": "storyboard", "options": {"panels": panels}}])
+        ToolInvocation.model_validate({"name": "storyboard", "options": {"panels": panels}})
 
 
-def test_tool_specs_from_invocations_adapts_list() -> None:
-    assert tool_specs_from_invocations(None) == ()
-    assert tool_specs_from_invocations([]) == ()
-    specs = tool_specs_from_invocations(
-        [
-            {"name": "creative-director", "options": {"style": "cinema"}},
-            {"name": "creative-director"},
-        ]
-    )
-    assert specs == ("creative-director:style=cinema", "creative-director")
-
-
-def test_tool_specs_from_invocations_raises_on_malformed() -> None:
+def test_tool_invocation_rejects_a_malformed_item() -> None:
     with pytest.raises(ValidationError):
-        tool_specs_from_invocations([{"options": {"style": "cinema"}}])  # missing name
+        ToolInvocation.model_validate({"options": {"style": "cinema"}})  # missing name
     with pytest.raises(ValidationError):
-        tool_specs_from_invocations([{"name": "Bad Name!"}])
+        ToolInvocation.model_validate({"name": "Bad Name!"})
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"style": "cinema"}, {"style": "a=b"}, {"style": "x", "panels": "4"}, {"k": "a:b"}],
+)
+def test_an_mcp_tool_item_survives_the_spec_round_trip(options: dict[str, str]) -> None:
+    """What the worker parses back is what the agent sent (#1841)."""
+    from gflow_cli._cli_helpers import _parse_tool_spec  # pyright: ignore[reportPrivateUsage]
+
+    spec = ToolInvocation(name="creative-director", options=options).to_spec()
+    assert _parse_tool_spec(spec) == ("creative-director", options)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"mood": "dark, rainy"},
+        {"a,b": "x"},
+        {"a=b": "x"},
+        {"": "x"},
+        {" ": "x"},
+        {"style ": "x"},
+        {"style": " rainy"},
+        {"style": "rainy "},
+    ],
+)
+def test_an_option_the_spec_cannot_carry_is_refused_without_echoing_it(
+    options: dict[str, str],
+) -> None:
+    with pytest.raises(ValidationError) as caught:
+        ToolInvocation(name="creative-director", options=options)
+    errors = caught.value.errors(include_input=False)
+    assert [e["type"] for e in errors] == ["invalid_option"]
+    assert "rainy" not in str(errors) and "a,b" not in str(errors)

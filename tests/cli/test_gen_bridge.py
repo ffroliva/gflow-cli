@@ -17,6 +17,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.cli import main
 from gflow_cli.cli_gen import resolve_image_mode, resolve_video_mode
 
@@ -475,6 +476,7 @@ def test_video_gen_json_adds_the_resolved_mode(tmp_path: Path) -> None:
         patch("gflow_cli.api.client.FlowApiClient.__aexit__", new_callable=AsyncMock),
     ):
         client = MagicMock(spec=FlowApiClient)
+        client.create_project = AsyncMock(return_value=ProjectInfo(project_id="p1", title="t"))
         client.generate_video = fake_generate_video
         enter.return_value = client
         result = CliRunner().invoke(main, ["video", "generate", "a sunset", "--json"])

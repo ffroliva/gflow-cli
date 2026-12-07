@@ -56,6 +56,8 @@ from tests.mcp._cli_tree import cli_leaves
 # parameter selects the behaviour (e.g. gflow_generate_video's ``mode``).
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
+    "voice tts": "gflow_voice_tts",
+    "audio generate": "gflow_generate_audio",
     "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
     "character voices": "gflow_character_voices",
@@ -100,6 +102,7 @@ CLI_TO_MCP: dict[str, str] = {
     "instructions toggle-mode": "gflow_instructions_toggle_mode",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
+    "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
 }
 
 # CLI leaf → reason it deliberately has NO MCP surface. "not yet ported"
@@ -173,7 +176,11 @@ _MCP_EXEMPT: dict[str, str] = {
     "data list profiles": "local catalog maintenance — not yet ported",
     "data list videos": "local catalog maintenance — not yet ported",
     "data prune": "destructive local cleanup — deliberately CLI-only",
-    "data sync": "browser-driving reconciliation; MCP exposure deferred (#543)",
+    "data sync": (
+        "local catalog reconciliation, not yet ported like the other data commands: on "
+        "flow.google.com a direct paged UpteDb title read (#1799), on labs a browser-driving "
+        "listing read (#543)"
+    ),
     "telemetry status": "same state and report returned by gflow_usage_stats",
     "telemetry show": "same state and report returned by gflow_usage_stats",
     "telemetry on": "a person's choice about their own machine; an agent should not change it",
@@ -360,6 +367,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 _OPTION_EXEMPT: dict[str, str] = {
     "data media:check": "gflow_check_media always performs the check, so it needs no flag",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
+    "voice tts:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
     "image t2i:continue_on_error": "batch-only semantics — see `image t2i:prompts`",
     "image generate:prompts": "resolves to `image t2i`; same reason as `image t2i:prompts`",
@@ -457,3 +465,32 @@ def test_every_recorded_gap_carries_an_issue() -> None:
         k for k, why in _OPTION_EXEMPT.items() if "GAP" in why and not re.search(r"#\d+", why)
     ]
     assert not untracked, f"GAP exemptions with no tracking issue: {untracked}"
+
+
+#: #1808: entry points that create or rename a project or character through a parameter
+#: other than ``project_name`` (every ``project_name`` is found by name).
+_NAME_RULE_LEAVES = {"project create", "project rename", "character create", "movie run"}
+_NAME_RULE_TOOLS = {"gflow_character_create", "gflow_movie_run"}
+
+
+def test_every_value_that_names_a_new_project_or_character_obeys_the_name_rule(
+    mcp_server: Any,
+) -> None:
+    """Each such CLI leaf and MCP tool is exercised with a refused value, through its surface.
+
+    The surface tests assert exit 2 and ``bad-parameter`` (CLI) and the MCP envelope, so a
+    leaf or tool listed here is proven to call the rule; one missing here is unchecked.
+    """
+    from tests.cli.test_name_rule_surfaces import _SURFACES as CLI_CHECKED
+    from tests.mcp.test_name_rule_tools import SURFACES as MCP_CHECKED
+
+    leaves = {
+        leaf for leaf in _cli_leaves() if "project_name" in _leaf_params(leaf)
+    } | _NAME_RULE_LEAVES
+    tools = {
+        name
+        for name, registered in mcp_server._tool_manager._tools.items()
+        if "project_name" in _tool_params(registered.fn)
+    } | _NAME_RULE_TOOLS
+    assert sorted(leaves - set(CLI_CHECKED)) == [], "add these to test_name_rule_surfaces.py"
+    assert sorted(tools - set(MCP_CHECKED)) == [], "add these to test_name_rule_tools.py"

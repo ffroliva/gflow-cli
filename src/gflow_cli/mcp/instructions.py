@@ -31,14 +31,15 @@ _NO_SPEND_INSTRUCTIONS = """\
 
 This server runs in **NO-SPEND mode**: all credit-spending tools (`gflow_generate_image`,
 `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`,
-`gflow_movie_run`) are NOT registered and any call to them fails as an unknown tool. Do not
-attempt paid generation or work around the policy; ask the operator to restart without
-`--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is needed.
+`gflow_movie_run`, `gflow_generate_audio`) are NOT registered and any call to them fails
+as an unknown tool. Do not attempt paid generation or work around the policy; ask the
+operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is needed.
 
 ## Available Surfaces
 - **Discovery & status (0 credits):** `gflow_auth_status`, `gflow_get_credits`,
   `gflow_list_projects`, `gflow_list_models`, `gflow_list_tools`, `gflow_usage_stats`,
-  `gflow_doctor_composer`, `capabilities://self`.
+  `gflow_doctor_composer`, `gflow_feedback` (an issue draft from a local incident bundle),
+  `capabilities://self`.
 - **Characters, media & recovery (0 credits):** `gflow_character_list`,
   `gflow_character_show`, `gflow_character_voices`, `gflow_character_create` (from local image),
   `gflow_media_trash`, `gflow_media_restore`, `gflow_download_media`, `gflow_check_media`.
@@ -46,7 +47,8 @@ attempt paid generation or work around the policy; ask the operator to restart w
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image`. The image upscale tool accepts
+  `gflow_video_captions`, `gflow_voice_tts` (`gflow_narrate` is its deprecated name),
+  `gflow_upscale_image`. The image upscale tool accepts
   `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, `gflow://docs/{topic}/{section}` for one `##` section of a topic, and

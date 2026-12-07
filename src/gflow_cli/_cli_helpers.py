@@ -60,6 +60,8 @@ from gflow_cli import json_output, profile_store
 from gflow_cli.api.generation_route import Route, plan_visibility
 from gflow_cli.api.transports.direct_http import _route as direct_route
 from gflow_cli.config import UiMode, get_settings, reset_settings
+from gflow_cli.diagnostics import CLI_FLAGS
+from gflow_cli.display_names import NameRuleError, check_lookup_name, check_name
 from gflow_cli.errors import (
     GFlowError,
     exit_code_for,
@@ -68,8 +70,17 @@ from gflow_cli.observability import emit_error_event, emit_unhandled_event
 from gflow_cli.tools.runtime import apply_tool, parse_panels_option
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator, Sequence
+    from collections.abc import (
+        Callable,
+        Coroutine,
+        Generator,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
+    from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.api.video import GenerateVideoRequest
@@ -102,20 +113,26 @@ __all__ = [
     "_resolve_profile",
     "_validate_project_id",
     "apply_tool_option",
+    "attach_result_warnings",
     "BridgeCommand",
     "bridge_params",
     "cli_leaves",
     "command_tree",
     "help_json_path",
     "default_project",
+    "ensure_project",
     "out_file_option",
     "output_format_option",
+    "print_result_warnings",
+    "reported_on_failure",
     "run_with_handlers",
     "safe_path_text",
     "slugify_project_name",
     "run_bridged",
     "spends_credits",
     "spends_credits_decision",
+    "deprecated",
+    "replaced_by",
     "tool_option",
     "upscale_out_dir_option",
 ]
@@ -225,25 +242,30 @@ _JSON_OUTPUT_META: Final = "gflow.json_output"
 @contextlib.contextmanager
 def json_usage_errors(as_json: bool) -> Generator[None]:
     """Under ``--json``, flag the context for the preflight helpers and turn a
-    ``ClickException`` raised in the block into one JSON error (#1589)."""
-    if not as_json:
-        yield
-        return
+    ``ClickException`` raised in the block into one JSON error (#1589).
+
+    A :class:`NameRuleError` is a usage error in both modes (#1808); under ``--json`` its
+    ``errors`` member names the field, the rule and the limit."""
     ctx = click.get_current_context(silent=True)
-    if ctx is not None:
+    if as_json and ctx is not None:
         ctx.meta[_JSON_OUTPUT_META] = True
     try:
         yield
-    except click.ClickException as exc:
+    except (click.ClickException, NameRuleError) as exc:
+        usage = exc if isinstance(exc, click.ClickException) else click.BadParameter(str(exc))
+        if not as_json:
+            raise usage from None
+        extra: dict[str, Any] = {"errors": [exc.member()]} if isinstance(exc, NameRuleError) else {}
         json_output.emit(
             json_output.preflight_payload(
-                exc.format_message(),
+                usage.format_message(),
                 kind="bad-parameter",
-                cls=type(exc).__name__,
-                exit_code=exc.exit_code,
+                cls=type(usage).__name__,
+                exit_code=usage.exit_code,
+                **extra,
             )
         )
-        sys.exit(exc.exit_code)
+        sys.exit(usage.exit_code)
 
 
 def output_format_option(
@@ -391,7 +413,20 @@ def default_project(project_id: str | None, project_name: str | None, profile: s
     from that variable (not the command line) does not ask for a new one. Project ids
     are account-scoped and the pin is not, so a pin the catalog records only under other
     profiles is refused before any browser starts.
+
+    A ``project_name`` that will title a new project must pass the name rule (#1808); one
+    that names an existing project is a lookup and is refused only when empty.
     """
+    resolved = _pinned_or_given_project(project_id, project_name, profile)
+    if project_name is not None:
+        rule = check_name if resolved is None else check_lookup_name
+        rule(project_name, field="project_name")
+    return resolved
+
+
+def _pinned_or_given_project(
+    project_id: str | None, project_name: str | None, profile: str
+) -> str | None:
     settings = get_settings()
     ctx = click.get_current_context(silent=True)
     if ctx is not None and ctx.get_parameter_source("project_name") == ParameterSource.ENVIRONMENT:
@@ -444,6 +479,47 @@ def slugify_project_name(prompt: str | None, prefix: str = "gflow") -> str:
     return slug or f"{prefix}-project"
 
 
+async def ensure_project(
+    client: FlowApiClient, project_id: str | None, title: str
+) -> tuple[str, list[dict[str, str]]]:
+    """The project a command runs in, and the result warnings from creating it (#1804).
+
+    ``project_id`` as given; else a new project titled ``title``, whose
+    ``project_title_unconfirmed`` warning is returned when Flow kept another title."""
+    if project_id is not None:
+        return project_id, []
+    created = await client.create_project(title=title)
+    return created.project_id, created.title_warnings()
+
+
+def attach_result_warnings(exc: BaseException, warnings: list[dict[str, str]]) -> None:
+    """#1804/#1820: *exc*, gflow's own or not, carries ``warnings`` (if any) to the error output."""
+    if not warnings:
+        return
+    try:
+        exc.result_warnings = warnings  # type: ignore[attr-defined]
+    except (AttributeError, TypeError):  # __slots__/immutable exceptions
+        pass
+
+
+@contextlib.contextmanager
+def reported_on_failure(warnings: list[dict[str, str]]) -> Generator[None]:
+    """#1804: an error raised inside carries ``warnings`` to the CLI's error output."""
+    try:
+        yield
+    except Exception as exc:
+        attach_result_warnings(exc, warnings)
+        raise
+
+
+def print_result_warnings(console: Console, warnings: Iterable[Mapping[str, Any]]) -> None:
+    """#1804: one yellow console line per result warning, the text ``image t2i`` prints."""
+    from gflow_cli.api.image import describe_result_warning
+
+    for warning in warnings:
+        console.print(escape(describe_result_warning(warning)), style="yellow")
+
+
 _TOOL_OPTION_HELP = (
     "Apply a prompt tool before generating, e.g. --tool creative-director or "
     "--tool creative-director:style=cinema. Repeatable. Needs an OpenAI-compatible "
@@ -452,32 +528,36 @@ _TOOL_OPTION_HELP = (
 )
 
 
-def tool_option(func: Callable[..., Any]) -> Callable[..., Any]:
-    """Reusable ``-t/--tool`` Click option (DRY across t2i/i2i/t2v/i2v/r2v/chain).
+def tool_option(
+    category: Literal["image", "video"],
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Reusable ``-t/--tool`` Click option (DRY across t2i/i2i/t2v/i2v/r2v/chain/edit/batch).
 
     Binds to the ``tool_specs: tuple[str, ...]`` parameter. One definition keeps
-    the help text and flag spelling identical on every generation command.
+    the help text and flag spelling identical on every generation command; ``category``
+    is the command's, so a style for the other category is refused while parsing.
     """
     return click.option(
         "-t",
         "--tool",
         "tool_specs",
         multiple=True,
-        callback=_preflight_tool_panels,
+        callback=_TOOL_SPEC_CALLBACKS[category],
         help=_TOOL_OPTION_HELP,
-    )(func)
+    )
 
 
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
-    """Record whether a leaf command submits a Flow generation (#1203).
+    """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 
     Goes OUTERMOST, above ``@<group>.command(...)``, so it marks the Command object.
-    True means a new generation is submitted: a video spends Veo credits, an image spends
-    the daily image quota. Every leaf needs a decision; ``tests/cli/test_help_json.py``
-    fails on an undecorated one.
+    True means a new generation is submitted that the user pays for: a video spends Veo
+    credits, an image spends the daily image quota, and ``audio generate`` spends the
+    provider credits of the user's ElevenLabs account (#1797). Every leaf needs a decision;
+    ``tests/cli/test_help_json.py`` fails on an undecorated one.
     """
 
     def mark(cmd: _CommandT) -> _CommandT:
@@ -490,6 +570,29 @@ def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
 def spends_credits_decision(cmd: click.Command) -> bool | None:
     """The ``@spends_credits`` value of *cmd*, or None when it was never decided."""
     return getattr(cmd, _SPENDS_CREDITS_ATTR, None)
+
+
+_REPLACED_BY_ATTR = "_gflow_replaced_by"
+
+
+def deprecated(replaced_by: tuple[str, ...]) -> Callable[[_CommandT], _CommandT]:
+    """Mark a leaf command as superseded by the command at path *replaced_by*.
+
+    Goes below ``@spends_credits`` and above ``@<group>.command(...)``. It is not click's
+    ``deprecated=`` flag, which makes ``--help`` print a warning; ``--help --json`` reads
+    the marker instead and the command prints its own notice when it runs.
+    """
+
+    def mark(cmd: _CommandT) -> _CommandT:
+        setattr(cmd, _REPLACED_BY_ATTR, replaced_by)
+        return cmd
+
+    return mark
+
+
+def replaced_by(cmd: click.Command) -> tuple[str, ...] | None:
+    """The path of the command that supersedes *cmd*, or None when it is current."""
+    return getattr(cmd, _REPLACED_BY_ATTR, None)
 
 
 def cli_leaves(
@@ -553,6 +656,8 @@ def command_tree(root: click.Group, prefix: tuple[str, ...] = ()) -> dict[str, A
                 "aliases": aliases,
                 "params": [_param_json(p) for p in cmd.params if not getattr(p, "hidden", False)],
                 "spends_credits": spends_credits_decision(cmd),
+                "deprecated": (successor := replaced_by(cmd)) is not None,
+                "replaced_by": list(successor) if successor is not None else None,
             }
             for path, cmd, aliases in cli_leaves(root)
             if path[: len(prefix)] == prefix
@@ -641,7 +746,7 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     try:
         spec = get_tool(name)
     except ConfigurationError as exc:
-        raise click.UsageError(str(exc)) from exc
+        raise click.UsageError(exc.detail or str(exc)) from exc
     unknown_keys = sorted(options.keys() - spec.options_schema.keys())
     if unknown_keys:
         raise click.UsageError(
@@ -656,15 +761,89 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     return spec
 
 
-def _preflight_tool_panels(
-    _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
+def _preflight_tool_specs(
+    ctx: click.Context,
+    _param: click.Parameter,
+    tool_specs: tuple[str, ...],
+    *,
+    category: Literal["image", "video"],
 ) -> tuple[str, ...]:
-    # Some commands resolve a project over the network before expanding the prompt.
+    """Check every ``--tool`` spec while Click parses (#1844, #1846): some commands resolve a
+    project or open a browser before applying tools, and some apply them outside
+    ``run_with_handlers``. No LLM call and no network here; the rewrite itself runs later."""
+    if not tool_specs or ctx.resilient_parsing:  # tab completion must print nothing
+        return tool_specs
+    group, argv = _invocation(ctx)
+    try:
+        with json_usage_errors(group is not None and wants_json_output(group, argv)):
+            resolve_tool_specs(tool_specs, category=category)
+    except GFlowError as exc:  # a malformed user tool file: exit 11
+        _exit_while_parsing(ctx, exc)
+    return tool_specs
+
+
+# One callback object per category: the gen bridge checks that same-named options agree.
+_TOOL_SPEC_CALLBACKS = {
+    category: functools.partial(_preflight_tool_specs, category=category)
+    for category in ("image", "video")
+}
+
+
+def _invocation(ctx: click.Context) -> tuple[click.Group | None, list[str]]:
+    """The root group and the argv it parsed, as option callbacks see them; no group when a
+    command is invoked on its own."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    group = root.command if isinstance(root.command, click.Group) else None
+    return group, root.meta.get(telemetry.ARGV_META, [])
+
+
+def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
+    """Exit as ``run_with_handlers`` would for an error raised while Click parses options,
+    before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
+    from gflow_cli import telemetry
+
+    group, argv = _invocation(ctx)
+    command = telemetry.command_name(group, argv) if group else ctx.command_path
+    if group is not None and wants_json_output(group, argv):
+        emit_error_event(_logger, exc, cli_command=command)
+        json_output.emit(json_output.error_payload(exc))
+        ctx.exit(exit_code_for(exc))
+    ctx.exit(_handle_gflow_error(exc, cli_command=command, stderr=True))
+
+
+def resolve_tool_specs(
+    tool_specs: tuple[str, ...], *, category: Literal["image", "video"]
+) -> list[tuple[ToolSpec, dict[str, str]]]:
+    """Resolve ``--tool`` specs against the registry, pre-network. An unknown tool, option or
+    style, invalid ``panels``, or a tool without ``category`` support raises UsageError; a
+    malformed user tool file raises ConfigurationError.
+    Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
+    if not tool_specs:
+        return []
+    from gflow_cli.tools.registry import tool_names
+
+    tool_names()  # check user tool files once before looking up any spec
+    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)
-        if "panels" in options:
-            _resolve_tool_options(name, options)
-    return tool_specs
+        spec = _resolve_tool_options(name, options)
+        if not spec.supports(category):
+            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
+        # Validate the style value when provided — must match a declared domain
+        # for THIS generation category (an image style is invalid on video, etc).
+        style_val = options.get("style")
+        if style_val is not None and spec.config.domain(style_val, category) is None:
+            valid_styles = sorted(
+                d.name for d in spec.config.domains if d.category in (category, "both")
+            )
+            raise click.UsageError(
+                f"tool {name!r}: unknown {category} style {style_val!r}; "
+                f"valid {category} styles: {valid_styles!r}"
+            )
+        resolved.append((spec, options))
+    return resolved
 
 
 def apply_tool_option(
@@ -689,26 +868,9 @@ def apply_tool_option(
 
     if not tool_specs:
         return text, None, None
-    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
-    for spec_str in tool_specs:
-        name, options = _parse_tool_spec(spec_str)
-        spec = _resolve_tool_options(name, options)
-        if not spec.supports(category):
-            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
-        # Validate the style value when provided — must match a declared domain
-        # for THIS generation category (an image style is invalid on video, etc).
-        style_val = options.get("style")
-        if style_val is not None and spec.config.domain(style_val, category) is None:
-            valid_styles = sorted(
-                d.name for d in spec.config.domains if d.category in (category, "both")
-            )
-            raise click.UsageError(
-                f"tool {name!r}: unknown {category} style {style_val!r}; "
-                f"valid {category} styles: {valid_styles!r}"
-            )
-        resolved.append((spec, options))
-
     # Validate the whole chain before making the first LLM request.
+    resolved = resolve_tool_specs(tool_specs, category=category)
+
     original = text
     current = text
     changed = False
@@ -722,9 +884,18 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
+            _warn_tool_skipped(
+                spec.title,
+                model_setting=llm_model_setting(spec),
+                quiet=quiet,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
+            )
             _record_prompt_tool_warning(
-                warning_sink, spec.name, not_configured=result.not_configured
+                warning_sink,
+                spec.name,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
             )
     return current, (original if changed else None), applied
 
@@ -738,23 +909,45 @@ def _record_prompt_tool_warning(
     tool_name: str,
     *,
     not_configured: bool,
+    was_truncated: bool = False,
 ) -> None:
     if warning_sink is not None:
+        if was_truncated:
+            message = (
+                "Prompt tool reply was cut off at the token limit (finish_reason=length); "
+                "the original prompt was used."
+            )
+        elif not_configured:
+            message = (
+                "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+            )
+        else:
+            message = "Prompt tool expansion failed; the original prompt was used."
         warning_sink.append(
             {
                 "type": "prompt_tool_fallback",
                 "tool": tool_name,
-                "message": (
-                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
-                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
-                    if not_configured
-                    else "Prompt tool expansion failed; the original prompt was used."
-                ),
+                "message": message,
             }
         )
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
+def llm_model_setting(spec: ToolSpec) -> str:
+    """Name the model setting in effect: a tool's pin wins over GFLOW_CLI_LLM_MODEL."""
+    if spec.config.model:
+        return f"the model pinned in the tool's definition ({spec.config.model!r})"
+    return "GFLOW_CLI_LLM_MODEL"
+
+
+def _warn_tool_skipped(
+    title: str,
+    *,
+    model_setting: str = "GFLOW_CLI_LLM_MODEL",
+    quiet: bool,
+    not_configured: bool,
+    was_truncated: bool = False,
+) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -767,6 +960,15 @@ def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    if was_truncated:
+        click.secho(
+            f"{title} skipped — reply was cut off at the token limit (finish_reason=length); "
+            f"the prompt was sent unchanged. Use a non-reasoning model in {model_setting}, lower "
+            'its reasoning effort, or run `gflow tools run <tool> "test" --json` to see why.',
+            err=True,
+            fg="yellow",
+        )
+        return
     reason = (
         "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
     )
@@ -997,6 +1199,7 @@ def _handle_gflow_error(exc: GFlowError, *, cli_command: str, stderr: bool = Fal
 
     emit_error_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, exc.result_warnings or [])  # #1804
     console.print(f"[red]{escape(exc.title)}:[/red] {escape(exc.detail or '')}")
     if exc.remediation_hint:
         console.print(f"[yellow]-> {escape(exc.remediation_hint)}[/yellow]")
@@ -1030,6 +1233,7 @@ def _handle_unhandled_error(exc: BaseException, *, cli_command: str, stderr: boo
     """
     emit_unhandled_event(_logger, exc, cli_command=cli_command)
     console = Console(stderr=True) if stderr else _console
+    print_result_warnings(console, getattr(exc, "result_warnings", None) or [])  # #1820
     if get_settings().debug_traceback:
         console.print(
             "[yellow]GFLOW_CLI_DEBUG_TRACEBACK is set — the output below may "
@@ -1202,6 +1406,7 @@ def run_with_handlers(
     # manifest's `command`, log correlation) can read it from contextvars —
     # the CLI boundary is the one place that knows it.
     structlog.contextvars.bind_contextvars(cli_command=cli_command)
+    flags_token = CLI_FLAGS.set(_cli_flag_names())
     # Long-lived processes (MCP server, `gflow serve`, the worker, a test
     # session) run many commands. Without this, a finished `video extend`
     # leaves its resume id behind and an unrelated Ctrl+C later prints it.
@@ -1218,7 +1423,7 @@ def run_with_handlers(
     except (KeyboardInterrupt, click.Abort):
         _report_interrupt()
         sys.exit(130)
-    except click.UsageError:
+    except (click.UsageError, NameRuleError):
         # Click (or the outer JSON usage handler) renders input errors and exits with 2.
         raise
     except SystemExit:
@@ -1236,7 +1441,9 @@ def run_with_handlers(
             debug_exc = e if get_settings().debug_traceback else None
             json_output.emit(
                 json_output.unexpected_payload(
-                    debug=debug_exc, incident_ref=getattr(e, "incident_ref", None)
+                    debug=debug_exc,
+                    incident_ref=getattr(e, "incident_ref", None),
+                    warnings=getattr(e, "result_warnings", None),
                 )
             )
             sys.exit(1)
@@ -1252,6 +1459,23 @@ def run_with_handlers(
         # bodies were `project.createProject`. `sys.exit` raises SystemExit, so this
         # runs on every path out, including the error ones.
         structlog.contextvars.unbind_contextvars("cli_command")
+        CLI_FLAGS.reset(flags_token)
+
+
+def _cli_flag_names() -> tuple[str, ...] | None:
+    """The running command's registered flag names, no values; ``None`` outside Click.
+
+    Best-effort metadata for the incident manifest: it never raises, so it cannot fail
+    the command it describes (it runs before ``run_with_handlers``' ``try``)."""
+    from gflow_cli import telemetry
+
+    ctx = click.get_current_context(silent=True)
+    if ctx is None or not isinstance(root := ctx.find_root().command, click.Group):
+        return None
+    try:
+        return tuple(telemetry.leaf_and_flags(root, ctx.meta.get(telemetry.ARGV_META, []))[1])
+    except Exception:  # noqa: BLE001 — a missing flag list beats a failed command
+        return None
 
 
 # ---------------------------------------------------------------------------

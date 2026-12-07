@@ -37,6 +37,7 @@ SAMPLES = {
     "GFLOW_CLI_LLM_MAX_TOTAL_SECONDS": "90.0",
     "GFLOW_CLI_LLM_API_KEY": "sk-test 'q' #1 \\ end",
     "GFLOW_CLI_GEMINI_TTS_API_KEY": "AIza-test-1234567890",
+    "ELEVENLABS_API_KEY": "sk-test-elevenlabs-1234",
     "GFLOW_CLI_LLM_MODEL": "vendor/model name",
     "GFLOW_CLI_TRANSCRIBE_MODEL": "whisper-2",
     "GFLOW_CLI_TRANSPORT": "ui",
@@ -52,6 +53,7 @@ SAMPLES = {
     "GFLOW_CLI_BROWSER_ENGINE": "patchright",
     "GFLOW_CLI_FLOW_HOST": "labs.google",
     "GFLOW_CLI_WIRE_READS": "false",
+    "GFLOW_CLI_WIRE_WRITES": "true",
     "GFLOW_CLI_AGENT_CONFIRM": "never",
     "GFLOW_CLI_UI_MODE": "classic",
     "GFLOW_CLI_JITTER_RANGE": "1-2",
@@ -81,6 +83,7 @@ INVALID = {
     "GFLOW_CLI_BROWSER_ENGINE": "netscape",
     "GFLOW_CLI_FLOW_HOST": "example.com",
     "GFLOW_CLI_WIRE_READS": "maybe",
+    "GFLOW_CLI_WIRE_WRITES": "maybe",
     "GFLOW_CLI_AGENT_CONFIRM": "sometimes",
     "GFLOW_CLI_UI_MODE": "retro",
     "GFLOW_CLI_JITTER_RANGE": "5-1",
@@ -96,6 +99,7 @@ ALWAYS_VALID = {
     "GFLOW_CLI_EXIT_CODES",
     "GFLOW_CLI_LLM_API_KEY",
     "GFLOW_CLI_GEMINI_TTS_API_KEY",
+    "ELEVENLABS_API_KEY",
     "GFLOW_CLI_LLM_MODEL",
     "GFLOW_CLI_TRANSCRIBE_MODEL",
     "GFLOW_CLI_TRANSPORT",
@@ -111,7 +115,7 @@ CRLF_HOME = b"# machine settings\r\nGFLOW_CLI_CONCURRENCY=2\r\n"
 def files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     """``(<home>/.env, ./.env)`` in an empty home and working directory, environment scrubbed."""
     for name in list(os.environ):
-        if is_gflow_key(name) or name.upper() == "DO_NOT_TRACK":
+        if is_gflow_key(name) or name.upper() in {*REGISTRY, "DO_NOT_TRACK"}:
             monkeypatch.delenv(name)
     home, work = tmp_path / "home", tmp_path / "work"
     home.mkdir()

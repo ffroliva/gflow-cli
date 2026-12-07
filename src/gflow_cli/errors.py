@@ -23,6 +23,7 @@ from gflow_cli._errors.base import (
     GFlowError,
     NextAction,
     ProblemDetails,
+    free_read,
     nothing_submitted,
     outcome_members,
 )
@@ -63,6 +64,9 @@ from gflow_cli._errors.flow import (
 )
 from gflow_cli._errors.flow import (
     InsufficientCreditsError as InsufficientCreditsError,
+)
+from gflow_cli._errors.flow import (
+    ProviderCreditsError as ProviderCreditsError,
 )
 from gflow_cli._errors.flow_api import (
     CONTENT_SAFETY_REASONS,
@@ -179,6 +183,7 @@ __all__ = [
     "legacy_exit_code_for",
     "outcome_members",
     "nothing_submitted",
+    "free_read",
 ]
 
 

@@ -268,6 +268,31 @@ def _reset_winsec_caches() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _reset_tool_registry() -> Iterator[None]:
+    """Load each test's tools from its own home: the registry is cached per process, so a user
+    tool one test wrote (an override of a built-in) would otherwise answer the next test."""
+    from gflow_cli.tools.registry import reset_registry
+
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.fixture(autouse=True)
+def _reset_telemetry_run_facts() -> Iterator[None]:
+    """Keep a run fact one test noted (engine, host, transport) out of another test's record.
+
+    ``telemetry._PROCESS_FACTS`` is process-wide, and only ``record()`` clears it, so a test
+    that notes a transport without recording leaked it into the next counted run.
+    """
+    from gflow_cli import telemetry
+
+    telemetry._PROCESS_FACTS.clear()
+    yield
+    telemetry._PROCESS_FACTS.clear()
+
+
+@pytest.fixture(autouse=True)
 def _reset_docs_catalog_cache() -> Iterator[None]:
     """Keep process-wide docs_catalog caching from leaking mocked dirs across tests."""
     from gflow_cli import docs_catalog

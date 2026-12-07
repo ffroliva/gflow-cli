@@ -135,6 +135,22 @@ def test_list_cards_json_output(monkeypatch):
     assert data["cards"][0]["id"] == "card-id-a"
 
 
+def test_a_failed_list_read_is_an_uncharged_retry_1810(monkeypatch):
+    from gflow_cli.errors import WireFormatError
+
+    client = _FakeClient()
+
+    async def _drift(_project_id: str) -> ProjectBrief:
+        raise WireFormatError(detail="tRPC reply missing 'result' dict")
+
+    client.get_agent_info = _drift
+    _patch_client(monkeypatch, client)
+
+    res = CliRunner().invoke(main, ["instructions", "list", "--project", "proj-123", "--json"])
+    error = json.loads(res.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "retry")
+
+
 def test_list_requires_project():
     res = CliRunner().invoke(
         main,

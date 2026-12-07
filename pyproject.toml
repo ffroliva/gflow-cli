@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.114.0"
+version = "0.115.0"
 description = "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -118,6 +118,8 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.34.0",
     "sse-starlette>=2.0.0",
+    # /v1/images/edits parses multipart uploads (Starlette needs it; mcp only pulls it in).
+    "python-multipart>=0.0.18",
 ]
 
 [project.optional-dependencies]
@@ -284,6 +286,7 @@ markers = [
     "e2e_media: local media commands (video assemble, captions) against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_config: gflow config against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_tts: network TTS providers with installed CLI and MCP — zero Flow credits, no browser or Flow account",
+    "e2e_audio: sound generation through ElevenLabs with installed CLI and MCP — spends provider credits, zero Flow credits; opt-in via GFLOW_CLI_E2E_RUN_AUDIO and ELEVENLABS_API_KEY",
     "sharpit(allow_n_plus_one=False, allow_swallowed=False): per-test sharpit gate settings; inert without --sharpit",
     "smoke: golden-path live test (image gen — ZERO credits); opt-in via GFLOW_CLI_E2E_PROFILE",
     "needs_network: may reach the package index (builds, installs); exempt from the no-outbound-network test guard",

@@ -38,6 +38,7 @@ from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
+from gflow_cli.errors import free_read
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -352,7 +353,8 @@ async def _run_list(
     output_format: str = "table",
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir, transport=transport) as client:
-        brief = await client.get_agent_info(project_id)
+        with free_read():
+            brief = await client.get_agent_info(project_id)
     if output_format == OutputFormat.ID.value:
         for c in brief.cards:
             click.echo(c.id)
@@ -370,17 +372,7 @@ def _brief_payload(project_id: str, brief: ProjectBrief) -> dict[str, Any]:
         "command": "instructions list",
         "project_id": project_id,
         "enabled": brief.enabled,
-        "cards": [
-            {
-                "id": c.id,
-                "title": c.resolved_title(),
-                "enabled": c.enabled,
-                "text": c.text,
-                "image_media_ids": list(c.image_media_ids),
-                "character_ids": list(c.character_ids),
-            }
-            for c in brief.cards
-        ],
+        "cards": [c.as_card() for c in brief.cards],
     }
 
 

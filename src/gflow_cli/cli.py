@@ -39,6 +39,7 @@ from gflow_cli.cli_data import data as _data_group
 from gflow_cli.cli_data import register_catalog_aliases
 from gflow_cli.cli_docs import docs as _docs_command
 from gflow_cli.cli_doctor import doctor as _doctor_command
+from gflow_cli.cli_feedback import feedback as _feedback_command
 from gflow_cli.cli_gen import image_gen as _image_gen_command
 from gflow_cli.cli_gen import video_gen as _video_gen_command
 from gflow_cli.cli_image import image as _image_group
@@ -53,6 +54,7 @@ from gflow_cli.cli_telemetry import telemetry as _telemetry_group
 from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
 from gflow_cli.cli_video import video as _video_group
+from gflow_cli.cli_voice import voice as _voice_group
 from gflow_cli.config import get_settings, warn_if_removed_gemini_key_set
 from gflow_cli.observability import DEBUG_LEVEL, configure_logging
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
@@ -760,6 +762,7 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
 
 main.add_command(_cancel_command)
 main.add_command(_audio_group)
+main.add_command(_voice_group)
 main.add_command(_capabilities_command)
 main.add_command(_character_group)
 main.add_command(_config_group)
@@ -768,6 +771,7 @@ main.add_command(_data_group)
 register_catalog_aliases(main)
 main.add_command(_doctor_command)
 main.add_command(_docs_command)
+main.add_command(_feedback_command)
 main.add_command(_update_command)
 main.add_command(_movie_group)
 main.add_command(_project_group)
@@ -948,8 +952,9 @@ def serve(port: int, host: str, profile: str | None, transport: str, no_spend: b
     Foundation for Gflow Studio and external API consumers:
       • MCP Streamable HTTP at /mcp — the current spec transport (default)
       • MCP-SSE at /sse — DEPRECATED (--transport sse), one cycle only
-      • OpenAI-compatible POST /v1/images/generations — Flow image models
-        only, b64_json responses (docs/MCP.md)
+      • OpenAI-compatible POST /v1/images/generations and /v1/images/edits,
+        GET /v1/models — Flow image models only, b64_json responses
+        (docs/MCP.md)
       • REST /api/v1/* — CRUD + generation queue (planned)
       • Background FlowWorker — sequential generation (planned)
 

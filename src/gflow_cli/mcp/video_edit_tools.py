@@ -136,7 +136,7 @@ def _preflight_edit_inputs(  # noqa: PLR0913
         "preserve source aspect at 720p, and refuse reference_images (exit 11, not ported "
         "yet: download the clip with gflow data download and pass the file). "
         "out_file, if given, must resolve inside the configured output directory. "
-        "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
+        "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -173,6 +173,9 @@ async def gflow_edit_video(
     source_frag, opts, output = checked
     # The CLI's and the worker's refusal, before the queue (exit 11, charged no).
     refuse_references_on_existing_clip(source_frag.get("source_media_id"), reference_images or [])
+    adapted = common._adapt_tools(tools, category="video")  # pyright: ignore[reportPrivateUsage]
+    if isinstance(adapted, dict):
+        return adapted
     if not await common._rate_limiter.acquire():  # pyright: ignore[reportPrivateUsage]
         log.warning("mcp.tool.rate_limited", tool="gflow_edit_video")
         return common._rate_limited_envelope()  # pyright: ignore[reportPrivateUsage]
@@ -184,9 +187,6 @@ async def gflow_edit_video(
     )
     if proj_err is not None:
         return proj_err
-    adapted = common._adapt_tools(tools)  # pyright: ignore[reportPrivateUsage]
-    if isinstance(adapted, dict):
-        return adapted
     payload, payload_err = _build_edit_payload(
         source_frag=source_frag,
         prompt=prompt,

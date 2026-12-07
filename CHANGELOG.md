@@ -10,16 +10,288 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `gflow auth open [--profile NAME] [--browser auto|chrome|internal] [--url URL]` opens a headed browser on an existing managed profile without auto-closing, holding `ProfileLease` and matching the profile's launch flags (`login_launch_kwargs`) until the user closes the window or presses `Ctrl-C`; updated `VIDEO_CONSENT_REMEDIATION` and auth docs to point to `gflow auth open` first ([#1788](https://github.com/ffroliva/gflow-cli/issues/1788), refs [#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).
+- **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
+  to make a talking-avatar video: a character with a voice, three reference-to-video takes from
+  three camera angles, a lip-sync check per take, `gflow video assemble` to join them and
+  optional TV graphics from a Remotion composition. The README links the resulting video
+  ([#1859](https://github.com/ffroliva/gflow-cli/pull/1859)).
+- **`gflow_list_tools` reports `requires_env`.** Each tool lists the settings it names, as
+  `gflow tools list --json` does, so an agent can tell that a tool needing an LLM endpoint
+  (`GFLOW_CLI_LLM_API_KEY`, or a non-default `GFLOW_CLI_LLM_BASE_URL` alone) hands back the original prompt
+  unchanged when neither is set
+  ([#1845](https://github.com/ffroliva/gflow-cli/issues/1845)).
+- **`gflow voice tts` and the MCP tool `gflow_voice_tts`.** Speech synthesis from text with the
+  keyless Edge provider or Gemini TTS, taking the arguments, options and output of
+  `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
+  (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
+  stays 1.
+
+### Deprecated
+
+- **`gflow audio narrate` and `gflow_narrate` are deprecated** in favour of `gflow voice tts` and
+  `gflow_voice_tts`. Both names keep working with unchanged arguments, stdout, `--json` output,
+  exit codes and MCP input schema. The CLI command prints
+  `Warning: 'gflow audio narrate' is deprecated; use 'gflow voice tts'.` on stderr when it runs,
+  and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
+  The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
+
+### Fixed
+
+- **`gflow data sync --names` on flow.google.com says what it did not sync
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
+  (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
+  synced on that host yet, after any truncation warning; `--json` `warnings` is therefore
+  non-empty on every flow.google.com title sync. Under `auto`, on a profile with no observed host,
+  a 401 from the labs listing (exit `3`) now gets the hint exit `7` already gives, placed before
+  the sign-in advice: run `gflow credits user --profile NAME` once to record the host. Captions
+  and presence themselves are still not ported.
+- **An unknown `--tool` no longer reads as a configuration error
+  ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
+  `Error: unknown tool 'nope'. Available: ...` without the `Configuration error:` prefix, and
+  still exits 2. A malformed tool file (exit 11) now gets a hint naming that file and
+  `gflow docs tools` instead of `gflow config list --show-origin`, which is about `.env`
+  settings. `docs/TOOLS.md` lists `image generate`, `video generate` and `video edit` among
+  the commands that take `--tool`, and says the spec is checked while options are parsed,
+  including under `video chain --dry-run`.
+- **A failed free read no longer asks you to reconcile a charge
+  ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
+  `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`
+  (and the MCP tools `gflow_check_media`, `gflow_download_media`, `gflow_instructions_list`,
+  `gflow_character_list` and `gflow_character_show`), `gflow scene show`, or the listing read of
+  `gflow data sync --names` on an account Flow serves on labs.google fails, the error reports
+  `charged: no` and `next_action: retry` instead of `charged: maybe` and
+  `next_action: reconcile`; sign-in, input and rate-limit errors keep their own action. Other
+  reads keep their class outcome, so a read that runs after a write or a billed step is not
+  reported as free. A labs route that Flow answers no longer exists is raised as `charged: no`
+  and `next_action: none`, because that request ran nothing; a command that had already billed
+  work reports that earlier work's outcome instead.
+- **A queued task whose `tool_specs` no longer resolve is a refusal.** The worker checks the
+  task's prompt tools when it claims it, before any browser or project, and a tool, option or
+  style that no longer exists ends the task as `bad-parameter` with `charged: no` and
+  `next_action: fix_input` instead of an unknown error with `charged: maybe`
+  ([#1840](https://github.com/ffroliva/gflow-cli/issues/1840)).
+- **An MCP `tools` option that the spec cannot carry is refused with the reason.** An option
+  value containing `,`, an option name that is empty or contains `,` or `=`, or a name or value
+  that starts or ends with a space, returns `invalid_tools` saying so, instead of reaching the
+  tool split into an option that does not exist
+  ([#1841](https://github.com/ffroliva/gflow-cli/issues/1841)).
+- A prompt tool whose model stops at its output token limit (`finish_reason: length` or
+  `max_tokens`, common with reasoning models) no longer reports the cut-off text as a complete
+  expansion ([#1793](https://github.com/ffroliva/gflow-cli/issues/1793)). `gflow tools run`
+  exits 6 (`NetworkError`, `charged: no`, `next_action: fix_input`) with advice to use a
+  non-reasoning model, naming the tool's own model pin when it has one. A generation that uses `--tool` keeps the
+  original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
+  MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
+
+### Upcoming breaking change
+
+- `gflow audio narrate` is removed no sooner than 90 days after the release that ships
+  `gflow voice tts`. Use `gflow voice tts`. `gflow_narrate` stays until 1.0; use `gflow_voice_tts`.
+
+### Fixed
+
+- Every command that takes `--tool` refuses an unknown tool, option or style while it parses
+  its options, with exit 2, before it reads a profile, creates a project or starts a browser.
+  Single-prompt `image t2i` previously started the browser first
+  ([#1846](https://github.com/ffroliva/gflow-cli/issues/1846)).
+- A malformed user tool file (`<home>/tools/*.toml`) makes every command that takes `--tool`
+  fail with exit 11, before it reads a profile or starts a browser, with the configuration
+  error that names the broken tool (a `configuration` payload under `--json`), as the MCP tools
+  already report it. It previously exited 2 as a usage error
+  ([#1844](https://github.com/ffroliva/gflow-cli/issues/1844)).
+- The LobeHub manifest (`lhm.plugin.json`) carries each MCP tool's current description and
+  input schema. Eleven descriptions and six schemas had drifted from the server: the generate
+  tools still listed the removed `output` parameter and lacked `max_credits` and
+  `browser_visibility`, `gflow_list_models` listed no parameters, and `gflow_upscale_video`
+  defaulted `scale` to `1080p` where the server's default is none. A test now keeps every
+  entry equal to the registered tool.
+- The MCP generation tools (`gflow_generate_image`, `gflow_generate_video`,
+  `gflow_edit_video`) refuse a `tools` item that names an unknown tool, option or style, or a
+  tool without support for the generation category, before the task is queued: the reply is
+  `invalid_tools` with `bad-parameter`, `charged: no` and `next_action: fix_input`, as the CLI
+  refuses the same input with exit 2. It previously failed in the worker as an unexpected error
+  with `charged: maybe` ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)). The refusal
+  spends no rate-limit token, carries an `errors` entry for the `tools` field, and a malformed
+  user tool file is reported as a configuration error, not as bad input.
+- `gflow_list_tools` returns each tool's option keys and styles (the styles `gflow tools show`
+  prints), so an agent refused for an unknown option or style can find the valid values (#1831).
+
+## [0.115.0] — 2026-12-06
+
+### Added
+
+- **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
+  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** The plan
+  is checked before any request (exit 11): structural problems first (a sound with a missing or
+  invalid `id` is reported for its `id` only), then, once the structure is valid, every sound's
+  length against ElevenLabs' limits; a sound whose file exists is
+  kept unless `--force`; `--dry-run` needs no key and reports the seconds and expected cost;
+  `--max-credits` refuses a request whose estimated cost (10 credits per second) would bring the
+  run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
+  charges more than its estimate can pass the cap by the difference, after which the run stops;
+  a reply that states no charge is recorded with `cost: null` and its `estimated_cost`, makes
+  `spent` a lower bound (`spent_is_lower_bound`), and under a cap stops with exit 45 only when
+  a later sound needs a request; if the unknown charge is last or all later sounds are kept,
+  the run succeeds with the lower-bound flag. An authentication, quota or validation refusal
+  halts the run.
+  `manifest.json` in the output folder records each sound's status and provenance (source,
+  licence, cost, requested seconds, and delivered seconds, which for ElevenLabs is the
+  requested length), rewritten after every sound. Ctrl-C stops the run before its next
+  request, one run holds an output folder at a time, and a charged sound that is not saved is
+  listed under `failed_attempts` (output, `--json` and the manifest) until the sound is made.
+  If the pending manifest write fails, the paid `.part` is not renamed; a later error-result
+  manifest write records the attempt when possible. When the rename fails, the paid bytes stay
+  in a `.part` file unique to the attempt; while the
+  attempt is still listed in `failed_attempts`, renaming that file to the sound's file and
+  running again keeps it with that attempt's provenance, without a new charge (the `.part` file
+  must be gone and the file must hold the attempt's `sha256`, for exactly one attempt). A sound
+  is recorded as `pending` before its rename, so a run stopped in between is finished by the
+  next one without a request, replacing an existing file even without `--force` (copy it first
+  to keep it); a sound already renamed whose final record was lost is kept with that attempt's
+  provenance, also under `--force`. A dry run moves nothing. If the pending part's digest mismatches and the target
+  is absent, recovery falls through to generation and may make another paid request. When the
+  write itself fails, no bytes are kept, and generating
+  the sound again is charged again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
+  tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
+  as `InsufficientCreditsError`).
+
+- **`gflow project create` can create the project without a browser, off by default
+  ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
+  `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` sends flow.google.com's own create
+  RPC (`jHPbke`) with the profile's saved cookies before any browser starts, and `--json` gains
+  `route` (`direct` or `browser`). It runs only under the default `direct_http` transport and
+  is skipped under `GFLOW_CLI_FLOW_HOST=labs.google`. A stop before the request is sent, an
+  HTTP 4xx other than 429, or an RPC error whose codes are all 3, 7 or 16 falls back to the
+  browser create. A throttle (HTTP 429, RPC code 8) is reported as a rate limit with no
+  browser fallback; it names project creation, not the credit balance, and a credits throttle
+  does not hold a create back. A reply lost or unreadable after the send (a 5xx, any other RPC
+  code, a reply with no title) exits 7 (`RpcResponseUnavailableError`, `charged: no`,
+  `next_action: reconcile`) and is never retried through the browser. Generation commands,
+  the MCP tools and the queued worker keep the browser path.
+- **Project titles and character names are validated before anything reaches Flow
+  ([#1808](https://github.com/ffroliva/gflow-cli/issues/1808)).** `project create`,
+  `project rename`, a `--project-name` or `GFLOW_CLI_PROJECT_NAME` that titles a new project
+  (and the MCP generation tools' `project_name`), `character create --name` (and
+  `gflow_character_create`), and an entity character's `name` in a movie manifest that the run has not created yet
+  (and `gflow_movie_run`; a resumed run keeps the characters its state records) strip the value, then refuse it when it is empty, over 255 code points
+  (gflow's cap; Flow stores longer titles), or holds a control character, a lone surrogate, a
+  bidi embedding, override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064,
+  U+2028 or U+2029. Zero-width joiners, the directional marks and tag characters stay valid. A refusal is `bad-parameter`, exit 2,
+  `charged: no`, `next_action: fix_input`, including for queued MCP work; the CLI `--json`
+  error and the MCP envelope gain an `errors` member of `{field, rule, limit}`, and the value
+  is never echoed. Lookups (`character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+  pinned project, a `--project-name` given with `--project`) refuse only an empty name. `character create
+  --name` with a blank value now reports `bad-parameter` with this rule instead of the former
+  usage message, and the MCP envelope's title for it is `Invalid Parameter` instead of
+  `Blank Name`. `video extend --dry-run` does not resolve the project, so it does not check
+  the title.
+- **`gflow data sync --names` syncs project titles on flow.google.com.** A project renamed in
+  Flow now shows its new title in the local catalog (`gflow data`, `project show`). The command
+  pages through Flow's own project listing (`UpteDb`, 100 projects per call) with a direct read
+  and no browser, reads every page before writing, and changes only the title of projects the
+  catalog already holds; `source` and `created_at` keep their rules. It runs when the host Flow
+  served is flow.google.com (`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` with that host
+  observed for the profile); the labs sync is unchanged. Paging stops at the last page, on a
+  repeated token, or at 50 pages, and the last two report `truncated: true` with a warning.
+  The titles are written in one transaction, and `--project` stops paging once every named
+  project is listed. When the direct read is unavailable, the command says so and changes
+  nothing: exit 3 when the saved session is signed out, 8 when the profile's cookies cannot
+  be read, 6 on a network failure, 1 when Flow refuses the read, 7 when its reply cannot be
+  read, 4 on a throttle (HTTP 429 or RPC code 8), 6 on HTTP 503, and 11 when direct reads are off or a proxy is configured, each with
+  `charged: no`. It previously exited 7 on that host (the retired labs listing answers 404);
+  under `auto` with no observed host that exit now suggests running
+  `gflow credits user --profile NAME` once. Text
+  mode prints `reading page N` per page on stderr. `--json` reports `mode: "titles"`. Media display
+  names are not synced on flow.google.com yet ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
+- **`gflow serve` answers `GET /v1/models`.** OpenAI-compatible clients that list models
+  before they generate (Open WebUI, LibreChat) now see the four Flow image models
+  `POST /v1/images/generations` accepts: `nano2`, `nano-pro`, `nano2-lite`, `image4`. The
+  list is static and spends nothing; it needs the daemon token when one is set ([#1830](https://github.com/ffroliva/gflow-cli/pull/1830)).
+- **`gflow serve` answers `POST /v1/images/edits`.** OpenAI SDK code calling
+  `client.images.edit(image=..., prompt=...)` now runs image-to-image on Flow: each uploaded
+  file (PNG, JPEG, WebP or GIF; `image` or the SDK's `image[]`) becomes a reference image,
+  and an absent or `auto` `size` follows the first image's shape. A `mask` is refused with
+  400, since Flow has no inpainting; the body is capped at 50 MiB. Same token, rate limit,
+  `GFLOW_MCP_NO_SPEND` and error shape as `/v1/images/generations` ([#1830](https://github.com/ffroliva/gflow-cli/pull/1830)).
+- **`gflow feedback [INCIDENT_ID]` drafts a GitHub issue from a local incident bundle and
+  sends nothing.** It reads the newest complete bundle (or the one named) and prints a title,
+  a Markdown body and a URL that opens the repository's Bug report form, prefilled, for
+  review before anything is filed. The body holds allow-listed manifest fields only, each
+  checked against the values gflow writes: versions, OS, the command and its flag names (never values), the error
+  class, exit code and the Flow host served. The exception text, prompts, paths, project and
+  media ids and artifacts never reach it; the incident id is a local correlation id. An unsafe incident id exits 2 before any read; no bundle, or a
+  linked incidents folder, exits 11 naming `GFLOW_CLI_INCIDENT_CAPTURE`. `--json` returns
+  `{status, title, body, url}`, and the MCP twin `gflow_feedback` returns the
+  same draft with no way to file it. The incident manifest gains two optional fields, `host`
+  and `flags`; older bundles render them as unknown
+  ([#1803](https://github.com/ffroliva/gflow-cli/issues/1803)).
+- **A daily `flow-changelog` job opens one issue per new entry on
+  flow.google.com/changelogs.** Flow announces model, composer and settings changes there,
+  often before a gflow command breaks on them. The entries ship in the public shell bundle,
+  so the job reads them with no account and no browser
+  ([spike](docs/superpowers/spikes/2026-12-05-changelog-bundle-discovery.md)). Entries that
+  existed when the job started are in a committed baseline; each later entry gets one
+  `flow-changelog` issue, keyed by the entry's id, and is never announced twice, even after
+  its issue is closed, as long as the issue keeps its label and its id marker. A bundle that
+  stops parsing, or more than five new entries at once, fails the run. `workflow_dispatch` with
+  `dry_run` prints the plan only ([#1800](https://github.com/ffroliva/gflow-cli/issues/1800)).
+>>>>>>> upstream/develop
 
 ### Changed
 
+- `gflow data sync --names` on flow.google.com (by `GFLOW_CLI_FLOW_HOST=flow.google.com`, or
+  under `auto` when the profile's last observed host is flow.google.com) no longer exits 7
+  because the labs listing is retired there: it syncs project titles and exits 0, or exits 1,
+  3, 4, 6, 7, 8 or 11 with the route `project_titles_wire` and `charged: no`. Its `--json`
+  summary there is `mode: "titles"` with `projects_listed`, `pages`, `titles_written` and
+  `truncated`, in place of the labs sync's fields; a script that branches on exit 7 or on the
+  labs fields for that host needs updating
+  ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).
 - A usage error found while a generation command runs (an unknown `--tool`, a tool that does
   not support the generation category, an unknown tool option or style) now exits with code 2
   and the usage message, as other usage errors do. It previously exited with code 1 and an
   "Unexpected error" report ([#1754](https://github.com/ffroliva/gflow-cli/issues/1754)).
+  Known issue: over MCP, `gflow_generate_image` with an unknown tool still returns an
+  unexpected error with `charged: maybe`, although nothing reached Flow
+  ([#1831](https://github.com/ffroliva/gflow-cli/issues/1831)).
+- `FlowApiClient.rename_project` returns a `ProjectInfo` with the title Flow saved, and
+  `title_unconfirmed` set when it is not the requested one, instead of the reply object
+  ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)).
 
 ### Fixed
 
+- Every command that creates or renames a Flow project reports when Flow saves a
+  different title from the requested one, with the `project_title_unconfirmed` warning
+  ([#1804](https://github.com/ffroliva/gflow-cli/issues/1804)). `project create`,
+  `project rename`, `image upload` without `--project`, `video t2v`/`i2v`/`r2v` (titled
+  from `--project-name` or the prompt), and `video extend` and `video edit` when they create
+  the project add it to their `--json` `warnings` and print it on the console. `gflow run`
+  and a multi-prompt `image t2i` print it under their summary table, or before the error
+  when the batch raises. `project create`/`rename` after a failed catalog write, `image
+  upload` after a failed upload, and a video command that fails after creating its project
+  carry it as a `warnings` member of the `--json` error object, the `UnexpectedError` object
+  included, or print it before the error
+  ([#1820](https://github.com/ffroliva/gflow-cli/issues/1820)). Under `-o id`, stdout stays
+  the bare id and the warning goes to stderr. A run whose title Flow kept has no `warnings`
+  key.
+- `project rename` catalogues the title Flow saved, not the requested one. On
+  flow.google.com, a rename reply naming another non-empty title is reported once the
+  project's saved title reads back the same; a reply the readback does not confirm, or an
+  empty or missing one, is still a wire-format error.
+- A negated boolean flag such as `--no-duck` is recorded as typed, in the usage counts and
+  in the incident manifest's flag names, instead of as its positive form
+  ([#1803](https://github.com/ffroliva/gflow-cli/issues/1803)).
+- Published documentation now links to GitHub's default branch (`develop`) for repository
+  files and directories outside the site mirror. CI reports broken relative links with their page and line number (#1755).
+- On `flow.google.com`, a new project can keep its saved title when Flow's
+  rename reply is missing and readback confirms the project. Generation uses that
+  project and warns about the title: `image t2i`/`i2i --json` and the MCP image,
+  extend and edit tasks, and video tasks given `project_name`, carry a
+  `project_title_unconfirmed` warning naming the saved title. If readback fails, the rename error explains
+  how to reuse the project and reports no generation charge. A browser error during that rename
+  (a timeout as well as a closed browser) now also ends in that error (exit 7, not retried),
+  so a retry cannot create a second project ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - The storyboard tool now sends the requested panel count to the model for inline `--tool`,
   standalone `tools run --panels`, and MCP generation requests. It accepts 1 to 20 panels
   and defaults to 4 (#1754).
@@ -8099,7 +8371,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.114.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...HEAD
+[0.115.0]: https://github.com/ffroliva/gflow-cli/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/ffroliva/gflow-cli/compare/v0.113.0...v0.114.0
 [0.113.0]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...v0.113.0
 [0.112.0]: https://github.com/ffroliva/gflow-cli/compare/v0.111.0...v0.112.0

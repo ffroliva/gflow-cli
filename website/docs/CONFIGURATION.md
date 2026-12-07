@@ -228,7 +228,7 @@ what a keyless local gateway expects.
 
 #### `GFLOW_CLI_GEMINI_TTS_API_KEY`
 
-**What:** Dedicated Google Gemini credential for `gflow audio narrate --provider gemini`.
+**What:** Dedicated Google Gemini credential for `gflow voice tts --provider gemini`.
 **Default:** unset. Gemini narration fails before sending a request when this key is absent.
 **Security:** this key is separate from `GFLOW_CLI_LLM_API_KEY`; neither setting is used as a
 fallback for the other. Narration text is sent to Google's Gemini TTS endpoint.
@@ -324,15 +324,15 @@ gflow tools run creative-director "cat in space" --json   # check "was_expanded"
 
 ### `GFLOW_MCP_NO_SPEND`
 
-**What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video` and `gflow_movie_run`, so a connected agent cannot even see them in `tools/list`. `gflow_upscale_image` remains available for `2k`. Requesting `4k` returns a configuration error before profile lookup (`charged: no`, `next_action: fix_input`).
+**What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run` and `gflow_generate_audio`, so a connected agent cannot even see them in `tools/list`. `gflow_upscale_image` remains available for `2k`. Requesting `4k` returns a configuration error before profile lookup (`charged: no`, `next_action: fix_input`).
 **Default:** unset (every credit-spending tool registered).
 **Accepted:** the value is lower-cased and stripped before comparison, so the falsy set `0`/`false`/`off`/`no`/`n`/`f`/empty is matched **case-insensitively** — `FALSE`, `Off` and `NO` all leave no-spend **disabled**, exactly like their lowercase forms. Any other value enables it. The falsy vocabulary deliberately matches Click's, so a value cannot mean "off" to the `--no-spend` flag and "on" to the server-side policy.
-**⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the six credit-spending tools are absent from `tools/list`.
+**⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the seven credit-spending tools are absent from `tools/list`.
 **Equivalent flag:** `gflow mcp run --no-spend` (and `gflow serve --no-spend`), which sets this variable for you. The variable is the route that covers a server you did not start yourself — e.g. one launched from an MCP client config.
 **Where:** the process environment or a `.env` file, like every setting (#1700). A variable set in the environment wins over `.env`, even when it is empty. An MCP client starts the server from a working directory it chooses, so for such a server put the line in `$GFLOW_CLI_HOME/.env`, which is read from any directory. A `.env` in the working directory still wins over it: one that sets `GFLOW_MCP_NO_SPEND=0` (or empty) turns no-spend off. The server prints `[gflow] no-spend mode: generate tools not registered` to stderr at startup whenever the mode is on, so its absence is the signal. See [MCP § Option A2](MCP.md#option-a2-read-only-server).
 **Note:** this is the one variable that does not carry the `GFLOW_CLI_` prefix — it is scoped to the MCP server, not the CLI.
 
-Every credit-spending tool is gated (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`), not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
+Every credit-spending tool listed above is gated, not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
 
 ### `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`
 
@@ -624,7 +624,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_FLOW_HOST`
 
-**What:** Which Flow frontend gflow drives. Google has moved Flow from `labs.google/fx/tools/flow` onto `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) — measured 2026-09-14, the old labs URL answers **HTTP 308 Permanent Redirect** on every account we tested. The two are the same product (the new frontend's own root element is `aisandbox-root`) on different widget toolkits and different wire protocols, so each has its own driver. Which host you are served does **not** tell you which capabilities work — see [the survey](../docs/superpowers/spikes/2026-09-14-two-domain-protocol-survey.md).
+**What:** Which Flow frontend gflow drives. Google has moved Flow from `labs.google/fx/tools/flow` onto `flow.google.com` ([#639](https://github.com/ffroliva/gflow-cli/issues/639)) — measured 2026-09-14, the old labs URL answers **HTTP 308 Permanent Redirect** on every account we tested. The two are the same product (the new frontend's own root element is `aisandbox-root`) on different widget toolkits and different wire protocols, so each has its own driver. Which host you are served does **not** tell you which capabilities work — see [the survey](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-09-14-two-domain-protocol-survey.md).
 **Values:**
 - `auto` (default) — **`flow.google.com` is the default host for every video request it can serve today** (`video t2v`, `video i2v` from local files or same-`--project` catalogued image UUIDs (#1542), and local-file `video r2v`; with no `--project` and no `GFLOW_CLI_PROJECT`, one is created first, #864). Image requests use the migrated composer for `image t2i` and local-file `image i2i` where `flow.google.com` is what Flow serves, and stay on labs where labs is. A request the new host cannot serve keeps the labs driver where labs is what Flow serves; where flow.google.com is, there is no labs fallback and unsupported forms exit 36/11 before submit.
 - `flow.google.com` — force the migrated composer for everything, including what it cannot serve yet (those requests then exit 36/11 instead of falling back).
@@ -634,13 +634,17 @@ per-command `--proxy` flags (the setting covers one-off runs:
 
 ### `GFLOW_CLI_WIRE_READS`
 
-**What:** Whether `gflow credits user`, `gflow credits list` and the MCP `gflow_get_credits` tool first read the balance **directly** from flow.google.com, with no browser ([#1229](https://github.com/ffroliva/gflow-cli/issues/1229)). `gflow media trash` and `gflow media restore` (and the MCP `gflow_media_trash` / `gflow_media_restore` tools) honour the same setting: with it off they send the request from a flow.google.com page in the browser instead. The direct read takes the profile's saved cookies from its own cookie file, loads the app page once and asks for the balance once. If it fails (Flow does not accept the cookies, Chrome is open on the profile and holds the cookie file, a network error, an unexpected reply), gflow reads the balance in the profile's browser instead, as before. One exception: when Flow throttles the account (HTTP 429 or 503), the command reports that error (exit code as for any rate limit or network failure) rather than loading the page, because the page would send the same requests to the throttled account; further reads of that profile report it again, sending nothing, until the `Retry-After` window has passed (capped at 60 s; 60 s when Flow names none).
-**Values:** `1` / `true` — try the direct read first. `0` / `false` — always use the browser.
+**What:** Whether `gflow credits user`, `gflow credits list` and the MCP `gflow_get_credits` tool first read the balance **directly** from flow.google.com, with no browser ([#1229](https://github.com/ffroliva/gflow-cli/issues/1229)). `gflow media trash` and `gflow media restore` (and the MCP `gflow_media_trash` / `gflow_media_restore` tools) honour the same setting: with it off they send the request from a flow.google.com page in the browser instead. `gflow data sync --names` reads project titles only this way when its title route runs (an explicit or previously observed flow.google.com host; `auto` with no observation runs the labs sync): with the setting off it refuses (exit 11) and changes nothing ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)). The direct read takes the profile's saved cookies from its own cookie file, loads the app page once and asks for the balance once. If it fails (Flow does not accept the cookies, Chrome is open on the profile and holds the cookie file, a network error, an unexpected reply), gflow reads the balance in the profile's browser instead, as before. One exception: when Flow throttles the account (HTTP 429 or 503), the command reports that error (exit code as for any rate limit or network failure) rather than loading the page, because the page would send the same requests to the throttled account; further reads of that profile report it again, sending nothing, until the `Retry-After` window has passed (capped at 60 s; 60 s when Flow names none).
+**Values:** `1` / `true` — try the direct read first. `0` / `false` — use the browser (the title sync refuses instead).
 **Default:** `true` on Windows and Linux; `false` on macOS, where reading Chrome's cookies can raise a Keychain prompt.
 **Safety:** the direct read never writes to the profile's cookies, ignores any cookie Flow sends back, and follows no redirect. A profile Flow answers "signed out" (or HTTP 401) is suppressed for 5 minutes (300 s) in that process (a browser read succeeding does not change the saved cookies), or lifted earlier by a Flow-authenticated `--refresh` renewal (including `labs_stale` / `labs_unverified` for non-`/about` accounts) or, in a running MCP server, when `gflow_auth_status` reaches Flow and is accepted (`gflow doctor` runs in its own process, so it cannot lift the mark); other profiles are unaffected.
 **Risk:** the direct read sends the profile's saved Google session from gflow's own HTTP client, outside Chrome; see [KNOWN_ISSUES](KNOWN_ISSUES.md#the-direct-credits-read-uses-the-profiles-saved-google-session-outside-chrome).
 **Proxy:** while any proxy is configured — `GFLOW_CLI_BROWSER_PROXY`, an `HTTPS_PROXY`/`ALL_PROXY`-style environment variable, or the operating system's proxy setting — the direct read is skipped (reason `proxy_configured`) and the browser reads the balance, so the profile's cookies never leave by a different route than its browser's. The direct read never takes a proxy from the environment.
 **Health:** `gflow doctor` (check `auth.wire_read`, the default profile) and the MCP `gflow_auth_status` tool (its `wire` field) report whether the direct read works: `status=accepted` with Flow's build label, or the reason it falls back (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, …). Each sends one GET and one POST to flow.google.com, under every rule above, asking afresh even for a profile already marked signed out while preserving any prior signed-out mark if the probe fails before Flow answers (`store_unreadable`, `network`, proxy, throttle, or unexpected); with the setting off, any proxy configured, or inside a throttle window, neither sends anything. `gflow doctor` also reads Flow's model catalog (`HTrJv`) the same way, under the same rules (at most one more GET and one more POST: the GET only when the credits read left no cached tokens), for its `models.catalog_drift` check ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)).
+
+### `GFLOW_CLI_WIRE_WRITES`
+
+`1`: `project create` skips the browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`; macOS may prompt for Keychain. **MCP:** no effect; MCP keeps the browser path.
 
 ### `GFLOW_CLI_AGENT_CONFIRM`
 
@@ -754,7 +758,7 @@ Variables already set in the actual environment always beat both `.env` files. A
 
 An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), on stderr, naming the key as written, its value (masked for a secret), the file or the environment that holds it, and the command that repairs it; `--json` prints one Problem Details object with `key` and `origin`. `gflow config` still runs so the value can be repaired. See [Troubleshooting](#troubleshooting).
 
-Use [`.env.template`](../.env.template) as your starting point:
+Use [`.env.template`](https://github.com/ffroliva/gflow-cli/blob/develop/.env.template) as your starting point:
 
 ```bash
 cp .env.template .env

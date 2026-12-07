@@ -36,8 +36,12 @@ Commands:
     transcribe                  Transcribe a local video or catalog video to SubRip (.srt).
     captions                    Burn captions into a local MP4 (credit-free).
 
-  audio     Local narration (no Flow credits).
-    narrate                     Create a narration track from text (Edge or Gemini TTS).
+  voice     Synthesize speech from text.
+    tts                         Create a narration track from text (Edge or Gemini TTS).
+
+  audio     Sound effects (narration moved to `gflow voice tts`).
+    narrate                     Deprecated: use 'gflow voice tts'.
+    generate                    Generate sound effects from a TOML plan (ElevenLabs credits).
 
   media     Manage generated media items.
     trash                       Move a generated item to Flow's Trash (credit-free).
@@ -73,6 +77,7 @@ Commands:
   mcp       MCP server over stdio (run) + client-config generator (setup).
   serve     MCP server over Streamable HTTP at /mcp.
   update    Upgrade gflow-cli in place via uv tool / pipx / pip (--check to only report).
+  feedback  Draft a GitHub issue from the newest local incident bundle (sends no incident data).
 ```
 
 Global flags:
@@ -97,14 +102,16 @@ gflow video t2v --help --json | jq '.commands[0].params[].name'
 ```
 
 Shape: `{"schema": 1, "name": "gflow", "version": "...", "commands": [...]}`. Each command
-has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params` and `spends_credits`.
+has `path` (e.g. `["video", "t2v"]`), `summary`, `aliases`, `params`, `spends_credits`, `deprecated` (bool) and `replaced_by` (a path
+list, or null). A command with `deprecated: true` still works and names its successor in `replaced_by`.
 Each param has `name` as typed (`--json`, `PROMPT`), `opts` (every spelling, including the
 off switch of an on/off pair such as `--on/--off`), `type` (`flag` for an on/off switch),
 `choices`, `multiple` (repeatable), `nargs`, `default`, `required` and `help`. Paths and
 params are read from the CLI itself, so they cannot drift. `spends_credits` is set by hand on
 each command, and a test fails when a command has none or when it disagrees with the MCP
 server's spend gate. A bare group that runs on its own, such as `gflow auth`, is listed as a
-command too. **`spends_credits` is `true` for a command that submits a new Flow generation**: the
+command too. **`spends_credits` is `true` for a command that spends the user's credits on Flow
+or another provider**: `audio generate` spends the credits of the user's ElevenLabs account; the
 video commands (`video t2v`/`i2v`/`r2v`/`chain`/`extend`) spend Veo credits; the image
 commands (`image t2i`/`i2i`/`batch`, `gflow run`, `character create`) and `movie run` submit
 generations too, and images bill the daily image quota rather than credits. Reads, exports
@@ -328,7 +335,7 @@ Notes:
 - The result is saved as `<output_dir>/images/<YYYY-MM-DD>/<mediaId>_<scale>.<ext>`
   (extension matches the returned format — usually `.jpg`).
 
-## `gflow audio narrate`
+## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
 narration text is sent to the selected provider; this opens no browser and uses no Flow credits.
@@ -338,7 +345,7 @@ Parent directory must already exist. Edge writes MP3; Gemini writes WAV. Then pa
 `gflow video assemble --voiceover`.
 
 ```text
-gflow audio narrate TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
+gflow voice tts TEXT --out-file FILE [--text-file UTF8_FILE] [--provider edge|gemini]
   [--voice ID] [--rate +/-N%] [--pitch +/-NHz] [--json]
 ```
 
@@ -349,6 +356,116 @@ LGPL/GPL license terms.
 Gemini defaults to the `Algieba` voice and requires the dedicated
 `GFLOW_CLI_GEMINI_TTS_API_KEY`; it does not reuse `GFLOW_CLI_LLM_API_KEY`. Gemini does not support
 custom rate or pitch. Provider errors are typed and do not expose the narration text or key.
+
+## `gflow audio narrate`
+
+Deprecated: use [`gflow voice tts`](#gflow-voice-tts). `gflow audio narrate` takes the same
+arguments, options and output, and prints `Warning: 'gflow audio narrate' is deprecated; use
+'gflow voice tts'.` on stderr. Its stdout, `--json` payload and exit codes are unchanged.
+`gflow --help --json` marks it with `deprecated: true` and `replaced_by: ["voice", "tts"]`; the
+MCP tool `gflow_narrate` is deprecated in favour of `gflow_voice_tts` in the same way.
+
+## `gflow audio generate`
+
+Generate sound effects and ambience from a TOML plan file through ElevenLabs
+(`POST /v1/sound-generation`). Each sound's prompt is sent to ElevenLabs and billed to that
+account in ElevenLabs credits (measured: 20 for a 2-second sound); no Flow credit is used and no
+browser opens. The key is read from `ELEVENLABS_API_KEY` (environment or `.env`) and is never
+printed.
+
+```text
+gflow audio generate PLAN [--force] [--dry-run] [--max-credits N] [--json]
+```
+
+```toml
+out = "sounds"          # output folder, relative to the plan file (default ".")
+
+[[sounds]]
+id = "door-kick"        # file name: sounds/door-kick.mp3
+prompt = "a wooden door kicked open, splintering"
+seconds = 2.0           # ElevenLabs accepts 0.5 to 30
+influence = 0.3         # optional, 0 to 1: how literally the prompt is followed
+source = "elevenlabs"   # optional; the only source today
+```
+
+- **Validation first.** The plan is checked in stages before any request, each failing with
+  exit 11. Its structural problems (a missing, duplicate or over-200-character `id`, a
+  non-numeric `seconds`, an unknown field) are reported together; a sound whose `id` is missing
+  or invalid is reported for its `id` only. Once the structure is valid, every length outside
+  0.5–30 s is reported together. A folder at a sound's path (`<id>.mp3`) is then refused.
+- **Idempotent.** A sound whose file already exists is `kept`; `--force` regenerates it and
+  replaces that file, so copy the file first to keep it.
+- **`--dry-run`** lists the sounds as `planned` with the seconds to generate and the expected
+  cost; it needs no key and sends nothing. With `--max-credits` it fails as the run would
+  (exit 45) when the expected cost exceeds the cap.
+- **`--max-credits N`** caps the run's summed cost in ElevenLabs credits, checked against
+  estimates. Before each request the run adds the next sound's expected cost (10 per second) to
+  what it has spent, as reported by the reply's `character-cost` header, and refuses a request
+  whose estimate would exceed the cap (exit 45). The estimate does not bound the charge: if a
+  reply charges more than its estimate, the run can pass the cap by the difference; it then
+  stops after that sound, also with exit 45. A reply that states no charge leaves the sound's
+  `cost` `null` (its `estimated_cost` is still recorded) and the file is kept; `spent` then
+  counts stated charges only and is a lower bound (`spent_is_lower_bound: true`, "at least" in
+  the table). With a cap, the run stops with exit 45 only if a later sound needs a request;
+  if this is the last request or all later sounds are kept, it succeeds with
+  `spent_is_lower_bound: true`. Without a cap it continues. `GFLOW_CLI_MAX_CREDITS` does not
+  apply: it counts Flow credits.
+- **Fail fast.** An authentication or validation refusal (exit 11), an exhausted quota (exit 37),
+  a rate limit (exit 4) or a network failure halts the run; the failed sound is `failed`, the
+  rest `skipped`, and sounds already made are kept.
+- **One run per output folder.** A run holds a lock in the output folder; a second run on the
+  same folder fails at once with exit 11 and names the holder. A dry run takes no lock. The MCP twin also passes the
+  generation rate limit the other billed tools use (a dry run does not).
+- **Stopping.** Ctrl-C (or cancelling the MCP call) lets the request in flight finish, sends no
+  further request, marks the remaining sounds `skipped` and writes the manifest.
+- **Paid attempts are recorded.** A sound is written to `<id>.<attempt>.mp3.part`, a name
+  unique to that paid attempt, then renamed to `<id>.mp3`, so no run overwrites an earlier
+  attempt's `.part` file (`--force` does replace `<id>.mp3`). If the rename fails (for example a media player holds the file), the run
+  halts with exit 11 and the `.part` file keeps the paid bytes. If the write itself fails (for
+  example a full disk), the run halts with exit 11 saying the sound was charged and not saved:
+  no bytes are kept, and generating it again is charged again. Either way the charge is
+  counted and appended to the sound's `failed_attempts` list (each entry: its provenance,
+  including `cost`; `part`, the file holding the bytes, or `null`; and `sha256`, the hash of
+  the paid bytes). The list is kept by every later run and dropped when a run makes the sound.
+  The table output and `--json`
+  list every failed attempt with its file and charge.
+- **Recovering a paid sound.** This applies only to an attempt still listed in the sound's
+  `failed_attempts`: once a run makes the sound, the list is dropped, and an old `.part` file
+  left behind no longer has a record. Copy any existing `<id>.mp3` you want to keep, rename the
+  attempt's `.part` file to the sound's file name (for example
+  `door.20261206T101500-a1b2c3.mp3.part` to `door.mp3`) and run the plan again: the file is
+  `kept` with that attempt's provenance, replacing any earlier one, and is not charged again.
+  An attempt is taken only when its `.part` file is gone and the sound's file has its
+  `sha256`, the sound's recorded `sha256` is not already that file's, and only when exactly
+  one attempt fits; otherwise every record stays as it was.
+  Generating the sound again instead is charged again.
+- **Interrupted publication.** Before the `.part` file is renamed, the sound's record is saved
+  with `status: "pending"` and the attempt at the end of `failed_attempts`. If the run stops
+  there (killed before the rename, or the final manifest cannot be written after it), the next
+  run finishes it without a request, with or without `--force`: a published file whose
+  `sha256` matches the pending attempt is kept with its provenance. A valid pending `.part` replaces the target even without
+  `--force`; copy any existing `<id>.mp3` you want to keep first. A dry run reports it as `kept`
+  and moves nothing. If the pending `.part` digest no longer matches its record and the target
+  is absent, recovery falls through to normal generation and may make another paid request.
+  If writing the pending record fails, the `.part` is left in place; the run halts with the
+  typed error and records the paid attempt if a later manifest write succeeds.
+- **Manifest.** `manifest.json` in the output folder records each sound's `status`
+  (`made | kept | skipped | failed`, or `pending` between payment and rename) and provenance:
+  `source`, `prompt`, `licence` (ElevenLabs' output terms), `attribution`, `cost`,
+  `estimated_cost`, `requested_seconds`, `delivered_seconds` (for
+  ElevenLabs, the requested length: the reply does not state the audio's length) and
+  `public_url`. It is rewritten atomically before each rename and after every sound, so a run that stops part-way
+  keeps the provenance of what it made. A sound that is `kept`, `skipped` or `failed` without
+  replacing its file keeps its earlier record; only its `status` (and its
+  `failed_attempts`) changes. Records of sounds
+  outside the current plan are preserved. `last_run_spent` is the last run's summed cost. A dry
+  run writes no manifest. An output folder that cannot be created is exit 11.
+- **`--json`** prints the report (the same fields plus `seconds`, `expected_cost`, `spent` and
+  `spent_is_lower_bound`);
+  per-sound progress goes to stderr, so stdout stays valid JSON. On a halt the report also
+  carries `status: "fail"` and the problem details under `error`.
+
+MCP twin: `gflow_generate_audio` ([MCP](MCP.md)).
 
 ## `gflow video transcribe` and `gflow video captions`
 
@@ -924,7 +1041,7 @@ All prompts in a batch share one Flow project. The editor is opened once and sta
 
 - `MAX_BATCH_PROMPTS = 5` (defined in `src/gflow_cli/image_batch.py`). To raise, edit the constant.
 
-### Exit codes
+### Batch exit codes
 
 - `0` — all rows succeeded.
 - `1` — invalid manifest (file not found, parse error, unknown aspect/model).
@@ -1143,7 +1260,7 @@ gflow video i2v ./hero.png "Slow camera arc, soft golden light"
 
 Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (header check,
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
-[exit codes](#exit-codes-1)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
+[exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
 Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
 as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
 been measured (#1603).
@@ -1308,11 +1425,13 @@ To make that the default, set **`GFLOW_CLI_PROJECT=<id>`** in the environment or
 `video t2v`/`i2v`/`r2v`, `gflow run` and the MCP generate tools then generate into that
 project whenever no project is named, and print `Using the default project <id>
 (GFLOW_CLI_PROJECT).` on stderr. `--project` (or `"project"` in a `gflow run` config)
-and `--project-name`, which asks for a new named project, both win over it. It never
-applies where `--project` names the project that owns existing media (`video extend`,
-`image`/`video upscale`) or is required (`scene`, `character`, `instructions`), and
-`image batch`, which has no `--project`, still creates its own (`image upload` follows
-the pin). A
+and `--project-name`, which asks for a new named project, both win over it. For
+`video extend` and `video edit` on a Flow media id, the project the local catalog records
+for that media wins over the pin, which applies only when the catalog has no project for
+it; a local source file follows the pin. It never applies where `--project` names the
+project that owns existing media (`image`/`video upscale`) or is required (`scene`,
+`character`, `instructions`), and `image batch`, which has no `--project`, still creates
+its own (`image upload` follows the pin). A
 `GFLOW_CLI_PROJECT_NAME` set in the environment names the pinned project rather than
 asking for a new one. Project
 ids belong to one Google account, so a pin the local catalog records only under another
@@ -1324,12 +1443,87 @@ gflow image t2i "a red bicycle"      # lands in my-batch
 gflow video t2v "a tram at dusk"     # so does this
 ```
 
+`project create --json` reports `route`: `browser` (the default) or `direct`. With
+[`GFLOW_CLI_WIRE_WRITES=1`](CONFIGURATION.md#gflow_cli_wire_writes), the default `direct_http`
+transport (`GFLOW_CLI_TRANSPORT=ui_automation` or an experimental transport skips the direct
+tier) and a host other than `GFLOW_CLI_FLOW_HOST=labs.google`, a standalone
+`gflow project create` creates the project on flow.google.com with the profile's saved cookies
+and starts no browser (#1798). If that stops before anything is sent, or Flow refuses it
+outright (an HTTP 4xx other than 429, or an RPC error whose codes are all 3, 7 or 16),
+gflow creates the project
+through the browser instead. A throttle (HTTP 429 or RPC code 8) is reported as a rate limit
+(`next_action: retry_after`), with no browser fallback. If the reply is lost or unreadable
+after the request was sent (including a 5xx, any other RPC code, or a reply that names no
+title or project id), the command exits 7
+(`RpcResponseUnavailableError`, `next_action: reconcile`) without retrying: the project may
+exist, so look for its title on Flow's projects page before creating it again.
+Generation commands that create a project keep the browser path.
+
 To read one project back from the local catalog, or rename it on Flow and in the catalog:
 
 ```bash
 gflow project show PROJ123 [--json]
 gflow project rename PROJ123 "Storyboard v2" [--json]
 ```
+
+**Titles and character names gflow creates or renames** (#1808): `project create --name`,
+`project rename NEW_TITLE`, a `--project-name` (or `GFLOW_CLI_PROJECT_NAME`) that titles a
+new project, `character create --name`, and the `name` of a movie manifest character with
+`identity = "entity"` that the run has not created yet (the only kind gflow creates in
+Flow; a run resuming from its state file keeps the characters it already made). Each
+value is stripped of surrounding whitespace, then refused when it is empty, longer than
+255 code points, or holds a control character (Unicode category Cc), a bidi embedding,
+override or isolate (U+202A–U+202E, U+2066–U+2069), U+FEFF, U+2060–U+2064, the line
+or paragraph separator (U+2028, U+2029), or a lone surrogate. Zero-width
+joiners (U+200C, U+200D), the directional marks (U+200E, U+200F) and tag characters are
+kept, so emoji sequences and Persian or
+Indic titles pass. Flow itself stores far longer titles; the 255 cap is gflow's
+([spike](superpowers/spikes/2026-12-05-title-and-name-limits.md)). A refusal exits 2 with
+`bad-parameter` before any Flow request, names the code point, never echoes the value,
+and under `--json` lists `{"field", "rule", "limit"}` in `errors` ([ERRORS.md](ERRORS.md)).
+Lookups stay lenient: `character show/rm --name`, a `GFLOW_CLI_PROJECT_NAME` naming the
+`GFLOW_CLI_PROJECT` pin, and a `--project-name` given with `--project` accept any name Flow
+holds and refuse only an empty one. `video extend --dry-run` previews without resolving the project, so it does not check
+the title; the run itself does, before it asks to submit.
+
+On `flow.google.com`, a project can keep a title other than the one requested. A newly
+created project continues under Flow's title when the title reply is unavailable and gflow
+can still verify the project, or when the reply names another title and a readback
+confirms it. A standalone `project rename` continues only in the second case; a rename
+whose reply is lost still requires confirmation of the requested title. The command warns
+about the title and continues with the same project ID. The warning is
+`{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
+"message": ...}`. Every command that creates a project under a requested title reports it:
+
+| Command | When it creates the project | Where the warning goes |
+|---|---|---|
+| `project create` | always | `--json` `warnings`, console line |
+| `image t2i`, `image i2i` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `image upload` | no `--project` or `GFLOW_CLI_PROJECT` | `--json` `warnings`, console line |
+| `video t2v`, `i2v`, `r2v` | no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `video extend`, `video edit` | a local source file, no `--project`, and no `GFLOW_CLI_PROJECT` unless `--project-name` is given | `--json` `warnings`, console line |
+| `gflow run`, multi-prompt `image t2i` | no `--project`, `GFLOW_CLI_PROJECT` or config `project` | console line under the summary table |
+
+Without `--project-name`, a video command titles the project it creates from the prompt (`video t2v "a sunset"` asks for `a-sunset`), so the warning can
+appear without `--project-name`. A run whose title Flow kept adds no
+`project_title_unconfirmed` warning; other warnings, such as an aspect warning, are unaffected.
+
+A command that fails after Flow created or renamed its project still reports the title:
+`project create` and `project rename` when the catalog write fails, `image upload` when the
+upload fails, and the video commands (`t2v`, `i2v`, `r2v`, `extend`, `edit`). Under
+`--json` the error object carries the same list as a `warnings` member, including the
+`UnexpectedError` object of an error gflow did not classify, whose details stay private
+and whose exit code stays 1; the console prints the line before the error. When the batch
+of `gflow run` or a multi-prompt `image t2i` raises, the line is printed before the error.
+Under `-o id`, stdout stays the bare id, the warning goes to stderr, and the exit code is
+unchanged.
+
+`project rename` returns the title Flow saved and catalogues that title, not the requested
+one. When they differ, `--json` carries `"title"` with Flow's title and the same warning,
+the console prints it, and `-o id` writes it to stderr. On `flow.google.com`, a rename
+reply naming another title is accepted only when the project's saved title reads back the
+same; otherwise it is a wire-format error. A rename whose reply is lost still requires
+confirmation of the requested title.
 
 ## Batch video generation (shell loop)
 
@@ -2251,20 +2445,85 @@ picker searches by. **Credit-free**: one listing GET per project (~0.5s,
 session-cookie auth); no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
+**On flow.google.com: project titles ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).** Flow retired the labs
+listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
+**project titles** instead: it pages through Flow's own project listing
+(`UpteDb`, 100 projects per call, the largest page Flow accepts) with a direct
+read, no browser, and sets the stored title of every catalog project Flow lists.
+Flow's title wins; `source` and `created_at` keep their own rules, a project the
+catalog does not hold is never inserted, and an unchanged title is not counted.
+Every page is read before anything is written, and the titles are written in one
+transaction, so a failure on any page or row changes nothing. Media display names and presence
+are not synced on this host yet. The route follows the host Flow served:
+`GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
+last observed host is flow.google.com; otherwise the labs sync below runs.
+`--project` limits which catalog projects are written, and paging stops once
+every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
+apply to the labs sync only (their `--help` says so). Under `auto`, a profile
+with no observed host runs the labs sync. When that sync ends in exit `7`, or in
+exit `3` because the labs listing answered 401, the error's hint starts by saying to
+run `gflow credits user --profile NAME` once for that profile, which records the
+host if Flow now serves the account on flow.google.com; for exit `3` the sign-in
+advice follows it. A profile with a recorded host does not get this hint.
+
+- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
+  `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+  With `--dry-run`, `titles_written` counts the titles that would change; nothing
+  is written. In text mode, `reading page N` goes to stderr for each page, unless
+  text logs at INFO or DEBUG are on, which replace the progress lines and log no
+  page; `--json` prints no progress.
+- Paging stops at the last page (no next token), on a repeated token, or at a
+  cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
+  a warning; projects past that point are not synced. The title sync always appends
+  one more warning, after any truncation warning: media captions and presence are
+  not synced on this host yet (#1815). An empty first page with
+  no next token is an account with no projects; an empty page after the first,
+  an empty page that still carries a next token, a reply that is not a list, or
+  a page whose rows are not a list, is an unreadable listing (`unparseable`,
+  below).
+- When the direct read is unavailable, the command says so and changes nothing.
+  The exit codes below are the legacy ones; with `GFLOW_CLI_EXIT_CODES=2` they
+  follow the [stable core mapping](ERRORS.md#legacy-to-stable-core-mapping).
+  Signed out (`signed_out_shell`, `http_401`, `redirect`) is exit `3`
+  (`AuthExpiredError`, run `gflow auth renew --profile NAME` for the profile the
+  sync used); an unreadable profile
+  (`store_unreadable`, `no_chrome_version`) is exit `8` (`AuthMissingError`); a
+  network failure is exit `6` (`NetworkError`); Flow refusing the read
+  (`http_400`, `http_error`, or an in-band status code, `rpc_error`) is exit `1`
+  (`FlowApiError`); a reply gflow cannot read (`unparseable`, `unexpected`) is
+  exit `7` (`WireFormatError`); `GFLOW_CLI_WIRE_READS=0` (the macOS default) or
+  a configured proxy is exit `11` (`ConfigurationError`; `gflow doctor` shows
+  the direct read's health). Each names the route `project_titles_wire`, reads
+  `charged: no` and names the reason in its detail. A throttle (HTTP 429, or the
+  in-band status code 8) is exit `4` (`RateLimitError`) and an HTTP 503 exit `6`
+  (`NetworkError`), both with this route and `charged: no`.
+- The read is fresh and uncached, and no generation command sends it.
+- A row whose title is missing, blank or only control characters is skipped, so it
+  never overwrites a stored title. Measured on 2026-12-05 over a 2,198-project
+  listing: every row carried a non-blank title; none was empty, equal to its
+  project id, or a placeholder such as "Untitled".
+
 ```text
 gflow data sync --names [OPTIONS]
 
 Options:
-  --names               Sync display names + presence (required; the only
-                        sync mode, explicit by design).
-  --project ID          Limit the sweep to specific Flow project id(s).
-                        Repeatable.
+  --names               Sync display names + presence; on flow.google.com,
+                        project titles instead (required; the only sync
+                        mode, explicit by design).
+  --project ID          Limit the sweep to specific Flow project id(s); on
+                        flow.google.com, the projects whose titles are
+                        written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
+                        Not used by the flow.google.com title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00).
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
+                        by the flow.google.com title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope).
-  --max-projects N      Hard cap on projects visited per run.  [default: 50]
+                        (this is also the default scope). Not used by the
+                        flow.google.com title sync.
+  --max-projects N      Hard cap on projects visited per run. Not used by
+                        the flow.google.com title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.
@@ -2394,6 +2653,25 @@ gflow telemetry off [--delete]
 - **`gflow telemetry off [--delete]`** — Stops local counting and weekly uploads (writes `<home>/telemetry.off`). `--delete` also removes the local usage data. `GFLOW_CLI_TELEMETRY=0` or `DO_NOT_TRACK=1` do the same without a command.
 
 These commands spend no credits and make no network requests themselves. The upload runs from other gflow commands, in a detached background process.
+
+## `gflow feedback`
+
+Drafts a GitHub issue from the newest complete incident bundle, or from the bundle with
+`INCIDENT_ID`, and prints the title, the Markdown body and a URL that opens the
+repository's Bug report form, prefilled. It sends no incident data, starts no process for the draft and opens no
+browser; the form is reviewed before anything is filed. 0 credits, no Flow account.
+
+```text
+gflow feedback [INCIDENT_ID] [--json]
+```
+
+The body holds allow-listed manifest fields only: versions, OS, the command and its flag
+names (never values), the error class, exit code and the Flow host served, never a project
+or media id; the incident id is a local correlation id. A value gflow does not write (outside
+its enum, class set or pattern) renders `unknown`. `--json` returns `{status, title, body, url}`; the MCP twin `gflow_feedback` returns the same
+draft. Exit 2: unsafe incident id, nothing read. Exit 11: no complete bundle, or a linked
+incidents folder, with a message naming `GFLOW_CLI_INCIDENT_CAPTURE`. Details:
+[DEBUGGING § Filing an issue from a bundle](DEBUGGING.md#filing-an-issue-from-a-bundle-gflow-feedback).
 
 ## `gflow doctor`
 
@@ -2793,7 +3071,8 @@ use. When set:
   aspect (`{"type": "aspect_mismatch", "requested": "16:9", "width": 1024, "height": 768}`),
   a result byte-identical to a local reference image (`{"type": "echoed_reference"}`),
   and a file under 8 KB (`{"type": "tiny_file", "bytes": 512, "min_bytes": 8192}`). Each
-  entry carries the image's `media_name` and joins the same `warnings` list; without
+  entry carries the image's `media_name` and joins the same `warnings` list, after a
+  `project_title_unconfirmed` entry when a project gflow created kept another title; without
   `--json` it is a yellow line under the table, and `gflow run` / `gflow image batch`
   add it to the row. A check never fails the run and never moves or deletes the file.
   Single-prompt only — `--json` rejects
@@ -2848,7 +3127,7 @@ independent of the output channel.
 
 Model Context Protocol server for IDE/agent integration. Full reference: [MCP.md](MCP.md).
 
-- **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
+- **`gflow mcp run [--profile NAME] [--no-spend]`** — start the MCP server over **stdio** (Claude Desktop, Cursor, VS Code). Auto-selects your default profile; pin one with `--profile` or `GFLOW_CLI_PROFILE`. `--no-spend` (#496) never registers the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`), so a connected agent cannot even see them in `tools/list` — read-only tools stay available. Image upscale stays available for `2k` and refuses `4k` before opening a browser. `GFLOW_MCP_NO_SPEND=1` does the same and also covers `gflow serve` (which takes the same flag). See [CONFIGURATION § GFLOW_MCP_NO_SPEND](CONFIGURATION.md#gflow_mcp_no_spend).
 - **`gflow mcp setup [--target claude-desktop|cursor|vscode]`** — write the gflow server entry into the target client's config. Non-destructive: existing content is merged, an existing `gflow`/`gflow-cli` entry is left untouched ("Already configured"), a pre-existing file is backed up once as `<name>.gflow-backup`, and a corrupt config fails loud (exit 11) without being modified. See [MCP.md § Setup Instructions](MCP.md#4-setup-instructions).
 
 For MCP over HTTP, see `gflow serve` and [MCP.md](MCP.md).

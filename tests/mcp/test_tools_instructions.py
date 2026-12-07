@@ -86,6 +86,18 @@ class TestInstructionsList:
         assert fake.patch_calls == []  # read-only
 
     @pytest.mark.asyncio
+    async def test_a_failed_brief_read_is_an_uncharged_retry_1810(self) -> None:
+        from gflow_cli.errors import WireFormatError
+
+        fake = _FakeClient(_brief())
+        fake.get_agent_info = MagicMock(  # type: ignore[method-assign]
+            side_effect=WireFormatError(detail="tRPC reply missing 'result' dict")
+        )
+        result = await _call("gflow_instructions_list", fake, project=_PROJECT)
+        assert result["status"] == "error"
+        assert (result["error"]["charged"], result["error"]["next_action"]) == ("no", "retry")
+
+    @pytest.mark.asyncio
     async def test_rejects_invalid_project_id(self) -> None:
         # Underscores/spaces fail the CLI's _FLOW_ID_RE — the MCP tool mirrors it.
         fake = _FakeClient(_brief())

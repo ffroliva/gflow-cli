@@ -29,7 +29,7 @@ The user wants to:
 - Create a reusable, project-scoped Flow **Character** (a named subject with reference images, optional voice + personality) for consistent subjects across generations (`gflow character`)
 - Compose ordered clips into a **scene** and optionally render a credit-free server-side extended video (`gflow scene`)
 - Stitch a multi-clip story where each clip is seeded by the previous clip's last frame (`gflow video chain`)
-- Create a local narration track with Edge TTS or Gemini TTS (`gflow audio narrate`)
+- Create a local narration track with Edge TTS or Gemini TTS (`gflow voice tts`)
 - Use their Flow credits via script instead of clicking through the UI
 - Automate Flow inside a content pipeline, AI video production stack, or research project
 
@@ -47,8 +47,8 @@ Before any gflow-cli invocation, verify:
 3. **gflow-cli** is installed OR available via uvx:
    - Quick: `uvx --from gflow-cli gflow --help` (no install)
    - Persistent: `uv tool install gflow-cli && gflow --help`
-4. **Playwright Chromium** has been downloaded once: `uvx --from gflow-cli playwright install chromium` (~150 MB), for Flow commands. `gflow audio narrate` does not need Chromium.
-5. **A signed-in profile** exists for Flow commands: `gflow auth status` should print `Flow session verified` and exit 0 (it probes the live session, with no credits, and may open a short-lived headless browser; exit 1 means dead or missing session). If not, run `gflow auth login` and walk the user through the one-time browser sign-in. `gflow audio narrate` does not need a Flow profile or account.
+4. **Playwright Chromium** has been downloaded once: `uvx --from gflow-cli playwright install chromium` (~150 MB), for Flow commands. `gflow voice tts` does not need Chromium.
+5. **A signed-in profile** exists for Flow commands: `gflow auth status` should print `Flow session verified` and exit 0 (it probes the live session, with no credits, and may open a short-lived headless browser; exit 1 means dead or missing session). If not, run `gflow auth login` and walk the user through the one-time browser sign-in. `gflow voice tts` does not need a Flow profile or account.
 6. **The user has Flow access** — any Google account with Flow rolled out works. If `gflow image upload` returns 403, missing Flow access is the cause.
 
 ## Core commands
@@ -137,8 +137,8 @@ gflow video chain <manifest.jsonl> [--out-dir DIR] [--dry-run] \
                   # --out-file out/clip.mp4 writes link i to out/clip_<i>.mp4 (#1293)
 
 # Audio narration (no Flow account/browser/credits; text is sent to the selected provider)
-gflow audio narrate "A clear voice speaks." --out-file voice.mp3 [--voice ID]                    # Edge: MP3
-gflow audio narrate "A clear voice speaks." --out-file voice.wav --provider gemini [--voice ID]  # Gemini: WAV
+gflow voice tts "A clear voice speaks." --out-file voice.mp3 [--voice ID]                    # Edge: MP3
+gflow voice tts "A clear voice speaks." --out-file voice.wav --provider gemini [--voice ID]  # Gemini: WAV
 # Edge is keyless but requires `gflow-cli[tts]`; Gemini requires GFLOW_CLI_GEMINI_TTS_API_KEY.
 # Edge uses Microsoft's unofficial Read Aloud endpoint; Gemini rejects custom --rate/--pitch.
 
@@ -175,6 +175,9 @@ gflow --help --json                                       # also: gflow <group> 
 gflow update [--check] [-v|--verbose] [--json]                         # upgrades via uv tool / pipx / pip; source installs refused (exit 11); on Windows pip, exit 11 also when another gflow process holds a launcher (nothing changed: close it, retry); a Windows pip install at <=0.99.0 upgrades once by hand: close every gflow process, then `<venv>\Scripts\python.exe -m pip install --upgrade gflow-cli` (with any installed extras, e.g. `"gflow-cli[patchright]"`; docs/USAGE.md#gflow-update); -v streams the installer output
 gflow docs [TOPIC] [--search TERM] [--json]
 gflow docs overview                                       # the session-start brief: read once at the start of a session
+
+# Reporting a failure (0 credits, no account, sends nothing)
+gflow feedback [INCIDENT_ID] [--json]                     # issue draft + URL to the prefilled Bug report form from the newest incident bundle; allow-listed metadata only (flag names, never values); hand the URL to the user to review and file; MCP twin gflow_feedback
 
 # Usage statistics and weekly telemetry (local counters; upload after interactive notice)
 gflow data stats [--weeks N] [--json]

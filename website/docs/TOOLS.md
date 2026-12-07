@@ -20,13 +20,13 @@ A tool is invoked uniformly in two ways:
 - **Standalone** — `gflow tools run <name> "<input>"` runs the transform and prints the result
   (pipeable). No generation, no credits.
 - **Inline on a generation command** — `--tool/-t <name>[:k=v]` (repeatable) on `image t2i` /
-  `i2i` / `batch`, `video t2v` / `i2v` / `r2v` / `chain`. The tool is applied as
-  **pre-processing**, before the prompt reaches the transport.
+  `i2i` / `generate` / `batch`, `video t2v` / `i2v` / `r2v` / `generate` / `chain` / `edit`. The
+  tool is applied as **pre-processing**, before the prompt reaches the transport.
 
 Tools are **pure prompt transforms** today: they read a prompt and return a (possibly rewritten)
 prompt. The richer `Tool.apply(ctx) → outcome` dispatch framework (workflow tools beyond prompt
 rewriting) is a deferred design — see
-[the tool-abstraction evaluation](superpowers/research/2026-06-27-tool-abstraction-evaluation.md).
+[the tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md).
 
 ### Lineage
 
@@ -96,7 +96,9 @@ Standalone `tools run` reports an unconfigured LLM as `ConfigurationError` (exit
 settings to configure. Network, HTTP and timeout failures are `NetworkError` (exit 6). The call
 never reaches Flow, so the error always carries `charged: no`. Its `next_action` is `fix_input`
 when the LLM endpoint refuses the request (a bad key, an unserved model: HTTP 4xx other than 408
-and 429) and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx.
+and 429) or cuts off the reply at its output token limit (`finish_reason: length` or
+`max_tokens`), and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx. A reply
+cut off at the token limit never reports partial text as `was_expanded: true`.
 
 ### Camera position and movement per shot
 
@@ -155,11 +157,16 @@ Where it is wired:
 |---|---|---|
 | `image t2i` | image | Single prompt **and** multi-prompt (`--prompts-file` / `--stdin`) batch; applied per item on batch. |
 | `image i2i` | image | Applied to the resolved prompt. |
+| `image generate` (`gen`) | image | Resolves to `image t2i` or `image i2i` and forwards `--tool`. |
 | `image batch` | image | Manifest rows expanded per row; unknown tool/style fails fast pre-network. |
 | `video t2v` | video | |
 | `video i2v` | video | Applied to the resolved prompt. |
 | `video r2v` | video | |
-| `video chain` | video | Applied **per link**, *after* the dry-run / cost-confirmation gate — a rejected or `--dry-run` chain spends nothing and makes no LLM calls. |
+| `video generate` (`gen`) | video | Resolves to `video t2v`, `video i2v` or `video r2v` and forwards `--tool`. |
+| `video edit` | video | Applied to the edit prompt before submitting. |
+| `video chain` | video | `--tool` specs are validated while options are parsed (including `--dry-run`); LLM calls happen **per link** *after* the dry-run / cost-confirmation gate — a rejected or `--dry-run` chain spends nothing and makes no LLM calls. |
+
+On every generation command above, `--tool` specs are validated **while Click parses options** — before any profile, project, or browser is opened (exit 2 for an unknown tool, option, style, or incompatible category; exit 11 for a malformed user tool file), including under `video chain --dry-run`.
 
 On multi-item paths (batch, chain), the tool runs **once per prompt/link, sequentially** — so a
 50-prompt batch with `--tool creative-director` is up to 50 sequential LLM calls. Each call is
@@ -195,7 +202,7 @@ without collision — e.g. `creative-director` has both a `product` *image* styl
 ## 5. The TOML schema
 
 A tool is a single TOML file validated into a Pydantic `ToolSpec`
-([`src/gflow_cli/tools/spec.py`](../src/gflow_cli/tools/spec.py)). All models are **frozen**
+([`src/gflow_cli/tools/spec.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/spec.py)). All models are **frozen**
 (immutable after load).
 
 ### Top-level (`ToolSpec`)
@@ -235,7 +242,7 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 
 ## 6. How a tool is applied (runtime contract)
 
-[`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
+[`src/gflow_cli/tools/runtime.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/runtime.py):
 
 1. **`build_instruction(config, style, category, *, panels=None)`** — starts from `config.system_template`,
    appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
@@ -249,9 +256,9 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 3. If the prompt was rewritten, **`strip_banned_keywords`** removes any banned terms (using the
    tool's own `banned_keywords` list) and logs `tool_banned_keywords_stripped`.
 
-**Generation fallback.** Missing API key, a rate limit, a network error, an empty or quote-only
-response degrades to the original prompt (`was_expanded=False`) and emits a stderr warning; an MCP
-generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
+**Generation fallback.** Missing API key, a rate limit, a network error, a reply cut off at the
+output token limit, an empty or quote-only response degrades to the original prompt
+(`was_expanded=False`) and emits a stderr warning; an MCP generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
 generation. `gflow tools run` reports a typed error because expansion is its only job. See
 [PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract).
 
@@ -264,8 +271,8 @@ generation. `gflow tools run` reports a typed error because expansion is its onl
 1. Write `src/gflow_cli/tools/builtin/<name>.toml` following the schema in §5.
 2. That's it — the loader auto-discovers every `*.toml` in the `builtin/` package via
    `importlib.resources` at startup
-   ([`loader.py`](../src/gflow_cli/tools/loader.py)), validates it into a `ToolSpec`, and the
-   registry ([`registry.py`](../src/gflow_cli/tools/registry.py)) exposes it under `spec.name`.
+   ([`loader.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/loader.py)), validates it into a `ToolSpec`, and the
+   registry ([`registry.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/registry.py)) exposes it under `spec.name`.
    Invalid TOML or a schema violation **fails loud** (`ConfigurationError`) the first time any
    `tools` / `--tool` path runs.
 3. Bump the tool's `version` whenever you change behavior; the `config_hash` (a SHA-256 of the
@@ -296,11 +303,17 @@ analogue of Flow's Tools menu.)
 ## 8. MCP exposure
 
 Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MCP server
-([`src/gflow_cli/mcp/`](../src/gflow_cli/mcp/)):
+([`src/gflow_cli/mcp/`](https://github.com/ffroliva/gflow-cli/tree/develop/src/gflow_cli/mcp)):
 
-- **`gflow_list_tools`** — mirrors `gflow tools list`; returns `[{name, title, description,
-  category}, …]`.
-- **`tools` array parameter** on `gflow_generate_image` and `gflow_generate_video` — a list of
+- **`gflow_list_tools`** — mirrors `gflow tools list`, and carries the styles `gflow tools show`
+  prints; returns
+  `[{name, title, description, category, options, styles, requires_env}, …]`, where `options`
+  lists the option keys, each style is `{name, category}`, and `requires_env` lists the
+  settings the tool names, as `gflow tools list --json` does. An LLM endpoint is configured by
+  `GFLOW_CLI_LLM_API_KEY` or by a non-default `GFLOW_CLI_LLM_BASE_URL` alone (a keyless local gateway); a tool
+  that needs one hands back the original prompt unchanged when neither is set.
+- **`tools` array parameter** on `gflow_generate_image`, `gflow_generate_video` and
+  `gflow_edit_video` — a list of
   `{"name": str, "options": dict}` objects, e.g.
   `[{"name": "creative-director", "options": {"style": "cinema"}}]`. The §61 parity test asserts
   the **container** `tools` param exists on both surfaces, so symmetry stays fixed as tools accrue
@@ -308,8 +321,20 @@ Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MC
 
 MCP validates each entry before queuing the job. For example, a `storyboard` entry with
 `"options": {"panels": "6"}` becomes `storyboard:panels=6`. The worker applies it through
-the same prompt-rewrite path as the CLI. An invalid panel count returns
-`{"status": "invalid_tools", ...}` before the model is called. See [MCP.md](MCP.md).
+the same prompt-rewrite path as the CLI. An invalid panel count, or a tool, option or
+style that does not exist for the generation category, returns
+`{"status": "invalid_tools", ...}` (`bad-parameter`, `charged: no`, `next_action: fix_input`)
+before the task is queued, as the CLI refuses it with exit 2. So does an option value that
+contains `,`, an option name that is empty or contains `,` or `=`, or a name or value that
+starts or ends with a space: the `name:key=value,...` spec could not carry it unchanged (#1841). The reply names the item's
+index, never the agent's own text. See [MCP.md](MCP.md).
+
+The worker checks a task's specs again when it claims it, before any browser or project, so a
+task queued before these checks cannot run with a spec that does not resolve: it fails as
+`bad-parameter` with `charged: no` and `next_action: fix_input`, and a malformed tool file fails
+it as a configuration error, exit 11 (#1840). Once user tool files have loaded, a server
+process keeps them, so a later change to `<home>/tools/` takes effect when `gflow mcp run` or
+`gflow serve` restarts.
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 
@@ -330,5 +355,5 @@ for the full comparison and migration guidance.
 - [CONFIGURATION.md](CONFIGURATION.md) — `GFLOW_CLI_LLM_BASE_URL` / `_API_KEY` / `_MODEL`.
 - [DATA_LAYER.md](DATA_LAYER.md) — how `expanded_prompt` and `metadata_json.tool` are recorded.
 - [MCP.md](MCP.md) — the MCP server.
-- [tool-abstraction evaluation](superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
+- [tool-abstraction evaluation](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/research/2026-06-27-tool-abstraction-evaluation.md) —
   the deferred S3 dispatch-framework design.

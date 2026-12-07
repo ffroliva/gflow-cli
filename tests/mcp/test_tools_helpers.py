@@ -477,7 +477,8 @@ def test_adapt_tools_returns_structured_bad_param_without_echoing_input() -> Non
             [
                 {"name": "creative-director", "options": {}},
                 {"name": "BAD!TOKEN", "options": {"secret_option_key": 123}},
-            ]
+            ],
+            category="image",
         )
 
     assert isinstance(res, dict)
@@ -502,6 +503,33 @@ def test_adapt_tools_returns_structured_bad_param_without_echoing_input() -> Non
     assert "BAD!TOKEN" not in str(warn[0])
     assert "secret_option_key" not in str(warn[0])
     assert "123" not in str(warn[0])
+
+
+def test_adapt_tools_refuses_an_option_value_with_a_comma_and_says_why() -> None:
+    """#1841: the spec would split it into an option that does not exist; say so instead."""
+    from gflow_cli.mcp.tools import _adapt_tools
+
+    res = _adapt_tools(
+        [{"name": "creative-director", "options": {"style": "cinema", "mood": "dark, rainy"}}],
+        category="image",
+    )
+
+    assert isinstance(res, dict) and res["status"] == "invalid_tools"
+    assert "cannot contain ','" in res["error"]["detail"]
+    assert res["error"]["errors"] == [{"field": "tools", "rule": "schema", "limit": None}]
+    assert "rainy" not in str(res)
+
+
+def test_adapt_tools_keeps_the_items_in_order_and_maps_none_to_no_specs() -> None:
+    from gflow_cli.mcp.tools import _adapt_tools
+
+    assert _adapt_tools(None, category="image") == ()
+    assert _adapt_tools([], category="image") == ()
+    items = [{"name": "creative-director", "options": {"style": "cinema"}}, {"name": "storyboard"}]
+    assert _adapt_tools(items, category="image") == (
+        "creative-director:style=cinema",
+        "storyboard",
+    )
 
 
 def test_task_payload_missing_row_returns_indeterminate_problem_details(tmp_path: Path) -> None:

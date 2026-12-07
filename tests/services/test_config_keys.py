@@ -82,6 +82,7 @@ def test_sensitive_set_is_exactly_the_documented_one() -> None:
     assert sensitive == {
         "GFLOW_CLI_LLM_API_KEY",
         "GFLOW_CLI_GEMINI_TTS_API_KEY",
+        "ELEVENLABS_API_KEY",
         "GFLOW_CLI_DAEMON_TOKEN",
         "GFLOW_CLI_BROWSER_PROXY",
     }

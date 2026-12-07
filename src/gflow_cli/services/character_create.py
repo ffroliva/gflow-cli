@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, cast
 import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
+from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
 
 if TYPE_CHECKING:
@@ -160,6 +161,7 @@ async def character_create(
     -------
     CharacterCreateResult
     """
+    name = check_name(name, field="name")
     repo = recorder.repository
 
     # ------------------------------------------------------------------
@@ -406,6 +408,7 @@ async def character_create_from_files(
     entity only exists once its first image does, so the operation is recorded
     after the transport returns, with its id and name in one row. A failure after the
     create names the leftover entity in the error's remediation hint."""
+    name = check_name(name, field="name")
     created = await client.create_character_from_files(
         project_id,
         name=name,

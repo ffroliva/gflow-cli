@@ -17,6 +17,7 @@ import pytest
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
+    AuthExpiredError,
     AuthMissingError,
     ConfigurationError,
     DataStoreError,
@@ -257,6 +258,30 @@ class TestDownloadMedia:
         assert after is not None
         assert written in [f.path for f in after.local_files]
 
+    @pytest.mark.asyncio
+    async def test_a_failed_download_is_an_uncharged_retry_1810(
+        self, catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The byte check shared with billed fetches says ``maybe`` / ``reconcile``; here it
+        fails a free recovery of a clip already billed, so nothing new is charged."""
+        from gflow_cli.api.transports.migrated_recover import (
+            _verify,  # pyright: ignore[reportPrivateUsage]
+        )
+
+        async def _not_an_mp4(_page: Any, **kwargs: Any) -> None:
+            _verify(b"<!DOCTYPE html>", expected=None, media_id=kwargs["media_id"])
+
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
+        monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
+        monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _not_an_mp4)
+
+        with pytest.raises(WireFormatError) as exc:
+            await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
+
+        problem = exc.value.to_problem_details()
+        assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+        assert "simpler prompt" not in problem.get("remediation_hint", "")
+
 
 class _Client:
     """Stands in for ``FlowApiClient``: the page is never touched by the stubs."""
@@ -471,6 +496,21 @@ class TestCheckMedia:
             await check_media(media_id="vid-media-alice-0", profile="alice")
 
         assert "re-run once" in (exc.value.remediation_hint or "")
+        # #1810: the check is a free read, so its failure is an uncharged retry.
+        problem = exc.value.to_problem_details()
+        assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+
+    @pytest.mark.asyncio
+    async def test_a_signed_out_check_keeps_reauth_and_reads_uncharged_1810(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(AuthExpiredError(detail="signed out"))
+
+        with pytest.raises(AuthExpiredError) as exc:
+            await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        problem = exc.value.to_problem_details()
+        assert (problem["charged"], problem["next_action"]) == ("no", "reauth")
 
     @pytest.mark.parametrize("raw", ["pending", "MEDIA_GENERATION_STATUS_ACTIVE"])
     @pytest.mark.asyncio

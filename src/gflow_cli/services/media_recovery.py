@@ -22,7 +22,7 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.models import AssetKind, AssetLookup, LocalFileRecord, OperationStatus
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import AuthMissingError, ConfigurationError, DataStoreError
+from gflow_cli.errors import AuthMissingError, ConfigurationError, DataStoreError, free_read
 
 log = structlog.get_logger(__name__)
 
@@ -159,8 +159,9 @@ async def check_media(*, media_id: str, profile: str | None) -> MediaCheck:
 
     settings = get_settings()
     profile_dir = _session_dir(asset.profile_name)
-    async with FlowApiClient(profile_dir=profile_dir) as client:
-        record = await read_clip_record(client.page, project_id=project_id, media_id=media_id)
+    with free_read():
+        async with FlowApiClient(profile_dir=profile_dir) as client:
+            record = await read_clip_record(client.page, project_id=project_id, media_id=media_id)
 
     if record is None:
         state, failure_message = "not_found_on_flow", None
@@ -261,13 +262,14 @@ async def download_media(
     target_dir = out_dir or settings.output_dir
     profile_dir = _session_dir(asset.profile_name)
 
-    async with FlowApiClient(profile_dir=profile_dir) as client:
-        clip = await recover_clip(
-            client.page,
-            project_id=project_id,
-            media_id=media_id,
-            out_dir=target_dir,
-        )
+    with free_read():  # the clip was billed when it was generated; this fetch is free
+        async with FlowApiClient(profile_dir=profile_dir) as client:
+            clip = await recover_clip(
+                client.page,
+                project_id=project_id,
+                media_id=media_id,
+                out_dir=target_dir,
+            )
 
     record_local_file(asset, clip.path, clip.bytes)
     log.info(

@@ -43,6 +43,7 @@ from gflow_cli._cli_helpers import (
     image_visibility,
     out_file_option,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     safe_path_text,
     slugify_project_name,
@@ -65,7 +66,6 @@ from gflow_cli.api.image import (
     ImageRef,
     Model,
     ThinkingLevel,
-    describe_result_warning,
     exit_if_partial,
     partial_missing_ids,
     recorded_in_project,
@@ -728,7 +728,7 @@ _ui_mode_option = click.option(
 )
 @out_file_option(help="Explicit output file path for the generated asset.")
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("image")
 @click.option(
     "--transport",
     type=click.Choice(transport_choices(), case_sensitive=False),
@@ -843,11 +843,6 @@ def t2i(  # NOSONAR
         model,
         count,
     )
-    # --tool now works on the batch path too (PR2): apply each tool per prompt
-    # before submission (sequential Gemini calls, never fatal). Validation of an
-    # unknown tool/style raises a UsageError here, before any browser opens.
-    if tool_specs:
-        batch_prompts = _apply_tools_to_batch_prompts(batch_prompts, tool_specs)
     _execute_t2i_batch(
         batch_prompts,
         count,
@@ -858,6 +853,7 @@ def t2i(  # NOSONAR
         jitter_spec,
         project_id,
         project_name,
+        tool_specs,
     )
 
 
@@ -933,6 +929,7 @@ def _execute_t2i_batch(
     jitter_spec: str | None = None,
     project_id: str | None = None,
     project_name: str | None = None,
+    tool_specs: tuple[str, ...] = (),
 ) -> None:
     """Run a multi-prompt t2i batch and print the summary table.
 
@@ -942,6 +939,10 @@ def _execute_t2i_batch(
     jitter_range = resolve_jitter_range(jitter_spec)
     profile_name = _resolve_profile(profile)
     project_id = default_project(project_id, project_name, profile_name)
+    # --tool rewrites each prompt (sequential LLM calls, never fatal) after the project
+    # title passed the name rule (#1808); an unknown tool/style is a UsageError here.
+    if tool_specs:
+        batch_prompts = _apply_tools_to_batch_prompts(batch_prompts, tool_specs)
     provider_dir = _make_provider_dir(profile_name)
     settings = get_settings()
     output_dir = resolve_batch_output_dir(
@@ -956,7 +957,10 @@ def _execute_t2i_batch(
     console.print(f"  output_dir: [dim]{safe_path_text(output_dir)}[/dim]")
     if not continue_on_error:
         console.print("  mode: [yellow]fail-fast[/yellow]")
+    if project_id is None and project_name:  # a new project: Flow gets the stripped title
+        project_name = project_name.strip()
     recorder = OperationRecorder.open(settings)
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         outcomes = asyncio.run(
             run_image_batch(
@@ -971,11 +975,16 @@ def _execute_t2i_batch(
                 _recorder=recorder,
                 _command="image t2i",
                 project_id=project_id,
+                warning_sink=title_warnings,
             ),
         )
+    except BaseException:
+        print_result_warnings(console, title_warnings)  # #1820: the batch raised; keep them
+        raise
     finally:
         recorder.close()
     exit_code = render_image_batch_summary(outcomes, title=_T2I_PROJECT_TITLE)
+    print_result_warnings(console, title_warnings)
     if exit_code != 0:
         sys.exit(exit_code)
 
@@ -1267,7 +1276,10 @@ async def _run_t2i(
                 operation_kind="t2i",
                 undownloaded=undownloaded,
             )
-            checks = saved_images_warnings(req, images, saved_paths)  # #1534
+            checks = [  # #1534, #1784
+                *project.title_warnings(),
+                *saved_images_warnings(req, images, saved_paths),
+            ]
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:
@@ -1325,8 +1337,7 @@ def _print_missing_images_note(requested: int, returned: int, warnings: list[Any
     """Lines under the table: fewer images than requested (#1489), result checks (#1534)."""
     if returned < requested:
         console.print(f"{returned} of {requested} images returned. {IMAGES_MISSING_HINT}")
-    for warning in warnings:
-        console.print(escape(describe_result_warning(warning)), style="yellow")
+    print_result_warnings(console, warnings)
 
 
 def _print_t2i_summary(images: list[GeneratedImage], saved_paths: list[Path]) -> None:
@@ -1421,7 +1432,7 @@ _BATCH_TITLE = "gflow-cli image batch"
     ),
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("image")
 @click.option(
     "--transport",
     type=click.Choice(transport_choices(), case_sensitive=False),
@@ -1585,7 +1596,7 @@ def batch(
     ),
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("image")
 @click.option(
     "--transport",
     type=click.Choice(transport_choices(), case_sensitive=False),
@@ -1825,7 +1836,10 @@ async def _run_i2i(
                 project=project,
                 generate=_generate,
             )
-            checks = saved_images_warnings(req, images, saved_paths, local_refs)  # #1534
+            checks = [  # #1534, #1784
+                *project.title_warnings(),
+                *saved_images_warnings(req, images, saved_paths, local_refs),
+            ]
 
             if output_format == OutputFormat.ID.value:
                 for img in images[: len(saved_paths)]:

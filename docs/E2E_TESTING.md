@@ -67,6 +67,7 @@ exactly the cost tier you can afford:
 | `e2e_config` | 0 | < 60 s | `gflow config` against an installed wheel — zero credits, no browser, no Flow account |
 | `e2e_media` | 0 | < 120 s | Local media commands (`video assemble`, `video captions`) against an installed wheel on generated H264/AAC clips — zero credits, no browser, no Flow account |
 | `e2e_tts` | 0 Flow credits; provider network use may apply | 1–5 min | Edge or Gemini narration through installed CLI/MCP, followed by local voiceover assembly — no browser or Flow account |
+| `e2e_audio` | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min | `gflow audio generate` of one 2 s sound through installed CLI/MCP, checked with ffprobe and the manifest — opt in with `GFLOW_CLI_E2E_RUN_AUDIO=1` and `ELEVENLABS_API_KEY`; needs `ffprobe` on `PATH`, which the test checks before its paid request; no browser or Flow account |
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
 | `e2e_batch` | **0** (daily cap) | 2–10 min | batch image generation |
 | `e2e_video` | ~1 Veo | 1–10 min | text-to-video or image-to-video |
@@ -87,6 +88,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
      ├─ e2e_config    (gflow config in an installed wheel — zero credits)
      ├─ e2e_media     (local media commands — zero credits)
      ├─ e2e_tts       (network TTS providers; zero Flow credits)
+     ├─ e2e_audio     (ElevenLabs sound generation; provider credits, zero Flow credits)
      ├─ e2e_data      (DB assertions without a generation marker; see above for which cost credits)
      ├─ e2e_image     (t2i, i2i — ZERO credits, daily cap only)
      │   └─ e2e_data  (+ DB assertions)
@@ -334,6 +336,13 @@ Flow session cookie. That single boolean separates "the browser never got the
 cookie" from "the session was genuinely refused"; without it a 401 traceback is the
 same shape either way. The copy stays **local** — it carries raw tracebacks and
 profile paths, which the sanitization contract keeps off the public issue.
+
+**A pytest that crashes may write no JUnit.** A native crash of the test process (on
+Windows, exit `0xC0000005`, an access violation) can end the session before pytest writes its
+result, so the run has no counts. When pytest exits non-zero with no failing test recorded, the
+**Reason:** names the exit code, and a RED keeps the run's output, which holds pytest's
+faulthandler traceback, as `~/.gflow-canary/canary-red-<stamp>.log` (beside the `.xml` when
+one was written).
 
 ### Scope
 

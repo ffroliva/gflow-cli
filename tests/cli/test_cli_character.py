@@ -129,6 +129,20 @@ def test_list_json_output(monkeypatch):
     assert data["characters"][0]["display_name"] == "Alpha"
 
 
+def test_a_failed_list_read_is_an_uncharged_retry_1810(monkeypatch):
+    from gflow_cli.errors import WireFormatError
+
+    class _Drifting(_FakeClient):
+        async def list_characters(self, project_id: str) -> list[Character]:
+            raise WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list")
+
+    _patch(monkeypatch)
+    monkeypatch.setattr(cli_character, "FlowApiClient", lambda **kw: _Drifting(**kw))
+    res = CliRunner().invoke(main, ["character", "list", "--project", "proj-1", "--json"])
+    error = json.loads(res.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "retry")
+
+
 def test_list_empty_project(monkeypatch):
     _patch(monkeypatch, list_result=[])
     res = CliRunner().invoke(
@@ -159,6 +173,17 @@ def test_show_by_id_happy_path(monkeypatch):
     )
     assert res.exit_code == 0
     assert "eid-alpha" in res.output or "Alpha" in res.output
+
+
+def test_a_failed_show_read_is_an_uncharged_retry_1810(monkeypatch):
+    from gflow_cli.errors import WireFormatError
+
+    _patch(monkeypatch, get_exc=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list"))
+    res = CliRunner().invoke(
+        main, ["character", "show", "--project", "proj-1", "--id", "eid-alpha", "--json"]
+    )
+    error = json.loads(res.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "retry")
 
 
 def test_show_by_name_happy_path(monkeypatch):

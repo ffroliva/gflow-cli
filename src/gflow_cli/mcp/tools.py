@@ -33,7 +33,7 @@ from typing import Annotated, Any, cast
 import click
 import structlog
 from mcp.server.mcpserver.context import Context
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
@@ -52,17 +52,20 @@ from gflow_cli.data.models import AssetKind, AssetLookup
 from gflow_cli.data.queries import list_projects
 from gflow_cli.data.repository import DataRepository, verified_local_path
 from gflow_cli.data.store import DataStore
+from gflow_cli.display_names import NameRuleError, check_lookup_name
 from gflow_cli.error_docs import mcp_docs_pointer, with_mcp_docs
 from gflow_cli.errors import (
     ConfigurationError,
     GFlowError,
     exit_code_for,
+    free_read,
     is_retryable,
     outcome_members,
 )
 from gflow_cli.mcp.auth_status_errors import auth_status_error
 from gflow_cli.mcp.envelope_status import outcome_of
 from gflow_cli.mcp.generation_params import BrowserVisibilityParam, VideoPayloadInputs
+from gflow_cli.mcp.generation_params import adapt_tools as _adapt_tools
 from gflow_cli.mcp.generation_params import bad_param as _bad_param
 from gflow_cli.mcp.generation_params import browser_visibility as _browser_visibility
 from gflow_cli.mcp.generation_params import build_video_payload as _build_video_payload
@@ -87,7 +90,6 @@ from gflow_cli.services.credits import inspect_all_profiles as inspect_all_credi
 from gflow_cli.services.credits import inspect_profile as inspect_credit_profile
 from gflow_cli.services.media_recovery import download_media
 from gflow_cli.storage import refuse_cloud_storage_for_local_file
-from gflow_cli.tools.invocation import ToolInvocation
 from gflow_cli.worker import codec
 from gflow_cli.worker.daemon import FlowWorker, run_counted, with_browser_visibility
 from gflow_cli.worker.queue import QueueRepository, QueueTask, mark_interrupted
@@ -197,27 +199,6 @@ def _rate_limited_envelope() -> dict[str, Any]:
 _DEFAULT_PROFILE = "default"
 
 
-def _adapt_tools(tools: list[dict[str, Any]] | None) -> tuple[str, ...] | dict[str, Any]:
-    """Validate + adapt MCP ``tools`` items to CLI specs, never echoing input."""
-    if not tools:
-        return ()
-    specs: list[str] = []
-    for index, item in enumerate(tools):
-        try:
-            specs.append(ToolInvocation.model_validate(item).to_spec())
-        except ValidationError as exc:
-            errors = exc.errors(include_input=False, include_context=False)
-            errs = [{"type": e["type"], "loc": list(e["loc"][:1])} for e in errors]
-            log.warning("mcp.tool.invalid_tools", index=index, errors=errs)
-            reason = next(
-                (e["msg"] for e in errors if e["type"] == "invalid_panels"),
-                "each item must be {'name': <slug>, 'options': {k: v}}.",
-            )
-            msg = f"Item {index} in 'tools' is invalid: {reason}"
-            return {"status": "invalid_tools", "error": _bad_param("Invalid Tools", msg)["error"]}
-    return tuple(specs)
-
-
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
@@ -316,6 +297,9 @@ def _guarded(
                 outcome = str(exit_code_for(exc))
                 log.error("mcp.tool.gflow_error", tool=fn.__name__, error=str(exc))
                 result = _error_payload(_gflow_error_dict(exc))
+            except NameRuleError as exc:  # #1808: a title or name refused at any depth
+                result = _bad_param("Invalid Parameter", str(exc), errors=[exc.member()])
+                outcome = outcome_of(result)
             except Exception as exc:  # noqa: BLE001 — the funnel IS the handler
                 outcome = "1"
                 crash = exc
@@ -1057,8 +1041,9 @@ def _build_video_media_inputs(
         "the reCAPTCHA token; other shapes open a visible browser (browser_visibility "
         "overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
-        "to warnings, and a saved image off the requested aspect, identical to a reference "
-        "or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file."
+        "to warnings, a saved image off the requested aspect, identical to a reference or under "
+        "8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved "
+        "under another title adds project_title_unconfirmed."
     ),
 )
 @_guarded
@@ -1167,6 +1152,12 @@ async def gflow_generate_image(
     if ui_err is not None:
         return ui_err
 
+    # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
+    adapted = _adapt_tools(tools, category="image")
+    if isinstance(adapted, dict):
+        return adapted
+    tool_specs = adapted
+
     if not await _rate_limiter.acquire():
         log.warning("mcp.tool.rate_limited", tool="gflow_generate_image")
         return _rate_limited_envelope()
@@ -1190,12 +1181,6 @@ async def gflow_generate_image(
         count=count,
         profile=resolved_profile,
     )
-
-    # Validate + adapt the agent-supplied tools array to CLI --tool specs.
-    adapted = _adapt_tools(tools)
-    if isinstance(adapted, dict):
-        return adapted
-    tool_specs = adapted
 
     payload: dict[str, Any] = {
         "prompt": prompt,
@@ -1292,7 +1277,7 @@ async def gflow_generate_image(
         "catalog records in project with a caption; it is bound on the UI path with no upload, "
         "while a cross-project UUID (or un-captioned UUID with a local fallback) returns the "
         "exit-36 envelope and an uncatalogued/unusable UUID returns 400. "
-        "Returns the local file path; a model Flow is retiring adds model_retiring to warnings."
+        "Returns the local path; warnings may carry model_retiring or project_title_unconfirmed."
     ),
 )
 @_guarded
@@ -1490,6 +1475,12 @@ async def gflow_generate_video(  # NOSONAR
         except ValueError as exc:
             return _bad_param("Unsupported duration for model", str(exc))
 
+    # Before the rate limiter: a refused tools item spends no token and no lookup (#1831).
+    adapted = _adapt_tools(tools, category="video")
+    if isinstance(adapted, dict):
+        return adapted
+    tool_specs = adapted
+
     if not await _rate_limiter.acquire():
         log.warning("mcp.tool.rate_limited", tool="gflow_generate_video")
         return _rate_limited_envelope()
@@ -1511,11 +1502,6 @@ async def gflow_generate_video(  # NOSONAR
         aspect=aspect,
         profile=resolved_profile,
     )
-
-    adapted = _adapt_tools(tools)
-    if isinstance(adapted, dict):
-        return adapted
-    tool_specs = adapted
 
     media, media_err = _build_video_media_inputs(
         mode=mode,
@@ -1580,20 +1566,35 @@ async def gflow_generate_video(  # NOSONAR
 
 @server.tool(
     name="gflow_list_tools",
-    description="List available gflow prompt tools (name, title, description, category).",
+    description=(
+        "List available gflow prompt tools: name, title, description, category, options "
+        "(option keys), styles (name and the generation category each applies to) and "
+        "requires_env (the settings the tool names; an LLM endpoint is GFLOW_CLI_LLM_API_KEY "
+        "or a non-default GFLOW_CLI_LLM_BASE_URL alone, and without one the original prompt is "
+        "used unchanged)."
+    ),
 )
 @_guarded
 async def gflow_list_tools() -> dict[str, Any]:
     """List available prompt tools that can be passed to gflow_generate_image/video.
 
     Returns:
-        Dict with 'tools' list; each entry has name, title, description, category.
+        Dict with 'tools' list; each entry has name, title, description, category,
+        options, styles and requires_env.
     """
     from gflow_cli.tools.registry import iter_tools
 
     return {
         "tools": [
-            {"name": s.name, "title": s.title, "description": s.description, "category": s.category}
+            {
+                "name": s.name,
+                "title": s.title,
+                "description": s.description,
+                "category": s.category,
+                "options": sorted(s.options_schema),
+                "styles": [{"name": d.name, "category": d.category} for d in s.config.domains],
+                "requires_env": list(s.requires_env),
+            }
             for s in iter_tools()
         ]
     }
@@ -1709,7 +1710,8 @@ async def gflow_character_list(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        chars = await client.list_characters(project)
+        with free_read():
+            chars = await client.list_characters(project)
 
     return {
         "status": "ok",
@@ -1753,6 +1755,8 @@ async def gflow_character_show(
             "Ambiguous Character Selector",
             "Provide exactly one of 'entity_id' or 'name'.",
         )
+    if name is not None:
+        check_lookup_name(name, field="name")
     log.info("mcp.tool.character_show", project=project, by="id" if entity_id else "name")
     resolved = _resolve_and_validate_profile(profile)
     if isinstance(resolved, dict):
@@ -1765,7 +1769,8 @@ async def gflow_character_show(
             profile_dir=settings.profile_subdir(resolved),
         ) as client,
     ):
-        char = await client.get_character(project, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project, entity_id=entity_id, name=name)
 
     return {"status": "ok", "project": project, "character": _character_to_dict(char)}
 
@@ -2288,18 +2293,6 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
 # still serialises browser sessions.
 
 
-def _card_dict(card: AgentInstruction) -> dict[str, Any]:
-    """One card in the stable JSON shape shared with `gflow instructions --json`."""
-    return {
-        "id": card.id,
-        "title": card.resolved_title(),
-        "enabled": card.enabled,
-        "text": card.text,
-        "image_media_ids": list(card.image_media_ids),
-        "character_ids": list(card.character_ids),
-    }
-
-
 def _ok_payload(project: str, **extra: Any) -> dict[str, Any]:
     """Standard success envelope for the instructions tools."""
     return {"status": "ok", "project_id": project, **extra}
@@ -2421,11 +2414,12 @@ async def gflow_instructions_list(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
-        brief = await client.get_agent_info(project)
+        with free_read():
+            brief = await client.get_agent_info(project)
         return _ok_payload(
             project,
             enabled=brief.enabled,
-            cards=[_card_dict(c) for c in brief.cards],
+            cards=[c.as_card() for c in brief.cards],
         )
 
     return await _run_instructions_op(
@@ -2479,7 +2473,7 @@ async def gflow_instructions_add(
         # Send the FULL card set (existing + new): patch_agent_info REPLACES the
         # brief's cards, and existing cards keep their ids via read-modify-write.
         await client.patch_agent_info(project, enabled=True, cards=(*brief.cards, card))
-        return _ok_payload(project, card=_card_dict(card))
+        return _ok_payload(project, card=card.as_card())
 
     return await _run_instructions_op(
         tool="gflow_instructions_add", profile=profile, project=project, op=_op
@@ -2524,7 +2518,7 @@ async def gflow_instructions_set_enabled(
         updated = cast("AgentInstruction", replace(card, enabled=enabled))  # pyright: ignore[reportUnnecessaryCast]
         new_cards = tuple(updated if c is card else c for c in brief.cards)
         await client.patch_agent_info(project, enabled=True, cards=new_cards)
-        return _ok_payload(project, card=_card_dict(updated))
+        return _ok_payload(project, card=updated.as_card())
 
     return await _run_instructions_op(
         tool="gflow_instructions_set_enabled", profile=profile, project=project, op=_op
@@ -2565,7 +2559,7 @@ async def gflow_instructions_rm(
         # Drop the target; send the remaining set (possibly empty -> clears it).
         new_cards = tuple(c for c in brief.cards if c is not card)
         await client.patch_agent_info(project, enabled=True, cards=new_cards)
-        return _ok_payload(project, card=_card_dict(card))
+        return _ok_payload(project, card=card.as_card())
 
     return await _run_instructions_op(
         tool="gflow_instructions_rm", profile=profile, project=project, op=_op
@@ -2656,7 +2650,7 @@ async def gflow_instructions_apply(
             )
         # Full replace: the given list is the declarative source of truth.
         await client.patch_agent_info(project, enabled=True, cards=tuple(built))
-        return _ok_payload(project, cards=[_card_dict(c) for c in built])
+        return _ok_payload(project, cards=[c.as_card() for c in built])
 
     return await _run_instructions_op(
         tool="gflow_instructions_apply", profile=profile, project=project, op=_op

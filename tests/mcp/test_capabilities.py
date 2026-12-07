@@ -37,6 +37,8 @@ _VIDEO = "generate.video"
 #: is added here, which forces the question "does the capability document still hold?".
 COMMAND_CAPABILITY: dict[str, str | None] = {
     "audio narrate": None,
+    "voice tts": None,
+    "audio generate": None,  # ElevenLabs sound generation, not a Flow capability
     "image t2i": _IMAGE,
     "image i2i": _IMAGE,
     "image generate": _IMAGE,  # bridge to t2i/i2i (#1193)
@@ -88,6 +90,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "data stats": None,
     "docs": None,
     "doctor": None,
+    "feedback": None,  # local issue draft, outside the generation lifecycle (#1803)
     "image upscale": None,
     "instructions add": None,
     "instructions apply": None,

@@ -45,7 +45,7 @@ from gflow_cli.data.queries import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import DataStoreError, SyncPartialError
+from gflow_cli.errors import AuthExpiredError, DataStoreError, SyncPartialError, WireFormatError
 from gflow_cli.observability import resolves_to_json
 
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
@@ -59,6 +59,14 @@ from gflow_cli.services.media_recovery import (
     check_media,
     download_media,
     resolve_asset,
+)
+from gflow_cli.services.project_title_sync import (
+    MAX_TITLE_PAGES,
+    TitleSyncSummary,
+    sync_titles_from_flow,
+)
+from gflow_cli.services.project_title_sync import (
+    ROUTE as TITLE_SYNC_ROUTE,
 )
 from gflow_cli.telemetry import CANONICAL_PATH_ATTR
 
@@ -1065,6 +1073,78 @@ def _sync_payload(summary: Any, *, dry_run: bool) -> dict[str, Any]:
     }
 
 
+def _serves_flow_google_com(settings: Any, profile_name: str) -> bool:
+    """Route on the host Flow served (#1799), never on a property of the account.
+
+    ``GFLOW_CLI_FLOW_HOST`` decides when it names a host; under ``auto`` the profile's last
+    observed host does. With no observation the labs sync runs, exactly as before.
+    """
+    if settings.flow_host != "auto":
+        return bool(settings.flow_host == "flow.google.com")
+    observed = profile_store.observed_host_for(profile_name)
+    return observed is not None and observed.host == "flow.google.com"
+
+
+def _title_sync_warnings(summary: TitleSyncSummary) -> list[str]:
+    warnings: list[str] = []
+    if summary.truncated:
+        warnings.append(
+            f"Flow's project listing was cut short (the {MAX_TITLE_PAGES}-page cap or a repeated "
+            "page token); projects past that point were not synced."
+        )
+    warnings.append(  # last, so the truncation warning keeps index 0
+        "Media captions and presence (ghost marks) are not synced on flow.google.com yet; "
+        "this sync covers project titles only (#1815)."
+    )
+    return warnings
+
+
+async def _run_title_sync(
+    *,
+    settings: Any,
+    profile_name: str,
+    project_ids: tuple[str, ...],
+    dry_run: bool,
+    as_json: bool,
+) -> None:
+    from gflow_cli._cli_helpers import _make_provider_dir
+
+    profile_dir = _make_provider_dir(profile_name)
+    with DataStore.open(_db_path()) as store:
+        summary = await sync_titles_from_flow(  # module-global lookup: tests monkeypatch it
+            profile_dir,
+            DataRepository(store),
+            profile_name,
+            wire_reads=settings.wire_reads,
+            project_ids=project_ids or None,
+            dry_run=dry_run,
+            on_progress=None if as_json or _logs_narrate_progress() else _echo_progress,
+        )
+    warnings = _title_sync_warnings(summary)
+    if as_json:
+        json_output.emit(
+            {
+                "status": "ok",
+                "dry_run": dry_run,
+                "mode": "titles",
+                "route": TITLE_SYNC_ROUTE,
+                "projects_listed": summary.projects_listed,
+                "pages": summary.pages,
+                "titles_written": summary.titles_written,
+                "truncated": summary.truncated,
+                "warnings": warnings,
+            }
+        )
+        return
+    for warning in warnings:
+        click.echo(f"Warning: {warning}", err=True)
+    prefix = "Sync titles (dry-run)" if dry_run else "Sync titles"
+    click.echo(
+        f"{prefix}: {summary.projects_listed} project(s) listed in {summary.pages} page(s), "
+        f"{summary.titles_written} title(s) written."
+    )
+
+
 async def _run_data_sync(
     *,
     profile: str | None,
@@ -1080,6 +1160,15 @@ async def _run_data_sync(
     # client construction (exit 11, remediation names the env var).
     ensure_prompts_stored(settings)
     profile_name = _sync_profile_name(profile)
+    if _serves_flow_google_com(settings, profile_name):
+        await _run_title_sync(
+            settings=settings,
+            profile_name=profile_name,
+            project_ids=project_ids,
+            dry_run=dry_run,
+            as_json=as_json,
+        )
+        return
     adapter = _ThreadSafeListingClient(asyncio.get_running_loop(), profile_name)
     on_progress = None if _logs_narrate_progress() else _echo_progress
     db_path = _db_path()
@@ -1106,6 +1195,19 @@ async def _run_data_sync(
     try:
         try:
             summary = await asyncio.to_thread(_sync_worker)
+        except (WireFormatError, AuthExpiredError) as exc:
+            # No host observed yet: the account may be served flow.google.com. The host hint
+            # goes first so an agent records the host instead of looping on re-login.
+            if (
+                settings.flow_host == "auto"
+                and profile_store.observed_host_for(profile_name) is None
+            ):
+                exc.remediation_hint = (
+                    "If Flow now serves this account on flow.google.com, run "
+                    f"`gflow credits user --profile {profile_name}` once to record the host, "
+                    f"then sync again. Otherwise: {exc.remediation_hint}"
+                )
+            raise
         except SyncPartialError as exc:
             # Show what DID land before the standard handler exits 34
             # (text mode only — --json emits exactly one error document).
@@ -1127,38 +1229,51 @@ async def _run_data_sync(
     "--names",
     is_flag=True,
     required=True,
-    help="Sync display names + presence (the only sync mode; explicit by design).",
+    help=(
+        "Sync display names + presence; on flow.google.com, project titles instead "
+        "(the only sync mode; explicit by design)."
+    ),
 )
 @click.option(
     "--project",
     "project_ids",
     multiple=True,
-    help="Limit the sweep to specific Flow project id(s). Repeatable.",
+    help=(
+        "Limit the sweep to specific Flow project id(s); on flow.google.com, the "
+        "projects whose titles are written. Repeatable."
+    ),
 )
 @click.option(
     "--limit",
     type=click.IntRange(1),
     default=None,
-    help="Visit at most N nameless projects (newest first).",
+    help="Visit at most N nameless projects (newest first). Not used by the flow.google.com "
+    "title sync.",
 )
 @click.option(
     "--since",
     type=click.DateTime(),
     default=None,
-    help="Only consider rows created at/after this time (e.g. 2026-08-01 or 2026-08-01T12:00:00).",
+    help=(
+        "Only consider rows created at/after this time (e.g. 2026-08-01 or "
+        "2026-08-01T12:00:00). Not used by the flow.google.com title sync."
+    ),
 )
 @click.option(
     "--all",
     "sweep_all",
     is_flag=True,
-    help="Explicit full sweep of all nameless projects (this is also the default scope).",
+    help=(
+        "Explicit full sweep of all nameless projects (this is also the default scope). "
+        "Not used by the flow.google.com title sync."
+    ),
 )
 @click.option(
     "--max-projects",
     type=click.IntRange(1),
     default=50,
     show_default=True,
-    help="Hard cap on projects visited per run.",
+    help="Hard cap on projects visited per run. Not used by the flow.google.com title sync.",
 )
 @click.option(
     "--dry-run",
@@ -1190,6 +1305,11 @@ def sync_cmd(
     complete. Writes by default; pass --dry-run to preview.
 
     Exits 34 when some projects fail (re-run continues where it left off).
+
+    On flow.google.com (GFLOW_CLI_FLOW_HOST=flow.google.com, or auto when the
+    profile's last observed host is flow.google.com) it syncs project titles
+    instead, from Flow's own project listing, with no browser; media display
+    names are not synced there.
     """
     del names, sweep_all  # required scope flag / explicit-default marker only
     is_json = as_json or output_format == OutputFormat.JSON.value

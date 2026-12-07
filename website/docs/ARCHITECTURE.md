@@ -1,6 +1,6 @@
 # Architecture
 
-This document is the steady-state reference for how `gflow-cli` is organised. The intent and sequencing live in [PLAN.md](../PLAN.md) — this file describes the **shape** that PLAN converges on.
+This document is the steady-state reference for how `gflow-cli` is organised. The intent and sequencing live in [PLAN.md](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) — this file describes the **shape** that PLAN converges on.
 
 ## Layers
 
@@ -72,7 +72,7 @@ The hexagonal target above is the steady state. The **current** package — and 
 **Phase 4 does NOT:**
 
 - Restructure existing modules beyond minimal dedup (shared CLI helpers were promoted to `gflow_cli._cli_helpers` at the package top level — kept flat to avoid a `cli.py` file / `cli/` package collision).
-- Introduce dependency-injection containers, command/query buses, or any DDD/CQRS scaffolding (deferred per [PLAN ADR #2](../PLAN.md#5-decision-log-adrs-in-miniature)).
+- Introduce dependency-injection containers, command/query buses, or any DDD/CQRS scaffolding (deferred per [PLAN ADR #2](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#5-decision-log-adrs-in-miniature)).
 
 **v0.6.0a2 module additions — auth strategy package:**
 
@@ -120,8 +120,8 @@ When the project converges on the hexagonal target above, modules graduate to la
 ## Folder layout
 
 > **Note: this document describes the TARGET architecture, not the current
-> package layout.** The current shape (per [PLAN.md § 2](../PLAN.md#2-architecture-steady-state)
-> and [ADR #2](../PLAN.md#5-decision-log-adrs-in-miniature)) is the simpler
+> package layout.** The current shape (per [PLAN.md § 2](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#2-architecture-steady-state)
+> and [ADR #2](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md#5-decision-log-adrs-in-miniature)) is the simpler
 > `src/gflow_cli/{_errors/, api/, auth/, data/, flow_selectors/, mcp/, services/, tools/,
 > ui/, worker/}` packages plus flat modules — the `cli*.py` adapters, `_cli_helpers.py`,
 > `_win_owner_only.py`, `browser_manager.py`, `chain*.py`, `composition.py`, `config.py`,
@@ -134,7 +134,7 @@ When the project converges on the hexagonal target above, modules graduate to la
 > `telemetry_upload.py`, `update_check.py` (the once-a-day
 > notice and `gflow update`'s `run_update`; its Click surface is `cli_update.py`), and
 > `winsec.py` (refreshed against `src/gflow_cli/`; `AGENTS.md` carries the same list and is the one to diff against).
-> The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_video.py` (`video assemble`), `cli_media.py`
+> The `cli*.py` adapters include `cli_audio.py` (`gflow audio`), `cli_voice.py` (`gflow voice`), `cli_video.py` (`video assemble`), `cli_media.py`
 > (`gflow media trash` / `restore`) and `cli_video_captions.py` (`video transcribe` / `video captions`);
 > their MCP twins are `mcp/audio_tools.py`, `mcp/media_trash_tools.py`, `mcp/video_assembly.py` and
 > `mcp/video_captions_tools.py`. The exit-45 credit quote gate on the flow.google.com composer
@@ -326,7 +326,7 @@ Process-boundary contextvars bind once: `correlation_id` (UUID4 per CLI invocati
 
 Format defaults to **human-readable on TTY**, **JSON when piped or `GFLOW_CLI_LOG_FORMAT=json`**. JSON exceptions use `structlog.tracebacks.ExceptionDictTransformer(show_locals=False)` so frame locals (which may contain auth cookies and signed URLs) are never serialized. TEXT exceptions are formatted by `ConsoleRenderer` with `structlog.dev.plain_traceback`, which omits frame locals; its default Rich formatter would print them.
 
-Pipes cleanly into `jq` / Loki / Datadog without configuration. See [`docs/USER_GUIDE.md` § Journey 6](USER_GUIDE.md#journey-6-read-the-structured-logs) for `jq` recipes.
+Pipes cleanly into `jq` / Loki / Datadog without configuration. See [`docs/USER_GUIDE.md` § Journey 6](USER_GUIDE.md#journey-6-reading-structured-logs-jq-recipes) for `jq` recipes.
 
 ## Incident diagnostics (shipped, v0.43.0)
 
@@ -390,7 +390,7 @@ Flow serves two composer layouts on `labs.google` via a server-side cohort that 
 
 **MCP server safety and auth boundaries (`src/gflow_cli/mcp/`):**
 
-- **No-spend policy (`mcp/server.py`, `cli.py`):** `gflow mcp run --no-spend` and `gflow serve --no-spend` set `GFLOW_MCP_NO_SPEND=1` (also read from the environment or `.env` by `no_spend_active()`). At server boot, `_register_surfaces()` calls `_apply_no_spend_policy()`, which updates MCP initialization `instructions` and removes `_SPEND_TOOLS` (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) from the tool registry so they never appear in `tools/list`. `gflow_upscale_image` stays registered and enforces its 2K-only no-spend check per call in `src/gflow_cli/mcp/tools.py`.
+- **No-spend policy (`mcp/server.py`, `cli.py`):** `gflow mcp run --no-spend` and `gflow serve --no-spend` set `GFLOW_MCP_NO_SPEND=1` (also read from the environment or `.env` by `no_spend_active()`). At server boot, `_register_surfaces()` calls `_apply_no_spend_policy()`, which updates MCP initialization `instructions` and removes `_SPEND_TOOLS` (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) from the tool registry so they never appear in `tools/list`. `gflow_upscale_image` stays registered and enforces its 2K-only no-spend check per call in `src/gflow_cli/mcp/tools.py`.
 - **Auth status contract (`cli.py::auth_status`, `mcp/tools.py::gflow_auth_status`, `mcp/auth_status_errors.py`):** `gflow_auth_status` runs the same `auth.verification` probe as `gflow auth status` and maps non-expired failures (`PROFILE_MARKER_MISSING`, `COOKIE_STORE_UNREADABLE`, `PROFILE_UNAVAILABLE`, `VERIFICATION_ERROR`) through `auth_status_error()` to typed RFC 9457 envelopes (`409` or `503` with `next_action` and `charged="no"`), reserving the `401` `AuthExpiredError` envelope for dead sessions.
 
 ## Testing topology
@@ -421,8 +421,8 @@ The dependency direction is inviolate. Everything else is preference, not religi
 
 ## See also
 
-- [PLAN.md](../PLAN.md) — phasing, exit criteria, ADRs
-- [CONTRIBUTING.md](../CONTRIBUTING.md) — TDD discipline, test categories
+- [PLAN.md](https://github.com/ffroliva/gflow-cli/blob/develop/PLAN.md) — phasing, exit criteria, ADRs
+- [CONTRIBUTING.md](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md) — TDD discipline, test categories
 - [AUTHENTICATION.md](AUTHENTICATION.md) — full auth flow lifecycle
 
 ---
@@ -454,7 +454,7 @@ The dependency direction is inviolate. Everything else is preference, not religi
 aisandbox-pa.googleapis.com  (Google's private Flow API)
 ```
 
-The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Google's separately billed Gemini / Vertex AI generation APIs are out of scope ([ROADMAP](../ROADMAP.md#out-of-scope)).
+The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvider`. Google's separately billed Gemini / Vertex AI generation APIs are out of scope ([ROADMAP](https://github.com/ffroliva/gflow-cli/blob/develop/ROADMAP.md#out-of-scope)).
 
 ## Auth strategy
 
@@ -464,33 +464,35 @@ The `Provider` interface keeps backends interchangeable. v0.1 shipped `FlowProvi
 - macOS: `~/Library/Application Support/gflow-cli/profile_default/`
 - Linux: `~/.local/share/gflow-cli/profile_default/`
 
-Subsequent commands launch a Playwright context using that profile and call REST endpoints via Playwright's HTTP client — which auto-attaches the cookies. No tokens to refresh manually, no SSO scraping. Auth is the only browser interaction users see, and it is a one-time event. One read skips the browser when it can: the credit balance (see [Reads without a browser](#reads-without-a-browser)).
+Subsequent commands launch a Playwright context using that profile and call REST endpoints via Playwright's HTTP client — which auto-attaches the cookies. No tokens to refresh manually, no SSO scraping. Auth is the only browser interaction users see, and it is a one-time event. A few reads and two writes (media trash and restore, `pGCYOe`, on wherever the direct read is; and, opt-in, `project create`) skip the browser when they can (see [Reads without a browser](#reads-without-a-browser)).
 
 See [docs/AUTHENTICATION.md](AUTHENTICATION.md) for the full lifecycle, multi-account workflows, and recovery paths.
 
 ## Reads without a browser
 
-Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), one read, the credit balance, is first made without starting Chrome. Everything else still goes through the browser: generation submits, uploads, reCAPTCHA, and every other read.
+Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit balance is first read without starting Chrome. The same wire now also carries the model catalog (`HTrJv`), media trash and restore (`pGCYOe`), the flow.google.com project list for `data sync --names` (`UpteDb`, #1799) and, with `GFLOW_CLI_WIRE_WRITES=1`, a standalone `project create` (`jHPbke`, #1798). Everything else still goes through the browser: generation submits, uploads, reCAPTCHA, and every other read.
 
 **Where it sits.** `services/credits.py::_fetch_once` calls `api/flow_wire.py::read_credits` **before** it builds a `FlowApiClient`, because building one launches Chrome. Putting the choice lower, inside the client, would launch the browser anyway. The kill switch (`GFLOW_CLI_WIRE_READS`) is checked at the same spot.
 
 **What it sends.** The profile's saved cookies, read from its own cookie file (`auth/cookies.py::read_cookies_for`: the profile's own cookie file, and on Windows its own key file, named explicitly so the user's personal Chrome jar is never read; only cookies a browser would send to `https://flow.google.com/`, kept in memory, never written back). With them: one GET of the app shell, for the page's `at` token, session id and build label, then one batchexecute POST of `nzlxg`, whose reply `CreditsInfo.from_nzlxg` already decodes for the browser path. The rules in code:
 
-- an rpcid allow-list that holds only `nzlxg` (credits), `HTrJv` (model catalog) and `pGCYOe` (media trash/restore)
+- an rpcid allow-list that holds only the reads `nzlxg` (credits), `HTrJv` (model catalog) and `UpteDb` (project list), and the writes `pGCYOe` (media trash/restore) and `jHPbke` (project create)
 - no redirect is followed and no 4xx is retried (one retry only for a connect error, when nothing reached Flow)
-- two time limits in sequence: 5 s for the cookie read, then 5 s for both requests (3 s to connect), so a read that hangs gives way to the browser after about 10 s at most
+- one deadline for the cookie read and both requests together (3 s to connect): 5 s for a read, so a read that hangs gives way to the browser after about 5 s; 15 s for the project list page (`UpteDb`) and for `jHPbke`, whose outcome is unknown once sent
 - a reject-all cookie jar, so every cookie Flow sets in a reply is dropped
 - the User-Agent of the profile's own Chrome version
 
-**Fallback.** Any failure raises `WireReadUnavailable` carrying one `WireFallbackReason` value and nothing else (no body, no exception text: replies on this wire can carry signed URLs). The service logs `credits.wire_fallback reason=<value>` and reads in the browser as before. The reasons are `signed_out_shell`, `http_401`, `http_400`, `http_error`, `unparseable`, `store_unreadable` (Chrome runs on the profile and holds the cookie file, the profile has no saved session, or the cookie read did not finish within 5 s), `no_chrome_version`, `proxy_configured`, `network`, `redirect`, `disabled`, and `unexpected` (a bug in the direct read, logged with its class name). Which path answered is logged as `credits.read source=wire|page`; the JSON result has no such field.
+**Fallback.** Any failure raises `WireReadUnavailable` carrying one `WireFallbackReason` value and nothing else (no body, no exception text: replies on this wire can carry signed URLs). The service logs `credits.wire_fallback reason=<value>` and reads in the browser as before. The reasons are `signed_out_shell`, `http_401`, `http_400`, `http_error`, `unparseable`, `store_unreadable` (Chrome runs on the profile and holds the cookie file, the profile has no saved session, or the cookie read did not finish within 5 s), `no_chrome_version`, `proxy_configured`, `network`, `redirect`, `disabled`, and `unexpected` (a bug in the direct read, logged with its class name). The model catalog (`HTrJv`) and project listing (`UpteDb`) reads add `rpc_error`: Flow answered with an in-band status code instead of a frame; an in-band status 8 (resource exhausted) raises `RateLimitError` there instead. Which path answered is logged as `credits.read source=wire|page`; the JSON result has no such field.
 
 **Not a fallback.** A profile outside `GFLOW_CLI_HOME` raises `SecurityError` before anything is read. HTTP 429 and 503 are back-pressure: they raise the browser path's own `RateLimitError` / `NetworkError` and open a throttle window for that profile (`Retry-After`, capped at 60 s; 60 s when Flow names none), because a browser read would send the same requests to a throttled account. The other knobs: [CONFIGURATION § `GFLOW_CLI_WIRE_READS`](CONFIGURATION.md#gflow_cli_wire_reads).
 
 **Per-profile state, per process.** The shell's tokens are cached, so a second read in the same process sends only the POST; any non-200 or unparseable reply drops them. A profile Flow answered signed out (no `at` in the shell, or a 401) is suppressed for 5 minutes (300 s) in that process rather than failing permanently until server restart, or lifted earlier by a Flow-authenticated `--refresh` renewal (`flow_wire.session_recovered`, including `labs_unverified` and `labs_stale` when the account is not at `/about`) or a `gflow_auth_status` / `flow_wire.health` probe that Flow accepts (`gflow doctor` runs in its own process, so it cannot affect another process); if `health()` cannot reach Flow's verdict (`store_unreadable`, `network`, proxy, throttle, unexpected), the prior signed-out mark is preserved. A browser read that succeeds does not lift it immediately, because the cookies the direct read sends are unchanged. One lock per profile keeps concurrent reads to one shell GET. One profile's state never affects another's.
 
-**Where it is off.** On macOS by default, where reading Chrome's cookies can raise a Keychain prompt; while any proxy is configured (`GFLOW_CLI_BROWSER_PROXY`, or an environment/system proxy found by `urllib.request.getproxies()`), so the cookies never leave from a different address than the browser's; and wherever `GFLOW_CLI_WIRE_READS=0`. The account risk of using the saved session outside Chrome is written up in [KNOWN_ISSUES](KNOWN_ISSUES.md#the-direct-credits-read-uses-the-profiles-saved-google-session-outside-chrome).
+**Where it is off.** On macOS by default, where reading Chrome's cookies can raise a Keychain prompt; while any proxy is configured (`GFLOW_CLI_BROWSER_PROXY`, or an environment/system proxy found by `urllib.request.getproxies()`), so the cookies never leave from a different address than the browser's; and wherever `GFLOW_CLI_WIRE_READS=0`. The direct project create is switched by `GFLOW_CLI_WIRE_WRITES` alone, so `GFLOW_CLI_WIRE_READS=0` does not stop it. The account risk of using the saved session outside Chrome is written up in [KNOWN_ISSUES](KNOWN_ISSUES.md#the-direct-credits-read-uses-the-profiles-saved-google-session-outside-chrome).
 
-**Plain-function module.** `flow_wire` exposes direct-RPC functions consumed by `services/credits.py` (`nzlxg`), `services/doctor.py` and `services/model_catalog.py` (`HTrJv`, #1550 / #1375 — cached per profile for 24 h as parsed family fields under `GFLOW_CLI_HOME` with owner-only permissions; generation paths read at most that local snapshot and never hit the network or launch a browser for catalog reads), and `services/media_trash.py` (`pGCYOe`, #1363). Keeping `flow_wire` as plain functions avoids a speculative `FlowReader` protocol until a second transport implementation exists.
+**Plain-function module.** `flow_wire` exposes direct-RPC functions consumed by `services/credits.py` (`nzlxg`), `services/doctor.py` and `services/model_catalog.py` (`HTrJv`, #1550 / #1375 — cached per profile for 24 h as parsed family fields under `GFLOW_CLI_HOME` with owner-only permissions; generation paths read at most that local snapshot and never hit the network or launch a browser for catalog reads), `services/media_trash.py` (`pGCYOe`, #1363), `services/project_title_sync.py` (`UpteDb`, #1799; it has no browser fallback: an unavailable read exits with `charged: no`), and `cli_project.py::_direct_create` (`jHPbke`, #1798, only with `GFLOW_CLI_WIRE_WRITES=1`). Keeping `flow_wire` as plain functions avoids a speculative `FlowReader` protocol until a second transport implementation exists.
+
+**Writes.** `jHPbke`, which is not safe to send twice, falls back to the browser only when nothing was created: a stop before the request is sent, or a definite refusal (an HTTP 4xx other than 429, an RPC error whose codes are all 3, 7 or 16). Once the request may have reached Flow it is never retried through the browser: it answers a lost, timed-out or unreadable reply with `RpcResponseUnavailableError` (exit 7, `charged: no`, `next_action: reconcile`), and a throttle (HTTP 429, RPC code 8) is a `RateLimitError` with no fallback. `pGCYOe` is idempotent (it sets an archived flag), so its fallback after a lost reply is safe; an RPC error from it is a `FlowApiError` with no fallback. A new direct write that is not safe to send twice follows the `jHPbke` rule.
 
 ## Browser use — current architecture
 
@@ -505,7 +507,7 @@ used only where it is strictly necessary.
   reCAPTCHA Enterprise token, and the request goes to Flow over direct HTTP. A refusal Flow
   reports as `PUBLIC_ERROR_UNUSUAL_ACTIVITY`, which is not billed, is retried once from a new
   headless browser process ([KNOWN_ISSUES](KNOWN_ISSUES.md)). The evidence is
-  [the direct video and headless mint spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
+  [the direct video and headless mint spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md):
   15/15 headless cold mints accepted on two accounts (30/30 counting both visibilities), and headless and headed video submits
   accepted 6/6 each on fresh browsers.
 - **Video extend on flow.google.com drives Flow's page headless.** It is a UI surface, but a
@@ -561,7 +563,7 @@ shell carries no `at`. Caveats and controls:
 Until v0.108.0 every generation drove Flow's page in a headed Chrome window: reCAPTCHA
 Enterprise rejected the earlier headless approaches, and the UI transport was the only path that
 produced a video. v0.108.0 measured a headless mint as accepted and moved the measured request
-shapes to direct HTTP ([spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md),
+shapes to direct HTTP ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md),
 [#1371](https://github.com/ffroliva/gflow-cli/issues/1371)). This section records the earlier
 design and why it was chosen; it does not describe the current product.
 

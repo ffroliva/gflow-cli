@@ -11,20 +11,32 @@ The anonymization map here is the sibling of the FORBIDDEN patterns in
 ``check_website_docs_pii.py``: this produces clean output, that proves it clean.
 Keep the two in sync.
 
+Relative links are resolved against the canonical file: a link to a published page becomes
+a site-relative path, and a link to any other repository file or directory becomes an absolute
+GitHub URL on ``develop``, the default branch. ``--check`` reports, as ``UNRESOLVED-LINK``, any
+published page that still holds a relative link resolving to no published file.
+
 Usage:
     python scripts/ci/generate_website_docs.py           # write the mirror
-    python scripts/ci/generate_website_docs.py --check    # CI: fail on any drift
+    python scripts/ci/generate_website_docs.py --check    # CI: check drift, orphans, links
 """
 
 from __future__ import annotations
 
+import bisect
+import html
+import os
+import posixpath
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 _REPO = Path(__file__).resolve().parents[2]
 _DOCS = _REPO / "docs"
 _WEB = _REPO / "website" / "docs"
+_GITHUB_REPO = "https://github.com/ffroliva/gflow-cli"
 
 # Pages authored directly for the site (nav landing/onboarding) — NOT mirrors of
 # canonical, so never regenerated or diffed. `index.md` has a canonical namesake
@@ -59,17 +71,6 @@ TOKEN_SUBS: tuple[tuple[re.Pattern[str], str], ...] = (
 # maintainer's email in SECURITY's reporting table becomes actionable GitHub
 # private-reporting steps, not a placeholder address.
 FILE_OVERRIDES: dict[str, tuple[tuple[str, str], ...]] = {
-    # The RPC catalog is a contributor reference and is not mirrored; link it on GitHub.
-    "E2E_TESTING.md": (
-        (
-            "](FLOW_WIRE_RPCS.md)",
-            "](https://github.com/ffroliva/gflow-cli/blob/main/docs/FLOW_WIRE_RPCS.md)",
-        ),
-        (
-            "](superpowers/spikes/",
-            "](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/",
-        ),
-    ),
     # The privacy notice must name its controller; the site names the public handle, not
     # the private name the token pass would otherwise mangle into "your.name Oliva".
     "TELEMETRY.md": (
@@ -114,51 +115,286 @@ def _source_for(dest_name: str) -> Path | None:
     return None
 
 
-_GITHUB_DOCS_BLOB = "https://github.com/ffroliva/gflow-cli/blob/main/docs/"
+_MD_UNESCAPE = re.compile(
+    r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])"
+    r"|(&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
+)
 
 
-def _rewrite_root_doc_links(text: str) -> str:
-    """Repo-root canonical files (KNOWN_ISSUES.md) link sibling docs as
-    ``docs/X.md``; mirrored into ``website/docs/`` that resolves to a
-    nonexistent ``docs/docs/`` path (#507). Targets that are themselves
-    mirrored become sibling-relative links; everything else (release
-    evidence, recon specs, plans — deliberately unpublished) becomes an
-    absolute GitHub link so the published page never 404s."""
+def _unescape_md(value: str) -> str:
+    return _MD_UNESCAPE.sub(
+        lambda m: m[1] if m[1] is not None else html.unescape(m[2]),
+        value,
+    )
 
-    def repl(match: re.Match[str]) -> str:
-        target = match.group(1)
-        path_part = target.split("#", 1)[0]
-        if "/" not in path_part and (_WEB / path_part).is_file():
-            return f"]({target})"
-        return f"]({_GITHUB_DOCS_BLOB}{target})"
 
-    return re.sub(r"\]\(docs/([^)]+)\)", repl, text)
+_FENCE = re.compile(r"^[ \t>]*(`{3,}|~{3,})")
+# A fence opens only on a header superfences accepts; a header it rejects is text, and reading
+# one differently shifts how the fences after it pair. Its two passes, ported: the header shape
+# (RE_NESTED_FENCE_START), a language and then {attrs} or options each ending at a space or the
+# end of the line, and then each option read again (RE_OPTIONS) and checked against the three
+# the site's highlighter accepts. Text between options that is not one is ignored. Like the
+# superfences regex it ports, rejecting a header of many quoted options takes exponential time;
+# the renderer takes as long, so the site build stalls on such a page before this check does.
+_FENCE_INFO = re.compile(
+    r"[ \t]*(?:\.?[\w#.+-]+(?=[ \t]|$))?(?:[ \t]*\{[^\n]*\}|(?P<options>(?:[ \t]*"
+    r"[a-zA-Z][a-zA-Z0-9_]*(?:=([\"']).*?\2)?(?=[ \t]|$))+))?[ \t]*"
+)
+_OPTION = re.compile(r"([a-zA-Z][a-zA-Z0-9_]*)(?:=([\"'])(.*?)\2)?")
+# A bare option takes its own name as its value; title takes any value, linenums is checked by
+# prefix only.
+_OPTION_VALUE = {
+    "title": re.compile(""),
+    "hl_lines": re.compile(r"\d+(?:-\d+)?(?:[ \t]+\d+(?:-\d+)?)*$"),
+    "linenums": re.compile(r"\d"),
+}
+# A code span on one line, not opened by an escaped backtick: a stray backtick in a table row or
+# a heading must not swallow the lines after it. A multi-line span is scanned as prose (loudly).
+_CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^`\n]|`(?!\1))*?(?<!`)\1(?!`)")
+# An inline link's destination, bracketed or bare, tried in that order; then ")" or a title.
+_INLINE_DEST = (
+    re.compile(r"\]\([ \t]*<([^<>\n]*)>"),
+    re.compile(r"\]\([ \t]*((?:[^\s()\\]|\\.|\((?:[^\s()]|\([^\s()]*\))*\))+)"),
+)
+_INLINE_CLOSE = re.compile(r"[ \t]*\)")
+# Any whitespace before the title, but no blank line (spaces and tabs only): it ends the paragraph.
+_TITLE_OPEN = re.compile(r"(?:[^\S\r\n]|(?:\r\n?|\n)(?![ \t]*(?:[\r\n]|$)))+([\"'])")
+# A title ends at the first closing quote on its line followed by ")", so it may hold quotes and
+# ")". Every such end is found once and bisected: a lazy title regex would rescan the rest of
+# its line once per "](", which is quadratic on a line of unclosed titles.
+_TITLE_END = re.compile(r"([\"'])[ \t]*\)")
+# A definition ends at its optional title; text after the destination makes the line prose.
+_REF_DEF = re.compile(
+    r"^[ \t>]*\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))"
+    # Titles are greedy, as Python-Markdown reads them: "a "b" c" and (see (x)) are one title.
+    r"(?:[ \t]+(?:\"[^\n]*\"|'[^\n]*'|\([^\n]*\)))?[ \t]*$",
+    re.MULTILINE,
+)
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+# Served with an image type from raw/; SVG is left out because GitHub serves it as plain text.
+_RAW_IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"})
+
+
+def _blank(m: re.Match[str]) -> str:
+    return " " * len(m[0])
+
+
+def _blank_comments(text: str) -> str:
+    # str.find, not a lazy regex: an unclosed "<!--" would rescan to the end once per opener.
+    # Newlines go too: a comment opened mid-line does not start a new line where it closes.
+    out: list[str] = []
+    i = 0
+    while (start := text.find("<!--", i)) != -1 and (end := text.find("-->", start + 4)) != -1:
+        out += [text[i:start], " " * (end + 3 - start)]
+        i = end + 3
+    return "".join(out) + text[i:]
+
+
+def _mask(text: str) -> str:
+    """Blank fenced code, HTML comments and code spans in place, so offsets still index ``text``.
+
+    shortcut: matches what the docs use, not full Markdown. Indented code, admonition bodies,
+    multi-line code spans, a code span opened after an escaped backslash or holding another
+    backtick run, unused or malformed reference definitions, raw HTML blocks, an escaped ``\\[``
+    and a ``](`` in prose with no link text are scanned as links, so a link-shaped example there
+    is rewritten or fails ``--check`` loudly. Missed without a warning: a link whose ``](`` and
+    destination sit on two lines, parentheses nested three deep, a destination with an
+    unbracketed space, a link between an inline ``<!-->`` (an empty comment to the renderer) and
+    a later ``-->``, a link after a ``<!--`` opened mid-line and not closed in its block (the
+    renderer shows that opener as text), an ``href`` in raw HTML, an inline title that continues
+    onto the next line, and an inline link with a parenthesized or unterminated title, which the
+    site renders broken anyway. Upgrade only when a page needs one
+    of these. A fence opened inside an HTML comment and closed after it is masked on purpose: the
+    site's superfences renders the lines between as a code block.
+    """
+    # Code spans first, so a backticked `<!--` does not open a comment.
+    # Markdown breaks lines at "\n", "\r\n" and a bare "\r"; splitlines() also breaks at form feeds.
+    lines = re.findall(r"[^\r\n]*(?:\r\n?|\n)?", text)
+    return _blank_comments(_CODE_SPAN.sub(_blank, _mask_fences(lines)))
+
+
+def _mask_fences(lines: list[str]) -> str:
+    # Follows superfences' own scanner (search_nested): a fence is masked only once it closes. A
+    # line that abandons it is consumed, and scanning resumes after it; a fence still open at the
+    # end of the file masks nothing. Markdown expands tabs to stops of four before superfences
+    # reads a line, so the rules read expanded copies and the masking keeps the original text.
+    out = list(lines)
+    view = [line.expandtabs(4) for line in lines]
+    i = 0
+    while i < len(lines):
+        m = _FENCE.match(view[i])
+        if not m or not _opens_fence(view[i][m.end() :].rstrip("\r\n")):
+            i += 1
+            continue
+        found = _fence_end(view, i, m)
+        if found is None:
+            break
+        end, closed = found
+        if closed:
+            out[i : end + 1] = (re.sub(r"[^\r\n]", " ", line) for line in lines[i : end + 1])
+        i = end + 1
+    return "".join(out)
+
+
+def _opens_fence(header: str) -> bool:
+    shape = _FENCE_INFO.fullmatch(header)
+    if not shape:
+        return False
+    # A repeated option keeps its last value, as superfences collects them into a dict.
+    values = {o[1]: o[3] if o[2] else o[1] for o in _OPTION.finditer(shape["options"] or "")}
+    return all(k in _OPTION_VALUE and _OPTION_VALUE[k].match(v) for k, v in values.items())
+
+
+def _fence_end(lines: list[str], start: int, opener: re.Match[str]) -> tuple[int, bool] | None:
+    # The line that closes the fence (True) or abandons it (False); None if it runs to the end.
+    prefix = lines[start][: opener.start(1)]
+    width, depth = len(prefix), prefix.count(">")
+    closer = re.compile(re.escape(opener[1]) + r"[ \t]*$")
+    blank = False
+    for j in range(start + 1, len(lines)):
+        line = lines[j].rstrip("\r\n")
+        k = 0
+        while k < min(width, len(line)) and line[k] in " \t>":
+            k += 1
+        ws, content = line[:k], line[k:]
+        level = ws.count(">")
+        if level > depth:
+            return j, False
+        # Python-Markdown empties a line of only spaces before superfences reads it.
+        if not line.strip(" \t") or not (content if depth else content.strip()):
+            blank = True
+            continue
+        # ws is capped at the opener's width, so this is a shorter prefix; in a quote a shallower
+        # one of the same width continues the fence until a blank line.
+        if len(ws) < width:
+            return j, False
+        if blank and level < depth:
+            return j, False
+        if closer.match(content):
+            return j, True
+        blank = False
+    return None
+
+
+def _inline_links(text: str) -> Iterator[tuple[int, int, int]]:
+    """Yield the start, and the destination's span, of each inline link, left to right."""
+    ends: dict[str, list[tuple[int, int]]] = {'"': [], "'": []}
+    for m in _TITLE_END.finditer(text):
+        ends[m[1]].append(m.span())
+    newlines = [m.start() for m in re.finditer("\n", text)]
+    pos = 0
+    while (o := text.find("](", pos)) != -1:
+        pos = o + 1
+        for dest in _INLINE_DEST:
+            if (m := dest.match(text, o)) and (end := _link_end(text, m.end(), ends, newlines)):
+                yield o, *m.span(1)
+                pos = end
+                break
+
+
+def _link_end(
+    text: str, i: int, ends: dict[str, list[tuple[int, int]]], newlines: list[int]
+) -> int:
+    """Where the link whose destination ends at ``i`` ends, or 0 when it is not a link."""
+    if close := _INLINE_CLOSE.match(text, i):
+        return close.end()
+    if not (title := _TITLE_OPEN.match(text, i)):
+        return 0
+    quotes = ends[title[1]]
+    k = bisect.bisect_left(quotes, (title.end(), 0))
+    line = bisect.bisect_left(newlines, title.end())
+    if k == len(quotes) or (line < len(newlines) and quotes[k][0] > newlines[line]):
+        return 0
+    return quotes[k][1]
+
+
+def _relative_links(text: str) -> Iterator[tuple[int, int, str]]:
+    masked = _mask(text)
+    defs = list(_REF_DEF.finditer(masked))
+    def_lines = {m.start() for m in defs}  # A definition's title is not a link of its own.
+    spans = [
+        (s, e) for o, s, e in _inline_links(masked) if masked.rfind("\n", 0, o) + 1 not in def_lines
+    ]
+    spans += [m.span(1 if m[1] is not None else 2) for m in defs]
+    hits = []
+    for s, e in spans:
+        t = text[s:e]
+        decoded = _unescape_md(t)  # `&#58;` and `&#47;` hide a scheme or a leading '/'.
+        if not t or decoded.startswith("/") or _SCHEME.match(decoded):
+            continue
+        try:
+            urlsplit(decoded)
+        except ValueError:  # Not a usable URL: leave it as written.
+            continue
+        hits.append((s, e, t))
+    yield from sorted(hits)
+
+
+def _site_files() -> set[str]:
+    # URLs are case-sensitive even on Windows (docs/INDEX.md and the bespoke index.md).
+    return {p.relative_to(_WEB).as_posix() for p in _WEB.rglob("*") if p.is_file()}
+
+
+def _existing(path: Path) -> Path | None:
+    """The resolved path if it exists exactly as spelled. Windows also matches another case, an 8.3
+    short name or a trailing dot, which the published site and Linux CI do not, so those name no
+    file. ``_REPO`` is resolved and the repository tracks no symlinks, so a real file compares
+    equal."""
+    resolved = path.resolve()
+    if not resolved.exists() or str(resolved) != os.path.normpath(path):
+        return None
+    return resolved
+
+
+def _site_link(target: str, source_dir: Path, dest_dir: Path, published: dict[Path, Path]) -> str:
+    decoded = _unescape_md(target)  # Before splitting: `&#47;` holds a '#' that is not a fragment.
+    url = urlsplit(decoded)
+    site_path = url.path
+    if site_path:
+        decoded_path = unquote(site_path)
+        canonical = _existing(source_dir / decoded_path)
+        destination = published.get(canonical) if canonical else None
+        if destination is not None:
+            site_path = quote(posixpath.relpath(destination.as_posix(), dest_dir.as_posix()))
+        elif canonical is not None:
+            if not canonical.is_relative_to(_REPO):
+                return target
+            kind = "tree" if canonical.is_dir() else "blob"
+            if canonical.suffix.lower() in _RAW_IMAGES:
+                kind = "raw"  # A blob URL is a GitHub page, which an image link cannot display.
+            path = quote(canonical.relative_to(_REPO).as_posix())
+            suffix = decoded.removeprefix(url.path)  # Keep GitHub's query and fragment verbatim.
+            # develop: the default branch, which the site deploys from and this script checks.
+            return f"{_GITHUB_REPO}/{kind}/develop/{path}{suffix}"
+        elif _existing(dest_dir / decoded_path) not in published:
+            return target  # Leave the unresolved destination intact for --check.
+    return url._replace(path=site_path, fragment=re.sub("-{2,}", "-", url.fragment)).geturl()
 
 
 def render(dest_name: str, source_text: str) -> str:
-    """Apply per-file overrides, root-link rewriting, then the global token map."""
+    """Apply per-file overrides, resolve published links, then anonymize."""
     text = source_text
     for old, new in FILE_OVERRIDES.get(dest_name, ()):
         if old not in text:
             msg = f"{dest_name}: override target not found (canonical changed?): {old[:60]!r}"
             raise ValueError(msg)
         text = text.replace(old, new)
-    if _source_for(dest_name) == _REPO / dest_name:
-        text = _rewrite_root_doc_links(text)
-    else:
-        # docs/X.md links a mirrored root file as ../NAME.md; on the site it is a sibling.
-        text = re.sub(
-            r"\]\(\.\./([^/)#?]+\.md)",
-            lambda m: f"]({m.group(1)}" if (_WEB / m.group(1)).is_file() else m.group(0),
-            text,
-        )
-    # MkDocs' toc slug collapses a run of hyphens that GitHub keeps (`Ports & adapters` is
-    # `ports--adapters` on GitHub, `ports-adapters` on the site). Relative links only.
-    text = re.sub(
-        r"\]\((?!https?:)([^)#\s]*)#([^)\s]+)\)",
-        lambda m: f"]({m.group(1)}#{re.sub('-{2,}', '-', m.group(2))})",
-        text,
-    )
+    source = _source_for(dest_name) or _DOCS / dest_name
+    dest_dir = (_WEB / dest_name).parent
+    published: dict[Path, Path] = {}
+    for name in _site_files():
+        destination = _WEB / name
+        published[destination] = destination
+        if canonical := _source_for(name):
+            published[canonical] = destination
+    pieces = []
+    previous = 0
+    for start, end, target in _relative_links(text):
+        pieces.append(text[previous:start])
+        pieces.append(_site_link(target, source.parent, dest_dir, published))
+        previous = end
+    pieces.append(text[previous:])
+    text = "".join(pieces)
     for pattern, repl in TOKEN_SUBS:
         text = pattern.sub(repl, text)
     return text
@@ -171,7 +407,7 @@ def _mirrored_targets() -> list[Path]:
     for path in sorted(_WEB.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in (".md", ".html"):
             continue
-        if _source_for(path.name) is not None:
+        if _source_for(path.relative_to(_WEB).as_posix()) is not None:
             targets.append(path)
     return targets
 
@@ -197,14 +433,27 @@ def _nav_orphans() -> list[str]:
     return sorted(p.name for p in _WEB.glob("*.md") if p.name not in nav and p.name != "index.md")
 
 
+def _unresolved_relative_links() -> Iterator[str]:
+    site_files = _site_files()
+    for page in sorted(_WEB.rglob("*.md")):
+        text = page.read_text(encoding="utf-8")
+        for start, _, target in _relative_links(text):
+            path = unquote(urlsplit(_unescape_md(target)).path)
+            parent = page.parent.relative_to(_WEB).as_posix()
+            if path and posixpath.normpath(posixpath.join(parent, path)) not in site_files:
+                line = text.count("\n", 0, start) + 1
+                yield f"UNRESOLVED-LINK: {page.relative_to(_REPO).as_posix()}:{line}: {target}"
+
+
 def main(argv: list[str]) -> int:
     check = "--check" in argv
     drift: list[str] = []
     written = 0
     for dest in _mirrored_targets():
-        source = _source_for(dest.name)
+        name = dest.relative_to(_WEB).as_posix()
+        source = _source_for(name)
         assert source is not None  # _mirrored_targets guarantees it
-        rendered = render(dest.name, source.read_text(encoding="utf-8"))
+        rendered = render(name, source.read_text(encoding="utf-8"))
         current = dest.read_text(encoding="utf-8")
         if rendered == current:
             continue
@@ -216,7 +465,8 @@ def main(argv: list[str]) -> int:
 
     if check:
         orphans = _nav_orphans()
-        if drift or orphans:
+        unresolved = list(_unresolved_relative_links())
+        if drift or orphans or unresolved:
             if drift:
                 print("website/docs mirror is stale — regenerate with:")
                 print("  python scripts/ci/generate_website_docs.py")
@@ -224,8 +474,13 @@ def main(argv: list[str]) -> int:
                     print(f"  DRIFT: {d}")
             for o in orphans:
                 print(f"  NAV-ORPHAN: {o} is published but absent from website/mkdocs.yml nav")
+            for problem in unresolved:
+                print(problem)
             return 1
-        print(f"website/docs mirror in sync ({len(_mirrored_targets())} files), nav complete.")
+        print(
+            f"website/docs mirror in sync ({len(_mirrored_targets())} files), nav complete, "
+            "relative links resolved."
+        )
         return 0
     print(f"Regenerated {written} website/docs file(s) from canonical.")
     return 0

@@ -73,6 +73,7 @@ def test_no_spend_removes_both_generate_tools(
     assert "gflow_list_models" in names
     assert "gflow_video_assemble" in names
     assert "gflow_narrate" in names
+    assert "gflow_voice_tts" in names
     assert "gflow_upscale_image" in names
 
 
@@ -140,6 +141,19 @@ async def test_guide_matches_no_spend_registry(
     assert "### gflow_extend_video" not in guide
     assert "gflow_auth_status" in guide
     assert "NO-SPEND mode" in (registered_server.server.instructions or "")
+
+
+@pytest.mark.asyncio
+async def test_the_no_spend_guide_names_every_removed_tool(
+    registered_server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.mcp.resources import mcp_guide
+
+    monkeypatch.setenv("GFLOW_MCP_NO_SPEND", "1")
+    registered_server._apply_no_spend_policy()
+    guide = await mcp_guide()
+    missing = [name for name in registered_server._SPEND_TOOLS if f"`{name}`" not in guide]
+    assert missing == []
 
 
 @pytest.mark.asyncio

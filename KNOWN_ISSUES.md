@@ -486,7 +486,7 @@ full-page media-library UI (#174) can fail earlier at `mode_switch_trigger`.
 
 ### Fresh generations may record without a `display_name` (async Flow caption)
 
-- **Status:** Mitigated — remedies shipped via [#543](https://github.com/ffroliva/gflow-cli/issues/543) and [#542](https://github.com/ffroliva/gflow-cli/issues/542)
+- **Status:** Mitigated on the labs caption path — remedies shipped via [#543](https://github.com/ffroliva/gflow-cli/issues/543) and [#542](https://github.com/ffroliva/gflow-cli/issues/542); open on an account served flow.google.com, where gflow cannot backfill captions yet ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815))
 - **Affected:** UUID `--ref` / frame references to *just-generated* assets (v0.58.0+)
 
 Flow computes an asset's caption (`displayName`) asynchronously server-side, so
@@ -497,9 +497,12 @@ fallback instead — correct but a duplicate upload. Also by design, rows
 recorded before v0.58.0 and all rows under
 `GFLOW_CLI_HISTORY_PROMPTS=redacted` have no stored name. **Remedies:**
 `gflow data sync --names` (#543) backfills names credit-free from the Flow
-listing endpoint (privacy-gated to `store` history mode), and `gflow doctor`
-(#542) surfaces the affected-row count. Freshly generated rows whose caption
-has not landed yet stay nameless until the next sync sweep.
+listing endpoint on labs.google (privacy-gated to `store` history mode), and
+`gflow doctor` (#542) surfaces the affected-row count. On labs.google, freshly
+generated rows whose caption has not landed yet stay nameless until the next
+sync sweep. On an account served flow.google.com, the sync updates project
+titles only and does not backfill asset captions, so those rows stay nameless
+after a sync; gflow cannot drive caption sync there yet (#1815).
 
 ### `gflow run --config` references cannot resume (#913)
 
@@ -795,8 +798,7 @@ endpoint, a different surface from the `labs.google` tRPC API.
 > because it sends cookies but not that token. The `gflow scene` groundwork now
 > fetches+caches the token and attaches the Bearer to the **`page.request` REST
 > path** (`_post_json` / `_patch_json`, host-scoped to `aisandbox-pa`) so
-> `uploadImage` / `scenes` / `commit` authenticate — see
-> [`docs/superpowers/plans/2026-05-31-l0-bearer-pivot.md`](docs/superpowers/plans/2026-05-31-l0-bearer-pivot.md).
+> `uploadImage` / `scenes` / `commit` authenticate.
 > **Live-verified 2026-05-31:** REST `uploadImage` returns 200
 > (`tests/e2e/test_aisandbox_auth_live.py`, credit-free).
 > **Liberating follow-up:** the same Bearer likely unlocks the `evaluate_fetch`
