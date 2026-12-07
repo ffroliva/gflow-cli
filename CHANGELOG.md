@@ -55,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the #974 remediation hint; nothing is minted or sent. A read that fails or answers anything
   else leaves the request to Flow, as before. A project read as found is not read again in the
   same process.
+- **`gflow video upscale` and `gflow image upscale` on flow.google.com end with exit 23 when a
+  control does not respond ([#1868](https://github.com/ffroliva/gflow-cli/issues/1868)).** A
+  download button or grid tile that Flow shows but that does not take a click within 10 s (for
+  example, a clip editor that has not finished loading) raised a raw Playwright timeout and exit 1.
+  It now raises `UiSelectorDriftError` (exit 23, `charged: no`, `next_action: retry`), whose remediation says nothing was
+  submitted and the command can be re-run.
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
