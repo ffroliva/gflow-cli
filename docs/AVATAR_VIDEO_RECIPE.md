@@ -160,6 +160,14 @@ With the MCP server connected (`gflow mcp setup`), an assistant such as Claude C
 
 > Create a character called Avalyn from a front-on portrait, give her the Sulafat voice, and make three 5 to 6 second takes from three angles where she introduces gflow. Cap each take at 18 credits, check the lip sync of every take, and join them.
 
+## Related
+
+- [Characters](CHARACTER.md): how Flow characters are created, listed and attached.
+- [Referencing assets](REFERENCE_STRATEGIES.md): `--reference-entity` against `@Name` mentions and `--ref` files.
+- [MCP server](MCP.md): connecting Claude Code, Cursor, Codex or VS Code.
+- [The video-production skill](https://github.com/ffroliva/gflow-cli/blob/main/skills/video-production/SKILL.md): the full rule set for multi-shot and dialogue videos that this recipe follows.
+- [gflow-cli-remotion](https://github.com/ffroliva/gflow-cli-remotion): the overlay composition and the other gflow-cli films.
+
 ## When something goes wrong
 
 | Symptom | Cause and fix |
