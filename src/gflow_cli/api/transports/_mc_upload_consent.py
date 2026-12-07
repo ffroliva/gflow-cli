@@ -23,9 +23,10 @@ _POLL_S = 0.5
 VIDEO_CONSENT_REMEDIATION = (
     "Accept it once in Chrome on this gflow profile: with no gflow command using the "
     "profile (a running `gflow serve` or `gflow mcp run` counts), start Chrome with "
-    "`--user-data-dir=<profile_dir>` (`gflow auth list --json` shows `profile_dir`; on macOS "
-    "and Linux add `--password-store=basic` so Chrome can read gflow's saved sign-in, #222, "
-    "Chrome ignores it on Windows), upload a video on flow.google.com by hand and accept "
+    "`--user-data-dir=<profile_dir>` (`gflow auth list --json` shows `profile_dir`; on Linux "
+    "add `--password-store=basic`, and on macOS add `--password-store=basic "
+    "--use-mock-keychain` so Chrome can read gflow's saved sign-in, #222, #1787; Chrome "
+    "ignores both on Windows), upload a video on flow.google.com by hand and accept "
     "the one-time 'rights to use this video' dialog; do not sign in again in that window, "
     "which would break gflow's saved sign-in. Flow keeps the video acceptance in the "
     "browser profile, not on your Google account (reported on #1540), so accepting it in "
