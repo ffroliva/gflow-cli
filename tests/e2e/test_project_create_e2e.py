@@ -28,11 +28,17 @@ import structlog
 from click.testing import CliRunner
 
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.submit_policy import not_sent
 from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports.direct_http import DirectHttpTransport
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode
 from gflow_cli.cli import main
 from gflow_cli.config import Settings, reset_settings
-from gflow_cli.errors import BrowserSessionClosedError, TransportTimeoutError
+from gflow_cli.errors import (
+    BrowserSessionClosedError,
+    InsufficientCreditsError,
+    TransportTimeoutError,
+)
 from gflow_cli.json_output import error_payload
 from gflow_cli.mcp import tools as mcp_tools
 
@@ -202,8 +208,18 @@ async def test_mcp_image_without_a_project(e2e_profile_dir: Path, auto_host: Non
 
 
 def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -> None:
-    """Every FlowApiClient in this process aborts a video submit before it leaves Chrome."""
+    """Every FlowApiClient in this process aborts a video submit before it leaves Chrome.
+
+    The direct route posts from Python, not from Chrome, so a Chrome route cannot stop it:
+    it is ended as not sent, and the retry loop takes the UI path the route aborts (#559,
+    where the direct post billed a clip on each of three nights).
+    """
     original = FlowApiClient.__aenter__
+
+    async def no_direct_video(self: DirectHttpTransport, **_kwargs: Any) -> None:
+        raise not_sent("e2e_blocks_the_direct_video_submit")
+
+    monkeypatch.setattr(DirectHttpTransport, "generate_video", no_direct_video)
 
     async def enter(self: FlowApiClient) -> FlowApiClient:
         client = await original(self)
@@ -226,6 +242,10 @@ def _abort_video_submits(monkeypatch: pytest.MonkeyPatch, captured: list[str]) -
     monkeypatch.setattr(FlowApiClient, "__aenter__", enter)
 
 
+#: Flow replaces the submit control when the balance is short, so no submit can be reached.
+_NO_CREDITS = "the profile's Veo balance is short of the default model (exit 37, not charged)"
+
+
 def _created_a_project(capture: structlog.testing.LogCapture) -> bool:
     events = {str(e.get("event")) for e in capture.entries}
     return "migrated.project_created" in events
@@ -246,8 +266,11 @@ async def test_video_without_a_project_reaches_the_submit(
     )
 
     async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
-        with pytest.raises(TransportTimeoutError):
-            await client.generate_video(req=req, poll_timeout_s=20.0, download=False)
+        try:
+            with pytest.raises(TransportTimeoutError):
+                await client.generate_video(req=req, poll_timeout_s=20.0, download=False)
+        except InsufficientCreditsError:
+            pytest.skip(_NO_CREDITS)
 
     assert captured, "no video submit was attempted"
     assert _created_a_project(install_log_capture)
@@ -275,5 +298,7 @@ async def test_mcp_video_without_a_project_reaches_the_submit(
     )
 
     assert result["status"] != "completed", result
+    if result.get("error", {}).get("exit_code") == 37:
+        pytest.skip(_NO_CREDITS)
     assert captured, f"no video submit was attempted: {result}"
     assert _created_a_project(install_log_capture)
