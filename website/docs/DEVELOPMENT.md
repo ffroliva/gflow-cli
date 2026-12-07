@@ -1,5 +1,5 @@
 ---
-description: "The gflow-cli development process for contributors: branching model, pull request protocol, quality and end-to-end gates, and the signed release pipeline."
+description: "The gflow-cli development process for contributors: branching model, pull request protocol, quality and end-to-end gates, and the release pipeline."
 ---
 
 # Development Workflow

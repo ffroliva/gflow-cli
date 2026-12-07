@@ -146,7 +146,7 @@ DESCRIPTIONS: dict[str, str] = {
     ),
     "DEVELOPMENT.md": (
         "The gflow-cli development process for contributors: branching model, pull request "
-        "protocol, quality and end-to-end gates, and the signed release pipeline."
+        "protocol, quality and end-to-end gates, and the release pipeline."
     ),
     "E2E_TESTING.md": (
         "How gflow-cli tests against the live Google Flow API: the layered strategy, the cost of "
@@ -223,25 +223,38 @@ def _front_matter(dest_name: str) -> str:
     """The YAML front matter carrying ``dest_name``'s description, or "" when it has none."""
     if dest_name not in DESCRIPTIONS:
         return ""
-    # A JSON string is a valid double-quoted YAML scalar, so no character needs escaping by hand.
+    # For printable text a JSON string is a valid double-quoted YAML scalar (a test pins that).
     return f"---\ndescription: {json.dumps(DESCRIPTIONS[dest_name], ensure_ascii=False)}\n---\n\n"
 
 
 _DESCRIPTION_LINE = re.compile(
     # each line group stops at the closing delimiter, so a later `description:` never matches
-    r'\A---\n(?:(?!---\n).*\n)*?description: ("(?:[^"\\]|\\.)*")\n(?:(?!---\n).*\n)*?---\n'
+    r'\A---\n(?:(?!---\n).*\n)*?description: ("(?:[^"\\\n]|\\.)*")\n(?:(?!---\n).*\n)*?---\n'
 )
 
 
 def _description_problems() -> Iterator[str]:
-    """Published pages whose front matter lacks a description of DESCRIPTION_LENGTH chars."""
+    """Published pages whose front matter lacks a unique description of DESCRIPTION_LENGTH chars.
+
+    Only the generator's own form is read: one ``description: "<JSON string>"`` line.
+    """
+    lo, hi = DESCRIPTION_LENGTH.start, DESCRIPTION_LENGTH.stop - 1
+    seen: dict[str, str] = {}
     for page in sorted(_WEB.rglob("*.md")):
         rel = page.relative_to(_REPO).as_posix()
         m = _DESCRIPTION_LINE.match(page.read_text(encoding="utf-8"))
-        if m is None:
-            yield f"MISSING-DESCRIPTION: {rel}"
-        elif (n := len(json.loads(m[1]))) not in DESCRIPTION_LENGTH:
-            yield f"DESCRIPTION-LENGTH: {rel}: {n} chars, want 120-160"
+        try:
+            text = json.loads(m[1]) if m else None
+        except json.JSONDecodeError:
+            text = None
+        if text is None:
+            yield f'MISSING-DESCRIPTION: {rel} (want one description: "..." line in front matter)'
+        elif (n := len(text)) not in DESCRIPTION_LENGTH:
+            yield f"DESCRIPTION-LENGTH: {rel}: {n} chars, want {lo}-{hi}"
+        elif text in seen:
+            yield f"DUPLICATE-DESCRIPTION: {rel} repeats {seen[text]}"
+        else:
+            seen[text] = rel
 
 
 def _source_for(dest_name: str) -> Path | None:

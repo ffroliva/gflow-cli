@@ -1,5 +1,5 @@
 ---
-description: "Drive gflow-cli from an AI assistant: connect Claude Code, Cursor, Codex or VS Code through its MCP server, with each command's MCP twin checked in CI."
+description: "Drive gflow-cli from an AI assistant: Claude Code, Cursor, Codex or VS Code connect through its MCP server; CI checks each command for a tool or an exemption."
 ---
 
 # Let your assistant drive it

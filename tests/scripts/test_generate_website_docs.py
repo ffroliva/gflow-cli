@@ -631,6 +631,8 @@ def test_every_mirrored_page_has_a_description_within_the_length() -> None:
     names = {p.relative_to(_gen._WEB).as_posix() for p in _gen._mirrored_targets()}  # noqa: SLF001
     assert set(_gen.DESCRIPTIONS) == {n for n in names if n.endswith(".md")}
     assert all(len(d) in _gen.DESCRIPTION_LENGTH for d in _gen.DESCRIPTIONS.values())
+    # json.dumps is valid YAML only for printable text (DEL, C1 and NEL break or change it)
+    assert all(d.isprintable() for d in _gen.DESCRIPTIONS.values())
     assert len(set(_gen.DESCRIPTIONS.values())) == len(_gen.DESCRIPTIONS)
 
 
@@ -657,8 +659,16 @@ def test_check_reports_missing_and_out_of_range_descriptions(
     # a description after the closing delimiter is page body, not front matter
     body = f'---\ntitle: D\n---\n# D\n---\ndescription: "{good}"\n---\n'
     (web / "d.md").write_text(body, encoding="utf-8")
+    # a value wrapped onto a second line, or with a YAML-only escape, is reported, not raised
+    (web / "e.md").write_text(f'---\ndescription: "{good[:70]}\n  {good[70:]}"\n---\n', "utf-8")
+    (web / "f.md").write_text(f'---\ndescription: "\\x41{good}"\n---\n', encoding="utf-8")
+    (web / "g.md").write_text(f'---\ndescription: "{good}"\n---\n', encoding="utf-8")
+    hint = ' (want one description: "..." line in front matter)'
     assert list(_gen._description_problems()) == [  # noqa: SLF001
-        "MISSING-DESCRIPTION: website/docs/a.md",
+        f"MISSING-DESCRIPTION: website/docs/a.md{hint}",
         "DESCRIPTION-LENGTH: website/docs/b.md: 5 chars, want 120-160",
-        "MISSING-DESCRIPTION: website/docs/d.md",
+        f"MISSING-DESCRIPTION: website/docs/d.md{hint}",
+        f"MISSING-DESCRIPTION: website/docs/e.md{hint}",
+        f"MISSING-DESCRIPTION: website/docs/f.md{hint}",
+        "DUPLICATE-DESCRIPTION: website/docs/g.md repeats website/docs/c.md",
     ]

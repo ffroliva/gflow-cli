@@ -126,7 +126,7 @@ $env:PYTHONUTF8=1
 uv run python scripts/ci/generate_website_docs.py --check
 ```
 
-Expected: `website/docs mirror in sync (N files), nav complete, relative links resolved.`
+Expected: `website/docs mirror in sync (N files), nav complete, relative links resolved, descriptions present.`
 
 - Any `DRIFT:` line is a **FAIL** — a canonical doc changed and the mirror was
   not regenerated. Fix it:
@@ -146,10 +146,16 @@ Expected: `website/docs mirror in sync (N files), nav complete, relative links r
   page (`index.md`, `agents.md`, `installation.md`, `onboarding.md`) has no
   canonical source: fix it in `website/docs/` and re-run.
 
+- Any `MISSING-DESCRIPTION:`, `DESCRIPTION-LENGTH:` or `DUPLICATE-DESCRIPTION:` line
+  is a **FAIL**. Every published page needs its own meta description of 120 to 160
+  characters. A mirrored page gets it from `DESCRIPTIONS` in
+  `scripts/ci/generate_website_docs.py`, then you regenerate. A site-only page carries
+  one `description: "..."` line in its front matter.
+
 **3. New canonical doc → decide explicitly whether it is published.** Not every
 doc belongs on the site (release evidence, recon specs, and plans generally do
 not). If it should be published: create the file under `website/docs/`, add its
-`nav:` entry in `website/mkdocs.yml`, and the generator maintains the content
+`nav:` entry in `website/mkdocs.yml` and its `DESCRIPTIONS` entry, and the generator maintains the content
 thereafter. If it should not, say so in the review so the omission is a
 decision rather than an oversight.
 
