@@ -6,9 +6,11 @@
 > `gflow_instructions_*` MCP tools described here shipped in **v0.29.0**
 > (live-verified, credit-free on `labs.google`) — this doc now doubles as their spec and reference.
 > On accounts Flow serves `flow.google.com`, instruction-card commands, their MCP twins, and
-> `movie run` manifests carrying instruction cards fail fast with exit 36
-> (`FlowHostMigratedError`, `charged: no`, `next_action: none`) before any read, upload, or
-> scene submission ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
+> `movie run` runs whose remaining work requires instruction sync (including runs whose earlier
+> pending scenes would switch `auto` to `flow.google.com`) fail fast with exit 36
+> (`FlowHostMigratedError`, `charged: no`, `next_action: none`) before any read, upload,
+> character creation, or scene submission, while still recovering any already-billed clips missing
+> on disk ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
 
 ## What an instruction card is
 

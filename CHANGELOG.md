@@ -32,10 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Instruction-card commands (`gflow instructions` / `gflow_instructions_*`), `FlowApiClient.get_agent_info`
-  / `patch_agent_info`, and `gflow movie run` (both CLI and MCP worker) now refuse cleanly with
-  exit 36 (`FlowHostMigratedError`, `charged: no`, `next_action: none`) when Flow serves
-  `flow.google.com`, before any labs `projectInitialData` read, image upload, character creation,
-  or earlier scene submission ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
+  / `patch_agent_info`, and `gflow movie run` (both CLI and MCP worker, when pending scenes
+  require instruction sync) now refuse cleanly with exit 36 (`FlowHostMigratedError`,
+  `charged: no`, `next_action: none`) when Flow serves `flow.google.com` or an earlier pending
+  scene would switch the run to `flow.google.com`, before any labs `projectInitialData` read,
+  image upload, character creation, or earlier scene submission — while still recovering any
+  already-billed clips missing on disk ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`

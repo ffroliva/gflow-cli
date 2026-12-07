@@ -503,3 +503,105 @@ async def test_movie_run_skips_completed_card_scene_on_migrated_host(tmp_path: P
     res = await _run_without_fetch_patch(tmp_path, manifest, state, client)
     assert res.status == "ok"
     assert client.submits == 1
+
+
+async def test_movie_run_recovers_submitted_billed_clip_when_instructions_refuse(
+    tmp_path: Path,
+) -> None:
+    """#1812: preflight instruction refusal still fetches already-billed clips missing on disk."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="already submitted"),
+            Scene(
+                id="s2",
+                action="styled shot",
+                instructions=SceneInstructions(card=(ManifestCard(title="L", text="Warm."),)),
+            ),
+        ),
+    )
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m-submitted",
+        flow_operation_id=None,
+        local_path=None,
+        status="submitted",
+        prompt=compose_prompt(manifest.style, manifest.scenes[0], manifest.characters),
+    )
+    client = _Client(["m-new"])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[attr-defined]
+    recovered_path = tmp_path / "out" / "m-submitted.mp4"
+    recovered_path.parent.mkdir(parents=True)
+    recovered_path.write_bytes(b"clip")
+
+    with (
+        patch.object(
+            movie_run,
+            "recover_clip",
+            new=AsyncMock(
+                return_value=RecoveredClip(
+                    media_id="m-submitted", workflow_id="wf-1", path=recovered_path, bytes=4
+                )
+            ),
+        ) as mock_recover,
+        pytest.raises(FlowHostMigratedError) as exc,
+    ):
+        await _run_without_fetch_patch(tmp_path, manifest, state, client)
+
+    mock_recover.assert_awaited_once()
+    assert client.submits == 0
+    assert state.scenes["s1"].local_path == str(recovered_path)
+    assert exc.value.charged == "no"
+    assert exc.value.resolved_next_action() == "none"
+
+
+async def test_movie_run_refuses_host_switching_plan_on_auto_before_scene_1(
+    tmp_path: Path,
+) -> None:
+    """#1812: an initial labs page with an earlier plain T2V scene (prefer_migrated=True ->
+    migrated) refuses BEFORE Scene 1 submits and switches the client to flow.google.com."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="plain intro"),
+            Scene(
+                id="s2",
+                action="styled shot",
+                instructions=SceneInstructions(card=(ManifestCard(title="L", text="Warm."),)),
+            ),
+        ),
+    )
+    client_auto = _Client(["m1", "m2"])
+    client_auto.served_route = (  # type: ignore[attr-defined]
+        lambda *, prefer_migrated=False: "migrated" if prefer_migrated else "labs"
+    )
+
+    with pytest.raises(FlowHostMigratedError) as exc:
+        await _run_without_fetch_patch(
+            tmp_path, manifest, MovieState(title="T", project="p"), client_auto
+        )
+
+    assert client_auto.submits == 0
+    assert exc.value.charged == "no"
+    assert exc.value.resolved_next_action() == "none"
+
+    # When pinned to labs.google on a labs page, prefer_migrated=True stays "labs" and proceeds.
+    from gflow_cli.api.image import ProjectBrief
+
+    client_labs = _Client(["m1", "m2"])
+    client_labs.served_route = lambda *, prefer_migrated=False: "labs"  # type: ignore[attr-defined]
+    client_labs.get_agent_info = AsyncMock(  # type: ignore[attr-defined]
+        return_value=ProjectBrief(enabled=True, cards=())
+    )
+    client_labs.patch_agent_info = AsyncMock(return_value={})  # type: ignore[attr-defined]
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client_labs
+    )
+    assert res.status == "ok"
+    assert client_labs.submits == 2
