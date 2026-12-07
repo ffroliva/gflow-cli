@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Dependency updates.** The locked versions move to edge-tts 7.4.2, playwright 1.65.3, and
   newer patch or minor releases of openai, fastapi, platformdirs, pydantic-settings and
-  python-multipart ([#1857](https://github.com/ffroliva/gflow-cli/pull/1857)). The pinned
+  python-multipart ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)). The pinned
   reinstall command in the video stall error, the README and KNOWN_ISSUES now names
   `playwright==1.65.3`, and a test keeps it equal to the version in `uv.lock`.
 
@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`gflow voice tts` retries an Edge stream that drops mid-way.** edge-tts 7.4 raises
   `IncompleteAudio` when the service closes the connection after sending part of the audio;
   it is now retried like the other connection failures instead of ending the command with
-  exit 1 ([#1857](https://github.com/ffroliva/gflow-cli/pull/1857)).
+  exit 1 ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)).
 
 - **An unknown `--tool` no longer reads as a configuration error
   ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
