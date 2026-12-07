@@ -12,8 +12,15 @@ import structlog
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
 from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
-from gflow_cli.composition import Scene, StyleSpec, compose_prompt
-from gflow_cli.errors import CreditCapExceededError, UiSelectorDriftError
+from gflow_cli.composition import (
+    ManifestCard,
+    Scene,
+    SceneInstructions,
+    StyleSpec,
+    compose_prompt,
+    resume_hash,
+)
+from gflow_cli.errors import CreditCapExceededError, FlowHostMigratedError, UiSelectorDriftError
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.observability import configure_logging
 from gflow_cli.services import movie_run
@@ -404,3 +411,95 @@ async def test_a_render_flow_failed_counts_against_the_cap(tmp_path: Path) -> No
         )
 
     assert client.caps == [5, 0]
+
+
+@pytest.mark.parametrize("route", ["migrated", "blocked"])
+async def test_movie_run_refuses_later_scene_cards_on_migrated_host_before_scene_1(
+    tmp_path: Path, route: str
+) -> None:
+    """#1812: instruction cards on a later scene stop the run BEFORE scene 1 is submitted."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="plain intro"),
+            Scene(
+                id="s2",
+                action="styled shot",
+                instructions=SceneInstructions(
+                    card=(ManifestCard(title="Look", text="Warm grade."),)
+                ),
+            ),
+        ),
+    )
+    client = _Client(["m1", "m2"])
+    client.served_route = lambda *, prefer_migrated=False: route  # type: ignore[attr-defined]
+
+    with pytest.raises(FlowHostMigratedError) as exc:
+        await _run_without_fetch_patch(
+            tmp_path, manifest, MovieState(title="T", project="p"), client
+        )
+
+    assert client.submits == 0
+    assert exc.value.charged == "no"
+    assert exc.value.resolved_next_action() == "none"
+
+
+async def test_movie_run_refuses_global_instruction_cards_before_scene_1(tmp_path: Path) -> None:
+    """#1812: top-level [[instructions.card]] also refuses before any character or scene."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        instructions=(ManifestCard(title="Global", text="Noir."),),
+        scenes=(Scene(id="s1", action="plain intro"),),
+    )
+    client = _Client(["m1"])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[attr-defined]
+
+    with pytest.raises(FlowHostMigratedError):
+        await _run_without_fetch_patch(
+            tmp_path, manifest, MovieState(title="T", project="p"), client
+        )
+
+    assert client.submits == 0
+
+
+async def test_movie_run_skips_completed_card_scene_on_migrated_host(tmp_path: Path) -> None:
+    """#1812: resuming when the card-bearing scene is already completed on disk still runs."""
+    clip1 = tmp_path / "out" / "m1.mp4"
+    clip1.parent.mkdir(parents=True)
+    clip1.write_bytes(b"clip")
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(
+                id="s1",
+                action="done styled shot",
+                instructions=SceneInstructions(card=(ManifestCard(title="L", text="Warm."),)),
+            ),
+            Scene(id="s2", action="plain finale"),
+        ),
+    )
+    state = MovieState(title="T", project="p")
+    prompt1 = compose_prompt(manifest.style, manifest.scenes[0], manifest.characters)
+    state.scenes["s1"] = SceneState(
+        media_id="m1",
+        flow_operation_id="op-1",
+        local_path=str(clip1),
+        status="completed",
+        prompt=prompt1,
+        style_hash=resume_hash(prompt1),
+    )
+    client = _Client(["m2"])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[attr-defined]
+
+    res = await _run_without_fetch_patch(tmp_path, manifest, state, client)
+    assert res.status == "ok"
+    assert client.submits == 1

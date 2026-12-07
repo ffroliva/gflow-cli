@@ -4,7 +4,11 @@
 > shipped in **v0.28.0** (live-verified). The persistent `gflow instructions`
 > command group, the `movie.toml` instructions blocks, and the matching
 > `gflow_instructions_*` MCP tools described here shipped in **v0.29.0**
-> (live-verified, credit-free) — this doc now doubles as their spec and reference.
+> (live-verified, credit-free on `labs.google`) — this doc now doubles as their spec and reference.
+> On accounts Flow serves `flow.google.com`, instruction-card commands, their MCP twins, and
+> `movie run` manifests carrying instruction cards fail fast with exit 36
+> (`FlowHostMigratedError`, `charged: no`, `next_action: none`) before any read, upload, or
+> scene submission ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
 
 ## What an instruction card is
 
