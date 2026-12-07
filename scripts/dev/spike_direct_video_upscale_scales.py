@@ -427,7 +427,8 @@ async def _download(wire: Wire, project: str, wf: str, name: str) -> dict[str, A
 
 async def _upscale_arm(
     wire: Wire, arm: dict[str, Any], template: list[Any] | None, suffix: str, action: str
-) -> None:
+) -> bool:
+    """One direct upscale after its control; False when the control skipped the submit."""
     project, wf, media, name = arm["project"], arm["wf"], arm["media"], arm["name"]
     derived = f"{wf}{suffix}"
     before = await _balance(wire, project, f"{name}:before", None)
@@ -442,7 +443,7 @@ async def _upscale_arm(
     _log(f"b_{name}_precheck", derived=derived, absent=absent, **pre)
     if not absent:
         _log(f"b_{name}_submit", outcome="skipped: control did not prove the record absent")
-        return
+        return False
     token, mint_ms = await wire.mint(project, action)
     item = _item(template, wf, media, arm["aspect"], arm.get("key"))
     payload = [[item], _ctx(project, token), [str(uuid.uuid4()).upper()]]
@@ -458,13 +459,17 @@ async def _upscale_arm(
         item={i: v for i, v in enumerate(_elide(item)) if v is not None},
         **s,
     )
-    up = s.get("workflow_id")
+    # _summarise's record pattern misses a ``_720p_upsampled`` id: fall back to the known one.
+    up = s.get("workflow_id") or (
+        derived if status == 200 and not s.get("errors") and derived in text else None
+    )
     if status == 200 and up:
         poll = await _poll(wire, project, up)
         _log(f"b_{name}_poll", **poll)
         if poll.get("media_id"):
             _log(f"b_{name}_download", **await _download(wire, project, up, f"b_{name}"))
     await _balance(wire, project, f"{name}:after", before)
+    return True
 
 
 async def phase_b(
@@ -475,7 +480,15 @@ async def phase_b(
         await page.goto(f"{_ORIGIN}/project/{arm['project']}", wait_until="domcontentloaded")
         wire = Wire(page, profile_dir)
         await wire.open()
-        if arm["kind"] == "original":
+        if arm["kind"] == "poll":  # an export an earlier request created: read it, send nothing
+            poll = await _poll(wire, arm["project"], arm["derived"], 120)
+            _log(f"b_{arm['name']}_poll", clip=arm, **poll)
+            if poll.get("media_id"):
+                _log(
+                    f"b_{arm['name']}_download",
+                    **await _download(wire, arm["project"], arm["derived"], f"b_{arm['name']}"),
+                )
+        elif arm["kind"] == "original":
             before = await _balance(wire, arm["project"], f"{arm['name']}:before", None)
             _log(
                 f"b_{arm['name']}",
@@ -514,9 +527,15 @@ async def phase_b(
                     f"b_{arm['name']}", outcome=f"skipped: no p0UkFb captured for {arm['template']}"
                 )
                 continue
-            await _upscale_arm(
-                wire, arm, template, suffix or "_upsampled", arm.get("action", "VIDEO_GENERATION")
-            )
+            for cand in arm.get("candidates") or [{}]:  # the first clip whose control passes
+                one = arm | cand
+                if one["project"] != arm["project"]:
+                    await page.goto(f"{_ORIGIN}/project/{one['project']}", wait_until="load")
+                    await wire.open()
+                if await _upscale_arm(
+                    wire, one, template, suffix or "_upsampled", "VIDEO_GENERATION"
+                ):
+                    break
         await wire.hx.aclose()
 
 
@@ -559,6 +578,62 @@ _A_ARMS = [
     },
 ]
 _B_ARMS = [
+    {
+        "name": "omni4s_portrait_720p_read",
+        "kind": "poll",
+        "project": "a6811927-e5e3-4d7a-ba67-d426da1ff3e7",
+        "derived": "a43beb38-c19d-4a32-8e23-09c097ed8fbc_720p_upsampled",
+    },
+    {
+        "name": "lite_portrait_1080p_prior_read",
+        "kind": "poll",
+        "project": "a6811927-e5e3-4d7a-ba67-d426da1ff3e7",
+        "derived": "bd7db36e-9bab-4429-b989-222c560f82f6_upsampled",
+    },
+    {
+        "name": "omni4s_720p_replay2",
+        "kind": "upscale",
+        "template": "omni4s_720p",
+        "aspect": 2,
+        "model": "omni_1_2_flash 4s 16:9",
+        "project": "d3c32cba-1044-4d2e-ae69-e34c14e65e73",
+        "media": "62bda194-68ee-4e1b-b305-be4c5e84a999",
+        "wf": "caf07038-fbf3-457d-9ad5-924610efb4c4",
+        "candidates": [
+            {},
+            {
+                "project": "3d575094-0384-4f51-b26f-cca419812de7",
+                "media": "1fb40352-2257-4166-ab30-a535c5531902",
+                "wf": "dcc73794-033e-4737-ab94-09f8213e9056",
+            },
+            {
+                "project": "54a008d8-6865-4877-ad5f-91caead4e54b",
+                "media": "96dae5c4-6513-4651-96d9-480922da3038",
+                "wf": "02b1ad61-63a8-4363-92d2-3e285c4f9f09",
+            },
+        ],
+    },
+    {
+        "name": "lite_landscape_1080p",
+        "kind": "upscale",
+        "key": "veo_3_1_upsampler_1080p",
+        "aspect": 2,
+        "model": "veo_3_1_lite 16:9",
+        "project": "82caf3a7-db61-4a6b-81e4-0294a0d3954e",
+        "media": "0a83c686-fcc5-43e5-bf3a-e5924e339ffc",
+        "wf": "f38817cf-dd40-4b89-b204-e9d4c402e7dc",
+        "candidates": [
+            {},
+            {
+                "media": "e07e4269-fb2a-4287-9253-f190cca8b693",
+                "wf": "00d00374-f603-467d-aa09-20c5dd25c631",
+            },
+            {
+                "media": "c224b220-66ae-4903-942d-757a5cf518d1",
+                "wf": "fed47ecc-2dad-4843-92a9-cd11e321c4d4",
+            },
+        ],
+    },
     {
         "name": "omni4s_720p_replay",
         "kind": "upscale",
