@@ -70,6 +70,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   control and never claims or declines it. A "New project" click that fails now logs a warning
   that names the element that took the click. The credits
   e2e test closes the promo the same way before it opens the account menu.
+- **A lost page reply on flow.google.com says whether the request was sent
+  ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** The `no readable <rpc> reply`
+  timeout detail, including the exit 7 of a project rename whose title could not be read back,
+  now says whether the page sent a request for that RPC and counts the responses it got
+  (`o8DA4 request sent: yes, 0 answered`), so an unsent request, an unanswered one and an
+  unread answer can be told apart; its hint no longer says the rename was sent. The check
+  that withholds `charged: no` once a generation submit has left the page now also sees a
+  submit batched behind another RPC. The cause of the lost rename reply is not yet known; see
+  the [spike](docs/superpowers/spikes/2026-12-07-o8da4-rename-reply.md).
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not

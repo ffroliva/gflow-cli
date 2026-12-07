@@ -146,7 +146,7 @@
     "read_credits": "function (page: 'Page', *, timeout_s: 'float' = 30.0) -> 'CreditsInfo' sha=4621d1eff7d83fff",
     "rename_project": "function (page: 'Page', project_id: 'str', title: 'str', *, timeout_s: 'float' = 120.0, allow_saved_title: 'bool' = False) -> 'str' sha=e542b3fcb88729fd",
     "request_body": "function (request: 'Any') -> 'str' sha=5bd59f1d6a05e9c7",
-    "rpc_reply": "function (page: 'Page', rpcid: 'str', action: 'Callable[[], Awaitable[None]]', *, timeout_s: 'float', write: 'bool' = False, accept: 'Callable[[Any], bool] | None' = None) -> 'Any' sha=501c1df69835b67c",
+    "rpc_reply": "function (page: 'Page', rpcid: 'str', action: 'Callable[[], Awaitable[None]]', *, timeout_s: 'float', write: 'bool' = False, accept: 'Callable[[Any], bool] | None' = None) -> 'Any' sha=5d2910a9abaca049",
     "run_images": "function (page: 'Page', request: 'GenerateImageRequest', *, project_id: 'str | None', out_dir: 'Path | None' = None, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'list[GeneratedImage]' sha=88c7455fbe9ada5e",
     "run_video": "function (page: 'Page', request: 'GenerateVideoRequest', *, project_id: 'str | None', save: 'ClipSaver', poll_timeout_s: 'float', download: 'bool', on_started: 'VideoStartedCallback | None', profile_dir: 'Path | None' = None) -> 'VideoResult' sha=700fcf292d394d67",
     "url_rpcid": "function (url: 'str') -> 'str | None' sha=b37fdfa2f82a1116"
@@ -162,7 +162,7 @@
     "read_credits": "function (page: 'Page', *, timeout_s: 'float' = 30.0) -> 'CreditsInfo' sha=4621d1eff7d83fff",
     "rename_project": "function (page: 'Page', project_id: 'str', title: 'str', *, timeout_s: 'float' = 120.0, allow_saved_title: 'bool' = False) -> 'str' sha=e542b3fcb88729fd",
     "request_body": "function (request: 'Any') -> 'str' sha=5bd59f1d6a05e9c7",
-    "rpc_reply": "function (page: 'Page', rpcid: 'str', action: 'Callable[[], Awaitable[None]]', *, timeout_s: 'float', write: 'bool' = False, accept: 'Callable[[Any], bool] | None' = None) -> 'Any' sha=501c1df69835b67c",
+    "rpc_reply": "function (page: 'Page', rpcid: 'str', action: 'Callable[[], Awaitable[None]]', *, timeout_s: 'float', write: 'bool' = False, accept: 'Callable[[Any], bool] | None' = None) -> 'Any' sha=5d2910a9abaca049",
     "run_images": "function (page: 'Page', request: 'GenerateImageRequest', *, project_id: 'str | None', out_dir: 'Path | None' = None, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'list[GeneratedImage]' sha=88c7455fbe9ada5e",
     "run_video": "function (page: 'Page', request: 'GenerateVideoRequest', *, project_id: 'str | None', save: 'ClipSaver', poll_timeout_s: 'float', download: 'bool', on_started: 'VideoStartedCallback | None', profile_dir: 'Path | None' = None) -> 'VideoResult' sha=700fcf292d394d67",
     "url_rpcid": "function (url: 'str') -> 'str | None' sha=b37fdfa2f82a1116"

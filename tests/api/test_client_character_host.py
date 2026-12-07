@@ -172,11 +172,12 @@ class _Page:
         self.reloads: int = 0
 
     def on(self, event: str, fn: Callable[[Any], Any]) -> None:
-        assert event == "response"
-        self._listeners.append(fn)
+        if event == "response":  # rpc_reply also watches requests (#1867); none are sent here
+            self._listeners.append(fn)
 
     def remove_listener(self, event: str, fn: Callable[[Any], Any]) -> None:
-        self._listeners.remove(fn)
+        if event == "response":
+            self._listeners.remove(fn)
 
     async def _emit(self, payload: list[Any]) -> None:
         frame = json.dumps([["wrb.fr", "Zzl0ze", json.dumps(payload), None, None, None]])

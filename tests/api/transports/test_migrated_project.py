@@ -743,6 +743,44 @@ async def test_a_read_rpc_with_a_lost_body_still_times_out() -> None:
         await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
 
 
+async def test_a_timeout_says_the_rpc_request_never_left_the_page() -> None:
+    # #1867: "no readable reply" alone cannot tell an unsent rename from an unanswered one.
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+
+    async def action() -> None:
+        for h in list(page.request_handlers):
+            h(SimpleNamespace(url=_batch("other"), post_data=None))
+
+    with pytest.raises(TransportTimeoutError, match="o8DA4 request sent: no, 0 answered"):
+        await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
+
+
+async def test_a_timeout_says_the_rpc_was_sent_and_answered_without_its_frame() -> None:
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    url = _batch(mc.RENAME_PROJECT_RPC)
+
+    async def action() -> None:
+        for h in list(page.request_handlers):
+            h(SimpleNamespace(url=url, post_data=None))
+        await page.fire((url, _frame("other", ["x"])))
+
+    with pytest.raises(TransportTimeoutError, match="o8DA4 request sent: yes, 1 answered"):
+        await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
+
+
+async def test_a_timeout_sees_the_rpc_batched_second() -> None:
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    url = _batch(f"Zzl0ze,{mc.RENAME_PROJECT_RPC}")
+
+    async def action() -> None:
+        for h in list(page.request_handlers):
+            h(SimpleNamespace(url=url, post_data=None))
+        await page.fire((url, _frame("Zzl0ze", ["x"])))
+
+    with pytest.raises(TransportTimeoutError, match="o8DA4 request sent: yes, 1 answered"):
+        await mc.rpc_reply(page, mc.RENAME_PROJECT_RPC, action, timeout_s=0.02)  # type: ignore[arg-type]
+
+
 async def test_rpc_reply_surfaces_refusal_frame_at_once() -> None:
     page = FakePage(url=f"https://flow.google.com/project/{PID}")
     err_frame = json.dumps(
