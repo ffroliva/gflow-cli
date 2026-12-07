@@ -265,6 +265,15 @@ async def _shows_unavailable_screen(page: object) -> bool:
         return False
 
 
+#: The hint for a --project id Flow will not open: the page's 404 (#974) and the direct
+#: route's project read (#1864) share it.
+MISSING_PROJECT_HINT = (
+    "Check the --project id: copy it from the project's flow.google.com URL "
+    "(…/project/<id>), make sure the profile is the account that owns it, or "
+    "create one with `gflow project create`."
+)
+
+
 async def raise_if_known_landing(page: object, *, requested: str, at: str) -> None:
     """Replace an about-to-be-raised drift report when the page is a **known landing**.
 
@@ -342,11 +351,7 @@ async def raise_if_known_landing(page: object, *, requested: str, at: str) -> No
                 f"({safe}, reason=project): that project id is not found, or not "
                 f"accessible to this account. Not selector drift."
             ),
-            remediation_hint=(
-                "Check the --project id: copy it from the project's flow.google.com URL "
-                "(…/project/<id>), make sure the profile is the account that owns it, or "
-                "create one with `gflow project create`."
-            ),
+            remediation_hint=MISSING_PROJECT_HINT,
         )
     if kind == "signin":
         raise AuthExpiredError(

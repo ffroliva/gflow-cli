@@ -328,6 +328,14 @@ Yes. `gflow video t2v`, `i2v` and `r2v` generate Veo 3.1 video from the terminal
 Google lists the supported countries and territories in [Where you can use Google Flow](https://support.google.com/flow/answer/16353544). gflow-cli adds no regional access. If your network needs a proxy or a package mirror, see [Behind a proxy or a package mirror](https://github.com/ffroliva/gflow-cli/blob/develop/docs/USER_GUIDE.md#15-behind-a-proxy-or-a-package-mirror).
 
 
+## Made with gflow-cli: a talking avatar
+
+[![Avalyn, a Google Flow avatar made with gflow-cli: watch on YouTube](https://img.youtube.com/vi/4In3FZYw5S4/maxresdefault.jpg)](https://youtu.be/4In3FZYw5S4)
+
+Avalyn is one consistent character, speaking three lines across three camera angles. Every shot was generated on Google Flow by gflow-cli (Nano Banana 2 for the portrait, Veo Omni 1.2 Flash for the takes), with no clicks in the Flow UI: a character with a voice, three reference-to-video takes, a lip-sync check per take, and `gflow video assemble` to join them. The TV graphics are a [Remotion composition](https://github.com/ffroliva/gflow-cli-remotion).
+
+**Make your own:** the [avatar video recipe](docs/AVATAR_VIDEO_RECIPE.md) lists the requirements, the engines and every command, and [`examples/avatar-video/`](examples/avatar-video/) has the prompts and a script that runs it end to end (at most 48 Flow credits). The script checks lip sync unless `SKIP_QA` is set, and does not check the words: watch each take before you publish the cut.
+
 ## Examples
 
 One command in, real Flow output back. Left: `gflow image t2i` generating a photorealistic scene in your library. Right: a frame-to-frame transform.

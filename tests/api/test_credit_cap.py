@@ -76,7 +76,7 @@ def test_agents_doc_and_e2e_refusal_pin_credit_cap_exit_and_omni_1_2() -> None:
         encoding="utf-8"
     )
     assert "omni_flash" not in e2e_src
-    assert 'model="omni-1.2"' in e2e_src
+    assert '"omni-1.2"' in e2e_src
 
 
 def test_preserve_credit_cap_partials_and_mcp_docstring_preserved() -> None:

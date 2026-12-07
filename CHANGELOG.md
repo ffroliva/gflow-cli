@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
+  to make a talking-avatar video: a character with a voice, three reference-to-video takes from
+  three camera angles, a lip-sync check per take, `gflow video assemble` to join them and
+  optional TV graphics from a Remotion composition. The README links the resulting video
+  ([#1859](https://github.com/ffroliva/gflow-cli/pull/1859)).
 - **`gflow_list_tools` reports `requires_env`.** Each tool lists the settings it names, as
   `gflow tools list --json` does, so an agent can tell that a tool needing an LLM endpoint
   (`GFLOW_CLI_LLM_API_KEY`, or a non-default `GFLOW_CLI_LLM_BASE_URL` alone) hands back the original prompt
@@ -19,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
   (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
   stays 1.
+
+### Changed
+
+- **The short video model aliases `omni` and `flash` select Omni 1.2 Flash.** Flow retires
+  Omni 1.1 Flash on 2026-12-07, so `omni` and `flash` (accepted over MCP `model` and in movie
+  manifests) now resolve to `omni_1_2_flash` instead of `omni_flash`. Omni 1.2 Flash offers
+  3–15 s and is priced differently (a 4 s clip quoted 12 credits against 7 on Omni 1.1 in the
+  2026-11-19 capture); a `max_credits` cap still refuses before submit. `omni-flash` stays the
+  explicit Omni 1.1 name while Flow lists it
+  ([#1379](https://github.com/ffroliva/gflow-cli/issues/1379)).
 
 ### Deprecated
 
@@ -40,6 +55,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read the cards (a 404) and with exit 3 where they wrote them (`toggle-mode`, `apply`: no
   labs.google session token). A stopped `movie run` still downloads clips Flow already billed
   that are missing on disk.
+- **A direct generation into a `--project` id Flow will not open exits `11` again
+  ([#1864](https://github.com/ffroliva/gflow-cli/issues/1864)).** Since v0.108.0 the direct route
+  (image, video, upload, 1080p upscale; CLI and MCP) sent its request without loading the project
+  page, so the `/404?reason=project` refusal (#974) never ran and Flow accepted a generation into
+  a nonexistent project. The direct route now sends Flow's own project read (`ngNC2`) before any
+  reCAPTCHA mint, and an in-band NOT_FOUND raises `ConfigurationError` (exit `11`, not retryable)
+  with the #974 remediation hint; nothing is minted or sent. A read that fails or answers anything
+  else leaves the request to Flow, as before. A project read as found is not read again in the
+  same process.
+- **`gflow video upscale` and `gflow image upscale` on flow.google.com end with exit 23 when a
+  control does not respond ([#1868](https://github.com/ffroliva/gflow-cli/issues/1868)).** A
+  download button or grid tile that Flow shows but that does not take a click within 10 s (for
+  example, a clip editor that has not finished loading) raised a raw Playwright timeout and exit 1.
+  It now raises `UiSelectorDriftError` (exit 23, `charged: no`, `next_action: retry`), whose remediation says nothing was
+  submitted and the command can be re-run.
+- **The browser transport closes Flow's bonus-credit promo before opening a new project
+  ([#1866](https://github.com/ffroliva/gflow-cli/issues/1866), [#1865](https://github.com/ffroliva/gflow-cli/issues/1865)).**
+  On an account Flow shows the promo, its backdrop took the "New project" click and the run
+  failed with `Could not find 'New project' CTA` (`image batch`, and image and video runs routed
+  through the browser editor). The editor entry and the character editor entry now install the
+  same promo guard the flow.google.com composer uses, which closes the promo through its close
+  control and never claims or declines it. A "New project" click that fails now logs a warning
+  that names the element that took the click. The credits
+  e2e test closes the promo the same way before it opens the account menu.
+- **A lost page reply on flow.google.com says whether the request was sent
+  ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** The `no readable <rpc> reply`
+  timeout detail, including the exit 7 of a project rename whose title could not be read back,
+  now says whether the page sent a request for that RPC and counts the responses it got
+  (`o8DA4 request sent: yes, 0 answered`), so an unsent request, an unanswered one and an
+  unread answer can be told apart; its hint no longer says the rename was sent. The check
+  that withholds `charged: no` once a generation submit has left the page now also sees a
+  submit batched behind another RPC. The cause of the lost rename reply is not yet known; see
+  the [spike](docs/superpowers/spikes/2026-12-07-o8da4-rename-reply.md).
 - **`gflow data sync --names` on flow.google.com says what it did not sync
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
   (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not

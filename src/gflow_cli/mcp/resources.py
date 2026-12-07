@@ -347,6 +347,7 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "account-safety",
         "architecture",
         "authentication",
+        "avatar-video-recipe",
         "browser-modes",
         "capabilities",
         "character",
