@@ -69,6 +69,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **KNOWN_ISSUES records a measured run of an image from another project used as a video
+  frame.** On flow.google.com the Frames picker opens on the current project, and its project
+  selector lists another project's images; choosing one binds it without a copy or an upload
+  (only the `as29s` read is sent), and the app's `eb1hJf` submit names that image's media id with
+  the target project. Flow accepted that submit in one run on one account (2026-12-08, Veo 3.1
+  Lite, 10 credits as quoted) and generated a clip whose first frame is the other project's
+  image. No copy or import action was observed on the screens opened: the grid tile overflow
+  menu, the asset page and its share dialog. Measured with
+  `scripts/dev/spike_1602_cross_project_frames.py`: it aborts every submit except at most one
+  named one (`--allow-one-submit`), and from the first picker click onward also every write. gflow
+  still refuses a cross-project frame UUID with exit 36 (#1602).
+
 - **An upload stopped by Flow's upload-rights confirmation now exits 46
   (`UploadConsentRequiredError`, `next_action: "consent"`), not 27
   ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** The new class is a
