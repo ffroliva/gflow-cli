@@ -57,7 +57,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch, flow: UpscaleFlow) -> None:
 async def _run(flow: UpscaleFlow, scale: str) -> bytes | None:
     source = UpscaleSource(_SOURCE, _WF, scale, 2)
     return await browserless_upscale(
-        _PROFILE_DIR, source, _PROJECT, http_transport=httpx.MockTransport(flow), poll_interval_s=0
+        _PROFILE_DIR, source, _PROJECT, http_transport=httpx.MockTransport(flow)
     )
 
 
@@ -148,7 +148,7 @@ async def test_a_running_export_is_read_once_and_left_to_the_browser_path(
     _wire(monkeypatch, flow)
 
     assert await _run(flow, "1080p") is None
-    assert flow.events.count("jwpduf") == 2  # the existence check, then one status read
+    assert flow.events == ["jwpduf"]  # the existence check is the status read
 
 
 @pytest.mark.asyncio
@@ -169,10 +169,10 @@ async def test_flow_throttling_is_reported_not_retried_in_a_browser(
 _OLD_WF = "11111111-2222-4333-8444-555555555555"
 
 
-def _listing(slot: object, *, media: str = _SOURCE) -> Any:
+def _listing(slot: object, *, media: str = _SOURCE, model: str = "veo_3_1_t2v_lite") -> Any:
     def record(wf: str) -> list[Any]:
         details: list[Any] = [None] * 14
-        details[6] = [None, [["veo_3_1_t2v_lite", 3, [5], None, slot, 1]]]
+        details[6] = [None, [[model, 3, [5], None, slot, 1]]]
         return [wf, _PROJECT_UUID, media, None, None, details]
 
     entry = [media, None, None, [None, None, None, None, _WF]]
@@ -181,7 +181,9 @@ def _listing(slot: object, *, media: str = _SOURCE) -> Any:
 
 @pytest.mark.parametrize(("slot", "aspect"), [(2, "16:9"), (1, "9:16")])
 def test_the_listing_names_the_current_workflow_and_aspect(slot: int, aspect: str) -> None:
-    assert listed_source_row(_listing(slot), _SOURCE) == {"workflow_id": _WF, "aspect": aspect}
+    row = {"workflow_id": _WF, "aspect": aspect, "source": "listing"}
+    assert listed_source_row(_listing(slot), _SOURCE) == row
+    assert listed_source_row(_listing(slot, model="omni_1_2_flash"), _SOURCE) == row
 
 
 @pytest.mark.parametrize(
@@ -190,6 +192,9 @@ def test_the_listing_names_the_current_workflow_and_aspect(slot: int, aspect: st
         _listing(3),  # an aspect slot never measured (no square video exists to measure)
         _listing(None),
         _listing([2]),  # a changed shape: not a slot number
+        _listing(True),  # a bool is not a slot number
+        _listing(2, model="nano_banana_2"),  # an image: never sent to p0UkFb
+        _listing(2, model=None),  # type: ignore[arg-type]
         _listing(2, media="99999999-2222-4333-8444-555555555555"),  # the clip is not listed
         None,
         json.loads("[]"),

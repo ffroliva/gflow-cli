@@ -85,6 +85,7 @@ GIF_EXPORT_RPC = "QZasKb"
 _ORIGINAL_720P = 720
 #: A ``Zzl0ze`` record's model item carries the ``p0UkFb`` aspect slot at ``[5][6][1][0][4]``
 #: (92/92 clips, two accounts, spike 2026-12-08). Flow offers no square video, so only these.
+_VIDEO_MODEL_PREFIXES = ("veo_", "omni_")
 _LISTED_ASPECTS = {2: "16:9", 1: "9:16"}
 
 
@@ -148,14 +149,14 @@ async def run_direct_upscale(
         shell = await _project_shell(client, page, profile_dir, project_id)
         read = _reader(client, page, profile_dir, shell, f"/project/{project_id}")
         try:
-            data, derived_exists = await _before_submit(client, read, source, project_id)
+            data, existing = await _before_submit(client, read, source, project_id)
         except DirectAttemptEnded:
             raise
         except Exception as exc:  # a read failed before anything billed was sent
             raise not_sent(f"upscale_read:{type(exc).__name__}") from exc
         if data is None:
             derived = _expected_id(source)
-            if not derived_exists:
+            if existing is None:
                 token = await attempt.mint()
                 body = build_rpc_body("p0UkFb", _payload(source, project_id, token), shell.at)
                 headers = await _session_headers(page, profile_dir)
@@ -182,14 +183,16 @@ async def run_direct_upscale(
 
 def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
     """The workflow id and aspect a ``Zzl0ze`` listing gives ``media_id``, as a catalog-shaped
-    row, or ``None`` when the clip is not listed or its aspect slot is unmeasured."""
+    row marked ``source: listing``, or ``None`` when the clip is not listed, is not a video
+    (its model key, measured ``veo_``/``omni_``), or its aspect slot is unmeasured."""
     workflow_id = current_workflow(payload, media_id)
     record = find_record(payload, (0, workflow_id)) if workflow_id else None
-    slot = _at(record, 5, 6, 1, 0, 4)
-    aspect = _LISTED_ASPECTS.get(slot) if isinstance(slot, int) else None
+    model, slot = _at(record, 5, 6, 1, 0, 0), _at(record, 5, 6, 1, 0, 4)
+    video = isinstance(model, str) and model.startswith(_VIDEO_MODEL_PREFIXES)
+    aspect = _LISTED_ASPECTS.get(slot) if type(slot) is int and video else None
     if workflow_id is None or aspect is None:
         return None
-    return {"workflow_id": workflow_id, "aspect": aspect}
+    return {"workflow_id": workflow_id, "aspect": aspect, "source": "listing"}
 
 
 async def read_listed_row(
@@ -216,7 +219,6 @@ async def browserless_upscale(
     project_id: str,
     *,
     http_transport: httpx.AsyncBaseTransport | None = None,
-    poll_interval_s: float = 5.0,
 ) -> bytes | None:
     """The file from the token-free reads with no browser, or ``None`` when the upscale needs
     a token (or a read failed): the browser path then runs as before and decides."""
@@ -226,14 +228,12 @@ async def browserless_upscale(
 
     try:
         async with _client(http_transport) as client:
-            data, derived_exists = await _before_submit(client, read, source, project_id)
-            if data is None and derived_exists:
-                derived = _expected_id(source)
-                # One read: a running export is left to the browser path's own poll.
-                record = await _poll(read, derived, 0.0, poll_interval_s)
-                if record.is_done:
-                    data = await _fetch_clip(client, read, record)
-                    _check_mp4_resolution(data, source.scale)
+            data, existing = await _before_submit(client, read, source, project_id)
+            if data is None and existing is not None and existing.is_done:
+                data = await _fetch_clip(client, read, existing)
+                _check_mp4_resolution(data, source.scale)
+            elif data is None and existing is not None:  # running: the browser path polls it
+                log.info("direct.upscale_browserless_running", media_id=source.media_id)
     except RateLimitError:
         raise  # Flow throttles the profile: the browser would be refused too
     except Exception as exc:  # noqa: BLE001 - nothing was sent; the browser path decides
@@ -249,10 +249,11 @@ async def _before_submit(
     read: Callable[[str, object], Awaitable[str]],
     source: UpscaleSource,
     project_id: str,
-) -> tuple[bytes | None, bool]:
-    """The file when a token-free read serves it; else whether the derived record exists."""
+) -> tuple[bytes | None, GenerationRecord | None]:
+    """The file when a token-free read serves it; else the derived record when it exists and
+    has not failed (a failed export is submitted again; a done or running one never is)."""
     if source.scale == "270p":
-        return _gif(await read(GIF_EXPORT_RPC, [None, source.workflow_id])), False
+        return _gif(await read(GIF_EXPORT_RPC, [None, source.workflow_id])), None
     if source.scale == "720p":
         clip = GenerationRecord(source.workflow_id, project_id, source.media_id, None)
         original = await _fetch_clip(client, read, clip)
@@ -260,12 +261,13 @@ async def _before_submit(
         if dims is None:
             raise WireFormatError(detail="720p: the original's size is unreadable", route="as29s")
         if min(dims) >= _ORIGINAL_720P:
-            return original, False
+            return original, None
+        # shortcut: below 720p the browser path downloads this original again (one extra
+        # clip-sized GET, 0 credits); pass it through if that ever costs real time.
     derived = _expected_id(source)
     text = await read("jwpduf", [None, None, [[derived]]])
     record = existing_record(text, "jwpduf", derived)
-    # A failed export is submitted again; a done or running one is polled, never resent.
-    return None, record is not None and not record.is_failed
+    return None, None if record is None or record.is_failed else record
 
 
 def _expected_id(source: UpscaleSource) -> str:
