@@ -378,7 +378,7 @@ class FlowHostMigratedError(GFlowError):
         "start/end frames or catalogued image UUIDs in the same --project, "
         "reference-to-video from local --ref files, text-to-image, and image-to-image "
         "from local files, a catalogued image in the same --project, or, over direct HTTP "
-        "only, image UUIDs from another project (nano2: up to 4, count 1 if several; "
+        "only, image UUIDs from another project (nano2: up to 4, 9:16 and count 1 if several; "
         "nano2-lite/nano-pro: one, 9:16, count 1; no character, @mention, thinking level, "
         "agentic mode or proxy) (no cross-project "
         "or uncaptioned UUID/@Name video frame; characters go by @Name on images and "

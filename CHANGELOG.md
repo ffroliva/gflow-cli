@@ -12,14 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`image i2i --ref <media uuid>` sends more reference shapes over direct HTTP on
   flow.google.com ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** A catalogued
   image in the target project with no stored caption goes direct with the stand-in chip
-  caption `image`, instead of exiting 36. One image reference with `nano2-lite` or `nano-pro`
-  (9:16, count 1) goes direct. With `nano2` and count 1, 2 to 4 references go direct, from the
-  project, another project or both; with one from another project the request is direct-only,
-  as a single one is. Several local `--ref` files are uploaded and then sent the same way.
-  Each shape was measured with a live request whose result shows the references. More than 4
-  references, several with count above 1, and several with another model keep their previous
-  route (the composer, or exit 36 for an image of another project, whose message now says the
-  shape is not one direct HTTP sends). MCP `gflow_generate_image` `reference_images` follows
+  caption `image`, instead of exiting 36, whether or not its downloaded file is kept. One
+  image reference from another project with `nano2-lite` or `nano-pro` (9:16, count 1) goes
+  direct. With `nano2`, 9:16 and count 1, 2 to 4 distinct references go direct, from the
+  project, another project or both. A request whose only route is direct (an image from
+  another project, or one with no caption) stops with exit 11 naming the cause when direct
+  HTTP cannot start, instead of exiting 36. Each shape was measured with a live request whose
+  result shows the references. Other shapes keep their previous route: more than 4
+  references, the same reference twice, several with count above 1, another aspect or another
+  model, and `nano2-lite`/`nano-pro` with an image already in the project; the exit-36 reason
+  now says the reference was not sent over direct HTTP. Local `--ref` files keep the headless
+  upload only for one file with `nano2`. MCP `gflow_generate_image` `reference_images` follows
   the same routing.
 - **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
   in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the

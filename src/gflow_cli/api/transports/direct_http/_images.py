@@ -259,8 +259,12 @@ def _reference_missing(
     if project not in _session._found_projects:
         return None
     names = ", ".join(ref.name for ref in request.refs)
+    # Flow's frame names no id, so with several the unknown one cannot be told apart.
+    which = (
+        "one or more of the reference images" if len(request.refs) > 1 else "the reference image"
+    )
     return ReferenceNotFoundError(
-        detail=f"Flow does not find the reference image {names} ({outcome.cause})",
+        detail=f"Flow does not find {which} {names} ({outcome.cause})",
         route="batchexecute:ogiZ0b",
         remediation_hint=(
             "Flow found no image with that media id on this account, so nothing was "

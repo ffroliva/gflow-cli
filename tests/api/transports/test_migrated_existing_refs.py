@@ -237,7 +237,7 @@ def test_only_an_in_project_captioned_reference_is_ported(tmp_path: Any) -> None
     catalog = ImageRef(name=PARENT, display_name="a single red apple")
     assert (
         _unported_image_form(_req(refs=(catalog,)))
-        == "a Flow media UUID from outside this --project, in a shape direct HTTP does not send"
+        == "a Flow media UUID from outside this --project (not sent over direct HTTP)"
     )
     no_caption = ImageRef(name=PARENT, in_project=True)
     assert "uncaptioned" in (_unported_image_form(_req(refs=(no_caption,))) or "")

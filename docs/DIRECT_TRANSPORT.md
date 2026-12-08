@@ -35,8 +35,8 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 |---|---|---|
 | Text-to-image, model `nano2` / `nano21` (sent as `BELUGA`) | yes | 10 consecutive live generations |
 | Text-to-image, model `nano2-lite` (`HARBOR_SEAL`) or `nano-pro` (`GEM_PIX_2`), 9:16 aspect (the CLI default; the MCP image tool defaults to 1:1, so an MCP call goes direct only with `aspect="9:16"`), count 1, no reference, no character | yes | one live generation each on direct `ogiZ0b`, 768x1376, with each model name sent in the measured request and an image returned; the spike did not separately prove which model rendered it ([#1549](https://github.com/ffroliva/gflow-cli/issues/1549)) |
-| One image reference with `nano2-lite` or `nano-pro`, 9:16, count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes | one live generation each from an image of another project, the reference visible in the result |
-| Any other shape of `nano2-lite` or `nano-pro` (another aspect, count above 1, several references, a character) | no | those slots were measured with `BELUGA` only |
+| One image reference from another project with `nano2-lite` or `nano-pro`, 9:16, count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes | one live generation each from an image of another project, the reference visible in the result |
+| Any other shape of `nano2-lite` or `nano-pro` (another aspect, count above 1, several references, an image already in the project, a character) | no | those slots were measured with `BELUGA` only |
 | Aspect 9:16, 16:9 | yes | live generations (768x1376, 1376x768) |
 | Aspect 1:1, 4:3, 3:4 | yes | captures of Flow's own submit |
 | Count 1 to 4 | yes | live generations: 2, 3 and 4 entries in one request returned 2, 3 and 4 images |
@@ -48,8 +48,8 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | A `gflow run` row with a `"ref"` or a character | no | whether the reference can be sent direct is known only once the referenced image exists in the project, after the route is chosen |
 | An `@Name` mention of one character, with no other reference | yes | the name is matched (trimmed, case-insensitive) against the project read, then sent as a `--reference-entity` is; no match is `reference-not-found` (exit 32, nothing submitted); several matches go to the UI picker ([#1682](https://github.com/ffroliva/gflow-cli/issues/1682)) |
 | Any other model (`imagen4`) | no | wire name not captured |
-| 2 to 4 image references with `nano2`, count 1, from the project, another project or both ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes; with one from another project, only direct | Flow's own two-reference submit captured (one chip per image, a two-space text run between them); live generations with 2 references (both from another project, both in the project) and 4 (mixed), each reference visible in the result |
-| More than 4 references, several references with count above 1 or another model, several characters, or a ref plus a character | no | not measured |
+| 2 to 4 distinct image references with `nano2`, 9:16, count 1, from the project, another project or both ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)) | yes; with one from another project, only direct | Flow's own two-reference submit captured (one chip per image, a two-space text run between them); live generations with 2 references (both from another project, both in the project) and 4 (mixed), each reference visible in the result |
+| More than 4 references, several references with count above 1, another aspect or another model, the same reference twice, several characters, or a ref plus a character | no | not measured |
 | Agent-mode instructions, `--thinking-level`, or `--ui-mode agentic` | no | not captured |
 
 ### Video (`YhhmEf`, `eb1hJf`) and upscale (`p0UkFb`)

@@ -884,15 +884,18 @@ def test_gem_pix_2_route_mirrors_harbor_seal() -> None:
     )
     assert choose_image_route(req_n2, flow_host="", proxy_configured=False) == Route.UI
 
-    # one reference -> direct (#1906, measured)
+    # one reference from another project -> direct (#1906, measured)
     req_ref = GenerateImageRequest(
         prompt="a cat",
         model=ImageModel.GEM_PIX_2,
         aspect=ImageAspect.PORTRAIT,
         count=1,
-        refs=[ImageRef("uuid-1", in_project=True, display_name="img1")],
+        refs=[ImageRef("uuid-1")],
     )
     assert choose_image_route(req_ref, flow_host="", proxy_configured=False) == Route.DIRECT
+    # an in-project reference -> UI (measured from another project only)
+    req_in = replace(req_ref, refs=[ImageRef("uuid-1", in_project=True, display_name="img1")])
+    assert choose_image_route(req_in, flow_host="", proxy_configured=False) == Route.UI
 
     # two references -> UI (measured with nano2 only)
     req_refs = GenerateImageRequest(
@@ -956,15 +959,18 @@ def test_direct_can_serve_rules() -> None:
     )
     assert direct_can_serve(req_hs_c2) is False
 
-    # Harbor Seal with one ref -> True (#1906, measured from another project)
+    # Harbor Seal with one ref from another project -> True (#1906, measured)
     req_hs_ref = GenerateImageRequest(
         prompt="a cat",
         model=ImageModel.HARBOR_SEAL,
         aspect=ImageAspect.PORTRAIT,
         count=1,
-        refs=[ImageRef("uuid-1", in_project=True, display_name="img1")],
+        refs=[ImageRef("uuid-1")],
     )
     assert direct_can_serve(req_hs_ref) is True
+    # ...an in-project one is unmeasured -> False
+    in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
+    assert direct_can_serve(replace(req_hs_ref, refs=in_project)) is False
 
     # Harbor Seal with a ref and count 2 -> False
     assert direct_can_serve(replace(req_hs_ref, count=2)) is False
@@ -1004,6 +1010,14 @@ def test_a_uuid_ref_from_outside_the_project_goes_direct(ref: ImageRef) -> None:
 def test_an_uncaptioned_in_project_ref_goes_direct() -> None:
     """The stand-in chip caption "image" was measured in-project (#1906)."""
     ref = ImageRef("uuid-1", in_project=True)
+    request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
+    assert direct_can_serve(request) is True
+
+
+def test_an_uncaptioned_in_project_ref_with_its_local_file_goes_direct() -> None:
+    """The usual catalogued case: the downloaded file is kept, the caption is not. The UI
+    refuses an uncaptioned ref, so the media id goes direct (#1906)."""
+    ref = ImageRef("uuid-1", in_project=True, local_path="a", local_sha256="0" * 64)
     request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
     assert direct_can_serve(request) is True
 
@@ -1056,8 +1070,27 @@ def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> 
             model=ImageModel.NARWHAL,
             refs=[
                 ImageRef("uuid-1"),
-                ImageRef("uuid-2", in_project=True, local_path="a", local_sha256="0" * 64),
+                ImageRef(
+                    "uuid-2",
+                    in_project=True,
+                    display_name="b",
+                    local_path="a",
+                    local_sha256="0" * 64,
+                ),
             ],
+        ),
+        # several references at another aspect: measured portrait only
+        GenerateImageRequest(
+            prompt="a cat",
+            model=ImageModel.NARWHAL,
+            aspect=ImageAspect.LANDSCAPE,
+            refs=[ImageRef("uuid-1"), ImageRef("uuid-2")],
+        ),
+        # the same reference twice
+        GenerateImageRequest(
+            prompt="a cat",
+            model=ImageModel.NARWHAL,
+            refs=[ImageRef("uuid-1"), ImageRef("uuid-1")],
         ),
         # several references with nano2-lite: measured with nano2 only
         GenerateImageRequest(
@@ -1249,10 +1282,9 @@ def _local_sha() -> str:
             False,
         ),
         # The direct rules for references still apply (count, model).
-        # Several local files upload, then go direct as several references (#1906).
-        ({"ref_paths": (Path("a.jpg"), Path("b.jpg"))}, True),
-        # GEM_PIX_2 takes one reference portrait, count 1 (#1906), and nothing else.
-        ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.GEM_PIX_2}, True),
+        # Headless was measured with one local file and nano2 only (#1554).
+        ({"ref_paths": (Path("a.jpg"), Path("b.jpg"))}, False),
+        ({"ref_paths": (Path("a.jpg"),), "model": ImageModel.GEM_PIX_2}, False),
         (
             {
                 "ref_paths": (Path("a.jpg"),),

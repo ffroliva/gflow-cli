@@ -92,9 +92,9 @@ def _seed_uncaptioned(
     )
     image = payload["images"][0]
     media_id = str(image["media_name"])
-    # A row with no caption and no file left on disk: the shape a synced or pruned
-    # catalog holds. With its file the upload path (#772) would take it instead.
-    Path(image["local_path"]).unlink()
+    # The usual catalogued shape: the downloaded file is kept and the caption is not. The
+    # composer refuses an uncaptioned ref, so the media id must go direct (#1906).
+    assert Path(image["local_path"]).is_file()
     with sqlite3.connect(e2e_env["GFLOW_CLI_DB_PATH"]) as db:
         (meta,) = db.execute(
             "SELECT metadata_json FROM assets WHERE flow_media_id = ?", (media_id,)
@@ -134,8 +134,9 @@ def _mcp(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: Any) 
     for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR", "GFLOW_CLI_HISTORY_PROMPTS"):
         monkeypatch.setenv(key, world["env"][key])
     reset_settings()
-    world["result"] = asyncio.run(
-        mcp_tools.gflow_generate_image(
+
+    async def call() -> dict[str, Any]:
+        return await mcp_tools.gflow_generate_image(
             prompt=_PROMPT,
             reference_images=world["media_ids"],
             profile=world["env"]["GFLOW_CLI_PROFILE"],
@@ -143,7 +144,8 @@ def _mcp(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: Any) 
             wait=True,
             **kwargs,
         )
-    )
+
+    world["result"] = asyncio.run(call())
 
 
 @when("the MCP image tool runs i2i with that image's uuid, nano-pro and 9:16 in the e2e project")
@@ -157,7 +159,7 @@ def _mcp_pro(
     _mcp(world, monkeypatch, model="nano-pro", aspect="9:16")
 
 
-@when("the MCP image tool runs i2i with both uuids in the e2e project")
+@when("the MCP image tool runs i2i with both uuids and 9:16 in the e2e project")
 def _mcp_two(
     world: dict[str, Any],
     e2e_profile_dir: Path,
@@ -165,7 +167,8 @@ def _mcp_two(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del e2e_profile_dir, install_log_capture
-    _mcp(world, monkeypatch)
+    # The MCP tool defaults to 1:1; several references were measured at 9:16 only.
+    _mcp(world, monkeypatch, aspect="9:16")
 
 
 @then("the invocation succeeds and saves one image")

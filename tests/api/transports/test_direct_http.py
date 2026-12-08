@@ -1802,6 +1802,25 @@ async def test_not_found_without_a_reference_stays_indeterminate(
     assert ended.value.error.next_action == "reconcile"
 
 
+@pytest.mark.asyncio
+async def test_not_found_with_several_references_says_flow_names_none(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Flow's NOT_FOUND names no id: with several references the message lists them all
+    and says one or more is unknown (#1906)."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    transport._http_transport = _shell_and(_ogiz0b_error(5))
+    other = replace(_FOREIGN, name="00000000-0000-0000-0000-000000000007")
+    req = GenerateImageRequest(prompt="at night", refs=(_FOREIGN, other))
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.generate_images(project_id="proj-123", request=req)
+    detail = ended.value.error.detail or ""
+    assert "one or more of the reference images" in detail
+    assert _FOREIGN.name in detail and other.name in detail
+
+
 def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> None:
     from gflow_cli.api.transports.direct_http._route import direct_only
 
@@ -1811,6 +1830,9 @@ def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> N
     assert direct_only(GenerateImageRequest(prompt="x", refs=two)) is True  # measured (#1906)
     assert direct_only(GenerateImageRequest(prompt="x", refs=two, count=2)) is False  # UI: 36
     assert direct_only(GenerateImageRequest(prompt="x")) is False
+    # An uncaptioned in-project ref: the composer refuses it, so direct is its only route.
+    bare = ImageRef("m-bare", in_project=True)
+    assert direct_only(GenerateImageRequest(prompt="x", refs=(bare,))) is True
 
 
 def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
@@ -1820,4 +1842,5 @@ def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
     error = direct_only_refusal("proxy_configured")
     assert error is not None
     assert "proxy_configured" in (error.detail or "")
+    assert "no caption" in (error.detail or "")
     assert (exit_code_for(error), error.charged) == (11, "no")

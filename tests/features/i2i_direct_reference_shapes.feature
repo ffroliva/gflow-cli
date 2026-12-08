@@ -30,5 +30,5 @@ Feature: More image-reference shapes go over direct HTTP on flow.google.com
 
   Scenario: the MCP image tool sends two references direct
     Given two images generated in a fresh project
-    When the MCP image tool runs i2i with both uuids in the e2e project
+    When the MCP image tool runs i2i with both uuids and 9:16 in the e2e project
     Then the MCP task completes with one image on disk

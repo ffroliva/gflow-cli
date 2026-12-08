@@ -136,7 +136,7 @@
     "_recovery_detail": "function (page: 'Page', pressed: 'bool | None', error: 'Exception') -> 'str' sha=1b0e30519af9d350",
     "_unique_display_name": "function (image_path: 'Path') -> 'str' sha=2643050dd7c651ef",
     "_unported_form": "function (request: 'GenerateVideoRequest') -> 'str | None' sha=83b848216e3b7a35",
-    "_unported_image_form": "function (request: 'GenerateImageRequest') -> 'str | None' sha=e9bd2b364c8aa5ab",
+    "_unported_image_form": "function (request: 'GenerateImageRequest') -> 'str | None' sha=89b1562767374e4d",
     "_wait_anchor": "function (page: 'Page', selector: 'str', *, named: 'str', requested: 'str', at: 'str', timeout_s: 'float') -> 'Any' sha=f60a4cf05096f7db",
     "body_rpcid": "function (body: 'str') -> 'str | None' sha=2742321c5304b2a9",
     "create_project": "function (page: 'Page', title: 'str', *, timeout_s: 'float' = 120.0) -> 'ProjectInfo' sha=d8f009f9833ba444",

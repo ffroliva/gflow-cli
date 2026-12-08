@@ -20,6 +20,7 @@ from gflow_cli.api.generation_route import (
     video_target,
 )
 from gflow_cli.api.image import ImageRef
+from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.video import Mode
 from gflow_cli.config import UiMode, get_settings, resolve_ui_mode
 from gflow_cli.errors import ConfigurationError
@@ -54,10 +55,12 @@ def image_route(request: GenerateImageRequest) -> Route:
 
 
 def direct_only(request: GenerateImageRequest) -> bool:
-    """True when only the direct route can send ``request``: a measured shape whose image
-    reference is outside the project, which the composer's project-scoped picker cannot
-    select (#933)."""
-    return image_shape_direct(request) and any(not r.in_project for r in request.refs)
+    """True when only the direct route can send ``request``: a measured shape with an image
+    reference outside the project, which the composer's project-scoped picker cannot select
+    (#933), or one with no caption, which the composer refuses (#1906)."""
+    return image_shape_direct(request) and any(
+        not r.in_project or not r.display_name for r in request.refs
+    )
 
 
 def direct_only_refusal(reason: str) -> ConfigurationError | None:
@@ -68,7 +71,8 @@ def direct_only_refusal(reason: str) -> ConfigurationError | None:
         return None
     return ConfigurationError(
         detail=(
-            "An image from another project is referenced only over direct HTTP, which "
+            "An image from another project, or one with no caption, is referenced only over "
+            "direct HTTP, which "
             f"could not start ({reason}); nothing was sent."
         ),
         remediation_hint=(
@@ -91,10 +95,12 @@ def local_file_refs_only(request: GenerateImageRequest) -> bool:
     catalog holds in this project, resolved to an in-project ref that keeps its
     ``local_path``. Each is replaced by the shape an upload produces (an in-project,
     captioned ref with no file) and that request must route direct, so the direct rules for
-    references (one reference, a measured model) still apply. No character. Measured
-    headless (#1554).
+    references still apply. No character. Measured headless with exactly one local file and
+    nano2 (#1554); several files, or another model, keep the headed UI.
     """
-    if not (request.ref_paths or request.refs) or request.reference_entity_names:
+    if len(request.refs) + len(request.ref_paths) != 1 or request.reference_entity_names:
+        return False
+    if request.model is not ImageModel.NARWHAL:
         return False
     if request.reference_entities or not all(r.local_path and r.in_project for r in request.refs):
         return False

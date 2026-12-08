@@ -1227,7 +1227,7 @@ Options:
 > over direct HTTP with the stand-in caption `image`. Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
 > ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
-> `nano2` model (count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
+> `nano2` model (9:16 and count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
 > and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
 > instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
