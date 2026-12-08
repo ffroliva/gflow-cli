@@ -30,3 +30,22 @@ def test_local_plan_is_found_and_summarised(
     summary = active_plan._summarise_superpowers(found)
     assert "Progress: 0/1" in summary
     assert "write the test" in summary
+
+
+def test_local_plan_wins_over_a_newer_tracked_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    local, tracked = tmp_path / "local", tmp_path / "tracked"
+    plans = []
+    for root in (local, tracked):
+        plan = root / "2026-12-07-upload-consent" / "PLAN.md"
+        plan.parent.mkdir(parents=True)
+        plan.write_text("# p\n", encoding="utf-8")
+        plans.append(plan)
+    os.utime(plans[0], (100, 100))  # the local plan is older
+    os.utime(plans[1], (200, 200))
+    monkeypatch.setattr(active_plan, "PLAN_DIRS", (local, tracked))
+
+    assert active_plan._find_plan("upload-consent") == plans[0]

@@ -67,19 +67,22 @@ _SECTION_H2 = re.compile(r"^##\s+")
 
 
 def _superpowers_candidates() -> list[Path]:
-    """All non-orchestration plan files, newest first."""
+    """All non-orchestration plan files: each directory in PLAN_DIRS order, newest first."""
     candidates: list[Path] = []
     for plan_dir in PLAN_DIRS:
         if not plan_dir.exists():
             continue
+        found: list[Path] = []
         for p in plan_dir.iterdir():
             if p.is_file() and p.suffix == ".md" and "orchestration" not in p.name:
-                candidates.append(p)
+                found.append(p)
             elif p.is_dir():
                 sub = p / "PLAN.md"
                 if sub.exists():
-                    candidates.append(sub)
-    return sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)
+                    found.append(sub)
+        # Sorted per directory, so a local plan always precedes a tracked one.
+        candidates += sorted(found, key=lambda p: p.stat().st_mtime, reverse=True)
+    return candidates
 
 
 def _find_plan(feature: str | None) -> Path | None:

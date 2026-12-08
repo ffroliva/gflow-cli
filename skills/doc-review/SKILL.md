@@ -369,6 +369,6 @@ All discovered fixes are folded into the release prep commit unless genuinely un
 
 ## Post-release: memory consolidation
 
-After the release ships and the back-merge completes, the **release spec** and **implementation plan** (in `.local/plans/`; older ones under `docs/superpowers/{specs,plans}/`) are project-management artifacts, not user-facing docs. The durable knowledge they contain (patterns learned, governance rules, architecture decisions) should be extracted into project memory at `~/.claude/projects/<...>/memory/`, then the spec/plan files are deleted (the older tracked ones in a final cleanup commit).
+After the release ships and the back-merge completes, the **release spec** and **implementation plan** (in `.local/plans/`; older ones under `docs/superpowers/{specs,plans}/`) are project-management artifacts, not user-facing docs. The durable knowledge they contain (patterns learned, governance rules, architecture decisions) should be extracted into project memory at `~/.claude/projects/<...>/memory/`, then the local spec/plan files are deleted. The older tracked ones under `docs/superpowers/` stay: some are linked from `docs/INDEX.md`.
 
 This keeps the public-facing `docs/` tree focused on what users and contributors need, while the planning artifacts live on as memory entries usable by future Claude Code sessions. See the `release-back-merge-gap-recovery` memory and the v0.8.1 release commit history for an example.
