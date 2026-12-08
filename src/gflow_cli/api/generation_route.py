@@ -117,8 +117,9 @@ UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 def direct_can_serve(request: GenerateImageRequest) -> bool:
     """True only for an image request whose every wire slot is measured.
 
-    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one in-project reference or one
-    named character (count 1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
+    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one reference (a captioned
+    in-project image, or any image outside the project, #933) or one named character (count
+    1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
     text-to-image with count 1.
     """
     return (
@@ -150,7 +151,13 @@ def _references_measured(request: GenerateImageRequest) -> bool:
     if not request.refs:
         return True
     (ref, *more) = request.refs
-    return not more and ref.in_project and bool(ref.display_name) and not ref.local_path
+    if more:
+        return False
+    if not ref.in_project:
+        # Flow's ogiZ0b references an image of another project, or one gflow never
+        # catalogued, by its media id alone (#933, measured); the UI picker cannot.
+        return True
+    return bool(ref.display_name) and not ref.local_path
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:

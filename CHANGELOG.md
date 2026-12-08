@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`image i2i --ref <uuid>` from another project on flow.google.com.** One image UUID that
+  the catalog records in another project, or that gflow never catalogued, no longer exits 36:
+  with the default `nano2` model and no other reference it is sent by its media id over
+  direct HTTP (a headless browser mints the token), whatever project holds the image. The
+  MCP `gflow_generate_image(reference_images=[uuid])` twin follows the same route. An id
+  Flow does not find on the account now ends with exit 32 (`ReferenceNotFoundError`,
+  `next_action: fix_input`; measured, the project gained no image) instead of exit 6 with
+  `next_action: reconcile`. A catalogued video UUID passed as an image
+  reference is refused before anything is sent (CLI exit 2, MCP 400). When the direct
+  route cannot start (a proxy, a signed-out session), the run names that cause (exit 11)
+  instead of falling back to a UI path that cannot select the image. Other models,
+  several references, mixed local/UUID references, and an image in the same `--project`
+  with no stored caption still exit 36 (#933).
+
 - **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
   flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
   generates the face (and, with `--body-prompt`, the body) in Flow's character editor, then

@@ -47,9 +47,10 @@ def build_ogiz0b_body(
     """Return the form-encoded ``f.req`` + ``at`` body for one ``ogiZ0b`` POST.
 
     One entry per image: ``len(entry_seeds)`` is the image count (two entries returned two
-    images in one POST, measured 2026-11-22). ``references`` are in-project images as
-    ``(media_id, display_name)``: Flow's own I2I submit carries each at ``entry[2]`` and
-    as a chip ahead of the prompt text, which then starts with two spaces (captured
+    images in one POST, measured 2026-11-22). ``references`` are images as
+    ``(media_id, display_name)``, in the project or in another one of the account (#933):
+    Flow's own I2I submit carries each at ``entry[2]`` and as a chip ahead of the prompt
+    text, which then starts with two spaces (captured
     2026-11-22; multi-image repetition per entry captured and proven live 2026-11-25).
     ``characters`` are ``(entity_id, name)``: each at ``entry[10]`` and as a character
     chip, the text then starting with one space (captured 2026-11-23; multi-image
