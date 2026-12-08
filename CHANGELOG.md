@@ -47,6 +47,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2026-11-19 capture); a `max_credits` cap still refuses before submit. `omni-flash` stays the
   explicit Omni 1.1 name while Flow lists it
   ([#1379](https://github.com/ffroliva/gflow-cli/issues/1379)).
+- **A failed `gflow auth login --account` leaves the profile refused.** The mismatch now
+  marks the profile, and every command and MCP tool that generates, edits, reads or renews
+  with it exits 38 before reading its cookies or opening a browser, naming the login that
+  repairs it. `gflow auth status` and `gflow_auth_status` report the mark, `gflow doctor`
+  warns about it, and the OpenAI-compatible route answers 409. Only a login that signs in
+  as the required account clears it. Before, the profile stayed usable as the wrong
+  account, which then paid for generations
+  ([#773](https://github.com/ffroliva/gflow-cli/issues/773)).
 
 ### Deprecated
 

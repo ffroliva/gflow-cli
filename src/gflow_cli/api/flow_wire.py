@@ -68,7 +68,7 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     SecurityError,
 )
-from gflow_cli.profile_store import write_observed_host
+from gflow_cli.profile_store import ACCOUNT_MISMATCH_FILE, write_observed_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -133,6 +133,8 @@ class WireFallbackReason(StrEnum):
     #: send): its outcome is unknown, unlike ``NETWORK``, where nothing reached Flow.
     REPLY_LOST = "reply_lost"
     REDIRECT = "redirect"
+    #: A failed ``gflow auth login --account`` marked the profile (#773); the client refuses it.
+    ACCOUNT_MISMATCH = "account_mismatch"
     DISABLED = "disabled"
     UNEXPECTED = "unexpected"
 
@@ -143,6 +145,7 @@ _PRE_RESPONSE_REASONS = frozenset(
         WireFallbackReason.NO_CHROME_VERSION,
         WireFallbackReason.PROXY_CONFIGURED,
         WireFallbackReason.NETWORK,
+        WireFallbackReason.ACCOUNT_MISMATCH,
         WireFallbackReason.DISABLED,
         WireFallbackReason.UNEXPECTED,
     }
@@ -488,6 +491,8 @@ async def _execute_direct_rpc(
     total_s: float | None = None,
 ) -> tuple[httpx.Response, float]:
     require_in_home(profile_dir)  # before anything reads the profile (row 19)
+    if (profile_dir / ACCOUNT_MISMATCH_FILE).is_file():
+        raise WireReadUnavailable(WireFallbackReason.ACCOUNT_MISMATCH)
     _gate(profile_dir, rpcid)
     if _proxy_configured(settings or get_settings()):
         raise WireReadUnavailable(WireFallbackReason.PROXY_CONFIGURED)
@@ -774,6 +779,8 @@ async def health(profile_dir: Path, settings: Settings | None = None) -> dict[st
     cookie, token, id or URL. Raises only ``SecurityError`` (a profile outside GFLOW_CLI_HOME).
     """
     settings = settings or get_settings()
+    if (profile_dir / ACCOUNT_MISMATCH_FILE).is_file():  # #773: reported whatever else holds
+        return {"status": WireFallbackReason.ACCOUNT_MISMATCH.value, "build": None}
     if not settings.wire_reads:
         return {"status": WireFallbackReason.DISABLED.value, "build": None}
     if _proxy_configured(settings):

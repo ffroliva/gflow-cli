@@ -21,6 +21,7 @@ from gflow_cli.errors import (
     AuthMissingError,
     ConfigurationError,
     DataStoreError,
+    FlowAccountChooserError,
     FlowApiError,
     NetworkError,
     RateLimitError,
@@ -419,6 +420,7 @@ _ERROR_FOR_REASON: dict[WireFallbackReason, type[Exception]] = {
     WireFallbackReason.UNEXPECTED: WireFormatError,
     WireFallbackReason.PROXY_CONFIGURED: ConfigurationError,
     WireFallbackReason.DISABLED: ConfigurationError,
+    WireFallbackReason.ACCOUNT_MISMATCH: FlowAccountChooserError,
 }
 
 

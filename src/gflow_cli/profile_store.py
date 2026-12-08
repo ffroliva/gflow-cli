@@ -32,9 +32,12 @@ from gflow_cli.auth import default_profile_root, profile_dir, status
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from gflow_cli.errors import GFlowError
+
 CONFIG_FILENAME = "config.toml"
 PROFILE_DIR_PREFIX = "profile_"
 ACCOUNT_FILE = ".gflow_account"
+ACCOUNT_MISMATCH_FILE = ".gflow_account_mismatch"
 LOCALE_FILE = ".gflow_locale"
 OBSERVED_HOST_FILE = ".gflow_observed_host"
 OBSERVED_HOSTS: Final[frozenset[str]] = frozenset({"flow.google.com", "labs.google"})
@@ -456,6 +459,48 @@ def read_account_file(profile_path: Path) -> str | None:
     if not raw or "@" not in raw or '"' in raw or any(c.isspace() for c in raw):
         return None
     return raw
+
+
+def mark_account_mismatch(profile_path: Path, required: str) -> None:
+    """Record that ``gflow auth login --account REQUIRED`` signed in as someone else (#773)."""
+    (profile_path / ACCOUNT_MISMATCH_FILE).write_text(f"{required.strip()}\n", encoding="utf-8")
+
+
+def clear_account_mismatch(profile_path: Path) -> None:
+    (profile_path / ACCOUNT_MISMATCH_FILE).unlink(missing_ok=True)
+
+
+def read_account_mismatch(profile_path: Path) -> str | None:
+    """The account the marked profile must be signed in as, or ``None`` when unmarked."""
+    marker = profile_path / ACCOUNT_MISMATCH_FILE
+    if not marker.is_file():
+        return None
+    try:
+        return marker.read_text(encoding="utf-8").strip() or "<email>"
+    except (OSError, UnicodeDecodeError):
+        return "<email>"
+
+
+def account_mismatch_error(profile_path: Path, required: str) -> GFlowError:
+    from gflow_cli.errors import FlowAccountChooserError
+
+    name = profile_path.name.removeprefix(PROFILE_DIR_PREFIX)
+    return FlowAccountChooserError(
+        detail=(
+            f"Profile '{name}' is signed in as a different Google account than the last "
+            f"`gflow auth login --account {required}` required, so it was not used."
+        ),
+        remediation_hint=(
+            f"Sign in as {required}: run `gflow auth login --profile {name} --account "
+            f"{required}`. A login that signs in as {required} clears this refusal."
+        ),
+    )
+
+
+def refuse_if_account_mismatch(profile_path: Path) -> None:
+    """Raise exit 38 while the profile carries the mismatch marker: it holds the wrong account."""
+    if (required := read_account_mismatch(profile_path)) is not None:
+        raise account_mismatch_error(profile_path, required)
 
 
 def _last_modified(path: Path) -> datetime | None:

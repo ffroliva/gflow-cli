@@ -1705,21 +1705,18 @@ tend to occlude things, and this message is printed, logged, and pasted into iss
 
 ### `gflow auth login --account` reports a mismatch but leaves the profile in place
 
-- **Status:** Open · **Severity:** Medium (no data loss; the risk is *which account pays*) · **Affects:** `gflow auth login --account <email>`, v0.73.0 onward · **Tracked:** [#773](https://github.com/ffroliva/gflow-cli/issues/773) item 3
+- **Status:** Fixed in the next release ([#773](https://github.com/ffroliva/gflow-cli/issues/773) item 3) · **Severity:** Medium (no data loss; the risk is *which account pays*) · **Affects:** `gflow auth login --account <email>`, v0.73.0 through v0.115.0
 
 `--account` asserts that the login authenticated as the account you named, and a mismatch
-raises **exit 38** with one `auth.account_assert_failed` log line. What it does **not** do is
-quarantine, rename or otherwise mark the profile — so a later run re-reads a profile
-authenticated as somebody else, with nothing persisted to say so. On a product that bills
-generations to the signed-in Google account, that is the wrong account paying.
+raises **exit 38** with one `auth.account_assert_failed` log line. Through v0.115.0 nothing
+marked the profile, so a later run re-read a profile authenticated as somebody else. On a
+product that bills generations to the signed-in Google account, that is the wrong account
+paying.
 
-This was a deliberate "minimum" in review round 4 of
-[#764](https://github.com/ffroliva/gflow-cli/pull/764), recorded here so the decision stays
-revisitable rather than lost in a merged thread.
-
-**Workaround:** after any exit 38 from `--account`, check `gflow auth list` and re-run
-`gflow auth login --account <email>` for that profile before generating. Do not assume the
-failed assert left the profile unusable — it is usable, just possibly as the wrong person.
+**Fix:** the mismatch now writes `.gflow_account_mismatch` into the profile directory, and
+every command and MCP tool that generates, edits, reads or renews with the profile refuses
+it with exit 38 until a `gflow auth login` signs in as the required account (see
+[AUTHENTICATION](docs/AUTHENTICATION.md#--account-email)).
 
 Two further items on the same issue are unfixed and worth knowing about: a second chooser
 hop (chooser → consent → chooser) is not handled and degrades into the landing timeout, and

@@ -26,12 +26,14 @@ from gflow_cli.errors import (
     AuthExpiredError,
     AuthMissingError,
     ConfigurationError,
+    FlowAccountChooserError,
     FlowApiError,
     GFlowError,
     NetworkError,
     RateLimitError,
     WireFormatError,
 )
+from gflow_cli.profile_store import refuse_if_account_mismatch
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -207,6 +209,16 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
             remediation_hint="Flow's listing reply has a shape gflow does not read; please "
             "report it with `gflow doctor` output.",
         )
+    if reason is WireFallbackReason.ACCOUNT_MISMATCH:  # #773
+        return FlowAccountChooserError(
+            detail,
+            route=ROUTE,
+            remediation_hint=(
+                "A failed `gflow auth login --account` marked the profile. Run "
+                "`gflow auth login --profile <name> --account <email>` as the required "
+                "account, then sync again."
+            ),
+        )
     hint = "`gflow doctor` shows the direct read's health and what blocks it."
     if reason is WireFallbackReason.DISABLED:
         hint = f"Set GFLOW_CLI_WIRE_READS=1 to allow direct reads. {hint}"
@@ -245,6 +257,8 @@ async def sync_titles_from_flow(
         )
     except WireReadUnavailable as exc:
         log.info("project_titles.unavailable", reason=exc.reason.value)
+        if exc.reason is WireFallbackReason.ACCOUNT_MISMATCH:
+            refuse_if_account_mismatch(profile_dir)  # #773: names the account to sign in as
         raise _unavailable(exc.reason) from None
     except RateLimitError as exc:
         raise RateLimitError(
