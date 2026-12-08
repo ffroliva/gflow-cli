@@ -524,3 +524,54 @@ async def test_the_flow_reader_passes_each_token_to_the_wire(
 
     assert seen == [(tmp_path, None), (tmp_path, "t2")]
     assert summary.titles_written == 1
+
+
+# --- #1815: one project's contents (Zzl0ze) over the same rules -------------------------
+
+
+async def test_the_contents_reader_returns_the_wire_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[Path, str]] = []
+
+    async def _contents(profile_dir: Path, project_id: str, **_k: object) -> object:
+        seen.append((profile_dir, project_id))
+        return [None, [], []]
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_contents", _contents)
+
+    assert await sync.read_project_contents_from_flow(tmp_path, "p1") == [None, [], []]
+    assert seen == [(tmp_path, "p1")]
+
+
+@pytest.mark.parametrize(("reason", "error"), list(_ERROR_FOR_REASON.items()))
+async def test_an_unavailable_contents_read_maps_to_a_typed_error_that_charged_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: WireFallbackReason,
+    error: type[Exception],
+) -> None:
+    async def _refuse(*_a: object, **_k: object) -> object:
+        raise WireReadUnavailable(reason)
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_contents", _refuse)
+
+    with pytest.raises(error) as exc:
+        await sync.read_project_contents_from_flow(tmp_path, "p1")
+
+    assert type(exc.value) is error
+    assert exc.value.charged == "no"  # type: ignore[attr-defined]
+    assert exc.value.route == sync.CONTENTS_ROUTE  # type: ignore[attr-defined]
+
+
+async def test_a_throttled_contents_read_names_its_route_and_charged_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _throttled(*_a: object, **_k: object) -> object:
+        raise RateLimitError("RPC status 8", route="credits_wire", retry_after=60.0)
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_contents", _throttled)
+
+    with pytest.raises(RateLimitError) as exc:
+        await sync.read_project_contents_from_flow(tmp_path, "p1")
+    assert (exc.value.route, exc.value.charged) == (sync.CONTENTS_ROUTE, "no")

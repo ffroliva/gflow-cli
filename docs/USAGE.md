@@ -2472,39 +2472,45 @@ picker searches by. **Credit-free**: one listing GET per project (~0.5s,
 session-cookie auth); no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
-**On flow.google.com: project titles ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).** Flow retired the labs
-listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
-**project titles** instead: it pages through Flow's own project listing
+**On flow.google.com: project titles, then captions and presence ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** Flow retired the labs
+listing endpoint on flow.google.com (it answers 404), so there `--names` first syncs
+**project titles**: it pages through Flow's own project listing
 (`UpteDb`, 100 projects per call, the largest page Flow accepts) with a direct
 read, no browser, and sets the stored title of every catalog project Flow lists.
 Flow's title wins; `source` and `created_at` keep their own rules, a project the
 catalog does not hold is never inserted, and an unchanged title is not counted.
 Every page is read before anything is written, and the titles are written in one
-transaction, so a failure on any page or row changes nothing. Media display names and presence
-are not synced on this host yet. The route follows the host Flow served:
+transaction, so a failure on any page or row changes nothing. It then syncs **media display
+names and presence** exactly as the labs sync below does, project by project, but reads each
+project's contents from the project page's own listing (`Zzl0ze`) with a direct read and no
+browser, so one call per nameless project, credit-free. That listing carries each item's
+caption, and an item it no longer lists is ghost-marked when the listing is complete; an item in
+Flow's Trash still counts as present. The route follows the host Flow served:
 `GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
 last observed host is flow.google.com; otherwise the labs sync below runs.
 `--project` limits which catalog projects are written, and paging stops once
-every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
-apply to the labs sync only (their `--help` says so). Under `auto`, a profile
+every one of them is listed; `--project`, `--limit`, `--since`, `--all` and `--max-projects`
+scope the caption sweep as they do the labs sync, and do not change the title sync (their
+`--help` says so). Under `auto`, a profile
 with no observed host runs the labs sync. When that sync ends in exit `7`, or in
 exit `3` because the labs listing answered 401, the error's hint starts by saying to
 run `gflow credits user --profile NAME` once for that profile, which records the
 host if Flow now serves the account on flow.google.com; for exit `3` the sign-in
 advice follows it. A profile with a recorded host does not get this hint.
 
-- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
-  `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
-  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`, then the
+  labs sync's `Sync: …` line for the captions. `--json` returns `mode: "titles_and_media"`,
+  `route: "project_titles_wire"`, `media_route: "project_contents_wire"`,
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`, plus the labs
+  sync's counts (`projects_visited`, `names_written`, `ghosts_marked`, `ghosts_cleared`,
+  `rows_still_nameless`, `failures`).
   With `--dry-run`, `titles_written` counts the titles that would change; nothing
   is written. In text mode, `reading page N` goes to stderr for each page, unless
   text logs at INFO or DEBUG are on, which replace the progress lines and log no
   page; `--json` prints no progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced. The title sync always appends
-  one more warning, after any truncation warning: media captions and presence are
-  not synced on this host yet (#1815). An empty first page with
+  a warning; projects past that point are not synced. An empty first page with
   no next token is an account with no projects; an empty page after the first,
   an empty page that still carries a next token, a reply that is not a list, or
   a page whose rows are not a list, is an unreadable listing (`unparseable`,
@@ -2521,7 +2527,9 @@ advice follows it. A profile with a recorded host does not get this hint.
   (`FlowApiError`); a reply gflow cannot read (`unparseable`, `unexpected`) is
   exit `7` (`WireFormatError`); `GFLOW_CLI_WIRE_READS=0` (the macOS default) or
   a configured proxy is exit `11` (`ConfigurationError`; `gflow doctor` shows
-  the direct read's health). Each names the route `project_titles_wire`, reads
+  the direct read's health). Each names the route `project_titles_wire` (a caption read:
+  `project_contents_wire`, recorded per project like any labs listing failure, exit `34` when
+  some projects fail; signed out stops the run), reads
   `charged: no` and names the reason in its detail. A throttle (HTTP 429, or the
   in-band status code 8) is exit `4` (`RateLimitError`) and an HTTP 503 exit `6`
   (`NetworkError`), both with this route and `charged: no`.
@@ -2536,21 +2544,25 @@ gflow data sync --names [OPTIONS]
 
 Options:
   --names               Sync display names + presence; on flow.google.com,
-                        project titles instead (required; the only sync
-                        mode, explicit by design).
+                        project titles too (required; the only sync mode,
+                        explicit by design).
   --project ID          Limit the sweep to specific Flow project id(s); on
-                        flow.google.com, the projects whose titles are
+                        flow.google.com, also the projects whose titles are
                         written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
-                        Not used by the flow.google.com title sync.
+                        On flow.google.com it bounds the caption sweep, not
+                        the title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
-                        by the flow.google.com title sync.
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). On
+                        flow.google.com it scopes the caption sweep, not
+                        the title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope). Not used by the
-                        flow.google.com title sync.
-  --max-projects N      Hard cap on projects visited per run. Not used by
-                        the flow.google.com title sync.  [default: 50]
+                        (this is also the default scope). On
+                        flow.google.com the title sync always reads every
+                        project.
+  --max-projects N      Hard cap on projects visited per run. On
+                        flow.google.com it caps the caption sweep, not the
+                        title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.

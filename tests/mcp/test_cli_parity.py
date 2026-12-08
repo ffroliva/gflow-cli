@@ -175,8 +175,8 @@ _MCP_EXEMPT: dict[str, str] = {
     "data prune": "destructive local cleanup — deliberately CLI-only",
     "data sync": (
         "local catalog reconciliation, not yet ported like the other data commands: on "
-        "flow.google.com a direct paged UpteDb title read (#1799), on labs a browser-driving "
-        "listing read (#543)"
+        "flow.google.com direct paged UpteDb title reads (#1799) and one Zzl0ze read per "
+        "nameless project (#1815), on labs a browser-driving listing read (#543)"
     ),
     "telemetry status": "same state and report returned by gflow_usage_stats",
     "telemetry show": "same state and report returned by gflow_usage_stats",

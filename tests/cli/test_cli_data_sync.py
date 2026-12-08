@@ -297,19 +297,25 @@ def _install_titles(monkeypatch: pytest.MonkeyPatch, spy: _TitleSyncSpy) -> _Run
     return labs
 
 
-def test_served_flow_google_com_syncs_titles_not_media_names(
+def test_served_flow_google_com_syncs_titles_then_media_names_from_zzl0ze(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
     pdir = _served("flow.google.com")
     spy = _TitleSyncSpy()
-    labs = _install_titles(monkeypatch, spy)
+    media = _install_titles(monkeypatch, spy)
 
     result = CliRunner().invoke(
         main, ["data", "sync", "--names", "--profile", "default", "--project", "p1", "--dry-run"]
     )
 
     assert result.exit_code == 0, result.output
-    assert labs.calls == []
+    assert len(media.calls) == 1  # #1815: captions and presence from the project's Zzl0ze
+    assert media.calls[0]["parse_listing"] is parse_project_contents
+    assert media.calls[0]["project_ids"] == ("p1",)
+    assert media.calls[0]["dry_run"] is True
+    assert "42 name(s) written" in result.output
     assert len(spy.calls) == 1
     call = spy.calls[0]
     assert call["args"][0] == pdir
@@ -335,7 +341,7 @@ def test_flow_host_setting_routes_to_titles_without_an_observation(
 
     assert result.exit_code == 0, result.output
     assert len(spy.calls) == 1
-    assert labs.calls == []
+    assert "parse_listing" in labs.calls[0]
 
 
 def test_labs_host_setting_keeps_the_media_name_sync(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -350,6 +356,7 @@ def test_labs_host_setting_keeps_the_media_name_sync(monkeypatch: pytest.MonkeyP
     assert result.exit_code == 0, result.output
     assert spy.calls == []
     assert len(labs.calls) == 1
+    assert "parse_listing" not in labs.calls[0]
 
 
 def test_title_sync_json_reports_counts_and_a_truncation_warning(
@@ -365,7 +372,7 @@ def test_title_sync_json_reports_counts_and_a_truncation_warning(
 
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
-    assert payload["mode"] == "titles"
+    assert payload["mode"] == "titles_and_media"
     assert payload["route"] == "project_titles_wire"
     assert (payload["projects_listed"], payload["pages"], payload["titles_written"]) == (
         5000,
@@ -373,15 +380,14 @@ def test_title_sync_json_reports_counts_and_a_truncation_warning(
         7,
     )
     assert payload["truncated"] is True
-    assert len(payload["warnings"]) == 2
-    assert "50" in payload["warnings"][0]  # the truncation warning keeps index 0
-    assert "captions" in payload["warnings"][1]
+    assert len(payload["warnings"]) == 1
+    assert "50" in payload["warnings"][0]
 
 
-def test_title_sync_says_media_captions_and_presence_are_not_synced(
+def test_served_host_sync_reports_titles_and_media_counts_without_a_not_synced_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """#1815: the title sync must not read as a full `--names` run."""
+    """#1815: captions and presence are synced on flow.google.com now; the notice is gone."""
     _served("flow.google.com")
     _install_titles(monkeypatch, _TitleSyncSpy())
 
@@ -391,12 +397,79 @@ def test_title_sync_says_media_captions_and_presence_are_not_synced(
     as_text = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
 
     assert as_json.exit_code == 0, as_json.output
-    warnings = json.loads(as_json.output)["warnings"]
-    assert len(warnings) == 1
-    assert "captions" in warnings[0] and "presence" in warnings[0]
+    payload = json.loads(as_json.output)
+    assert payload["warnings"] == []
+    assert payload["mode"] == "titles_and_media"
+    assert (payload["route"], payload["media_route"]) == (
+        "project_titles_wire",
+        "project_contents_wire",
+    )
+    assert (payload["titles_written"], payload["names_written"], payload["ghosts_marked"]) == (
+        3,
+        42,
+        1,
+    )
     assert as_text.exit_code == 0, as_text.output
-    assert "captions" in as_text.stderr and "presence" in as_text.stderr
-    assert "captions" not in as_text.stdout
+    assert "not synced" not in as_text.output
+    assert "3 title(s) written" in as_text.stdout
+    assert "42 name(s) written" in as_text.stdout
+
+
+def test_served_host_media_sync_reads_each_project_through_the_wire(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real run_sync and store, through the real wire bridge; only the read is canned."""
+    from gflow_cli.services import project_title_sync
+
+    _served("flow.google.com")
+    monkeypatch.setattr(cli_data, "sync_titles_from_flow", _TitleSyncSpy())
+    media_id, wf_id, project_id = (str(uuid.uuid4()) for _ in range(3))
+    frame = [None, [[wf_id, None, None, ["Quiet lakeside", [1, 0], None, None, media_id],
+                     project_id]], [], None, None, None, None, None]  # fmt: skip
+    reads: list[tuple[Path, str]] = []
+
+    async def _read(profile_dir: Path, pid: str) -> object:
+        reads.append((profile_dir, pid))
+        return frame
+
+    monkeypatch.setattr(project_title_sync.flow_wire, "read_project_contents", _read)
+    db = Path(os.environ["GFLOW_CLI_DB_PATH"])
+    now = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    with DataStore.open(db) as store:
+        store.conn.execute(
+            "INSERT INTO profiles(name, first_seen_at) VALUES (?, ?)", ("default", now)
+        )
+        store.conn.execute(
+            "INSERT INTO assets(id, profile_name, flow_project_id, flow_media_id,"
+            " kind, status, created_at, metadata_json)"
+            " VALUES (?, 'default', ?, ?, 'image', 'ready', ?, NULL)",
+            (str(uuid.uuid4()), project_id, media_id, now),
+        )
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert result.exit_code == 0, result.output
+    assert [pid for _, pid in reads] == [project_id]
+    with DataStore.open(db) as store:
+        row = store.conn.execute(
+            "SELECT metadata_json FROM assets WHERE flow_media_id = ?", (media_id,)
+        ).fetchone()
+    assert json.loads(row["metadata_json"])["display_name"] == "Quiet lakeside"
+
+
+def test_a_served_host_media_failure_still_reports_the_titles_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _served("flow.google.com")
+    _install_titles(monkeypatch, _TitleSyncSpy())
+    monkeypatch.setattr(
+        cli_data, "run_sync", _RunSyncSpy(raises=SyncPartialError("1 of 2", summary=_summary()))
+    )
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default"])
+
+    assert result.exit_code == 34, result.output
+    assert "3 title(s) written" in result.output
 
 
 def test_title_sync_text_warns_when_truncated(monkeypatch: pytest.MonkeyPatch) -> None:

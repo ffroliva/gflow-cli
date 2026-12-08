@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`data sync --names` backfills captions and presence on flow.google.com.** After the project
+  titles, the command now names nameless catalog rows and ghost-marks media Flow no longer
+  lists, as the labs sync does, by reading each project's own listing (`Zzl0ze`) directly with
+  no browser, one credit-free call per project. The "not synced" warning is gone; `--json`
+  reports `mode: "titles_and_media"`, `media_route: "project_contents_wire"` and the labs sync's
+  counts, and `--project`, `--limit`, `--since` and `--max-projects` scope that sweep. The
+  command stays CLI-only, as before
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).
 - **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
   flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
   generates the face (and, with `--body-prompt`, the body) in Flow's character editor, then

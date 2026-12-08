@@ -13,6 +13,9 @@ comes exclusively from ``media[].name``. ``externalReferenceMedia`` (preset
 voices etc.) contributes neither — keying a ghost-mark sweep on it would
 falsely retain or resurrect rows.
 
+On flow.google.com the labs route is retired, so the listing is the project page's own
+``Zzl0ze`` read (:func:`parse_project_contents`, #1815), sent directly with no browser.
+
 Safety rails (PLAN risk register):
 
 - Harvested ids are remote bytes later interpolated into selectors — anything
@@ -260,11 +263,62 @@ def parse_project_listing(payload: dict[str, Any]) -> ListingParse:
     )
 
 
-def _read_listing(client: Any, project_id: str) -> ListingParse:
+def _uuids(values: Sequence[Any]) -> tuple[set[str], int]:
+    """(the values that are media UUIDs, how many others were not None)."""
+    good = {v for v in values if isinstance(v, str) and is_media_uuid(v)}
+    return good, sum(1 for v in values if v is not None and v not in good)
+
+
+def parse_project_contents(frame: Any) -> ListingParse:
+    """Extract names + presence from a flow.google.com ``Zzl0ze`` reply (#1815).
+
+    Slot 1 holds the project's items, ``[item_id, _, _, [caption, ts, archived, _,
+    primary_media_id, …], project_id]``: for an image the item id is the id gflow records as
+    its workflow id and the primary media id its media id, for a video the other way round,
+    so both ids are named and present. Slot 2 holds media records keyed by media id at 0. A
+    trashed item (``archived``) still exists in Flow and counts as present. No page token has
+    been observed; a top-level string is where one would be, so it makes the listing
+    incomplete. Raises ``ValueError`` on any other shape.
+    """
+    slots = cast("list[Any]", frame) if isinstance(frame, list) else None
+    if (
+        slots is None
+        or len(slots) < 3
+        or not all(x is None or isinstance(x, list) for x in slots[1:3])
+    ):
+        msg = "Zzl0ze reply has no item and media slots"
+        raise ValueError(msg)
+    names: dict[str, str] = {}
+    present: set[str] = set()
+    dropped = 0
+    for raw in cast("list[Any]", slots[1] or []):
+        item = cast("list[Any]", raw) if isinstance(raw, list) else []
+        meta = cast("list[Any]", item[3]) if len(item) > 3 and isinstance(item[3], list) else []
+        ids, bad = _uuids([item[0] if item else None, meta[4] if len(meta) > 4 else None])
+        present |= ids
+        dropped += bad
+        caption = _CONTROL_CHARS.sub("", meta[0]) if meta and isinstance(meta[0], str) else ""
+        if caption.strip():
+            names.update({media_id: caption for media_id in ids})
+    for raw in cast("list[Any]", slots[2] or []):
+        ids, bad = _uuids([cast("list[Any]", raw)[0] if isinstance(raw, list) and raw else None])
+        present |= ids
+        dropped += bad
+    return ListingParse(
+        names=names,
+        present=frozenset(present),
+        complete=not any(isinstance(x, str) for x in slots),
+        dropped=dropped,
+    )
+
+
+def _read_listing(
+    client: Any, project_id: str, parse: Callable[[Any], ListingParse]
+) -> ListingParse:
     """One project's parsed listing; the read writes nothing in Flow, so a failure is an
     uncharged retry (#1810)."""
     with free_read():
-        return parse_project_listing(client.fetch_project_listing(project_id))
+        return parse(client.fetch_project_listing(project_id))
 
 
 def ensure_prompts_stored(settings: Any) -> None:
@@ -299,6 +353,7 @@ def run_sync(
     since: datetime | None = None,
     project_ids: Sequence[str] | None = None,
     on_progress: Callable[[Any], None] | None = None,
+    parse_listing: Callable[[Any], ListingParse] = parse_project_listing,
 ) -> SyncSummary:
     """Sweep nameless catalog rows' projects and write names / ghost marks.
 
@@ -309,7 +364,9 @@ def run_sync(
 
     ``limit`` / ``since`` / ``project_ids`` pass straight through to the repo
     query; ``max_projects`` is the hard visit cap and is folded into the repo
-    ``limit`` (``min`` of the two when both are set).
+    ``limit`` (``min`` of the two when both are set). ``parse_listing`` turns
+    what the client returns into a :class:`ListingParse`: the labs envelope by
+    default, :func:`parse_project_contents` on flow.google.com (#1815).
 
     Raises:
         ConfigurationError: ``history_prompts == "redacted"`` — refused before
@@ -367,7 +424,7 @@ def run_sync(
             on_progress(f"[{index + 1}/{len(work)}] project {project_id}")
         log.info("sync.project_started", project_id=project_id, index=index, total=len(work))
         try:
-            parsed = _read_listing(client, project_id)
+            parsed = _read_listing(client, project_id, parse_listing)
         except (WafRejectionError, AuthExpiredError):
             # Systemic failures abort the whole run, propagated raw. WAF 403:
             # continuing escalates the WAF score. Auth expiry: every later

@@ -50,7 +50,11 @@ from gflow_cli.observability import resolves_to_json
 
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
 # ``gflow_cli.cli_data.run_sync`` (same pattern as ``cli_doctor.run_all``).
-from gflow_cli.services.catalog_sync import ensure_prompts_stored, run_sync
+from gflow_cli.services.catalog_sync import (
+    ensure_prompts_stored,
+    parse_project_contents,
+    run_sync,
+)
 from gflow_cli.services.media_recovery import (
     _ROUTE_DATA_MEDIA as _ROUTE_DATA_MEDIA,
 )
@@ -61,8 +65,10 @@ from gflow_cli.services.media_recovery import (
     resolve_asset,
 )
 from gflow_cli.services.project_title_sync import (
+    CONTENTS_ROUTE,
     MAX_TITLE_PAGES,
     TitleSyncSummary,
+    read_project_contents_from_flow,
     sync_titles_from_flow,
 )
 from gflow_cli.services.project_title_sync import (
@@ -1040,6 +1046,20 @@ class _ThreadSafeListingClient:
             await client.__aexit__(None, None, None)
 
 
+class _WireListingClient:
+    """``run_sync``'s client on flow.google.com: each project's ``Zzl0ze`` frame, read directly
+    with no browser (#1815) and marshalled onto the loop like :class:`_ThreadSafeListingClient`.
+    """
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, profile_dir: Path) -> None:
+        self._loop = loop
+        self._profile_dir = profile_dir
+
+    def fetch_project_listing(self, project_id: str) -> Any:
+        read = read_project_contents_from_flow(self._profile_dir, project_id)
+        return asyncio.run_coroutine_threadsafe(read, self._loop).result(timeout=60.0)
+
+
 def _echo_progress(event: str) -> None:
     """Human progress line ("[i/N] project <id>") on stderr — stdout stays
     reserved for the summary / --json payload (single-channel rule)."""
@@ -1086,17 +1106,12 @@ def _serves_flow_google_com(settings: Any, profile_name: str) -> bool:
 
 
 def _title_sync_warnings(summary: TitleSyncSummary) -> list[str]:
-    warnings: list[str] = []
-    if summary.truncated:
-        warnings.append(
-            f"Flow's project listing was cut short (the {MAX_TITLE_PAGES}-page cap or a repeated "
-            "page token); projects past that point were not synced."
-        )
-    warnings.append(  # last, so the truncation warning keeps index 0
-        "Media captions and presence (ghost marks) are not synced on flow.google.com yet; "
-        "this sync covers project titles only (#1815)."
-    )
-    return warnings
+    if not summary.truncated:
+        return []
+    return [
+        f"Flow's project listing was cut short (the {MAX_TITLE_PAGES}-page cap or a repeated "
+        "page token); projects past that point were not synced."
+    ]
 
 
 async def _run_title_sync(
@@ -1104,45 +1119,78 @@ async def _run_title_sync(
     settings: Any,
     profile_name: str,
     project_ids: tuple[str, ...],
+    limit: int | None,
+    since: datetime | None,
+    max_projects: int,
     dry_run: bool,
     as_json: bool,
 ) -> None:
+    """flow.google.com: project titles from ``UpteDb`` (#1799), then media captions and
+    presence from each nameless project's ``Zzl0ze`` (#1815), both read with no browser."""
     from gflow_cli._cli_helpers import _make_provider_dir
 
     profile_dir = _make_provider_dir(profile_name)
+    progress = None if as_json or _logs_narrate_progress() else _echo_progress
     with DataStore.open(_db_path()) as store:
-        summary = await sync_titles_from_flow(  # module-global lookup: tests monkeypatch it
+        titles = await sync_titles_from_flow(  # module-global lookup: tests monkeypatch it
             profile_dir,
             DataRepository(store),
             profile_name,
             wire_reads=settings.wire_reads,
             project_ids=project_ids or None,
             dry_run=dry_run,
-            on_progress=None if as_json or _logs_narrate_progress() else _echo_progress,
+            on_progress=progress,
         )
-    warnings = _title_sync_warnings(summary)
+    warnings = _title_sync_warnings(summary=titles)
+    prefix = "Sync titles (dry-run)" if dry_run else "Sync titles"
+    if not as_json:
+        for warning in warnings:
+            click.echo(f"Warning: {warning}", err=True)
+        click.echo(
+            f"{prefix}: {titles.projects_listed} project(s) listed in {titles.pages} page(s), "
+            f"{titles.titles_written} title(s) written."
+        )
+    adapter = _WireListingClient(asyncio.get_running_loop(), profile_dir)
+    db_path = _db_path()
+
+    def _media_worker() -> Any:
+        with DataStore.open(db_path) as store:  # opened in the worker thread (#543)
+            return run_sync(  # module-global lookup — tests monkeypatch cli_data.run_sync
+                adapter,
+                DataRepository(store),
+                settings,
+                profile_name=profile_name,
+                dry_run=dry_run,
+                max_projects=max_projects,
+                limit=limit,
+                since=since,
+                project_ids=project_ids or None,
+                on_progress=progress,
+                parse_listing=parse_project_contents,
+            )
+
+    try:
+        media = await asyncio.to_thread(_media_worker)
+    except SyncPartialError as exc:
+        if (partial := getattr(exc, "summary", None)) is not None and not as_json:
+            _echo_sync_summary(partial, dry_run=dry_run)
+        raise
     if as_json:
         json_output.emit(
             {
-                "status": "ok",
-                "dry_run": dry_run,
-                "mode": "titles",
+                **_sync_payload(media, dry_run=dry_run),
+                "mode": "titles_and_media",
                 "route": TITLE_SYNC_ROUTE,
-                "projects_listed": summary.projects_listed,
-                "pages": summary.pages,
-                "titles_written": summary.titles_written,
-                "truncated": summary.truncated,
+                "media_route": CONTENTS_ROUTE,
+                "projects_listed": titles.projects_listed,
+                "pages": titles.pages,
+                "titles_written": titles.titles_written,
+                "truncated": titles.truncated,
                 "warnings": warnings,
             }
         )
         return
-    for warning in warnings:
-        click.echo(f"Warning: {warning}", err=True)
-    prefix = "Sync titles (dry-run)" if dry_run else "Sync titles"
-    click.echo(
-        f"{prefix}: {summary.projects_listed} project(s) listed in {summary.pages} page(s), "
-        f"{summary.titles_written} title(s) written."
-    )
+    _echo_sync_summary(media, dry_run=dry_run)
 
 
 async def _run_data_sync(
@@ -1165,6 +1213,9 @@ async def _run_data_sync(
             settings=settings,
             profile_name=profile_name,
             project_ids=project_ids,
+            limit=limit,
+            since=since,
+            max_projects=max_projects,
             dry_run=dry_run,
             as_json=as_json,
         )
@@ -1230,7 +1281,7 @@ async def _run_data_sync(
     is_flag=True,
     required=True,
     help=(
-        "Sync display names + presence; on flow.google.com, project titles instead "
+        "Sync display names + presence; on flow.google.com, project titles too "
         "(the only sync mode; explicit by design)."
     ),
 )
@@ -1239,7 +1290,7 @@ async def _run_data_sync(
     "project_ids",
     multiple=True,
     help=(
-        "Limit the sweep to specific Flow project id(s); on flow.google.com, the "
+        "Limit the sweep to specific Flow project id(s); on flow.google.com, also the "
         "projects whose titles are written. Repeatable."
     ),
 )
@@ -1247,8 +1298,8 @@ async def _run_data_sync(
     "--limit",
     type=click.IntRange(1),
     default=None,
-    help="Visit at most N nameless projects (newest first). Not used by the flow.google.com "
-    "title sync.",
+    help="Visit at most N nameless projects (newest first). On flow.google.com it bounds the "
+    "caption sweep, not the title sync.",
 )
 @click.option(
     "--since",
@@ -1256,7 +1307,8 @@ async def _run_data_sync(
     default=None,
     help=(
         "Only consider rows created at/after this time (e.g. 2026-08-01 or "
-        "2026-08-01T12:00:00). Not used by the flow.google.com title sync."
+        "2026-08-01T12:00:00). On flow.google.com it scopes the caption sweep, not the "
+        "title sync."
     ),
 )
 @click.option(
@@ -1265,7 +1317,7 @@ async def _run_data_sync(
     is_flag=True,
     help=(
         "Explicit full sweep of all nameless projects (this is also the default scope). "
-        "Not used by the flow.google.com title sync."
+        "On flow.google.com the title sync always reads every project."
     ),
 )
 @click.option(
@@ -1273,7 +1325,8 @@ async def _run_data_sync(
     type=click.IntRange(1),
     default=50,
     show_default=True,
-    help="Hard cap on projects visited per run. Not used by the flow.google.com title sync.",
+    help="Hard cap on projects visited per run. On flow.google.com it caps the caption "
+    "sweep, not the title sync.",
 )
 @click.option(
     "--dry-run",
@@ -1307,9 +1360,9 @@ def sync_cmd(
     Exits 34 when some projects fail (re-run continues where it left off).
 
     On flow.google.com (GFLOW_CLI_FLOW_HOST=flow.google.com, or auto when the
-    profile's last observed host is flow.google.com) it syncs project titles
-    instead, from Flow's own project listing, with no browser; media display
-    names are not synced there.
+    profile's last observed host is flow.google.com) it first syncs project
+    titles from Flow's own project listing, then display names and presence
+    from each project's own listing, both with no browser.
     """
     del names, sweep_all  # required scope flag / explicit-default marker only
     is_json = as_json or output_format == OutputFormat.JSON.value
