@@ -738,7 +738,8 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if request.refs and request.ref_paths:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
-        # In place only here (#913/#995); others go direct (#933) when no limit is broken.
+        if any(ref.in_project and ref.local_path for ref in request.refs):  # an uploaded --ref
+            return "existing-image references mixed with local files"
         reason = "a Flow media UUID from outside this --project (not sent over direct HTTP)"
         return multi_ref_limit(request) or reason
     if any(not ref.display_name for ref in request.refs):

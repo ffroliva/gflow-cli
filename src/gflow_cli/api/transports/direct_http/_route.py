@@ -65,8 +65,9 @@ def direct_only(request: GenerateImageRequest) -> bool:
 def direct_only_refusal(reason: str) -> ConfigurationError | None:
     """The error for a :func:`direct_only` request the direct route did not send, in place
     of a UI fallback that would exit 36 and hide ``reason``. ``None`` under
-    ``GFLOW_CLI_FLOW_HOST=labs.google``, where the labs driver references any media id."""
-    if reason == "flow_host_labs":
+    ``GFLOW_CLI_FLOW_HOST=labs.google`` or when Flow served labs, where the labs driver
+    references any media id."""
+    if reason in {"flow_host_labs", "served_labs"}:
         return None
     return ConfigurationError(
         detail=(

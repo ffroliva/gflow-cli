@@ -1149,9 +1149,9 @@ def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> 
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        ({"model": ImageModel.HARBOR_SEAL}, "nano2"),
+        ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 only)"),
         ({"count": 2}, "count"),
-        ({"aspect": ImageAspect.LANDSCAPE}, "9:16"),
+        ({"aspect": ImageAspect.LANDSCAPE}, "at 16:9 (9:16 only)"),
         ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),
         ({"refs": [ImageRef("u1", display_name="c"), ImageRef("U1", display_name="c")]}, "twice"),
         ({"refs": [ImageRef("u1", display_name="c"), ImageRef("u2")]}, "uncaptioned"),

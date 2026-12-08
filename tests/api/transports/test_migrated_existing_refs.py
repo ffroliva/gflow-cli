@@ -244,6 +244,17 @@ def test_only_an_in_project_captioned_reference_is_ported(tmp_path: Any) -> None
     two = (catalog, ImageRef(name=PARENT + "x", display_name="b"))
     reason = _unported_image_form(replace(_req(refs=two), aspect=Aspect.LANDSCAPE)) or ""
     assert "9:16" in reason
+    # A local --ref, uploaded and kept as its file, beside a UUID from another project.
+    uploaded = ImageRef(
+        name=PARENT + "u",
+        display_name="f",
+        in_project=True,
+        local_path="f.png",
+        local_sha256="0" * 64,
+    )
+    assert _unported_image_form(_req(refs=(uploaded, catalog))) == (
+        "existing-image references mixed with local files"
+    )
     no_caption = ImageRef(name=PARENT, in_project=True)
     assert "uncaptioned" in (_unported_image_form(_req(refs=(no_caption,))) or "")
     local = tmp_path / "x.png"

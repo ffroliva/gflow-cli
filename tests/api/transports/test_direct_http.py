@@ -1842,6 +1842,8 @@ def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
     from gflow_cli.api.transports.direct_http._route import direct_only_refusal
 
     assert direct_only_refusal("flow_host_labs") is None
+    # Flow served labs: its driver references any media id, so the UI fallback stays.
+    assert direct_only_refusal("served_labs") is None
     error = direct_only_refusal("proxy_configured")
     assert error is not None
     assert "proxy_configured" in (error.detail or "")

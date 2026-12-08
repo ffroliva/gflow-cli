@@ -12,10 +12,11 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from gflow_cli.api.image import (
-    Aspect as ImageAspect,
+    ASPECT_TO_CLI,
+    GenerateImageRequest,
 )
 from gflow_cli.api.image import (
-    GenerateImageRequest,
+    Aspect as ImageAspect,
 )
 from gflow_cli.api.image import (
     Model as ImageModel,
@@ -115,6 +116,12 @@ DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
 #: portrait and count 1 only, from this project, another one, and both (#1906).
 DIRECT_MAX_IMAGE_REFS = 4
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
+#: The CLI name a user types for each image model, for messages.
+_MODEL_NAMES = {
+    ImageModel.HARBOR_SEAL: "nano2-lite",
+    ImageModel.GEM_PIX_2: "nano-pro",
+    ImageModel.IMAGEN_3_5: "image4",
+}
 UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 
 
@@ -161,13 +168,14 @@ def multi_ref_limit(request: GenerateImageRequest) -> str | None:
     if len(refs) < 2:  # noqa: PLR2004 - one reference has its own rules
         return None
     if request.model is not ImageModel.NARWHAL:
-        return f"several image references with {request.model.value} (nano2 only)"
+        name = _MODEL_NAMES.get(request.model, request.model.value)
+        return f"several image references with {name} (nano2 only)"
     if len(refs) > DIRECT_MAX_IMAGE_REFS:
         return f"more than {DIRECT_MAX_IMAGE_REFS} image references"
     if request.count != 1:
         return "several image references with a count above 1"
     if request.aspect is not ImageAspect.PORTRAIT:
-        return f"several image references at {request.aspect.value} (9:16 only)"
+        return f"several image references at {ASPECT_TO_CLI[request.aspect]} (9:16 only)"
     if len({ref.name.lower() for ref in refs}) != len(refs):
         return "the same image reference twice"
     if not all(ref.display_name for ref in request.refs):
