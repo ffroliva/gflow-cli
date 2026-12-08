@@ -521,9 +521,10 @@ used only where it is strictly necessary.
   direct read is on and available; the fallback sends it from a flow.google.com page without a click, and
   that page is measured headless. The set of measured headless UI surfaces is
   `HEADLESS_UI_SURFACES` in `_cli_helpers.py`, read by `ui_surface_visibility`.
-- **Image-to-image from local reference files runs headless** when the files are the only
-  reason for the UI (an existing project, no other reference, and the request would otherwise
-  go direct): `image_visibility` in `_cli_helpers.py`.
+- **Image-to-image from one local reference file runs headless** with `nano2` when the file is
+  the only reason for the UI (an existing project, no other reference, and the request would
+  otherwise go direct); several files keep the headed composer: `image_visibility` in
+  `_cli_helpers.py`.
 - **Image upscale goes direct** (`choose_image_upscale_route`, `direct_http/_image_upscale.py`,
   #1592): `SPrCad` with a token minted headless; 2K measured, 4K by decision. The account that
   refused a headless 2K in the page refuses the headless token over direct HTTP too and accepts

@@ -757,3 +757,42 @@ async def test_a_failed_refetch_still_reports_the_instructions_refusal(tmp_path:
 
     assert client.submits == 0
     assert any(e["event"] == "movie.refetch_after_stop_failed" for e in logs)
+
+
+async def test_create_character_prints_each_result_warning(tmp_path: Path) -> None:
+    """#1811: a slot whose media id was not read is said, not dropped."""
+    from gflow_cli.api.character import CharacterCreateResult
+
+    unread = {
+        "type": "character_media_unread",
+        "slot": "body",
+        "workflow_id": "wf1",
+        "message": "the body image was generated but gflow could not read its media id.",
+    }
+    result = CharacterCreateResult(
+        entity_id="ent",
+        project_id="p",
+        workflow_ids=("wf0", "wf1"),
+        primary_media_ids=("m0", ""),
+        name="Nora",
+        voice=None,
+        image_paths=("face.png", None),
+        warnings=(unread,),
+    )
+    said: list[str] = []
+    token = movie_run._PROGRESS.set(said.append)  # noqa: SLF001
+    try:
+        with patch.object(movie_run, "character_create", AsyncMock(return_value=result)):
+            await movie_run._create_character(  # noqa: SLF001
+                client=MagicMock(),
+                recorder=MagicMock(),
+                char=MagicMock(face_prompt="f", body_prompt="b", model="m", voice=None),
+                project_id="p",
+                profile_name="x",
+                profile_dir=tmp_path,
+                state=MagicMock(characters={}),
+                state_path=tmp_path / "state.json",
+            )
+    finally:
+        movie_run._PROGRESS.reset(token)  # noqa: SLF001
+    assert any(unread["message"] in line for line in said), said

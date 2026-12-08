@@ -19,6 +19,7 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.dto import GeneratedImage
+from gflow_cli.api.generation_route import multi_ref_limit
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
@@ -687,12 +688,13 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if request.refs and request.ref_paths:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
-        # Referenced in place only when this run generated it here (#913) or the
-        # catalog records it here (#995); any other UUID only goes direct (#933).
-        return "a Flow media UUID the catalog does not record in this --project"
+        if any(ref.in_project and ref.local_path for ref in request.refs):  # an uploaded --ref
+            return "existing-image references mixed with local files"
+        reason = "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+        return multi_ref_limit(request) or reason
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
-        return "a reference to an image Flow returned without a caption"
+        return "an uncaptioned image reference (not sent over direct HTTP)"
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.
