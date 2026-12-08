@@ -38,13 +38,13 @@ Use `gflow generations list images` or `videos` to find a media ID, `generations
 
 ## 2. Generation Modes, Frames, References, and Characters
 
-**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
+**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p video upscale, 2K image upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
 
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
 - **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
 - **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; save missing images from the Flow project (`gflow download` / `gflow_download_media` currently recover videos only). `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
-- **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; runs in a headed Chrome session by default).
+- **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; over direct HTTP with a reCAPTCHA token minted in a headless browser, #1592).
 
 ### Videos
 - **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`; a multi-scene manifest runs with `gflow movie run` or MCP `gflow_movie_run`.

@@ -49,6 +49,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quote, and a 4K or 720p request Flow refuses before accepting it falls back to the menu; a request
   Flow accepted is never resent. The MCP tool `gflow_upscale_video` routes the same way
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **`gflow image upscale` goes over direct HTTP.** On flow.google.com, `--scale 2k` sends Flow's
+  upscale request (`SPrCad`) with a reCAPTCHA token minted in a headless browser and saves the
+  JPEG its reply carries, instead of clicking the image's download menu in a headed window.
+  Measured three times on each of two accounts at 0 credits; without a token Flow refuses the
+  request. One of the two accounts refuses a headless token for it and accepts a headed one, so
+  under `auto` a refused token is retried once in a headed browser. `--scale 4k` goes the same
+  way by decision, not measured (no Ultra account); a 4K request Flow refuses before upscaling
+  anything (an error frame or an HTTP 4xx), and a request refused as an invalid argument, fall
+  back to the download menu. A 2K request refused with a named reason is exit 22 and a throttle
+  is exit 4, both `charged: no`; any other 2K failure after the send is a free rerun. The saved
+  image's long edge is checked against the scale (2K at least 2000 px, 4K more than 3000 px,
+  [#1894](https://github.com/ffroliva/gflow-cli/issues/1894)). A request that could not be sent
+  falls back to the menu, and one that was sent is never resent; the kill switch, a proxy and labs.google keep the
+  menu. `--json` and the MCP tool `gflow_upscale_image` now report the route taken (`direct` or
+  `ui`) instead of always `ui` ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)).
 - **The short video model aliases `omni` and `flash` select Omni 1.2 Flash.** Flow retires
   Omni 1.1 Flash on 2026-12-07, so `omni` and `flash` (accepted over MCP `model` and in movie
   manifests) now resolve to `omni_1_2_flash` instead of `omni_flash`. Omni 1.2 Flash offers

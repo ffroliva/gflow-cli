@@ -1844,10 +1844,11 @@ async def gflow_download_media(
         "out_dir is the output directory (defaults to configured images directory; "
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
-        "A scale the image's download menu does not list returns UpscaleUnavailableError "
-        "(exit 22) naming the listed scales. "
-        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. "
-        "Under auto, it opens a headed browser."
+        "On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless "
+        "(GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once "
+        "headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a "
+        "refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. "
+        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured."
     ),
 )
 @_guarded
@@ -2077,9 +2078,7 @@ async def _run_upscale_tool(
         project_id=resolved_project,
         scale=client.upscale_scale if scale_from_client else scale_label,
         target=target,
-        # The route taken, not the planned one; only upsample_video sets it (an image
-        # upscale has no direct route, so its planned route is the one taken).
-        route=(client.upscale_route if kind == "video" else route).value,
+        route=client.upscale_route.value,  # the route taken, not the planned one
         visibility=client.visibility.value,
     )
 
