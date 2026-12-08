@@ -101,6 +101,11 @@ PROJECT_PAGE_SIZE = 100
 _ROUTE = "credits_wire"
 _THROTTLED_HINT = "Flow is throttling this account; wait a minute, then read the balance again."
 _THROTTLE_DEFAULT_S = 60.0
+# The upscale reads hold their own window, so a throttled upscale never blocks the balance.
+_UPSCALE_ROUTE = "upscale_wire"
+_UPSCALE_THROTTLED_HINT = (
+    "Flow is throttling this account's upscale reads; wait a minute, then upscale again."
+)
 _SIGNED_OUT_TTL_S = 300.0
 _BUILD = re.compile(r"boq_[A-Za-z0-9._-]{1,80}")  # cfb2h is scraped from remote HTML
 _CONNECT_S = 3.0
@@ -112,7 +117,9 @@ _PROJECT_PAGE_TOTAL_S = 15.0
 # than a read; the spike measured 0.32 s for the shell GET and the POST together (#1798).
 _WRITE_TOTAL_S = 15.0
 # A QZasKb reply is the whole GIF in base64: 7.6 MB in 4.5 s measured for a 5 s clip.
-_UPSCALE_READ_TOTAL_S = 120.0
+_UPSCALE_GIF_TOTAL_S = 120.0
+# The other upscale reads are small: a 1.2 MB Zzl0ze listing was the largest measured.
+_UPSCALE_READ_TOTAL_S = 30.0
 _UA_PLATFORM = {
     "win32": "Windows NT 10.0; Win64; x64",
     "darwin": "Macintosh; Intel Mac OS X 10_15_7",
@@ -196,6 +203,7 @@ Tokens = _Tokens
 _tokens: dict[Path, _Tokens] = {}
 _signed_out: dict[Path, tuple[float, WireFallbackReason]] = {}
 _throttled: dict[Path, tuple[float, int]] = {}
+_upscale_throttled: dict[Path, tuple[float, int]] = {}
 _locks: dict[Path, asyncio.Lock] = {}
 _accepted_seq: dict[Path, int] = {}
 _clock = time.monotonic
@@ -251,6 +259,7 @@ def reset_state() -> None:
     _tokens.clear()
     _signed_out.clear()
     _throttled.clear()
+    _upscale_throttled.clear()
     _locks.clear()
     _accepted_seq.clear()
 
@@ -276,16 +285,26 @@ def _wiz(text: str, key: str) -> str | None:
 extract_wiz_token = _wiz
 
 
-def _throttled_error(status: int, retry_after: float) -> RateLimitError | NetworkError:
+def _read_window(rpcid: str) -> tuple[dict[Path, tuple[float, int]], str, str]:
+    """The throttle window a read is held by, with the route and hint its error names."""
+    if rpcid in _UPSCALE_RPCIDS:
+        return _upscale_throttled, _UPSCALE_ROUTE, _UPSCALE_THROTTLED_HINT
+    return _throttled, _ROUTE, _THROTTLED_HINT
+
+
+def _throttled_error(
+    status: int, retry_after: float, rpcid: str = "nzlxg", detail: str | None = None
+) -> RateLimitError | NetworkError:
+    _, route, hint = _read_window(rpcid)
     if status == 429:
         return RateLimitError(
-            f"HTTP {status}",
-            status=status,
-            route=_ROUTE,
+            detail or f"HTTP {status}",
+            status=None if detail else status,
+            route=route,
             retry_after=retry_after,
-            remediation_hint=_THROTTLED_HINT,
+            remediation_hint=hint,
         )
-    return NetworkError(f"HTTP {status}", status=status, route=_ROUTE)
+    return NetworkError(f"HTTP {status}", status=status, route=route)
 
 
 def _gate(profile_dir: Path, rpcid: str = "nzlxg") -> None:
@@ -297,11 +316,12 @@ def _gate(profile_dir: Path, rpcid: str = "nzlxg") -> None:
         if deadline - _clock() > 0:
             raise WireReadUnavailable(reason)  # never DISABLED: that one names the kill switch
         del _signed_out[profile_dir]
-    if rpcid in _READ_RPCIDS and (window := _throttled.get(profile_dir)) is not None:
+    windows = _read_window(rpcid)[0]
+    if rpcid in _READ_RPCIDS and (window := windows.get(profile_dir)) is not None:
         deadline, status = window
         if (remaining := deadline - _clock()) > 0:
-            raise _throttled_error(status, remaining)
-        del _throttled[profile_dir]
+            raise _throttled_error(status, remaining, rpcid)
+        del windows[profile_dir]
 
 
 def _check(
@@ -327,8 +347,8 @@ def _check(
         window = parse_retry_after(response) or _THROTTLE_DEFAULT_S
         if rpcid in _WRITE_THROTTLE:
             raise _write_throttled(rpcid, f"HTTP {status}", window, status=status)
-        _throttled[profile_dir] = (_clock() + window, status)
-        raise _throttled_error(status, window)
+        _read_window(rpcid)[0][profile_dir] = (_clock() + window, status)
+        raise _throttled_error(status, window, rpcid)
     if status == 400:
         raise WireReadUnavailable(WireFallbackReason.HTTP_400)
     if posted and rpcid in _WRITE_RPCIDS and status >= 500:  # reached Flow; outcome unknown
@@ -590,26 +610,34 @@ async def _read_raw_frame(
     response, elapsed = await _execute_direct_rpc(
         profile_dir, rpcid, payload=payload, settings=settings, total_s=total_s
     )
-    frames = [p for rid, p in parse_frames(response.text) if rid == rpcid]
-    if not frames or frames[0] is None:
+    frame = _frame(response.text, profile_dir, rpcid, event)
+    if frame is None:
         _tokens.pop(profile_dir, None)
-        codes = [e.code for e in rpc_errors(response.text) if e.rpcid == rpcid and e.code]
-        if codes:
-            log.info(f"{event}.wire_rpc_error", codes=codes)  # only the numeric status
-        if _RPC_THROTTLED in codes:
-            # Held like an HTTP 429, so the next read in the window sends nothing.
-            _throttled[profile_dir] = (_clock() + _THROTTLE_DEFAULT_S, 429)
-            raise RateLimitError(
-                f"RPC status {_RPC_THROTTLED}",
-                route=_ROUTE,
-                retry_after=_THROTTLE_DEFAULT_S,
-                remediation_hint=_THROTTLED_HINT,
-            )
-        reason = WireFallbackReason.RPC_ERROR if codes else WireFallbackReason.UNPARSEABLE
-        raise WireReadUnavailable(reason)
+        raise WireReadUnavailable(WireFallbackReason.UNPARSEABLE)
     _record_wire_host(profile_dir, settings)
     log.info(f"{event}.wire_read", ms=round(elapsed * 1000))
-    return frames[0]
+    return frame
+
+
+def _frame(text: str, profile_dir: Path, rpcid: str, event: str) -> object:
+    """The first ``rpcid`` frame in ``text``, or ``None`` when Flow sent none and no error.
+
+    An error frame for ``rpcid`` raises: the in-band throttle code :class:`RateLimitError`
+    (held like an HTTP 429, so the next read in the window sends nothing), any other code
+    ``RPC_ERROR``. An error frame for another RPC is not this read's failure."""
+    frames = [p for rid, p in parse_frames(text) if rid == rpcid]
+    if frames and frames[0] is not None:
+        return frames[0]
+    codes = [e.code for e in rpc_errors(text) if e.rpcid == rpcid and e.code]
+    if not codes:
+        return None
+    _tokens.pop(profile_dir, None)
+    log.info(f"{event}.wire_rpc_error", codes=codes)  # only the numeric status
+    if _RPC_THROTTLED in codes:
+        _read_window(rpcid)[0][profile_dir] = (_clock() + _THROTTLE_DEFAULT_S, 429)
+        detail = f"RPC status {_RPC_THROTTLED}"
+        raise _throttled_error(429, _THROTTLE_DEFAULT_S, rpcid, detail)
+    raise WireReadUnavailable(WireFallbackReason.RPC_ERROR)
 
 
 async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = None) -> object:
@@ -646,13 +674,14 @@ async def read_project_page(
 async def read_text(profile_dir: Path, rpcid: str, payload: list[Any]) -> str:
     """One token-free upscale read with no browser (``as29s``, ``QZasKb``, ``jwpduf``,
     ``Zzl0ze``): the whole reply text, its frames left to the caller. Same rules and failures
-    as :func:`read_credits`, with a budget sized for a GIF reply."""
+    as :func:`read_credits`, an error frame for ``rpcid`` included (see :func:`_frame`), with
+    the upscale reads' own throttle window and a budget sized for a GIF reply."""
     if rpcid not in _UPSCALE_RPCIDS:
         msg = f"rpcid {rpcid!r} is not on the upscale read allow-list"
         raise ValueError(msg)
-    response, elapsed = await _execute_direct_rpc(
-        profile_dir, rpcid, payload, total_s=_UPSCALE_READ_TOTAL_S
-    )
+    budget = _UPSCALE_GIF_TOTAL_S if rpcid == "QZasKb" else _UPSCALE_READ_TOTAL_S
+    response, elapsed = await _execute_direct_rpc(profile_dir, rpcid, payload, total_s=budget)
+    _frame(response.text, profile_dir, rpcid, "upscale")
     log.info("upscale.wire_read", rpcid=rpcid, ms=round(elapsed * 1000))
     return response.text
 
