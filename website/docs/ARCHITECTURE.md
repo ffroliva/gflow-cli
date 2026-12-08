@@ -498,6 +498,47 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 
 **Writes.** `jHPbke`, which is not safe to send twice, falls back to the browser only when nothing was created: a stop before the request is sent, or a definite refusal (an HTTP 4xx other than 429, an RPC error whose codes are all 3, 7 or 16). Once the request may have reached Flow it is never retried through the browser: it answers a lost, timed-out or unreadable reply with `RpcResponseUnavailableError` (exit 7, `charged: no`, `next_action: reconcile`), and a throttle (HTTP 429, RPC code 8) is a `RateLimitError` with no fallback. `pGCYOe` is idempotent (it sets an archived flag), so its fallback after a lost reply is safe; an RPC error from it is a `FlowApiError` with no fallback. A new direct write that is not safe to send twice follows the `jHPbke` rule.
 
+## Flow reads per command, and the read caches
+
+[#1801](https://github.com/ffroliva/gflow-cli/issues/1801) asked whether repeated Flow reads justify one cache port (`get`/`put` with a TTL, keyed by profile and RPC). The answer comes from a count, not a design preference.
+
+**How the count is taken.** `scripts/dev/measure_flow_reads.py --profile NAME` runs each command in a fresh process (module caches start empty, as for a user) and counts every request to a Flow endpoint (batchexecute by RPC id, `aisandbox-pa` by method and path, the tRPC API, any other Flow path by method and path; project and other ids in a path are replaced by `<project>` / `<id>`; a page's static assets are not counted) at three places: `httpx.AsyncClient.send` (route `direct`, gflow's own requests), every method of Playwright's `APIRequestContext` (`fetch`, `get`, `post`, `patch`, `put`, `delete`, `head`; route `api`: `page.request` and `context.request` calls, which a context's `request` event does not see), and a `request` listener on every context `BrowserType.launch_persistent_context` opens (route `browser`). The `browser` route cannot tell Flow's page code from gflow's own in-page calls (`page.evaluate` fetches, the page-side project create), so its counts are attributed to the page as a whole. The script blocks and alters no request; the commands it runs still do what they do (`image t2i` creates a project, `--refresh` and `doctor` rewrite the catalog snapshot). A request it cannot read is counted as `uncounted` and reported, never raised into the command, and it refuses to run under `GFLOW_CLI_BROWSER_ENGINE=patchright`, whose classes it does not wrap. `tests/scripts/test_measure_flow_reads.py` fails if any of the three places stops seeing requests.
+
+**The counts** (one run each, an account served flow.google.com, 2026-12-08, Windows; `--skip-image` leaves out the only row that spends daily image quota). The labs.google route is not measured: no account here is served it.
+
+| Command | Exit | Direct | API | Browser | Requests |
+|---|---|---|---|---|---|
+| `credits user` | 0 | 2 | 0 | 0 | shell GET, `nzlxg` |
+| `models list`, no snapshot (earlier run) | 0 | 2 | 0 | 0 | shell GET, `HTrJv` |
+| `models list`, snapshot younger than 24 h | 0 | 0 | 0 | 0 | none |
+| `models list --refresh` | 0 | 2 | 0 | 0 | shell GET, `HTrJv` |
+| `project list` | 0 | 0 | 0 | 0 | none (local catalog) |
+| `data sync --names`, one nameless project (earlier run) | 0 | 3 | 0 | 0 | shell GET, `UpteDb`, `Zzl0ze` |
+| `data sync --names` (no nameless project) | 0 | 2 | 0 | 0 | shell GET, `UpteDb` |
+| `data sync --names`, a second account (13 project pages, 50 nameless projects) | 0 | 64 | 0 | 0 | shell GET, `UpteDb` x13, `Zzl0ze` x50 |
+| `doctor` (findings present) | 33 | 3 | 0 | 0 | one shell GET, `nzlxg`, `HTrJv` |
+| `image t2i`, nano2, one image, new project (recorded before uncounted existed) | 0 | 3 | 1 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); API: the tRPC `project.createProject` write; browser: four page loads, `jHPbke`, and 43 further calls attributed to Flow's page code (gflow's own `page.evaluate` calls are in the same count; `NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
+
+The rows marked "earlier run" come from a run of the same day, before the snapshot existed and before the first sync named the project. That run predates the API counting point (which reads 0 for a command that opens no browser) and the exit-code fix, so its exit codes were recorded as 0 whatever the command returned. Neither run recorded uncounted requests. A later run on a second account, after the counter reported uncounted requests, repeated every row but `image t2i` with 0 uncounted requests and the same counts, except `data sync --names`: `UpteDb` is sent once per 100 projects and `Zzl0ze` once per nameless project, at most 50 per run (`--max-projects`), so that row scales with the account. Each of those reads is a distinct page or project, not a repeat. The `image t2i` row sends two project-create writes on two routes (the tRPC call and `jHPbke`); the count does not show whether both reach Flow, and it is a write, outside this read decision. `video upscale --scale 270p` is not in the table: the measuring profile has no catalogued clip, and the row is added when one is available.
+
+**What the counts show.** No direct read is sent twice within any measured command; each sends at most one shell GET, and its tokens serve the one or two POSTs that follow (a longer-running process, such as a multi-image batch or the MCP server, was not measured). Across commands, two values are read again. The credit balance is the value a billed decision depends on. The model catalog (`HTrJv`) is read from its 24 h snapshot by `models list`, and live on purpose by `models list --refresh` (the user asks to bypass the snapshot) and by `doctor` (its drift check compares what Flow serves now, then rewrites the snapshot). A shared cache port would serve neither: the balance must not be cached, and the two live catalog reads exist to skip the cache the catalog already has. The repeats that do exist sit in the browser route, mostly from the page Flow loads for the reCAPTCHA mint; a gflow cache cannot remove the page's own calls, only a route that opens no page can.
+
+**Decision: keep the per-read caches and align their rules; no shared cache port.** A port would have nothing to serve that is not already served once: the balance is excluded by the constraint below, and the catalog's live reads are deliberate bypasses of the snapshot it already has. The rules every read cache follows:
+
+| Cache | Scope and lifetime | Dropped when |
+|---|---|---|
+| Shell tokens (`at`, `f.sid`, `bl`) in `flow_wire` | per profile, per process | any non-200 or unparseable reply; a direct-route fetch before a mint; a Flow-accepted renewal (`flow_wire.session_recovered`) |
+| Signed-out mark in `flow_wire` | per profile, per process, 300 s | a Flow-accepted renewal or health probe |
+| Model catalog snapshot (`services/model_catalog.py`) | per profile, on disk, 24 h | `--refresh`; a `gflow doctor` catalog read rewrites it |
+| Found projects in the direct route (`ngNC2`) | per profile and project, per process | never within the process |
+| Extend listing (`_extend_listing_cache`) | per project, per client session | the client closes |
+
+1. Session material and anything a write can change lives for one process at most. Only values Flow publishes for every account alike and no billed decision reads (the model catalog's families and retirement dates) are kept on disk, with a TTL and a refresh flag.
+2. The credit balance is never cached between reads. `--max-credits` caps by the quote Flow gives for the request itself, never by a stored balance or a stored price.
+3. Writes are never cached. A write that changes a cached value drops it, or, where the write creates the value, may seed it.
+
+A new read cache states its row in this table. One concrete repeated read is recorded for removal: `image t2i` without `--project` reads `ngNC2` for the project the same command has just created ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).
+
 ## Browser use — current architecture
 
 gflow-cli exists for automation: agents and harnesses generate on a user's own Flow account,
