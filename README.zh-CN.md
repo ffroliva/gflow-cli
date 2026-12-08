@@ -93,6 +93,7 @@
 | `cancel` | none | 本地任务队列 |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
 | `credits user` | none or headless | 已保存的会话被接受时直接读取；否则在该配置文件的浏览器中读取（`credits list` 同样） |
+| `video upscale` | none, else as above | 270p GIF、720p 原始文件和 Flow 已有的导出文件用已保存的会话直接读取；需要令牌的操作以无头模式运行（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览器**重试一次**；第二次拒绝即为最终结果，只有设置了 `--browser-visibility headed`（或 `GFLOW_CLI_BROWSER_VISIBILITY=headed`）时才会打开有头窗口。已在 Windows 上测量；macOS 和 Linux 尚未测量。路由规则以及强制走 UI 路径的条件见 [BROWSER_MODES](docs/BROWSER_MODES.md)。
 

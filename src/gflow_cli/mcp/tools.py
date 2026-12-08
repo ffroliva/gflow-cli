@@ -1930,12 +1930,11 @@ async def gflow_upscale_image(
         "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
         "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
-        "A clip with a workflow id and a 16:9 or 9:16 aspect (from the local catalog, else "
-        "from Flow's project listing when GFLOW_CLI_WIRE_READS is on) goes over direct "
-        "HTTP: 1080p and 720p (of a smaller clip) mint a reCAPTCHA token in a headless "
-        "browser for Flow's export request; the 720p original, the 270p GIF and an export "
-        "Flow already holds are read with no token, and with GFLOW_CLI_WIRE_READS on with "
-        "no browser at all (visibility null). 4k goes "
+        "A clip with a workflow id and a 16:9 or 9:16 aspect (local catalog, else Flow's project "
+        "listing with GFLOW_CLI_WIRE_READS on) goes over direct HTTP: 1080p and 720p (of a "
+        "smaller clip) mint a reCAPTCHA token in a headless browser; the 720p original, the 270p "
+        "GIF and an export Flow already holds need no token and, with GFLOW_CLI_WIRE_READS on, "
+        "no browser (visibility null). 4k goes "
         "the same way by decision, unmeasured, unless GFLOW_CLI_MAX_CREDITS is set (then the "
         "menu, whose item carries the quote). Other clips drive the download menu: 720p, 270p "
         "and 4k headless, 1080p in a visible browser (browser_visibility overrides). The "
@@ -2064,7 +2063,7 @@ async def _run_upscale_tool(
 
     async with _profile_lock(profile):
         requested = None if scale_from_client else scale_label
-        args = (settings, profile_dir, media_id, resolved_project, requested, out_path)
+        args = settings, profile_dir, media_id, resolved_project, requested, out_path
         if kind == "video" and (saved := await no_browser(*args)):
             return saved  # the token-free reads, with no browser (#1554)
         route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
