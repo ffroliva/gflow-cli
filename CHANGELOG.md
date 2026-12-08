@@ -70,10 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Video upscale e2e tests no longer depend on each other's Flow state
   ([#1891](https://github.com/ffroliva/gflow-cli/issues/1891)).** A clip Flow already holds a
   1080p export for lists 1080p in its download menu, and the direct 1080p tests leave such
-  exports on the newest Omni 1.2 Flash clips, so the unlisted-scale test now tries clips oldest
-  first and passes over one whose export runs. The refusal-contract test skips failed clips
-  and recognises a disabled download control by the exit-23 error that #1868 introduced. The
-  direct upscale tests report each candidate's problem detail. No product behaviour changed.
+  exports on the newest Omni 1.2 Flash clips. The unlisted-scale test now tries successful
+  clips oldest first, passes over a stored export, fails on a fresh 1080p render (the Flow
+  change it exists to catch) and checks the balance is unchanged. The refusal-contract test
+  keeps only successful clips and passes over a disabled download control or menu item, now
+  that #1868 reports the former as exit 23. The direct upscale tests report each candidate's
+  problem detail. No product behaviour changed.
 - **A crashed nightly canary run no longer resets the failure streak
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** A RED whose pytest process
   crashed records no failing test, and it overwrote the previous night's failure fingerprint

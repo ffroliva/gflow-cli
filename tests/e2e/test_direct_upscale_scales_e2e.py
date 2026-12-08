@@ -130,7 +130,9 @@ def _gflow(env: RedactedEnv, *args: str) -> subprocess.CompletedProcess[str]:
 def _reason(proc: subprocess.CompletedProcess[str]) -> str:
     """The failed run's problem detail, so a red run names why each candidate failed."""
     try:
-        return str(json.loads(proc.stdout).get("detail"))
+        payload = json.loads(proc.stdout)
+        error = payload.get("error")  # --json nests the problem under "error"
+        return str((error if isinstance(error, dict) else payload).get("detail"))
     except (ValueError, AttributeError):
         return (proc.stderr.strip().splitlines() or ["no output"])[-1]
 
