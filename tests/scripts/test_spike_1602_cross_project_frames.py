@@ -62,3 +62,42 @@ def test_redact_names_roles_and_hides_other_uuids() -> None:
     target = "2139727f-f1c4-49db-9f37-f75be8258947"
     other = "6950b092-10f6-46bc-8294-b1dd32069d1e"
     assert spike.redact(f"{target} {other}", {target: "target"}) == "<target> <uuid>"
+
+
+_SOURCE = "c55c37ec-4550-4b50-a24b-023730f0f86e"
+
+
+def _i2v(media_id: str, key: str = "veo_3_1_i2v_lite") -> str:
+    inner = f'[\\"{key}\\",[null,\\"{media_id}\\"]]'
+    return "f.req=" + quote(f'[[["eb1hJf","{inner}",null,"generic"]]]')
+
+
+def test_one_submit_lets_exactly_one_through_and_aborts_the_second() -> None:
+    one = spike.OneSubmit(enabled=True, source_media_id=_SOURCE)
+    url = _BE + "eb1hJf"
+    assert not spike.should_abort(url, _i2v(_SOURCE), strict=True, allow=_NONE, one=one)
+    assert spike.should_abort(url, _i2v(_SOURCE), strict=True, allow=_NONE, one=one)
+
+
+def test_one_submit_refuses_a_body_without_the_source_media_or_a_lite_key() -> None:
+    one = spike.OneSubmit(enabled=True, source_media_id=_SOURCE)
+    url = _BE + "eb1hJf"
+    other = "6950b092-10f6-46bc-8294-b1dd32069d1e"
+    assert spike.should_abort(url, _i2v(other), strict=True, allow=_NONE, one=one)
+    fast = _i2v(_SOURCE, "veo_3_1_i2v_s_fast")
+    assert spike.should_abort(url, fast, strict=True, allow=_NONE, one=one)
+    assert one.left == 1  # a refused submit does not use up the allowance
+
+
+def test_one_submit_never_allows_another_submit_rpc() -> None:
+    one = spike.OneSubmit(enabled=True, source_media_id=_SOURCE)
+    for rpc in ("YhhmEf", "nprQif", "MZZa6b", "ogiZ0b"):
+        body = _i2v(_SOURCE).replace("eb1hJf", rpc)
+        assert spike.should_abort(_BE + rpc, body, strict=True, allow=_NONE, one=one)
+    batched = _BE + "jwpduf,eb1hJf"
+    assert spike.should_abort(batched, _i2v(_SOURCE), strict=True, allow=_NONE, one=one)
+
+
+def test_one_submit_disabled_allows_nothing() -> None:
+    one = spike.OneSubmit(enabled=False, source_media_id=_SOURCE)
+    assert spike.should_abort(_BE + "eb1hJf", _i2v(_SOURCE), strict=False, allow=_NONE, one=one)

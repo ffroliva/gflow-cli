@@ -26,6 +26,14 @@ Guards (zero credits), stricter than ``spike_719_attach_uploads.py`` whose check
   * ``gflow credits user`` is read before the run and, in a ``finally``, after it; a drop or
     an unreadable balance exits 4.
 
+BILLED, opt-in only: ``--allow-one-submit`` lets exactly ONE ``eb1hJf`` through, and only one
+that names ``--source-media-id`` and a Lite key (:class:`OneSubmit`); any second submit and any
+other submit rpc is still aborted. Before Send the settings pane's quote is read: unreadable or
+above ``--max-quote`` (default 10) and nothing is sent. Then the ``eb1hJf`` reply and the app's
+own ``jwpduf`` poll are recorded until the clip is done or failed, and a balance drop larger than
+the quote exits 4. ``--check-media <id>`` (credit-free, submits still aborted) then reads the
+project listing (``Zzl0ze``), Flow's record for the clip and downloads the file.
+
 Pre-registered readings (written before the first run):
   * source token among the target picker's options (any of the three ways): the picker
     lists other projects' assets; else, with the control offering it in the source
@@ -74,8 +82,19 @@ from gflow_cli.api.transports._mc_common import (  # noqa: E402
     batch_rpcids,
     url_rpcids,
 )
+from gflow_cli.api.transports._mc_settings_pane import (  # noqa: E402
+    CREDIT_QUOTE_LABEL,
+    SETTINGS_PANE,
+    read_credit_label,
+)
+from gflow_cli.api.transports.batchexecute import generation_record, parse_frames  # noqa: E402
+from gflow_cli.api.transports.direct_http._parse import (  # noqa: E402
+    existing_record,
+    failed_record,
+)
 from gflow_cli.api.transports.migrated_composer import MigratedComposer  # noqa: E402
-from gflow_cli.api.video import GenerateVideoRequest, Mode  # noqa: E402
+from gflow_cli.api.transports.migrated_recover import read_clip_record  # noqa: E402
+from gflow_cli.api.video import GenerateVideoRequest, Mode, VideoModel  # noqa: E402
 
 from _spike_common import build_client, default_out_path, resolve_profile_dir, step  # noqa: E402, isort: skip
 from spike_719_attach_uploads import is_submit_request, read_credits, refuse_agent_only  # noqa: E402, isort: skip
@@ -95,11 +114,43 @@ def request_rpcids(url: str, body: str) -> list[str]:
     return list(batch_rpcids(url_rpcids(url), unquote_plus(body)))
 
 
-def should_abort(url: str, body: str, *, strict: bool, allow: frozenset[str]) -> bool:
-    """Fail closed. Non-strict: abort a submit. Strict: abort any batchexecute not all reads."""
+class OneSubmit:
+    """``--allow-one-submit``: lets exactly ONE image-to-video submit through, and only one
+    that is ``eb1hJf`` alone, names the cross-project source media id and a Lite key."""
+
+    def __init__(self, *, enabled: bool, source_media_id: str) -> None:
+        self.left = 1 if enabled else 0
+        self.source_media_id = source_media_id
+
+    def take(self, url: str, body: str) -> bool:
+        decoded = unquote_plus(body)
+        if (
+            self.left
+            and self.source_media_id
+            and request_rpcids(url, body) == ["eb1hJf"]
+            and self.source_media_id in decoded
+            and "_lite" in decoded
+        ):
+            self.left = 0
+            return True
+        return False
+
+
+def should_abort(
+    url: str,
+    body: str,
+    *,
+    strict: bool,
+    allow: frozenset[str],
+    one: OneSubmit | None = None,
+) -> bool:
+    """Fail closed. Non-strict: abort a submit. Strict: abort any batchexecute not all reads.
+
+    A submit goes through only when ``one`` grants its single allowance.
+    """
     try:
         if is_submit_request(url, body):
-            return True
+            return not (one is not None and one.take(url, body))
         if strict and "batchexecute" in url:
             ids = request_rpcids(url, body)
             return not ids or not set(ids) <= (READ_RPCS | allow)
@@ -162,14 +213,20 @@ async def _search(page: Any, picker: Any, query: str) -> list[str]:
     return await _options(page)
 
 
-async def _open_editor(composer: MigratedComposer, page: Any, project: str) -> None:
+async def _open_editor(
+    composer: MigratedComposer, page: Any, project: str, *, max_credits: int | None = None
+) -> int | None:
     await page.goto(f"https://flow.google.com/project/{project}", wait_until="domcontentloaded")
     kind = await composer.ensure_editor_for(page, project, needs_classic=True)
     refuse_agent_only(kind)
     request = GenerateVideoRequest(
-        prompt="spike 1602 (never submitted)", mode=Mode.I2V, start_image=Path("unused.png")
+        prompt="spike 1602",
+        mode=Mode.I2V,
+        model=VideoModel.VEO_3_1_LITE,  # Flow's cheapest i2v model on this account
+        start_image=Path("unused.png"),
+        max_credits=max_credits,  # set: the pane's quote is read and capped here
     )
-    await composer.apply_video_settings(page, request)
+    return await composer.apply_video_settings(page, request)
 
 
 async def _grid(page: Any, project: str, media_id: str) -> tuple[str | None, list[str]]:
@@ -226,7 +283,9 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
     allow = frozenset(a.allow_rpc)
     state: dict[str, Any] = {"strict": False}
     names = {a.project: "target", a.source_project: "source", a.source_media_id: "source_media"}
-    f: dict[str, Any] = {"rpcs": [], "aborted": [], "uptedb": []}
+    f: dict[str, Any] = {"rpcs": [], "aborted": [], "uptedb": [], "sent_submits": []}
+    one = OneSubmit(enabled=a.allow_one_submit, source_media_id=a.source_media_id)
+    replies: list[tuple[list[str], str]] = []
 
     async with build_client(resolve_profile_dir(a.profile)) as client:
         context = client._context  # noqa: SLF001 - spike drives the live context
@@ -241,6 +300,19 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
                 f["uptedb"].append(
                     {"phase": state.get("phase"), "freq": redact(unquote_plus(body), names)[:400]}
                 )
+            if is_submit_request(url, body) and not should_abort(
+                url, body, strict=state["strict"], allow=allow, one=one
+            ):
+                f["sent_submits"].append(
+                    {
+                        "phase": state.get("phase"),
+                        "ids": ids,
+                        "freq": redact(unquote_plus(body), names)[:900],
+                    }
+                )
+                step("SENT", f"the one allowed submit: {ids}")
+                await route.continue_()
+                return
             if should_abort(url, body, strict=state["strict"], allow=allow):
                 f["aborted"].append(
                     {
@@ -262,8 +334,28 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
             return "batchexecute" in url or "aisandbox-pa.googleapis.com" in url
 
         await context.route(routed, guard)
+
+        async def on_response(resp: Any) -> None:
+            if "batchexecute" not in resp.url or state.get("phase") not in (
+                "submit",
+                "after",
+                "verify",
+            ):
+                return
+            try:
+                ids = request_rpcids(resp.url, resp.request.post_data or "")
+                if {"eb1hJf", "jwpduf", "Zzl0ze"} & set(ids):
+                    replies.append((ids, await resp.text()))
+            except Exception as exc:  # noqa: BLE001 - a lost reply is recorded, not fatal
+                log.warning("spike_1602.reply_unreadable", error=type(exc).__name__)
+
+        context.on("response", on_response)
         page = await context.new_page()
         composer = MigratedComposer()
+        if a.check_media:
+            state["phase"] = "verify"
+            await _verify_clip(a, f, page, replies)
+            return f
 
         # Source grid: the token Flow serves for the source image, the reference for Q1.
         state["phase"] = "source_grid"
@@ -304,6 +396,47 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
         await page.wait_for_timeout(5000)
         inv = await page.evaluate(_INVENTORY_JS, "body")
         f["asset_page_icons"] = sorted({i for e in inv for i in e["icons"] if i})
+        # Q3: the asset page's own overflow menu and its share dialog, read-only (strict).
+        state["strict"] = True
+        more = page.locator("button:visible").filter(has=_ligature(page, "more_vert"))
+        f["asset_more_vert_buttons"] = await more.count()
+        f["asset_menu"] = []
+        for k in range(min(await more.count(), 3)):
+            try:
+                await more.nth(k).click(timeout=4000)
+            except Exception as exc:  # noqa: BLE001 - an occluded button is recorded, not fatal
+                log.warning("spike_1602.asset_menu_click_failed", index=k, error=type(exc).__name__)
+                f["asset_menu"].append({"error": type(exc).__name__})
+                await page.keyboard.press("Escape")
+                continue
+            await page.wait_for_timeout(1500)
+            opts = await page.evaluate(_OVERLAY_OPTIONS_JS)
+            f["asset_menu"].append([{"role": o["role"], "icons": o["icons"]} for o in opts])
+            await page.keyboard.press("Escape")
+            await page.wait_for_timeout(600)
+        share = page.locator("button:visible").filter(has=_ligature(page, "share"))
+        f["share_buttons"] = await share.count()
+        if await share.count():
+            try:
+                await share.first.click(timeout=4000)
+            except Exception as exc:  # noqa: BLE001 - recorded, not fatal
+                log.warning("spike_1602.share_click_failed", error=type(exc).__name__)
+                f["share_error"] = type(exc).__name__
+            await page.wait_for_timeout(2500)
+            dialog = await page.evaluate(
+                _INVENTORY_JS, "[role='dialog'], .cdk-overlay-container .cdk-overlay-pane"
+            )
+            f["share_dialog"] = [
+                {k: e[k] for k in ("tag", "role", "cls", "icons")}
+                for e in dialog
+                if e["tag"] != "mat-icon"
+            ]
+            f["share_menu"] = [
+                {"role": o["role"], "icons": o["icons"]}
+                for o in await page.evaluate(_OVERLAY_OPTIONS_JS)
+            ]
+            await page.keyboard.press("Escape")
+        state["strict"] = False
 
         # Q1 control: the source project's own picker offers its image.
         state["phase"] = "control_picker"
@@ -321,7 +454,9 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
 
         # Q1: the target project's picker, three ways.
         state["phase"] = "target_picker"
-        await _open_editor(composer, page, a.project)
+        f["quote_settings"] = await _open_editor(
+            composer, page, a.project, max_credits=a.max_quote if a.allow_one_submit else None
+        )
         picker = await composer._open_frame_picker(page, "Start")  # noqa: SLF001
         f["picker_inventory"] = await page.evaluate(_INVENTORY_JS, PICKER)
         unfiltered = await _options(page)
@@ -364,6 +499,9 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
         if not bound_source:
             await page.keyboard.press("Escape")
 
+        if a.allow_one_submit and bound_source:
+            await _billed_submit(a, f, state, composer, page, replies)
+            return f
         # Q2: the app's own submit body for a bound foreign frame, aborted unsent.
         if a.submit_probe and bound_source:
             state["phase"], state["strict"] = "submit_probe", True
@@ -376,6 +514,115 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
                 await page.wait_for_timeout(8000)
                 f["submit_watch_seen"] = watch.seen()
         return f
+
+
+async def _read_quote(composer: MigratedComposer, page: Any) -> int | None:
+    """Flow's pre-submit price label, read in the settings pane, which is then closed."""
+    await composer._open_pane(page)  # noqa: SLF001
+    try:
+        return await read_credit_label(page.locator(SETTINGS_PANE), CREDIT_QUOTE_LABEL)
+    finally:
+        await page.keyboard.press("Escape")
+        await page.wait_for_timeout(600)
+
+
+def _record(rpcid: str, text: str, workflow_id: str | None = None) -> Any:
+    if workflow_id:
+        return existing_record(text, rpcid, workflow_id) or failed_record(text, rpcid, workflow_id)
+    payloads = [p for frame, p in parse_frames(text) if frame == rpcid]
+    return generation_record(rpcid, payloads[0]) if payloads else None
+
+
+def _summary(rec: Any) -> dict[str, Any] | None:
+    if rec is None:
+        return None
+    return {
+        "media_id": rec.media_id,
+        "workflow_id": rec.workflow_id,
+        "status": rec.status,
+        "done": rec.is_done,
+        "failed": rec.is_failed,
+        "error_code": rec.error_code,
+        "error_message": (rec.error_message or "")[:200],
+        "has_video_url": bool(rec.video_url),
+    }
+
+
+async def _billed_submit(  # noqa: PLR0913 - one linear probe
+    a: argparse.Namespace,
+    f: dict[str, Any],
+    state: dict[str, Any],
+    composer: MigratedComposer,
+    page: Any,
+    replies: list[tuple[list[str], str]],
+) -> None:
+    """The ONE billed submit: quote first, then the reply, the poll, the listing, the file."""
+    state["phase"], state["strict"] = "quote", True
+    quote = await _read_quote(composer, page)
+    f["quote_before_send"] = quote
+    if quote is None or quote > a.max_quote:
+        f["billed"] = f"not sent: quote {quote} unreadable or above {a.max_quote}"
+        step("STOP", f["billed"])
+        return
+    state["phase"] = "submit"
+    await page.locator(COMPOSER).first.click(timeout=4000)
+    await page.keyboard.insert_text("a slow push-in on the lighthouse, waves below")
+    await page.wait_for_timeout(800)
+    send = page.locator("button").filter(has=_ligature(page, "arrow_forward")).first
+    await send.click(timeout=6000)
+    submit_rec = None
+    for _ in range(120):
+        hits = [t for ids, t in replies if "eb1hJf" in ids]
+        if hits:
+            f["submit_reply_head"] = redact(hits[0], {a.project: "target"})[:600]
+            submit_rec = _record("eb1hJf", hits[0])
+            break
+        await page.wait_for_timeout(500)
+    f["submit_record"] = _summary(submit_rec)
+    state["phase"] = "after"
+    if submit_rec is None or not submit_rec.workflow_id:
+        f["billed"] = "sent; no readable eb1hJf record"
+        return
+    final = None
+    deadline = time.monotonic() + a.poll_s
+    while time.monotonic() < deadline and final is None:
+        for ids, text in list(replies):
+            if "jwpduf" in ids:
+                rec = _record("jwpduf", text, submit_rec.workflow_id)
+                if rec is not None and (rec.is_done or rec.is_failed):
+                    final = rec
+        await page.wait_for_timeout(3000)
+    f["poll_record"] = _summary(final)
+    f["new_media_id"] = (final or submit_rec).media_id
+    f["billed"] = "sent"
+
+
+async def _verify_clip(
+    a: argparse.Namespace, f: dict[str, Any], page: Any, replies: list[tuple[list[str], str]]
+) -> None:
+    """Credit-free: the project listing (Zzl0ze) names the clip, Flow's record, the file."""
+    media_id = a.check_media
+    replies.clear()
+    await page.goto(f"https://flow.google.com/project/{a.project}", wait_until="domcontentloaded")
+    await page.wait_for_timeout(8000)
+    listing = [t for ids, t in replies if "Zzl0ze" in ids]
+    f["listing_replies"] = len(listing)
+    f["listing_names_clip"] = any(media_id in t for t in listing)
+    f["grid_has_clip"] = bool(await page.locator(f"[data-media-id='{media_id}']").count())
+    record = await read_clip_record(page, project_id=a.project, media_id=media_id)
+    f["clip_record"] = _summary(record)
+    if record is not None and record.video_url:
+        resp = await page.context.request.get(record.video_url)
+        body = await resp.body()
+        f["download"] = {
+            "status": resp.status,
+            "bytes": len(body),
+            "content_type": resp.headers.get("content-type", ""),
+            "size_matches_record": record.size_bytes in (None, len(body)),
+        }
+        out = default_out_path(f"spike_1602_clip_{media_id[:8]}", ".mp4")
+        out.write_bytes(body)
+        f["download"]["file"] = out.name
 
 
 def main() -> int:
@@ -394,6 +641,14 @@ def main() -> int:
         "--allow-rpc", action="append", default=[], help="let this non-read rpc through"
     )
     ap.add_argument("--submit-probe", action="store_true")
+    ap.add_argument(
+        "--allow-one-submit",
+        action="store_true",
+        help="BILLED: let exactly one eb1hJf naming the source media id through",
+    )
+    ap.add_argument("--max-quote", type=int, default=10, help="refuse to send above this quote")
+    ap.add_argument("--poll-s", type=float, default=600.0)
+    ap.add_argument("--check-media", default="", help="credit-free: verify a generated clip")
     a = ap.parse_args()
 
     out = default_out_path("spike_1602_cross_project_frames", ".json")
@@ -415,8 +670,10 @@ def main() -> int:
         )
         out.write_text(json.dumps(findings, indent=2), encoding="utf-8")
         step("out", str(out))
-    if after is None or after < before:
-        step("STOP", "credit balance dropped or unreadable after the run")
+    quote = findings.get("quote_before_send")
+    allowed_drop = quote if a.allow_one_submit and findings.get("sent_submits") and quote else 0
+    if after is None or before - after > allowed_drop:
+        step("STOP", f"credit balance dropped beyond {allowed_drop} or unreadable after the run")
         return 4
     return 1 if "error" in findings else 0
 

@@ -61,13 +61,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **KNOWN_ISSUES records how Flow reuses an image from another project as a video frame.** On
+- **KNOWN_ISSUES records that Flow accepts an image from another project as a video frame.** On
   flow.google.com the Frames picker opens on the current project, and its project selector lists
   another project's images; choosing one binds it without a copy or an upload (only the `as29s`
   read is sent), and the app's `eb1hJf` submit names that image's media id with the target
-  project. Measured at zero credits with `scripts/dev/spike_1602_cross_project_frames.py`, which
-  aborts every submit before it leaves the browser. gflow still refuses a cross-project frame
-  UUID with exit 36; whether Flow accepts such a submit is unmeasured (#1602).
+  project. One billed Veo 3.1 Lite run (10 credits, as quoted) was accepted and generated a clip
+  whose first frame is the other project's image; Flow offers no copy or import between projects.
+  Measured with `scripts/dev/spike_1602_cross_project_frames.py`, which lets at most one named
+  submit through (`--allow-one-submit`) and aborts every other submit and write. gflow still
+  refuses a cross-project frame UUID with exit 36 (#1602).
 
 - **A direct `gflow video upscale` refused twice as unusual activity now also points to the
   clip's download options.** On one account whose download menu did not offer the scale, Flow
