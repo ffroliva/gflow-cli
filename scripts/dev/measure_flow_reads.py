@@ -1,16 +1,23 @@
 """Count the requests one gflow command sends to Flow, by RPC id and route (#1801).
 
 Each command runs in a fresh child process, so module caches (shell tokens, the signed-out
-window) start empty, as they do for a user. The child wraps two seams and runs the CLI:
+window) start empty, as they do for a user. The child wraps three seams and runs the CLI:
 
 * ``httpx.AsyncClient.send``: every direct request gflow makes (the wire reads, the direct
   HTTP generation route). Route ``direct``.
+* ``APIRequestContext.fetch`` / ``get`` / ``post``: requests gflow sends through
+  Playwright's request API (``page.request``, ``context.request``), which share the
+  browser's cookies but are not seen by a context's ``request`` event. Route ``api``.
 * ``BrowserType.launch_persistent_context``: a ``request`` listener on every browser context
-  gflow opens. Route ``browser``; this includes the requests Flow's own page code sends,
-  which a gflow cache cannot remove, so the two routes are reported apart.
+  gflow opens. Route ``browser``; it mixes the calls Flow's own page code sends with gflow's
+  own in-page calls (``page.evaluate`` fetches, the page-side project create).
 
-Only Flow endpoints are counted (batchexecute, aisandbox-pa, the tRPC API, a page load);
-static assets are not. Nothing here blocks or alters a request.
+Only Flow endpoints are counted (batchexecute, aisandbox-pa, the tRPC API, any other Flow
+path, labelled by method and path); static assets loaded by a page are not. Nothing here
+blocks or alters a request, and a counting failure never reaches the command.
+
+Only the Playwright engine is wrapped: under ``GFLOW_CLI_BROWSER_ENGINE=patchright`` the
+script refuses to run rather than report zero browser requests.
 
 Usage (spends daily image quota for ``image t2i``, never Veo credits)::
 
@@ -27,12 +34,14 @@ import shlex
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 _COUNTS_ENV = "GFLOW_MEASURE_READS_OUT"
 _FLOW_HOSTS = ("flow.google.com", "labs.google", "aisandbox-pa.googleapis.com")
+_STATIC_TYPES = frozenset({"script", "stylesheet", "image", "font", "media", "manifest"})
 
 # One typical run of each read-heavy command (#1801). {p} is the profile name.
 COMMANDS: tuple[str, ...] = (
@@ -46,6 +55,14 @@ COMMANDS: tuple[str, ...] = (
 )
 
 
+def _rpcids_in_body(body: str) -> str:
+    try:
+        calls = json.loads(parse_qs(body).get("f.req", [""])[0])[0]
+        return ",".join(str(call[0]) for call in calls)
+    except (ValueError, LookupError, TypeError):  # incl. an f.req that is a JSON object
+        return "?"
+
+
 def classify(url: str, body: str | None = None, resource_type: str | None = None) -> str | None:
     """A stable key for one Flow request, or None when it is not a Flow endpoint."""
     parts = urlsplit(url)
@@ -55,35 +72,58 @@ def classify(url: str, body: str | None = None, resource_type: str | None = None
     if parts.path.endswith("/batchexecute"):
         rpcids = parse_qs(parts.query).get("rpcids", [""])[0]
         if not rpcids and body:  # some RPCs name themselves only in f.req (#639)
-            freq = parse_qs(body).get("f.req", [""])[0]
-            try:
-                rpcids = ",".join(call[0] for call in json.loads(freq)[0])
-            except (ValueError, IndexError, TypeError):
-                rpcids = "?"
+            rpcids = _rpcids_in_body(body)
         return f"batchexecute:{rpcids or '?'}"
     if host.startswith("aisandbox-pa"):
         return f"aisandbox:{parts.path}"
     if "/api/trpc/" in parts.path:
         return f"trpc:{parts.path.split('/api/trpc/', 1)[1]}"
-    if resource_type == "document" or (resource_type is None and body is None):
-        return f"page:{host}{parts.path}"
-    return None
+    if resource_type in _STATIC_TYPES:
+        return None
+    return f"{'post' if body else 'get'}:{host}{parts.path}"
+
+
+def _safely(count: Callable[[], None]) -> None:
+    """Run one counting step; a failure here must never break the command being measured."""
+    try:
+        count()
+    except Exception:  # noqa: BLE001, S110 - a missed count beats a broken command
+        pass
 
 
 def _install(counts: Counter[str]) -> None:
-    """Wrap the two seams every gflow request to Flow passes through."""
+    """Wrap the three seams every gflow request to Flow passes through."""
     import httpx
-    from playwright.async_api import BrowserType
+    from playwright.async_api import APIRequestContext, BrowserType
 
     send = httpx.AsyncClient.send
 
     async def counted_send(self: httpx.AsyncClient, request: httpx.Request, **kw: Any) -> Any:
-        method_body = (
-            None if request.method == "GET" else request.content.decode("utf-8", "replace")
-        )
-        if key := classify(str(request.url), method_body, None if method_body else "document"):
-            counts[f"direct {key}"] += 1
+        def count() -> None:
+            body = None if request.method == "GET" else request.content.decode("utf-8", "replace")
+            if key := classify(str(request.url), body):
+                counts[f"direct {key}"] += 1
+
+        _safely(count)
         return await send(self, request, **kw)
+
+    def counted_api(name: str) -> Any:
+        original = getattr(APIRequestContext, name)
+
+        async def wrapper(self: APIRequestContext, *args: Any, **kw: Any) -> Any:
+            def count() -> None:
+                target: Any = args[0] if args else kw.get("url", kw.get("url_or_request"))
+                url = target if isinstance(target, str) else target.url
+                method = kw.get("method") or {"post": "POST"}.get(name, "GET")
+                data = kw.get("data") or kw.get("form") or kw.get("multipart")
+                body = None if method == "GET" else str(data or "") or "-"
+                if key := classify(url, body):
+                    counts[f"api {key}"] += 1
+
+            _safely(count)
+            return await original(self, *args, **kw)
+
+        return wrapper
 
     launch = BrowserType.launch_persistent_context
 
@@ -91,51 +131,86 @@ def _install(counts: Counter[str]) -> None:
         context = await launch(self, *args, **kw)
 
         def on_request(req: Any) -> None:
-            if key := classify(req.url, req.post_data, req.resource_type):
-                counts[f"browser {key}"] += 1
+            def count() -> None:
+                if key := classify(req.url, req.post_data, req.resource_type):
+                    counts[f"browser {key}"] += 1
+
+            _safely(count)
 
         context.on("request", on_request)
         counts["browser launches"] += 1
         return context
 
     httpx.AsyncClient.send = counted_send  # type: ignore[method-assign]
+    for name in ("fetch", "get", "post"):
+        setattr(APIRequestContext, name, counted_api(name))
     BrowserType.launch_persistent_context = counted_launch  # type: ignore[method-assign]
 
 
-def _child(argv: list[str]) -> int:
+def run_counted(argv: list[str], counts: Counter[str]) -> int | str:
+    """Run one gflow command in this process with the counters installed; its exit code."""
     from gflow_cli.cli import main
 
-    counts: Counter[str] = Counter()
     _install(counts)
-    code = 0
     try:
-        main.main(argv, standalone_mode=False)
+        rv = main.main(argv, standalone_mode=False)  # returns ctx.exit(N)'s code
     except SystemExit as exc:
-        code = exc.code if isinstance(exc.code, int) else 1
+        rv = exc.code
     except Exception as exc:  # noqa: BLE001 - the count is still the result
-        code = getattr(exc, "exit_code", 1)
+        return getattr(exc, "exit_code", 1)
+    if rv is None:
+        return 0
+    return rv if isinstance(rv, int) else str(rv)
+
+
+def _child(argv: list[str]) -> int:
+    counts: Counter[str] = Counter()
+    code = run_counted(argv, counts)
     Path(os.environ[_COUNTS_ENV]).write_text(json.dumps({"exit": code, "counts": counts}))
     return 0
 
 
-def measure(command: str, out: Path) -> dict[str, Any]:
-    env = {**os.environ, _COUNTS_ENV: str(out)}
+def measure(command: str, out: Path, profile: str, timeout: float = 600) -> dict[str, Any]:
+    # GFLOW_CLI_PROFILE: a command that takes no --profile (doctor) reads the same account.
+    env = {**os.environ, _COUNTS_ENV: str(out), "GFLOW_CLI_PROFILE": profile}
     args = [sys.executable, __file__, "--child", "--", *shlex.split(command)]
-    subprocess.run(args, env=env, stdout=subprocess.DEVNULL, check=False, timeout=600)  # noqa: S603
+    try:
+        subprocess.run(args, env=env, stdout=subprocess.DEVNULL, check=False, timeout=timeout)  # noqa: S603
+    except subprocess.TimeoutExpired:
+        return {"exit": "timeout", "counts": {}}
     return json.loads(out.read_text()) if out.exists() else {"exit": "no result", "counts": {}}
 
 
 def render(results: dict[str, dict[str, Any]]) -> str:
-    lines = ["| command | exit | direct | browser | requests |", "|---|---|---|---|---|"]
+    lines = ["| command | exit | direct | api | browser | requests |", "|---|---|---|---|---|---|"]
     for command, result in results.items():
         counts: dict[str, int] = result["counts"]
-        direct = sum(n for k, n in counts.items() if k.startswith("direct "))
-        browser = sum(
-            n for k, n in counts.items() if k.startswith("browser ") and k != "browser launches"
-        )
+
+        def total(route: str, counts: dict[str, int] = counts) -> int:
+            return sum(
+                n
+                for k, n in counts.items()
+                if k.startswith(route + " ") and k != "browser launches"
+            )
+
         detail = ", ".join(f"{k} x{n}" for k, n in sorted(counts.items())) or "none"
-        lines.append(f"| `{command}` | {result['exit']} | {direct} | {browser} | {detail} |")
+        lines.append(
+            f"| `{command}` | {result['exit']} | {total('direct')} | {total('api')} "
+            f"| {total('browser')} | {detail} |"
+        )
     return "\n".join(lines)
+
+
+def refuse_patchright() -> str | None:
+    """Why the counters would miss the browser, or None when they would not."""
+    from gflow_cli.config import BrowserEngine, get_settings
+
+    if get_settings().browser_engine is BrowserEngine.PATCHRIGHT:
+        return (
+            "GFLOW_CLI_BROWSER_ENGINE=patchright: this script counts Playwright's classes only "
+            "and would report zero browser requests. Unset it to measure."
+        )
+    return None
 
 
 def main() -> int:
@@ -147,6 +222,9 @@ def main() -> int:
     parser.add_argument("--skip-image", action="store_true", help="skip image t2i (daily quota)")
     parser.add_argument("--out-dir", type=Path, default=Path("tmp/measure_flow_reads"))
     ns = parser.parse_args()
+    if reason := refuse_patchright():
+        print(reason, file=sys.stderr)
+        return 2
     ns.out_dir.mkdir(parents=True, exist_ok=True)
     results: dict[str, dict[str, Any]] = {}
     for i, template in enumerate(COMMANDS):
@@ -157,8 +235,9 @@ def main() -> int:
             continue
         out = ns.out_dir / f"{i}.json"
         out.unlink(missing_ok=True)
-        results[command.replace(ns.profile, "<profile>")] = measure(command, out)
-    (ns.out_dir / "results.json").write_text(json.dumps(results, indent=2))
+        results[template.format(p="<profile>")] = measure(command, out, ns.profile)
+        # after each command: a later timeout or crash keeps the rows already measured
+        (ns.out_dir / "results.json").write_text(json.dumps(results, indent=2))
     print(render(results))
     return 0
 
