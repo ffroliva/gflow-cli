@@ -19,6 +19,7 @@ before and after every test. Without this, any test that calls
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -31,6 +32,11 @@ import structlog
 # tests/fixtures/doctor_env.py; re-exported here so pytest registers it for
 # both tests/services/test_doctor.py and tests/cli/test_cli_doctor.py.
 from tests.fixtures.doctor_env import healthy_doctor_env  # noqa: F401
+
+# Tests import browser_cookie3 directly to patch it; on Windows that would load its
+# shadowcopy dependency (WMI over COM) into the worker, which gflow never does (#1905).
+# Same guard as gflow_cli.auth.cookies._browser_cookie3, set before any test module loads.
+sys.modules.setdefault("shadowcopy", None)  # type: ignore[assignment]
 
 # Report scrubber plugin to mask environment secrets in failure reports (#1382).
 pytest_plugins = ["tests._secret_scrub"]
