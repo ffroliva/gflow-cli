@@ -601,7 +601,7 @@ async def test_project_direct_methods_refuse_environment_before_tokens(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["upload", "video_upscale"])
+@pytest.mark.parametrize("method", ["upload", "image_upscale", "video_upscale"])
 async def test_project_direct_methods_refuse_without_profile_before_tokens(
     transport: DirectHttpTransport, method: str
 ) -> None:
@@ -611,6 +611,12 @@ async def test_project_direct_methods_refuse_without_profile_before_tokens(
     with pytest.raises(DirectAttemptEnded) as ended:
         if method == "upload":
             await transport.upload_reference(project_id="proj-123", path=Path("image.png"))
+        elif method == "image_upscale":
+            from gflow_cli.api.image_upscale import TargetResolution
+
+            await transport.upscale_image_direct(
+                project_id="proj-123", media_id="media", resolution=TargetResolution.RES_2K
+            )
         else:
             from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
 

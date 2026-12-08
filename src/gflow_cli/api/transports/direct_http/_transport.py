@@ -218,7 +218,6 @@ class DirectHttpTransport(UiAutomationTransport):
                 path=path,
                 http_transport=self._http_transport,
             ),
-            reason_is_not_none=True,
         )
 
     async def _direct_for_project(
@@ -227,8 +226,6 @@ class DirectHttpTransport(UiAutomationTransport):
         name: str,
         reason_for_project: Callable[[], str | None],
         run: Callable[[ProjectTokens, Page, Path], Awaitable[_T]],
-        *,
-        reason_is_not_none: bool = False,
     ) -> _T:
         """Run one project-scoped direct request after its shared transport guards."""
         if not self._setup_done or self._page is None:
@@ -236,8 +233,7 @@ class DirectHttpTransport(UiAutomationTransport):
             raise RuntimeError(msg)
         page, profile_dir = self._page, self._profile_dir
         reason = reason_for_project()
-        refused = reason is not None if reason_is_not_none else bool(reason)
-        if refused or profile_dir is None:
+        if reason or profile_dir is None:
             raise not_sent(reason or "no_profile_dir")
         tokens = self._source_for(page).for_project(project_id)
         return await self._run_direct(tokens, lambda: run(tokens, page, profile_dir))
