@@ -151,19 +151,32 @@ def _server(ctx: dict[str, Any]) -> None:
     client.initialize()
 
 
+@then("tools/list describes wait on both generation tools")
+def _wait_listed(ctx: dict[str, Any]) -> None:
+    """#481: the description an agent reads over the wire, not the in-process schema."""
+    tools = ctx["client"].request("tools/list", {})["result"]["tools"]
+    waits = {t["name"]: t["inputSchema"]["properties"].get("wait", {}) for t in tools}
+    for name in ("gflow_generate_image", "gflow_generate_video"):
+        description = waits[name].get("description", "")
+        for phrase in ("tool timeout", "task_id", "tasks/get", "tasks/cancel"):
+            assert phrase in description, f"{name}: wait description lacks {phrase!r}"
+        assert waits[name].get("default") is True, name
+
+
 @when("the agent calls gflow_generate_image with wait false")
 def _call(ctx: dict[str, Any]) -> None:
+    arguments: dict[str, Any] = {
+        "prompt": "a red lighthouse on a cliff at dusk, watercolor",
+        "profile": ctx["profile"],
+        "wait": False,
+    }
+    if project := os.environ.get("GFLOW_CLI_E2E_PROJECT"):
+        arguments["project"] = project  # reuse the e2e project instead of creating one
+    started = time.monotonic()
     reply = ctx["client"].request(
-        "tools/call",
-        {
-            "name": "gflow_generate_image",
-            "arguments": {
-                "prompt": "a red lighthouse on a cliff at dusk, watercolor",
-                "profile": ctx["profile"],
-                "wait": False,
-            },
-        },
+        "tools/call", {"name": "gflow_generate_image", "arguments": arguments}
     )
+    ctx["reply_s"] = time.monotonic() - started
     ctx["reply"] = reply["result"]["structuredContent"]
 
 
@@ -171,6 +184,12 @@ def _call(ctx: dict[str, Any]) -> None:
 def _pending(ctx: dict[str, Any]) -> None:
     assert ctx["reply"]["status"] == "pending", ctx["reply"]
     ctx["task_id"] = ctx["reply"]["task_id"]
+
+
+@then("the reply arrived within 10 seconds")
+def _quick(ctx: dict[str, Any]) -> None:
+    """wait=false must hand back the handle, not run the generation inside the call."""
+    assert ctx["reply_s"] < 10, f"wait=false reply took {ctx['reply_s']:.1f}s"
 
 
 @then("tasks/get eventually reports the task completed")
