@@ -133,6 +133,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A blank body prompt no longer spends image quota.** `gflow character create --body-prompt`
+  with an empty or whitespace-only value now exits 2 before anything is created, and the MCP
+  tool `gflow_character_create` refuses a blank `body_prompt` as "Invalid Character Source",
+  as both already did for a blank face prompt. Before, on flow.google.com, the face was
+  generated and the blank body request was sent to Flow
+  ([#691](https://github.com/ffroliva/gflow-cli/issues/691)).
 - **Video upscale e2e tests no longer depend on each other's Flow state
   ([#1891](https://github.com/ffroliva/gflow-cli/issues/1891)).** A clip Flow already holds a
   1080p export for lists 1080p in its download menu, and the direct 1080p tests leave such

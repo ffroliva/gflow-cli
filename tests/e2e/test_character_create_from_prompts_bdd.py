@@ -1,4 +1,4 @@
-"""E2E: generate a character from prompts on flow.google.com, CLI and MCP (#1587).
+"""E2E: generate a character from prompts on flow.google.com, CLI and MCP (#1587, #691).
 
 Binds ``tests/features/character_create_from_prompts.feature``. Selected by
 ``-m e2e_character``; see ``docs/E2E_TESTING.md`` § BDD-bound e2e::
@@ -9,10 +9,18 @@ Binds ``tests/features/character_create_from_prompts.feature``. Selected by
 **Why an e2e.** Offline tests model the editor's ``C4BZMd`` / ``ogiZ0b`` / ``rzMKMb``
 replies as measured. Only the real editor shows that the draft page's prompt still
 creates the character, that the body chip routes the next generation into slot 1, and
-that the character reads back with every field. The MCP twin is a separate surface.
+that the character reads back with every field. The MCP twin is a separate surface: it
+is called through an in-process MCP client, so its input schema and reply envelope are
+exercised, with a face prompt alone and with both prompts.
 
-**Cost.** Image quota for three generated images, no credits. Every run leaves throwaway
-projects (named ``e2e character from prompts``) and their characters.
+**Flake policy.** Flow's bot check sometimes refuses a request as unusual activity
+(``PUBLIC_ERROR_UNUSUAL_ACTIVITY``, ``charged: no``). Such a refusal, and only it, is
+retried once in a fresh project, because the refused attempt may leave a half-made
+character behind. Any other failure fails the scenario.
+
+**Cost.** Image quota for five generated images (more on a retry), no credits. Every
+run leaves throwaway projects (named ``e2e character from prompts``) and their
+characters.
 """
 
 from __future__ import annotations
@@ -23,18 +31,23 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from gflow_cli.mcp import character_tools
+from gflow_cli.mcp import character_tools  # noqa: F401  # registers the tool on the server
 
 scenarios("../features/character_create_from_prompts.feature")
 
 _RUN_ENV = "GFLOW_CLI_E2E_RUN_CHARACTER"
 _FACE = "a calm studio portrait of a woman in her forties with short dark hair"
+_BODY = "a long navy wool coat over a grey sweater, dark trousers, leather boots"
+_UNUSUAL = "PUBLIC_ERROR_UNUSUAL_ACTIVITY"
+_TIMEOUT_S = 900
+_T = TypeVar("_T")
 
 
 @pytest.fixture
@@ -51,7 +64,7 @@ def _gflow(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=900,
+        timeout=_TIMEOUT_S,
         check=False,
     )
 
@@ -65,10 +78,53 @@ def _list(env: dict[str, str], project: str) -> list[dict[str, Any]]:
     return _ok(_gflow(env, "character", "list", "--project", project))["characters"]
 
 
+def _new_project(world: dict[str, Any], env: dict[str, str]) -> None:
+    payload = _ok(_gflow(env, "project", "create", "--name", "e2e character from prompts"))
+    world["project"] = str(payload["project_id"])
+
+
+def _unbilled_bot_refusal(error: dict[str, Any]) -> bool:
+    return _UNUSUAL in str(error.get("detail", "")) and error.get("charged") == "no"
+
+
+def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
+    if proc.returncode == 0:
+        return False
+    try:
+        error = json.loads(proc.stdout)["error"]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return _unbilled_bot_refusal(error)
+
+
+def _mcp_refused_by_bot_check(result: dict[str, Any]) -> bool:
+    error = result.get("error")
+    return (
+        result.get("status") == "error"
+        and isinstance(error, dict)
+        and _unbilled_bot_refusal(
+            error  # pyright: ignore[reportUnknownArgumentType]
+        )
+    )
+
+
+def _once_more_on_bot_refusal(
+    world: dict[str, Any],
+    env: dict[str, str],
+    attempt: Callable[[], _T],
+    refused: Callable[[_T], bool],
+) -> _T:
+    """Run ``attempt``; on an unbilled bot-check refusal only, retry once in a new project."""
+    outcome = attempt()
+    if refused(outcome):
+        _new_project(world, env)
+        outcome = attempt()
+    return outcome
+
+
 @given("a throwaway project")
 def _project(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
-    payload = _ok(_gflow(e2e_env, "project", "create", "--name", "e2e character from prompts"))
-    world["project"] = str(payload["project_id"])
+    _new_project(world, e2e_env)
 
 
 @when(
@@ -80,28 +136,47 @@ def _project(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
 def _cli_create(
     world: dict[str, Any], e2e_env: dict[str, str], name: str, voice: str, pers: str
 ) -> None:
-    world["proc"] = _gflow(
-        e2e_env,
-        "character",
-        "create",
-        "--project",
-        world["project"],
-        "--name",
-        name,
-        "--face-prompt",
-        _FACE,
-        "--body-prompt",
-        "a long navy wool coat over a grey sweater, dark trousers, leather boots",
-        "--voice",
-        voice,
-        "--personality",
-        pers,
-    )
+    def attempt() -> subprocess.CompletedProcess[str]:
+        return _gflow(
+            e2e_env,
+            "character",
+            "create",
+            "--project",
+            world["project"],
+            "--name",
+            name,
+            "--face-prompt",
+            _FACE,
+            "--body-prompt",
+            _BODY,
+            "--voice",
+            voice,
+            "--personality",
+            pers,
+        )
+
+    world["proc"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _cli_refused_by_bot_check)
+
+
+async def _call_tool(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Call ``gflow_character_create`` through a real MCP client, as an agent would."""
+    from mcp import Client
+
+    from gflow_cli.mcp.server import server
+
+    async with Client(server, mode="2026-07-28") as client:
+        result = await asyncio.wait_for(
+            client.call_tool("gflow_character_create", arguments), timeout=_TIMEOUT_S
+        )
+    assert result.structured_content is not None, result
+    payload = dict(result.structured_content)
+    assert result.is_error is (payload.get("status") == "error"), (result.is_error, payload)
+    return payload
 
 
 @when(
     parsers.parse(
-        'the MCP create tool generates "{name}" from a face prompt with voice "{voice}" '
+        'the MCP create tool generates "{name}" from {source} with voice "{voice}" '
         'and personality "{pers}"'
     )
 )
@@ -110,20 +185,28 @@ def _mcp_create(
     e2e_env: dict[str, str],
     e2e_profile_dir: Path,
     name: str,
+    source: str,
     voice: str,
     pers: str,
 ) -> None:
     del e2e_profile_dir  # selects the real authenticated gflow home
-    world["mcp"] = asyncio.run(
-        character_tools.gflow_character_create(
-            project=world["project"],
-            name=name,
-            face_prompt=_FACE,
-            voice=voice,
-            personality=pers,
-            profile=e2e_env["GFLOW_CLI_PROFILE"],
-        )
-    )
+    prompts = {
+        "a face prompt": {"face_prompt": _FACE},
+        "a face prompt and a body prompt": {"face_prompt": _FACE, "body_prompt": _BODY},
+    }[source]
+
+    def attempt() -> dict[str, Any]:
+        arguments = {
+            "project": world["project"],
+            "name": name,
+            **prompts,
+            "voice": voice,
+            "personality": pers,
+            "profile": e2e_env["GFLOW_CLI_PROFILE"],
+        }
+        return asyncio.run(_call_tool(arguments))
+
+    world["mcp"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _mcp_refused_by_bot_check)
 
 
 @when(parsers.parse('the CLI generates "{name}" from a face prompt with --model nanopro'))
@@ -149,7 +232,7 @@ def _succeeds(world: dict[str, Any], n: int) -> None:
     assert len(payload["character"]["workflow_ids"]) == n, payload
 
 
-@then(parsers.parse("the tool returns {n:d} image"))
+@then(parsers.re(r"the tool returns (?P<n>\d+) images?"), converters={"n": int})
 def _tool_succeeds(world: dict[str, Any], n: int) -> None:
     result = world["mcp"]
     assert result["status"] == "ok", result
@@ -157,13 +240,19 @@ def _tool_succeeds(world: dict[str, Any], n: int) -> None:
 
 
 @then(
-    parsers.parse(
-        'listing the project shows "{name}" with voice "{voice}", {n:d} images '
-        'and personality "{pers}"'
-    )
+    parsers.re(
+        r'listing the project shows "(?P<name>[^"]+)" with voice "(?P<voice>[^"]+)", '
+        r'(?P<n>\d+) images? and personality "(?P<pers>[^"]+)"'
+    ),
+    converters={"n": int},
 )
 def _listed(
-    world: dict[str, Any], e2e_env: dict[str, str], name: str, voice: str, n: int, pers: str
+    world: dict[str, Any],
+    e2e_env: dict[str, str],
+    name: str,
+    voice: str,
+    n: int,
+    pers: str,
 ) -> None:
     # Reads lag writes, so the listing is polled (never the create) for a bounded window.
     want = (voice, n, pers)

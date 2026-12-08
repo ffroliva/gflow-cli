@@ -37,6 +37,10 @@ def _check_sources(
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Character Source", "face_prompt is blank."
         )
+    if body_prompt is not None and not body_prompt.strip():
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source", "body_prompt is blank."
+        )
     if (image is None) == (face_prompt is None):
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Character Source", "give exactly one of image or face_prompt."

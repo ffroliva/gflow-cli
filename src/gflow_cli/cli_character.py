@@ -326,6 +326,8 @@ def _check_create_sources(
     are refused on a file-built character instead of being silently ignored."""
     if face_prompt is not None and not face_prompt.strip():
         raise click.UsageError("--face-prompt is blank")
+    if body_prompt is not None and not body_prompt.strip():
+        raise click.UsageError("--body-prompt is blank")
     if (face_prompt is None) == (image is None):
         raise click.UsageError("give exactly one of --face-prompt or --image")
     if image is None:

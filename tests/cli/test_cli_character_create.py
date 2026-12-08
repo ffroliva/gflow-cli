@@ -917,3 +917,24 @@ def test_a_blank_face_prompt_is_a_usage_error(blank: str) -> None:
     )
     assert out.exit_code == 2, out.output
     assert "--face-prompt" in out.output
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_body_prompt_is_a_usage_error_before_any_client(blank: str) -> None:
+    with patch(_CLIENT, side_effect=AssertionError("no client for a blank body prompt")):
+        out = CliRunner().invoke(
+            character,
+            [
+                "create",
+                "--project",
+                "proj-1",
+                "--name",
+                "Nora",
+                "--face-prompt",
+                "a portrait",
+                "--body-prompt",
+                blank,
+            ],
+        )
+    assert out.exit_code == 2, out.output
+    assert "--body-prompt" in out.output
