@@ -83,7 +83,8 @@ In v0.115.0:
   token for it, in the page and direct alike, so under `auto` a refusal is retried once headed; the
   download menu (headed) remains for the kill switch and a request that could not be sent.
 - **`video upscale` of a clip with a workflow id and a 16:9 or 9:16 aspect** (from the local
-  catalog, or else from the project listing `Zzl0ze`, read with no browser) goes over direct HTTP:
+  catalog, or else from the project listing `Zzl0ze`, read with no browser while the direct read is on)
+  goes over direct HTTP:
   1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original and the 270p
   GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). With
   `GFLOW_CLI_WIRE_READS` on, the token-free reads (270p, the 720p original, an export Flow already

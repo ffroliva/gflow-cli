@@ -614,8 +614,10 @@ Notes:
   720p clip and a 1080p, 720p or 4K export Flow already holds are read with the profile's saved
   cookies before any browser starts. A clip the catalog lacks (pass `--project`), or holds
   without a workflow id or aspect, is resolved from the project's listing the same way and then
-  takes the direct route below. Anything that needs a token, and any read that fails, runs the
-  browser path.
+  takes the direct route below. Without `--scale`, only a 1080p export Flow already holds is
+  read this way; the 720p and GIF fallbacks of the default rule run in the browser. Anything
+  that needs a token, and any read that fails, runs the browser path; Flow throttling the
+  profile is reported as an error instead.
 - **Direct HTTP for a catalogued clip** ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
