@@ -143,14 +143,16 @@ Pull in parallel via `ctx_batch_execute`:
 **Spike traversal (NEW v2.2) — do this BEFORE dispatch, and hand the result to the
 reviewers.** The council reasons about the *diff*. A measurement that refutes the diff's
 premise does not appear in the diff, so no dimension can find it by reading well. Sweep
-`docs/superpowers/spikes/` for the surface the PR touches and pass every match into the
+the spike records (the older ones in `docs/superpowers/spikes/`, the newer ones in the main
+checkout's untracked `.local/plans/*/SPIKE.md`) for the surface the PR touches and pass every match into the
 prompts of the dimensions that own that surface, as **required reading**:
 
 ```bash
-total=$(ls docs/superpowers/spikes/*.md | wc -l)
+LOCAL="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.local/plans"
+total=$(ls docs/superpowers/spikes/*.md "$LOCAL"/*/SPIKE.md 2>/dev/null | wc -l)
 git diff <BASE_SHA>...<REVIEWED_SHA> | grep -ohiE '/about|batchexecute|recaptcha|networkidle|SNlM0e|aisandbox[a-z-]*|agent-mode|referenceEntit[a-z]*|SignOutOptions|\bflow-[a-z-]+|ya29|SAPISID' \
 | tr 'A-Z' 'a-z' | sort -u | while read -r t; do
-    hits=$(grep -rli -- "$t" docs/superpowers/spikes/ 2>/dev/null)
+    hits=$(grep -rli --include='*.md' -- "$t" docs/superpowers/spikes/ "$LOCAL" 2>/dev/null)
     n=$(printf '%s\n' "$hits" | grep -c . )
     # A term matching most of the corpus is a topic, not a lead. Skip it.
     [ "$n" -gt 0 ] && [ "$n" -le $(( total / 3 )) ] && printf '## %s (%s)\n%s\n' "$t" "$n" "$hits"

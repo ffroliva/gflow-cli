@@ -36,7 +36,7 @@ This directory ships installable agent skill docs for `gflow-cli`. Each `SKILL.m
 
 ## plan skill
 
-[`plan/SKILL.md`](plan/SKILL.md) — creates a structured task-by-task implementation plan for a feature and writes it to `docs/superpowers/plans/<date>-<slug>/PLAN.md`. Gathers predict/scenario context, asks ≤3 clarifying questions, decomposes into atomic committable tasks with step + test checklists. Invoke via `/gflow:plan <feature>` after a predict GO/CAUTION verdict.
+[`plan/SKILL.md`](plan/SKILL.md) — creates a structured task-by-task implementation plan for a feature and writes it to `.local/plans/<date>-<slug>/PLAN.md` (untracked). Gathers predict/scenario context, asks ≤3 clarifying questions, decomposes into atomic committable tasks with step + test checklists. Invoke via `/gflow:plan <feature>` after a predict GO/CAUTION verdict.
 
 ## status skill
 
