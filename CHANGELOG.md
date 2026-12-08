@@ -196,6 +196,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the upscale, with no browser for the token-free reads, and can still name the pre-extension
   workflow; with a proxy configured no clip goes direct. Every direct upscale now reads the
   listing first, which shares Flow's throttle window. CLI and MCP share the change.
+- **A new project whose projects page does not load in time is a typed, retryable timeout, not
+  an unexpected error ([#1892](https://github.com/ffroliva/gflow-cli/issues/1892)).** Creating
+  a project on flow.google.com (any `--project-name` run, or a generation with no `--project`)
+  let the browser's navigation timeout escape as a bare `TimeoutError`: exit 1, "Unexpected
+  error", no problem details. It is now `TransportTimeoutError` (exit 9, or 44 under
+  `GFLOW_CLI_EXIT_CODES=2`) with `charged: "no"` and `next_action: "retry"`, because Create was
+  never clicked and nothing exists to reconcile.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and
