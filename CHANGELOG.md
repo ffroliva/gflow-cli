@@ -134,11 +134,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The known issue "An upload request leaves the page and Flow never answers" is marked
-  Mitigated ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Since v0.106.0 a
-  local file on flow.google.com goes up as one direct `maseQ` request, so the page does not
-  send it and the failure cannot occur on that route. A re-measurement answered 35 of 35
-  uploads, 12 of them through the editor toolbar, which is now only a fallback. `KNOWN_ISSUES.md`
-  narrows the entry to that fallback route and to the `video r2v` and `video edit` references.
+  Mitigated ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under the default
+  transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and an i2v
+  start frame on a direct video request go up as one direct `maseQ` request, so the page does
+  not send them and the failure cannot occur on that route. A re-measurement answered 35 of 35
+  uploads, 12 of them through the editor toolbar. `KNOWN_ISSUES.md` narrows the entry to the
+  uploads the page still sends: the toolbar fallback, an i2v end frame, a start frame on a
+  video request that is not direct, the `video r2v` and `video edit` references, and
+  `character create --image`.
 
 - **A blank body prompt no longer spends image quota.** `gflow character create --body-prompt`
   with an empty or whitespace-only value now exits 2 before anything is created, and the MCP
