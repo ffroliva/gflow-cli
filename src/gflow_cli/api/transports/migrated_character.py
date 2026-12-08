@@ -132,12 +132,15 @@ _CHARACTER_ROUTE = re.compile(
 )
 
 
-@dataclass(frozen=True)
+# eq=False: compared and hashed by identity; a generated hash would fail on the mapping.
+@dataclass(frozen=True, eq=False)
 class ProjectRead:
     characters: tuple[Character, ...]
     voices: tuple[Voice, ...]
     #: Workflow (an image item's id) -> its primary media id, from slot 1 (#1811).
     primary_media_ids: Mapping[str, str] = dc_field(default_factory=dict[str, str])
+    #: How many items slot 1 held: a reply at the measured page size may be capped.
+    item_count: int = 0
 
 
 def _drift(payload: object, what: str, rpcid: str = PROJECT_READ_RPC) -> WireFormatError:
@@ -308,7 +311,10 @@ def parse_project_read(payload: object, *, project_id: str | None = None) -> Pro
     )
     voices = tuple(v for e in _list(top[_VOICES]) or [] if (v := _voice(e)) is not None)
     return ProjectRead(
-        characters=characters, voices=voices, primary_media_ids=_primary_media_ids(top[_ITEMS])
+        characters=characters,
+        voices=voices,
+        primary_media_ids=_primary_media_ids(top[_ITEMS]),
+        item_count=len(_list(top[_ITEMS]) or []),
     )
 
 

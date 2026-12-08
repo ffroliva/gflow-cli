@@ -849,7 +849,7 @@ def test_character_create_attaches_voice_and_personality(e2e_env: RedactedEnv) -
 
 
 async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
-    e2e_env: RedactedEnv, e2e_profile_dir: Path
+    e2e_env: RedactedEnv, e2e_profile_dir: Path, tmp_path: Path
 ) -> None:
     """The saga's slot read-back on a live character (2 image generations, zero credits).
 
@@ -861,9 +861,10 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
     read, slot 1 here returns ``""`` and this test fails.
 
     The character is built with ``gflow character create`` (its ids are the input) and
-    moved to Flow's Trash afterwards.
+    moved to Flow's Trash afterwards, and any slot image it downloaded is deleted.
     """
     from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.config import Settings
 
     _require_character_optin()
     project_id = _require_project()
@@ -898,7 +899,9 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
     workflow_ids = cast("list[str]", character["workflow_ids"])
     try:
         assert len(workflow_ids) == 2, character
-        async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+        # Slot images download under tmp_path, not the user's output directory.
+        settings = Settings().model_copy(update={"output_dir": tmp_path})
+        async with FlowApiClient(profile_dir=e2e_profile_dir, settings=settings) as client:
             slots = [
                 await client._character_slot_from_entity(  # noqa: SLF001
                     project_id=project_id, entity_id=entity_id, image_reference_index=index
@@ -940,4 +943,7 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
     # The file is a convenience fetched over the labs media route, which answers 401 for
     # an account with no labs session; a path the read-back does return must exist.
     assert len(paths) == 2 and all(p is None or Path(str(p)).is_file() for p in paths), found
+    for path in paths:
+        if path is not None:
+            Path(str(path)).unlink()
     assert removed.returncode == 0, f"cleanup failed: {removed.stderr[-500:]}"

@@ -476,3 +476,123 @@ async def test_the_entity_reads_zzl0ze_is_reused_and_labs_is_not_asked_again(
     assert result[:2] == ("wf-body-1", "media-body")
     listing.assert_not_awaited()
     client._read_migrated_project.assert_not_awaited()  # noqa: SLF001
+
+
+def _never_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli.api import _flow_characters
+
+    async def no_sleep(_s: float) -> None:
+        raise AssertionError("the lookup must not wait for a re-read")
+
+    monkeypatch.setattr(_flow_characters.asyncio, "sleep", no_sleep)
+
+
+@pytest.mark.asyncio
+async def test_the_face_slot_takes_the_thumbnail_without_waiting_for_the_listing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1811: slot 0 is the entity's thumbnail; one read, then the thumbnail, no 90 s poll."""
+    from structlog.testing import capture_logs
+
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    _never_sleep(monkeypatch)
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=())
+    )
+
+    with capture_logs() as logs:
+        result = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+        )
+
+    assert result[:2] == (WF0, MEDIA0)
+    assert client._read_migrated_project.await_count == 1  # noqa: SLF001
+    assert not [e for e in logs if e["log_level"] == "warning"]
+
+
+@pytest.mark.asyncio
+async def test_a_capped_listing_is_not_read_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1811: a first page at the measured size cannot list more on a re-read."""
+    from structlog.testing import capture_logs
+
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+    from gflow_cli.services.catalog_sync import ZZL0ZE_LARGEST_MEASURED
+
+    _never_sleep(monkeypatch)
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=(), item_count=ZZL0ZE_LARGEST_MEASURED)
+    )
+
+    with capture_logs() as logs:
+        result = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+        )
+
+    assert result == ("wf-body-1", "", None)
+    assert client._read_migrated_project.await_count == 1  # noqa: SLF001
+    [event] = [e for e in logs if e["event"] == "character.workflow_media_listing_capped"]
+    assert event["workflow_id"] == "wf-body-1"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_re_read_keeps_the_settle_window_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1811: one failed re-read inside the window is retried, not the end of the lookup."""
+    from structlog.testing import capture_logs
+
+    from gflow_cli.api import _flow_characters
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    monkeypatch.setattr(_flow_characters, "_MEDIA_ID_REREAD_S", 0.0)
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        side_effect=[
+            ProjectRead(characters=(), voices=()),
+            TimeoutError("no Zzl0ze"),
+            ProjectRead(characters=(), voices=(), primary_media_ids={"wf-body-1": "media-body"}),
+        ]
+    )
+
+    with capture_logs() as logs:
+        result = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+        )
+
+    assert result[:2] == ("wf-body-1", "media-body")
+    assert client._read_migrated_project.await_count == 3  # noqa: SLF001
+    [waiting] = [e for e in logs if e["event"] == "character.workflow_media_waiting"]
+    assert (waiting["log_level"], waiting["settle_s"]) == ("info", 90.0)
+
+
+@pytest.mark.asyncio
+async def test_a_migrated_project_read_is_kept_for_the_media_id_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1811: the read-back's own Zzl0ze read is the lookup's first read, taken once."""
+    from gflow_cli.api.transports import migrated_character
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    read = ProjectRead(characters=(), voices=())
+    monkeypatch.setattr(migrated_character, "read_project", AsyncMock(return_value=read))
+    client = _client(monkeypatch, transport_exc=None)
+    client._checkout_page = AsyncMock(return_value=MagicMock())  # noqa: SLF001
+    client._checkin_page = MagicMock()  # noqa: SLF001
+
+    assert await client._read_migrated_project(PROJECT) is read  # noqa: SLF001
+
+    assert client._take_fresh_read("another-project") is None  # noqa: SLF001
+    assert await client._read_migrated_project(PROJECT) is read  # noqa: SLF001
+    assert client._take_fresh_read(PROJECT) is read  # noqa: SLF001
+    assert client._take_fresh_read(PROJECT) is None  # noqa: SLF001

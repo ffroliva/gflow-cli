@@ -30,12 +30,14 @@ from gflow_cli.api.character import (
 from gflow_cli.api.dto import (
     GeneratedImage,
 )
+from gflow_cli.api.transports.migrated_character import READ_SETTLE_S
 from gflow_cli.errors import (
     AuthExpiredError,
     ConfigurationError,
     WireFormatError,
 )
 from gflow_cli.paths import character_output_path
+from gflow_cli.services.catalog_sync import ZZL0ZE_LARGEST_MEASURED
 from gflow_cli.storage import AnyPath
 
 if TYPE_CHECKING:
@@ -47,8 +49,8 @@ logger = structlog.get_logger(__name__)
 
 
 #: How long a workflow missing from ``Zzl0ze`` is re-read before it is given up (#1811):
-#: ``migrated_character.READ_SETTLE_S``, the editor's own settle window for the same lag.
-_MEDIA_ID_SETTLE_S = 90.0
+#: the character editor's own settle window for the same lag.
+_MEDIA_ID_SETTLE_S = READ_SETTLE_S
 _MEDIA_ID_REREAD_S = 5.0
 
 
@@ -76,6 +78,9 @@ def _labs_primary_media_id(listing: JsonObject, workflow_id: str) -> str | None:
 
 class CharacterSurface(MediaEditSurface):
     """Character surface: character entities and character image generation."""
+
+    #: The last ``Zzl0ze`` read, kept for the media-id lookup that follows a read-back (#1811).
+    _fresh_project_read: tuple[str, ProjectRead] | None = None
 
     # --- Character entity API (issue #145) -----------------------------------
 
@@ -111,14 +116,12 @@ class CharacterSurface(MediaEditSurface):
             read = await migrated_character.read_project(page, project_id)
         finally:
             self._checkin_page(page)
-        # Kept for the media-id lookup that follows a character read-back (#1811).
         self._fresh_project_read = (project_id, read)
         return read
 
     def _take_fresh_read(self, project_id: str) -> ProjectRead | None:
         """The last ``Zzl0ze`` read of *project_id*, once; ``None`` when there is none."""
-        fresh: tuple[str, ProjectRead] | None = getattr(self, "_fresh_project_read", None)
-        self._fresh_project_read = None
+        fresh, self._fresh_project_read = self._fresh_project_read, None
         return fresh[1] if fresh is not None and fresh[0] == project_id else None
 
     async def list_characters(
@@ -408,24 +411,52 @@ class CharacterSurface(MediaEditSurface):
             await self._raise_with_incident(e, phase="character_generation")
 
     async def _zzl0ze_primary_media_id(
-        self, project_id: str, workflow_id: str, read: ProjectRead | None
+        self, project_id: str, workflow_id: str, read: ProjectRead | None, *, wait: bool
     ) -> str | None:
         """*workflow_id*'s primary media id from ``Zzl0ze``'s item slot.
 
-        Reads lag writes by up to about a minute, so a workflow not listed yet is read
-        again every :data:`_MEDIA_ID_REREAD_S` until :data:`_MEDIA_ID_SETTLE_S` passes,
-        as the character editor waits. *read*, when given, is the first read."""
-        deadline = asyncio.get_running_loop().time() + _MEDIA_ID_SETTLE_S
-        while True:
-            if read is None:
+        Reads lag writes by up to about a minute, so with *wait* a workflow not listed yet
+        is read again every :data:`_MEDIA_ID_REREAD_S` until :data:`_MEDIA_ID_SETTLE_S`
+        passes, as the character editor waits; a failed re-read keeps the window open.
+        *read*, when given, is the first read."""
+        if read is None:
+            read = await self._read_migrated_project(project_id)
+            self._fresh_project_read = None
+        if media_id := read.primary_media_ids.get(workflow_id):
+            return media_id
+        if not wait:
+            return None
+        if read.item_count >= ZZL0ZE_LARGEST_MEASURED:
+            # A first page at the measured size: a re-read returns the same page.
+            logger.warning(
+                "character.workflow_media_listing_capped",
+                project_id=project_id,
+                workflow_id=workflow_id,
+                item_count=read.item_count,
+            )
+            return None
+        logger.info(
+            "character.workflow_media_waiting",
+            project_id=project_id,
+            workflow_id=workflow_id,
+            settle_s=_MEDIA_ID_SETTLE_S,
+        )
+        return await self._reread_until_listed(project_id, workflow_id)
+
+    async def _reread_until_listed(self, project_id: str, workflow_id: str) -> str | None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _MEDIA_ID_SETTLE_S
+        while loop.time() < deadline:
+            await asyncio.sleep(_MEDIA_ID_REREAD_S)
+            try:
                 read = await self._read_migrated_project(project_id)
+            except Exception:  # noqa: BLE001 - one failed re-read does not end the window
+                logger.info("character.workflow_media_reread_failed", exc_info=True)
+                continue
+            finally:
                 self._fresh_project_read = None
             if media_id := read.primary_media_ids.get(workflow_id):
                 return media_id
-            if asyncio.get_running_loop().time() >= deadline:
-                break
-            await asyncio.sleep(_MEDIA_ID_REREAD_S)
-            read = None
         logger.warning(
             "character.workflow_media_unlisted",
             project_id=project_id,
@@ -434,21 +465,25 @@ class CharacterSurface(MediaEditSurface):
         )
         return None
 
-    async def _read_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
+    async def _read_primary_media_id(
+        self, project_id: str, workflow_id: str, *, wait: bool
+    ) -> str | None:
         # A Zzl0ze read just made for this project means the labs listing was refused (or
         # the host is pinned): reuse it and do not ask labs again (#1811).
         fresh = self._take_fresh_read(project_id)
         if fresh is not None or self.settings.flow_host == _MIGRATED_FLOW_HOST:
-            return await self._zzl0ze_primary_media_id(project_id, workflow_id, fresh)
+            return await self._zzl0ze_primary_media_id(project_id, workflow_id, fresh, wait=wait)
         try:
             listing = await self.fetch_project_listing(project_id)
         except (AuthExpiredError, WireFormatError) as exc:
             if not self._labs_project_route_refused(exc, event="character.labs_route_refused"):
                 raise
-            return await self._zzl0ze_primary_media_id(project_id, workflow_id, None)
+            return await self._zzl0ze_primary_media_id(project_id, workflow_id, None, wait=wait)
         return _labs_primary_media_id(listing, workflow_id)
 
-    async def _workflow_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
+    async def _workflow_primary_media_id(
+        self, project_id: str, workflow_id: str, *, wait: bool = True
+    ) -> str | None:
         """Flow's own primary media id for *workflow_id*, or ``None``.
 
         Read from Flow rather than inferred, because inferring it is what
@@ -459,9 +494,10 @@ class CharacterSurface(MediaEditSurface):
         ``flow_host=flow.google.com``, the id comes from ``Zzl0ze``'s item slot
         instead (#1811), as :meth:`_list_characters` routes. When no read yields
         it, the saga reports the empty id as a ``character_media_unread`` warning.
+        ``wait=False`` reads once and does not wait for ``Zzl0ze`` to list it.
         """
         try:
-            return await self._read_primary_media_id(project_id, workflow_id)
+            return await self._read_primary_media_id(project_id, workflow_id, wait=wait)
         except Exception:  # noqa: BLE001 - diagnostic read, never fatal
             logger.warning(
                 "character.workflow_media_lookup_failed",
@@ -514,10 +550,13 @@ class CharacterSurface(MediaEditSurface):
         # the face's media, and the saga's commit_workflow then PATCHed that id
         # onto the body workflow — corrupting it (observed live 2026-09-06).
         # Reading Flow's value instead makes that commit a no-op.
-        media_id = await self._workflow_primary_media_id(project_id, workflow_id) or ""
-        if not media_id and image_reference_index == 0:
-            # Slot 0 IS the thumbnail by definition, so it is a safe last resort.
-            media_id = character.thumbnail_media_id or ""
+        # Slot 0 IS the thumbnail by definition, so with one in hand it is not waited for.
+        thumbnail = character.thumbnail_media_id if image_reference_index == 0 else None
+        media_id = (
+            await self._workflow_primary_media_id(project_id, workflow_id, wait=not thumbnail)
+            or thumbnail
+            or ""
+        )
 
         # The ids are the character; the file is a convenience. Download it so
         # `--out-file` and `image_paths` behave the same on both hosts, but never

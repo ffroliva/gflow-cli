@@ -158,6 +158,12 @@ class TestCharacters:
         payload[1].append("not an item")
         assert _BODY_WF not in parse_project_read(payload).primary_media_ids
 
+    def test_the_read_counts_every_slot_1_item(self) -> None:
+        """#1811: a listing at the measured page size may be capped; the count says so."""
+        payload = _payload()
+        payload[1].append("not an item")
+        assert parse_project_read(payload).item_count == len(payload[1])
+
     def test_the_voice_is_canonical_not_wire_case(self) -> None:
         (char,) = _read().characters
         assert char.voice == "Aoede"

@@ -188,7 +188,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   silently. When the labs listing refuses (401/404 under `auto`), or under
   `GFLOW_CLI_FLOW_HOST=flow.google.com`, the id is now read from flow.google.com's project read
   (`Zzl0ze`), whose items carry each workflow's primary media id; a workflow not listed yet is
-  read again every 5 s for up to 90 s, the character editor's own settle window. If no read yields the id, the slot produces a
+  read again every 5 s for up to 90 s, the character editor's own settle window (the body slot; the face slot reads once and then takes the character's thumbnail, and a reply large enough to be a capped first page is not read again). If no read yields the id, the slot produces a
   `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id:
   `movie run` prints it under the character, and `character create` prints it in yellow (on
   stderr with `-o id`) and lists it in `warnings` under `--json`. A resumed run repeats the
