@@ -212,7 +212,7 @@ def test_version_agreement_real_tree_agrees() -> None:
     assert hygiene._check_version_agreement() == []
 
 
-# --- superpowers artifacts stay local (owner decision 2026-12-07) ---------------------------
+# --- superpowers artifacts stay local (decision of 2026-12-07) --------------------------------
 
 
 def test_new_superpowers_plan_is_a_violation() -> None:

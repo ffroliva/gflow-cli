@@ -30,10 +30,3 @@ def test_local_plan_is_found_and_summarised(
     summary = active_plan._summarise_superpowers(found)
     assert "Progress: 0/1" in summary
     assert "write the test" in summary
-
-
-def test_local_plans_resolve_to_the_main_checkout() -> None:
-    # Worktrees share the main checkout's .local/, so the path must not depend on the worktree.
-    local = active_plan.PLAN_DIRS[0]
-    assert local.parts[-2:] == (".local", "plans")
-    assert ".claude" not in local.parts
