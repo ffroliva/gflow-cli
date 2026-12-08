@@ -70,11 +70,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A project rename no longer waits 120 s and exits 7 when Flow drops the typed title
   ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** On flow.google.com, when Flow's
   bonus-credit promo appears between typing the title and pressing Enter, the promo and its
-  close take focus from the title field. Flow then reverts the edit, so Enter sends no rename request. gflow waited 120 s
-  for a reply that could not come, then exited 7 (`o8DA4 request sent: no`). `gflow project
-  create --name` and the commands that create a titled project could also report Flow's default
-  title instead of the requested one. gflow now checks the field after Enter and types the
-  title again, up to three times. This affects `gflow project create` and `gflow project
+  close take focus from the title field. Flow then reverts the edit, so Enter sends no rename
+  request. gflow waited 120 s for a reply that could not come, then exited 7 (`o8DA4 request
+  sent: no`). `gflow project create --name` and the commands that create a titled project could
+  also report Flow's default title instead of the requested one. gflow now watches for the
+  rename request after Enter. If none leaves the page within 2 s, it closes the promo and types
+  the title again, for up to three attempts. It never types again once a request has left. If
+  no attempt sends a request, gflow reads the saved title back at once instead of waiting
+  120 s. This affects `gflow project create` and `gflow project
   rename`, their MCP twins, and the commands that create a project for a generation.
 - **A crashed nightly canary run no longer resets the failure streak
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** A RED whose pytest process
