@@ -17,10 +17,10 @@ desk. The clip plan works with the existing movie manifest parser.
 
 ## Preview and edit
 
-From this directory, preview the checked-in manifest with a stock gflow CLI.
+From this directory, use `uv` to preview the checked-in manifest.
 
 ```sh
-gflow movie run movie.toml --dry-run
+uv run gflow movie run movie.toml --out-dir out/clips --dry-run
 ```
 
 It should report four pending text-to-video operations. The example's
@@ -28,24 +28,31 @@ It should report four pending text-to-video operations. The example's
 submit any generation. It prints the plan, including model and duration.
 A live quote is a separate step.
 
-Copy `story.json` to `my-story.json`, change the `attach` shot's duration from
-6 to 8, then export and preview again. The `attach` line should now show 8s.
-The other shots keep their lengths and IDs.
+Create the ignored `out/` directory and copy `story.json` to
+`out/my-story.json`. Change the `attach` shot's duration from 6 to 8, then
+export and preview again. The `attach` line should now show 8s.
 
 ```sh
-python3 export_movie.py my-story.json my-movie.toml
-gflow movie run my-movie.toml --dry-run
+uv run python export_movie.py out/my-story.json out/my-movie.toml
+uv run gflow movie run out/my-movie.toml --out-dir out/clips --dry-run
 ```
 
+Use manifest fields such as `camera`, `lighting` and `negative` on each
+shot, and `style.palette` for the whole movie. You can omit optional fields
+such as `model`. The exporter validates the result with the movie manifest
+parser before writing it.
+
 To inspect the frame and audio evidence, render the original illustration
-locally. This optional step uses Pillow, ffmpeg and the macOS `say` voice
-Samantha. It writes the MP4 and stills under the supplied output directory.
+on macOS. This optional step needs ffmpeg, the `say` voice Samantha, and
+Pillow 10.1 or newer. It writes the MP4, stills, and audio under `out/reference/`.
 
 ```sh
-python3 render_reference.py reference-output
+uv run --with "Pillow>=10.1" python render_reference.py out/reference
 ```
 
 The report and story use an illustrative format. The `inspired_by` links let
 an editor change the shot order while retaining the original reference beats.
-Before a live run, set `project` to a Flow project ID and use a signed-in
-gflow profile.
+Before a live run, set `project` in `out/my-story.json` to your Flow project
+ID, export it again, and use the generated `out/my-movie.toml` with a
+signed-in gflow profile. Keep the checked-in `movie.toml` as the reference
+export. The edited manifest and its run state stay under `out/`.

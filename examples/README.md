@@ -11,7 +11,10 @@ profile.
 > consumes them on the authenticated profile's behalf — the same way
 > the Flow UI does when you click *Create* in the editor.
 
-## Prerequisites
+## Prerequisites for image generation
+
+The reference-to-story dry run uses `uv` from a checkout and needs no Flow
+profile. The following requirements apply to the image generation examples.
 
 1. Active **Google AI Pro or Ultra** subscription on a Google account.
 2. `gflow-cli` installed (`pip install gflow-cli` or `uv pip install
@@ -38,6 +41,7 @@ profile.
 | [`batch_from_config.py`](batch_from_config.py) | Run a sequence of prompts from a JSON config file (wraps `gflow run --config ...`). |
 | [`sample_config.json`](sample_config.json) | Template batch config — three prompts at different aspect ratios. Copy and edit. |
 | [`sample_prompts.txt`](sample_prompts.txt) | Template prompts file for `--prompts-file` / `--stdin`. One prompt per non-empty line; `#` comments skipped. |
+| [Reference to editable story](story-from-reference/README.md) | Edit a scene plan, export it to a movie manifest, and preview it offline. |
 
 ## Quick start
 
