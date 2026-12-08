@@ -36,7 +36,7 @@
     "_select_model": "function (self, page: 'Page', pane: 'Any', model: 'VideoModel') -> 'None' sha=54cfb9803eefcddd",
     "_select_omni12_duration": "function (self, page: 'Page', pane: 'Any', seconds: 'int') -> 'None' sha=042db2293fea092d",
     "_ui_failure_detail": "function (self, page: 'Page', *, phase: 'str', selector: 'str', detail: 'str', error: 'BaseException | str') -> 'str' sha=56793bc6adb262a8",
-    "_upload_via_toolbar": "function (self, page: 'Page', project_id: 'str', image_path: 'Path') -> 'tuple[str, str]' sha=46981ddbb9d7a9c2",
+    "_upload_via_toolbar": "function (self, page: 'Page', project_id: 'str', image_path: 'Path') -> 'tuple[str, str]' sha=4a0d4c8c8d9a5028",
     "_verify_submit_target": "function (self, page: 'Page', submit: 'Locator') -> 'None' sha=ce537cacf502d76b",
     "_why_the_click_missed": "function (self, page: 'Page', locator: 'Any', named: 'str', timeout: 'int') -> 'str' sha=393a079f4f6d7140",
     "apply_image_settings": "function (self, page: 'Page', request: 'GenerateImageRequest') -> 'None' sha=3eb1aac81d689b80",

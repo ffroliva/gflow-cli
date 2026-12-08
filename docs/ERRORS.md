@@ -155,7 +155,9 @@ place today:
   project's id first, or a video reply without `mediaId`/`workflowId`), reads `no` /
   `reconcile`: Flow may already hold the file, so check the project before uploading it again.
   A timeout where no upload request left the page and no dialog opened reads `no` / `retry`.
-  A file Flow refuses keeps the default `fix_input`
+  On these uploads, a file Flow refuses keeps the default `fix_input` (a refused
+  `character create` portrait reads `reconcile`, since Flow may hold the character). The
+  message names the upload as `(upload=<name>)`
   ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).
 - A failed write of a generated asset to disk or a bucket (`ConfigurationError`) reads
   `maybe` / `reconcile`: the asset is in the Flow project. A scene render's write reads

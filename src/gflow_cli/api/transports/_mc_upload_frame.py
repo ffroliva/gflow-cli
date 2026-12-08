@@ -55,6 +55,12 @@ log = structlog.get_logger(__name__)
 
 #: What to do about Flow's one-time "rights to use this image" dialog (#719).
 UPLOAD_TERMS_REMEDIATION = upload_terms_remediation("image")
+#: For a 200 reply gflow cannot bind: Flow may hold the image, so it is not the file (#1914).
+UNBOUND_UPLOAD_REMEDIATION = (
+    "Flow answered the upload but gflow could not bind a media id, so the image may already "
+    "be in the project: check the project for the upload named in this error, then re-run "
+    "if it is absent. Nothing was spent."
+)
 
 
 class UploadFrameMixin(SettingsPaneMixin):
@@ -203,6 +209,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                 status=200,
                 route=route,
                 next_action="reconcile",  # Flow may have stored it (#1914)
+                remediation_hint=UNBOUND_UPLOAD_REMEDIATION,
             )
         if media_id.lower() == project_id.lower():
             # The measured reply is ``[media_id, project_id, …]``. If the first
@@ -218,6 +225,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                 status=200,
                 route=route,
                 next_action="reconcile",
+                remediation_hint=UNBOUND_UPLOAD_REMEDIATION,
             )
         log.info("migrated.frame_uploaded", media_id=media_id, status=200)
         return media_id, display_name

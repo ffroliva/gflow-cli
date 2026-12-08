@@ -2758,8 +2758,9 @@ async def test_each_upload_failure_names_the_next_action_its_cause_needs(
     if next_action == "reconcile":
         # Reconciling needs the run-unique name Flow lists the upload under.
         assert re.search(r"\(upload=01-pre-submit-[0-9a-f]{8}\.png\)", str(ei.value))
-    if reply == "sent_no_reply":
+        # The refusal hint (re-encode the file) would contradict reconcile (#1917).
         assert "check the project" in ei.value.remediation_hint
+        assert "ffmpeg" not in ei.value.remediation_hint
 
 
 async def test_attach_is_reference_not_found_when_the_picker_lists_no_such_name(

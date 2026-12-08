@@ -157,6 +157,7 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         is_upload_url=lambda url: VIDEO_UPLOAD_PATH_MARKER in url,
         read_reply=_read_video_reply,
         timeout_s=video_upload_timeout_s(video_path.stat().st_size),
+        upload_name=video_path.name,
         noun="video",
         request_name="video upload",
         reply_from="Flow video upload",
@@ -171,10 +172,18 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
     ids = _parse_upload_reply(raw or "", project_id=project_id)
     if ids is None:
         raise MediaUploadRejectedError(
-            detail="migrated host: Flow video upload answered 200 without mediaId/workflowId",
+            detail=(
+                "migrated host: Flow video upload answered 200 without mediaId/workflowId "
+                f"(upload={video_path.name})"
+            ),
             status=200,
             route=route,
             next_action="reconcile",  # Flow may have stored the clip (#1914)
+            remediation_hint=(
+                "Flow answered the upload without ids gflow can bind, so the clip may already "
+                "be in the project: check the project for the upload named in this error, then "
+                "re-run if it is absent. Nothing was spent."
+            ),
         )
     log.info("migrated.video_uploaded", media_id=ids[0], status=200)
     return ids

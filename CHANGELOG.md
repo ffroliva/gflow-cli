@@ -77,8 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
   `retryable: false`, because Flow may already hold the file: check the project before
   uploading it again. A timeout where no upload request left the page and no dialog opened
-  reads `next_action: "retry"` with `retryable: true`. A file Flow refuses (an HTTP error, or
-  `maseQ` answering `INVALID_ARGUMENT`) keeps `fix_input`. The exit code does not change, and
+  reads `next_action: "retry"` with `retryable: true`. On these image and video uploads, a file
+  Flow refuses (an HTTP error, or `maseQ` answering `INVALID_ARGUMENT`) keeps `fix_input`. The
+  errors name the upload as `(upload=<name>)` and their hints say to check the project for it. The exit code does not change, and
   the CLI `--json` envelope and the MCP queued task carry the same values.
 - **An upload stopped by Flow's upload-rights confirmation now exits 46
   (`UploadConsentRequiredError`, `next_action: "consent"`), not 27
