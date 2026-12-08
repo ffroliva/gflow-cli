@@ -954,9 +954,13 @@ the file — the upload never reached Flow or was dropped
 
 ### An upload request leaves the page and Flow never answers (intermittent, migrated host)
 
-- **Status:** Open · **Severity:** Medium (intermittent; costs a re-run, spends nothing) · **Affects:** the migrated `flow.google.com` host, `video i2v --initial-frame` and `video r2v --ref` · **Tracked:** [#719](https://github.com/ffroliva/gflow-cli/issues/719)
+- **Status:** Open (partly mitigated) · **Severity:** Medium (intermittent; costs a re-run, spends nothing) · **Affects:** the migrated `flow.google.com` host, uploads the page sends itself: most i2v start frames (only a video request that is itself sent direct uploads its start frame direct) and every i2v end frame, the references of `video r2v`, `video edit` and `video extend --ref`, a local video source for `video edit` or `video extend`, the images of `character create --image`, and the editor's toolbar upload whenever a direct upload does not run (a configured proxy, `GFLOW_CLI_TRANSPORT=ui_automation`, or a direct upload that stops before sending, such as a failed token mint) · **Tracked:** [#719](https://github.com/ffroliva/gflow-cli/issues/719)
 
-Distinct from the one-time upload-terms dialog above, and **not** fixed by accepting it. On an account that has already consented, roughly **1 upload in 4** sends the `maseQ` request — measured at 8 675 B for a 4 321-byte PNG, so the image is genuinely on the wire — and no reply ever arrives. Since v0.71.1 that reports:
+**Partial mitigation (default since v0.108.0; opt-in with `GFLOW_CLI_TRANSPORT=direct_http` from v0.106.0).** Under the default transport, `image upload --project` (since v0.111.0), an `image i2i --ref` file, and the start frame of an i2v request that is itself sent direct go up as one `maseQ` request from gflow's own HTTP client, and gflow waits on that request's own reply. The page does not send those uploads, so the page re-initialisation described below cannot lose their reply. A direct reply can still be lost in transit; that ends as an indeterminate error that asks you to check the project before re-running, not as exit 27.
+
+Re-measured on 2026-12-08 on an account that had accepted the upload terms: 35 of 35 uploads answered, none lost. That was 20 direct CLI uploads, 10 CLI uploads through the toolbar and 5 MCP image runs with a local reference (3 direct, 2 through the toolbar). The toolbar went 12 for 12, against about 1 in 4 failing on 2026-09-08. No i2v or r2v upload was in that measurement, so it does not show the reported surfaces fixed, and the toolbar-route cause is still unknown.
+
+Distinct from the one-time upload-terms dialog above, and **not** fixed by accepting it. On the toolbar route, on an account that had already consented, roughly **1 upload in 4** sent the `maseQ` request — measured at 8 675 B for a 4 321-byte PNG, so the image is genuinely on the wire — and no reply arrived. Since v0.71.1 that reports:
 
 ```
 MediaUploadRejectedError (exit 27): migrated host: no maseQ reply within 60s of choosing
@@ -965,7 +969,7 @@ the file — the request left the page and Flow did not answer in time
 
 The contrasting message, **`no upload request ever left the page`**, means something client-side stopped it before the network — the consent dialog above being the known cause.
 
-**Workaround:** re-run. The same file usually succeeds on the next attempt, and nothing is spent when it fails — Flow refuses before any submit.
+**Workaround:** re-run. For an i2v start or end frame, you can instead upload the image first with `gflow image upload --project` (a direct upload under the default transport) and pass the returned id in place of the file, in the same `--project` (#1542). There is no direct alternative for the r2v, edit and extend references yet. The same file usually succeeds on the next attempt, and nothing is spent when it fails — Flow refuses before any submit.
 
 **Not the file.** Three different images were ruled out in [#719](https://github.com/ffroliva/gflow-cli/issues/719), including a 4.3 KB synthetic flat colour with no metadata, and the same file uploads successfully on other attempts. Re-encoding does not help; the remediation text that used to suggest it was wrong.
 
