@@ -1602,3 +1602,36 @@ async def test_an_in_band_throttle_holds_the_next_read_for_its_window(
     with pytest.raises(RateLimitError):
         await flow_wire.read_project_page(profile, None)
     assert len(flow.posts) == sent
+
+
+# --- the video upscale's token-free reads (#1554): reply text, a budget sized for a GIF ------
+
+
+@pytest.mark.parametrize("rpcid", ["as29s", "QZasKb", "jwpduf", "Zzl0ze"])
+async def test_an_upscale_read_returns_the_whole_reply_text(
+    profile: Path, flow: _Flow, rpcid: str
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text="reply-body")
+
+    assert await flow_wire.read_text(profile, rpcid, ["wf"]) == "reply-body"
+    assert flow.posts[0].url.params["rpcids"] == rpcid
+
+
+async def test_an_upscale_read_outside_the_allow_list_is_refused(profile: Path) -> None:
+    with pytest.raises(ValueError, match="allow-list"):
+        await flow_wire.read_text(profile, "p0UkFb", [])
+
+
+async def test_an_upscale_read_gets_the_gif_budget(
+    profile: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``QZasKb`` reply is the whole GIF: 7.6 MB in 4.5 s measured, past the 5 s budget."""
+    seen: dict[str, object] = {}
+
+    async def _spy(_p: Path, rpcid: str, payload: object = None, **kw: object) -> object:
+        seen.update(kw)
+        return httpx.Response(200, text="x"), 0.0
+
+    monkeypatch.setattr(flow_wire, "_execute_direct_rpc", _spy)
+    await flow_wire.read_text(profile, "QZasKb", [None, "wf"])
+    assert seen["total_s"] == flow_wire._UPSCALE_READ_TOTAL_S  # pyright: ignore[reportPrivateUsage]

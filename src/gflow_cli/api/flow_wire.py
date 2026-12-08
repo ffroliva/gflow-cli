@@ -78,7 +78,9 @@ log = structlog.get_logger(__name__)
 
 _ORIGIN = "https://flow.google.com"
 _BATCHEXECUTE = f"{_ORIGIN}/_/AiSandboxAngularFrontend/data/batchexecute"
-_READ_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb"})
+# The video upscale's token-free reads, sent with no browser (#1554, spike 2026-12-08).
+_UPSCALE_RPCIDS = frozenset({"as29s", "QZasKb", "jwpduf", "Zzl0ze"})
+_READ_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb"}) | _UPSCALE_RPCIDS
 # Never on _gateway.WRITE_RPCIDS: the gateway's sender has no reconcile rule for a lost reply.
 _WRITE_RPCIDS = frozenset({"pGCYOe", "jHPbke"})
 _ALLOWED_RPCIDS = _READ_RPCIDS | _WRITE_RPCIDS
@@ -109,6 +111,8 @@ _PROJECT_PAGE_TOTAL_S = 15.0
 # A write whose deadline passes after the send has an unknown outcome, so it gets more room
 # than a read; the spike measured 0.32 s for the shell GET and the POST together (#1798).
 _WRITE_TOTAL_S = 15.0
+# A QZasKb reply is the whole GIF in base64: 7.6 MB in 4.5 s measured for a 5 s clip.
+_UPSCALE_READ_TOTAL_S = 120.0
 _UA_PLATFORM = {
     "win32": "Windows NT 10.0; Win64; x64",
     "darwin": "Macintosh; Intel Mac OS X 10_15_7",
@@ -637,6 +641,20 @@ async def read_project_page(
         settings=settings,
         total_s=_PROJECT_PAGE_TOTAL_S,
     )
+
+
+async def read_text(profile_dir: Path, rpcid: str, payload: list[Any]) -> str:
+    """One token-free upscale read with no browser (``as29s``, ``QZasKb``, ``jwpduf``,
+    ``Zzl0ze``): the whole reply text, its frames left to the caller. Same rules and failures
+    as :func:`read_credits`, with a budget sized for a GIF reply."""
+    if rpcid not in _UPSCALE_RPCIDS:
+        msg = f"rpcid {rpcid!r} is not on the upscale read allow-list"
+        raise ValueError(msg)
+    response, elapsed = await _execute_direct_rpc(
+        profile_dir, rpcid, payload, total_s=_UPSCALE_READ_TOTAL_S
+    )
+    log.info("upscale.wire_read", rpcid=rpcid, ms=round(elapsed * 1000))
+    return response.text
 
 
 async def direct_set_archived_media(
