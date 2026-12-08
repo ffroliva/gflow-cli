@@ -34,7 +34,7 @@ are refused outright (see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring
 enforcement.
 
 Publishing is sanitized for a public repo: SHA, counts, duration, failure class,
-and failing test *base* names. Never raw logs, profile paths, prompts, signed
+and failing (or project-skipped) test *base* names. Never raw logs, profile paths, prompts, signed
 URLs, or parametrize ids.
 
 Usage:
@@ -283,7 +283,7 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
     env = dict(os.environ)
     env["GFLOW_CLI_E2E_PROFILE"] = profile
     if project:
-        # The selector-drift (#1083) and data sync captions (#1903) e2e tests skip without it.
+        # Every project-gated test in the tier skips without it (#1083, #1815, #1904).
         env["GFLOW_CLI_E2E_PROJECT"] = project
     # FORCE_COLOR leaks ANSI into plain-text assertions and reds ~26 CLI tests.
     env.pop("FORCE_COLOR", None)
@@ -659,8 +659,8 @@ def main() -> int:
     p.add_argument(
         "--project",
         default=os.environ.get("GFLOW_CLI_E2E_PROJECT", ""),
-        help="a project the profile owns, with named media: the selector-drift (#1083) and "
-        "data sync captions (#1903) e2e tests skip without it",
+        help="a project the profile owns, with named media, passed to the tests as "
+        "GFLOW_CLI_E2E_PROJECT: every project-gated test in the tier skips without it",
     )
     p.add_argument("--dry-run", action="store_true", help="execute, print payload, skip GitHub")
     p.add_argument(
@@ -707,8 +707,19 @@ def main() -> int:
             after = probe_auth(args.profile)
         state = classify(True, rc, output, after, passed, real, precondition)
         note = run_note(state, rc, output, failed)
-        skips = missing_project_skips(JUNIT_PATH)
-        result = Result(state, passed, failed, skipped, secs, real, note, precondition, skips)
+        # With a project given, a skip naming the variable is the test's own choice, not ours.
+        skips = () if args.project else missing_project_skips(JUNIT_PATH)
+        result = Result(
+            state,
+            passed,
+            failed,
+            skipped,
+            secs,
+            real,
+            note,
+            precondition=precondition,
+            unconfigured=skips,
+        )
     else:
         result = Result(state=classify(False, None, ""))
 

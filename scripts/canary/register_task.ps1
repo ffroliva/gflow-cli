@@ -34,8 +34,8 @@ param(
     [string]$Time = '03:00',
     [string]$TaskName = 'gflow-canary',
     [string]$Markers = 'e2e_auth or canary',
-    # A project the profile owns, with named media: the selector-drift (#1083) and data sync
-    # captions (#1903) e2e tests skip without it, and the summary lists them (#1904).
+    # A project the profile owns, with named media, passed as GFLOW_CLI_E2E_PROJECT: every
+    # project-gated test in the tier skips without it, and the summary lists them (#1904).
     [string]$Project = ''
 )
 
@@ -59,7 +59,7 @@ $arguments = @(
     '--profile', "`"$CanaryProfile`""
     '--issue', "$Issue"
     '--markers', "`"$Markers`""
-    $(if ($Project) { '--project', "`"$Project`"" })
+    $(if (-not [string]::IsNullOrWhiteSpace($Project)) { '--project', "`"$Project`"" })
     '--pull'
 ) -join ' '
 
@@ -71,15 +71,18 @@ $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -Priority 5 `
     -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries `
     -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 
+if ([string]::IsNullOrWhiteSpace($Project)) {
+    # The runner then falls back to a GFLOW_CLI_E2E_PROJECT the task inherits, if any.
+    Write-Warning ('No -Project: the project-gated tests skip every night unless the task ' +
+        'inherits GFLOW_CLI_E2E_PROJECT from the user environment.')
+}
+
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
     -Settings $settings -Description 'Nightly gflow live-e2e canary (#502)' -Force | Out-Null
 
 Write-Host "Registered '$TaskName' — daily at $Time"
 Write-Host "  repo:    $RepoRoot"
 Write-Host "  profile: $CanaryProfile   issue: #$Issue   markers: $Markers"
-if (-not $Project) {
-    Write-Warning 'No -Project: the tests that need GFLOW_CLI_E2E_PROJECT will skip every night.'
-}
 Write-Host ''
 Write-Host "Smoke it now:  Start-ScheduledTask -TaskName '$TaskName'"
 Write-Host "Remove it:     Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:`$false"
