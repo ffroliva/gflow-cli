@@ -22,6 +22,7 @@ from gflow_cli.api.generation_route import (
 from gflow_cli.api.image import ImageRef
 from gflow_cli.api.video import Mode
 from gflow_cli.config import UiMode, get_settings, resolve_ui_mode
+from gflow_cli.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from gflow_cli.api.image import GenerateImageRequest
@@ -49,6 +50,33 @@ def image_route(request: GenerateImageRequest) -> Route:
         return Route.UI
     return choose_image_route(
         request, flow_host=get_settings().flow_host, proxy_configured=flow_wire.proxy_configured()
+    )
+
+
+def direct_only(request: GenerateImageRequest) -> bool:
+    """True when only the direct route can send ``request``: a measured shape whose image
+    reference is outside the project, which the composer's project-scoped picker cannot
+    select (#933)."""
+    return image_shape_direct(request) and any(not r.in_project for r in request.refs)
+
+
+def direct_only_refusal(reason: str) -> ConfigurationError | None:
+    """The error for a :func:`direct_only` request the direct route did not send, in place
+    of a UI fallback that would exit 36 and hide ``reason``. ``None`` under
+    ``GFLOW_CLI_FLOW_HOST=labs.google``, where the labs driver references any media id."""
+    if reason == "flow_host_labs":
+        return None
+    return ConfigurationError(
+        detail=(
+            "An image from another project is referenced only over direct HTTP, which "
+            f"could not start ({reason}); nothing was sent."
+        ),
+        remediation_hint=(
+            "Fix the cause named above (for example unset the proxy, or renew the session "
+            "with `gflow auth renew`), or pass the image as a local file or from this --project."
+        ),
+        charged="no",
+        retryable=False,
     )
 
 

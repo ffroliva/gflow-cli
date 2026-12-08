@@ -20,6 +20,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning. When the sweep fails after the titles were written, the `--json` error carries what
   was written in `sync_report`. The command stays CLI-only, as before
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).
+- **`image i2i --ref <uuid>` from another project on flow.google.com.** One image UUID that
+  the catalog records in another project, or that gflow never catalogued, no longer exits 36:
+  with the default `nano2` model and no other reference it is sent by its media id over
+  direct HTTP (a headless browser mints the token), whatever project holds the image. The
+  MCP `gflow_generate_image(reference_images=[uuid])` twin follows the same route. An id
+  Flow does not find on the account now ends with exit 32 (`ReferenceNotFoundError`,
+  `next_action: fix_input`; measured, the project gained no image) instead of exit 6 with
+  `next_action: reconcile`. A catalogued video UUID passed as an image
+  reference is refused before anything is sent (CLI exit 2, MCP 400). When the direct
+  route cannot start (a proxy, a signed-out session), the run names that cause (exit 11)
+  instead of falling back to a UI path that cannot select the image. Other models,
+  several references, mixed local/UUID references, and an image in the same `--project`
+  with no stored caption still exit 36 (#933).
+
 - **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
   flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
   generates the face (and, with `--body-prompt`, the body) in Flow's character editor, then
@@ -119,6 +133,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Video upscale e2e tests no longer depend on each other's Flow state
+  ([#1891](https://github.com/ffroliva/gflow-cli/issues/1891)).** A clip Flow already holds a
+  1080p export for lists 1080p in its download menu, and the direct 1080p tests leave such
+  exports on the newest Omni 1.2 Flash clips. The unlisted-scale test now tries successful
+  clips oldest first, passes over a stored export, fails on a fresh 1080p render (the Flow
+  change it exists to catch) and checks the balance is unchanged. The refusal-contract test
+  keeps only successful clips and passes over a disabled download control or menu item, now
+  that #1868 reports the former as exit 23. The direct upscale tests report each candidate's
+  problem detail. No product behaviour changed.
 - **The character Trash e2e test restores its character while Flow's promo is open
   ([#1898](https://github.com/ffroliva/gflow-cli/issues/1898)).** The test's restore step
   opened the project Trash without the promo guard, so the bonus-credit promo's backdrop took

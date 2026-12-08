@@ -754,7 +754,15 @@ def test_auto_ui_route_launches_headed() -> None:
     local_ref_obj_req = GenerateImageRequest(
         prompt="p",
         model=ImageModel.NARWHAL,
-        refs=[ImageRef("ref-uuid", local_path="local.png", local_sha256="sha256abc")],
+        refs=[
+            ImageRef(
+                "ref-uuid",
+                display_name="r",
+                local_path="local.png",
+                local_sha256="sha256abc",
+                in_project=True,
+            )
+        ],
     )
     assert (
         plan_visibility(
@@ -950,6 +958,41 @@ def test_direct_can_serve_rules() -> None:
         model=ImageModel.NARWHAL,
     )
     assert direct_can_serve(req_at) is False
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        # Catalogued in another project: Flow references it by media id (#933, measured).
+        ImageRef("uuid-1", display_name="img1"),
+        # ...with its catalogued local file and no caption: the file is not uploaded.
+        ImageRef("uuid-1", local_path="a.jpg", local_sha256="0" * 64),
+        # Not catalogued at all.
+        ImageRef("uuid-1"),
+    ],
+)
+def test_a_uuid_ref_from_outside_the_project_goes_direct(ref: ImageRef) -> None:
+    request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
+    assert direct_can_serve(request) is True
+
+
+def test_an_in_project_ref_keeps_its_ui_rules() -> None:
+    """#933 changes only out-of-project refs: an in-project ref with no caption, or with
+    its local file, keeps the UI path (#995/#772)."""
+    for ref in (
+        ImageRef("uuid-1", in_project=True),
+        ImageRef(
+            "uuid-1", in_project=True, display_name="i", local_path="a", local_sha256="0" * 64
+        ),
+    ):
+        request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
+        assert direct_can_serve(request) is False
+
+
+def test_two_out_of_project_refs_stay_ui() -> None:
+    refs = [ImageRef("uuid-1"), ImageRef("uuid-2")]
+    request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=refs)
+    assert direct_can_serve(request) is False
 
 
 @pytest.mark.parametrize(

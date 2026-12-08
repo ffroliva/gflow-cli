@@ -20,6 +20,7 @@ from gflow_cli.api.image import ImageRef, Model
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
 from gflow_cli.api.transports._mc_common import _first_uuid, _image_body_references
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
+from gflow_cli.api.transports.direct_http import _session
 from gflow_cli.api.transports.direct_http._gateway import (
     SubmitAttempt,
     _client,
@@ -154,7 +155,9 @@ async def run_direct_images(
             batch_id=str(uuid.uuid4()).upper(),
             entry_seeds=tuple(1 + secrets.randbelow(2**31 - 1) for _ in range(request.count)),
             aspect=request.aspect,
-            references=tuple((ref.name, ref.display_name) for ref in request.refs),
+            # Flow shows the media's own caption whatever the chip says (#933, measured), so
+            # an uncaptioned out-of-project ref gets a stand-in.
+            references=tuple((ref.name, ref.display_name or "image") for ref in request.refs),
             characters=characters,
         )
         # Read back from the body that is sent, as the UI submit guard does (#723, #1682).
@@ -170,9 +173,15 @@ async def run_direct_images(
         )
         headers = await _session_headers(page, profile_dir)
         post_started = time.perf_counter()
-        response = await attempt.send(
-            client, _post_request("ogiZ0b", f"/project/{project_id}", shell, headers, body)
-        )
+        try:
+            response = await attempt.send(
+                client, _post_request("ogiZ0b", f"/project/{project_id}", shell, headers, body)
+            )
+        except DirectAttemptEnded as ended:
+            missing = _reference_missing(ended, request, (profile_dir, project_id))
+            if missing is None:
+                raise
+            raise missing from ended
         log.info(
             "direct.image_post",
             status=response.status_code,
@@ -234,6 +243,32 @@ async def run_direct_upload(
 
 
 _INVALID_ARGUMENT = 3  # gRPC: Flow refused the request's content, so nothing was stored
+_NOT_FOUND = 5  # gRPC: a media id the request names does not exist for this account
+
+
+def _reference_missing(
+    ended: DirectAttemptEnded, request: GenerateImageRequest, project: tuple[Path, str]
+) -> ReferenceNotFoundError | None:
+    """Flow answered an image submit that names references with NOT_FOUND, in a project its
+    own read found: an id is unknown to the account and nothing was generated (#933,
+    measured: the project gained no image). With the project unconfirmed the NOT_FOUND may
+    be the project's (Flow's frame names no id), so any other outcome stays as it was."""
+    outcome = ended.outcome
+    if not request.refs or not isinstance(outcome, Indeterminate) or outcome.code != _NOT_FOUND:
+        return None
+    if project not in _session._found_projects:
+        return None
+    names = ", ".join(ref.name for ref in request.refs)
+    return ReferenceNotFoundError(
+        detail=f"Flow does not find the reference image {names} ({outcome.cause})",
+        route="batchexecute:ogiZ0b",
+        remediation_hint=(
+            "Flow found no image with that media id on this account, so nothing was "
+            "generated. Check the id (`gflow data list images`) and the --profile."
+        ),
+    )
+
+
 _UPLOAD_REFUSED_HINT = (
     "Flow refused this image, so nothing was uploaded and no credits were spent. Check that "
     "the file opens as a normal PNG, JPEG, WebP or GIF; re-encoding it without metadata "
