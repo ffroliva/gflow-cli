@@ -1055,6 +1055,13 @@ def upscale_route(scale: str, catalog_row: object | None, *, transport: str | No
     return direct_route.upscale_route(scale, catalog_row)
 
 
+def image_upscale_route(scale: str, *, transport: str | None = None) -> Route:
+    """The route an image upscale takes (``SPrCad`` over direct HTTP, #1592)."""
+    if not _direct_transport(transport):
+        return Route.UI
+    return direct_route.image_upscale_route(scale.strip().lower())
+
+
 def upscale_visibility(
     settings: Settings,
     profile_dir: Path,
@@ -1067,10 +1074,11 @@ def upscale_visibility(
 ) -> BrowserVisibility:
     """An upscale's launch visibility (#1554).
 
-    A video upscale routes on its local catalog row (no network read; a caller that already
-    planned the route passes it). The download-menu path (an image upscale, or a video one
-    routed to the UI) launches headless for a scale in :data:`HEADLESS_UI_SURFACES`, except
-    with an explicit labs.google host: only flow.google.com was measured.
+    A video upscale routes on its local catalog row and an image upscale on the settings (no
+    network read; a caller that already planned the route passes it). The download-menu path
+    (an upscale routed to the UI) launches headless for a scale in
+    :data:`HEADLESS_UI_SURFACES`, except with an explicit labs.google host: only
+    flow.google.com was measured.
     """
     scale = scale.strip().lower()
     if kind == "video" and route is None:
@@ -1078,6 +1086,8 @@ def upscale_visibility(
 
         row = upscale_catalog_row(settings, profile_dir, media_id)
         route = upscale_route(scale, row, transport=transport)
+    elif route is None:
+        route = image_upscale_route(scale, transport=transport)
     if route is Route.DIRECT or settings.flow_host == "labs.google":
         return client_visibility(settings, (route or Route.UI,))
     return ui_surface_visibility(settings, f"{kind} upscale {scale}", transport=transport)

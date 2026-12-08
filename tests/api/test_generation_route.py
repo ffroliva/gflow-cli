@@ -16,6 +16,7 @@ from gflow_cli.api.generation_route import (
     Route,
     VideoWireTarget,
     choose_image_route,
+    choose_image_upscale_route,
     choose_upscale_route,
     choose_video_route,
     direct_can_serve,
@@ -640,6 +641,15 @@ def test_upscale_route_4k_direct_by_decision_unless_capped() -> None:
     assert free is Route.DIRECT
 
 
+def test_upscale_route_4k_of_a_listing_resolved_clip_stays_on_the_menu() -> None:
+    """The existing-export check keys on the unmeasured 4K id: a 4K the menu made would be
+    missed and bought again, so a clip the catalog lacks keeps the menu at 4K only."""
+    listed = {"workflow_id": "wf", "aspect": "16:9", "source": "listing"}
+    assert _upscale("4k", listed) is Route.UI
+    assert _upscale("1080p", listed) is Route.DIRECT
+    assert _upscale("4k", {"workflow_id": "wf", "aspect": "16:9"}) is Route.DIRECT
+
+
 def test_upscale_route_ui_for_unmeasured_aspects() -> None:
     """A square or unknown aspect was never measured."""
     assert _upscale("1080p", FakeCatalogRow(aspect_ratio="1:1")) is Route.UI
@@ -1260,3 +1270,20 @@ def test_video_fallback_setting_keeps_a_measured_run_headless(
     request = GenerateVideoRequest(prompt="a harbour", mode=Mode.T2V, duration=8)
     got = video_fallback_setting("auto", launched, request, measured_run=measured_run)
     assert got is expected
+
+
+@pytest.mark.parametrize("scale", ["2k", "4k"])
+def test_image_upscale_routes_direct_on_flow_google(scale: str) -> None:
+    route = choose_image_upscale_route(scale, flow_host="auto", proxy_configured=False)
+    assert route is Route.DIRECT
+
+
+@pytest.mark.parametrize(
+    ("scale", "flow_host", "proxy"),
+    [("2k", "labs.google", False), ("2k", "auto", True), ("1k", "auto", False)],
+)
+def test_image_upscale_routes_ui_off_flow_google_or_unknown_scale(
+    scale: str, flow_host: str, proxy: bool
+) -> None:
+    route = choose_image_upscale_route(scale, flow_host=flow_host, proxy_configured=proxy)
+    assert route is Route.UI

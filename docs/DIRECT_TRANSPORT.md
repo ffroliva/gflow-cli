@@ -21,7 +21,7 @@ request then drives Flow's UI, headed, as before v0.108.0. `--transport ui_autom
 same for one image command, and `"transport": "ui_automation"` for one `gflow run` config.
 
 The routing applies to `gflow image t2i` / `i2i` / `generate`, `gflow video t2v` / `i2v` /
-`generate` / `chain`, `gflow video upscale`, each row of `gflow run`, and the MCP tools
+`generate` / `chain`, `gflow video upscale`, `gflow image upscale`, each row of `gflow run`, and the MCP tools
 (in-process and as queued jobs). `gflow image batch` and `gflow movie run` drive Flow's UI.
 
 ## What it serves
@@ -58,8 +58,33 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | A start frame whose JPEG EXIF orientation is a quarter turn | no | the crop box for a rotated image is not measured |
 | An end frame, a start frame already in the project, references, a character, count above 1, or any other model, duration, resolution or aspect | no | not measured |
 | Any video with a credit cap (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) | no | the cap is checked against Flow's quote, which only the UI shows |
-| `video upscale --scale 1080p` of a clip the local catalog records as Omni 1.2 Flash, 4 s, 16:9 | yes | one live upscale of a 360p clip |
-| Any other upscale (4K, 720p, 270p GIF, an uncatalogued or other source) | no | the download menu decides; a scale Flow does not offer is exit 22 |
+| `video upscale` at 1080p, 720p or 270p of a clip with a workflow id and a 16:9 or 9:16 aspect, any model or duration | yes | 1080p and 720p of a clip below 720p send `p0UkFb` (token minted headless); the 720p original (`as29s`) and the 270p GIF (`QZasKb`) are token-free reads ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)) |
+| The same at 4K | by decision, not measured | no Ultra account; a credit cap or a refusal before acceptance keeps the download menu |
+| A clip the local catalog lacks, or records without a workflow id or aspect | yes, when the project listing names them | `Zzl0ze` read with no browser gives the current workflow and, at `record[5][6][1][0][4]`, the `p0UkFb` aspect slot (92/92 clips, two accounts, `scripts/dev/spike_upscale_browserless_reads.py`); otherwise, and for 4K (whose existing-export check keys on an unmeasured id), the download menu |
+| The token-free reads (270p GIF, 720p original, an export Flow already holds) | with no browser at all | sent with the profile's saved cookies and `at` when `GFLOW_CLI_WIRE_READS` is on and no proxy is configured; any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides |
+| A square clip | no | Flow offers no square video (16:9 and 9:16 only, re-measured 2026-12-08), so no such clip can be measured; an unmapped aspect keeps the download menu |
+
+### Image upscale (`SPrCad`)
+
+| Request | Direct | Measured by |
+|---|---|---|
+| `image upscale --scale 2k` on flow.google.com | yes | the menu's captured request replayed with a freshly minted `IMAGE_GENERATION` token, 3/3 on each of two accounts, 0 credits ([spike script](../scripts/dev/spike_direct_image_upscale.py), #1592) |
+| The same request with no token (cookies and `at` only) | no | refused as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on both accounts |
+| `image upscale --scale 4k` | yes, by decision | not measured (Ultra only; may spend credits); resolution `2` is the value Flow's bundle maps to 4K. A request Flow refuses before upscaling anything falls back to the download menu |
+
+The reply carries the image itself (base64 JPEG), so there is no record to poll and nothing to
+reuse. One of the two accounts refuses a token minted in a headless browser for this request,
+in Flow's own page and over direct HTTP alike, and accepts one minted in a headed browser; under
+`auto` the retry after a refusal therefore runs headed. A request that could not be sent (a
+failed mint or session read) falls back to the download menu; one that was sent is never resent.
+An image upscale spends nothing until Flow answers with the image, so Flow refusing it is
+`charged: no`: a 2K refusal with a named reason is exit 22, a 4K refusal (an error frame or an
+HTTP 4xx) or a gRPC 3 refusal at either scale goes to the download menu, and gRPC 8 or HTTP 429
+is a rate limit, not resent. Any other failure after the send (a lost reply, HTTP 5xx, a
+transient gRPC 13 or 14) is `charged: no`, `next_action: retry` at 2K and keeps `reconcile` at
+4K. The image's long edge is checked against the scale before it is saved: at least 2000 px for
+2K (the measured output of a 768x1376 image is 1536x2752) and more than 3000 px for the
+unmeasured 4K; a smaller image is a `WireFormatError`, not resent (#1894).
 
 ### Every request
 
@@ -101,7 +126,8 @@ command or job, and submits refused together share one relaunch.
   `visibility` and `retried`; the same three fields are in `--json` output and MCP results.
 - Log events: `direct.frame_built` (for an image, also the media and character ids read back
   from the body it sends: `body_media`, `body_characters`, `entity_ids`), `direct.image_post`, `direct.upload`, `direct.video_post`,
-  `direct.video_poll`, `direct.upscale_post` (status and timings), `direct.indeterminate` (a
+  `direct.video_poll`, `direct.upscale_post` (status and timings), `direct.image_upscale`
+  (scale, bytes, timing), `direct.indeterminate` (a
   failure after the send), `direct.fallback_to_ui` (reason), `direct.start_rate_high` (more than
   8 submits started within 120 s on one profile), `mint.rearmed` and `mint.retried`. Set
   `GFLOW_CLI_LOG_LEVEL=INFO` to see them. Tokens, cookies, prompts and signed URLs are never

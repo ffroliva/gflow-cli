@@ -290,10 +290,19 @@ gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 Upscale a **platform-generated** image to 2K or 4K (the same 1K/2K/4K options Flow's
 download menu offers) and save it locally. Uploaded images are not supported.
 
-> **When Flow serves `flow.google.com` (#639):** gflow drives the image detail view's download
-> menu, which answers on the `SPrCad` batchexecute wire with the upscaled JPEG. When Chrome
-> drops that reply, gflow takes the same JPEG from the page's own download (#1027). Verified for 2K
-> on 2026-10-07; 4K was seen only as a disabled option (exit 22) on the account used.
+> **When Flow serves `flow.google.com` (#639):** gflow sends Flow's upscale request (`SPrCad`)
+> over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
+> reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
+> refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
+> 4K request Flow refuses before upscaling anything (an error frame or an HTTP 4xx), and a 2K
+> request it refuses as an invalid argument, fall back to the download menu, which reports a
+> disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
+> throttle (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) is exit 4, `retry_after`; both are
+> `charged: no`. `--json` reports the route taken (`direct` or `ui`).
+>
+> The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
+> request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG
+> from the page's own download (#1027).
 
 ```text
 gflow image upscale MEDIA_ID --scale 2k|4k [OPTIONS]
@@ -565,7 +574,8 @@ gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p --json
 ```
 
 With `--json`, a saved export prints `{"status": "ok", "media_id", "project_id", "scale",
-"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`), the
+"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`;
+`visibility` is the browser's launch mode, `null` when the file was read with no browser), the
 same fields `gflow_upscale_video` returns. A failure prints `{"status": "fail", "error": {...}}`
 with the exit code, `charged` and `next_action`, so a refused 1080p export reads `charged: "no"`,
 `next_action: "wait"`, exit 10 ([ERRORS](ERRORS.md)).
@@ -595,6 +605,16 @@ Notes:
   not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.
+- **No browser for the token-free reads** (#1554): with `GFLOW_CLI_WIRE_READS` on (the default
+  except on macOS; skipped while a proxy is configured), the 270p GIF, the 720p original of a
+  720p clip and a 1080p, 720p or 4K export Flow already holds are read with the profile's saved
+  cookies before any browser starts. A clip the catalog lacks (pass `--project`), or holds
+  without a workflow id or aspect, is resolved from the project's listing the same way and then
+  takes the direct route below, except at 4K, which keeps the download menu (the check for an
+  existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
+  Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
+  fallbacks of the default rule run in the browser. Anything that needs a token runs the
+  browser path; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides.
 - **Direct HTTP for a catalogued clip** ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
@@ -1499,7 +1519,11 @@ On `flow.google.com`, a project can keep a title other than the one requested. A
 created project continues under Flow's title when the title reply is unavailable and gflow
 can still verify the project, or when the reply names another title and a readback
 confirms it. A standalone `project rename` continues only in the second case; a rename
-whose reply is lost still requires confirmation of the requested title. The command warns
+whose reply is lost still requires confirmation of the requested title. If Flow reverts the
+typed title before Enter (its bonus-credit promo can take focus from the title field), Enter
+sends no rename request. gflow then types the title again, for up to three attempts, and never
+once a request has left. If no attempt sends one, it reads the saved title back at once. The
+command warns
 about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
 "message": ...}`. Every command that creates a project under a requested title reports it:

@@ -14,7 +14,7 @@ import click
 import structlog
 from pydantic import Field, ValidationError
 
-from gflow_cli._cli_helpers import resolve_tool_specs, upscale_route
+from gflow_cli._cli_helpers import image_upscale_route, resolve_tool_specs, upscale_route
 from gflow_cli.api.generation_route import Route
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.config import UiMode
@@ -212,10 +212,10 @@ def build_video_payload(inputs: VideoPayloadInputs) -> dict[str, Any]:
 def upscale_route_for(
     settings: Any, profile_dir: Path, media_id: str, scale: str, kind: str
 ) -> Route:
-    """The route an upscale takes: a video upscale routes on its local catalog row (no network
-    read); an image upscale drives the Flow UI. ``upscale_visibility`` decides the launch."""
+    """The route an upscale takes, with no network read: a video upscale routes on its local
+    catalog row, an image upscale on the settings. ``upscale_visibility`` decides the launch."""
     if kind != "video":
-        return Route.UI
+        return image_upscale_route(scale)
     from gflow_cli.api._flow_media_edit import upscale_catalog_row  # noqa: PLC0415
 
     return upscale_route(scale, upscale_catalog_row(settings, profile_dir, media_id))
