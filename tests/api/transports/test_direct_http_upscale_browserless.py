@@ -152,16 +152,18 @@ async def test_a_running_export_is_read_once_and_left_to_the_browser_path(
 
 
 @pytest.mark.asyncio
-async def test_flow_throttling_is_reported_not_retried_in_a_browser(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("scale", ["270p", "720p", "1080p"])
+async def test_a_throttled_pre_check_leaves_the_browser_path_to_decide(
+    scale: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Throttling on a read is unmeasured for the page's own requests: never fail here."""
+
     async def throttled(*_a: object) -> str:
         raise RateLimitError("throttled")
 
     monkeypatch.setattr(flow_wire, "read_text", throttled)
 
-    with pytest.raises(RateLimitError):
-        await _run(UpscaleFlow({}), "270p")
+    assert await _run(UpscaleFlow({}), scale) is None
 
 
 # --- Zzl0ze: the current workflow and the aspect slot of a clip the catalog lacks ---------

@@ -54,7 +54,7 @@ from gflow_cli.api.transports.migrated_video_upscale import (
     _decode_export,
     mp4_track_dimensions,
 )
-from gflow_cli.errors import RateLimitError, UpscaleUnavailableError, WireFormatError
+from gflow_cli.errors import UpscaleUnavailableError, WireFormatError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -208,9 +208,7 @@ async def read_listed_row(
         )
         payload = next((p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC), None)
         return listed_source_row(payload, media_id)
-    except RateLimitError:
-        raise  # Flow throttles the profile: the browser would be refused too
-    except Exception as exc:  # noqa: BLE001 - an unread listing leaves the menu path
+    except Exception as exc:  # noqa: BLE001 - an unread listing (a throttle too) leaves the menu
         log.info("direct.upscale_listing_unread", cause=type(exc).__name__)
         return None
 
@@ -236,9 +234,8 @@ async def browserless_upscale(
                 _check_mp4_resolution(data, source.scale)
             elif data is None and existing is not None:  # running: the browser path polls it
                 log.info("direct.upscale_browserless_running", media_id=source.media_id)
-    except RateLimitError:
-        raise  # Flow throttles the profile: the browser would be refused too
-    except Exception as exc:  # noqa: BLE001 - nothing was sent; the browser path decides
+    except Exception as exc:  # noqa: BLE001 - nothing was sent (a throttle included): the
+        # browser path decides, since whether Flow throttles the page as well is unmeasured
         log.info("direct.upscale_browserless_unavailable", cause=type(exc).__name__)
         return None
     if data is not None:
