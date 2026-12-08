@@ -502,19 +502,19 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 
 **The counts** (one run each, an account served flow.google.com, 2026-12-08, Windows; `--skip-image` leaves out the only row that spends daily image quota). The labs.google route is not measured: no account here is served it.
 
-| Command | Direct | Browser | Requests |
-|---|---|---|---|
-| `credits user` | 2 | 0 | shell GET, `nzlxg` |
-| `models list`, no snapshot | 2 | 0 | shell GET, `HTrJv` |
-| `models list`, snapshot younger than 24 h | 0 | 0 | none |
-| `models list --refresh` | 2 | 0 | shell GET, `HTrJv` |
-| `project list` | 0 | 0 | none (local catalog) |
-| `data sync --names` (one nameless project) | 3 | 0 | shell GET, `UpteDb`, `Zzl0ze` |
-| `data sync --names` (no nameless project) | 2 | 0 | shell GET, `UpteDb` |
-| `doctor` | 3 | 0 | one shell GET, `nzlxg`, `HTrJv` |
-| `image t2i`, nano2, one image, new project | 3 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); browser: four page loads, `jHPbke`, and 43 further calls attributed to Flow's page code (gflow's own `page.evaluate` calls and `jHPbke` are in the same count; `NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
+| Command | Exit | Direct | API | Browser | Requests |
+|---|---|---|---|---|---|
+| `credits user` | 0 | 2 | 0 | 0 | shell GET, `nzlxg` |
+| `models list`, no snapshot | 0 | 2 | 0 | 0 | shell GET, `HTrJv` |
+| `models list`, snapshot younger than 24 h | 0 | 0 | 0 | 0 | none |
+| `models list --refresh` | 0 | 2 | 0 | 0 | shell GET, `HTrJv` |
+| `project list` | 0 | 0 | 0 | 0 | none (local catalog) |
+| `data sync --names` (one nameless project) | 0 | 3 | 0 | 0 | shell GET, `UpteDb`, `Zzl0ze` |
+| `data sync --names` (no nameless project) | 0 | 2 | 0 | 0 | shell GET, `UpteDb` |
+| `doctor` (findings present) | 33 | 3 | 0 | 0 | one shell GET, `nzlxg`, `HTrJv` |
+| `image t2i`, nano2, one image, new project | 0 | 3 | 1 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); API: the tRPC `project.createProject` write; browser: four page loads, `jHPbke`, and 43 further calls attributed to Flow's page code (gflow's own `page.evaluate` calls are in the same count; `NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
 
-`video upscale --scale 270p` is not in the table: the measuring profile has no catalogued clip, and the row is added when one is available.
+The "no snapshot" and "one nameless project" rows come from an earlier run of the same day, before the snapshot existed and before the first sync named the project; the API column was added after it and reads 0 for every command that opens no browser. The `image t2i` row sends two project-create writes on two routes (the tRPC call and `jHPbke`); the count does not show whether both reach Flow, and it is a write, outside this read decision. `video upscale --scale 270p` is not in the table: the measuring profile has no catalogued clip, and the row is added when one is available.
 
 **What the counts show.** No direct read is sent twice within one command: the shell's tokens already serve every POST of a process after the first. Across commands, the only value read again is the credit balance, and that is the value a billed decision depends on. The model catalog already reads once per 24 h. The repeats that do exist sit in the browser route, mostly from the page Flow loads for the reCAPTCHA mint; a gflow cache cannot remove the page's own calls, only a route that opens no page can.
 
