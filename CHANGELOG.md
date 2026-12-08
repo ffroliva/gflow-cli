@@ -82,6 +82,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timeout and unbound-reply errors name the upload as `(upload=<name>)`, and their hints say to
   check the project for it. The exit code does not change, and
   the CLI `--json` envelope and the MCP queued task carry the same values.
+- **The MCP `wait=false` e2e test checks the `wait` description over the wire
+  ([#481](https://github.com/ffroliva/gflow-cli/issues/481)).** Through a real `gflow mcp run`,
+  a new zero-cost scenario asserts that `tools/list` describes `wait` on `gflow_generate_image`
+  and `gflow_generate_video`, against the same phrases as the offline schema test (now shared in
+  `tests/mcp/_wait_contract.py`) and with default `true`. The completing `wait=false` job must
+  return its pending handle within 10 seconds, and generates into `GFLOW_CLI_E2E_PROJECT` when
+  set instead of creating a project; the mid-job close scenario still creates one, so the job is
+  running when the client closes. No product behaviour changed.
+
+- **KNOWN_ISSUES records a measured run of an image from another project used as a video
+  frame.** On flow.google.com the Frames picker opens on the current project, and its project
+  selector lists another project's images; choosing one binds it without a copy or an upload
+  (only the `as29s` read is sent), and the app's `eb1hJf` submit names that image's media id with
+  the target project. Flow accepted that submit in one run on one account (2026-12-08, Veo 3.1
+  Lite, 10 credits as quoted) and generated a clip whose first frame is the other project's
+  image. No copy or import action was observed on the screens opened: the grid tile overflow
+  menu, the asset page and its share dialog. Measured with
+  `scripts/dev/spike_1602_cross_project_frames.py`: it aborts every submit except at most one
+  named one (`--allow-one-submit`), and from the click on the other project's image onward also every write (the project-selector switch before it runs with only submits blocked). gflow
+  still refuses a cross-project frame UUID with exit 36 (#1602).
+
 - **An upload stopped by Flow's upload-rights confirmation now exits 46
   (`UploadConsentRequiredError`, `next_action: "consent"`), not 27
   ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** The new class is a

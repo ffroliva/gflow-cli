@@ -1,6 +1,8 @@
-# Documentation Index
+# gflow-cli documentation
 
-Welcome to the `gflow-cli` documentation. This index is the routing layer: it tells you where each topic lives. Keep `README.md` slim (high-level overview + install) and document deep details here.
+Guides for gflow-cli, the MCP server and CLI for Google Flow: install and sign in, generate Veo video and Nano Banana images, connect an AI assistant over MCP, and fix errors. The user guides are also published at <https://ffroliva.github.io/gflow-cli/docs/>. This index is the routing layer: it tells you where each topic lives.
+
+`README.md` stays a short overview and install guide; detailed material lives in these pages.
 
 | Doc | Purpose | Read when… |
 |---|---|---|
