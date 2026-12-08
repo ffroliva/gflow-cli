@@ -179,6 +179,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The nightly canary names the tests it skipped for want of a project
+  ([#1904](https://github.com/ffroliva/gflow-cli/issues/1904)).** A canary scheduled without
+  `register_task.ps1 -Project` skipped the selector drift check and the `data sync --names`
+  captions test every night, and the published summary showed only a skip count. Each canary
+  comment now lists those tests under **Skipped (no `GFLOW_CLI_E2E_PROJECT`)**, and
+  `register_task.ps1` warns when it registers a task without `-Project`. The project id stays
+  machine-local, in the scheduled task's arguments; `docs/E2E_TESTING.md` documents it.
+
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

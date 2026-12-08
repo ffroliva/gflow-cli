@@ -148,6 +148,8 @@ class Result:
     note: str = ""
     #: Failing tests that never reached Flow (a profile precondition), listed apart.
     precondition: tuple[str, ...] = ()
+    #: Tests skipped because no GFLOW_CLI_E2E_PROJECT was given (#1904), listed apart.
+    unconfigured: tuple[str, ...] = ()
 
 
 def is_precondition_failure(text: str) -> bool:
@@ -281,7 +283,7 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
     env = dict(os.environ)
     env["GFLOW_CLI_E2E_PROFILE"] = profile
     if project:
-        # The migrated selector-drift e2e reads it; without it that test skips (#1083).
+        # The selector-drift (#1083) and data sync captions (#1903) e2e tests skip without it.
         env["GFLOW_CLI_E2E_PROJECT"] = project
     # FORCE_COLOR leaks ANSI into plain-text assertions and reds ~26 CLI tests.
     env.pop("FORCE_COLOR", None)
@@ -372,6 +374,33 @@ def run_note(state: str, rc: int, output: str, failed: int = 1) -> str:
     return ""
 
 
+def _case_name(case: ET.Element) -> str:
+    # Test NAMES are publishable; the parametrize id is NOT a name.
+    # pytest embeds raw param values in `name`, so a case id built
+    # from a profile directory would carry an absolute filesystem
+    # path — or an email, or a prompt — straight into a public issue.
+    # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
+    # test findable and closes the channel entirely.
+    return f"{case.get('classname', '')}::{case.get('name', '').split('[', 1)[0]}"
+
+
+def missing_project_skips(path: Path) -> tuple[str, ...]:
+    """Names of the tests that skipped because ``GFLOW_CLI_E2E_PROJECT`` was not set (#1904).
+
+    Only the name is published, never the skip message. A missing or truncated JUnit is none.
+    """
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
+    except (OSError, ET.ParseError):
+        return ()
+    names: dict[str, None] = {}
+    for case in root.iter("testcase"):
+        for skip in case.findall("skipped"):
+            if "GFLOW_CLI_E2E_PROJECT" in f"{skip.get('message', '')} {skip.text or ''}":
+                names[_case_name(case)] = None
+    return tuple(names)
+
+
 def parse_junit(
     path: Path,
 ) -> tuple[int, int, int, tuple[str, ...], tuple[str, ...]]:
@@ -394,13 +423,7 @@ def parse_junit(
         errors += int(suite.get("errors", 0))
         skipped += int(suite.get("skipped", 0))
         for case in suite.iter("testcase"):
-            # Test NAMES are publishable; the parametrize id is NOT a name.
-            # pytest embeds raw param values in `name`, so a case id built
-            # from a profile directory would carry an absolute filesystem
-            # path — or an email, or a prompt — straight into a public issue.
-            # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
-            # test findable and closes the channel entirely.
-            name = f"{case.get('classname', '')}::{case.get('name', '').split('[', 1)[0]}"
+            name = _case_name(case)
             for problem in (*case.findall("failure"), *case.findall("error")):
                 if is_precondition_failure(problem.text or ""):
                     precondition[name] = None
@@ -468,6 +491,9 @@ def render(result: Result, sha: str, markers: str, stamp: str, streak_note: str 
     if result.precondition:
         lines += ["", "**Not run (profile precondition):**", ""]
         lines += [f"- `{name}`" for name in result.precondition]
+    if result.unconfigured:
+        lines += ["", "**Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**", ""]
+        lines += [f"- `{name}`" for name in result.unconfigured]
     if result.state == RED:
         # The streak note REPLACES the flat line rather than sitting beside it:
         # "triage at your convenience" next to "this has been red for four nights"
@@ -633,7 +659,8 @@ def main() -> int:
     p.add_argument(
         "--project",
         default=os.environ.get("GFLOW_CLI_E2E_PROJECT", ""),
-        help="a project the profile owns, for the selector-drift e2e (#1083)",
+        help="a project the profile owns, with named media: the selector-drift (#1083) and "
+        "data sync captions (#1903) e2e tests skip without it",
     )
     p.add_argument("--dry-run", action="store_true", help="execute, print payload, skip GitHub")
     p.add_argument(
@@ -680,7 +707,8 @@ def main() -> int:
             after = probe_auth(args.profile)
         state = classify(True, rc, output, after, passed, real, precondition)
         note = run_note(state, rc, output, failed)
-        result = Result(state, passed, failed, skipped, secs, real, note, precondition)
+        skips = missing_project_skips(JUNIT_PATH)
+        result = Result(state, passed, failed, skipped, secs, real, note, precondition, skips)
     else:
         result = Result(state=classify(False, None, ""))
 

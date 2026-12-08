@@ -19,7 +19,7 @@
 .EXAMPLE
     # one-time, from an ordinary PowerShell prompt
     .\scripts\canary\register_task.ps1 -CanaryProfile denon82 -Issue 600 `
-        -RepoRoot C:\development\canary\gflow-cli
+        -RepoRoot C:\development\canary\gflow-cli -Project <project-id>
 
 .EXAMPLE
     # verify it end to end without waiting for 03:00
@@ -34,7 +34,8 @@ param(
     [string]$Time = '03:00',
     [string]$TaskName = 'gflow-canary',
     [string]$Markers = 'e2e_auth or canary',
-    # A project the profile owns: the migrated selector-drift e2e skips without it (#1083).
+    # A project the profile owns, with named media: the selector-drift (#1083) and data sync
+    # captions (#1903) e2e tests skip without it, and the summary lists them (#1904).
     [string]$Project = ''
 )
 
@@ -76,6 +77,9 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
 Write-Host "Registered '$TaskName' — daily at $Time"
 Write-Host "  repo:    $RepoRoot"
 Write-Host "  profile: $CanaryProfile   issue: #$Issue   markers: $Markers"
+if (-not $Project) {
+    Write-Warning 'No -Project: the tests that need GFLOW_CLI_E2E_PROJECT will skip every night.'
+}
 Write-Host ''
 Write-Host "Smoke it now:  Start-ScheduledTask -TaskName '$TaskName'"
 Write-Host "Remove it:     Unregister-ScheduledTask -TaskName '$TaskName' -Confirm:`$false"

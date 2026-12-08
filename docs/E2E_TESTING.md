@@ -390,9 +390,18 @@ manually via `/gflow:live-verify`.
 ### Schedule it
 
 ```powershell
-.\scripts\canary\register_task.ps1 -Profile <name> -Issue <n> `
-    -RepoRoot C:\path\to\dedicated\clone
+.\scripts\canary\register_task.ps1 -CanaryProfile <name> -Issue <n> `
+    -RepoRoot C:\path\to\dedicated\clone -Project <project-id>
 ```
+
+`-Project` names a project the canary profile owns, with named media. The runner passes it
+to the tests as `GFLOW_CLI_E2E_PROJECT`; without it the selector drift check and the
+`data sync --names` captions test (`tests/e2e/test_data_sync_captions_e2e.py`) skip every
+night. The id is machine-local configuration, held only in the scheduled task's arguments
+(`Get-ScheduledTask gflow-canary`), because project ids are account data and are not
+committed. Each canary comment lists any test skipped for want of it under
+**Skipped (no `GFLOW_CLI_E2E_PROJECT`)**, so a task registered without it is visible
+rather than a bare skip count (#1904).
 
 Point `-RepoRoot` at a **dedicated clone**, never your working tree: the runner's
 `--pull` refuses a dirty checkout rather than resetting over uncommitted work, and
