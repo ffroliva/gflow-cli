@@ -29,13 +29,15 @@ class _Page:
         self.handlers: dict[str, list[Any]] = {}
         self.clicked: list[str] = []
         self.add_raises = False
+        self.raise_on: str | None = None
+        self.handler_kwargs: list[dict[str, Any]] = []
 
     def locator(self, sel: str) -> _Loc:
         return _Loc(self, sel)
 
     async def add_locator_handler(self, locator: _Loc, handler: Any, **kw: Any) -> None:
-        self.handler_kwargs = kw
-        if self.add_raises:
+        self.handler_kwargs.append(kw)
+        if self.add_raises or locator.sel == self.raise_on:
             raise RuntimeError("page closed")
         self.handlers.setdefault(locator.sel, []).append(handler)
 
@@ -76,7 +78,20 @@ async def test_a_close_that_fails_does_not_hold_later_actions() -> None:
     page = _Page()
     await mc.guard_promo(page)  # type: ignore[arg-type]
 
-    assert page.handler_kwargs == {"no_wait_after": True}
+    assert page.handler_kwargs == [{"no_wait_after": True}] * 2
+
+
+async def test_a_failed_second_install_retries_only_the_missing_handler() -> None:
+    page = _Page()
+    page.raise_on = "#changelog-dialog button[cdkfocusinitial]"
+    await mc.guard_promo(page)  # type: ignore[arg-type]
+    page.raise_on = None
+    await mc.guard_promo(page)  # type: ignore[arg-type]
+
+    assert {sel: len(h) for sel, h in page.handlers.items()} == {
+        mc.PROMO_DIALOG_CLOSE: 1,
+        "#changelog-dialog button[cdkfocusinitial]": 1,
+    }
 
 
 async def test_the_guard_is_installed_once_per_page() -> None:

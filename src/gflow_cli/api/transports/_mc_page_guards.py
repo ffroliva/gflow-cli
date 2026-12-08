@@ -44,8 +44,9 @@ async def _dismiss_changelog(dismiss: Any) -> None:
         log.warning("migrated.changelog_not_dismissed", error=str(e)[:200], issue_ref="#1933")
 
 
-#: Pages whose overlay handlers stay installed for the page's life (#1641).
-_PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
+#: The overlay handlers each page holds for its life (#1641), per selector, so a failed
+#: install retries only the handlers that are missing.
+_PROMO_GUARDED: weakref.WeakKeyDictionary[Any, set[str]] = weakref.WeakKeyDictionary()
 
 
 async def guard_promo(page: Page) -> None:
@@ -58,22 +59,23 @@ async def guard_promo(page: Page) -> None:
     of the same locator would run the handler twice. Best-effort: a guard that cannot
     install is logged, and the blocked click reports the overlay.
     """
-    if page in _PROMO_GUARDED:
-        return
-    try:
-        # no_wait_after: a dismissal that fails must not hold every later action waiting
-        # for the overlay to hide; the blocked action then reports the occluder itself.
-        for selector, handler in (
-            (PROMO_DIALOG_CLOSE, _close_promo),
-            (CHANGELOG_DISMISS, _dismiss_changelog),
-        ):
+    installed = _PROMO_GUARDED.setdefault(page, set())
+    for selector, handler in (
+        (PROMO_DIALOG_CLOSE, _close_promo),
+        (CHANGELOG_DISMISS, _dismiss_changelog),
+    ):
+        if selector in installed:
+            continue
+        try:
+            # no_wait_after: a dismissal that fails must not hold every later action
+            # waiting for the overlay to hide; the blocked action reports the occluder.
             await page.add_locator_handler(
                 page.locator(selector).first, handler, no_wait_after=True
             )
-    except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
-        log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
-        return
-    _PROMO_GUARDED.add(page)
+        except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
+            log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
+            return
+        installed.add(selector)
 
 
 @asynccontextmanager
