@@ -1973,6 +1973,8 @@ async def toolbar_upload(  # noqa: PLR0913
                     ),
                     route=route,
                     remediation_hint=timeout_hint,
+                    # A sent request may have stored the file (#719); an unsent one is re-run.
+                    next_action="reconcile" if sent else "retry",
                 ) from None
             answer = None
             consent_seen = await consent_opened(page, consent_before)

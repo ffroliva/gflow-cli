@@ -69,6 +69,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **An upload that failed without Flow refusing the file no longer says `next_action:
+  "fix_input"` ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).** On
+  flow.google.com, `MediaUploadRejectedError` (exit 27, `charged: "no"`) now names the action
+  its cause needs. An upload request that left the page and got no reply in time, and a reply
+  that carries no media id gflow can bind (an image reply with no id or with the project's id
+  first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
+  `retryable: false`, because Flow may already hold the file: check the project before
+  uploading it again. A timeout where no upload request left the page and no dialog opened
+  reads `next_action: "retry"` with `retryable: true`. A file Flow refuses (an HTTP error, or
+  `maseQ` answering `INVALID_ARGUMENT`) keeps `fix_input`. The exit code does not change, and
+  the CLI `--json` envelope and the MCP queued task carry the same values.
 - **An upload stopped by Flow's upload-rights confirmation now exits 46
   (`UploadConsentRequiredError`, `next_action: "consent"`), not 27
   ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** The new class is a

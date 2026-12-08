@@ -174,6 +174,7 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
             detail="migrated host: Flow video upload answered 200 without mediaId/workflowId",
             status=200,
             route=route,
+            next_action="reconcile",  # Flow may have stored the clip (#1914)
         )
     log.info("migrated.video_uploaded", media_id=ids[0], status=200)
     return ids

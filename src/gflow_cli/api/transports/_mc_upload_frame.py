@@ -197,6 +197,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                 detail=f"migrated host: {UPLOAD_RPC} answered 200 without a media id",
                 status=200,
                 route=route,
+                next_action="reconcile",  # Flow may have stored it (#1914)
             )
         if media_id.lower() == project_id.lower():
             # The measured reply is ``[media_id, project_id, …]``. If the first
@@ -210,6 +211,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                 ),
                 status=200,
                 route=route,
+                next_action="reconcile",
             )
         log.info("migrated.frame_uploaded", media_id=media_id, status=200)
         return media_id, display_name

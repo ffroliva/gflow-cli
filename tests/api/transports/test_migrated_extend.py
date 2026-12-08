@@ -2164,6 +2164,12 @@ async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: An
     )
     assert caught.value.status == 200
     assert caught.value.route == "flow:upload/video"
+    # #1914: Flow answered, so it may hold the clip; that is reconciled, not re-encoded.
+    from gflow_cli.errors import is_retryable
+
+    err = caught.value
+    outcome = (err.charged, err.resolved_next_action(), is_retryable(err))
+    assert outcome == ("no", "reconcile", False)
 
 
 @pytest.mark.asyncio

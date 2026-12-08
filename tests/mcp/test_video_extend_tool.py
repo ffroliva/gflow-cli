@@ -566,6 +566,59 @@ async def test_worker_extend_consent_dialog_persists_exit_46_and_consent(
 
 
 @pytest.mark.asyncio
+async def test_worker_extend_lost_upload_reply_persists_reconcile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1914: the queued path keeps the raise site's reconcile; it is not reset to fix_input."""
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    db_path = tmp_path / "gflow.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    fake = MagicMock()
+    fake.__aenter__ = AsyncMock(return_value=fake)
+    fake.__aexit__ = AsyncMock(return_value=None)
+    fake.extend_video_migrated = AsyncMock(
+        side_effect=MediaUploadRejectedError(
+            detail="Flow video upload answered 200 without mediaId/workflowId",
+            next_action="reconcile",
+        )
+    )
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "extend-lost-1",
+            "default",
+            "extend",
+            {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_id": PROJECT},
+        )
+        claimed = q.claim_task("extend-lost-1", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake):
+            await worker.process_task(claimed)
+    finally:
+        worker.close()
+
+    with DataStore.open(db_path) as store:
+        row = QueueRepository(store).get_task("extend-lost-1")
+        assert row is not None and row.error is not None
+        assert row.error["exit_code"] == 27
+        assert (row.error["next_action"], row.error["retryable"], row.error["charged"]) == (
+            "reconcile",
+            False,
+            "no",
+        )
+
+
+@pytest.mark.asyncio
 async def test_worker_extend_warns_when_flow_kept_another_project_title(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

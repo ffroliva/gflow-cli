@@ -2726,6 +2726,37 @@ async def test_attach_refuses_when_the_first_id_in_the_reply_is_the_project(
     assert page.dom.picked == []
 
 
+@pytest.mark.parametrize(
+    ("reply", "next_action"),
+    [
+        ("sent_no_reply", "reconcile"),  # #719 shape B: Flow may already hold the file
+        ("none", "retry"),  # nothing left the page and no dialog opened
+        ("no_id", "reconcile"),  # HTTP 200, but no id to bind
+        ("project_first", "reconcile"),
+        ("declined", "fix_input"),  # Flow refused this file
+        (400, "fix_input"),
+    ],
+)
+async def test_each_upload_failure_names_the_next_action_its_cause_needs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: object, next_action: str
+) -> None:
+    """#1914: only a refused file is the input's fault; a lost reply is reconciled, a
+    request that never left is re-run. An upload is never billed."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import is_retryable
+
+    monkeypatch.setattr(_mc_upload_frame, "FRAME_UPLOAD_S", 0.2)
+    page = FakePage()
+    page.dom.maseq_reply = reply
+    with pytest.raises(MediaUploadRejectedError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action(), is_retryable(ei.value)) == (
+        "no",
+        next_action,
+        next_action == "retry",
+    )
+
+
 async def test_attach_is_reference_not_found_when_the_picker_lists_no_such_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

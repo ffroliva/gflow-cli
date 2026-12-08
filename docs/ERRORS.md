@@ -150,6 +150,13 @@ place today:
   submit is sent once; check the project in Flow for the image before running it again.
 - A video Flow reports failed reads `maybe` / `reconcile`, with its media id as
   `operation_id`, on the worker queue as on the CLI.
+- On flow.google.com, a `MediaUploadRejectedError` (exit 27) whose upload request left the
+  page without a reply in time, or whose reply carries no media id gflow can bind (no id, the
+  project's id first, or a video reply without `mediaId`/`workflowId`), reads `no` /
+  `reconcile`: Flow may already hold the file, so check the project before uploading it again.
+  A timeout where no upload request left the page and no dialog opened reads `no` / `retry`.
+  A file Flow refuses keeps the default `fix_input`
+  ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).
 - A failed write of a generated asset to disk or a bucket (`ConfigurationError`) reads
   `maybe` / `reconcile`: the asset is in the Flow project. A scene render's write reads
   `no` / `fix_input`, because the render spends nothing.
