@@ -961,12 +961,14 @@ Distinct from the one-time upload-terms dialog above, and **not** fixed by accep
 
 ```
 MediaUploadRejectedError (exit 27): migrated host: no maseQ reply within 60s of choosing
-the file — the request left the page and Flow did not answer in time
+the file — the request left the page and Flow did not answer in time (upload="<name>-<tag>.png")
 ```
 
 The contrasting message, **`no upload request ever left the page`**, means something client-side stopped it before the network — the consent dialog above being the known cause.
 
-**Workaround:** re-run. For an i2v start or end frame, you can instead upload the image first with `gflow image upload --project` (a direct upload under the default transport) and pass the returned id in place of the file, in the same `--project` (#1542). There is no direct alternative for the r2v, edit and extend references yet. The same file usually succeeds on the next attempt, and nothing is spent when it fails — Flow refuses before any submit.
+Since [#1914](https://github.com/ffroliva/gflow-cli/issues/1914) the `--json` envelope says so too: the first message reads `next_action: "reconcile"` (the file may already be in the project, listed under the `upload="<name>"` the message gives), and the second, when no dialog opened, reads `next_action: "retry"`. Neither reads `fix_input`, because neither is a fault in the file. When a dialog was already open before the file was chosen, the second reads `next_action: "fix_input"` instead: close that dialog by hand, then re-run.
+
+**Workaround:** check the project for the upload the message names (`upload="<name>"`). A copy found there is not in the local catalog, so re-running is the simple path: it uploads the file again, and the earlier copy can be removed in Flow. For an i2v start or end frame, you can instead upload the image first with `gflow image upload --project` (a direct upload under the default transport) and pass the returned id in place of the file, in the same `--project` (#1542). There is no direct alternative for the r2v, edit and extend references yet. The same file usually succeeds on the next attempt, and nothing is spent when it fails — Flow refuses before any submit.
 
 **Not the file.** Three different images were ruled out in [#719](https://github.com/ffroliva/gflow-cli/issues/719), including a 4.3 KB synthetic flat colour with no metadata, and the same file uploads successfully on other attempts. Re-encoding does not help; the remediation text that used to suggest it was wrong.
 

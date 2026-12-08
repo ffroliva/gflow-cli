@@ -269,6 +269,28 @@ class TestImageUploadMigrated:
         result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT)
         assert result.exit_code == 27, result.output
 
+    @pytest.mark.parametrize("next_action", ["reconcile", "retry"])
+    def test_json_keeps_the_raise_sites_next_action(
+        self, runner: CliRunner, tmp_path: Path, next_action: str
+    ) -> None:
+        """#1914: a lost or unsent upload is not the file's fault; --json must not reset it."""
+        from gflow_cli.errors import MediaUploadRejectedError
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        client.upload_reference_in_place = AsyncMock(
+            side_effect=MediaUploadRejectedError(detail="no reply", next_action=next_action)
+        )
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT, "--json")
+        assert result.exit_code == 27, result.output
+        error = json.loads(result.stdout)["error"]
+        assert (error["next_action"], error["retryable"], error["charged"]) == (
+            next_action,
+            next_action == "retry",
+            "no",
+        )
+
 
 class TestImageUpload:
     def test_image_upload_prints_uuid(self, runner: CliRunner, tmp_path: Path) -> None:

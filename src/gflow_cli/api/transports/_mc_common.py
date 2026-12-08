@@ -28,6 +28,7 @@ from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
     safe_page_url,
+    upload_marker,
 )
 from gflow_cli.api.transports._mc_page_guards import (
     PROMO_DIALOG_CLOSE as PROMO_DIALOG_CLOSE,
@@ -38,9 +39,13 @@ from gflow_cli.api.transports._mc_page_guards import promo_dismissed as promo_di
 from gflow_cli.api.transports._mc_upload_consent import (
     UPLOAD_CONSENT_DIALOG,
     await_reply_or_consent,
+    blocked_upload,
     consent_count,
     consent_opened,
-    upload_terms_remediation,
+    dialog_opened,
+    http_upload_error,
+    timeout_error,
+    visible_dialogs,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -57,11 +62,9 @@ from gflow_cli.errors import (
     ConfigurationError,
     ContentPolicyError,
     InsufficientCreditsError,
-    MediaUploadRejectedError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    UploadConsentRequiredError,
     WafRejectionError,
     WireFormatError,
 )
@@ -1830,25 +1833,6 @@ async def _open_upload_chooser(page: Page) -> Any:
         ) from e
 
 
-async def _dialog_opened(page: Page, before: int) -> bool:
-    try:
-        return await page.locator(DIALOG).count() > before
-    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
-        # A dead or navigated page raises here too; escaping would replace a
-        # mapped exit 27 with an unmapped traceback (#752).
-        return False
-
-
-def _blocked(consent: bool, blocked: str, *, route: str, noun: str) -> MediaUploadRejectedError:
-    """Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496)."""
-    error = UploadConsentRequiredError if consent else MediaUploadRejectedError
-    return error(
-        detail=f"migrated host: {blocked} (host=migrated)",
-        route=route,
-        remediation_hint=upload_terms_remediation(noun),
-    )
-
-
 async def toolbar_upload(  # noqa: PLR0913
     page: Page,
     files: Any,
@@ -1861,13 +1845,16 @@ async def toolbar_upload(  # noqa: PLR0913
     reply_from: str,
     route: str,
     timeout_hint: str,
+    found_hint: str,
+    upload_name: str | None = None,
 ) -> str | None:
     """Hand ``files`` to the toolbar uploader and return the text of the app's own reply.
 
     ``read_reply`` turns a matching response into ``(status, text)``, or ``None`` to keep
     waiting (a resumable upload answers more than once). A final status other than 200 is
-    exit 27, named after ``reply_from`` ("<reply_from> answered HTTP <status>"); the text
+    exit 27, named after ``reply_from``; a 5xx is reconciled with ``found_hint``; the text
     of a 200 may be ``None`` when it could not be read. Nothing is replayed.
+    A timeout names ``upload_name`` so the project can be checked before a resend (#1914).
     """
     reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
     # The response listener alone cannot tell "the page never asked" from "Flow was
@@ -1899,7 +1886,7 @@ async def toolbar_upload(  # noqa: PLR0913
         # BEFORE `set_files` so an already-open modal is never blamed. gflow does not
         # click it: accepting affirms the account owner holds the rights to the content.
         # docs/superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md
-        dialogs_before = await page.locator(DIALOG).count()
+        dialogs_before = await visible_dialogs(page)
         consent_before = await consent_count(page)
         await chooser.set_files(files)
         try:
@@ -1912,36 +1899,32 @@ async def toolbar_upload(  # noqa: PLR0913
                 f"no {request_name} request left the page"
             )
         except TimeoutError:
-            if sent or not await _dialog_opened(page, dialogs_before):
-                went_out = (
-                    "the request left the page and Flow did not answer in time"
-                    if sent
-                    else "no upload request ever left the page"
-                )
-                raise MediaUploadRejectedError(
-                    detail=(
-                        f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
-                        f"of choosing the file — {went_out}"
-                    ),
+            if sent or consent_before or not await dialog_opened(page, dialogs_before):
+                raise timeout_error(
+                    sent=sent,
+                    dialogs_before=dialogs_before,
+                    consent_before=consent_before,
+                    what=f"{request_name} reply within {timeout_s:.0f}s",
+                    named=f" {upload_marker(upload_name)}" if upload_name else "",
                     route=route,
-                    remediation_hint=timeout_hint,
+                    noun=noun,
+                    timeout_hint=timeout_hint,
                 ) from None
             answer = None
             consent_seen = await consent_opened(page, consent_before)
             blocked = (
                 f"a dialog opened after the file was chosen and no {request_name} request "
-                "left the page — most likely Flow's one-time upload-terms confirmation"
+                "left the page"
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
-            raise _blocked(consent_seen, blocked, route=route, noun=noun)
+            raise blocked_upload(consent_seen, blocked, route=route, noun=noun)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
     status, text = answer
     if status != 200:
-        raise MediaUploadRejectedError(
-            detail=f"migrated host: {reply_from} answered HTTP {status}",
-            status=status,
-            route=route,
+        named = f" {upload_marker(upload_name)}" if upload_name else ""
+        raise http_upload_error(
+            status, reply_from, named, route=route, noun=noun, found_hint=found_hint
         )
     return text
