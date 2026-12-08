@@ -104,6 +104,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Video upscale e2e tests no longer depend on each other's Flow state
+  ([#1891](https://github.com/ffroliva/gflow-cli/issues/1891)).** A clip Flow already holds a
+  1080p export for lists 1080p in its download menu, and the direct 1080p tests leave such
+  exports on the newest Omni 1.2 Flash clips. The unlisted-scale test now tries successful
+  clips oldest first, passes over a stored export, fails on a fresh 1080p render (the Flow
+  change it exists to catch) and checks the balance is unchanged. The refusal-contract test
+  keeps only successful clips and passes over a disabled download control or menu item, now
+  that #1868 reports the former as exit 23. The direct upscale tests report each candidate's
+  problem detail. No product behaviour changed.
 - **The character Trash e2e test restores its character while Flow's promo is open
   ([#1898](https://github.com/ffroliva/gflow-cli/issues/1898)).** The test's restore step
   opened the project Trash without the promo guard, so the bonus-credit promo's backdrop took
