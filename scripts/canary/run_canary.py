@@ -733,6 +733,15 @@ def main() -> int:
         if args.project:
             project_rc, project_output, project_secs = run_project_tests(args.profile, args.project)
             pp, pf, ps, project_failing, project_precondition = parse_junit(PROJECT_JUNIT_PATH)
+            try:
+                project_root = ET.parse(PROJECT_JUNIT_PATH).getroot()  # noqa: S314 - pytest output
+            except (OSError, ET.ParseError):
+                project_names: set[str] = set()
+            else:
+                project_names = {_case_name(case) for case in project_root.iter("testcase")}
+            covered_skips = tuple(name for name in skips if name in project_names)
+            skipped -= len(covered_skips)
+            skips = tuple(name for name in skips if name not in project_names)
             passed += pp
             failed += pf
             skipped += ps

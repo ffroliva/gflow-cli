@@ -274,6 +274,45 @@ def test_project_run_failure_makes_the_canary_red_and_merges_counts(
     assert "**Project run:** failed" in reports[0]
 
 
+def test_project_run_replaces_main_tier_missing_project_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _runner()
+    main_junit = tmp_path / "main.xml"
+    project_junit = tmp_path / "project.xml"
+    monkeypatch.setattr(mod, "JUNIT_PATH", main_junit)
+    monkeypatch.setattr(mod, "PROJECT_JUNIT_PATH", project_junit)
+    monkeypatch.setattr(mod, "probe_auth", lambda _profile: True)
+    monkeypatch.setattr(mod, "run_tiers", lambda *_args: (0, "", 2.0))
+    monkeypatch.setattr(mod, "run_project_tests", lambda *_args: (0, "", 3.0))
+    main_junit.write_text(
+        '<testsuites><testsuite tests="1" skipped="1"><testcase '
+        'classname="tests.e2e.test_data_sync_captions_e2e" name="test_captions">'
+        '<skipped message="GFLOW_CLI_E2E_PROJECT is not set"/></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    project_junit.write_text(
+        '<testsuites><testsuite tests="1"><testcase '
+        'classname="tests.e2e.test_data_sync_captions_e2e" name="test_captions"/>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mod, "rpc_drift_section", lambda **_kwargs: "")
+    monkeypatch.setattr(mod, "model_drift_section", lambda _profile: "")
+    monkeypatch.setattr(mod, "continuity", lambda *_args: ({}, ""))
+    reports: list[str] = []
+    monkeypatch.setattr(mod, "publish", lambda _issue, _state, body, *_args: reports.append(body))
+    monkeypatch.setattr(
+        "sys.argv", ["run_canary.py", "--profile", "p", "--project", "project", "--dry-run"]
+    )
+
+    assert mod.main() == 0
+    assert "| passed | 1 |" in reports[0]
+    assert "| skipped | 0 |" in reports[0]
+    assert "**Skipped (no `GFLOW_CLI_E2E_PROJECT`" not in reports[0]
+
+
 def test_the_tier_cap_leaves_room_to_publish_before_the_task_limit() -> None:
     """Task Scheduler kills the process at its limit, before it can publish.
 
