@@ -125,7 +125,9 @@ async def _run(world: dict[str, Any], kind: str, path: Path) -> None:
                 await composer.upload(page, project, path)
             else:
                 await _mc_upload_video.upload_video(page, project, path)
-        except UploadConsentRequiredError:
+        except UploadConsentRequiredError as exc:
+            if "chooser" in fault:  # nothing was chosen, so no terms dialog can be the cause
+                pytest.fail(f"exit 46 on a row that chose no file: {exc.detail}")
             pytest.skip("the profile has not accepted Flow's upload terms (owner-only)")
         except MediaUploadRejectedError as exc:
             world["error"] = exc

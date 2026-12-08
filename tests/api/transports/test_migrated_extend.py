@@ -2088,6 +2088,26 @@ async def test_a_video_upload_http_error_names_the_action_its_status_needs(
 
 
 @pytest.mark.asyncio
+async def test_a_video_upload_answered_401_is_the_signed_out_error(tmp_path: Any) -> None:
+    """#1917: a 401 is a signed-out session, not the clip: ``reauth``, no re-encode hint."""
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import AuthExpiredError
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def answered(page: _UploadPage) -> None:
+        await page.fire(sent=True, status=401)
+
+    with pytest.raises(AuthExpiredError) as caught:
+        await uv.upload_video(_UploadPage(answered), PID, clip)  # type: ignore[arg-type]
+    err = caught.value
+    assert (err.status, err.charged, err.resolved_next_action()) == (401, "no", "reauth")
+    assert "ffmpeg" not in (err.remediation_hint or "")
+    assert 'answered HTTP 401 (upload="clip")' in str(err)
+
+
+@pytest.mark.asyncio
 async def test_a_submit_the_page_sends_during_preparation_is_aborted(
     driver: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

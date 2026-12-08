@@ -101,6 +101,10 @@ def _upload_error_frame(errors: list[RpcError], display_name: str, route: str) -
             detail=f"migrated host: Flow refused the upload: {named}, {safety}",
             route=route,
             charged="no",
+            remediation_hint=(  # the class default is about a prompt; here it is the image
+                "Flow refused this image under its content policy; use a different image. "
+                "Nothing was spent."
+            ),
         )
     if err.code == _UNAUTHENTICATED:
         return AuthExpiredError(

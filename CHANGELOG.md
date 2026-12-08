@@ -95,8 +95,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code, internal and unavailable included, reads `reconcile`, because the frame answered a
   request that carried the file and such a code can follow a committed write. An HTTP error
   from the upload endpoint reads by its status: a 5xx reads `reconcile` for the same reason,
-  a 429 reads `retry_after`, and any other status keeps `fix_input`, with a video-specific
-  hint for a video. None of the new hints advises re-encoding an image, which #719 ruled out.
+  a 429 reads `retry_after`, a 401 is `AuthExpiredError` (`reauth`), and any other 4xx is Flow
+  refusing the file and keeps `fix_input`, with a video-specific hint for a video. Only a
+  refusal of the file advises changing it; #719 ruled out re-encoding for the other causes. A
+  content-safety refusal of an upload says to use a different image, not to shorten a prompt.
   The timeout, HTTP-error, unbound-reply and error-frame errors name the upload as
   `(upload="<name>")`, JSON-quoted; a video is named by the stem of the file sent, and its hint
   says an earlier clip with the same name does not count. Apart from the bot-check,

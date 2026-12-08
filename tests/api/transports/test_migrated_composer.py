@@ -2733,7 +2733,31 @@ async def test_a_content_safety_refusal_of_the_upload_is_a_content_policy_error(
         await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
     assert ei.value.charged == "no"
     assert "PUBLIC_ERROR_UNSAFE_CONTENT" in str(ei.value)
+    # The image is at fault, not a prompt (#1917).
+    assert ei.value.remediation_hint == (
+        "Flow refused this image under its content policy; use a different image. "
+        "Nothing was spent."
+    )
     assert page.dom.picked == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "error"),
+    [
+        ("PUBLIC_ERROR_UNSAFE_CONTENT", "ContentPolicyError"),
+        ("PUBLIC_ERROR_UNUSUAL_ACTIVITY", "WafRejectionError"),
+    ],
+)
+def test_a_refusal_reason_in_a_later_frame_still_decides(reason: str, error: str) -> None:
+    """#1917: reasons are read across every ``maseQ`` frame, not only the first."""
+    from gflow_cli import errors
+    from gflow_cli.api.transports._mc_upload_frame import _upload_error_frame
+    from gflow_cli.api.transports.batchexecute import RpcError
+
+    frames = [RpcError("maseQ", 13, ()), RpcError("maseQ", 3, (reason,))]
+    got = _upload_error_frame(frames, "a.png", "batchexecute:maseQ")
+    assert type(got) is getattr(errors, error)
+    assert got.charged == "no"
 
 
 async def test_an_unauthenticated_upload_frame_is_the_signed_out_error(tmp_path: Path) -> None:
@@ -2902,6 +2926,8 @@ async def test_each_upload_failure_names_the_next_action_its_cause_needs(
     if next_action == "retry":
         # A retryable error must not send the caller to look for a blocker by hand (#1917).
         assert "re-run" in hint
+        # A multi-upload run re-uploads what it already stored (#1917).
+        assert "earlier in this run are already in the project" in hint
         assert "modal" not in hint
         assert "dialog" not in hint
     if str(reply).startswith("declined:") and reply != "declined:none":

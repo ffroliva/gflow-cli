@@ -12,7 +12,12 @@ import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from gflow_cli.errors import MediaUploadRejectedError, UploadConsentRequiredError
+from gflow_cli.errors import (
+    AuthExpiredError,
+    GFlowError,
+    MediaUploadRejectedError,
+    UploadConsentRequiredError,
+)
 
 if TYPE_CHECKING:
     from playwright.async_api import Page
@@ -44,8 +49,9 @@ VIDEO_CONSENT_REMEDIATION = (
 )
 
 
-#: Only a SHOWN dialog can hold an upload: Flow's working surfaces carry the role while
-#: hidden (``_ui_common.py``), so a bare count blames them (#1917).
+#: Only a SHOWN dialog can hold an upload, so a hidden node carrying the role is not counted
+#: (#1917). Some working surfaces carry the role while shown (the character composer,
+#: ``_ui_common.py``); the live chooser rows measure that the editor shows none.
 _VISIBLE_DIALOG = "[role='dialog']:visible"
 
 
@@ -116,19 +122,23 @@ def unsent_remediation(dialog_open: bool) -> str:
         )
     return (
         "No upload request left the page and nothing on the page held it, so nothing "
-        "reached Flow: re-run the command. Nothing was spent."
+        "reached Flow: re-run the command. Uploads earlier in this run are already in the "
+        "project, and a re-run uploads them again. Nothing was spent."
     )
 
 
 def http_upload_error(
     status: int, reply_from: str, named: str, *, route: str, noun: str, found_hint: str
-) -> MediaUploadRejectedError:
+) -> GFlowError:
     """The exit 27 for an upload the endpoint answered with HTTP ``status`` (#1917).
 
     A 5xx answered a request that carried the file and can follow a committed write, so it
-    is reconciled with the caller's found-copy hint. A 429 is Flow's rate limit. Any other
-    4xx is Flow refusing the file.
+    is reconciled with the caller's found-copy hint. A 401 is a signed-out session and a 429
+    Flow's rate limit. Any other 4xx is Flow refusing the file.
     """
+    detail = f"migrated host: {reply_from} answered HTTP {status}{named}"
+    if status == 401:  # noqa: PLR2004 - Unauthorized
+        return AuthExpiredError(detail=detail, status=status, route=route, charged="no")
     if status == 429:  # noqa: PLR2004 - Too Many Requests
         action: NextAction = "retry_after"
         hint = "Flow is rate-limiting uploads: wait before re-running. Nothing was spent."
@@ -147,12 +157,12 @@ def http_upload_error(
         )
     else:
         return MediaUploadRejectedError(
-            detail=f"migrated host: {reply_from} answered HTTP {status}{named}",
+            detail=detail,
             status=status,
             route=route,
         )  # the class default: Flow refused the image
     return MediaUploadRejectedError(
-        detail=f"migrated host: {reply_from} answered HTTP {status}{named}",
+        detail=detail,
         status=status,
         route=route,
         next_action=action,

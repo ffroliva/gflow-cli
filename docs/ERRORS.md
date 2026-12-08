@@ -174,9 +174,10 @@ place today:
   other code, or none, reads `reconcile`, internal (13) and unavailable (14) included, because
   the frame answered a request that carried the file and such a code can follow a committed
   write ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An HTTP error status from
-  the upload endpoint reads `reconcile` for a 5xx, for the same reason, and `retry_after` for a
-  429; any other status keeps `fix_input`, with a video-specific hint for a video. None of these
-  advises re-encoding an image. The other `character create` upload errors are unchanged (a
+  the upload endpoint reads `reconcile` for a 5xx, for the same reason, `retry_after` for a
+  429, and is `AuthExpiredError` (`reauth`) for a 401; any other 4xx is Flow refusing the file
+  and keeps `fix_input`, with a video-specific hint for a video. Only those refusals of the file
+  (an image 4xx, and `INVALID_ARGUMENT`) advise changing the file. The other `character create` upload errors are unchanged (a
   refused portrait reads `reconcile`, since Flow may hold the character). The timeout,
   HTTP-error, unbound-reply and error-frame messages name the upload as `(upload="<name>")`,
   JSON-quoted; for a video the name is the stem of the file sent, so an earlier clip with the
