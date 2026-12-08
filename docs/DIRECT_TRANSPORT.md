@@ -77,7 +77,11 @@ failed mint or session read) falls back to the download menu; one that was sent 
 An image upscale spends nothing until Flow answers with the image, so Flow refusing it is
 `charged: no`: a 2K refusal with a named reason is exit 22, a 4K refusal (an error frame or an
 HTTP 4xx) or a gRPC 3 refusal at either scale goes to the download menu, and gRPC 8 or HTTP 429
-is a rate limit, not resent.
+is a rate limit, not resent. Any other failure after the send (a lost reply, HTTP 5xx, a
+transient gRPC 13 or 14) is `charged: no`, `next_action: retry` at 2K and keeps `reconcile` at
+4K. The image's long edge is checked against the scale before it is saved: at least 2000 px for
+2K (the measured output of a 768x1376 image is 1536x2752) and more than 3000 px for the
+unmeasured 4K; a smaller image is a `WireFormatError`, not resent (#1894).
 
 ### Every request
 
