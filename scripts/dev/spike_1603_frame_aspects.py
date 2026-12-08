@@ -105,6 +105,9 @@ async def run_case(
     assert context is not None
     observed: list[dict[str, Any]] = []
     names = {project: "project"}
+    # Strict from Send on: any batchexecute that is not all reads is aborted, so a submit
+    # moved to an rpc the abort list does not know still never leaves the browser.
+    state = {"strict": False}
 
     async def guard(route: Any) -> None:
         try:
@@ -117,7 +120,7 @@ async def run_case(
                 if "batchexecute" in req.url
                 else []
             )
-            submit = should_abort(req.url, body, strict=False, allow=frozenset())
+            submit = should_abort(req.url, body, strict=state["strict"], allow=frozenset())
             if submit:
                 if "batchexecute" in req.url and is_submit_request(req.url, body):
                     decoded = unquote_plus(body)
@@ -177,6 +180,7 @@ async def run_case(
             await page.locator(COMPOSER).first.click(timeout=4000)
             await page.keyboard.insert_text("never submitted")
             send = page.locator("button").filter(has=_ligature(page, "arrow_forward")).first
+            state["strict"] = True
             await send.click(timeout=5000)
             await page.wait_for_timeout(3500)
             result["submit_watch_seen"] = watch.seen()

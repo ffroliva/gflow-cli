@@ -12,9 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`docs/USAGE.md` states how Flow's composer handles start and end frames of different shapes
   ([#1603](https://github.com/ffroliva/gflow-cli/issues/1603)).** Measured on flow.google.com
   with every submit aborted in the browser: a portrait start with a landscape end, two portrait
-  frames of different resolutions, and frames whose ratio differs from `--aspect` all bind with
-  no warning; the submit body carries the selected aspect code and a centre crop for each frame
-  whose ratio differs from it. Flow's server-side acceptance of such a pair is unmeasured.
+  frames of different resolutions, and frames whose ratio differs from `--aspect` bound in the
+  tested cases, and no warning element appeared; the submit body carries the selected aspect code
+  and a centre crop for each frame whose ratio differs from it. Flow's server-side acceptance of such a pair is unmeasured.
   The spike is `scripts/dev/spike_1603_frame_aspects.py`.
 
 - **A re-runnable count of the requests each command sends to Flow
