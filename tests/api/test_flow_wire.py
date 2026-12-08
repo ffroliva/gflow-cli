@@ -1632,6 +1632,20 @@ async def test_the_project_contents_read_posts_zzl0ze_as_the_project_page_does(
     assert json.loads(f_req[0][0][1]) == [f"projects/{_PROJECT}", None, None, None, [1]]
 
 
+async def test_a_not_found_contents_reply_carries_its_status_code(
+    profile: Path, flow: _Flow
+) -> None:
+    import json
+
+    error = json.dumps([["wrb.fr", "Zzl0ze", None, None, None, [5], "generic"]])
+    flow.rpc = lambda _r: httpx.Response(200, text=")]}'\n" + error + "\n")
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_contents(profile, _PROJECT)
+    assert _reason(exc) is WireFallbackReason.RPC_ERROR
+    assert exc.value.codes == (5,)
+
+
 async def test_a_project_id_that_is_not_a_uuid_is_never_sent(profile: Path, flow: _Flow) -> None:
     with pytest.raises(ValueError, match="project id"):
         await flow_wire.read_project_contents(profile, "p1/../x")

@@ -12,7 +12,7 @@ in a subprocess with the host pinned to flow.google.com and asserts:
 **Costs ZERO credits**: read-only ``UpteDb`` and ``Zzl0ze`` over the direct read, no browser,
 nothing generated. Captions and ids are never printed.
 
-    GFLOW_CLI_E2E_PROFILE=<profile-name> GFLOW_CLI_E2E_SYNC_PROJECT=<project-id> \\
+    GFLOW_CLI_E2E_PROFILE=<profile-name> GFLOW_CLI_E2E_PROJECT=<project-id> \\
         uv run pytest -m e2e_auth -v tests/e2e/test_data_sync_captions_e2e.py
 """
 
@@ -36,7 +36,7 @@ from tests.e2e._redacted_env import RedactedEnv
 
 pytestmark = pytest.mark.e2e
 
-_SYNC_PROJECT_ENV = "GFLOW_CLI_E2E_SYNC_PROJECT"
+_SYNC_PROJECT_ENV = "GFLOW_CLI_E2E_PROJECT"
 
 
 def _run(args: list[str], env: RedactedEnv) -> subprocess.CompletedProcess[str]:

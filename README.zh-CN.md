@@ -85,7 +85,7 @@
 | `audio narrate` (deprecated) | none | 调用已配置的文字转语音服务 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
-| `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
+| `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，以及媒体标题与存在状态，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)、[#1815](https://github.com/ffroliva/gflow-cli/issues/1815)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
 | `telemetry status` | none | 本地设置和每周一次上传（所有 `telemetry` 子命令） |
 | `update` | none | 运行安装程序 |
 | `models list` | none | 静态模型目录（`models show` 同样） |

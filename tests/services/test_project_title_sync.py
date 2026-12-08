@@ -540,7 +540,11 @@ async def test_the_contents_reader_returns_the_wire_frame(
 
     monkeypatch.setattr(sync.flow_wire, "read_project_contents", _contents)
 
-    assert await sync.read_project_contents_from_flow(tmp_path, "p1") == [None, [], []]
+    assert await sync.read_project_contents_from_flow(tmp_path, "p1", wire_reads=True) == [
+        None,
+        [],
+        [],
+    ]
     assert seen == [(tmp_path, "p1")]
 
 
@@ -557,7 +561,7 @@ async def test_an_unavailable_contents_read_maps_to_a_typed_error_that_charged_n
     monkeypatch.setattr(sync.flow_wire, "read_project_contents", _refuse)
 
     with pytest.raises(error) as exc:
-        await sync.read_project_contents_from_flow(tmp_path, "p1")
+        await sync.read_project_contents_from_flow(tmp_path, "p1", wire_reads=True)
 
     assert type(exc.value) is error
     assert exc.value.charged == "no"  # type: ignore[attr-defined]
@@ -573,5 +577,47 @@ async def test_a_throttled_contents_read_names_its_route_and_charged_nothing(
     monkeypatch.setattr(sync.flow_wire, "read_project_contents", _throttled)
 
     with pytest.raises(RateLimitError) as exc:
-        await sync.read_project_contents_from_flow(tmp_path, "p1")
+        await sync.read_project_contents_from_flow(tmp_path, "p1", wire_reads=True)
     assert (exc.value.route, exc.value.charged) == (sync.CONTENTS_ROUTE, "no")
+
+
+async def test_a_contents_read_with_wire_reads_off_refuses_without_a_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _never(*_a: object, **_k: object) -> object:
+        raise AssertionError("no read may be sent while GFLOW_CLI_WIRE_READS is off")
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_contents", _never)
+
+    with pytest.raises(ConfigurationError) as exc:
+        await sync.read_project_contents_from_flow(tmp_path, "p1", wire_reads=False)
+    assert exc.value.route == sync.CONTENTS_ROUTE
+
+
+async def test_a_project_flow_answers_not_found_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project deleted in Flow answers RPC status 5 (measured 2026-12-08)."""
+    from gflow_cli.services.catalog_sync import ProjectGone
+
+    async def _gone(*_a: object, **_k: object) -> object:
+        raise WireReadUnavailable(WireFallbackReason.RPC_ERROR, codes=(5,))
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_contents", _gone)
+
+    with pytest.raises(ProjectGone):
+        await sync.read_project_contents_from_flow(tmp_path, "p1", wire_reads=True)
+
+
+async def test_an_unavailable_contents_read_names_that_read_and_keeps_earlier_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _signed_out(*_a: object, **_k: object) -> object:
+        raise WireReadUnavailable(WireFallbackReason.HTTP_401)
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_contents", _signed_out)
+
+    with pytest.raises(AuthExpiredError) as exc:
+        await sync.read_project_contents_from_flow(tmp_path, "p1", wire_reads=True)
+    assert "project contents" in exc.value.detail
+    assert "nothing changed" not in exc.value.detail

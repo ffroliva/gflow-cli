@@ -14,8 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists, as the labs sync does, by reading each project's own listing (`Zzl0ze`) directly with
   no browser, one credit-free call per project. The "not synced" warning is gone; `--json`
   reports `mode: "titles_and_media"`, `media_route: "project_contents_wire"` and the labs sync's
-  counts, and `--project`, `--limit`, `--since` and `--max-projects` scope that sweep. The
-  command stays CLI-only, as before
+  counts, and `--project`, `--limit`, `--since` and `--max-projects` scope that sweep. A
+  project deleted in Flow is skipped and counted (`projects_gone`), and a listing gflow cannot
+  prove complete writes captions but sets no ghost marks (`incomplete_projects`); both print a
+  warning. When the sweep fails after the titles were written, the `--json` error carries what
+  was written in `sync_report`. The command stays CLI-only, as before
   ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).
 - **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
   flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
@@ -44,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`data sync --names --json` on flow.google.com reports `mode: "titles_and_media"`** instead
+  of `mode: "titles"`, since it now syncs captions and presence too; a consumer that matched on
+  `"titles"` must accept the new value
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).
 - **`gflow video upscale` reads with no browser where no token is needed, and routes clips the
   catalog lacks.** With `GFLOW_CLI_WIRE_READS` on (the default except on macOS; skipped while a
   proxy is configured), the 270p GIF (`QZasKb`), the 720p original of a 720p clip (`as29s` and
@@ -189,14 +196,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that withholds `charged: no` once a generation submit has left the page now also sees a
   submit batched behind another RPC. The cause of the lost rename reply is not yet known; see
   the [spike](docs/superpowers/spikes/2026-12-07-o8da4-rename-reply.md).
-- **`gflow data sync --names` on flow.google.com says what it did not sync
-  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
-  (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
-  synced on that host yet, after any truncation warning; `--json` `warnings` is therefore
-  non-empty on every flow.google.com title sync. Under `auto`, on a profile with no observed host,
-  a 401 from the labs listing (exit `3`) now gets the hint exit `7` already gives, placed before
-  the sign-in advice: run `gflow credits user --profile NAME` once to record the host. Captions
-  and presence themselves are still not ported.
+- **`gflow data sync --names` hints at recording the host after a labs 401
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** Under `auto`, on a profile with
+  no observed host, a 401 from the labs listing (exit `3`) now gets the hint exit `7` already
+  gives, placed before the sign-in advice: run `gflow credits user --profile NAME` once to record
+  the host. (A "captions and presence are not synced" warning added in the same cycle was removed
+  when they were ported; see Added.)
 - **An unknown `--tool` no longer reads as a configuration error
   ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
   `Error: unknown tool 'nope'. Available: ...` without the `Configuration error:` prefix, and

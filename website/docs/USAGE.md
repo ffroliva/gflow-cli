@@ -2494,10 +2494,11 @@ Exit codes: `0` success, `2` confirmation missing in non-interactive shell or us
 
 ## `gflow data sync`
 
-Reconcile the local catalog's display names against Flow's own project-listing
-endpoint (`flow.projectInitialData`) — the source of the captions the media
-picker searches by. **Credit-free**: one listing GET per project (~0.5s,
-session-cookie auth); no generation surface is touched. **Writes by
+Reconcile the local catalog's display names against Flow's own project listings —
+the source of the captions the media picker searches by. On labs.google that is
+`flow.projectInitialData`; on flow.google.com it is the project page's `Zzl0ze` read
+(below). **Credit-free**: one listing read per project (~0.5s, session-cookie auth);
+no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
 **On flow.google.com: project titles, then captions and presence ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** Flow retired the labs
@@ -2512,8 +2513,14 @@ transaction, so a failure on any page or row changes nothing. It then syncs **me
 names and presence** exactly as the labs sync below does, project by project, but reads each
 project's contents from the project page's own listing (`Zzl0ze`) with a direct read and no
 browser, so one call per nameless project, credit-free. That listing carries each item's
-caption, and an item it no longer lists is ghost-marked when the listing is complete; an item in
-Flow's Trash still counts as present. The route follows the host Flow served:
+caption, and an item it no longer lists is ghost-marked only when the listing is known
+complete: no page marker anywhere in the reply and fewer records than the largest reply
+measured complete (377). Otherwise the captions are written, no ghost marks are set, and
+the run counts the project in `incomplete_projects` with a warning. In one measurement an
+item moved to Flow's Trash was still listed (so not ghost-marked); that is not guaranteed
+for every item. A project deleted in Flow (Flow answers status 5, not found) is skipped and
+counted in `projects_gone` with a warning; its rows are left as they are and the run does not
+fail. Like the labs sync, this sweep needs `GFLOW_CLI_WIRE_READS` on. The route follows the host Flow served:
 `GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
 last observed host is flow.google.com; otherwise the labs sync below runs.
 `--project` limits which catalog projects are written, and paging stops once
@@ -2531,7 +2538,9 @@ advice follows it. A profile with a recorded host does not get this hint.
   `route: "project_titles_wire"`, `media_route: "project_contents_wire"`,
   `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`, plus the labs
   sync's counts (`projects_visited`, `names_written`, `ghosts_marked`, `ghosts_cleared`,
-  `rows_still_nameless`, `failures`).
+  `rows_still_nameless`, `failures`), `projects_gone` and `incomplete_projects`. When the
+  sweep fails after the titles were written, the `--json` error carries those fields in
+  `error.sync_report`, so what was written is not lost.
   With `--dry-run`, `titles_written` counts the titles that would change; nothing
   is written. In text mode, `reading page N` goes to stderr for each page, unless
   text logs at INFO or DEBUG are on, which replace the progress lines and log no

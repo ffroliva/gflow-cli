@@ -183,11 +183,13 @@ _RPC_REFUSED = frozenset({3, 7, 16})
 
 # Named for what it signals (fall back to the browser), not as an error: hence N818.
 class WireReadUnavailable(Exception):  # noqa: N818
-    """The direct read cannot answer; the reason is all it carries (no body, no str(exc))."""
+    """The direct read cannot answer; the reason is all it carries (no body, no str(exc)),
+    plus, for ``RPC_ERROR``, Flow's numeric status codes."""
 
-    def __init__(self, reason: WireFallbackReason) -> None:
+    def __init__(self, reason: WireFallbackReason, codes: tuple[int, ...] = ()) -> None:
         super().__init__(reason.value)
         self.reason = reason
+        self.codes = codes
 
 
 @dataclass(frozen=True)
@@ -640,7 +642,7 @@ def _frame(text: str, profile_dir: Path, rpcid: str, event: str) -> object:
         _read_window(rpcid)[0][profile_dir] = (_clock() + _THROTTLE_DEFAULT_S, 429)
         detail = f"RPC status {_RPC_THROTTLED}"
         raise _throttled_error(429, _THROTTLE_DEFAULT_S, rpcid, detail)
-    raise WireReadUnavailable(WireFallbackReason.RPC_ERROR)
+    raise WireReadUnavailable(WireFallbackReason.RPC_ERROR, codes=tuple(codes))
 
 
 async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = None) -> object:

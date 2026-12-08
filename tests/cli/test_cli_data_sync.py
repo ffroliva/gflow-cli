@@ -422,6 +422,8 @@ def test_served_host_media_sync_reads_each_project_through_the_wire(
     from gflow_cli.services import project_title_sync
 
     _served("flow.google.com")
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
     monkeypatch.setattr(cli_data, "sync_titles_from_flow", _TitleSyncSpy())
     media_id, wf_id, project_id = (str(uuid.uuid4()) for _ in range(3))
     frame = [None, [[wf_id, None, None, ["Quiet lakeside", [1, 0], None, None, media_id],
@@ -613,3 +615,43 @@ def test_a_labs_wire_format_failure_under_an_explicit_host_keeps_its_hint(
 
     assert result.exit_code == 7, result.output
     assert "gflow credits" not in json.loads(result.stdout)["error"]["remediation_hint"]
+
+
+def test_a_failed_served_host_sweep_keeps_the_title_counts_in_its_json_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _served("flow.google.com")
+    _install_titles(monkeypatch, _TitleSyncSpy())
+    monkeypatch.setattr(
+        cli_data, "run_sync", _RunSyncSpy(raises=SyncPartialError("1 of 2", summary=_summary()))
+    )
+
+    result = CliRunner().invoke(main, ["data", "sync", "--names", "--profile", "default", "--json"])
+
+    assert result.exit_code == 34, result.output
+    report = json.loads(result.stdout)["error"]["sync_report"]
+    assert (report["titles_written"], report["projects_listed"], report["truncated"]) == (
+        3,
+        2198,
+        False,
+    )
+    assert report["names_written"] == 42
+
+
+def test_served_host_reports_gone_and_incomplete_projects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _served("flow.google.com")
+    _install_titles(monkeypatch, _TitleSyncSpy())
+    monkeypatch.setattr(
+        cli_data, "run_sync", _RunSyncSpy(_summary(projects_gone=2, incomplete_projects=1))
+    )
+
+    as_json = CliRunner().invoke(
+        main, ["data", "sync", "--names", "--profile", "default", "--json"]
+    )
+
+    payload = json.loads(as_json.stdout)
+    assert (payload["projects_gone"], payload["incomplete_projects"]) == (2, 1)
+    assert any("deleted" in w for w in payload["warnings"])
+    assert any("ghost" in w for w in payload["warnings"])

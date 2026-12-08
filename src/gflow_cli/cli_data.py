@@ -45,7 +45,13 @@ from gflow_cli.data.queries import (
 )
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import AuthExpiredError, DataStoreError, SyncPartialError, WireFormatError
+from gflow_cli.errors import (
+    AuthExpiredError,
+    DataStoreError,
+    GFlowError,
+    SyncPartialError,
+    WireFormatError,
+)
 from gflow_cli.observability import resolves_to_json
 
 # run_sync is bound in THIS module's namespace so tests can monkeypatch
@@ -1051,12 +1057,17 @@ class _WireListingClient:
     with no browser (#1815) and marshalled onto the loop like :class:`_ThreadSafeListingClient`.
     """
 
-    def __init__(self, loop: asyncio.AbstractEventLoop, profile_dir: Path) -> None:
+    def __init__(
+        self, loop: asyncio.AbstractEventLoop, profile_dir: Path, *, wire_reads: bool
+    ) -> None:
         self._loop = loop
         self._profile_dir = profile_dir
+        self._wire_reads = wire_reads
 
     def fetch_project_listing(self, project_id: str) -> Any:
-        read = read_project_contents_from_flow(self._profile_dir, project_id)
+        read = read_project_contents_from_flow(
+            self._profile_dir, project_id, wire_reads=self._wire_reads
+        )
         return asyncio.run_coroutine_threadsafe(read, self._loop).result(timeout=60.0)
 
 
@@ -1150,7 +1161,18 @@ async def _run_title_sync(
             f"{prefix}: {titles.projects_listed} project(s) listed in {titles.pages} page(s), "
             f"{titles.titles_written} title(s) written."
         )
-    adapter = _WireListingClient(asyncio.get_running_loop(), profile_dir)
+    adapter = _WireListingClient(
+        asyncio.get_running_loop(), profile_dir, wire_reads=settings.wire_reads
+    )
+    title_report = {
+        "mode": "titles_and_media",
+        "route": TITLE_SYNC_ROUTE,
+        "media_route": CONTENTS_ROUTE,
+        "projects_listed": titles.projects_listed,
+        "pages": titles.pages,
+        "titles_written": titles.titles_written,
+        "truncated": titles.truncated,
+    }
     db_path = _db_path()
 
     def _media_worker() -> Any:
@@ -1171,26 +1193,53 @@ async def _run_title_sync(
 
     try:
         media = await asyncio.to_thread(_media_worker)
-    except SyncPartialError as exc:
-        if (partial := getattr(exc, "summary", None)) is not None and not as_json:
+    except GFlowError as exc:
+        partial = getattr(exc, "summary", None)
+        if partial is not None and not as_json:
             _echo_sync_summary(partial, dry_run=dry_run)
+        # The titles (and any earlier projects) are already written: say so in the error.
+        exc.sync_report = {  # type: ignore[attr-defined]
+            **title_report,
+            **(_served_media_counts(partial) if partial is not None else {}),
+        }
         raise
+    warnings += _media_sync_warnings(media)
     if as_json:
         json_output.emit(
             {
                 **_sync_payload(media, dry_run=dry_run),
-                "mode": "titles_and_media",
-                "route": TITLE_SYNC_ROUTE,
-                "media_route": CONTENTS_ROUTE,
-                "projects_listed": titles.projects_listed,
-                "pages": titles.pages,
-                "titles_written": titles.titles_written,
-                "truncated": titles.truncated,
+                **_served_media_counts(media),
+                **title_report,
                 "warnings": warnings,
             }
         )
         return
+    for warning in _media_sync_warnings(media):
+        click.echo(f"Warning: {warning}", err=True)
     _echo_sync_summary(media, dry_run=dry_run)
+
+
+def _served_media_counts(summary: Any) -> dict[str, Any]:
+    counts = _sync_payload(summary, dry_run=False)
+    del counts["status"], counts["dry_run"]
+    counts["projects_gone"] = getattr(summary, "projects_gone", 0)
+    counts["incomplete_projects"] = getattr(summary, "incomplete_projects", 0)
+    return counts
+
+
+def _media_sync_warnings(summary: Any) -> list[str]:
+    warnings: list[str] = []
+    if gone := getattr(summary, "projects_gone", 0):
+        warnings.append(
+            f"{gone} project(s) were deleted in Flow and were skipped; their catalog rows are "
+            "left as they are."
+        )
+    if incomplete := getattr(summary, "incomplete_projects", 0):
+        warnings.append(
+            f"{incomplete} project(s) returned a listing gflow cannot prove complete; their "
+            "captions were written but no ghost marks were set."
+        )
+    return warnings
 
 
 async def _run_data_sync(

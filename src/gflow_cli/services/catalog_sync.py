@@ -84,6 +84,19 @@ _MARKER_WALK_MAX_DEPTH = 16
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
+# The largest Zzl0ze reply measured complete (377 records, 2026-12-08, #1815). One this size
+# or larger may be a first page, so absence in it proves nothing: it is not called complete.
+ZZL0ZE_LARGEST_MEASURED = 377
+
+
+class ProjectGone(Exception):  # noqa: N818
+    """Flow answers that the project does not exist (deleted in Flow): skipped, not failed."""
+
+    def __init__(self, project_id: str) -> None:
+        super().__init__(project_id)
+        self.project_id = project_id
+
+
 @dataclass(frozen=True)
 class ListingParse:
     """Parsed view of one project listing.
@@ -112,6 +125,10 @@ class SyncSummary:
     failures: tuple[tuple[str, Exception], ...]
     #: Ghost-marked rows un-tombstoned because their media reappeared.
     ghosts_cleared: int = 0
+    #: Projects Flow says no longer exist: skipped, never ghost-marked (#1815).
+    projects_gone: int = 0
+    #: Projects with absent rows whose listing was not known complete, so no ghost marks.
+    incomplete_projects: int = 0
 
 
 def _has_pagination_marker(node: Any, depth: int = 0) -> bool:
@@ -266,7 +283,7 @@ def parse_project_listing(payload: dict[str, Any]) -> ListingParse:
 def _uuids(values: Sequence[Any]) -> tuple[set[str], int]:
     """(the values that are media UUIDs, how many others were not None)."""
     good = {v for v in values if isinstance(v, str) and is_media_uuid(v)}
-    return good, sum(1 for v in values if v is not None and v not in good)
+    return good, sum(1 for v in values if v is not None and not (isinstance(v, str) and v in good))
 
 
 def parse_project_contents(frame: Any) -> ListingParse:
@@ -276,9 +293,10 @@ def parse_project_contents(frame: Any) -> ListingParse:
     primary_media_id, …], project_id]``: for an image the item id is the id gflow records as
     its workflow id and the primary media id its media id, for a video the other way round,
     so both ids are named and present. Slot 2 holds media records keyed by media id at 0. A
-    trashed item (``archived``) still exists in Flow and counts as present. No page token has
-    been observed; a top-level string is where one would be, so it makes the listing
-    incomplete. Raises ``ValueError`` on any other shape.
+    trashed item was still listed in the one measurement. No page token has been observed;
+    the listing is called complete only when no top-level slot is a string (where a token
+    would be), no page-marker key appears anywhere, and it holds fewer records than
+    :data:`ZZL0ZE_LARGEST_MEASURED`. Raises ``ValueError`` on any other shape.
     """
     slots = cast("list[Any]", frame) if isinstance(frame, list) else None
     if (
@@ -307,7 +325,9 @@ def parse_project_contents(frame: Any) -> ListingParse:
     return ListingParse(
         names=names,
         present=frozenset(present),
-        complete=not any(isinstance(x, str) for x in slots),
+        complete=not any(isinstance(x, str) for x in slots)
+        and not _has_pagination_marker(slots)
+        and max(len(slots[1] or []), len(slots[2] or [])) < ZZL0ZE_LARGEST_MEASURED,
         dropped=dropped,
     )
 
@@ -339,6 +359,75 @@ def ensure_prompts_stored(settings: Any) -> None:
                 "Set GFLOW_CLI_HISTORY_PROMPTS=store to allow storing prompt-derived display names."
             ),
         )
+
+
+@dataclass(frozen=True)
+class _ProjectCounts:
+    names: int
+    ghosts: int
+    cleared: int
+    nameless: int
+    absent_unproven: bool
+
+
+def _apply_project(
+    repo: Any, profile_name: str, project_id: str, row: Any, parsed: ListingParse, *, dry_run: bool
+) -> _ProjectCounts:
+    """Write one project's names, ghost marks and cleared ghosts from its parsed listing."""
+    # Mass-tombstone guard (shape-drift defense): ghost-marking requires a
+    # complete listing AND at least one present UUID. A Flow shape drift
+    # that hides media[] must not tombstone entire projects; a genuinely
+    # emptied project's rows stay nameless and retry harmlessly.
+    may_ghost = parsed.complete and bool(parsed.present)
+
+    # Un-ghost on reappearance: presence is definitive evidence of
+    # existence (complete or not), so any ghost-marked row of this project
+    # whose UUID is back in media[] gets its tombstone cleared. Cleared
+    # rows that are still nameless re-enter the work list next run — they
+    # are no longer excluded; this pass never tries to name them.
+    project_cleared = 0
+    for ghost_id in repo.list_missing_remote_media(profile_name, project_id):
+        if ghost_id in parsed.present and (
+            True if dry_run else repo.clear_missing_remote(profile_name, ghost_id)
+        ):
+            project_cleared += 1
+
+    project_names = 0
+    project_ghosts = 0
+    project_nameless = 0
+    absent_unproven = False
+    for media_id in row.media_ids:
+        named = media_id in parsed.names
+        if named and (
+            True
+            if dry_run
+            else repo.set_asset_display_name(
+                profile_name, media_id, parsed.names[media_id], source="sync"
+            )
+        ):
+            project_names += 1
+        # Absence proves nothing on a partial listing — ghost-mark ONLY
+        # when the listing is complete and yielded present UUIDs.
+        ghost = may_ghost and media_id not in parsed.present
+        if ghost and (True if dry_run else repo.mark_asset_missing_remote(profile_name, media_id)):
+            project_ghosts += 1
+        if not named and not ghost:
+            project_nameless += 1
+        if not parsed.complete and media_id not in parsed.present:
+            absent_unproven = True
+    log.info(
+        "sync.project_done",
+        project_id=project_id,
+        names=project_names,
+        ghosts=project_ghosts,
+        ghosts_cleared=project_cleared,
+        still_nameless=project_nameless,
+        dropped=parsed.dropped,
+        complete=parsed.complete,
+    )
+    return _ProjectCounts(
+        project_names, project_ghosts, project_cleared, project_nameless, absent_unproven
+    )
 
 
 def run_sync(
@@ -413,6 +502,8 @@ def run_sync(
     names_written = 0
     ghosts_marked = 0
     ghosts_cleared = 0
+    projects_gone = 0
+    incomplete_projects = 0
     rows_still_nameless = 0
     failures: list[tuple[str, Exception]] = []
 
@@ -425,6 +516,11 @@ def run_sync(
         log.info("sync.project_started", project_id=project_id, index=index, total=len(work))
         try:
             parsed = _read_listing(client, project_id, parse_listing)
+        except ProjectGone:
+            # Deleted in Flow: nothing to name, and its rows are left as they are (#1815).
+            projects_gone += 1
+            log.info("sync.project_gone", project_id=project_id)
+            continue
         except (WafRejectionError, AuthExpiredError):
             # Systemic failures abort the whole run, propagated raw. WAF 403:
             # continuing escalates the WAF score. Auth expiry: every later
@@ -436,60 +532,12 @@ def run_sync(
             log.info("sync.project_failed", project_id=project_id, error=type(exc).__name__)
             continue
 
-        # Mass-tombstone guard (shape-drift defense): ghost-marking requires a
-        # complete listing AND at least one present UUID. A Flow shape drift
-        # that hides media[] must not tombstone entire projects; a genuinely
-        # emptied project's rows stay nameless and retry harmlessly.
-        may_ghost = parsed.complete and bool(parsed.present)
-
-        # Un-ghost on reappearance: presence is definitive evidence of
-        # existence (complete or not), so any ghost-marked row of this project
-        # whose UUID is back in media[] gets its tombstone cleared. Cleared
-        # rows that are still nameless re-enter the work list next run — they
-        # are no longer excluded; this pass never tries to name them.
-        project_cleared = 0
-        for ghost_id in repo.list_missing_remote_media(profile_name, project_id):
-            if ghost_id in parsed.present and (
-                True if dry_run else repo.clear_missing_remote(profile_name, ghost_id)
-            ):
-                project_cleared += 1
-
-        project_names = 0
-        project_ghosts = 0
-        project_nameless = 0
-        for media_id in row.media_ids:
-            named = media_id in parsed.names
-            if named and (
-                True
-                if dry_run
-                else repo.set_asset_display_name(
-                    profile_name, media_id, parsed.names[media_id], source="sync"
-                )
-            ):
-                project_names += 1
-            # Absence proves nothing on a partial listing — ghost-mark ONLY
-            # when the listing is complete and yielded present UUIDs.
-            ghost = may_ghost and media_id not in parsed.present
-            if ghost and (
-                True if dry_run else repo.mark_asset_missing_remote(profile_name, media_id)
-            ):
-                project_ghosts += 1
-            if not named and not ghost:
-                project_nameless += 1
-        names_written += project_names
-        ghosts_marked += project_ghosts
-        ghosts_cleared += project_cleared
-        rows_still_nameless += project_nameless
-        log.info(
-            "sync.project_done",
-            project_id=project_id,
-            names=project_names,
-            ghosts=project_ghosts,
-            ghosts_cleared=project_cleared,
-            still_nameless=project_nameless,
-            dropped=parsed.dropped,
-            complete=parsed.complete,
-        )
+        counts = _apply_project(repo, profile_name, project_id, row, parsed, dry_run=dry_run)
+        names_written += counts.names
+        ghosts_marked += counts.ghosts
+        ghosts_cleared += counts.cleared
+        rows_still_nameless += counts.nameless
+        incomplete_projects += counts.absent_unproven
 
     summary = SyncSummary(
         projects_visited=len(work),
@@ -498,6 +546,8 @@ def run_sync(
         rows_still_nameless=rows_still_nameless,
         failures=tuple(failures),
         ghosts_cleared=ghosts_cleared,
+        projects_gone=projects_gone,
+        incomplete_projects=incomplete_projects,
     )
     log.info(
         "sync.summary",

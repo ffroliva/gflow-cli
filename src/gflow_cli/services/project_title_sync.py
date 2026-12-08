@@ -38,6 +38,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.profile_store import refuse_if_account_mismatch
+from gflow_cli.services.catalog_sync import ProjectGone
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Sequence
@@ -52,6 +53,7 @@ log = structlog.get_logger(__name__)
 
 # 50 pages of 100 is 5,000 projects; a listing longer than that is reported as truncated.
 MAX_TITLE_PAGES = 50
+_RPC_NOT_FOUND = 5
 ROUTE = "project_titles_wire"
 CONTENTS_ROUTE = "project_contents_wire"
 
@@ -174,7 +176,15 @@ async def sync_project_titles(
 
 
 def _unavailable(reason: WireFallbackReason, route: str = ROUTE) -> GFlowError:
-    detail = f"The direct project listing read is unavailable ({reason.value}); nothing changed."
+    if route == CONTENTS_ROUTE:  # mid-sweep: titles and earlier projects are already saved
+        detail = (
+            f"The direct project contents read is unavailable ({reason.value}); this project "
+            "was not synced, and what earlier steps wrote is kept."
+        )
+    else:
+        detail = (
+            f"The direct project listing read is unavailable ({reason.value}); nothing changed."
+        )
     if reason in flow_wire.AUTH_REASONS:
         return AuthExpiredError(
             detail,
@@ -262,10 +272,22 @@ async def sync_titles_from_flow(
         )
 
 
-async def read_project_contents_from_flow(profile_dir: Path, project_id: str) -> object:
-    """One project's ``Zzl0ze`` frame over ``flow_wire`` (#1815); failures as for the titles."""
+async def read_project_contents_from_flow(
+    profile_dir: Path, project_id: str, *, wire_reads: bool
+) -> object:
+    """One project's ``Zzl0ze`` frame over ``flow_wire`` (#1815); failures as for the titles.
+
+    Flow's status 5 (the project was deleted in Flow, measured 2026-12-08) raises
+    :class:`~gflow_cli.services.catalog_sync.ProjectGone`, which the sweep skips."""
+    if not wire_reads:
+        raise _unavailable(WireFallbackReason.DISABLED, CONTENTS_ROUTE)
     with _typed_wire_errors(profile_dir, CONTENTS_ROUTE):
-        return await flow_wire.read_project_contents(profile_dir, project_id)
+        try:
+            return await flow_wire.read_project_contents(profile_dir, project_id)
+        except WireReadUnavailable as exc:
+            if set(exc.codes) == {_RPC_NOT_FOUND}:
+                raise ProjectGone(project_id) from None
+            raise
 
 
 @contextmanager
