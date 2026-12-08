@@ -7,8 +7,10 @@ counter would report zero silently; these tests fail instead.
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import importlib.util
+import json
 import subprocess
 import sys
 from collections import Counter
@@ -25,6 +27,7 @@ from playwright.async_api import APIRequestContext, BrowserType
 from gflow_cli import cli_doctor
 from gflow_cli.api import flow_wire
 from gflow_cli.config import get_settings, reset_settings
+from gflow_cli.errors import DataStoreError
 
 _ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
@@ -46,29 +49,33 @@ _REPLY = (
 
 
 def test_classify_names_each_flow_endpoint_and_skips_the_rest() -> None:
+    classify = counter.classify
     body = "f.req=" + quote('[[["nprQif","[]",null,"generic"]]]')
-    assert counter.classify(f"{_BE}?rpcids=nzlxg&bl=x") == "batchexecute:nzlxg"
-    assert counter.classify(_BE, body) == "batchexecute:nprQif"
-    assert counter.classify(_BE, "f.req=garbage") == "batchexecute:?"
-    assert counter.classify(_BE, "f.req=" + quote('{"a": 1}')) == "batchexecute:?"
-    sandbox = "https://aisandbox-pa.googleapis.com/v1/projects/p/flowMedia:batchGenerateImages"
-    assert (
-        counter.classify(sandbox, "{}") == "aisandbox:/v1/projects/p/flowMedia:batchGenerateImages"
-    )
+    assert classify(f"{_BE}?rpcids=nzlxg&bl=x", "POST") == "batchexecute:nzlxg"
+    assert classify(_BE, "POST", body) == "batchexecute:nprQif"
+    assert classify(_BE, "POST", "f.req=garbage") == "batchexecute:?"
+    assert classify(_BE, "POST", "f.req=" + quote('{"a": 1}')) == "batchexecute:?"
     trpc = "https://labs.google/fx/api/trpc/project.createProject"
-    assert counter.classify(trpc, "{}") == "trpc:project.createProject"
-    assert counter.classify("https://flow.google.com/", None, "document") == "get:flow.google.com/"
+    assert classify(trpc, "POST", "{}") == "trpc:project.createProject"
+    assert classify("https://flow.google.com/", "GET", None, "document") == "get:flow.google.com/"
+    session = "https://labs.google/fx/api/auth/session"
+    assert classify(session) == "get:labs.google/fx/api/auth/session"
+    # labelled by method, not by whether a body was sent
+    assert classify("https://flow.google.com/x/upload", "POST") == "post:flow.google.com/x/upload"
+    assert classify("https://flow.google.com/app.js", "GET", None, "script") is None
+    assert classify("https://www.gstatic.com/x.js", "GET", None, "script") is None
+    assert classify("https://evil.example/flow.google.com", "GET", None, "document") is None
+
+
+def test_keys_carry_no_project_or_account_id() -> None:
+    project = "0bf45d87-0de0-4b74-a168-b8d405a034ff"
+    sandbox = f"https://aisandbox-pa.googleapis.com/v1/projects/{project}/agentInfo"
     assert (
-        counter.classify("https://labs.google/fx/api/auth/session")
-        == "get:labs.google/fx/api/auth/session"
+        counter.classify(sandbox, "PATCH", "{}")
+        == "aisandbox:patch:/v1/projects/<project>/agentInfo"
     )
-    assert (
-        counter.classify("https://flow.google.com/x/upload", "data")
-        == "post:flow.google.com/x/upload"
-    )
-    assert counter.classify("https://flow.google.com/app.js", None, "script") is None
-    assert counter.classify("https://www.gstatic.com/x.js", None, "script") is None
-    assert counter.classify("https://evil.example/flow.google.com", None, "document") is None
+    page = f"https://flow.google.com/project/{project}"
+    assert counter.classify(page, "GET", None, "document") == "get:flow.google.com/project/<id>"
 
 
 @pytest.fixture
@@ -78,7 +85,7 @@ def seams(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         BrowserType, "launch_persistent_context", BrowserType.launch_persistent_context
     )
-    for name in ("fetch", "get", "post"):
+    for name in counter._API_METHODS:
         monkeypatch.setattr(APIRequestContext, name, getattr(APIRequestContext, name))
 
 
@@ -117,29 +124,52 @@ async def test_a_counting_failure_never_breaks_the_request(
         # a streamed body: reading request.content raises httpx.RequestNotRead
         reply = await client.post(f"{_BE}?rpcids=nzlxg", content=stream())
     assert reply.text == "ok"
-    assert counts == Counter()
+    assert counts == Counter({"uncounted": 1})
     assert "request not counted (RequestNotRead)" in capsys.readouterr().err
 
 
-async def test_the_request_api_is_counted(seams: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake(self: APIRequestContext, *args: Any, **kw: Any) -> str:
-        return "reply"
+class _Impl:
+    """Playwright's implementation side: the generated APIRequestContext methods (the real
+    dispatch under test) each call the method of the same name here."""
 
-    for name in ("fetch", "get", "post"):
-        monkeypatch.setattr(APIRequestContext, name, fake)
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        async def call(*_a: Any, **_k: Any) -> str:
+            self.calls.append(name)
+            return "reply"
+
+        return call
+
+
+async def test_every_request_api_method_is_counted(seams: None) -> None:
     counts: Counter[str] = Counter()
     counter._install(counts)
-    api: Any = object.__new__(APIRequestContext)
+    impl = _Impl(asyncio.get_running_loop())
+    api = APIRequestContext(impl)  # real generated methods, fake implementation
+    sandbox = "https://aisandbox-pa.googleapis.com/v1/projects/p1/agentInfo"
 
     assert await api.get("https://labs.google/fx/api/auth/session") == "reply"
     assert await api.post(f"{_BE}?rpcids=ogiZ0b", data="f.req=x") == "reply"
-    await api.fetch(SimpleNamespace(url="https://flow.google.com/p"), method="POST")
+    assert await api.patch(sandbox, data="{}") == "reply"
+    await api.fetch("https://flow.google.com/p", method="POST")
+    await api.put("https://flow.google.com/p")
+    await api.delete("https://flow.google.com/p")
+    await api.head("https://flow.google.com/p")
     await api.get("https://lh3.googleusercontent.com/image")
+
+    assert impl.calls == ["get", "post", "patch", "fetch", "put", "delete", "head", "get"]
     assert counts == Counter(
         {
             "api get:labs.google/fx/api/auth/session": 1,
             "api batchexecute:ogiZ0b": 1,
+            "api aisandbox:patch:/v1/projects/<project>/agentInfo": 1,
             "api post:flow.google.com/p": 1,
+            "api put:flow.google.com/p": 1,
+            "api delete:flow.google.com/p": 1,
+            "api head:flow.google.com/p": 1,
         }
     )
 
@@ -157,6 +187,7 @@ async def test_a_browser_context_counts_flow_requests(
     class _Request:
         def __init__(self, url: str, resource_type: str) -> None:
             self.url, self.resource_type, self.post_data = url, resource_type, None
+            self.method = "POST" if resource_type == "fetch" else "GET"
 
     async def fake_launch(self: BrowserType, *args: Any, **kw: Any) -> _Context:
         return _Context()
@@ -177,6 +208,14 @@ def test_doctor_with_findings_keeps_exit_33(seams: None, monkeypatch: pytest.Mon
     )
     monkeypatch.setattr(cli_doctor, "_render_text", lambda _report: None)
     assert counter.run_counted(["doctor"], Counter()) == 33
+
+
+def test_a_gflow_error_keeps_its_exit_code(seams: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise DataStoreError("catalog unreadable")
+
+    monkeypatch.setattr(cli_doctor, "run_all", boom)
+    assert counter.run_counted(["doctor"], Counter()) == 16
 
 
 def test_a_bare_system_exit_is_exit_0(seams: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -204,6 +243,26 @@ def test_a_timeout_is_recorded_and_the_child_gets_the_profile(
     assert seen["GFLOW_CLI_PROFILE"] == "probe"
 
 
+def test_results_are_written_after_each_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    written: list[list[str]] = []
+
+    def fake_measure(command: str, out: Path, profile: str) -> dict[str, Any]:
+        results = tmp_path / "results.json"
+        written.append(list(json.loads(results.read_text())) if results.exists() else [])
+        return {"exit": 0, "counts": {}}
+
+    monkeypatch.setattr(counter, "measure", fake_measure)
+    monkeypatch.setattr(
+        sys, "argv", ["m", "--profile", "probe", "--skip-image", "--out-dir", str(tmp_path)]
+    )
+    monkeypatch.setattr(counter, "refuse_patchright", lambda: None)
+    assert counter.main() == 0
+    assert written[1] == ["credits user --profile <profile> --json"]
+    assert len(json.loads((tmp_path / "results.json").read_text())) == len(written)
+
+
 def test_patchright_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GFLOW_CLI_BROWSER_ENGINE", "patchright")
     reset_settings()
@@ -220,8 +279,13 @@ def test_render_separates_the_routes() -> None:
         {
             "credits user": {
                 "exit": 0,
-                "counts": {"direct batchexecute:nzlxg": 1, "api get:x": 2, "browser launches": 1},
+                "counts": {
+                    "direct batchexecute:nzlxg": 1,
+                    "api get:x": 2,
+                    "browser launches": 1,
+                    "uncounted": 3,
+                },
             }
         }
     )
-    assert "| `credits user` | 0 | 1 | 2 | 0 |" in table
+    assert "| `credits user` | 0 | 1 | 2 | 0 | 3 |" in table

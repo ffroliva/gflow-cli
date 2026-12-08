@@ -5,16 +5,18 @@ window) start empty, as they do for a user. The child wraps three seams and runs
 
 * ``httpx.AsyncClient.send``: every direct request gflow makes (the wire reads, the direct
   HTTP generation route). Route ``direct``.
-* ``APIRequestContext.fetch`` / ``get`` / ``post``: requests gflow sends through
-  Playwright's request API (``page.request``, ``context.request``), which share the
-  browser's cookies but are not seen by a context's ``request`` event. Route ``api``.
+* every ``APIRequestContext`` method (fetch, get, post, patch, put, delete, head):
+  requests gflow sends through Playwright's request API (``page.request``,
+  ``context.request``), which share the browser's cookies but are not seen by a context's
+  ``request`` event. Route ``api``.
 * ``BrowserType.launch_persistent_context``: a ``request`` listener on every browser context
   gflow opens. Route ``browser``; it mixes the calls Flow's own page code sends with gflow's
   own in-page calls (``page.evaluate`` fetches, the page-side project create).
 
 Only Flow endpoints are counted (batchexecute, aisandbox-pa, the tRPC API, any other Flow
-path, labelled by method and path); static assets loaded by a page are not. Nothing here
-blocks or alters a request, and a counting failure never reaches the command.
+path, labelled by method and path, ids replaced); static assets loaded by a page are not.
+Nothing here blocks or alters a request. A request that cannot be read is counted as
+``uncounted`` and reported on stderr, never raised into the command.
 
 Only the Playwright engine is wrapped: under ``GFLOW_CLI_BROWSER_ENGINE=patchright`` the
 script refuses to run rather than report zero browser requests.
@@ -30,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -44,6 +47,11 @@ import httpx
 _COUNTS_ENV = "GFLOW_MEASURE_READS_OUT"
 _FLOW_HOSTS = ("flow.google.com", "labs.google", "aisandbox-pa.googleapis.com")
 _STATIC_TYPES = frozenset({"script", "stylesheet", "image", "font", "media", "manifest"})
+# Every method of Playwright's request API: each generated method calls its own
+# implementation, so wrapping only fetch would miss a page.request.patch (#1801 review).
+_API_METHODS = ("fetch", "get", "post", "patch", "put", "delete", "head")
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_PROJECT_SEGMENT = re.compile(r"(/projects/)[^/:]+")
 
 # One typical run of each read-heavy command (#1801). {p} is the profile name.
 COMMANDS: tuple[str, ...] = (
@@ -65,7 +73,15 @@ def _rpcids_in_body(body: str) -> str:
         return "?"
 
 
-def classify(url: str, body: str | None = None, resource_type: str | None = None) -> str | None:
+def _path(path: str) -> str:
+    """The path with project and other ids replaced, so keys are safe to paste and do not
+    split per project."""
+    return _UUID.sub("<id>", _PROJECT_SEGMENT.sub(r"\g<1><project>", path))
+
+
+def classify(
+    url: str, method: str = "GET", body: str | None = None, resource_type: str | None = None
+) -> str | None:
     """A stable key for one Flow request, or None when it is not a Flow endpoint."""
     parts = urlsplit(url)
     host = parts.hostname or ""
@@ -77,15 +93,15 @@ def classify(url: str, body: str | None = None, resource_type: str | None = None
             rpcids = _rpcids_in_body(body)
         return f"batchexecute:{rpcids or '?'}"
     if host.startswith("aisandbox-pa"):
-        return f"aisandbox:{parts.path}"
+        return f"aisandbox:{method.lower()}:{_path(parts.path)}"
     if "/api/trpc/" in parts.path:
         return f"trpc:{parts.path.split('/api/trpc/', 1)[1]}"
     if resource_type in _STATIC_TYPES:
         return None
-    return f"{'post' if body else 'get'}:{host}{parts.path}"
+    return f"{method.lower()}:{host}{_path(parts.path)}"
 
 
-def _safely(count: Callable[[], None]) -> None:
+def _safely(count: Callable[[], None], counts: Counter[str]) -> None:
     """Run one counting step; an unreadable request is reported, never raised into the command.
 
     Expected: a body that is not text or not the expected JSON (``ValueError``, incl.
@@ -95,6 +111,7 @@ def _safely(count: Callable[[], None]) -> None:
     try:
         count()
     except (ValueError, LookupError, TypeError, httpx.RequestNotRead) as exc:
+        counts["uncounted"] += 1  # in the table too, so a low count cannot pass for a real one
         print(f"measure_flow_reads: request not counted ({type(exc).__name__})", file=sys.stderr)
 
 
@@ -107,10 +124,10 @@ def _install(counts: Counter[str]) -> None:
     async def counted_send(self: httpx.AsyncClient, request: httpx.Request, **kw: Any) -> Any:
         def count() -> None:
             body = None if request.method == "GET" else request.content.decode("utf-8", "replace")
-            if key := classify(str(request.url), body):
+            if key := classify(str(request.url), request.method, body):
                 counts[f"direct {key}"] += 1
 
-        _safely(count)
+        _safely(count, counts)
         return await send(self, request, **kw)
 
     def counted_api(name: str) -> Any:
@@ -120,13 +137,13 @@ def _install(counts: Counter[str]) -> None:
             def count() -> None:
                 target: Any = args[0] if args else kw.get("url", kw.get("url_or_request"))
                 url = target if isinstance(target, str) else target.url
-                method = kw.get("method") or {"post": "POST"}.get(name, "GET")
+                method = (kw.get("method") or ("GET" if name == "fetch" else name)).upper()
                 data = kw.get("data") or kw.get("form") or kw.get("multipart")
-                body = None if method == "GET" else str(data or "") or "-"
-                if key := classify(url, body):
+                body = str(data) if data else None
+                if key := classify(url, method, body):
                     counts[f"api {key}"] += 1
 
-            _safely(count)
+            _safely(count, counts)
             return await original(self, *args, **kw)
 
         return wrapper
@@ -138,17 +155,17 @@ def _install(counts: Counter[str]) -> None:
 
         def on_request(req: Any) -> None:
             def count() -> None:
-                if key := classify(req.url, req.post_data, req.resource_type):
+                if key := classify(req.url, req.method, req.post_data, req.resource_type):
                     counts[f"browser {key}"] += 1
 
-            _safely(count)
+            _safely(count, counts)
 
         context.on("request", on_request)
         counts["browser launches"] += 1
         return context
 
     httpx.AsyncClient.send = counted_send  # type: ignore[method-assign]
-    for name in ("fetch", "get", "post"):
+    for name in _API_METHODS:
         setattr(APIRequestContext, name, counted_api(name))
     BrowserType.launch_persistent_context = counted_launch  # type: ignore[method-assign]
 
@@ -188,7 +205,10 @@ def measure(command: str, out: Path, profile: str, timeout: float = 600) -> dict
 
 
 def render(results: dict[str, dict[str, Any]]) -> str:
-    lines = ["| command | exit | direct | api | browser | requests |", "|---|---|---|---|---|---|"]
+    lines = [
+        "| command | exit | direct | api | browser | uncounted | requests |",
+        "|---|---|---|---|---|---|---|",
+    ]
     for command, result in results.items():
         counts: dict[str, int] = result["counts"]
 
@@ -202,7 +222,7 @@ def render(results: dict[str, dict[str, Any]]) -> str:
         detail = ", ".join(f"{k} x{n}" for k, n in sorted(counts.items())) or "none"
         lines.append(
             f"| `{command}` | {result['exit']} | {total('direct')} | {total('api')} "
-            f"| {total('browser')} | {detail} |"
+            f"| {total('browser')} | {counts.get('uncounted', 0)} | {detail} |"
         )
     return "\n".join(lines)
 
