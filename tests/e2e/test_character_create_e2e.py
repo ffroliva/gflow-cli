@@ -873,8 +873,7 @@ def test_character_create_names_every_slot_without_a_media_id(e2e_env: RedactedE
             os.environ.get(_FACE_ENV, _DEFAULT_FACE_PROMPT),
             "--body-prompt",
             "full body of the same woman, standing, plain studio background",
-            "--locale",
-            os.environ.get(_LOCALE_ENV, _DEFAULT_LOCALE),
+            # No --locale: flow.google.com's character editor refuses it with exit 36 (#1587).
             "--profile",
             env["GFLOW_CLI_PROFILE"],
             "--json",
