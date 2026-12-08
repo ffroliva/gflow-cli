@@ -848,13 +848,14 @@ def test_character_create_attaches_voice_and_personality(e2e_env: RedactedEnv) -
 # ---------------------------------------------------------------------------
 
 
-def test_character_create_names_every_slot_without_a_media_id(e2e_env: RedactedEnv) -> None:
+def test_character_create_reads_every_slot_media_id(e2e_env: RedactedEnv) -> None:
     """Live face + body ``character create`` (2 image generations, zero credits).
 
-    On an account served flow.google.com, gflow cannot read a workflow's media id
-    from the labs listing yet (#1811). Whatever the host, every generated slot must
-    either carry a media id or be named by a ``character_media_unread`` warning in
-    ``--json``; an empty id with no warning is the silent failure this guards.
+    The labs listing answers 401/404 on an account served flow.google.com, so each
+    workflow's primary media id is read from ``Zzl0ze`` there (#1811). Both slots must
+    come back with their own media id and a downloaded file, and no
+    ``character_media_unread`` warning; an empty id is the failure this guards. The
+    character is moved to Flow's Trash afterwards.
     """
     _require_character_optin()
     project_id = _require_project()
@@ -874,8 +875,6 @@ def test_character_create_names_every_slot_without_a_media_id(e2e_env: RedactedE
             "--body-prompt",
             "full body of the same woman, standing, plain studio background",
             # No --locale: flow.google.com's character editor refuses it with exit 36 (#1587).
-            "--profile",
-            env["GFLOW_CLI_PROFILE"],
             "--json",
         ],
         env=env,
@@ -886,18 +885,26 @@ def test_character_create_names_every_slot_without_a_media_id(e2e_env: RedactedE
         f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
     )
     payload = _parse_json_stdout(result, "character create")
-    created = payload["character"]
-    assert isinstance(created, dict)
-    workflow_ids = cast("list[str]", created["workflow_ids"])
-    media_ids = cast("list[str]", created["primary_media_ids"])
-    assert len(workflow_ids) == len(media_ids) == 2, created
-    warned = {
-        w["slot"]: w["workflow_id"]
-        for w in cast("list[dict[str, str]]", payload.get("warnings", []))
-        if w.get("type") == "character_media_unread"
-    }
-    for slot, workflow_id, media_id in zip(("face", "body"), workflow_ids, media_ids, strict=True):
-        if media_id:
-            assert slot not in warned, f"{slot} has a media id and a warning: {payload}"
-        else:
-            assert warned.get(slot) == workflow_id, f"{slot} media id empty, no warning: {payload}"
+    created = cast("dict[str, object]", payload["character"])
+    try:
+        media_ids = cast("list[str]", created["primary_media_ids"])
+        paths = cast("list[str | None]", created["image_paths"])
+        assert "warnings" not in payload, f"a slot's media id was not read: {payload}"
+        assert len(media_ids) == 2 and all(media_ids), created
+        assert media_ids[0] != media_ids[1], f"the body took the face's media id: {created}"
+        assert all(p and Path(p).is_file() for p in paths), f"a slot has no local file: {created}"
+    finally:
+        removed = _run_gflow(
+            [
+                "character",
+                "rm",
+                "--project",
+                project_id,
+                "--id",
+                str(created["entity_id"]),
+                "--yes",
+            ],
+            env,
+            _CREATE_TIMEOUT_S,
+        )
+        assert removed.returncode == 0, f"cleanup failed: {removed.stderr[-500:]}"

@@ -74,8 +74,7 @@ async def _commit_slot(
             "workflow_id": workflow_id,
             "message": (
                 f"the {slot} image was generated and bound to the character in Flow, but "
-                "gflow could not read its media id, so it was not saved locally; on an "
-                "account served flow.google.com, gflow cannot read a workflow's media id yet."
+                "gflow could not read its media id, so it was not saved locally."
             ),
         }
     )

@@ -45,6 +45,28 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 
+def _labs_primary_media_id(listing: JsonObject, workflow_id: str) -> str | None:
+    """*workflow_id*'s ``metadata.primaryMediaId`` in a ``projectInitialData`` listing."""
+    contents = _unwrap_trpc(listing).get("projectContents")
+    if not isinstance(contents, dict):
+        return None
+    raw_workflows = cast("JsonObject", contents).get("workflows")
+    if not isinstance(raw_workflows, list):
+        return None
+    for entry in cast("list[object]", raw_workflows):
+        if not isinstance(entry, dict) or cast("JsonObject", entry).get("name") != workflow_id:
+            continue
+        metadata = cast("JsonObject", entry).get("metadata")
+        media = (
+            cast("JsonObject", metadata).get("primaryMediaId")
+            if isinstance(metadata, dict)
+            else None
+        )
+        if isinstance(media, str) and media:
+            return media
+    return None
+
+
 class CharacterSurface(MediaEditSurface):
     """Character surface: character entities and character image generation."""
 
@@ -369,19 +391,40 @@ class CharacterSurface(MediaEditSurface):
         except Exception as e:
             await self._raise_with_incident(e, phase="character_generation")
 
+    async def _zzl0ze_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
+        media_id = (await self._read_migrated_project(project_id)).primary_media_ids.get(
+            workflow_id
+        )
+        if media_id is None:
+            logger.warning(
+                "character.workflow_media_unlisted",
+                project_id=project_id,
+                workflow_id=workflow_id,
+            )
+        return media_id
+
     async def _workflow_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
         """Flow's own ``metadata.primaryMediaId`` for *workflow_id*, or ``None``.
 
         Read from the project listing rather than inferred, because inferring it
         is what corrupted a body workflow: the entity exposes one thumbnail id,
         and reusing it across slots wrote the portrait's media onto the body.
-        Best-effort — a listing fault leaves the caller to fall back. The listing
-        is a labs read: on an account served flow.google.com it answers 404, and
-        no served-host read is known to carry the id yet (#1811). The saga reports
-        the resulting empty id to the user as a ``character_media_unread`` warning.
+        Best-effort — a listing fault leaves the caller to fall back. The labs
+        listing answers 401/404 on an account served flow.google.com; there, and
+        under ``flow_host=flow.google.com``, the id comes from ``Zzl0ze``'s item
+        slot instead (#1811), as :meth:`_list_characters` routes. When neither read
+        yields it, the saga reports the empty id as a ``character_media_unread``
+        warning.
         """
         try:
-            listing = await self.fetch_project_listing(project_id)
+            if self.settings.flow_host == _MIGRATED_FLOW_HOST:
+                return await self._zzl0ze_primary_media_id(project_id, workflow_id)
+            try:
+                listing = await self.fetch_project_listing(project_id)
+            except (AuthExpiredError, WireFormatError) as exc:
+                if not self._labs_project_route_refused(exc, event="character.labs_route_refused"):
+                    raise
+                return await self._zzl0ze_primary_media_id(project_id, workflow_id)
         except Exception:  # noqa: BLE001 - diagnostic read, never fatal
             logger.warning(
                 "character.workflow_media_lookup_failed",
@@ -390,27 +433,7 @@ class CharacterSurface(MediaEditSurface):
                 exc_info=True,
             )
             return None
-        payload = _unwrap_trpc(listing)
-        contents = payload.get("projectContents")
-        if not isinstance(contents, dict):
-            return None
-        raw_workflows = cast("JsonObject", contents).get("workflows")
-        if not isinstance(raw_workflows, list):
-            return None
-        workflows = cast("list[object]", raw_workflows)
-        for entry in workflows:
-            if not isinstance(entry, dict):
-                continue
-            record = cast("JsonObject", entry)
-            if record.get("name") != workflow_id:
-                continue
-            metadata = record.get("metadata")
-            if not isinstance(metadata, dict):
-                continue
-            media = cast("JsonObject", metadata).get("primaryMediaId")
-            if isinstance(media, str) and media:
-                return media
-        return None
+        return _labs_primary_media_id(listing, workflow_id)
 
     async def _character_slot_from_entity(
         self,

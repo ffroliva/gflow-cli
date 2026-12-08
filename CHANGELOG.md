@@ -179,16 +179,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`gflow character create --face-prompt` says when it could not read a generated image's media
-  id ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The per-workflow media id is
-  read from the labs project listing, which answers 404 on an account served flow.google.com. A
-  slot left without a media id was silently returned empty with no local file. It now produces a
-  `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id (yellow
-  text, `warnings` in `--json`, and `warnings` in the `gflow_character_create` MCP reply), the
-  miss is logged with the project and workflow, and gflow no longer sends an empty media id to
-  Flow's workflow commit, which would have cleared the id Flow had already set. The face slot
-  still falls back to the character's thumbnail. Reading the id from flow.google.com itself is
-  not implemented yet.
+- **`gflow character create --face-prompt` reads each generated image's media id on
+  flow.google.com ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The
+  per-workflow media id was read only from the labs project listing, which answers 404 on an
+  account served flow.google.com, so the body slot came back with an empty media id and no local
+  file, silently. When the labs listing refuses (401/404 under `auto`), or under
+  `GFLOW_CLI_FLOW_HOST=flow.google.com`, the id is now read from flow.google.com's project read
+  (`Zzl0ze`), whose items carry each workflow's primary media id, and both slots are saved. If
+  that read also fails, the slot produces a `character_media_unread` warning naming the slot
+  (`face` or `body`) and its workflow id (yellow text, `warnings` in `--json`, and `warnings` in
+  the `gflow_character_create` MCP reply), the miss is logged with the project and workflow, and
+  gflow no longer sends an empty media id to Flow's workflow commit, which would have cleared the
+  id Flow had already set.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

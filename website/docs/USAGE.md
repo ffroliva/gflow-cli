@@ -2160,9 +2160,9 @@ gflow character create --project <id> --name "Nora" --face-prompt "a calm studio
 There is **no aspect-ratio control** for characters. On the labs path, generated images are
 **downloaded** to local (or cloud) storage; the signed `fifeUrl` is used only at
 download time and never persisted. The result reports the entity id, the bound
-workflow ids, and each saved slot's local path (face, body). When gflow cannot read a
-generated slot's media id (on an account served flow.google.com it cannot read a workflow's
-media id yet, #1811), the slot shows `(not saved)` and the command prints a yellow warning;
+workflow ids, and each saved slot's local path (face, body). On an account served
+flow.google.com, each slot's media id is read from that host's project read (#1811). When gflow
+cannot read a generated slot's media id, the slot shows `(not saved)` and the command prints a yellow warning;
 `--json` carries it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id",
 "message"}`. The image is still bound to the character in Flow; only gflow's copy of its media
 id and the local file are missing.

@@ -664,7 +664,7 @@ async def test_unread_body_media_id_warns_and_is_not_committed() -> None:
     assert [(w["type"], w["slot"], w["workflow_id"]) for w in result.warnings] == [
         ("character_media_unread", "body", WF1)
     ]
-    assert "flow.google.com" in result.warnings[0]["message"]
+    assert "could not read its media id" in result.warnings[0]["message"]
 
 
 @pytest.mark.asyncio

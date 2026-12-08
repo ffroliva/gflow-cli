@@ -291,3 +291,84 @@ async def test_an_unreadable_body_media_id_is_empty_and_logged(
         "wf-body-1",
         PROJECT,
     )
+
+
+def _served_host_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, *, flow_host: str, listing: Any
+) -> Any:
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    client = _client(monkeypatch, transport_exc=TimeoutError("No batchGenerateImages response"))
+    client.get_character = AsyncMock(
+        return_value=_character(workflow_ids=(WF0, "wf-body-1"), thumb=MEDIA0)
+    )
+    client.settings = MagicMock(output_dir=tmp_path, flow_host=flow_host)
+    client.download = AsyncMock(side_effect=lambda _n, out: out)
+    client.fetch_project_listing = listing
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(
+            characters=(), voices=(), primary_media_ids={"wf-body-1": "media-body"}
+        )
+    )
+    return client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 404])
+async def test_a_refused_labs_listing_reads_the_media_id_from_zzl0ze(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, status: int
+) -> None:
+    """#1811: under ``auto`` the labs refusal falls back to flow.google.com's ``Zzl0ze``."""
+    from gflow_cli.errors import WireFormatError
+
+    refused = WireFormatError(detail=f"HTTP {status}", route="projectInitialData")
+    refused.status = status
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock(side_effect=refused)
+    )
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+    )
+
+    assert result[:2] == ("wf-body-1", "media-body")
+    client._read_migrated_project.assert_awaited_once_with(PROJECT)  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_flow_google_com_pin_reads_zzl0ze_without_the_labs_listing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    listing = AsyncMock(side_effect=AssertionError("labs listing must not be read"))
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=listing
+    )
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+    )
+
+    assert result[:2] == ("wf-body-1", "media-body")
+    listing.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failing_zzl0ze_read_leaves_the_media_id_empty_and_logged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from structlog.testing import capture_logs
+
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._read_migrated_project = AsyncMock(side_effect=TimeoutError("no Zzl0ze"))  # noqa: SLF001
+
+    with capture_logs() as logs:
+        result = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+        )
+
+    assert result == ("wf-body-1", "", None)
+    assert [
+        e["workflow_id"] for e in logs if e["event"] == "character.workflow_media_lookup_failed"
+    ] == ["wf-body-1"]
