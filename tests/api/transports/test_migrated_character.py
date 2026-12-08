@@ -146,6 +146,12 @@ class TestCharacters:
         assert media[_PORTRAIT_WF] == "00000000-0000-4000-8000-000000000006"
         assert media[_BODY_WF] == "00000000-0000-4000-8000-000000000002"
 
+    def test_a_media_id_that_is_not_a_uuid_is_left_out(self) -> None:
+        """A URL here would be fetched by ``download`` with the session's cookies."""
+        payload = _payload()
+        payload[1][0][3][4] = "https://example.invalid/x"
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
     def test_an_item_without_a_media_id_is_left_out(self) -> None:
         payload = _payload()
         payload[1][0][3][4] = None

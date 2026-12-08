@@ -905,6 +905,12 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
                 )
                 for index in (0, 1)
             ]
+        shown = _run_gflow(
+            ["character", "show", "--project", project_id, "--id", entity_id, "--json"],
+            env,
+            _SHOW_TIMEOUT_S,
+        )
+        assert shown.returncode == 0, f"character show failed: {shown.stderr[-500:]}"
     except BaseException:
         _run_gflow(  # best effort: the assertion above is the failure to report
             ["character", "rm", "--project", project_id, "--id", entity_id, "--yes"],
@@ -923,6 +929,14 @@ async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
     media = [m for _wf, m, _p in found]
     paths = [p for _wf, _m, p in found]
     assert all(media) and media[0] != media[1], f"a slot has no media id of its own: {found}"
+    # Each id must be its own slot's: the face is the entity's thumbnail, and any id the
+    # editor reported at creation must come back in the same slot.
+    shown_char = cast("dict[str, object]", _parse_json_stdout(shown, "character show")["character"])
+    assert media[0] == shown_char["thumbnail_media_id"], (found, shown_char)
+    reported = cast("list[str]", character["primary_media_ids"])
+    assert all(not want or got == want for got, want in zip(media, reported, strict=True)), (
+        f"a slot holds another slot's media id: read {media}, created {reported}"
+    )
     # The file is a convenience fetched over the labs media route, which answers 401 for
     # an account with no labs session; a path the read-back does return must exist.
     assert len(paths) == 2 and all(p is None or Path(str(p)).is_file() for p in paths), found

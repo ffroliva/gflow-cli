@@ -61,6 +61,7 @@ from gflow_cli.api.transports.batchexecute import (
     parse_frames,
     rpc_errors,
 )
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.data.redaction import scrub_secrets
 from gflow_cli.errors import (
     BrowserSessionClosedError,
@@ -281,7 +282,8 @@ def _primary_media_ids(items: object) -> dict[str, str]:
             _str(item[0]) if item else None,
             _str(meta[4]) if len(meta) > 4 else None,
         )
-        if item_id and media_id:
+        # A media id is later fetched with the session's cookies: keep only UUID-shaped ones.
+        if item_id and media_id and is_media_uuid(media_id):
             out[item_id] = media_id
     return out
 

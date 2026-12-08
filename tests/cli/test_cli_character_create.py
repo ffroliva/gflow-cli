@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.cli_character import character
@@ -169,13 +169,13 @@ def test_create_json_output(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _invoke_create_with_paths(
+def _invoke_create(
     tmp_path: Path,
     image_paths: tuple[str | None, ...],
     *,
     extra_args: list[str] | None = None,
     warnings: tuple[dict[str, str], ...] = (),
-) -> str:
+) -> Result:
     """Run `character create` with a stubbed saga result carrying image_paths.
 
     Returns the CLI output.
@@ -221,7 +221,17 @@ def _invoke_create_with_paths(
             catch_exceptions=False,
         )
     assert cli_result.exit_code == 0, cli_result.output
-    return cli_result.output
+    return cli_result
+
+
+def _invoke_create_with_paths(
+    tmp_path: Path,
+    image_paths: tuple[str | None, ...],
+    *,
+    extra_args: list[str] | None = None,
+    warnings: tuple[dict[str, str], ...] = (),
+) -> str:
+    return _invoke_create(tmp_path, image_paths, extra_args=extra_args, warnings=warnings).output
 
 
 def test_create_prints_saved_image_paths_human(tmp_path: Path) -> None:
@@ -269,10 +279,11 @@ def test_create_prints_an_unread_media_id_warning(tmp_path: Path) -> None:
 
 def test_create_id_output_still_prints_the_warning(tmp_path: Path) -> None:
     """``-o id`` prints the entity id on stdout and the warning on stderr."""
-    output = _invoke_create_with_paths(
+    result = _invoke_create(
         tmp_path, ("face.png", None), extra_args=["-o", "id"], warnings=(_UNREAD,)
     )
-    assert "Warning: the body image was generated" in " ".join(output.split())
+    assert result.stdout.split() == ["entity-abc"]
+    assert "Warning: the body image was generated" in " ".join(result.stderr.split())
 
 
 def test_create_json_has_no_warnings_key_when_all_ids_were_read(tmp_path: Path) -> None:

@@ -255,10 +255,10 @@ async def test_each_slot_gets_its_own_media_id(
 
 
 @pytest.mark.asyncio
-async def test_an_unreadable_body_media_id_is_empty_and_logged(
+async def test_a_refused_listing_under_a_labs_pin_is_empty_and_logged(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    """#1811: the labs listing 404s on an account served flow.google.com.
+    """#1811: under ``flow_host=labs.google`` a refused labs listing is not routed to Zzl0ze.
 
     The body slot then has no safe fallback (the thumbnail is the face's), so it
     comes back with an empty media id and no file, and the miss is logged with
@@ -272,7 +272,7 @@ async def test_an_unreadable_body_media_id_is_empty_and_logged(
     client.get_character = AsyncMock(
         return_value=_character(workflow_ids=(WF0, "wf-body-1"), thumb=MEDIA0)
     )
-    client.settings = MagicMock(output_dir=tmp_path)
+    client.settings = MagicMock(output_dir=tmp_path, flow_host="labs.google")
     client.download = AsyncMock()
     client.fetch_project_listing = AsyncMock(
         side_effect=WireFormatError(detail="HTTP 404", route="projectInitialData")
@@ -382,7 +382,7 @@ async def test_zzl0ze_is_read_again_until_the_workflow_is_listed(
     from gflow_cli.api import _flow_characters
     from gflow_cli.api.transports.migrated_character import ProjectRead
 
-    monkeypatch.setattr(_flow_characters.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(_flow_characters, "_MEDIA_ID_REREAD_S", 0.0)
     client = _served_host_client(
         monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
     )
@@ -402,13 +402,14 @@ async def test_zzl0ze_is_read_again_until_the_workflow_is_listed(
 
 
 @pytest.mark.asyncio
-async def test_a_workflow_never_listed_gives_up_after_the_settle_reads(
+async def test_a_workflow_never_listed_gives_up_at_the_settle_deadline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     from gflow_cli.api import _flow_characters
     from gflow_cli.api.transports.migrated_character import ProjectRead
 
-    monkeypatch.setattr(_flow_characters.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(_flow_characters, "_MEDIA_ID_REREAD_S", 0.0)
+    monkeypatch.setattr(_flow_characters, "_MEDIA_ID_SETTLE_S", 0.0)
     client = _served_host_client(
         monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
     )
@@ -421,7 +422,8 @@ async def test_a_workflow_never_listed_gives_up_after_the_settle_reads(
     )
 
     assert result == ("wf-body-1", "", None)
-    assert client._read_migrated_project.await_count == _flow_characters._MEDIA_ID_READS  # noqa: SLF001
+    # A deadline already passed allows the one read and no re-read.
+    assert client._read_migrated_project.await_count == 1  # noqa: SLF001
 
 
 @pytest.mark.asyncio
@@ -437,3 +439,40 @@ async def test_a_malformed_labs_listing_degrades_to_an_empty_media_id(
     )
 
     assert result == ("wf-body-1", "", None)
+
+
+def test_the_settle_window_is_the_read_settle_window() -> None:
+    """#1811: Zzl0ze reads lag writes by up to about 60 s; give up no sooner than the editor."""
+    from gflow_cli.api import _flow_characters
+    from gflow_cli.api.transports.migrated_character import READ_SETTLE_S
+
+    assert _flow_characters._MEDIA_ID_SETTLE_S == READ_SETTLE_S  # noqa: SLF001
+    assert _flow_characters._MEDIA_ID_REREAD_S == 5.0  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_the_entity_reads_zzl0ze_is_reused_and_labs_is_not_asked_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1811: get_character's own Zzl0ze read already lists the workflow; no second read."""
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    listing = AsyncMock(side_effect=AssertionError("labs listing must not be read again"))
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=listing)
+
+    async def get_character(project_id: str, *, entity_id: str) -> Any:
+        client._fresh_project_read = (  # noqa: SLF001
+            project_id,
+            ProjectRead(characters=(), voices=(), primary_media_ids={"wf-body-1": "media-body"}),
+        )
+        return _character(workflow_ids=(WF0, "wf-body-1"), thumb=MEDIA0)
+
+    client.get_character = get_character
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+    )
+
+    assert result[:2] == ("wf-body-1", "media-body")
+    listing.assert_not_awaited()
+    client._read_migrated_project.assert_not_awaited()  # noqa: SLF001

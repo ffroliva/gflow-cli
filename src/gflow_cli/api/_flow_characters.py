@@ -46,8 +46,9 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 
-#: ``Zzl0ze`` reads before a workflow missing from the listing is given up (#1811).
-_MEDIA_ID_READS = 3
+#: How long a workflow missing from ``Zzl0ze`` is re-read before it is given up (#1811):
+#: ``migrated_character.READ_SETTLE_S``, the editor's own settle window for the same lag.
+_MEDIA_ID_SETTLE_S = 90.0
 _MEDIA_ID_REREAD_S = 5.0
 
 
@@ -107,9 +108,18 @@ class CharacterSurface(MediaEditSurface):
 
         page = await self._checkout_page()
         try:
-            return await migrated_character.read_project(page, project_id)
+            read = await migrated_character.read_project(page, project_id)
         finally:
             self._checkin_page(page)
+        # Kept for the media-id lookup that follows a character read-back (#1811).
+        self._fresh_project_read = (project_id, read)
+        return read
+
+    def _take_fresh_read(self, project_id: str) -> ProjectRead | None:
+        """The last ``Zzl0ze`` read of *project_id*, once; ``None`` when there is none."""
+        fresh: tuple[str, ProjectRead] | None = getattr(self, "_fresh_project_read", None)
+        self._fresh_project_read = None
+        return fresh[1] if fresh is not None and fresh[0] == project_id else None
 
     async def list_characters(
         self, project_id: str, *, migrated_read: bool = True
@@ -397,34 +407,45 @@ class CharacterSurface(MediaEditSurface):
         except Exception as e:
             await self._raise_with_incident(e, phase="character_generation")
 
-    async def _zzl0ze_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
+    async def _zzl0ze_primary_media_id(
+        self, project_id: str, workflow_id: str, read: ProjectRead | None
+    ) -> str | None:
         """*workflow_id*'s primary media id from ``Zzl0ze``'s item slot.
 
-        Reads lag writes (see ``migrated_character.READ_SETTLE_S``), so a workflow
-        not listed yet is read again, :data:`_MEDIA_ID_READS` times in all."""
-        for attempt in range(_MEDIA_ID_READS):
-            if attempt:
-                await asyncio.sleep(_MEDIA_ID_REREAD_S)
-            read = await self._read_migrated_project(project_id)
+        Reads lag writes by up to about a minute, so a workflow not listed yet is read
+        again every :data:`_MEDIA_ID_REREAD_S` until :data:`_MEDIA_ID_SETTLE_S` passes,
+        as the character editor waits. *read*, when given, is the first read."""
+        deadline = asyncio.get_running_loop().time() + _MEDIA_ID_SETTLE_S
+        while True:
+            if read is None:
+                read = await self._read_migrated_project(project_id)
+                self._fresh_project_read = None
             if media_id := read.primary_media_ids.get(workflow_id):
                 return media_id
+            if asyncio.get_running_loop().time() >= deadline:
+                break
+            await asyncio.sleep(_MEDIA_ID_REREAD_S)
+            read = None
         logger.warning(
             "character.workflow_media_unlisted",
             project_id=project_id,
             workflow_id=workflow_id,
-            reads=_MEDIA_ID_READS,
+            settle_s=_MEDIA_ID_SETTLE_S,
         )
         return None
 
     async def _read_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
-        if self.settings.flow_host == _MIGRATED_FLOW_HOST:
-            return await self._zzl0ze_primary_media_id(project_id, workflow_id)
+        # A Zzl0ze read just made for this project means the labs listing was refused (or
+        # the host is pinned): reuse it and do not ask labs again (#1811).
+        fresh = self._take_fresh_read(project_id)
+        if fresh is not None or self.settings.flow_host == _MIGRATED_FLOW_HOST:
+            return await self._zzl0ze_primary_media_id(project_id, workflow_id, fresh)
         try:
             listing = await self.fetch_project_listing(project_id)
         except (AuthExpiredError, WireFormatError) as exc:
             if not self._labs_project_route_refused(exc, event="character.labs_route_refused"):
                 raise
-            return await self._zzl0ze_primary_media_id(project_id, workflow_id)
+            return await self._zzl0ze_primary_media_id(project_id, workflow_id, None)
         return _labs_primary_media_id(listing, workflow_id)
 
     async def _workflow_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
