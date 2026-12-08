@@ -1743,8 +1743,34 @@ async def test_a_reference_flow_cannot_find_is_reference_not_found(
     error = ended.value.error
     assert isinstance(error, ReferenceNotFoundError)
     assert exit_code_for(error) == 32
-    assert error.charged == "no"
     assert _FOREIGN.name in (error.detail or "")
+    # What the user sees: past the send the retry loop reports it as possibly billed, and
+    # the action stays the user's.
+    from gflow_cli.api._flow_retry import _stop_error
+    from gflow_cli.api.submit_policy import Stop
+
+    shown = _stop_error(Stop("reconcile"), ended.value, lambda _phase: None)  # type: ignore[arg-type]
+    assert (shown.charged, shown.resolved_next_action()) == ("maybe", "fix_input")
+
+
+@pytest.mark.asyncio
+async def test_not_found_on_a_project_the_read_did_not_find_stays_indeterminate(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#933 review: with the project unconfirmed (a mistyped --project), NOT_FOUND may be
+    about the project, so it is not blamed on a reference (which would also trigger the
+    #772 re-upload)."""
+    from gflow_cli.api.transports.direct_http import _session
+
+    monkeypatch.setattr(_session, "_found_projects", set())  # the read is answered unread
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    transport._http_transport = _shell_and(_ogiz0b_error(5))
+    req = GenerateImageRequest(prompt="at night", refs=(_FOREIGN,))
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.generate_images(project_id="proj-123", request=req)
+    assert isinstance(ended.value.error, NetworkError)
 
 
 @pytest.mark.asyncio
@@ -1761,3 +1787,23 @@ async def test_not_found_without_a_reference_stays_indeterminate(
         )
     assert isinstance(ended.value.error, NetworkError)
     assert ended.value.error.next_action == "reconcile"
+
+
+def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> None:
+    from gflow_cli.api.transports.direct_http._route import direct_only
+
+    assert direct_only(GenerateImageRequest(prompt="x", refs=(_FOREIGN,))) is True
+    assert direct_only(GenerateImageRequest(prompt="x", refs=(_IN_PROJECT,))) is False
+    two = (_FOREIGN, replace(_FOREIGN, name="00000000-0000-0000-0000-000000000007"))
+    assert direct_only(GenerateImageRequest(prompt="x", refs=two)) is False  # the UI says 36
+    assert direct_only(GenerateImageRequest(prompt="x")) is False
+
+
+def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
+    from gflow_cli.api.transports.direct_http._route import direct_only_refusal
+
+    assert direct_only_refusal("flow_host_labs") is None
+    error = direct_only_refusal("proxy_configured")
+    assert error is not None
+    assert "proxy_configured" in (error.detail or "")
+    assert (exit_code_for(error), error.charged) == (11, "no")

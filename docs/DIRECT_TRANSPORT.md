@@ -40,6 +40,7 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | Aspect 1:1, 4:3, 3:4 | yes | captures of Flow's own submit |
 | Count 1 to 4 | yes | live generations: 2, 3 and 4 entries in one request returned 2, 3 and 4 images |
 | One image already in the project, referenced through its catalog record, count 1 to 4 | yes | live ref generations (2, 3 and 4 entries returned 2, 3 and 4 images) |
+| One image from another project of the account, or one gflow never catalogued, by its media id, model `nano2` ([#933](https://github.com/ffroliva/gflow-cli/issues/933)) | yes, and only direct: when the direct route cannot start, the run stops naming the cause (exit 11) instead of falling back to the composer, whose picker cannot select it | live generations from an image of another project; an unknown id answered NOT_FOUND with no image made (exit 32) |
 | One `--reference-entity` with its `--reference-entity-name`, count 1 to 4 | yes | live generations: 2, 3 and 4 entries returned 2, 3 and 4 images |
 | A local `--ref` file | no | the UI path uploads it, headless when the files are its only reason ([BROWSER_MODES](BROWSER_MODES.md)) |
 | A `gflow run` row with a `"ref"` or a character | no | whether the reference can be sent direct is known only once the referenced image exists in the project, after the route is chosen |

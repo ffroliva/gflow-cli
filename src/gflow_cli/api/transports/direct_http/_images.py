@@ -20,6 +20,7 @@ from gflow_cli.api.image import ImageRef, Model
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
 from gflow_cli.api.transports._mc_common import _first_uuid, _image_body_references
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
+from gflow_cli.api.transports.direct_http import _session
 from gflow_cli.api.transports.direct_http._gateway import (
     SubmitAttempt,
     _client,
@@ -177,7 +178,7 @@ async def run_direct_images(
                 client, _post_request("ogiZ0b", f"/project/{project_id}", shell, headers, body)
             )
         except DirectAttemptEnded as ended:
-            missing = _reference_missing(ended, request)
+            missing = _reference_missing(ended, request, (profile_dir, project_id))
             if missing is None:
                 raise
             raise missing from ended
@@ -246,13 +247,16 @@ _NOT_FOUND = 5  # gRPC: a media id the request names does not exist for this acc
 
 
 def _reference_missing(
-    ended: DirectAttemptEnded, request: GenerateImageRequest
+    ended: DirectAttemptEnded, request: GenerateImageRequest, project: tuple[Path, str]
 ) -> ReferenceNotFoundError | None:
-    """Flow answered an image submit that names references with NOT_FOUND: an id is unknown
-    to the account and nothing was generated (#933, measured: the project gained no image).
-    Any other outcome stays as it was."""
+    """Flow answered an image submit that names references with NOT_FOUND, in a project its
+    own read found: an id is unknown to the account and nothing was generated (#933,
+    measured: the project gained no image). With the project unconfirmed the NOT_FOUND may
+    be the project's (Flow's frame names no id), so any other outcome stays as it was."""
     outcome = ended.outcome
     if not request.refs or not isinstance(outcome, Indeterminate) or outcome.code != _NOT_FOUND:
+        return None
+    if project not in _session._found_projects:
         return None
     names = ", ".join(ref.name for ref in request.refs)
     return ReferenceNotFoundError(

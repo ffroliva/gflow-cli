@@ -795,22 +795,18 @@ def _enrich_image_refs(
     data_repo: DataRepository,
     profile: str,
     payload: dict[str, Any],
-) -> None:
-    """Annotate each media-id ref in an image ``payload`` with its Flow
-    ``display_name`` and on-disk ``local_path`` (best-effort), so the transport
-    can attach it by **selecting the already-existing Flow asset** in the
-    reference picker — the preferred path (no duplicate upload) — with the local
-    file as an upload fallback. Never errors: an uncatalogued UUID is still a
-    valid media id to attach in place (PR #245 — image refs pass through).
-    """
-    refs = payload.get("refs")
-    if not refs:
-        return
+) -> dict[str, Any] | None:
+    """Annotate each media-id ref in an image ``payload`` with its Flow ``display_name``,
+    on-disk ``local_path`` and project (best-effort), and send the asset's own media id. An
+    uncatalogued UUID passes through (PR #245); a catalogued clip is a 400 (#933)."""
+    refs: list[str] = payload.get("refs") or []
     meta: dict[str, dict[str, str]] = {}
-    for ref in refs:
-        asset = data_repo.get_asset_by_any_id(profile, ref)
-        if asset is None:
+    for i, ref in enumerate(refs):
+        if (asset := data_repo.get_asset_by_any_id(profile, ref)) is None:
             continue
+        if asset.kind is not AssetKind.IMAGE:  # it would go direct as an image (#933)
+            return _video_clip_as_reference()
+        refs[i] = ref = asset.flow_media_id  # matched by workflow or local id: send the media id
         entry = _ref_meta_entry(asset)
         # Kept out of _ref_meta_entry so a bare flow_project_id alone never satisfies
         # the i2v "usable frame" check (#995/#1542).
@@ -820,6 +816,7 @@ def _enrich_image_refs(
             meta[ref] = entry
     if meta:
         payload["ref_meta"] = meta
+    return None
 
 
 def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
@@ -881,8 +878,7 @@ def _resolve_payload_refs(
 ) -> dict[str, Any] | None:
     """Resolve media-id refs in ``payload`` in place, by task type."""
     if task_type not in _VIDEO_TASK_TYPES:
-        _enrich_image_refs(data_repo, profile, payload)
-        return None
+        return _enrich_image_refs(data_repo, profile, payload)
     if task_type == "i2v":
         return _resolve_i2v_payload_refs(data_repo, profile, payload)
     if "refs" in payload:

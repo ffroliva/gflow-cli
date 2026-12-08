@@ -112,8 +112,9 @@ UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 def direct_can_serve(request: GenerateImageRequest) -> bool:
     """True only for an image request whose every wire slot is measured.
 
-    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one in-project reference or one
-    named character (count 1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
+    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one reference (a captioned
+    in-project image, or any image outside the project, #933) or one named character (count
+    1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
     text-to-image with count 1.
     """
     return (
