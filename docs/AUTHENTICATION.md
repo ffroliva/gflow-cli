@@ -302,7 +302,7 @@ gflow auth open --url https://flow.google.com/   # explicit https:// landing URL
 gflow auth open --browser internal               # force Playwright's bundled Chromium
 ```
 
-Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
+Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. If `gflow` prints a teardown warning (browser close or driver stop timed out or failed), cookies and `localStorage` may not have flushed and a browser process may still hold the profile — close any remaining browser window for that profile before running another `gflow` command. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
 
 ### `gflow auth status`
 
