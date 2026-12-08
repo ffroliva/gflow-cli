@@ -342,6 +342,7 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
 
     try:
         pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))
+        profile_store.clear_account_mismatch(pdir)
         if account:
             from gflow_cli.errors import FlowAccountChooserError
 
@@ -356,6 +357,8 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
                     # the event can carry is the distinction it exists to make.
                     held_recorded=actual_account is not None,
                 )
+                # #773: the next run refuses this profile until a login succeeds.
+                profile_store.mark_account_mismatch(pdir, account)
                 raise FlowAccountChooserError(
                     detail=(
                         f"Login completed but the profile now holds '{held}', which does not "

@@ -193,9 +193,14 @@ session verifies, the CLI compares the verified email against `--account`
 mismatch — including when no verified email was recorded at all, since an
 identity assertion that cannot read the identity must not pass.
 
-A mismatch means the profile now holds the *other* account's session: re-run
+A mismatch means the profile now holds the *other* account's session, so the
+CLI also marks the profile (a `.gflow_account_mismatch` file in its directory).
+Until a login succeeds, every command and MCP tool that would use the profile
+refuses it with the same exit 38 before reading its cookies or opening a browser,
+so the wrong account is never billed. Re-run
 `gflow auth login --profile <name> --account <email>` while signed in as the
-required account.
+required account; any successful `gflow auth login` for the profile clears the mark.
+`gflow auth status` and `gflow auth list` still read a marked profile.
 
 #### `--browser [auto|chrome|internal]`
 

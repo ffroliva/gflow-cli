@@ -26,6 +26,7 @@ from gflow_cli.errors import (
     AuthExpiredError,
     AuthMissingError,
     ConfigurationError,
+    FlowAccountChooserError,
     FlowApiError,
     GFlowError,
     NetworkError,
@@ -206,6 +207,16 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
             next_action="none",
             remediation_hint="Flow's listing reply has a shape gflow does not read; please "
             "report it with `gflow doctor` output.",
+        )
+    if reason is WireFallbackReason.ACCOUNT_MISMATCH:  # #773
+        return FlowAccountChooserError(
+            detail,
+            route=ROUTE,
+            remediation_hint=(
+                "A failed `gflow auth login --account` marked the profile. Run "
+                "`gflow auth login --profile <name> --account <email>` as the required "
+                "account, then sync again."
+            ),
         )
     hint = "`gflow doctor` shows the direct read's health and what blocks it."
     if reason is WireFallbackReason.DISABLED:

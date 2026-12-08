@@ -567,6 +567,9 @@ _WIRE_HINTS = {
     " (GFLOW_CLI_BROWSER_PROXY, or an environment/system proxy); credits and media trash"
     " read through the browser",
     "throttled": "Flow is throttling this account; wait a minute, then re-run: gflow doctor",
+    "account_mismatch": "a failed `gflow auth login --account` marked this profile, and every"
+    " command refuses it (exit 38); sign in as the required account with: gflow auth login"
+    " --account <email>",
 }
 
 
