@@ -58,6 +58,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus
 
+import structlog
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from gflow_cli.api.transports._mc_common import (  # noqa: E402
@@ -83,6 +85,8 @@ READ_RPCS = frozenset(
     {"UpteDb", "as29s", "Zzl0ze", "DTaVef", "jwpduf", "HTrJv", "o30O0e", "ngNC2", "nzlxg"}
 )
 
+log = structlog.get_logger("spike_1602")
+
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -100,7 +104,8 @@ def should_abort(url: str, body: str, *, strict: bool, allow: frozenset[str]) ->
             ids = request_rpcids(url, body)
             return not ids or not set(ids) <= (READ_RPCS | allow)
         return False
-    except Exception:  # noqa: BLE001 - the guard must never let a request through on error
+    except Exception as exc:  # noqa: BLE001 - the guard must never let a request through on error
+        log.warning("spike_1602.guard_error_aborting", error=type(exc).__name__)
         return True
 
 
