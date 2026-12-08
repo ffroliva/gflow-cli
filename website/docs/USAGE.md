@@ -627,7 +627,8 @@ Notes:
   planned like 1080p: a catalogued clip tries the direct 1080p first, and if Flow
   refuses that submit (nothing accepted, 0 credits), the download menu continues in the
   UI's visibility (headed under `auto`). Two refusals of the direct 1080p as unusual activity
-  (exit 10, not charged) continue in the menu the same way (#1911). A 1080p render that fails
+  (exit 10, not charged) continue in the menu at 720p or the 270p GIF only, never 1080p again;
+  a menu offering neither, or a browser that cannot start for it, keeps the exit-10 refusal (#1911). A 1080p render that fails
   after Flow accepted it is not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.

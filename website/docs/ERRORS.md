@@ -168,10 +168,10 @@ place today:
   --out-file <path>`.
 - A direct submit Flow refuses as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` (HTTP 200, an error frame and
   no generation record) is not billed, and is retried once from a new headless browser process.
-  A second refusal is final: `WafRejectionError`
+  A second refusal is final (one exception follows): `WafRejectionError`
   with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
   [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and, when the retry ran headless,
-  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). A video
+  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). The one exception is `video upscale` with no scale given ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)): after two refused direct 1080p attempts it continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start, keeps the exit-10 refusal. A video
   upscale's hint also asks the person to check that the clip's download options offer the
   scale ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit

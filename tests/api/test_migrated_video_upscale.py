@@ -200,6 +200,45 @@ async def test_default_scale_skips_a_disabled_1080p_item() -> None:
     assert [i.clicked for i in menu] == [False, True, False]
 
 
+async def test_restricted_default_scales_pass_over_a_listed_1080p() -> None:
+    """#1911: after two refused direct 1080p attempts the menu may pick 720p or 270p only."""
+    clip = _mp4((1280, 720))
+    menu = [FakeItem("270p"), FakeItem("720p"), FakeItem("1080p")]
+    page = fake_page(menu, captured_b64=_b64(clip))
+    seen: list[str] = []
+
+    data = await upscale_video_migrated(
+        page,
+        project_id=_PROJECT_ID,
+        media_id=_MEDIA_ID,
+        scale=None,
+        on_scale=seen.append,
+        default_scales=("720p", "270p"),
+    )
+
+    assert data == clip
+    assert seen == ["720p"]
+    assert [i.clicked for i in menu] == [False, True, False]
+
+
+async def test_restricted_default_scales_on_a_1080p_only_menu_exit_22() -> None:
+    menu = [FakeItem("1080p")]
+    page = fake_page(menu)
+
+    with pytest.raises(UpscaleUnavailableError) as info:
+        await upscale_video_migrated(
+            page,
+            project_id=_PROJECT_ID,
+            media_id=_MEDIA_ID,
+            scale=None,
+            timeout_s=5.0,
+            default_scales=("720p", "270p"),
+        )
+
+    assert "lists 1080p" in info.value.detail
+    assert not any(i.clicked for i in menu)
+
+
 async def test_default_scale_with_no_free_scale_listed_never_suggests_4k() -> None:
     """No free scale enabled: exit 22 naming the free scales; 4K needs an explicit request."""
     menu = [FakeItem("360p Original size"), FakeItem("4K Upscaled · 50 credits")]

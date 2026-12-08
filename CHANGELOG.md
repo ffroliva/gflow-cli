@@ -183,9 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   direct 1080p attempts as unusual activity
   ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).** The run used to stop at
   exit 10, although on the account measured in #1573 the menu did not list 1080p and a
-  smaller scale was available. The menu now resolves the default from the scales it lists
-  (1080p, else 720p, else the 270p GIF) or exits 22 naming them. Nothing is charged by the
-  refused attempts. An explicit `--scale` keeps the exit-10 refusal and its hint. The MCP
+  smaller scale was available. The menu now exports 720p, else the 270p GIF, and never sends
+  1080p again; a menu offering neither, or a browser that cannot start for the menu (exit 28
+  or 15), keeps the exit-10 refusal and its cooldown hint, with the menu or launch error as
+  its cause. Nothing is charged by the refused attempts. Errors from the menu after a refused
+  default 1080p (#1344) are now chained to that refusal. An explicit `--scale` keeps the exit-10 refusal and its hint. The MCP
   tool `gflow_upscale_video` without `scale` behaves the same.
 
 - **`video upscale` no longer exports the pre-extension version of a clip whose catalog row

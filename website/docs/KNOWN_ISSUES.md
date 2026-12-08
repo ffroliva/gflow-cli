@@ -1204,7 +1204,9 @@ visibility, was the variable. Any refused page is discarded, so the next mint us
 one. A second refusal is final, not charged, and its remediation names the 30–60 minute
 cooldown in
 [ACCOUNT_SAFETY § When Google does push back](ACCOUNT_SAFETY.md#when-google-does-push-back)
-and, when the retry ran headless, `--browser-visibility headed`. A video upscale's remediation
+and, when the retry ran headless, `--browser-visibility headed`. A `video upscale` with no scale
+given continues in the download menu at 720p or the 270p GIF only instead, and keeps the refusal
+when neither is offered ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)). A video upscale's remediation
 also asks the person to check that the clip's download options offer the scale (#1573: on one
 account whose menu did not, every attempt was refused and waits of up to an hour did not clear
 it).
