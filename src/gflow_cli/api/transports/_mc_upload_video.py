@@ -42,14 +42,17 @@ VIDEO_UPLOAD_PATH_MARKER = "/upload/v1/flow/upload/video/"
 #: fast link.
 VIDEO_UPLOAD_BASE_S = 120.0
 VIDEO_UPLOAD_BYTES_PER_S = 1024 * 1024
-#: The name is the user's own file stem, so an older clip under it is not this upload; a
-#: found clip is in no local catalog, so no flag can take its id (#1917).
-_RECONCILE_CLIP = (
-    "The clip may already be in the project: check the project for a clip named in this "
-    "error added by this run (an earlier clip with the same name does not count). If it "
+#: The name is the sent file's stem: the user's own, or a run-unique copy's for an ``@``
+#: mention, so an older clip may share it. A found clip is in no local catalog (#1917).
+_IF_FOUND_CLIP = (
+    "Only a clip added by this run counts; an earlier clip with the same name does not. If it "
     "is there, it is not in the local catalog, so re-running is the simple path: it uploads "
     "the clip again, and the earlier copy can be removed in Flow. If it is absent, re-run. "
     "Nothing was spent."
+)
+_RECONCILE_CLIP = (
+    "The clip may already be in the project: check the project for a clip named in this "
+    f"error. {_IF_FOUND_CLIP}"
 )
 
 
@@ -168,6 +171,7 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         read_reply=_read_video_reply,
         timeout_s=video_upload_timeout_s(video_path.stat().st_size),
         upload_name=video_path.stem,  # Flow lists an uploaded video by its stem
+        found_hint=_IF_FOUND_CLIP,
         noun="video",
         request_name="video upload",
         reply_from="Flow video upload",

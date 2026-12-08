@@ -77,21 +77,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
   `retryable: false`, because Flow may already hold the file: check the project for it; a copy
   found there is not in the local catalog, so re-running is the simple path: it uploads the
-  file again, and the earlier copy can be removed in Flow. A timeout where no upload request left the page and no dialog opened
-  reads `next_action: "retry"` with `retryable: true` and a plain re-run hint; when a dialog
-  was already open before the file was chosen it reads `next_action: "wait"` and says to close
-  that dialog first. A dialog other than Flow's consent element that holds the upload stays
-  exit 27 and reads `next_action: "consent"`, as its hint already asked for the account owner,
-  on `character create` too. A `maseQ` error frame reads by its gRPC code: `INVALID_ARGUMENT`
-  keeps `fix_input`; an exhausted quota reads `wait`; Flow's bot-check refusal
-  (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`, whatever the code) now exits 10 with the
-  `WafRejectionError` a refused submit gets (`charged: "no"`, `wait`) instead of exit 27; any
-  other code, internal and unavailable included, reads `reconcile`, because the frame answered
-  a request that carried the file and such a code can follow a committed write. None advises
-  re-encoding the file, which #719 ruled out. An HTTP error from the upload endpoint keeps `fix_input`. The
-  timeout, unbound-reply and error-frame errors name the upload as `(upload="<name>")`,
-  JSON-quoted; a video is named by the file stem Flow lists it under, and its hint says an
-  earlier clip with the same name does not count. Apart from the bot-check refusal, the exit
+  file again, and the earlier copy can be removed in Flow. A timeout where no upload request
+  left the page and no dialog is shown reads `next_action: "retry"` with `retryable: true` and
+  a plain re-run hint; only a shown dialog counts, since Flow's working surfaces carry the
+  dialog role while hidden. When a dialog was already shown before the file was chosen, the
+  error reads `next_action: "fix_input"` and says to close that dialog by hand; when it is
+  Flow's own consent element, it is exit 46 with `next_action: "consent"`. A dialog other than
+  Flow's consent element that opens and holds the upload stays exit 27 and reads
+  `next_action: "none"` with a hint to read the dialog, because `gflow auth accept-upload-terms`
+  cannot clear an error, quota or re-login dialog; this also applies to `character create`'s
+  portrait upload. A `maseQ` error frame reads by its reasons first, across every frame: Flow's
+  bot-check refusal (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) now exits 10 with the `WafRejectionError`
+  a refused submit gets (`charged: "no"`, `wait`) instead of exit 27, and a content-safety
+  reason exits 5 with `ContentPolicyError`. Then by its gRPC code: `INVALID_ARGUMENT` keeps
+  `fix_input`; `PERMISSION_DENIED` reads `none` and `UNAUTHENTICATED` is `AuthExpiredError`
+  (`reauth`), both refused before any write; an exhausted quota reads `retry_after`; any other
+  code, internal and unavailable included, reads `reconcile`, because the frame answered a
+  request that carried the file and such a code can follow a committed write. An HTTP error
+  from the upload endpoint reads by its status: a 5xx reads `reconcile` for the same reason,
+  a 429 reads `retry_after`, and any other status keeps `fix_input`, with a video-specific
+  hint for a video. None of the new hints advises re-encoding an image, which #719 ruled out.
+  The timeout, HTTP-error, unbound-reply and error-frame errors name the upload as
+  `(upload="<name>")`, JSON-quoted; a video is named by the stem of the file sent, and its hint
+  says an earlier clip with the same name does not count. Apart from the bot-check,
+  content-safety, signed-out and consent-element cases, the exit
   code does not change, and the CLI `--json` envelope and the MCP queued task carry the same
   values.
   `tests/e2e/test_upload_next_action_bdd.py` provokes the causes on Flow's real editor: for an

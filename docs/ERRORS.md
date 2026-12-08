@@ -86,7 +86,7 @@ flow.google.com extend reads `maybe` / `reconcile`.
 | `wait` | Wait for a condition to clear (credits, another process holding the profile) | `false` |
 | `reauth` | Run `gflow auth login` for the profile | `false` |
 | `fix_input` | Change the command, its inputs or the local setup | `false` |
-| `consent` | Ask the account owner to accept Flow's upload terms; never accept them for the owner, and do not retry (exit 46 on Flow's own confirmation; exit 27 on another dialog that held an upload on flow.google.com) | `false` |
+| `consent` | Ask the account owner to accept Flow's upload terms; never accept them for the owner, and do not retry (exit 46, Flow's own confirmation) | `false` |
 | `reconcile` | Settle the outcome first: find the result in Flow (`gflow data download <media_id>` for a billed clip, `gflow scene create --out-file` for a scene) before re-running | `false` |
 | `none` | Nothing a caller can do will change the result | `false` |
 
@@ -150,28 +150,37 @@ place today:
   submit is sent once; check the project in Flow for the image before running it again.
 - A video Flow reports failed reads `maybe` / `reconcile`, with its media id as
   `operation_id`, on the worker queue as on the CLI.
-- On flow.google.com, a `MediaUploadRejectedError` (exit 27) whose upload request left the
-  page without a reply in time, or whose reply carries no media id gflow can bind (no id, the
-  project's id first, or a video reply without `mediaId`/`workflowId`), reads `no` /
-  `reconcile`: Flow may already hold the file, so check the project before uploading it again.
-  A copy found there is not in the local catalog, so re-running is the simple path: it uploads
-  the file again, and the earlier copy can be removed in Flow.
-  A timeout where no upload request left the page and no dialog opened reads `no` / `retry`
-  with a plain re-run hint; when a dialog was already open before the file was chosen it reads
-  `no` / `wait`, and the hint says to close that dialog first. A dialog other than Flow's
-  consent element that opens and holds the upload stays exit 27 and reads `no` / `consent`,
-  like exit 46 (on `character create` too). A `maseQ` error frame reads by its gRPC code:
-  `INVALID_ARGUMENT` (3) is Flow refusing the file and keeps the default `fix_input`;
-  an exhausted quota (8) reads `wait`; Flow's bot-check refusal (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`,
-  whatever the code) is the `WafRejectionError` a refused submit gets, exit 10, `no` / `wait`;
-  any other code, or none, reads `reconcile`, internal (13) and unavailable (14) included,
-  because the frame answered a request that carried the file and such a code can follow a
-  committed write ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). None of these
-  advises re-encoding. An HTTP error from the upload endpoint keeps `fix_input` (a refused
-  `character create` portrait reads `reconcile`, since Flow may hold the character). The
-  timeout, unbound-reply and error-frame messages name the upload as `(upload="<name>")`,
-  JSON-quoted; for a video the name is the file stem Flow lists it under, and since it is the
-  user's own name, an earlier clip with the same name is not this upload
+- On flow.google.com, for a frame upload (`video i2v`/`r2v` from a local file) and a video
+  upload (`video edit`, `video extend` of a local file), a `MediaUploadRejectedError` (exit 27)
+  whose upload request left the page without a reply in time, or whose reply carries no media
+  id gflow can bind (no id, the project's id first, or a video reply without
+  `mediaId`/`workflowId`), reads `no` / `reconcile`: Flow may already hold the file, so check
+  the project before uploading it again. A copy found there is not in the local catalog, so
+  re-running is the simple path: it uploads the file again, and the earlier copy can be
+  removed in Flow.
+  A timeout where no upload request left the page and no dialog is shown reads `no` / `retry`
+  with a plain re-run hint (a dialog role Flow keeps hidden does not count). When a dialog was
+  already shown before the file was chosen it reads `no` / `fix_input`, and the hint says to
+  close that dialog by hand; Flow's own consent element already shown is exit 46 / `consent`.
+  A dialog other than Flow's consent element that opens and holds the upload stays exit 27 and
+  reads `no` / `none`, with a hint to read the dialog: `gflow auth accept-upload-terms` cannot
+  clear an error, quota or re-login dialog (on `character create`'s portrait upload too). A
+  `maseQ` error frame reads by its reasons first, across every frame: Flow's bot-check refusal
+  (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) is the `WafRejectionError` a refused submit gets, exit 10,
+  `no` / `wait`, and a content-safety reason is `ContentPolicyError`, exit 5. Then by the gRPC
+  code: `INVALID_ARGUMENT` (3) is Flow refusing the file and keeps the default `fix_input`;
+  `PERMISSION_DENIED` (7) reads `none` and `UNAUTHENTICATED` (16) is `AuthExpiredError`
+  (`reauth`), both refused before any write; an exhausted quota (8) reads `retry_after`; any
+  other code, or none, reads `reconcile`, internal (13) and unavailable (14) included, because
+  the frame answered a request that carried the file and such a code can follow a committed
+  write ([#723](https://github.com/ffroliva/gflow-cli/issues/723)). An HTTP error status from
+  the upload endpoint reads `reconcile` for a 5xx, for the same reason, and `retry_after` for a
+  429; any other status keeps `fix_input`, with a video-specific hint for a video. None of these
+  advises re-encoding an image. The other `character create` upload errors are unchanged (a
+  refused portrait reads `reconcile`, since Flow may hold the character). The timeout,
+  HTTP-error, unbound-reply and error-frame messages name the upload as `(upload="<name>")`,
+  JSON-quoted; for a video the name is the stem of the file sent, so an earlier clip with the
+  same name is not this upload
   ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).
 - A failed write of a generated asset to disk or a bucket (`ConfigurationError`) reads
   `maybe` / `reconcile`: the asset is in the Flow project. A scene render's write reads

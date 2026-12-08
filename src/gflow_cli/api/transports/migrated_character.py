@@ -1024,7 +1024,7 @@ async def _create_attempt(
         raise blocked_upload(
             consent,
             f"a dialog opened after the portrait was chosen and no {UPLOAD_RPC} request "
-            "left the page: most likely Flow's one-time upload-terms confirmation",
+            "left the page",
             route=f"batchexecute:{UPLOAD_RPC}",
             noun="image",
         )

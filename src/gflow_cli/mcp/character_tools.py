@@ -122,8 +122,8 @@ async def gflow_character_create(
 ) -> dict[str, Any]:
     """Create a character (mirrors ``gflow character create``).
 
-    ``next_action: "consent"`` on a local image upload (exit 46, or 27 for another dialog that
-    held it): ask the account owner to accept Flow's one-time upload-rights confirmation.
+    ``next_action: "consent"`` on a local image upload (exit 46): ask the account owner to accept
+    Flow's one-time upload-rights confirmation; another dialog that held it is 27, ``none``.
 
     Args:
         project: Flow project to create it in.

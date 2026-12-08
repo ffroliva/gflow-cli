@@ -1082,7 +1082,7 @@ class TestUploadTermsDialog:
         assert exit_code_for(exc.value) == 46
         assert exc.value.remediation_hint == upload_terms_remediation("image")
 
-    async def test_a_dialog_with_no_reply_is_the_terms_dialog_not_a_retry(
+    async def test_a_dialog_with_no_reply_is_a_dialog_to_read_not_a_retry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         attempts: list[int] = []
@@ -1092,12 +1092,13 @@ class TestUploadTermsDialog:
             return {}
 
         monkeypatch.setattr(mc, "_rpc_replies", silent)
-        with pytest.raises(MediaUploadRejectedError, match="upload-terms") as exc:
+        with pytest.raises(MediaUploadRejectedError, match="a dialog opened") as exc:
             await _create(_DialogPage(before=0, after=1), tmp_path)
         assert type(exc.value) is MediaUploadRejectedError  # another dialog: never exit 46
         assert attempts == [1]
-        assert exc.value.remediation_hint == upload_terms_remediation("image")
-        assert exc.value.resolved_next_action() == "consent"  # agrees with the hint (#1917)
+        assert "read the dialog" in (exc.value.remediation_hint or "")
+        # accept-upload-terms cannot clear an error, quota or re-login dialog (#1917).
+        assert exc.value.resolved_next_action() == "none"
 
     async def test_no_new_dialog_is_not_blamed(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
