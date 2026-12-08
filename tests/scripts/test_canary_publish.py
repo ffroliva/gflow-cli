@@ -107,6 +107,30 @@ def test_a_dry_run_leaves_the_shared_history_alone(
     assert writes == []
 
 
+def test_a_crashed_tier_leaves_the_streak_alone(
+    canary: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A crash records no test, so it says nothing about Flow; it must not reset the streak.
+
+    On 2026-12-07 pytest died with 0xC0000005 and the run wrote an empty fingerprint over the
+    previous night's, so the next red could no longer say whether its failing set changed.
+    """
+    writes: list[object] = []
+    monkeypatch.setattr(canary, "probe_auth", lambda profile: True)
+    monkeypatch.setattr(canary, "run_tiers", lambda *a: (0xC0000005, "Windows fatal", 1.0))
+    monkeypatch.setattr(canary, "parse_junit", lambda path: (0, 0, 0, ()))
+    monkeypatch.setattr(canary, "rpc_drift_section", lambda write: "")
+    monkeypatch.setattr(canary, "model_drift_section", lambda profile: "")
+    monkeypatch.setattr(canary, "preserve_evidence", lambda *a: None)
+    monkeypatch.setattr(canary, "load_state", lambda: {"fingerprint": "abc", "runs": 3})
+    monkeypatch.setattr(canary, "save_state", lambda state: writes.append(state))
+    monkeypatch.setattr(canary, "publish", lambda *a: writes.append(a[1]))
+    monkeypatch.setattr("sys.argv", ["run_canary.py", "--profile", "x", "--issue", "559"])
+
+    assert canary.main() == 0
+    assert writes == ["RED"]
+
+
 def test_publish_names_the_repository_so_it_works_outside_a_checkout(
     canary: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

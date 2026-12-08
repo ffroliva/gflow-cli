@@ -653,9 +653,10 @@ def main() -> int:
     # Continuity is only meaningful for runs that actually reached a verdict about
     # Flow. AUTH-EXPIRED and DEFERRED learned nothing, so they must leave the streak
     # untouched rather than reset it — otherwise one night with Chrome open erases
-    # the fact that a red has been standing for a week.
+    # the fact that a red has been standing for a week. A RED with no failing test is a
+    # crashed tier (#559, 2026-12-07): it recorded no result, so it learned nothing either.
     streak_note = ""
-    if result.state in (RED, GREEN):
+    if result.state == GREEN or result.failing:
         state, streak_note = continuity(load_state(), result.failing)
         if not args.dry_run:
             save_state(state)

@@ -342,7 +342,9 @@ Windows, exit `0xC0000005`, an access violation) can end the session before pyte
 result, so the run has no counts. When pytest exits non-zero with no failing test recorded, the
 **Reason:** names the exit code, and a RED keeps the run's output, which holds pytest's
 faulthandler traceback, as `~/.gflow-canary/canary-red-<stamp>.log` (beside the `.xml` when
-one was written).
+one was written). Such a RED records no failing test, so like AUTH-EXPIRED and DEFERRED it
+leaves the streak state untouched: the next run still compares its failing set with the last
+run that recorded one.
 
 ### Scope
 

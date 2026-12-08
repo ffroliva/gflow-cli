@@ -59,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A crashed nightly canary run no longer resets the failure streak
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** A RED whose pytest process
+  crashed records no failing test, and it overwrote the previous night's failure fingerprint
+  with an empty one, so the next red could not say whether its failing set had changed. Such a
+  run now leaves the streak state untouched, as AUTH-EXPIRED and DEFERRED runs already do.
 - **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
   error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
   flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
