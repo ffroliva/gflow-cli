@@ -1,4 +1,4 @@
-r"""Can a video frame come from another Flow project without a new upload? (#1602, $0)
+r"""Can a video frame come from another Flow project without a new upload? (#1602)
 
 Three questions, flow.google.com, one profile, two projects (``--project`` is the target,
 ``--source-project`` holds the image ``--source-media-id``):
@@ -15,19 +15,23 @@ Three questions, flow.google.com, one profile, two projects (``--project`` is th
   Q3 copy/import   The ligatures of a grid tile's overflow menu and of the asset page, and
                    every RPC a picker click on a foreign option sends.
 
-Guards (zero credits), stricter than ``spike_719_attach_uploads.py`` whose checks it reuses:
+Cost: $0 by default; ``--allow-one-submit`` is the one billed path (see BILLED below).
+
+Guards, stricter than ``spike_719_attach_uploads.py`` whose checks it reuses:
   * a context route sees every ``batchexecute`` and ``aisandbox-pa`` request. A generation
     submit, an unreadable body or a guard error is ABORTED (``should_abort``, from #719);
   * from the first click on a picker option onward the route is STRICT: any ``batchexecute``
-    whose rpc ids are not all in :data:`READ_RPCS` (or ``--allow-rpc``) is aborted and its
-    rpc ids and redacted ``f.req`` are recorded. A copy/import RPC is therefore observed
+    whose rpc ids are not all in :data:`READ_RPCS` (or ``--allow-rpc``), and any
+    ``aisandbox-pa`` request, is aborted and its rpc ids and redacted ``f.req`` are recorded
+    (before that click only submits are aborted). A copy/import RPC is therefore observed
     without being executed unless it is named with ``--allow-rpc`` on a later run;
   * ``SubmitWatch`` (production) observes the submit probe as a backstop;
   * ``gflow credits user`` is read before the run and, in a ``finally``, after it; a drop or
     an unreadable balance exits 4.
 
 BILLED, opt-in only: ``--allow-one-submit`` lets exactly ONE ``eb1hJf`` through, and only one
-that names ``--source-media-id`` and a Lite key (:class:`OneSubmit`); any second submit and any
+whose start-frame slot holds ``--source-media-id`` and whose model field is a Lite key
+(:class:`OneSubmit`, :func:`i2v_slots`); any second submit and any
 other submit rpc is still aborted. Before Send the settings pane's quote is read: unreadable or
 above ``--max-quote`` (default 10) and nothing is sent. Then the ``eb1hJf`` reply and the app's
 own ``jwpduf`` poll are recorded until the clip is done or failed, and a balance drop larger than
@@ -42,7 +46,7 @@ Pre-registered readings (written before the first run):
     inventory is recorded instead).
   * submit probe body carries the source media id: the app itself sends a foreign id in
     ``eb1hJf``; it says nothing about whether Flow would accept and bill it (unmeasured
-    without a billed submit, which this spike never sends).
+    without a billed submit, which only ``--allow-one-submit`` sends).
   * no foreign option bound: Q2 has no UI route; the direct body is not sent.
 
     uv run python scripts/dev/spike_1602_cross_project_frames.py --profile <p> \
@@ -64,7 +68,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote_plus
+from urllib.parse import parse_qs, unquote_plus
 
 import structlog
 
@@ -114,6 +118,27 @@ def request_rpcids(url: str, body: str) -> list[str]:
     return list(batch_rpcids(url_rpcids(url), unquote_plus(body)))
 
 
+_LITE_KEY = re.compile(r"(?:^|_)lite(?:_|$)")
+
+
+def i2v_slots(body: str) -> tuple[str, str] | None:
+    """``(model key, start media id)`` of an ``eb1hJf`` body, read from their own fields.
+
+    The payload is ``[[item], ctx, batch]`` with the key at ``item[1]`` and the start frame's
+    media id at ``item[4][1]`` (``frame_builder.build_i2v_body``). ``None`` if unreadable.
+    """
+    try:
+        frames = json.loads(parse_qs(body)["f.req"][0])
+        (rpcid, payload, *_rest) = frames[0][0]
+        if rpcid != "eb1hJf":
+            return None
+        item = json.loads(payload)[0][0]
+        key, start = item[1], item[4][1]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return (key, start) if isinstance(key, str) and isinstance(start, str) else None
+
+
 class OneSubmit:
     """``--allow-one-submit``: lets exactly ONE image-to-video submit through, and only one
     that is ``eb1hJf`` alone, names the cross-project source media id and a Lite key."""
@@ -123,14 +148,10 @@ class OneSubmit:
         self.source_media_id = source_media_id
 
     def take(self, url: str, body: str) -> bool:
-        decoded = unquote_plus(body)
-        if (
-            self.left
-            and self.source_media_id
-            and request_rpcids(url, body) == ["eb1hJf"]
-            and self.source_media_id in decoded
-            and "_lite" in decoded
-        ):
+        if not (self.left and self.source_media_id and request_rpcids(url, body) == ["eb1hJf"]):
+            return False
+        slots = i2v_slots(body)
+        if slots and _LITE_KEY.search(slots[0]) and slots[1] == self.source_media_id:
             self.left = 0
             return True
         return False
@@ -151,6 +172,8 @@ def should_abort(
     try:
         if is_submit_request(url, body):
             return not (one is not None and one.take(url, body))
+        if strict and "aisandbox-pa.googleapis.com" in url:
+            return True  # flow.google.com sends no aisandbox call from the editor; any is new
         if strict and "batchexecute" in url:
             ids = request_rpcids(url, body)
             return not ids or not set(ids) <= (READ_RPCS | allow)
@@ -162,6 +185,8 @@ def should_abort(
 
 def option_index(options: list[str], token: str | None) -> int | None:
     """Where ``token`` is among the picker's option tokens, or ``None``."""
+    if not token:  # an unloaded thumbnail reads as "": it must never match
+        return None
     return options.index(token) if token in options else None
 
 
@@ -185,7 +210,7 @@ def verdict(
 def collect(a: Any, findings: dict[str, Any], session: Any) -> None:
     """Run the session, recording a failure in ``findings`` instead of raising."""
     try:
-        findings.update(asyncio.run(session(a)))
+        asyncio.run(session(a, findings))  # writes into findings as it goes
     except Exception as exc:  # noqa: BLE001 - record the failure shape, then read credits
         log.warning("spike_1602.session_failed", error=type(exc).__name__)
         findings["error"] = f"{type(exc).__name__}: {str(exc)[:400]}"
@@ -195,6 +220,8 @@ def redact(text: str, names: dict[str, str]) -> str:
     """Replace known ids with their role and every other UUID with ``<uuid>``."""
     for value, role in names.items():
         text = text.replace(value, f"<{role}>")
+    text = re.sub(r"(?<![A-Za-z])at=[^&]+", "at=<at>", text)
+    text = re.sub(r"0cAF[A-Za-z0-9_-]{20,}", "<recaptcha>", text)
     return _UUID.sub("<uuid>", text)
 
 
@@ -310,11 +337,11 @@ async def _project_selector(page: Any, picker: Any, source_title: str, f: dict[s
     return False
 
 
-async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - one linear probe
+async def _session(a: argparse.Namespace, f: dict[str, Any]) -> None:  # noqa: PLR0915 - one linear probe
     allow = frozenset(a.allow_rpc)
     state: dict[str, Any] = {"strict": False}
     names = {a.project: "target", a.source_project: "source", a.source_media_id: "source_media"}
-    f: dict[str, Any] = {"rpcs": [], "aborted": [], "uptedb": [], "sent_submits": []}
+    f.update(rpcs=[], aborted=[], uptedb=[], sent_submits=[])
     one = OneSubmit(enabled=a.allow_one_submit, source_media_id=a.source_media_id)
     replies: list[tuple[list[str], str]] = []
 
@@ -322,9 +349,9 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
         context = client._context  # noqa: SLF001 - spike drives the live context
         assert context is not None
 
-        async def guard(route: Any) -> None:
-            req = route.request
-            url, body = str(req.url), req.post_data or ""
+        def decide(req: Any) -> str:
+            """``send`` (the one allowed submit), ``abort`` or ``continue``; records each."""
+            url, body = str(req.url), req.post_data or ""  # read here: an error fails closed
             ids = request_rpcids(url, body) if "batchexecute" in url else []
             f["rpcs"].append({"phase": state.get("phase"), "ids": ids})
             if "UpteDb" in ids:
@@ -342,8 +369,7 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
                     }
                 )
                 step("SENT", f"the one allowed submit: {ids}")
-                await route.continue_()
-                return
+                return "send"
             if should_abort(url, body, strict=state["strict"], allow=allow):
                 f["aborted"].append(
                     {
@@ -357,9 +383,20 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
                     }
                 )
                 step("ABORT", f"{ids or url[:80]}")
+                return "abort"
+            return "continue"
+
+        async def guard(route: Any) -> None:
+            try:
+                action = decide(route.request)
+            except Exception as exc:  # noqa: BLE001 - never let a request through on error
+                log.warning("spike_1602.guard_error_aborting", error=type(exc).__name__)
+                f["aborted"].append({"phase": state.get("phase"), "error": type(exc).__name__})
+                action = "abort"
+            if action == "abort":
                 await route.abort()
-                return
-            await route.continue_()
+            else:
+                await route.continue_()
 
         def routed(url: str) -> bool:
             return "batchexecute" in url or "aisandbox-pa.googleapis.com" in url
@@ -386,7 +423,7 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
         if a.check_media:
             state["phase"] = "verify"
             await _verify_clip(a, f, page, replies)
-            return f
+            return
 
         # Source grid: the token Flow serves for the source image, the reference for Q1.
         state["phase"] = "source_grid"
@@ -533,7 +570,7 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
 
         if a.allow_one_submit and bound_source:
             await _billed_submit(a, f, state, composer, page, replies)
-            return f
+            return
         # Q2: the app's own submit body for a bound foreign frame, aborted unsent.
         if a.submit_probe and bound_source:
             state["phase"], state["strict"] = "submit_probe", True
@@ -545,7 +582,7 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
                 await send.click(timeout=6000)
                 await page.wait_for_timeout(8000)
                 f["submit_watch_seen"] = watch.seen()
-        return f
+        return
 
 
 async def _read_quote(composer: MigratedComposer, page: Any) -> int | None:
