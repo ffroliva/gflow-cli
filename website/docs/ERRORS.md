@@ -161,7 +161,7 @@ place today:
   A timeout where no upload request left the page and no dialog opened reads `no` / `retry`.
   On these uploads, a file Flow refuses keeps the default `fix_input` (a refused
   `character create` portrait reads `reconcile`, since Flow may hold the character). The
-  message names the upload as `(upload=<name>)`
+  timeout and unbound-reply messages name the upload as `(upload=<name>)`; a refusal does not
   ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).
 - A failed write of a generated asset to disk or a bucket (`ConfigurationError`) reads
   `maybe` / `reconcile`: the asset is in the Flow project. A scene render's write reads
