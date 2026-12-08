@@ -137,7 +137,7 @@ def test_skips_for_a_missing_project_are_named_in_the_summary(tmp_path: Path) ->
     xml.write_text(
         '<?xml version="1.0"?><testsuites><testsuite tests="3" failures="0" '
         'errors="0" skipped="2">'
-        '<testcase classname="tests.e2e.test_sync" name="test_captions[C:/Users/x/profile]">'
+        '<testcase classname="tests.e2e.test_sync" name="test_captions[D:/profiles/denon]">'
         '<skipped type="pytest.skip" message="set GFLOW_CLI_E2E_PROJECT to a project">'
         "tests\\e2e\\test_sync.py:76: set GFLOW_CLI_E2E_PROJECT to a project</skipped></testcase>"
         '<testcase classname="tests.e2e.test_c" name="test_opt_in[x]">'
@@ -156,7 +156,7 @@ def test_skips_for_a_missing_project_are_named_in_the_summary(tmp_path: Path) ->
     assert "GFLOW_CLI_E2E_PROJECT" in body
     assert "- `tests.e2e.test_sync::test_captions`" in body
     assert "test_opt_in" not in body
-    assert "C:/Users" not in body  # the parametrize id is stripped, as for failing tests
+    assert "D:/profiles" not in body  # the parametrize id is stripped, as for failing tests
     assert "GFLOW_CLI_E2E_PROJECT" not in render(Result(GREEN, passed=1), "abc1234", "m", "s")
 
 
