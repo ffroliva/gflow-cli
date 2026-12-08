@@ -41,14 +41,17 @@ def profile_dir(tmp_path: Path) -> Path:
     return path
 
 
-def _replies(monkeypatch: pytest.MonkeyPatch, replies: dict[str, str]) -> list[str]:
+def _replies(monkeypatch: pytest.MonkeyPatch, replies: dict[str, Any]) -> list[str]:
     sent: list[str] = []
 
     async def read_text(_p: Path, rpcid: str, _payload: list[Any]) -> str:
         sent.append(rpcid)
         if rpcid not in replies:
             raise WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
-        return replies[rpcid]
+        reply = replies[rpcid]
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
     monkeypatch.setattr(flow_wire, "read_text", read_text)
     return sent
@@ -102,8 +105,8 @@ async def test_a_listing_that_agrees_with_the_catalog_keeps_the_catalog_row(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
     """Nothing is laid over, so a catalogued clip keeps the direct route at 4K too."""
-    _catalog()
-    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+    _catalog()  # landscape: the listing's slot 2 (16:9)
+    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(2)), "QZasKb": _GIF_REPLY})
 
     assert await _run(profile_dir, tmp_path) is not None
     assert _flow_media_edit._listed_rows == {}  # pyright: ignore[reportPrivateUsage]
@@ -119,7 +122,8 @@ async def test_an_unresolved_clip_leaves_the_menu_path(
 
     assert await _run(profile_dir, tmp_path) is None
     assert sent == ["Zzl0ze"]
-    assert upscale_catalog_row(get_settings(), profile_dir, _SOURCE) is None
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "270p", row) is None  # the menu path
 
 
 @pytest.mark.asyncio
@@ -249,7 +253,7 @@ async def test_an_agreeing_complete_row_at_4k_stays_direct(
 ) -> None:
     """Nothing is laid over a catalog row the listing confirms, so 4K keeps the direct route."""
     _catalog()
-    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1))})
+    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(2))})
 
     await _run(profile_dir, tmp_path, scale="4k")
 
@@ -257,27 +261,37 @@ async def test_an_agreeing_complete_row_at_4k_stays_direct(
     assert upscale_source(_SOURCE, "4k", row) is not None
 
 
-async def _throttled(*_a: object) -> str:
-    raise RateLimitError("throttled")
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("unconfirmed", ["wire_reads_off", "listing_throttled", "unroutable"])
+@pytest.mark.parametrize(
+    ("unconfirmed", "catalogued"),
+    [
+        ("wire_reads_off", _OLD_WF),
+        ("listing_throttled", _OLD_WF),
+        ("unroutable", _OLD_WF),  # a newer workflow whose aspect slot is unmeasured
+        ("unroutable", _WF),  # the same workflow, but the listing cannot confirm the aspect
+        ("aspect_differs", _WF),  # the catalogued aspect is not the listed one
+    ],
+)
 async def test_a_catalog_row_the_listing_did_not_confirm_keeps_the_menu_at_4k(
-    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, unconfirmed: str
+    monkeypatch: pytest.MonkeyPatch,
+    profile_dir: Path,
+    tmp_path: Path,
+    unconfirmed: str,
+    catalogued: str,
 ) -> None:
-    """A billed 4K never goes direct on a workflow the listing did not confirm: the row may
-    predate an extension (#1900). The listing was off, failed, or names an unroutable record."""
-    _catalog(workflow_id=_OLD_WF)
+    """A billed 4K never goes direct on a workflow and aspect the listing did not confirm:
+    the row may predate an extension (#1900)."""
+    _catalog(workflow_id=catalogued)  # landscape
     settings = get_settings()
+    replies = {
+        "wire_reads_off": {},
+        "listing_throttled": {"Zzl0ze": RateLimitError("throttled")},
+        "unroutable": {"Zzl0ze": _frame("Zzl0ze", _listing(3))},
+        "aspect_differs": {"Zzl0ze": _frame("Zzl0ze", _listing(1))},  # 9:16
+    }[unconfirmed]
     if unconfirmed == "wire_reads_off":
         settings = settings.model_copy(update={"wire_reads": False})
-        sent = _replies(monkeypatch, {})
-    elif unconfirmed == "listing_throttled":
-        monkeypatch.setattr(flow_wire, "read_text", _throttled)
-        sent = []
-    else:  # the newer record's aspect slot is unmeasured, so the listing names no row
-        sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(3))})
+    sent = _replies(monkeypatch, replies)
 
     result = await upscale_without_browser(
         settings=settings,
@@ -289,9 +303,37 @@ async def test_a_catalog_row_the_listing_did_not_confirm_keeps_the_menu_at_4k(
     )
 
     assert result is None
-    assert "jwpduf" not in sent  # no 4K read either
+    assert sent == ([] if unconfirmed == "wire_reads_off" else ["Zzl0ze"])  # no 4K read
     row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
     assert upscale_source(_SOURCE, "4k", row) is None  # the download menu, with its quote
+
+
+@pytest.mark.asyncio
+async def test_a_newer_workflow_the_listing_cannot_route_keeps_the_menu_at_every_scale(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """The listing names a newer workflow with an unmeasured aspect: the catalog's older
+    workflow is never exported, at 0 credits either (#1900)."""
+    _catalog(workflow_id=_OLD_WF)
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(3)), "QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is None
+    assert sent == ["Zzl0ze"]
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "270p", row) is None
+
+
+@pytest.mark.asyncio
+async def test_the_listed_aspect_wins_over_a_catalogued_one(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """A row recorded without a requested aspect is catalogued 16:9; the listing measures it."""
+    _catalog()  # landscape
+    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is not None
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "270p", row) == (_SOURCE, _WF, "270p", 1)
 
 
 @pytest.mark.asyncio

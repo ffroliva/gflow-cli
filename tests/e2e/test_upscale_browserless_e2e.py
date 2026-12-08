@@ -228,7 +228,8 @@ def test_cli_stale_catalog_row_exports_the_listed_workflow(
 ) -> None:
     """#1900: the catalog row names a workflow from before an extension; the export is made
     from the workflow the listing names now, at 0 credits (never 4K). 270p is read with no
-    browser; 720p of a clip below 720p mints a token in a headless browser."""
+    browser. 720p is either the current version's 720p original (no token) or, for a smaller
+    one, Flow's 720p upscale (a token minted headless); both are checked for a 720p track."""
     row, current = _stale_row(e2e_env, monkeypatch)
     before = _balance(e2e_env)
     _seed(e2e_env, row)

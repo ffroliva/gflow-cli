@@ -349,6 +349,10 @@ def catalog_workflow_id(row: object) -> str | None:
 #: The ``source`` a video upscale lays over a catalog row Flow's listing did not confirm (the
 #: read off, failed, or naming no routable record): the row may predate an extension (#1900).
 UNCONFIRMED = "unconfirmed"
+#: The ``source`` of a listed clip Flow's listing names but no route can send: not a video,
+#: or an unmeasured aspect slot. Its current workflow is laid over a catalog row, so an older
+#: catalogued workflow is never exported at any scale (#1900).
+UNROUTABLE = "unroutable"
 #: Row sources a 4K upscale (it spends credits) never sends direct.
 _MENU_AT_4K = frozenset({"listing", UNCONFIRMED})
 
@@ -379,6 +383,8 @@ def choose_upscale_route(
     does a 4K of a clip resolved from Flow's listing (``source: listing``): the check for an
     existing export keys on the unmeasured 4K id, and would miss a 4K the menu made. And so
     does a 4K of a catalog row the listing did not confirm (``source: unconfirmed``, #1900).
+    A clip the listing names but cannot route (``source: unroutable``) goes to the menu at
+    every scale.
     """
     allowed = direct_upscale_allowed(
         scale, flow_host=flow_host, proxy_configured=proxy_configured, credit_capped=credit_capped
@@ -387,6 +393,7 @@ def choose_upscale_route(
         allowed
         and catalog_workflow_id(catalog_row) is not None
         and upscale_aspect_slot(catalog_row) is not None
+        and _catalog_value(catalog_row, "source") != UNROUTABLE
         and not (scale == "4k" and _catalog_value(catalog_row, "source") in _MENU_AT_4K)
     )
     return Route.DIRECT if direct else Route.UI

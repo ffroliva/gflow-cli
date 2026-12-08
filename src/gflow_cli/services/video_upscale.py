@@ -25,6 +25,7 @@ from gflow_cli.api.generation_route import (
     UNCONFIRMED,
     catalog_workflow_id,
     direct_upscale_allowed,
+    upscale_aspect_slot,
 )
 from gflow_cli.api.transports import resolve_transport_name
 from gflow_cli.api.transports.direct_http._upscale import (
@@ -71,18 +72,21 @@ async def upscale_without_browser(
     if upscale_source(media_id, exported, row) is None and exported == "4k":
         return None  # a listing-resolved clip keeps the menu at 4K: no read needed
     # Read even for a catalogued clip: an extension in Flow since leaves the catalog's
-    # workflow stale, and the listing names the current one (#1900). A row it confirms is
-    # kept (4K stays direct), unless the row lacks a value the route needs.
+    # workflow stale, and the listing names the current one (#1900). A row whose workflow
+    # and aspect it confirms is kept (4K stays direct); otherwise the listed row wins.
     listed = None
     if settings.wire_reads:
         listed = await read_listed_row(profile_dir, project_id, media_id)
-    if listed is None and exported == "4k":  # billed: never on an unconfirmed workflow
+    same_workflow = listed is not None and listed["workflow_id"] == catalog_workflow_id(row)
+    if same_workflow and upscale_aspect_slot(listed) is None:
+        listed = None  # the workflow agrees, the aspect is unconfirmed: the row stands below 4K
+    if listed is None and exported == "4k":  # billed: never on an unconfirmed row
         remember_listed_row(profile_dir, media_id, {"source": UNCONFIRMED})
         return None
     if not settings.wire_reads:
         return None
-    stale = listed is not None and listed["workflow_id"] != catalog_workflow_id(row)
-    if listed is not None and (stale or upscale_source(media_id, exported, row) is None):
+    confirmed = same_workflow and upscale_aspect_slot(listed) == upscale_aspect_slot(row)
+    if listed is not None and not confirmed:
         remember_listed_row(profile_dir, media_id, listed)
         row = upscale_catalog_row(settings, profile_dir, media_id)
     source = upscale_source(media_id, exported, row)

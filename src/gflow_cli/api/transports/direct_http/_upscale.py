@@ -32,7 +32,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard, cast
 import structlog
 
 from gflow_cli.api import flow_wire
-from gflow_cli.api.generation_route import Route, catalog_workflow_id, upscale_aspect_slot
+from gflow_cli.api.generation_route import (
+    UNROUTABLE,
+    Route,
+    catalog_workflow_id,
+    upscale_aspect_slot,
+)
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
 from gflow_cli.api.transports._mc_common import LISTING_RPC
 from gflow_cli.api.transports.batchexecute import (
@@ -186,15 +191,19 @@ async def run_direct_upscale(
 
 def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
     """The workflow id and aspect a ``Zzl0ze`` listing gives ``media_id``, as a catalog-shaped
-    row marked ``source: listing``, or ``None`` when the clip is not listed, is not a video
-    (its model key, :data:`_VIDEO_MODEL_PREFIXES`), or its aspect slot is unmeasured."""
+    row marked ``source: listing``, or ``None`` when the clip is not listed. A listed clip that
+    is not a video (its model key, :data:`_VIDEO_MODEL_PREFIXES`) or whose aspect slot is
+    unmeasured gives its current workflow marked ``source: unroutable``: no route sends it
+    direct, so a catalog row naming an older workflow is never used (#1900)."""
     workflow_id = current_workflow(payload, media_id)
-    record = find_record(payload, (0, workflow_id)) if workflow_id else None
+    if workflow_id is None:
+        return None
+    record = find_record(payload, (0, workflow_id))
     model, slot = _at(record, 5, 6, 1, 0, 0), _at(record, 5, 6, 1, 0, 4)
     video = isinstance(model, str) and model.startswith(_VIDEO_MODEL_PREFIXES)
     aspect = _LISTED_ASPECTS.get(slot) if type(slot) is int and video else None
-    if workflow_id is None or aspect is None:
-        return None
+    if aspect is None:
+        return {"workflow_id": workflow_id, "source": UNROUTABLE}
     return {"workflow_id": workflow_id, "aspect": aspect, "source": "listing"}
 
 
