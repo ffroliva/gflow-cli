@@ -58,7 +58,7 @@
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
-| `image upscale` (menu) | headed | 在关闭开关、使用代理、labs.google 或直连请求未能发送时运行下载菜单；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `image upscale` (menu) | headed | 在关闭开关、使用代理或直连请求未能发送时运行下载菜单（labs.google 改为从有头浏览器发送 `upsampleImage`）；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
