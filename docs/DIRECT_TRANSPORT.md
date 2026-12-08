@@ -74,6 +74,10 @@ reuse. One of the two accounts refuses a token minted in a headless browser for 
 in Flow's own page and over direct HTTP alike, and accepts one minted in a headed browser; under
 `auto` the retry after a refusal therefore runs headed. A request that could not be sent (a
 failed mint or session read) falls back to the download menu; one that was sent is never resent.
+An image upscale spends nothing until Flow answers with the image, so Flow refusing it is
+`charged: no`: a 2K refusal with a named reason is exit 22, a 4K refusal (an error frame or an
+HTTP 4xx) or a gRPC 3 refusal at either scale goes to the download menu, and gRPC 8 or HTTP 429
+is a rate limit, not resent.
 
 ### Every request
 

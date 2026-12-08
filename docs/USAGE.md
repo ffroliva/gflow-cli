@@ -294,8 +294,11 @@ download menu offers) and save it locally. Uploaded images are not supported.
 > over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
 > reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
 > refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
-> 4K request Flow refuses before upscaling anything falls back to the download menu, which reports
-> a disabled option as exit 22. `--json` reports the route taken (`direct` or `ui`).
+> 4K request Flow refuses before upscaling anything (an error frame or an HTTP 4xx), and a 2K
+> request it refuses as an invalid argument, fall back to the download menu, which reports a
+> disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
+> throttle (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) is exit 4, `retry_after`; both are
+> `charged: no`. `--json` reports the route taken (`direct` or `ui`).
 >
 > The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
 > request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG

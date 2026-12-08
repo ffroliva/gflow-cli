@@ -61,8 +61,9 @@ In v0.115.0:
 - **Measured request shapes go over direct HTTP.** Chrome starts headless only to mint the
   reCAPTCHA token (text-to-image, image-to-image with one in-project reference or one
   saved character, `gflow run` image rows without a reference, text-to-video at measured settings,
-  image-to-video from a local start frame, a 1080p or 720p video upscale; `serve` and `mcp run` follow the same rules).
-  An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process.
+  image-to-video from a local start frame, a 1080p or 720p video upscale, a 2K image upscale; `serve` and `mcp run` follow the same rules).
+  An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process
+  (an image upscale retries headed under `auto`).
 - **Two project surfaces can skip the browser.** With `GFLOW_CLI_WIRE_WRITES=1` (off by
   default), a standalone `gflow project create` sends Flow's create RPC (`jHPbke`) with no
   browser when Flow accepts it, under the default `direct_http` transport unless

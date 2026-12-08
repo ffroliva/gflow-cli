@@ -56,7 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request. One of the two accounts refuses a headless token for it and accepts a headed one, so
   under `auto` a refused token is retried once in a headed browser. `--scale 4k` goes the same
   way by decision, not measured (no Ultra account); a 4K request Flow refuses before upscaling
-  anything falls back to the download menu. A request that could not be sent falls back to the
+  anything (an error frame or an HTTP 4xx), and a request refused as an invalid argument, fall
+  back to the download menu. A 2K request refused with a named reason is exit 22 and a throttle
+  is exit 4, both `charged: no`. A request that could not be sent falls back to the
   menu, and one that was sent is never resent; the kill switch, a proxy and labs.google keep the
   menu. `--json` and the MCP tool `gflow_upscale_image` now report the route taken (`direct` or
   `ui`) instead of always `ui` ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)).

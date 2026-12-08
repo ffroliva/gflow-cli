@@ -34,7 +34,7 @@ Use `gflow generations list images` or `videos` to find a media ID, `generations
 
 ## 2. Generation Modes, Frames, References, and Characters
 
-**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
+**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p video upscale, 2K image upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
 
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
