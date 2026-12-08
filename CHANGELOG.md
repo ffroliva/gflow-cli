@@ -133,6 +133,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The known issue "An upload request leaves the page and Flow never answers" is marked
+  Mitigated ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Since v0.106.0 a
+  local file on flow.google.com goes up as one direct `maseQ` request, so the page does not
+  send it and the failure cannot occur on that route. A re-measurement answered 35 of 35
+  uploads, 12 of them through the editor toolbar, which is now only a fallback. `KNOWN_ISSUES.md`
+  narrows the entry to that fallback route and to the `video r2v` and `video edit` references.
+
 - **A blank body prompt no longer spends image quota.** `gflow character create --body-prompt`
   with an empty or whitespace-only value now exits 2 before anything is created, and the MCP
   tool `gflow_character_create` refuses a blank `body_prompt` as "Invalid Character Source",

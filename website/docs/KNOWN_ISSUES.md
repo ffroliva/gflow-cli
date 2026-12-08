@@ -954,9 +954,11 @@ the file — the upload never reached Flow or was dropped
 
 ### An upload request leaves the page and Flow never answers (intermittent, migrated host)
 
-- **Status:** Open · **Severity:** Medium (intermittent; costs a re-run, spends nothing) · **Affects:** the migrated `flow.google.com` host, `video i2v --initial-frame` and `video r2v --ref` · **Tracked:** [#719](https://github.com/ffroliva/gflow-cli/issues/719)
+- **Status:** Mitigated · **Severity:** Low (intermittent on a fallback route only; costs a re-run, spends nothing) · **Affects:** the migrated `flow.google.com` host, uploads through the editor's own toolbar: the fallback when the direct upload cannot start (a configured proxy, `GFLOW_CLI_TRANSPORT=ui_automation`), and the references of `video r2v` and `video edit` · **Tracked:** [#719](https://github.com/ffroliva/gflow-cli/issues/719)
 
-Distinct from the one-time upload-terms dialog above, and **not** fixed by accepting it. On an account that has already consented, roughly **1 upload in 4** sends the `maseQ` request — measured at 8 675 B for a 4 321-byte PNG, so the image is genuinely on the wire — and no reply ever arrives. Since v0.71.1 that reports:
+**Mitigation (since v0.106.0).** A local file on flow.google.com goes up as one `maseQ` request sent from gflow's own HTTP client, and gflow waits on that request's own reply. That covers `image upload --project`, an `image i2i --ref` file and an i2v start frame. The page does not send the upload on that route, so the failure below cannot occur there. Re-measured on 2026-12-08 on an account that had accepted the upload terms: 35 of 35 uploads answered, none lost. That was 20 direct CLI uploads, 10 CLI uploads through the toolbar and 5 MCP image runs with a local reference (3 direct, 2 through the toolbar). The toolbar route therefore went 12 for 12, against about 1 in 4 failing on 2026-09-08. That shows the failure is rare there now, not that its cause is gone.
+
+Distinct from the one-time upload-terms dialog above, and **not** fixed by accepting it. On the toolbar route, on an account that had already consented, roughly **1 upload in 4** sent the `maseQ` request — measured at 8 675 B for a 4 321-byte PNG, so the image is genuinely on the wire — and no reply arrived. Since v0.71.1 that reports:
 
 ```
 MediaUploadRejectedError (exit 27): migrated host: no maseQ reply within 60s of choosing
@@ -965,7 +967,7 @@ the file — the request left the page and Flow did not answer in time
 
 The contrasting message, **`no upload request ever left the page`**, means something client-side stopped it before the network — the consent dialog above being the known cause.
 
-**Workaround:** re-run. The same file usually succeeds on the next attempt, and nothing is spent when it fails — Flow refuses before any submit.
+**Workaround:** use the default transport with no proxy, so the upload goes direct; otherwise re-run. The same file usually succeeds on the next attempt, and nothing is spent when it fails — Flow refuses before any submit.
 
 **Not the file.** Three different images were ruled out in [#719](https://github.com/ffroliva/gflow-cli/issues/719), including a 4.3 KB synthetic flat colour with no metadata, and the same file uploads successfully on other attempts. Re-encoding does not help; the remediation text that used to suggest it was wrong.
 
