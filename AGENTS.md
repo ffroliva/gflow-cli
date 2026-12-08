@@ -90,7 +90,7 @@ In v0.115.0:
   `GFLOW_CLI_WIRE_READS` on, the token-free reads (270p, the 720p original, an export Flow already
   holds) run with **no browser at all**, from the saved cookies (measured on two accounts,
   2026-12-08). 4K goes direct by decision, not measured (no Ultra account); a credit cap or a
-  refusal before acceptance keeps it on the menu. Other clips drive the download menu headless at
+  refusal before acceptance keeps it on the menu, and so does a clip resolved from the listing. Other clips drive the download menu headless at
   720p / 270p / 4K (#1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.

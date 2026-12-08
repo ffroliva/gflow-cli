@@ -610,10 +610,11 @@ Notes:
   720p clip and a 1080p, 720p or 4K export Flow already holds are read with the profile's saved
   cookies before any browser starts. A clip the catalog lacks (pass `--project`), or holds
   without a workflow id or aspect, is resolved from the project's listing the same way and then
-  takes the direct route below. Without `--scale`, only a 1080p export Flow already holds is
-  read this way; the 720p and GIF fallbacks of the default rule run in the browser. Anything
-  that needs a token, and any read that fails, runs the browser path; Flow throttling the
-  profile is reported as an error instead.
+  takes the direct route below, except at 4K, which keeps the download menu (the check for an
+  existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
+  Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
+  fallbacks of the default rule run in the browser. Anything that needs a token runs the
+  browser path; for the reads, a throttle (HTTP 429, or Flow's in-band code 8) is reported as a rate-limit error; any other failure, a 503 included, runs the browser path.
 - **Direct HTTP for a catalogued clip** ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
