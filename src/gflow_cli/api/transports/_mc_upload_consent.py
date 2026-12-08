@@ -61,6 +61,29 @@ async def consent_count(page: Page) -> int:
     return await page.locator(UPLOAD_CONSENT_DIALOG).count()
 
 
+async def consent_opened(page: Page, before: int) -> bool:
+    """True when the consent element count rose above ``before``; a failed probe is False."""
+    try:
+        return await consent_count(page) > before
+    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
+        return False
+
+
+def upload_terms_remediation(noun: str) -> str:
+    """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
+    if noun == "video":
+        return VIDEO_CONSENT_REMEDIATION
+    return (
+        f"Open the project on flow.google.com, upload any {noun} by hand, "
+        f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
+        "does not accept it for you: it affirms that YOU hold the rights "
+        "to what you upload. It appears once per account — after that, uploads "
+        "work unattended. If you see a different dialog instead "
+        "(an error, a quota notice, a re-login), that is the one blocking "
+        "the upload. Nothing was spent; re-run when done."
+    )
+
+
 async def await_reply_or_consent(
     page: Page,
     reply: asyncio.Future[tuple[int, str | None]],

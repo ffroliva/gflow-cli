@@ -32,9 +32,12 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports._mc_upload_consent import (
     UPLOAD_CONSENT_DIALOG,
-    VIDEO_CONSENT_REMEDIATION,
     await_reply_or_consent,
     consent_count,
+    consent_opened,
+)
+from gflow_cli.api.transports._mc_upload_consent import (
+    upload_terms_remediation as upload_terms_remediation,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -1842,21 +1845,6 @@ class SubmitWatch:
         self._page.remove_listener("request", self._on_request)
 
 
-def upload_terms_remediation(noun: str) -> str:
-    """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
-    if noun == "video":
-        return VIDEO_CONSENT_REMEDIATION
-    return (
-        f"Open the project on flow.google.com, upload any {noun} by hand, "
-        f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
-        "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, uploads "
-        "work unattended. If you see a different dialog instead "
-        "(an error, a quota notice, a re-login), that is the one blocking "
-        "the upload. Nothing was spent; re-run when done."
-    )
-
-
 async def _open_upload_chooser(page: Page) -> Any:
     """Toolbar ``+`` → the ``upload`` menu item → Playwright's file chooser."""
     add = page.locator(TOOLBAR_ADD).first
@@ -1898,13 +1886,6 @@ async def _dialog_opened(page: Page, before: int) -> bool:
     except Exception:  # noqa: BLE001 - a probe is never the failure it reports
         # A dead or navigated page raises here too; escaping would replace a
         # mapped exit 27 with an unmapped traceback (#752).
-        return False
-
-
-async def _consent_opened(page: Page, before: int) -> bool:
-    try:
-        return await consent_count(page) > before
-    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
         return False
 
 
@@ -1986,7 +1967,7 @@ async def toolbar_upload(  # noqa: PLR0913
                     remediation_hint=timeout_hint,
                 ) from None
             answer = None
-            consent_seen = await _consent_opened(page, consent_before)
+            consent_seen = await consent_opened(page, consent_before)
             blocked = (
                 f"a dialog opened after the file was chosen and no {request_name} request "
                 "left the page — most likely Flow's one-time upload-terms confirmation"
