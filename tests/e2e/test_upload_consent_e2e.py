@@ -124,13 +124,17 @@ def test_the_owner_command_clears_the_consent_dialog_for_later_uploads(
     profile = os.environ["GFLOW_CLI_E2E_PROFILE"].strip()
     clip = _clip(tmp_path)
 
-    async def before(page: Any, aborted: list[str]) -> tuple[str | None, Any, int]:
-        original = await read_video_consent(page)
-        await _set_and_reboot(page, project, "false")
-        return original, await _upload(page, project, clip), len(aborted)
+    async def read(page: Any, _aborted: list[str]) -> str | None:
+        return await read_video_consent(page)
 
-    original, refused, sent_before = asyncio.run(_in_editor(e2e_profile_dir, project, before))
+    async def before(page: Any, aborted: list[str]) -> tuple[Any, int]:
+        await _set_and_reboot(page, project, "false")
+        return await _upload(page, project, clip), len(aborted)
+
+    original = asyncio.run(_in_editor(e2e_profile_dir, project, read))
     try:
+        # The write is inside the try, so a failure after it still restores the value.
+        refused, sent_before = asyncio.run(_in_editor(e2e_profile_dir, project, before))
         # Scenario 1: the consent element, exit 46, nothing left the page.
         assert isinstance(refused, UploadConsentRequiredError), repr(refused)
         assert exit_code_for(refused) == 46
