@@ -23,7 +23,7 @@ import asyncio
 import json
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -160,7 +160,18 @@ def test_cli_uncatalogued_clip_mints_on_the_direct_route(
 
 #: Project listings read when looking for a naturally stale catalog row: few, so the burst
 #: does not throttle the command's own listing read that follows.
-_STALE_PROJECTS = 8
+_STALE_PROJECTS = 12
+
+
+def _older_workflows(node: Any, media_id: str, current: str) -> list[str]:
+    """Workflow ids of the listing's other records for ``media_id`` (``[wf, project, media,
+    ...]``, wherever the payload nests them): the versions before an extension."""
+    if not isinstance(node, list):
+        return []
+    items = cast("list[Any]", node)
+    own = len(items) > 2 and items[2] == media_id and isinstance(items[0], str)
+    found = [items[0]] if own and items[0] != current else []
+    return found + [wf for item in items for wf in _older_workflows(item, media_id, current)]
 
 
 def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, str]:
@@ -198,8 +209,7 @@ def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
                 if current and current != row[2]:
                     return row, current
                 if current and fallback is None:  # listed (not trashed), so routable
-                    older = [r[0] for r in payload[0] if r[2] == row[0] and r[0] != current]
-                    fallback = (row, current, older)
+                    fallback = (row, current, _older_workflows(payload, row[0], current))
     finally:
         reset_settings()
     if fallback is None:
