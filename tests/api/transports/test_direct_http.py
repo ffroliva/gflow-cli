@@ -57,7 +57,6 @@ def test_direct_can_serve_every_count_flow_offers(count: int) -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"refs": (ImageRef(name="00000000-0000-0000-0000-000000000001"),)},
         {"ref_paths": (Path("image.png"),)},
         {"reference_entities": ("entity-1",)},
         {"instructions": (AgentInstruction(text="keep lighting dark"),)},
@@ -864,7 +863,6 @@ def test_direct_can_serve_one_in_project_reference(count: int) -> None:
     [
         {"refs": (_IN_PROJECT, replace(_IN_PROJECT, name="00000000-0000-0000-0000-000000000003"))},
         {"refs": (replace(_IN_PROJECT, display_name=""),)},
-        {"refs": (replace(_IN_PROJECT, in_project=False),)},
     ],
 )
 def test_direct_can_serve_refuses_unmeasured_reference_shapes(kwargs: dict[str, object]) -> None:
@@ -972,6 +970,33 @@ async def test_direct_http_sends_reference_with_multiple_seeds(
     assert len(kwargs["entry_seeds"]) == 2
     assert kwargs["references"] == ((_IN_PROJECT.name, _IN_PROJECT.display_name),)
     assert kwargs["characters"] == ()
+
+
+@pytest.mark.asyncio
+async def test_an_uncaptioned_out_of_project_reference_is_sent_with_a_stand_in_caption(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#933: a UUID gflow never catalogued (or catalogued with no caption) goes direct; the
+    chip needs a name, and Flow shows the media's own caption whatever it is."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    builder = MagicMock(return_value="f.req=mock_body&at=at-x&")
+    monkeypatch.setattr("gflow_cli.api.transports.direct_http._images.build_ogiz0b_body", builder)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200, text='<html>"SNlM0e":"at-x","FdrFJe":"sid","cfb2h":"boq_x"</html>'
+            )
+        return httpx.Response(200, text=_valid_ogiz0b_text())
+
+    transport._http_transport = httpx.MockTransport(handler)
+    foreign = ImageRef(name="00000000-0000-0000-0000-000000000009")
+    req = GenerateImageRequest(prompt="at night", refs=(foreign,))
+    images = await transport.generate_images(project_id="proj-123", request=req)
+    assert images[0].transport == "direct_http"
+    assert builder.call_args.kwargs["references"] == ((foreign.name, "image"),)
 
 
 @pytest.mark.asyncio
@@ -1692,3 +1717,47 @@ async def test_the_upload_mime_type_comes_from_the_bytes_not_the_name(
     portrait.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 32)
     await transport.upload_reference(project_id="proj-123", path=portrait)
     assert builder.call_args.kwargs["mime"] == "image/jpeg"
+
+
+def _ogiz0b_error(code: int) -> httpx.Response:
+    frame = [["wrb.fr", "ogiZ0b", None, None, None, [code], "generic"]]
+    return httpx.Response(200, text=")]}'\n" + json.dumps(frame))
+
+
+_FOREIGN = ImageRef(name="4f1b2c3d-1111-4222-8333-944455556666")
+
+
+@pytest.mark.asyncio
+async def test_a_reference_flow_cannot_find_is_reference_not_found(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#933, live: an unknown media id answers ogiZ0b with NOT_FOUND and the project gains
+    no image, so it is exit 32 (fix the input), not a reconcile."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    transport._http_transport = _shell_and(_ogiz0b_error(5))
+    req = GenerateImageRequest(prompt="at night", refs=(_FOREIGN,))
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.generate_images(project_id="proj-123", request=req)
+    error = ended.value.error
+    assert isinstance(error, ReferenceNotFoundError)
+    assert exit_code_for(error) == 32
+    assert error.charged == "no"
+    assert _FOREIGN.name in (error.detail or "")
+
+
+@pytest.mark.asyncio
+async def test_not_found_without_a_reference_stays_indeterminate(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
+    )
+    transport._http_transport = _shell_and(_ogiz0b_error(5))
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.generate_images(
+            project_id="proj-123", request=GenerateImageRequest(prompt="x")
+        )
+    assert isinstance(ended.value.error, NetworkError)
+    assert ended.value.error.next_action == "reconcile"

@@ -145,7 +145,13 @@ def _references_measured(request: GenerateImageRequest) -> bool:
     if not request.refs:
         return True
     (ref, *more) = request.refs
-    return not more and ref.in_project and bool(ref.display_name) and not ref.local_path
+    if more:
+        return False
+    if not ref.in_project:
+        # Flow's ogiZ0b references an image of another project, or one gflow never
+        # catalogued, by its media id alone (#933, measured); the UI picker cannot.
+        return True
+    return bool(ref.display_name) and not ref.local_path
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:
