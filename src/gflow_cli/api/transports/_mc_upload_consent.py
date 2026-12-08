@@ -42,12 +42,23 @@ VIDEO_CONSENT_REMEDIATION = (
 )
 
 
-#: A timeout where no upload request left the page and no dialog opened: nothing reached
-#: Flow and nothing blocks the next attempt, so it is re-run (#1914).
-UNSENT_UPLOAD_REMEDIATION = (
-    "No upload request left the page and nothing on the page held it, so nothing reached "
-    "Flow: re-run the command. Nothing was spent."
-)
+def unsent_remediation(dialog_open: bool) -> str:
+    """The hint for a timeout where no upload request left the page and no dialog opened.
+
+    With no dialog on the page, nothing blocks the next attempt, so it is re-run. A dialog
+    already open before the file was chosen is not blamed as the terms (#26), but it may
+    be what held the upload, so the caller closes it first (#1917).
+    """
+    if dialog_open:
+        return (
+            "No upload request left the page while a dialog was already open on "
+            "flow.google.com, and that dialog may be what held it: open the project in "
+            "Flow, close the dialog, then re-run the command. Nothing was spent."
+        )
+    return (
+        "No upload request left the page and nothing on the page held it, so nothing "
+        "reached Flow: re-run the command. Nothing was spent."
+    )
 
 
 def blocked_upload(

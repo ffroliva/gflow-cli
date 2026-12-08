@@ -39,15 +39,17 @@ VIDEO_UPLOAD_PATH_MARKER = "/upload/v1/flow/upload/video/"
 #: Upload budget = base + size / rate. The rate is deliberately conservative (1 MiB/s),
 #: so a 1 GB clip (the cap) is given ~19 minutes rather than a fixed 3 that only fits a
 #: fast link.
-#: The name is the user's own file stem, so an older clip under it is not this upload.
+VIDEO_UPLOAD_BASE_S = 120.0
+VIDEO_UPLOAD_BYTES_PER_S = 1024 * 1024
+#: The name is the user's own file stem, so an older clip under it is not this upload; a
+#: found clip is in no local catalog, so no flag can take its id (#1917).
 _RECONCILE_CLIP = (
     "The clip may already be in the project: check the project for a clip named in this "
     "error added by this run (an earlier clip with the same name does not count). If it "
-    "is there, pass its media id instead of the file; if it is absent, re-run. Nothing "
-    "was spent."
+    "is there, gflow cannot use that copy by id, because it is not in the local catalog: "
+    "re-running uploads the clip again, and the earlier copy can be removed in Flow. If it "
+    "is absent, re-run. Nothing was spent."
 )
-VIDEO_UPLOAD_BASE_S = 120.0
-VIDEO_UPLOAD_BYTES_PER_S = 1024 * 1024
 
 
 def video_upload_timeout_s(size_bytes: int) -> float:

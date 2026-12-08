@@ -2178,7 +2178,7 @@ async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: An
     assert "check the project" in err.remediation_hint
     # The name is the user's own, so an older clip under it is not this upload (#1917).
     assert "earlier" in err.remediation_hint
-    assert "media id" in err.remediation_hint
+    assert "<media id>" not in err.remediation_hint  # no flag takes an unbound clip's id
     assert "ffmpeg" not in err.remediation_hint
 
 

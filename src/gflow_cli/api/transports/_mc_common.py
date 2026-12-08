@@ -31,12 +31,12 @@ from gflow_cli.api.transports._common import (
     safe_page_url,
 )
 from gflow_cli.api.transports._mc_upload_consent import (
-    UNSENT_UPLOAD_REMEDIATION,
     UPLOAD_CONSENT_DIALOG,
     await_reply_or_consent,
     blocked_upload,
     consent_count,
     consent_opened,
+    unsent_remediation,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -1957,6 +1957,7 @@ async def toolbar_upload(  # noqa: PLR0913
                     "the request left the page and Flow did not answer in time"
                     if sent
                     else "no upload request ever left the page"
+                    + (" while a dialog was already open" if dialogs_before else "")
                 )
                 named = f' (upload="{upload_name}")' if upload_name else ""
                 raise MediaUploadRejectedError(
@@ -1965,9 +1966,12 @@ async def toolbar_upload(  # noqa: PLR0913
                         f"of choosing the file — {went_out}{named}"
                     ),
                     route=route,
-                    remediation_hint=timeout_hint if sent else UNSENT_UPLOAD_REMEDIATION,
-                    # A sent request may have stored the file (#719); an unsent one is re-run.
-                    next_action="reconcile" if sent else "retry",
+                    remediation_hint=timeout_hint
+                    if sent
+                    else unsent_remediation(dialogs_before > 0),
+                    # A sent request may have stored the file (#719); an unsent one is re-run,
+                    # unless a dialog already open may hold the next attempt too (#1917).
+                    next_action="reconcile" if sent else ("wait" if dialogs_before else "retry"),
                 ) from None
             answer = None
             consent_seen = await consent_opened(page, consent_before)

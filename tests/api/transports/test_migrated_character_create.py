@@ -16,6 +16,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports import migrated_character as mc
 from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 from gflow_cli.errors import (
     ConfigurationError,
     MediaUploadRejectedError,
@@ -1079,7 +1080,7 @@ class TestUploadTermsDialog:
         with pytest.raises(UploadConsentRequiredError) as exc:
             await _create(_ConsentPage(), tmp_path)
         assert exit_code_for(exc.value) == 46
-        assert exc.value.remediation_hint == mc.UPLOAD_TERMS_REMEDIATION
+        assert exc.value.remediation_hint == upload_terms_remediation("image")
 
     async def test_a_dialog_with_no_reply_is_the_terms_dialog_not_a_retry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1095,7 +1096,8 @@ class TestUploadTermsDialog:
             await _create(_DialogPage(before=0, after=1), tmp_path)
         assert type(exc.value) is MediaUploadRejectedError  # another dialog: never exit 46
         assert attempts == [1]
-        assert exc.value.remediation_hint == mc.UPLOAD_TERMS_REMEDIATION
+        assert exc.value.remediation_hint == upload_terms_remediation("image")
+        assert exc.value.resolved_next_action() == "consent"  # agrees with the hint (#1917)
 
     async def test_no_new_dialog_is_not_blamed(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

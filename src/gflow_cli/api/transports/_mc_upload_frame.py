@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api.refusal import unusual_activity_refusal
 from gflow_cli.api.transports._common import safe_page_url
 from gflow_cli.api.transports._mc_common import (
     BOUND_CHIP,
@@ -41,8 +42,9 @@ from gflow_cli.api.transports._mc_common import (
 )
 from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
 from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
-from gflow_cli.api.transports.batchexecute import rpc_errors
+from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON, RpcError, rpc_errors
 from gflow_cli.errors import (
+    GFlowError,
     MediaUploadRejectedError,
     ReferenceNotFoundError,
     UiSelectorDriftError,
@@ -51,17 +53,64 @@ from gflow_cli.errors import (
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
+    from gflow_cli._errors.base import NextAction
+
 log = structlog.get_logger(__name__)
 
 #: What to do about Flow's one-time "rights to use this image" dialog (#719).
 UPLOAD_TERMS_REMEDIATION = upload_terms_remediation("image")
+#: What a found-but-unbound upload means for the next run (#1917): it is in no local catalog
+#: (``gflow data sync`` only names rows the catalog already holds), so no flag can take its id.
+_IF_FOUND = (
+    "If it is there, gflow cannot use that copy by id, because it is not in the local "
+    "catalog: re-running uploads the file again, and the earlier copy can be removed in "
+    "Flow. If it is absent, re-run. Nothing was spent."
+)
 #: For a 200 reply gflow cannot bind: Flow may hold the image, so it is not the file (#1914).
 UNBOUND_UPLOAD_REMEDIATION = (
     "Flow answered the upload but gflow could not bind a media id, so the image may already "
-    "be in the project: check the project for the upload named in this error. If it is "
-    "there, pass its media id instead of the file (--ref <media id>, or "
-    "--initial-frame/--end-frame <media id>); if it is absent, re-run. Nothing was spent."
+    f"be in the project: check the project for the upload named in this error. {_IF_FOUND}"
 )
+#: gRPC codes that say Flow failed, not the file (#1917): internal and unavailable re-run,
+#: an exhausted quota waits. Only code 3 (INVALID_ARGUMENT) is measured as a refused file.
+_TRANSIENT_CODES = frozenset({13, 14})
+_QUOTA_CODE = 8
+
+
+def _upload_error_frame(err: RpcError, display_name: str, route: str) -> GFlowError:
+    """The error for a ``maseQ`` error frame other than INVALID_ARGUMENT (#1917).
+
+    None of them is shown to be the file's fault, so none advises re-encoding: a bot-check
+    refusal is the WAF error a refused submit gets, internal/unavailable re-run, an
+    exhausted quota waits, and anything else is reconciled, since it is unclassified.
+    """
+    named = f'{UPLOAD_RPC} answered gRPC code {err.code} (upload="{display_name}")'
+    if UNUSUAL_ACTIVITY_REASON in err.reasons:
+        return unusual_activity_refusal(
+            f"migrated host: Flow refused the upload: {named}, {UNUSUAL_ACTIVITY_REASON}",
+            route=route,
+            charged="no",
+            next_action="wait",
+        )
+    if err.code in _TRANSIENT_CODES:
+        action: NextAction = "retry"
+        hint = "Flow had a transient fault, not a fault in the file: re-run."
+    elif err.code == _QUOTA_CODE:
+        action = "wait"
+        hint = "Flow's upload quota is exhausted: wait before running it again."
+    else:
+        action = "reconcile"
+        hint = (
+            "Flow answered with an error gflow does not classify, so the file is not shown "
+            f"to be at fault: check the project for the upload named in this error. {_IF_FOUND}"
+        )
+    return MediaUploadRejectedError(
+        detail=f"migrated host: Flow did not take the upload: {named}",
+        status=200,
+        route=route,
+        next_action=action,
+        remediation_hint=hint if action == "reconcile" else f"{hint} Nothing was spent.",
+    )
 
 
 class UploadFrameMixin(SettingsPaneMixin):
@@ -159,11 +208,9 @@ class UploadFrameMixin(SettingsPaneMixin):
             timeout_hint=(
                 "The request left the page and Flow did not answer in time — an "
                 "intermittent fault on this host (#719), not your file: check the "
-                "project for the upload named in this error: if it is there, pass its "
-                "media id instead of the file (--ref <media id>, or "
-                "--initial-frame/--end-frame <media id>); if it is absent, re-run, and "
-                "the same file usually succeeds. Nothing was spent. Re-encoding the "
-                "image does NOT help; three different files were ruled out in #719."
+                f"project for the upload named in this error. {_IF_FOUND} The same file "
+                "usually succeeds. Re-encoding the image does NOT help; three different "
+                "files were ruled out in #719."
             ),
         )
         if text is None:
@@ -183,18 +230,11 @@ class UploadFrameMixin(SettingsPaneMixin):
             except Exception as exc:  # noqa: BLE001 - retain the original uncertain reply
                 log.info("migrated.upload_readback_unverified", error_type=type(exc).__name__)
             raise service_error
+        # An error frame decides before any id is read: a refusal that happens to carry a
+        # UUID must not be bound as an upload.
         errors = [e for e in rpc_errors(text) if e.rpcid == UPLOAD_RPC]
         if errors and errors[0].code != 3:
-            # Any other error frame (quota, permission, internal) is Flow refusing the
-            # upload, not an unbound 200: nothing was stored, so it is not reconciled.
-            raise MediaUploadRejectedError(
-                detail=(
-                    f"migrated host: Flow refused the upload of {display_name} "
-                    f"({UPLOAD_RPC} answered gRPC code {errors[0].code})"
-                ),
-                status=200,
-                route=route,
-            )
+            raise _upload_error_frame(errors[0], display_name, route)
         media_id = _first_uuid(text)
         if errors:
             # gRPC 3 INVALID_ARGUMENT: Flow refused this file (a 1x1 PNG, measured

@@ -514,14 +514,23 @@ class FakeFileChooser:
             "project_first": [PROJ_UUID, MEDIA_UP, "CAE"],
         }
         if str(reply).startswith("declined"):  # Flow's refusal, measured 2026-10-20 (#755)
-            code = int(str(reply).partition(":")[2] or 3)  # "declined:8": another gRPC code
-            refusal = [["wrb.fr", "maseQ", None, None, None, [code], "generic"]]
+            refusal = [["wrb.fr", "maseQ", None, None, None, _refusal_status(reply), "generic"]]
             text = ")]}'\n\n10\n" + json.dumps(refusal) + "\n"
             self.page._fire_response(FakeResponse(_batch_url("maseQ"), text, 200))
             return
         status = 200 if reply in payloads else int(reply)
         text = _frame("maseQ", payloads[str(reply)]) if status == 200 else ""
         self.page._fire_response(FakeResponse(_batch_url("maseQ"), text, status))
+
+
+def _refusal_status(reply: object) -> list[Any]:
+    """``declined``: gRPC 3; ``declined:8``: another code; ``declined:none``: no code;
+    ``declined:unusual``: Flow's bot-check refusal, in the shape a refused submit carries."""
+    arg = str(reply).partition(":")[2] or "3"
+    if arg == "unusual":
+        info = [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]]
+        return [7, None, info]
+    return [None if arg == "none" else int(arg)]
 
 
 class FakeChooserContext:
@@ -2636,6 +2645,28 @@ async def test_attach_does_not_blame_a_dialog_that_was_already_open(
         await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
     assert "one-time upload-terms" not in str(ei.value)
     assert "no upload request ever left the page" in str(ei.value)
+    # Not a bare retry either: the open dialog may hold the next attempt too (#1917).
+    from gflow_cli.errors import is_retryable
+
+    assert ei.value.resolved_next_action() == "wait"
+    assert not is_retryable(ei.value)
+    assert "already open" in str(ei.value)
+    assert "close" in ei.value.remediation_hint
+
+
+async def test_a_bot_check_refusal_of_the_upload_is_the_waf_error(tmp_path: Path) -> None:
+    """#1917: Flow's unusual-activity refusal of ``maseQ`` is the same WAF refusal a submit
+    gets, not a fault in the file: nothing was stored, so it waits and is not billed."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import WafRejectionError
+
+    page = FakePage()
+    page.dom.maseq_reply = "declined:unusual"
+    with pytest.raises(WafRejectionError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "wait")
+    assert "PUBLIC_ERROR_UNUSUAL_ACTIVITY" in str(ei.value)
+    assert page.dom.picked == []
 
 
 async def test_attach_says_the_request_left_the_page_when_flow_just_never_answers(
@@ -2739,9 +2770,11 @@ async def test_attach_refuses_when_the_first_id_in_the_reply_is_the_project(
         ("no_id", "reconcile"),  # HTTP 200, but no id to bind
         ("project_first", "reconcile"),
         ("declined", "fix_input"),  # Flow refused this file
-        # Any other error frame is Flow refusing the upload, never an unbound 200 (#1917).
-        ("declined:8", "fix_input"),
-        ("declined:13", "fix_input"),
+        # Any other error frame is not the file's fault, nor an unbound 200 (#1917):
+        ("declined:8", "wait"),  # quota
+        ("declined:13", "retry"),  # internal
+        ("declined:14", "retry"),  # unavailable
+        ("declined:none", "reconcile"),  # unclassified: not shown to be the file
         (400, "fix_input"),
     ],
 )
@@ -2764,6 +2797,10 @@ async def test_each_upload_failure_names_the_next_action_its_cause_needs(
         next_action == "retry",
     )
     hint = ei.value.remediation_hint
+    if str(reply).startswith("declined:"):
+        # #719 disproved re-encoding; only Flow's INVALID_ARGUMENT blames the file (#1917).
+        assert "re-encod" not in hint.lower()
+        assert "ffmpeg" not in hint
     if next_action == "reconcile":
         # Reconciling needs the run-unique name Flow lists the upload under, quoted so a
         # name with brackets or spaces survives (#1917).
@@ -2771,14 +2808,15 @@ async def test_each_upload_failure_names_the_next_action_its_cause_needs(
         # The refusal hint (re-encode the file) would contradict reconcile (#1917).
         assert "check the project" in hint
         assert "ffmpeg" not in hint
-        # Found: the media id is passed instead of uploading again (#1917).
-        assert "--ref <media id>" in hint
+        # An unbound upload is in no local catalog, so no flag can take its id (#1917).
+        assert "<media id>" not in hint
+        assert "re-run" in hint
     if next_action == "retry":
         # A retryable error must not send the caller to look for a blocker by hand (#1917).
         assert "re-run" in hint
         assert "modal" not in hint
         assert "dialog" not in hint
-    if str(reply).startswith("declined:"):
+    if str(reply).startswith("declined:") and reply != "declined:none":
         assert f"gRPC code {str(reply).partition(':')[2]}" in str(ei.value)
 
 
