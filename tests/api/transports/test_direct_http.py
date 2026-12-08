@@ -571,6 +571,58 @@ async def test_direct_http_no_profile_dir_falls_back(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["upload", "image_upscale", "video_upscale"])
+async def test_project_direct_methods_refuse_environment_before_tokens(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    """All three project direct entry points reject a configured reason before token setup."""
+    monkeypatch.setattr(transport, "_why_not_direct_upload", lambda: "proxy_configured")
+    source = MagicMock()
+    transport._source_for = MagicMock(return_value=source)  # type: ignore[method-assign]
+
+    with pytest.raises(DirectAttemptEnded) as ended:
+        if method == "upload":
+            await transport.upload_reference(project_id="proj-123", path=Path("image.png"))
+        elif method == "image_upscale":
+            from gflow_cli.api.image_upscale import TargetResolution
+
+            await transport.upscale_image_direct(
+                project_id="proj-123", media_id="media", resolution=TargetResolution.RES_2K
+            )
+        else:
+            from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
+
+            await transport.upscale_video_direct(
+                project_id="proj-123", source=UpscaleSource("media", "workflow", "1080p", 0)
+            )
+
+    assert ended.value.outcome == NotSent("proxy_configured")
+    transport._source_for.assert_not_called()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["upload", "video_upscale"])
+async def test_project_direct_methods_refuse_without_profile_before_tokens(
+    transport: DirectHttpTransport, method: str
+) -> None:
+    transport._profile_dir = None
+    transport._source_for = MagicMock()  # type: ignore[method-assign]
+
+    with pytest.raises(DirectAttemptEnded) as ended:
+        if method == "upload":
+            await transport.upload_reference(project_id="proj-123", path=Path("image.png"))
+        else:
+            from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
+
+            await transport.upscale_video_direct(
+                project_id="proj-123", source=UpscaleSource("media", "workflow", "1080p", 0)
+            )
+
+    assert ended.value.outcome == NotSent("no_profile_dir")
+    transport._source_for.assert_not_called()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
 async def test_direct_http_route_not_migrated_falls_back(
     transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, mock_mint_and_body: None
 ) -> None:
@@ -1589,6 +1641,32 @@ async def test_a_local_file_is_uploaded_with_one_direct_maseq_post(
     assert posts == ["maseQ"]
     assert mint.await_args.args[0] == "UPLOAD_IMAGE"
     ui.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_upload_mint_failure_is_not_sent(
+    transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    posts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(
+                200, text='<html>"SNlM0e":"at-x","FdrFJe":"sid","cfb2h":"boq_x"</html>'
+            )
+        posts.append(request.url.params["rpcids"])
+        return httpx.Response(200, text=_maseq_reply())
+
+    transport._http_transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(side_effect=RuntimeError("no page"))
+    )
+
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.upload_reference(project_id="proj-123", path=_png(tmp_path))
+
+    assert ended.value.outcome == NotSent("mint_failure:RuntimeError")
+    assert posts == []
 
 
 @pytest.mark.asyncio
