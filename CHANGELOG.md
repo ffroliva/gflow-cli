@@ -179,16 +179,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`video upscale` exports the clip's current version after an extension in Flow
+- **`video upscale` no longer exports the pre-extension version of a clip whose catalog row
+  predates an extension in Flow, while the project listing is readable, and never spends 4K
+  credits on a workflow the listing did not confirm
   ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)).** A local catalog row written
   before the clip was extended names the earlier workflow, and the upscale used it in
-  preference to the project listing, so the export came from the pre-extension version (at 4K
-  it would have spent credits on it). The listing (`Zzl0ze`) is now read before routing
-  whenever the direct read is available, and its current workflow wins; at 4K such a clip
-  keeps the download menu. When the listing cannot be read, or the direct read is off
-  (`GFLOW_CLI_WIRE_READS` unset, the default on macOS, or a proxy configured), the catalog row
-  routes the upscale as before and can still name the pre-extension workflow.
-  CLI and MCP share the change.
+  preference to the project listing. The listing (`Zzl0ze`) is now read before routing
+  whenever the direct read is available: its current workflow wins over the catalog row, and
+  it fills a catalogued clip's missing aspect. A 4K upscale (it spends credits) keeps the
+  download menu unless the listing confirms the catalog row: when the listing names a newer
+  workflow, cannot be read, names no routable record, or the direct read is off
+  (`GFLOW_CLI_WIRE_READS` unset, the default on macOS, or a proxy configured). Below 4K, in
+  those cases, the catalog row still routes the upscale and can still name the
+  pre-extension workflow. CLI and MCP share the change.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

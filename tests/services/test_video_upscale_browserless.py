@@ -234,7 +234,8 @@ async def test_a_clip_extended_since_it_was_catalogued_exports_the_listed_workfl
 async def test_a_catalog_row_without_an_aspect_takes_it_from_an_agreeing_listing(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
-    """Same workflow, no catalogued aspect: the listing fills it, and the read goes direct."""
+    """Same workflow, no catalogued aspect (as a ``video edit`` result is catalogued): the
+    listing fills it, and the read goes direct."""
     _catalog(aspect=None)
     sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
 
@@ -254,6 +255,43 @@ async def test_an_agreeing_complete_row_at_4k_stays_direct(
 
     row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
     assert upscale_source(_SOURCE, "4k", row) is not None
+
+
+async def _throttled(*_a: object) -> str:
+    raise RateLimitError("throttled")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unconfirmed", ["wire_reads_off", "listing_throttled", "unroutable"])
+async def test_a_catalog_row_the_listing_did_not_confirm_keeps_the_menu_at_4k(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, unconfirmed: str
+) -> None:
+    """A billed 4K never goes direct on a workflow the listing did not confirm: the row may
+    predate an extension (#1900). The listing was off, failed, or names an unroutable record."""
+    _catalog(workflow_id=_OLD_WF)
+    settings = get_settings()
+    if unconfirmed == "wire_reads_off":
+        settings = settings.model_copy(update={"wire_reads": False})
+        sent = _replies(monkeypatch, {})
+    elif unconfirmed == "listing_throttled":
+        monkeypatch.setattr(flow_wire, "read_text", _throttled)
+        sent = []
+    else:  # the newer record's aspect slot is unmeasured, so the listing names no row
+        sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(3))})
+
+    result = await upscale_without_browser(
+        settings=settings,
+        profile_dir=profile_dir,
+        media_id=_SOURCE,
+        project_id=_PROJECT,
+        scale="4k",
+        out_path=tmp_path / "x.mp4",
+    )
+
+    assert result is None
+    assert "jwpduf" not in sent  # no 4K read either
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "4k", row) is None  # the download menu, with its quote
 
 
 @pytest.mark.asyncio

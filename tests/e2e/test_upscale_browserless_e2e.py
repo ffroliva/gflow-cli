@@ -158,15 +158,17 @@ def test_cli_uncatalogued_clip_mints_on_the_direct_route(
     assert _balance(e2e_env) == before
 
 
-#: Projects whose listing is read when looking for a naturally stale catalog row.
-_STALE_PROJECTS = 30
+#: Project listings read when looking for a naturally stale catalog row: few, so the burst
+#: does not throttle the command's own listing read that follows.
+_STALE_PROJECTS = 8
 
 
 def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, str]:
     """A real clip whose catalog row names an older workflow than Flow's listing (it was
-    extended after it was catalogued), with the listing's current workflow. Without one in
-    the profile's catalog, a real clip is given an older workflow the listing holds for it,
-    else one Flow never issued: either stands in for a row written before an extension."""
+    extended after it was catalogued), with the listing's current workflow. Without one, a
+    listed clip is given an older workflow the listing holds for it, else one Flow never
+    issued: either stands in for a row written before an extension. A listing that cannot
+    be read (a throttle included) skips the test: it is the precondition, not the subject."""
     from gflow_cli.api import flow_wire
     from gflow_cli.api.transports._mc_common import LISTING_RPC
     from gflow_cli.api.transports.batchexecute import current_workflow, parse_frames
@@ -181,9 +183,13 @@ def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
 
     def listing(project_id: str) -> Any:
         rpc = [f"projects/{project_id}", None, None, None, [1]]
-        text = asyncio.run(flow_wire.read_text(profile_dir, LISTING_RPC, rpc))
-        return next(p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC)
+        try:
+            text = asyncio.run(flow_wire.read_text(profile_dir, LISTING_RPC, rpc))
+        except Exception as exc:  # noqa: BLE001 - the precondition read, not the subject
+            pytest.skip(f"the project listing could not be read: {type(exc).__name__}")
+        return next((p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC), None)
 
+    fallback: tuple[Any, str, list[str]] | None = None
     try:
         for project_id in list(dict.fromkeys(r[1] for r in rows))[:_STALE_PROJECTS]:
             payload = listing(project_id)
@@ -191,31 +197,41 @@ def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
                 current = current_workflow(payload, row[0])
                 if current and current != row[2]:
                     return row, current
-        row = rows[0]
-        payload = listing(row[1])
-        current = current_workflow(payload, row[0])
-        assert current, "the listing does not name the clip"
-        older = [r[0] for r in payload[0] if r[2] == row[0] and r[0] != current]
-        return (row[0], row[1], older[0] if older else str(uuid.uuid4()), *row[3:]), current
+                if current and fallback is None:  # listed (not trashed), so routable
+                    older = [r[0] for r in payload[0] if r[2] == row[0] and r[0] != current]
+                    fallback = (row, current, older)
     finally:
         reset_settings()
+    if fallback is None:
+        pytest.skip("no catalogued clip is named by its project's listing")
+    row, current, older = fallback
+    return (row[0], row[1], older[0] if older else str(uuid.uuid4()), *row[3:]), current
 
 
+@pytest.mark.parametrize(("scale", "short_side"), [("270p", 0), ("720p", 720)])
 def test_cli_stale_catalog_row_exports_the_listed_workflow(
-    e2e_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    scale: str,
+    short_side: int,
+    e2e_env: RedactedEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    """#1900: the catalog row names a workflow from before an extension; the 270p GIF is
-    exported from the workflow the listing names now, with no browser and 0 credits."""
+    """#1900: the catalog row names a workflow from before an extension; the export is made
+    from the workflow the listing names now, at 0 credits (never 4K). 270p is read with no
+    browser; 720p of a clip below 720p mints a token in a headless browser."""
     row, current = _stale_row(e2e_env, monkeypatch)
     before = _balance(e2e_env)
     _seed(e2e_env, row)
 
-    result, stderr = _cli(e2e_env, row[0], row[1], "270p", tmp_path)
+    result, stderr = _cli(e2e_env, row[0], row[1], scale, tmp_path)
 
-    _assert_no_browser(result, stderr)
-    line = next(ln for ln in stderr.splitlines() if "direct.upscale_browserless" in ln)
-    assert current in line and row[2] not in line, line
-    _check_output(Path(result["path"]), 0)
+    assert result["route"] == "direct", result
+    if scale == "270p":
+        _assert_no_browser(result, stderr)
+    done = [ln for ln in stderr.splitlines() if "direct.upscale" in ln and "workflow_id" in ln]
+    assert done, "no direct upscale was logged"
+    assert all(current in ln and row[2] not in ln for ln in done), done
+    _check_output(Path(result["path"]), short_side)
     assert _balance(e2e_env) == before
 
 

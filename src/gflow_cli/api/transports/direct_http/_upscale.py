@@ -176,6 +176,7 @@ async def run_direct_upscale(
     log.info(
         "direct.upscale",
         media_id=source.media_id,
+        workflow_id=source.workflow_id,
         scale=source.scale,
         bytes=len(data),
         total_ms=int((time.perf_counter() - started) * 1000),
