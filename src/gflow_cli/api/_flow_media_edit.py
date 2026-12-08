@@ -44,7 +44,7 @@ from gflow_cli.storage import AnyPath, write_asset_async
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from gflow_cli.api._flow_retry import RetryHost
+    from gflow_cli.api._flow_retry import BeforeSubmit, RetryHost
     from gflow_cli.api.dto import GenerationCheckpointObserver
     from gflow_cli.api.transports.direct_http import DirectHttpTransport
     from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
@@ -134,9 +134,10 @@ _HEADLESS_MENU_SCALES = frozenset({"720p", "270p", "4k"})
 class MediaEditSurface(GenerationSurface):
     """Media edit surface: upscale and extend an existing image or clip."""
 
-    #: The route the last successful ``upsample_video`` took (direct, or the download menu),
-    #: which can differ from the planned one when a direct attempt ends ``NotSent``. Set by
-    #: every path of that call; declared without a default so the facade contract is unchanged.
+    #: The route the last successful ``upsample_video`` or ``upsample_image`` took (direct,
+    #: or the download menu), which can differ from the planned one when a direct attempt
+    #: falls back. Set by every path of those calls; declared without a default so the facade
+    #: contract is unchanged.
     upscale_route: Route
     #: The scale the last successful ``upsample_video`` exported: the one asked for, or with
     #: none asked for, the one the default resolved to (#1344).
@@ -430,42 +431,38 @@ class MediaEditSurface(GenerationSurface):
     ) -> bytes:
         """``SPrCad`` through the refusal retry loop; its UI step is the download menu.
 
-        A 4K request Flow refuses before upscaling anything goes to the menu, which reads
-        whether the account offers 4K (4K direct is unmeasured); a refused 2K is final.
+        A request Flow refuses before upscaling anything (any 4K refusal, or gRPC 3) goes to
+        the menu, which reads what the account offers (4K direct is unmeasured); a 2K refused
+        with a named reason is final. An error from the retry loop's own menu step propagates.
         """
-        from gflow_cli.api.transports.direct_http._image_upscale import IMAGE_UPSCALE_REFUSED
+        from gflow_cli.api.transports.direct_http._image_upscale import (
+            IMAGE_REFUSED_BEFORE_UPSCALE,
+        )
 
         async def menu() -> bytes:
             self.upscale_route = Route.UI
             return await self._image_upscale_via_menu(project_id, media_id, target_resolution)
+
+        async def direct(before: BeforeSubmit | None) -> bytes:
+            self.upscale_route = Route.DIRECT
+            return await cast("DirectHttpTransport", self.transport).upscale_image_direct(
+                project_id=project_id,
+                media_id=media_id,
+                resolution=target_resolution,
+                on_before_submit=before,
+            )
 
         setting = VisibilitySetting(self.settings.browser_visibility)
         if setting is VisibilitySetting.AUTO:
             # Headless was refused on one account while headed passed, in the page and over
             # direct HTTP alike (spike 2026-12-08): the retry and the menu run headed.
             setting = VisibilitySetting.HEADED
-        self.upscale_route = Route.DIRECT
         try:
             return await run_with_retry(
-                cast("RetryHost", self),
-                direct=lambda before: cast(
-                    "DirectHttpTransport", self.transport
-                ).upscale_image_direct(
-                    project_id=project_id,
-                    media_id=media_id,
-                    resolution=target_resolution,
-                    on_before_submit=before,
-                ),
-                ui=menu,
-                setting=setting,
+                cast("RetryHost", self), direct=direct, ui=menu, setting=setting
             )
         except UpscaleUnavailableError as exc:
-            # Only Flow refusing the direct request itself; the menu's own refusal names
-            # another route and propagates.
-            if (
-                target_resolution is not TargetResolution.RES_4K
-                or exc.route != IMAGE_UPSCALE_REFUSED
-            ):
+            if exc.route != IMAGE_REFUSED_BEFORE_UPSCALE or self.upscale_route is Route.UI:
                 raise
             await self._relaunch_for_menu(setting)
             return await menu()

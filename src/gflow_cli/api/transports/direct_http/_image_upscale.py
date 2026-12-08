@@ -9,24 +9,32 @@ project page. Without a token Flow refuses it as unusual activity.
 4K goes the same way by decision, unmeasured (Ultra only): resolution ``2``, the value Flow's
 own bundle maps to ``4K``. Failures before the POST end ``NotSent`` (the retry loop then runs
 the download menu); a failure after it is never resent.
+
+An image upscale produces, and so spends, nothing until Flow answers with the image: a refusal
+is ``charged: no`` and is raised outside the attempt, so the retry loop does not turn it into a
+reconcile. A 4K refusal (or HTTP 4xx) and a gRPC 3 (INVALID_ARGUMENT) refusal go to the download
+menu, which reads what the account offers; gRPC 8 (RESOURCE_EXHAUSTED) is a throttle.
 """
 
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import structlog
 
 from gflow_cli.api.image_upscale import TargetResolution
-from gflow_cli.api.submit_policy import DirectAttemptEnded
-from gflow_cli.api.transports.batchexecute import parse_frames
+from gflow_cli.api.refusal import upscale_failure_outcome
+from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
 from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
-from gflow_cli.api.transports.direct_http._upscale import _flow_refused
 from gflow_cli.api.transports.frame_builder import build_rpc_body
-from gflow_cli.api.transports.migrated_upscale import UPSCALE_RPCID, decode_upscaled_image
-from gflow_cli.errors import UpscaleUnavailableError, WireFormatError
+from gflow_cli.api.transports.migrated_upscale import (
+    UPSCALE_RPCID,
+    decode_upscaled_image,
+    sprcad_image_b64,
+)
+from gflow_cli.errors import GFlowError, RateLimitError, UpscaleUnavailableError, WireFormatError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,7 +43,7 @@ if TYPE_CHECKING:
     import httpx
     from playwright.async_api import Page
 
-    from gflow_cli.api.submit_policy import RecaptchaTokenSource
+    from gflow_cli.api.submit_policy import RecaptchaTokenSource, SubmitOutcome
 
 log = structlog.get_logger(__name__)
 
@@ -48,8 +56,14 @@ _SPEC = (
 )
 #: Flow's image upscale resolution enum (its bundle maps 1 to "2K" and 2 to "4K").
 _RESOLUTION = {TargetResolution.RES_2K: 1, TargetResolution.RES_4K: 2}
-#: The ``route`` of Flow refusing the request itself, before it upscaled anything.
-IMAGE_UPSCALE_REFUSED = f"batchexecute:{UPSCALE_RPCID}"
+#: Flow refused the request before upscaling anything, and the download menu decides.
+IMAGE_REFUSED_BEFORE_UPSCALE = f"batchexecute:{UPSCALE_RPCID}"
+#: Flow refused this image with a named reason; final (exit 22).
+IMAGE_UPSCALE_REFUSED = f"batchexecute:{UPSCALE_RPCID}:refused"
+#: Flow answered but its reply carried no image.
+IMAGE_UPSCALE_NO_IMAGE = f"batchexecute:{UPSCALE_RPCID}:no_image"
+_INVALID_ARGUMENT = 3
+_RESOURCE_EXHAUSTED = 8
 
 
 async def run_direct_image_upscale(
@@ -67,21 +81,30 @@ async def run_direct_image_upscale(
     started = time.perf_counter()
     scale = "4K" if resolution is TargetResolution.RES_4K else "2K"
     attempt = SubmitAttempt(_SPEC, profile_dir, tokens, on_before_submit=on_before_submit)
-    async with _client(http_transport) as client, attempt:
-        shell = await _project_shell(client, page, profile_dir, project_id)
-        token = await attempt.mint()
-        ctx: list[object] = [None, 22, None, None, None, project_id, None, None, None, None]
-        ctx.append([token, 1])
-        body = build_rpc_body(UPSCALE_RPCID, [media_id, _RESOLUTION[resolution], ctx], shell.at)
-        headers = await _session_headers(page, profile_dir)
-        request = _post_request(UPSCALE_RPCID, f"/project/{project_id}", shell, headers, body)
-        try:
+    try:
+        async with _client(http_transport) as client, attempt:
+            shell = await _project_shell(client, page, profile_dir, project_id)
+            token = await attempt.mint()
+            ctx: list[object] = [None, 22, None, None, None, project_id, None, None, None, None]
+            ctx.append([token, 1])
+            payload = [media_id, _RESOLUTION[resolution], ctx]
+            body = build_rpc_body(UPSCALE_RPCID, payload, shell.at)
+            headers = await _session_headers(page, profile_dir)
+            request = _post_request(UPSCALE_RPCID, f"/project/{project_id}", shell, headers, body)
             reply = await attempt.send(client, request)
-        except DirectAttemptEnded as ended:
-            if _flow_refused(ended.outcome, scale=scale.lower()):
-                raise _unavailable(media_id, scale, ended.outcome.reasons) from ended
+    except DirectAttemptEnded as ended:
+        refusal = _refusal(ended.outcome, media_id=media_id, scale=scale)
+        if refusal is None:
             raise
-        data = decode_upscaled_image(_image_b64(reply.text), scale)
+        raise refusal from ended
+    b64 = sprcad_image_b64(reply.text)
+    if b64 is None:
+        raise WireFormatError(
+            detail="SPrCad returned no image",
+            route=IMAGE_UPSCALE_NO_IMAGE,
+            **upscale_failure_outcome(scale),
+        )
+    data = decode_upscaled_image(b64, scale)
     log.info(
         "direct.image_upscale",
         media_id=media_id,
@@ -92,20 +115,38 @@ async def run_direct_image_upscale(
     return data
 
 
-def _image_b64(text: str) -> str:
-    """The base64 image at ``payload[1]`` of the ``SPrCad`` reply."""
-    for rpcid, payload in parse_frames(text):
-        if rpcid == UPSCALE_RPCID and isinstance(payload, list):
-            items = cast("list[object]", payload)
-            if len(items) >= 2 and isinstance(items[1], str) and items[1]:
-                return items[1]
-    raise WireFormatError(detail="SPrCad returned no image", route=IMAGE_UPSCALE_REFUSED)
+def _refusal(outcome: SubmitOutcome, *, media_id: str, scale: str) -> GFlowError | None:
+    """The error for Flow answering ``SPrCad`` without upscaling anything, else ``None``.
+
+    ``None`` leaves the outcome to the retry loop: nothing sent, unusual activity, and a reply
+    that cannot be read (a timeout, HTTP 5xx, a bare error frame) after the send.
+    """
+    if not isinstance(outcome, Indeterminate) or outcome.status is None:
+        return None
+    if outcome.status == 429 or (outcome.status == 200 and outcome.code == _RESOURCE_EXHAUSTED):
+        return RateLimitError(
+            detail=f"Flow throttled the {scale} upscale of {media_id} ({outcome.cause})",
+            status=outcome.status,
+            route=IMAGE_UPSCALE_REFUSED,
+            charged="no",
+        )
+    four_k = scale == "4K"
+    if four_k and 400 <= outcome.status < 500:
+        return _unavailable(media_id, scale, outcome.cause, IMAGE_REFUSED_BEFORE_UPSCALE)
+    if outcome.status != 200 or not (outcome.reasons or outcome.code == _INVALID_ARGUMENT):
+        return None
+    menu = four_k or outcome.code == _INVALID_ARGUMENT
+    why = ", ".join(outcome.reasons) or outcome.cause
+    route = IMAGE_REFUSED_BEFORE_UPSCALE if menu else IMAGE_UPSCALE_REFUSED
+    return _unavailable(media_id, scale, why, route)
 
 
-def _unavailable(media_id: str, scale: str, reasons: tuple[str, ...]) -> UpscaleUnavailableError:
+def _unavailable(media_id: str, scale: str, why: str, route: str) -> UpscaleUnavailableError:
     return UpscaleUnavailableError(
-        detail=f"Flow refused the {scale} upscale of {media_id} ({', '.join(reasons)})",
-        route=IMAGE_UPSCALE_REFUSED,
+        detail=f"Flow refused the {scale} upscale of {media_id} ({why})",
+        route=route,
+        retryable=False,
+        charged="no",
         remediation_hint=(
             f"Flow does not offer a {scale} upscale for this image. Check the image's download "
             "options in Google Flow."

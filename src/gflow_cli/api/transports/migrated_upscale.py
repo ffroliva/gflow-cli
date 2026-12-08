@@ -321,6 +321,11 @@ def _sprcad_b64(text: str, scale: str) -> str | None:
                 detail=f"SPrCad RPC refused: code={err.code} reasons={err.reasons}",
                 route="image_upscale",
             )
+    return sprcad_image_b64(text)
+
+
+def sprcad_image_b64(text: str) -> str | None:
+    """The base64 image at ``payload[1]`` of an ``SPrCad`` reply, if it carries one."""
     for rpcid, payload in parse_frames(text):
         if rpcid != UPSCALE_RPCID or not isinstance(payload, list):
             continue

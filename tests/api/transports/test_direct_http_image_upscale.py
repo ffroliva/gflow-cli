@@ -1,7 +1,6 @@
 """Direct image upscale (#1592): ``SPrCad`` with a minted token, no download menu.
 
-Scenarios: ``.local/plans/2026-12-08-image-upscale-direct/PLAN.md`` (S1-S10); evidence: the
-spike ``scripts/dev/spike_direct_image_upscale.py``.
+Evidence: the spike ``scripts/dev/spike_direct_image_upscale.py``.
 """
 
 from __future__ import annotations
@@ -25,6 +24,7 @@ from gflow_cli.api.transports.direct_http import DirectHttpTransport
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
     NetworkError,
+    RateLimitError,
     UpscaleUnavailableError,
     WafRejectionError,
     WireFormatError,
@@ -192,7 +192,8 @@ async def test_a_2k_flow_refuses_is_exit_22_and_not_resent(tmp_path: Path) -> No
     with pytest.raises(UpscaleUnavailableError) as raised:
         await _upscale(client, menu, tmp_path)
 
-    assert raised.value.route == "batchexecute:SPrCad"
+    assert raised.value.route == "batchexecute:SPrCad:refused"
+    assert (raised.value.charged, raised.value.retryable) == ("no", False)
     assert flow.events == ["SPrCad"]
     menu.assert_not_awaited()
 
@@ -217,9 +218,11 @@ async def test_a_reply_without_an_image_is_not_resent(tmp_path: Path) -> None:
     flow = Flow({"SPrCad": [_frame("SPrCad", [[["meta"]], None])]})
     client, menu = _client(tmp_path, flow)
 
-    with pytest.raises(WireFormatError):
+    with pytest.raises(WireFormatError) as raised:
         await _upscale(client, menu, tmp_path)
 
+    assert raised.value.route == "batchexecute:SPrCad:no_image"
+    assert raised.value.charged == "no"  # a 2K upscale spends nothing
     assert flow.events == ["SPrCad"]
     menu.assert_not_awaited()
 
@@ -292,3 +295,97 @@ def test_undecodable_image_data_is_a_wire_format_error() -> None:
 
     with pytest.raises(WireFormatError, match="undecodable"):
         decode_upscaled_image("not base64!", "2K")
+
+
+def _status(flow: Flow, status: int) -> None:
+    original = flow.__call__
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            flow.events.append("SPrCad")
+            return httpx.Response(status, text="")
+        return original(request)
+
+    flow.answer = answer  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_4k_http_4xx_is_refused_before_acceptance_and_goes_to_the_menu(
+    tmp_path: Path,
+) -> None:
+    """A tier gate answered as HTTP 403 upscaled nothing: the menu reads 4K availability."""
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, menu = _client(tmp_path, flow)
+    _status(flow, 403)
+    client.transport._http_transport = httpx.MockTransport(flow.answer)  # type: ignore[attr-defined]
+
+    target = await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
+
+    assert flow.events == ["SPrCad", "relaunch:headed"]
+    menu.assert_awaited_once()
+    assert target.read_bytes() == _MENU
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resolution", [TargetResolution.RES_2K, TargetResolution.RES_4K])
+async def test_resource_exhausted_is_a_rate_limit_not_a_resend(
+    tmp_path: Path, resolution: TargetResolution
+) -> None:
+    """gRPC 8 is Flow's throttle: wait and retry later; the menu would hit the same window."""
+    flow = Flow({"SPrCad": [_refusal("RESOURCE_EXHAUSTED", code=8)]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(RateLimitError) as raised:
+        await _upscale(client, menu, tmp_path, resolution)
+
+    assert raised.value.charged == "no"
+    assert flow.events == ["SPrCad"]
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_2k_invalid_argument_goes_to_the_menu(tmp_path: Path) -> None:
+    """gRPC 3 before acceptance produced nothing and spent nothing: the menu decides."""
+    flow = Flow({"SPrCad": [_refusal("PUBLIC_ERROR_BAD_REQUEST", code=3)]})
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path)
+
+    assert flow.events == ["SPrCad", "relaunch:headed"]
+    menu.assert_awaited_once()
+    assert target.read_bytes() == _MENU
+    assert client.upscale_route is Route.UI
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_raised_by_the_menu_is_not_rerun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The retry loop's own menu step already ran: its refusal propagates once."""
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(side_effect=RuntimeError("no page"))
+    )
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, _ = _client(tmp_path, flow)
+    menu = AsyncMock(
+        side_effect=UpscaleUnavailableError(detail="4K disabled", route="batchexecute:SPrCad")
+    )
+
+    with pytest.raises(UpscaleUnavailableError):
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
+
+    menu.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_4k_http_429_is_a_rate_limit_not_the_menu(tmp_path: Path) -> None:
+    """HTTP 429 opens the same throttle window as gRPC 8: the menu would hit it too."""
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, menu = _client(tmp_path, flow)
+    _status(flow, 429)
+    client.transport._http_transport = httpx.MockTransport(flow.answer)  # type: ignore[attr-defined]
+
+    with pytest.raises(RateLimitError):
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
+
+    menu.assert_not_awaited()
