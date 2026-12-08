@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A re-runnable count of the requests each command sends to Flow
+  ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
+  runs commands in fresh processes and counts Flow requests by RPC id and route (gflow's direct
+  requests apart from the browser's). The counts and the resulting decision, to keep the
+  per-read caches under one set of rules rather than add a shared cache port, are recorded in
+  [ARCHITECTURE § Flow reads per command](docs/ARCHITECTURE.md#flow-reads-per-command-and-the-read-caches).
+  No command behaviour changes.
 - **`image i2i --ref <media uuid>` sends more reference shapes over direct HTTP on
   flow.google.com ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** A catalogued
   image in the target project with no stored caption goes direct with the stand-in chip
@@ -197,6 +204,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Flow's "What's new" changelog dialog no longer blocks uploads and other clicks on
+  flow.google.com ([#1933](https://github.com/ffroliva/gflow-cli/issues/1933)).** Flow shows
+  the dialog once per account for each release, and it can open after the editor is ready,
+  after the one-shot dismissal has looked. Its backdrop then took the click on the toolbar
+  Add media button, and `image upload --project`, `image i2i --ref <file>` and the local-file
+  video attach uploads timed out before any upload started. The page-life guard that closes
+  the bonus-credit promo (#1641) now also dismisses the changelog whenever it covers a click,
+  through the dialog's initial-focus button and never through its other button, which opens
+  the changelog list and leaves the project.
+- **`gflow movie run` with entity characters reads each generated image's media id on
+  flow.google.com ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The
+  character saga (`movie run` with `identity = "entity"` characters, and `gflow character create
+  --face-prompt` on labs.google) recovers a slot's ids after the labs capture times out. It read
+  each workflow's media id only from the labs project listing, which answers 404 on an account
+  served flow.google.com, so the body slot came back with an empty media id and no local file,
+  silently. When the labs listing refuses (401/404 under `auto`), or under
+  `GFLOW_CLI_FLOW_HOST=flow.google.com`, the id is now read from flow.google.com's project read
+  (`Zzl0ze`), whose items carry each workflow's primary media id; a workflow not listed yet is
+  read again every 5 s for up to 90 s, the character editor's own settle window (the body slot; the face slot reads once and then takes the character's thumbnail, and a reply large enough to be a capped first page is not read again). If no read yields the id, the slot produces a
+  `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id:
+  `movie run` prints it under the character, and `character create` prints it in yellow (on
+  stderr with `-o id`) and lists it in `warnings` under `--json`. A resumed run repeats the
+  warning for a slot recorded without a media id; it does not read the id again. The miss is logged with the project and workflow, and an
+  empty media id is no longer sent to Flow's workflow commit, which would have cleared the id
+  Flow had already set. `gflow character create` on flow.google.com builds the character in
+  Flow's character editor and does not take this path.
 - **A direct image request with several references is built as Flow builds it
   ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** The prompt document now holds
   one chip per reference with a two-space text run between them, as Flow's own two-reference

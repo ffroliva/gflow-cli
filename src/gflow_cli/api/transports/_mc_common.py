@@ -9,8 +9,6 @@ import asyncio
 import json
 import re
 import time
-import weakref
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -31,6 +29,12 @@ from gflow_cli.api.transports._common import (
     raise_if_known_landing,
     safe_page_url,
 )
+from gflow_cli.api.transports._mc_page_guards import (
+    PROMO_DIALOG_CLOSE as PROMO_DIALOG_CLOSE,
+)
+from gflow_cli.api.transports._mc_page_guards import _close_promo as _close_promo
+from gflow_cli.api.transports._mc_page_guards import guard_promo as guard_promo
+from gflow_cli.api.transports._mc_page_guards import promo_dismissed as promo_dismissed
 from gflow_cli.api.transports._mc_upload_consent import (
     UPLOAD_CONSENT_DIALOG,
     await_reply_or_consent,
@@ -63,7 +67,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
     from playwright.async_api import Page
 
@@ -202,60 +206,6 @@ DIALOG = "[role='dialog']"
 # docs/superpowers/spikes/2026-09-07-credit-shortfall-looks-like-selector-drift.md
 CREDITS_WARNING = "button.prompt-warning-button"
 DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
-#: The close control of Flow's bonus-credit promo, which renders over the projects page
-#: after it settles and returns on every load (#1557). Never its claim or no-thanks
-#: buttons: either answers for the account.
-#: docs/superpowers/spikes/2026-11-27-out-of-credits-state.md
-PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
-
-
-async def _close_promo(close: Any) -> None:
-    try:
-        await close.click(timeout=3000)
-        log.info("migrated.promo_dismissed", issue_ref="#1557")
-    except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
-        log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
-
-
-#: Pages whose promo handler stays installed for the page's life (#1641).
-_PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
-
-
-async def guard_promo(page: Page) -> None:
-    """Close the promo whenever it covers a click on this page, for the page's life (#1641).
-
-    The promo renders after the page settles and returns on every load (#1557), about a
-    second after a one-shot dismissal has already looked, so the handler stays installed
-    and Playwright runs it whenever the promo is up before (or while retrying) an action.
-    Installed once per page: a second registration of the same locator would run the
-    handler twice. Best-effort: a guard that cannot install is logged, and the blocked
-    click reports the promo.
-    """
-    if page in _PROMO_GUARDED:
-        return
-    try:
-        # no_wait_after: a close that fails must not hold every later action waiting for
-        # the promo to hide; the blocked action then reports the occluder itself.
-        await page.add_locator_handler(
-            page.locator(PROMO_DIALOG_CLOSE).first, _close_promo, no_wait_after=True
-        )
-    except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
-        log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
-        return
-    _PROMO_GUARDED.add(page)
-
-
-@asynccontextmanager
-async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
-    """The promo guard around a block that clicks (#1557); it stays for the page's life.
-
-    Removing it on exit would remove a guard the editor gate installed, and the promo
-    returns on every load anyway (#1641).
-    """
-    await guard_promo(page)
-    yield
-
-
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
 #: `position: fixed`, `z-index: 1000`, and Flow's composer is bottom-anchored in the
 #: same band, so the bar lands ON the settings trigger and on the submit button:

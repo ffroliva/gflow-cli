@@ -16,6 +16,7 @@ import pytest
 from gflow_cli.api.credit_cap import parse_credit_quote
 from gflow_cli.api.transports import _mc_common as mx_common
 from gflow_cli.api.transports import migrated_extend as mx
+from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
@@ -537,7 +538,7 @@ async def test_the_clip_editor_guards_the_late_promo_before_it_loads(
 
     await _run(page)
 
-    assert handlers == [mx_common.PROMO_DIALOG_CLOSE]
+    assert handlers == [mx_common.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
     assert guarded_before_goto == [True]
 
 
