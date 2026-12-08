@@ -33,6 +33,10 @@ def _check_sources(
 ) -> dict[str, Any] | None:
     """The refusal for a portrait source that is not exactly one of ``image`` and
     ``face_prompt``, or a body source that does not match it (as the CLI refuses)."""
+    if face_prompt is not None and not face_prompt.strip():
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source", "face_prompt is blank."
+        )
     if (image is None) == (face_prompt is None):
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Character Source", "give exactly one of image or face_prompt."
@@ -94,7 +98,10 @@ def _check_inputs(
         "character's entity_id in remediation_hint when known, otherwise says one may "
         "exist, and is not retryable: check gflow_character_list before calling again. "
         "gflow deletes nothing. The CLI's --model nanopro, --format-prompt and --locale "
-        "are not available here."
+        "are not available here. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, "
+        "the CLI runs its labs path for a face prompt but this tool refuses (exit 11); "
+        "under the default host setting a project Flow opens on labs.google is refused "
+        "too."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]

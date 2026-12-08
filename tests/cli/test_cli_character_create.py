@@ -906,4 +906,14 @@ def test_unported_generation_options_exit_36_before_anything_is_created(
     error = json.loads(text[text.index("{\n") :])["error"]  # a structlog line comes first
     assert named in error["detail"]
     assert "--image" in error["remediation_hint"]
+    assert "GFLOW_CLI_FLOW_HOST=labs.google" in error["remediation_hint"]
     assert error["charged"] == "no"
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_face_prompt_is_a_usage_error(blank: str) -> None:
+    out = CliRunner().invoke(
+        character, ["create", "--project", "proj-1", "--name", "Nora", "--face-prompt", blank]
+    )
+    assert out.exit_code == 2, out.output
+    assert "--face-prompt" in out.output

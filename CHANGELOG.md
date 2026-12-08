@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sets the name, personality and voice. Image quota, no credits. `--model nanopro`,
   `--format-prompt` and `--locale` are not driven there yet and exit 36 before anything is
   created. The MCP tool `gflow_character_create` takes `face_prompt` and `body_prompt`
-  (refused under `GFLOW_MCP_NO_SPEND`), so the whole create surface is reachable over MCP
-  ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587), progress on
+  (refused under `GFLOW_MCP_NO_SPEND`); the CLI's `--model`, `--format-prompt` and `--locale`
+  stay CLI-only ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587), progress on
   [#691](https://github.com/ffroliva/gflow-cli/issues/691)).
 - **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
   to make a talking-avatar video: a character with a voice, three reference-to-video takes from

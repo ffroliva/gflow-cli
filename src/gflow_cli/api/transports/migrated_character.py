@@ -47,7 +47,10 @@ from gflow_cli.api.transports._common import (
     raise_if_known_landing,
     safe_page_url,
 )
-from gflow_cli.api.transports._mc_common import DIALOG
+from gflow_cli.api.transports._mc_common import (
+    DIALOG,
+    _submit_refusal,  # pyright: ignore[reportPrivateUsage]
+)
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
 from gflow_cli.api.transports._mc_upload_frame import UPLOAD_TERMS_REMEDIATION
 from gflow_cli.api.transports.batchexecute import (
@@ -378,9 +381,10 @@ def verify_patch(
 
 @dataclass(frozen=True)
 class CreatedCharacter:
-    """What a file-built create leaves behind: the entity and its bound images, in slot
-    order (portrait first). ``media_ids`` stays aligned with ``workflow_ids``: a media id
-    lost with its upload reply is an empty string, as the catalog records it."""
+    """What an editor-built create (from files or prompts) leaves behind: the entity and
+    its bound images, in slot order (portrait first). ``media_ids`` stays aligned with
+    ``workflow_ids``: a media id lost with its reply is an empty string, as the catalog
+    records it."""
 
     entity_id: str
     workflow_ids: tuple[str, ...]
@@ -549,6 +553,10 @@ async def _first_then_grace(first: asyncio.Event, done: asyncio.Event, grace_s: 
         await asyncio.wait_for(done.wait(), timeout=grace_s)
 
 
+#: Key in a replies dict for the typed refusal of an error frame, beside its RpcError.
+_TYPED_REFUSAL = "refusal:typed"
+
+
 def _collect_frames(got: dict[str, Any], text: str, rpcids: tuple[str, ...]) -> bool:
     """Record the first frame of each watched rpcid in ``got``, an error frame as its
     :class:`RpcError`; return whether one of them was an error frame."""
@@ -557,6 +565,9 @@ def _collect_frames(got: dict[str, Any], text: str, rpcids: tuple[str, ...]) -> 
         if err.rpcid in rpcids and err.rpcid not in got:
             got[err.rpcid] = err
             refused = True
+    if refused and _TYPED_REFUSAL not in got:
+        if (typed := _submit_refusal(text, rpcids)) is not None:
+            got[_TYPED_REFUSAL] = typed
     for rid, frame in parse_frames(text):
         if rid in rpcids and rid not in got:
             got[rid] = frame
@@ -577,8 +588,8 @@ async def _rpc_replies(
 
     Returns whatever arrived; a missing rpcid is absent from the dict, never raised here.
     An error frame for a watched rpcid is returned as its :class:`RpcError` and ends the
-    wait at once. Every caller watches the upload, and only its reply (``maseQ``) starts
-    the ``grace_s`` wait for the rest: it says what was created, so a ``C4BZMd`` that
+    wait at once. By default the upload's reply (``maseQ``) alone starts the ``grace_s``
+    wait for the rest: it says what was created, so a ``C4BZMd`` that
     never follows it is not waited out. A ``C4BZMd`` that arrives first does not shorten
     the upload's own budget: navigating away mid-upload would abort it. ``sent``, when
     given, collects the watched rpcids whose request left the page, so a lost reply can
@@ -977,6 +988,11 @@ async def _open_draft(page: Page, project_id: str) -> None:
                 "creating a character is driven on flow.google.com's character editor; this "
                 "project opened on labs.google, where it is not ported yet (#639)"
             ),
+            remediation_hint=(
+                "For a prompt-generated character on this account, set "
+                "GFLOW_CLI_FLOW_HOST=labs.google so gflow runs the labs path instead; "
+                "building from --image is not ported to labs.google."
+            ),
         )
 
 
@@ -1062,7 +1078,7 @@ async def _attempt_once(
                 _browser_error(exc, "after the portrait upload"), after_upload
             ) from exc
         await raise_if_known_landing(page, requested=draft, at=_CHARACTER_AT)
-        raise _browser_error(exc, "before the character was created") from exc
+        raise _charged_nothing(_browser_error(exc, "before the character was created")) from exc
     try:
         return await _created_id(page, project_id, (got, sent), known), got
     except PlaywrightError as exc:
@@ -1086,7 +1102,7 @@ async def _create_entity(page: Page, project_id: str, portrait: Path) -> tuple[s
     except PlaywrightError as exc:
         draft = DRAFT_URL.format(project_id=project_id)
         await raise_if_known_landing(page, requested=draft, at=_CHARACTER_AT)
-        raise _browser_error(exc, "before the character was created") from exc
+        raise _charged_nothing(_browser_error(exc, "before the character was created")) from exc
     for attempt in (1, 2):
         entity_id, got = await _attempt_once(page, project_id, portrait, known)
         if entity_id is not None:
@@ -1277,10 +1293,53 @@ async def _generate(
     await box.click()
     await page.keyboard.press("ControlOrMeta+a")
     await page.keyboard.press("Backspace")
-    await page.keyboard.type(prompt)
+    # insert_text, not type: a newline typed is an Enter, which would generate early.
+    await page.keyboard.insert_text(prompt)
     click = page.locator(GENERATE_BUTTON).first.click
     return await _rpc_replies(
         page, rpcids, click, timeout_s=GENERATE_TIMEOUT_S, sent=sent, trigger=GENERATE_RPC
+    )
+
+
+def _generation_refusal(got: dict[str, Any]) -> GFlowError | None:
+    """A refused ``ogiZ0b`` typed as the other migrated submits type it (unusual activity,
+    content policy exit 5), else as Flow's raw error frame."""
+    err = _refused(got, GENERATE_RPC)
+    if err is None:
+        return None
+    typed = got.get(_TYPED_REFUSAL)
+    return typed if isinstance(typed, GFlowError) else _refusal_error(GENERATE_RPC, err)
+
+
+def _charged_nothing(exc: GFlowError) -> GFlowError:
+    """No request left the page, so nothing was created or spent."""
+    exc.charged = "no"
+    return exc
+
+
+async def _prompt_created_id(
+    page: Page, project_id: str, got: dict[str, Any], sent: set[str], known: set[str]
+) -> str:
+    if (refusal := _refused(got, CREATE_RPC)) is not None:
+        raise _refusal_error(CREATE_RPC, refusal)
+    if CREATE_RPC in got:
+        entity_id: str | None = created_entity(got[CREATE_RPC], project_id=project_id)
+    else:
+        entity_id = _recover_created(got, getattr(page, "url", ""), project_id)
+    if entity_id is not None:
+        return entity_id
+    if not sent:
+        raise _charged_nothing(
+            _drift(None, "the generate click sent no request; nothing was created", CREATE_RPC)
+        )
+    candidate = await _created_since(page, project_id, known)
+    raise _unsafe_to_retry(
+        _drift(
+            None,
+            "the portrait request left the page but no reply proved what it created",
+            CREATE_RPC,
+        ),
+        _maybe_created_hint(candidate, project_id),
     )
 
 
@@ -1290,6 +1349,7 @@ async def _create_from_prompt(page: Page, project_id: str, prompt: str) -> tuple
     spend quota again and may create a second character."""
     draft = DRAFT_URL.format(project_id=project_id)
     sent: set[str] = set()
+    after_request = _maybe_created_hint(None, project_id)
     try:
         # The project read navigates to the project page, so it must come before the draft.
         known = await _character_ids(page, project_id)
@@ -1299,35 +1359,22 @@ async def _create_from_prompt(page: Page, project_id: str, prompt: str) -> tuple
     except PlaywrightError as exc:
         if sent:
             raise _unsafe_to_retry(
-                _browser_error(exc, "after the portrait request"),
-                _maybe_created_hint(None, project_id),
+                _browser_error(exc, "after the portrait request"), after_request
             ) from exc
         await raise_if_known_landing(page, requested=draft, at=_CHARACTER_AT)
-        raise _browser_error(exc, "before the character was created") from exc
-    if (refusal := _refused(got, CREATE_RPC)) is not None:
-        raise _refusal_error(CREATE_RPC, refusal)
-    if CREATE_RPC in got:
-        entity_id: str | None = created_entity(got[CREATE_RPC], project_id=project_id)
-    else:
-        entity_id = _recover_created(got, getattr(page, "url", ""), project_id)
-    if entity_id is None:
-        if not sent:
-            raise _drift(
-                None, "the generate click sent no request; nothing was created", CREATE_RPC
-            )
-        candidate = await _created_since(page, project_id, known)
+        raise _charged_nothing(_browser_error(exc, "before the character was created")) from exc
+    try:
+        entity_id = await _prompt_created_id(page, project_id, got, sent, known)
+    except PlaywrightError as exc:
         raise _unsafe_to_retry(
-            _drift(
-                None,
-                "the portrait request left the page but no reply proved what it created",
-                CREATE_RPC,
-            ),
-            _maybe_created_hint(candidate, project_id),
-        )
-    if (refusal := _refused(got, GENERATE_RPC)) is not None:
-        raise _unsafe_to_retry(
-            _refusal_error(GENERATE_RPC, refusal), _maybe_created_hint(entity_id, project_id)
-        )
+            _browser_error(exc, "after the portrait request"), after_request
+        ) from exc
+    except GFlowError as exc:
+        if sent and exc.retryable is not False:  # not already marked, with the entity id
+            _unsafe_to_retry(exc, after_request)
+        raise
+    if (refusal := _generation_refusal(got)) is not None:
+        raise _unsafe_to_retry(refusal, _maybe_created_hint(entity_id, project_id))
     return entity_id, got.get(GENERATE_RPC)
 
 
@@ -1336,9 +1383,12 @@ async def _generate_body(
 ) -> tuple[str, str]:
     """Generate the body into slot 1; the read-back, not the reply, proves it bound there."""
     await page.locator(BODY_CHIP).first.click()
+    # The empty body slot shows its upload control once it is the active slot; typing
+    # before then would land in the portrait's prompt.
+    await page.locator(SLOT_UPLOAD).first.wait_for(state="visible", timeout=15_000)
     got = await _generate(page, BODY_PREAMBLE + prompt, (GENERATE_RPC,))
-    if (refusal := _refused(got, GENERATE_RPC)) is not None:
-        raise _refusal_error(GENERATE_RPC, refusal)
+    if (refusal := _generation_refusal(got)) is not None:
+        raise refusal
     refs = await _settled_refs(page, project_id, entity_id, want=2)
     if len(refs) < 2:
         raise _drift(None, "the body generation bound no second image", GENERATE_RPC)

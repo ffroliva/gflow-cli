@@ -219,11 +219,7 @@ def create(
         return
     face = cast("str", face_prompt)  # _check_create_sources: no --image means a face prompt
     if settings.flow_host != "labs.google":
-        model_given = (
-            click.get_current_context().get_parameter_source("model")
-            is click.core.ParameterSource.COMMANDLINE
-        )
-        unported = _unported_prompt_options(model if model_given else None, format_prompt, locale)
+        unported = _unported_prompt_options(model, format_prompt, locale)
         run_with_handlers(
             lambda: _run_create_from_prompts(
                 profile_name=profile_name,
@@ -328,6 +324,8 @@ def _check_create_sources(
 ) -> None:
     """Exactly one portrait source; the body source must match it; generation-only flags
     are refused on a file-built character instead of being silently ignored."""
+    if face_prompt is not None and not face_prompt.strip():
+        raise click.UsageError("--face-prompt is blank")
     if (face_prompt is None) == (image is None):
         raise click.UsageError("give exactly one of --face-prompt or --image")
     if image is None:
@@ -384,11 +382,9 @@ async def _run_create_from_files(
     _emit_created(result, output_format)
 
 
-def _unported_prompt_options(
-    model: str | None, format_prompt: bool, locale: str | None
-) -> list[str]:
+def _unported_prompt_options(model: str, format_prompt: bool, locale: str | None) -> list[str]:
     """Generation options the flow.google.com editor path does not drive yet (#1587)."""
-    named = [f"--model {model}"] if model is not None and model.lower() != "nano2" else []
+    named = [f"--model {model}"] if model.lower() != "nano2" else []
     named += ["--format-prompt"] if format_prompt else []
     return named + (["--locale"] if locale is not None else [])
 
@@ -414,8 +410,9 @@ async def _run_create_from_prompts(
                 "character editor yet (#1587); the face is generated with Flow's default "
                 "model and the prompt as typed."
             ),
-            remediation_hint=f"Drop {', '.join(unported)}, or build the character from "
-            "local images with --image.",
+            remediation_hint=f"Drop {', '.join(unported)}, build the character from local "
+            "images with --image, or set GFLOW_CLI_FLOW_HOST=labs.google to use the labs path "
+            "if Flow serves this account there.",
             route="character_editor",
             charged="no",
         )

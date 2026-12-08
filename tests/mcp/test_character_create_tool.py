@@ -224,3 +224,21 @@ async def test_no_spend_refuses_a_face_prompt(monkeypatch: pytest.MonkeyPatch) -
         )
     assert result["status"] == "error"
     assert result["error"]["title"] == "Generation Disabled"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_a_blank_face_prompt_is_refused_before_any_browser(blank: str) -> None:
+    with patch.object(character_tools, "FlowApiClient", side_effect=AssertionError):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", face_prompt=blank
+        )
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Character Source"
+
+
+def test_the_description_names_the_labs_pin() -> None:
+    from gflow_cli.mcp.server import server
+
+    tool = server._tool_manager._tools["gflow_character_create"]  # pyright: ignore[reportPrivateUsage]
+    assert "GFLOW_CLI_FLOW_HOST=labs.google" in (tool.description or "")

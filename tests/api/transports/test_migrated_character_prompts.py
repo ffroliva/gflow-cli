@@ -15,7 +15,13 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports import migrated_character as mc
 from gflow_cli.api.transports.batchexecute import RpcError
-from gflow_cli.errors import ConfigurationError, UiSelectorDriftError, WireFormatError
+from gflow_cli.errors import (
+    ConfigurationError,
+    ContentPolicyError,
+    GFlowError,
+    UiSelectorDriftError,
+    WireFormatError,
+)
 
 PID = "00000000-0000-4000-8000-000000000003"
 EID = "00000000-0000-4000-8000-000000000004"
@@ -37,9 +43,10 @@ class _Locator:
 
     async def click(self, **_: Any) -> None:
         self.page.clicks.append(self.selector)
+        self.page.events.append(("click", self.selector))
 
     async def wait_for(self, **_: Any) -> None:
-        return None
+        self.page.events.append(("wait", self.selector))
 
     async def count(self) -> int:
         return 0
@@ -53,6 +60,7 @@ class _Page:
         self.url = url
         self.clicks: list[str] = []
         self.typed: list[str] = []
+        self.events: list[tuple[str, str]] = []
         self.keyboard = self
 
     async def goto(self, url: str, **_: Any) -> None:
@@ -75,7 +83,11 @@ class _Page:
         return None
 
     async def type(self, text: str) -> None:
+        raise AssertionError(f"keyboard.type presses Enter for a newline: {text!r}")
+
+    async def insert_text(self, text: str) -> None:
         self.typed.append(text)
+        self.events.append(("insert", text))
 
 
 def _replies(*answers: dict[str, Any], sent: tuple[str, ...] = ()) -> Any:
@@ -365,3 +377,119 @@ async def test_rpc_replies_starts_the_grace_wait_on_its_trigger(
         timeout=5,
     )
     assert set(got) == {"C4BZMd", "ogiZ0b"}
+
+
+def _safety_body(rpcid: str = "ogiZ0b") -> str:
+    import json
+
+    detail = [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNSAFE_FACE"]]]
+    row = ["wrb.fr", rpcid, None, None, None, [3, None, detail], "generic"]
+    return ")]}'\n" + json.dumps([row]) + "\n"
+
+
+class TestReviewRound:
+    """PR #1887 review: each case failed before its fix."""
+
+    async def test_a_newline_in_the_prompt_is_inserted_never_pressed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        face = {"C4BZMd": _create_reply(), "ogiZ0b": _generate_reply()}
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(face))
+        monkeypatch.setattr(mc, "patch_character", _nothing)
+        page = _Page()
+        await mc.create_from_prompts(page, PID, name="Nora", face_prompt="line one\nline two")  # type: ignore[arg-type]
+        assert page.typed == ["line one\nline two"]
+
+    async def test_a_lost_create_reply_whose_reread_fails_is_not_retryable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reads = iter([set()])
+
+        async def ids(*_: Any) -> set[str]:
+            try:
+                return next(reads)
+            except StopIteration:
+                raise PlaywrightTimeoutError("Timeout 45000ms exceeded") from None
+
+        monkeypatch.setattr(mc, "_character_ids", ids)
+        monkeypatch.setattr(mc, "_rpc_replies", _replies({}, sent=("C4BZMd",)))
+        with pytest.raises(GFlowError) as exc:
+            await _create(_Page())
+        assert exc.value.retryable is False
+        assert exc.value.next_action == "reconcile"
+
+    async def test_an_unreadable_create_reply_after_the_request_is_not_retryable(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            mc, "_rpc_replies", _replies({"C4BZMd": [["garbage"]]}, sent=("C4BZMd",))
+        )
+        with pytest.raises(GFlowError) as exc:
+            await _create(_Page())
+        assert exc.value.retryable is False
+        assert exc.value.next_action == "reconcile"
+
+    def test_a_safety_refusal_frame_is_typed_as_content_policy(self) -> None:
+        got: dict[str, Any] = {}
+        mc._collect_frames(got, _safety_body(), ("C4BZMd", "ogiZ0b"))  # pyright: ignore[reportPrivateUsage]
+        refusal = mc._generation_refusal(got)  # pyright: ignore[reportPrivateUsage]
+        assert isinstance(refusal, ContentPolicyError)  # exit 5
+
+    async def test_a_policy_refused_portrait_is_exit_5_naming_the_entity(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        got: dict[str, Any] = {"C4BZMd": _create_reply()}
+        mc._collect_frames(got, _safety_body(), ("ogiZ0b",))  # pyright: ignore[reportPrivateUsage]
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(got))
+        with pytest.raises(ContentPolicyError) as exc:
+            await _create(_Page())
+        assert EID in (exc.value.remediation_hint or "")
+
+    async def test_a_policy_refused_body_is_exit_5(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        face = {"C4BZMd": _create_reply(), "ogiZ0b": _generate_reply()}
+        body: dict[str, Any] = {}
+        mc._collect_frames(body, _safety_body(), ("ogiZ0b",))  # pyright: ignore[reportPrivateUsage]
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(face, body))
+        monkeypatch.setattr(mc, "patch_character", _nothing)
+        with pytest.raises(ContentPolicyError):
+            await _create(_Page(), body_prompt="red coat")
+
+    async def test_the_body_slot_is_active_before_its_prompt_is_typed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def two(*_: Any, **__: Any) -> tuple[str, ...]:
+            return (_WF, "wf-body")
+
+        face = {"C4BZMd": _create_reply(), "ogiZ0b": _generate_reply()}
+        monkeypatch.setattr(mc, "_rpc_replies", _replies(face, {"ogiZ0b": _generate_reply()}))
+        monkeypatch.setattr(mc, "patch_character", _nothing)
+        monkeypatch.setattr(mc, "_settled_refs", two)
+        page = _Page()
+        await _create(page, body_prompt="red coat")
+        chip = page.events.index(("click", mc.BODY_CHIP))
+        body = page.events.index(("insert", mc.BODY_PREAMBLE + "red coat"))
+        assert ("wait", mc.SLOT_UPLOAD) in page.events[chip:body]
+
+    async def test_a_click_that_sent_nothing_charged_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(mc, "_rpc_replies", _replies({}))
+        with pytest.raises(WireFormatError) as exc:
+            await _create(_Page())
+        assert exc.value.charged == "no"
+
+    async def test_a_browser_failure_before_any_request_charged_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def broken(*_: Any, **__: Any) -> dict[str, Any]:
+            raise PlaywrightTimeoutError("Timeout 30000ms exceeded")
+
+        monkeypatch.setattr(mc, "_rpc_replies", broken)
+        with pytest.raises(UiSelectorDriftError) as exc:
+            await _create(_Page())
+        assert exc.value.charged == "no"
+
+    async def test_the_labs_refusal_names_the_pin(self) -> None:
+        with pytest.raises(ConfigurationError) as exc:
+            await _create(_Page(url="https://labs.google/fx/tools/flow/project/x"))
+        assert "GFLOW_CLI_FLOW_HOST=labs.google" in (exc.value.remediation_hint or "")
