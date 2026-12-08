@@ -339,6 +339,18 @@ def catalog_workflow_id(row: object) -> str | None:
     return _read_catalog_field(row, "workflow_id", "flow_workflow_id")
 
 
+def direct_upscale_allowed(
+    scale: str, *, flow_host: str, proxy_configured: bool, credit_capped: bool
+) -> bool:
+    """Whether the scale, host, proxy and credit cap allow a direct video upscale at all,
+    whatever the clip."""
+    return (
+        scale in DIRECT_UPSCALE_SCALES
+        and not (scale == "4k" and credit_capped)
+        and _is_environment_supported(flow_host=flow_host, proxy_configured=proxy_configured)
+    )
+
+
 def choose_upscale_route(
     scale: str,
     catalog_row: object | None,
@@ -351,18 +363,12 @@ def choose_upscale_route(
 
     A capped 4K goes to the menu, whose item carries the quote the cap is checked against.
     """
-    direct = (
-        direct_upscale_allowed(
-            scale,
-            flow_host=flow_host,
-            proxy_configured=proxy_configured,
-            credit_capped=credit_capped,
-        )
-        and catalog_row is not None
-        and catalog_workflow_id(catalog_row) is not None
-        and upscale_aspect_slot(catalog_row) is not None
+    if catalog_workflow_id(catalog_row) is None or upscale_aspect_slot(catalog_row) is None:
+        return Route.UI
+    allowed = direct_upscale_allowed(
+        scale, flow_host=flow_host, proxy_configured=proxy_configured, credit_capped=credit_capped
     )
-    return Route.DIRECT if direct else Route.UI
+    return Route.DIRECT if allowed else Route.UI
 
 
 def choose_image_upscale_route(scale: str, *, flow_host: str, proxy_configured: bool) -> Route:
@@ -371,18 +377,6 @@ def choose_image_upscale_route(scale: str, *, flow_host: str, proxy_configured: 
         flow_host=flow_host, proxy_configured=proxy_configured
     )
     return Route.DIRECT if direct else Route.UI
-
-
-def direct_upscale_allowed(
-    scale: str, *, flow_host: str, proxy_configured: bool, credit_capped: bool
-) -> bool:
-    """Whether the scale, host, proxy and credit cap allow a direct video upscale at all,
-    whatever the clip."""
-    return (
-        scale in DIRECT_UPSCALE_SCALES
-        and not (scale == "4k" and credit_capped)
-        and _is_environment_supported(flow_host=flow_host, proxy_configured=proxy_configured)
-    )
 
 
 def upscale_aspect_slot(row: object) -> int | None:
