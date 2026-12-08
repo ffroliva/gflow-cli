@@ -189,16 +189,25 @@ def _image_refusal_hint(setting: VisibilitySetting) -> str:
     return f"{hint}; the second attempt already ran in a headed browser."
 
 
-#: Both direct video upscale attempts refused. Flow refuses every ``p0UkFb`` this way on an
-#: account whose download menu does not offer the scale, and that refusal outlasted a new
-#: page, a new process, a headed browser and an hour (#1573).
-_VIDEO_REFUSAL_HINT = (
-    "Both attempts were refused and nothing was charged. Flow gives this answer to every "
-    "upscale request when the clip's download menu does not offer this scale to the account, "
-    "and then neither a new browser, a headed browser nor an hour's wait clears it. Check the "
-    "clip's download options in Google Flow; if the scale is offered there, wait for the "
-    "30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md before trying again."
-)
+def _video_refusal_hint(setting: VisibilitySetting, scale: str | None, exported: str) -> str:
+    """Both direct video upscale attempts refused (#1573).
+
+    On one account whose download menu did not offer the scale, every ``p0UkFb`` (about 40,
+    three clips) was refused this way, and no new page, process, headed browser or hour of
+    waiting cleared it; so the hint points to the download options first. ``next_action``
+    stays ``wait``: on an account that is offered the scale, the cooldown, or a headed retry
+    when the retry ran headless, is still what can help.
+    """
+    named = f"{exported}, the default scale," if scale is None else exported
+    hint = (
+        "Both attempts were refused and nothing was charged. On one account whose download "
+        "menu did not offer the scale, Flow refused every upscale request this way. Check that "
+        f"the clip's download options in Google Flow offer {named}; if they do, wait for the "
+        "30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
+    )
+    if setting is VisibilitySetting.HEADED:
+        return f"{hint}; the second attempt already ran in a headed browser."
+    return f"{hint}, or retry with --browser-visibility headed (MCP browser_visibility='headed')."
 
 
 class MediaEditSurface(GenerationSurface):
@@ -682,6 +691,7 @@ class MediaEditSurface(GenerationSurface):
             return await self._upscale_via_menu(project_id, source.media_id, scale)
 
         self.upscale_route = Route.DIRECT
+        setting = self._menu_setting(scale)
         try:
             return await run_with_retry(
                 cast("RetryHost", self),
@@ -689,12 +699,12 @@ class MediaEditSurface(GenerationSurface):
                     project_id=project_id, source=source, on_before_submit=before
                 ),
                 ui=menu,
-                setting=self._menu_setting(scale),
+                setting=setting,
             )
         except WafRejectionError as exc:
             # A post-accept refusal reads reconcile; a refused menu keeps its own hint.
             if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
-                exc.remediation_hint = _VIDEO_REFUSAL_HINT
+                exc.remediation_hint = _video_refusal_hint(setting, scale, source.scale)
             raise
 
     def _menu_setting(self, scale: str | None) -> VisibilitySetting:

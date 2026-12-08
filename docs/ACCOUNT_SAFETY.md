@@ -137,9 +137,9 @@ Flow has refused stayed refused for about 20 minutes in measurement, while a fre
 browser process was accepted. A second refusal is final and not charged; its message
 points here.
 
-A refused **video upscale** may not be a bot check at all: Flow gives the same answer on an
-account whose download menu does not offer the scale, and that refusal did not clear with any
-cooldown measured (up to an hour). Check the clip's download options in Flow before waiting
+A refused **video upscale** may not be a bot check at all: on one account whose download menu
+did not offer the scale, Flow refused every upscale request the same way, and waits of up to an
+hour did not clear it. Check the clip's download options in Flow before waiting
 ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)).
 
 1. **Stop.** Each rejected request can raise the score further.

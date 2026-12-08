@@ -28,8 +28,10 @@ The "new process" arm is a second invocation. Nothing is polled or downloaded: a
 no error frame for ``p0UkFb`` is "accepted" (the token passed); the export it starts is
 Flow's own 1080p render of a clip that already exists, measured at 0 credits.
 
-Cost: 0 credits expected (1080p, spikes 2026-11-27 and 2026-12-07). ``nzlxg`` is read
-before and after every step; **any drop stops the spike**. Nothing is ever resent.
+Cost: 0 credits expected (1080p and 720p, spikes 2026-11-27 and 2026-12-07). ``nzlxg`` is
+read before and after every step; **a drop below the run's first balance, or an unreadable
+balance, stops the spike**. A schedule naming 4K (bills) or an unknown step is refused before
+the browser starts. Nothing is ever resent.
 
 Pre-registered readings (written before the first run)
 ------------------------------------------------------
@@ -106,13 +108,35 @@ def classify(status: int | None, text: str, workflow_id: str) -> dict[str, Any]:
     return out | {"result": "unreadable", "head": text[:200]}
 
 
-async def _balance(wire: Wire, project: str, label: str, before: int | None) -> int | None:
+#: Scales a step may send: ``p0UkFb`` measured at 0 credits (4K bills; 270p is no p0UkFb).
+_SEND_SCALES = frozenset({"1080p", "720p"})
+#: Scales the menu control may click: the 0-credit ones (4K bills).
+_MENU_SCALES = frozenset({"1080p", "720p", "270p"})
+
+
+async def _balance(wire: Wire, project: str, label: str, first: int | None) -> int:
+    """The balance now; an unreadable one, or any drop below the run's first, stops the run."""
     await wire.open()
     now = await wire.credits(project)
-    _log("credits", at=label, before=before, now=now)
-    if before is not None and now is not None and now < before:
-        raise CreditDropError(f"{label}: {before} -> {now}")
+    _log("credits", at=label, first=first, now=now)
+    if now is None:
+        raise CreditDropError(f"{label}: balance unreadable")
+    if first is not None and now < first:
+        raise CreditDropError(f"{label}: {first} -> {now}")
     return now
+
+
+def check_steps(steps: list[str]) -> None:
+    """Refuse a schedule that could bill (4K) or that names no known step, before any send."""
+    for s in steps:
+        kind, _, arg = s.partition("@")
+        if s == "newpage" or (s.startswith("wait:") and s[5:].replace(".", "", 1).isdigit()):
+            continue
+        if kind in ("send", "bad") and (arg or "1080p") in _SEND_SCALES:
+            continue
+        if kind == "menu" and (arg or "1080p") in _MENU_SCALES:
+            continue
+        sys.exit(f"refused step {s!r}: only 0-credit scales and known steps run")
 
 
 async def _send(wire: Wire, src: UpscaleSource, project: str, *, corrupt: bool) -> dict[str, Any]:
@@ -174,6 +198,7 @@ async def main() -> None:
     if src is None:
         sys.exit("the clip is not direct-capable at 1080p (catalog row, aspect, model)")
     steps = [s.strip() for s in args.steps.split(",") if s.strip()]
+    check_steps(steps)
     _log(
         "start",
         profile=args.profile,
@@ -191,6 +216,7 @@ async def main() -> None:
         wire = Wire(page, profile_dir)
         page_no, last_refusal = 1, None
         try:
+            first = await _balance(wire, args.project, "first", None)
             for i, s in enumerate(steps, 1):
                 if s == "newpage":
                     page = await page.context.new_page()
@@ -202,7 +228,7 @@ async def main() -> None:
                     _log(f"step{i}", step=s, page=page_no)
                     continue
                 if s.partition("@")[0] == "menu":  # control: Flow's own page sends p0UkFb
-                    before = await _balance(wire, args.project, f"step{i}:before", None)
+                    await _balance(wire, args.project, f"step{i}:before", first)
                     r = await _menu(
                         page, args.project, src.media_id, s.partition("@")[2] or "1080p"
                     )
@@ -213,7 +239,7 @@ async def main() -> None:
                         s_since_start=round(time.monotonic() - t_start),
                         **r,
                     )
-                    await _balance(wire, args.project, f"step{i}:after", before)
+                    await _balance(wire, args.project, f"step{i}:after", first)
                     continue
                 if s.startswith("wait:"):
                     minutes = float(s.split(":", 1)[1])
@@ -221,12 +247,10 @@ async def main() -> None:
                     await asyncio.sleep(minutes * 60)
                     continue
                 kind, _, scale = s.partition("@")
-                if kind not in ("send", "bad"):
-                    sys.exit(f"unknown step {s!r}")
                 step_src = src._replace(scale=scale) if scale else src
                 if scale and upscale_source(args.media, scale, row) is None:
                     sys.exit(f"the clip is not direct-capable at {scale}")
-                before = await _balance(wire, args.project, f"step{i}:before", None)
+                await _balance(wire, args.project, f"step{i}:before", first)
                 r = await _send(wire, step_src, args.project, corrupt=(kind == "bad"))
                 since = None if last_refusal is None else round(time.monotonic() - last_refusal)
                 if r["result"] == "refused":
@@ -239,9 +263,9 @@ async def main() -> None:
                     s_since_last_refusal=since,
                     **r,
                 )
-                await _balance(wire, args.project, f"step{i}:after", before)
+                await _balance(wire, args.project, f"step{i}:after", first)
         except CreditDropError as drop:
-            _log("STOP", reason=f"credit drop {drop}")
+            _log("STOP", reason=f"credit guard: {drop}")
         finally:
             with contextlib.suppress(Exception):
                 await wire.hx.aclose()

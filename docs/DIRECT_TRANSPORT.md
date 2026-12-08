@@ -103,7 +103,7 @@ had left the process when it failed.
 |---|---|---|
 | The browser's cookies, the session tokens or the reCAPTCHA mint are unavailable, or the connection cannot be opened | no: nothing was sent | the same request runs on `ui_automation` in a new headed browser; the submit checkpoint is written first, so a cancel still applies |
 | Flow answers HTTP 200 with an error frame carrying `PUBLIC_ERROR_UNUSUAL_ACTIVITY` and no generation record | no | the request is sent **once** more, with a token from a new headless browser process ([the retry rule](BROWSER_MODES.md#the-retry-rule)) |
-| The second attempt is refused the same way | no | final: `WafRejectionError` (exit 10), `charged: "no"`, `retryable: false`, `next_action: "wait"`; for a video upscale the hint first sends the person to the clip's download options ([Refusals observed](#refusals-observed)) |
+| The second attempt is refused the same way | no | final: `WafRejectionError` (exit 10), `charged: "no"`, `retryable: false`, `next_action: "wait"`; for a video upscale the hint also asks the person to check the clip's download options ([Refusals observed](#refusals-observed)) |
 | The new browser process for the retry cannot start | no | `RelaunchFailed` (exit 15), `charged: "no"`, `next_action: "retry"`; its detail names the refusal |
 | The `jwpduf` status poll, or the `as29s` read of the finished clip's URL, after the submit was accepted, answers with an error frame carrying `PUBLIC_ERROR_UNUSUAL_ACTIVITY` | maybe | the run stops at once: `WafRejectionError` (exit 10), `charged: "maybe"`, `retryable: false`, `next_action: "reconcile"`; it is not resent ([#1569](https://github.com/ffroliva/gflow-cli/issues/1569), [#1597](https://github.com/ffroliva/gflow-cli/issues/1597)) |
 | A redirect, HTTP 401 or HTTP 403 after the request was sent | maybe | the run stops; it is not resent |
@@ -146,19 +146,20 @@ billed. In the 2026-11-27 spike a refused page stayed refused for 20 minutes, wh
 in new browser processes were accepted, headless and headed alike; that is why such a refusal is
 now sent once more from a new headless browser process, and why a second refusal is final.
 
-A video upscale refusal is not always a bot check. On 2026-12-08 one account had Flow refuse
-every `p0UkFb` (1080p and 720p, gRPC 7, `PUBLIC_ERROR_UNUSUAL_ACTIVITY`) from its first
-request of the day: on the same page, on a new page in the same browser process, in a new
-process, headless and headed, and again after 10, 30 and 60 idle minutes: none accepted. Flow's
-own download menu on that account did not list 1080p, showed 720p disabled, and sent no
-`p0UkFb` at all. Flow therefore gives the same
-answer when the account is not offered the scale, and then no new page, process, visibility or
-cooldown clears it. A direct video upscale refused twice says so in its hint and sends the
-person to the clip's download options, keeping the cooldown for a scale that is offered
-([#1573](https://github.com/ffroliva/gflow-cli/issues/1573),
-[probe](../scripts/dev/spike_1573_p0ukfb_refusal_scope.py)). Whether a new page in the same
-process clears a transient refusal on an account that is offered the scale is not measured: no
-such refusal could be provoked on demand.
+A video upscale refusal may not be a bot check. On 2026-12-08, on one account, Flow refused
+every `p0UkFb` sent (about 40, 1080p and 720p, on three clips; gRPC 7,
+`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) from the first request of the day: on the same page, on a new
+page in the same browser process, in new processes, headless and headed, and again after 10, 30
+and 60 idle minutes. Flow's own download menu on that account did not list 1080p, showed 720p
+disabled, and sent no `p0UkFb` at all. On that account, then, the refusal coincided with a scale
+the menu did not offer, and none of a new page, process, visibility or cooldown cleared it. A
+direct video upscale refused twice therefore also asks the person to check the clip's download
+options before the cooldown, and still offers `--browser-visibility headed` when its retry ran
+headless ([#1573](https://github.com/ffroliva/gflow-cli/issues/1573),
+[probe](../scripts/dev/spike_1573_p0ukfb_refusal_scope.py)). One account is not a rule: whether
+other accounts behave the same, and whether a new page in the same process clears a transient
+refusal on an account that is offered the scale, is not measured (no such refusal could be
+provoked on demand).
 
 ## Speed
 

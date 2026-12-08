@@ -116,7 +116,8 @@ closes that browser process, starts a new headless one, mints a new token and se
 second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `retryable: false`
 and `next_action: "wait"`. Wait out the cooldown in
 [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back) before trying again, or run with
-`--browser-visibility headed`. A failure after the request was sent is never resent: it reports
+`--browser-visibility headed`. For a video upscale, first check that the clip's download options
+in Flow offer the scale ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)). A failure after the request was sent is never resent: it reports
 `charged: "maybe"` and `next_action: "reconcile"`. If the new browser process cannot start,
 the run ends with `RelaunchFailed` (exit 15, `charged: "no"`), whose detail names the refusal. When a request that reached no Flow endpoint falls back
 to the UI path and its headed browser cannot start, the run ends with `RelaunchFailed` (exit
