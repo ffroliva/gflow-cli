@@ -2774,6 +2774,20 @@ async def test_an_unauthenticated_upload_frame_is_the_signed_out_error(tmp_path:
     assert "gRPC code 16" in str(ei.value)
 
 
+async def test_an_http_401_upload_reply_is_the_signed_out_error(tmp_path: Path) -> None:
+    """#1917: HTTP 401 on the upload request is a signed-out session, refused before any
+    write, so it reads ``reauth`` (exit of AuthExpiredError), never exit 27."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import AuthExpiredError
+
+    page = FakePage()
+    page.dom.maseq_reply = 401
+    with pytest.raises(AuthExpiredError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "reauth")
+    assert "answered HTTP 401" in str(ei.value)
+
+
 async def test_attach_says_the_request_left_the_page_when_flow_just_never_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
