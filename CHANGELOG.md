@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `docs/USAGE.md` records the 2026-12-08 start/end frame aspect and crop measurements for
+  issue [#1603](https://github.com/ffroliva/gflow-cli/issues/1603), including the remaining
+  unequal-resolution gap.
+
 - **A re-runnable count of the requests each command sends to Flow
   ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
   runs commands in fresh processes and counts Flow requests by RPC id and route (gflow's direct

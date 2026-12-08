@@ -1319,8 +1319,18 @@ Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
 [exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
 Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
-as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
-been measured (#1603).
+as Fast but was not run live (#1594). On an account Flow served `flow.google.com`, the composer
+accepted a 768×1376 portrait start with a 1376×768 landscape end at `--aspect 9:16`, and two
+768×1376 portrait frames at the same aspect; it showed no warning in either case. A pair of
+portrait frames was also accepted at `--aspect 16:9`, with no warning. On 2026-12-08, the aborted
+`nprQif` bodies carried both media UUIDs, the selected aspect code (1 for portrait, 2 for
+landscape), and a crop tuple for each frame: the mixed-ratio request kept the portrait start at
+`[null, null, 1, 1]` and cropped the landscape end to `[null, 0.341796875, 1, 0.658203125]`; the
+portrait pair at `16:9` used `[0.341796875, null, 0.658203125, 1]` for both frames. Both same-ratio
+portrait frames used `[null, null, 1, 1]`. The bodies were aborted before leaving the browser, so
+Flow's server-side acceptance is unmeasured. Text-to-image has no size option, and all three
+portrait images returned at 768×1376; therefore the composer behavior for equal-ratio frames with
+different resolutions remains unmeasured.
 
 Exit codes specific to this surface: **7** — Chrome lost the upload's reply and the
 readback could not prove the upload saved (`RpcResponseUnavailableError`; check the
