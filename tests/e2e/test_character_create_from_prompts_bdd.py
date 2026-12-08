@@ -9,9 +9,10 @@ Binds ``tests/features/character_create_from_prompts.feature``. Selected by
 **Why an e2e.** Offline tests model the editor's ``C4BZMd`` / ``ogiZ0b`` / ``rzMKMb``
 replies as measured. Only the real editor shows that the draft page's prompt still
 creates the character, that the body chip routes the next generation into slot 1, and
-that the character reads back with every field. The MCP twin is a separate surface.
+that the character reads back with every field. The MCP twin is a separate surface, so
+it runs with both prompts too.
 
-**Cost.** Image quota for three generated images, no credits. Every run leaves throwaway
+**Cost.** Image quota for four generated images, no credits. Every run leaves throwaway
 projects (named ``e2e character from prompts``) and their characters.
 """
 
@@ -35,6 +36,7 @@ scenarios("../features/character_create_from_prompts.feature")
 
 _RUN_ENV = "GFLOW_CLI_E2E_RUN_CHARACTER"
 _FACE = "a calm studio portrait of a woman in her forties with short dark hair"
+_BODY = "a long navy wool coat over a grey sweater, dark trousers, leather boots"
 
 
 @pytest.fixture
@@ -91,7 +93,7 @@ def _cli_create(
         "--face-prompt",
         _FACE,
         "--body-prompt",
-        "a long navy wool coat over a grey sweater, dark trousers, leather boots",
+        _BODY,
         "--voice",
         voice,
         "--personality",
@@ -101,8 +103,8 @@ def _cli_create(
 
 @when(
     parsers.parse(
-        'the MCP create tool generates "{name}" from a face prompt with voice "{voice}" '
-        'and personality "{pers}"'
+        'the MCP create tool generates "{name}" from a face prompt and a body prompt with '
+        'voice "{voice}" and personality "{pers}"'
     )
 )
 def _mcp_create(
@@ -119,6 +121,7 @@ def _mcp_create(
             project=world["project"],
             name=name,
             face_prompt=_FACE,
+            body_prompt=_BODY,
             voice=voice,
             personality=pers,
             profile=e2e_env["GFLOW_CLI_PROFILE"],
@@ -149,7 +152,7 @@ def _succeeds(world: dict[str, Any], n: int) -> None:
     assert len(payload["character"]["workflow_ids"]) == n, payload
 
 
-@then(parsers.parse("the tool returns {n:d} image"))
+@then(parsers.parse("the tool returns {n:d} images"))
 def _tool_succeeds(world: dict[str, Any], n: int) -> None:
     result = world["mcp"]
     assert result["status"] == "ok", result
