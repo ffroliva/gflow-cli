@@ -300,7 +300,7 @@ class WorkspaceSurface(FlowSession):
         page = await self._checkout_page()
         try:
             return await migrated_composer.create_project(page, title)
-        except BrowserSessionClosedError as exc:
+        except (BrowserSessionClosedError, TransportTimeoutError) as exc:
             await self._capture_incident(exc, phase="project.create")
             raise
         finally:

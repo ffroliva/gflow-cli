@@ -646,6 +646,7 @@ Notes:
   same way by decision, not measured (no Ultra account): with `GFLOW_CLI_MAX_CREDITS` set it
   keeps the menu, whose item carries the quote the cap is checked against, and a 4K request
   Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+  With `GFLOW_CLI_WIRE_READS` on (the default everywhere except macOS, and only with no proxy configured), every direct upscale first reads Flow's project listing (`Zzl0ze`): its current workflow and aspect win over the catalog row, so a clip extended since it was catalogued exports its current version. That read shares Flow's throttle window; when it fails (a throttle included), the catalog row routes the scales below 4K as before, with no browser for the token-free reads, and 4K keeps the download menu. `4k` goes direct only when the listing confirms the catalogued workflow and aspect; when the listing names another version, cannot be read, or `GFLOW_CLI_WIRE_READS` is off, it keeps the download menu ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)). With the read off, the catalog row alone routes the other scales and can name a pre-extension workflow.
 - **flow.google.com only.** There is no labs.google route; `GFLOW_CLI_FLOW_HOST=labs.google`
   refuses the command with exit 36.
 - **Cost:** the 1080p export was measured free (1 observation, 2026-10-07), as were the 720p

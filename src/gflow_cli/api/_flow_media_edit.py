@@ -20,9 +20,7 @@ from gflow_cli.api._flow_retry import run_with_retry
 from gflow_cli.api.credit_cap import enforce_credit_cap
 from gflow_cli.api.generation_route import (
     Route,
-    catalog_workflow_id,
     plan_visibility,
-    upscale_aspect_slot,
 )
 from gflow_cli.api.image_upscale import (
     TargetResolution,
@@ -67,12 +65,13 @@ def upscale_catalog_row(
     settings: Settings, profile_dir: Path, media_id: str
 ) -> dict[str, Any] | None:
     """The local catalog row a direct upscale routes on, or ``None`` (no catalog, no row, or
-    an unreadable catalog), with a row Flow's listing resolved for it laid over. Read before
-    any browser work, by the client and by the caller that plans the launch visibility."""
+    an unreadable catalog), with a row Flow's listing resolved for it in this call laid over:
+    the listing names the clip's current workflow, the catalog may predate an extension
+    (#1900). Read before any browser work, by the client and by the caller that plans the
+    launch visibility."""
     listed = _listed_rows.get((profile_dir, media_id))
     row = _catalog_row(settings, profile_dir, media_id)
-    complete = row is not None and catalog_workflow_id(row) and upscale_aspect_slot(row) is not None
-    return row if listed is None or complete else {**(row or {}), **listed}
+    return row if listed is None else {**(row or {}), **listed}
 
 
 #: Rows :func:`remember_listed_row` resolved from Flow's project listing, per process.
@@ -82,9 +81,11 @@ _listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
 
 
 def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -> None:
-    """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
-    current upscale call (:func:`listed_row_scope` forgets it). Called only when the local
-    catalog lacks either value."""
+    """Lay ``row`` over ``media_id``'s catalog row for the current upscale call
+    (:func:`listed_row_scope` forgets it). ``row`` is what Flow's listing names when it does
+    not confirm the catalog row's workflow and aspect (a workflow id and aspect, or a workflow
+    id marked ``source: unroutable``), or ``{"source": "unconfirmed"}`` alone when a 4K upscale
+    could not have the listing confirm the row (#1900)."""
     _listed_rows[(profile_dir, media_id)] = row
 
 
