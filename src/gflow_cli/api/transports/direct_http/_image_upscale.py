@@ -130,15 +130,21 @@ def _refusal(outcome: SubmitOutcome, *, media_id: str, scale: str) -> GFlowError
             route=IMAGE_UPSCALE_REFUSED,
             charged="no",
         )
-    four_k = scale == "4K"
-    if four_k and 400 <= outcome.status < 500:
-        return _unavailable(media_id, scale, outcome.cause, IMAGE_REFUSED_BEFORE_UPSCALE)
-    if outcome.status != 200 or not (outcome.reasons or outcome.code == _INVALID_ARGUMENT):
+    route = _refused_route(outcome, outcome.status, four_k=scale == "4K")
+    if route is None:
         return None
-    menu = four_k or outcome.code == _INVALID_ARGUMENT
-    why = ", ".join(outcome.reasons) or outcome.cause
-    route = IMAGE_REFUSED_BEFORE_UPSCALE if menu else IMAGE_UPSCALE_REFUSED
-    return _unavailable(media_id, scale, why, route)
+    return _unavailable(media_id, scale, ", ".join(outcome.reasons) or outcome.cause, route)
+
+
+def _refused_route(outcome: Indeterminate, status: int, *, four_k: bool) -> str | None:
+    """A 4K HTTP 4xx, or an error frame naming reasons (or gRPC 3): the menu decides at 4K
+    and on gRPC 3; a 2K refusal with a named reason is final."""
+    if four_k and 400 <= status < 500:
+        return IMAGE_REFUSED_BEFORE_UPSCALE
+    invalid = outcome.code == _INVALID_ARGUMENT
+    if status != 200 or not (outcome.reasons or invalid):
+        return None
+    return IMAGE_REFUSED_BEFORE_UPSCALE if four_k or invalid else IMAGE_UPSCALE_REFUSED
 
 
 def _unavailable(media_id: str, scale: str, why: str, route: str) -> UpscaleUnavailableError:
