@@ -7,9 +7,16 @@ Binds ``tests/features/mcp_wait_false.feature`` (``@e2e @e2e_image``), so it is 
 tests fake ``FlowApiClient`` and call the tool in-process. Only a real ``gflow mcp run``
 over stdio shows that the job outlives its tool call, that ``tasks/get`` answers over
 the wire with the finished result inline (SEP-2663, #1102), and that closing stdin
-cancels a job holding a real Chrome.
+cancels a job holding a real Chrome. It also reads the ``wait`` description from
+``tools/list`` over the wire (#481), against the phrases in ``tests/mcp/_wait_contract.py``.
 
-**Cost.** Up to two images of daily quota, zero Veo credits.
+**Project.** With ``GFLOW_CLI_E2E_PROJECT`` set, the completing job generates into that
+project instead of creating one (the run prints that it did, since the job's own project
+creation then goes unexercised). The mid-job close always creates a project: an existing
+one can let the image finish before the close, and that scenario needs it still running.
+
+**Cost.** Up to two images of daily quota, zero Veo credits; the ``tools/list`` scenario
+spends nothing.
 """
 
 from __future__ import annotations
@@ -31,6 +38,7 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.store import DataStore
 from gflow_cli.worker.queue import QueueRepository
 from tests.e2e._redacted_env import RedactedEnv
+from tests.mcp._wait_contract import GENERATION_TOOLS, wait_description_problems
 
 scenarios("../features/mcp_wait_false.feature")
 
@@ -155,29 +163,42 @@ def _server(ctx: dict[str, Any]) -> None:
 def _wait_listed(ctx: dict[str, Any]) -> None:
     """#481: the description an agent reads over the wire, not the in-process schema."""
     tools = ctx["client"].request("tools/list", {})["result"]["tools"]
-    waits = {t["name"]: t["inputSchema"]["properties"].get("wait", {}) for t in tools}
-    for name in ("gflow_generate_image", "gflow_generate_video"):
-        description = waits[name].get("description", "")
-        for phrase in ("tool timeout", "task_id", "tasks/get", "tasks/cancel"):
-            assert phrase in description, f"{name}: wait description lacks {phrase!r}"
-        assert waits[name].get("default") is True, name
+    listed = {t["name"]: t["inputSchema"].get("properties", {}) for t in tools}
+    problems: list[str] = []
+    for name in GENERATION_TOOLS:
+        assert name in listed, f"{name} is not in tools/list (GFLOW_MCP_NO_SPEND set?)"
+        assert "wait" in listed[name], f"{name} lists no wait parameter"
+        problems += wait_description_problems(name, listed[name]["wait"])
+    assert not problems, problems
 
 
-@when("the agent calls gflow_generate_image with wait false")
-def _call(ctx: dict[str, Any]) -> None:
+def _call_image(ctx: dict[str, Any], project: str | None) -> None:
     arguments: dict[str, Any] = {
         "prompt": "a red lighthouse on a cliff at dusk, watercolor",
         "profile": ctx["profile"],
         "wait": False,
     }
-    if project := os.environ.get("GFLOW_CLI_E2E_PROJECT"):
-        arguments["project"] = project  # reuse the e2e project instead of creating one
+    if project:
+        arguments["project"] = project
     started = time.monotonic()
     reply = ctx["client"].request(
         "tools/call", {"name": "gflow_generate_image", "arguments": arguments}
     )
     ctx["reply_s"] = time.monotonic() - started
     ctx["reply"] = reply["result"]["structuredContent"]
+
+
+@when("the agent calls gflow_generate_image with wait false")
+def _call(ctx: dict[str, Any]) -> None:
+    _call_image(ctx, None)  # creates a project, so the job is still running at the close
+
+
+@when("the agent calls gflow_generate_image with wait false in the e2e project")
+def _call_in_project(ctx: dict[str, Any]) -> None:
+    project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip() or None
+    # Evidence line (run with -s): a reused project leaves the job's create step unexercised.
+    print(f"wait=false job project: {'reused GFLOW_CLI_E2E_PROJECT' if project else 'created'}")
+    _call_image(ctx, project)
 
 
 @then("the reply is pending with a task id")

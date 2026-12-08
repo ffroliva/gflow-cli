@@ -177,6 +177,7 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_E2E_PROFILE` | *(unset)* | Master gate: name of a logged-in Chromium profile. **Required for Layers 3–4.** |
+| `GFLOW_CLI_E2E_PROJECT` | *(unset)* | An existing Flow project id on that profile. Tests that need a project read it; several skip without it. In `tests/e2e/test_mcp_wait_false_bdd.py` it is optional: set, the completing `wait=false` job generates into it instead of creating a project (the run prints which, with `-s`); the mid-job close scenario always creates one. The same file's zero-cost scenario checks the `wait` description in `tools/list` against `tests/mcp/_wait_contract.py` (#481). |
 | `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID`, an endpoint checkout, and `npx wrangler`). |
 | `GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR` | `C:\development\github\gflow-telemetry-endpoint` | Path to a local `gflow-telemetry-endpoint` checkout for `tests/e2e/test_telemetry_upload_e2e.py` (used by `test_410_stops_the_client_for_good` and live D1 queries). If the directory or `npx wrangler` is absent, `test_410_stops_the_client_for_good` skips. |
 | `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. |
