@@ -182,7 +182,8 @@ def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
     be read (a throttle included) skips the test: it is the precondition, not the subject."""
     from gflow_cli.api import flow_wire
     from gflow_cli.api.transports._mc_common import LISTING_RPC
-    from gflow_cli.api.transports.batchexecute import current_workflow, parse_frames
+    from gflow_cli.api.transports.batchexecute import parse_frames
+    from gflow_cli.api.transports.direct_http._upscale import listed_source_row
     from gflow_cli.config import get_settings
 
     monkeypatch.setattr("tests.e2e.test_direct_upscale_scales_e2e._TRIES", 1000)
@@ -205,15 +206,18 @@ def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, 
         for project_id in list(dict.fromkeys(r[1] for r in rows))[:_STALE_PROJECTS]:
             payload = listing(project_id)
             for row in (r for r in rows if r[1] == project_id):
-                current = current_workflow(payload, row[0])
-                if current and current != row[2]:
+                listed = listed_source_row(payload, row[0])  # None: not listed (trashed)
+                if listed is None or "aspect" not in listed:  # unroutable: the menu, by design
+                    continue
+                current = listed["workflow_id"]
+                if current != row[2]:
                     return row, current
-                if current and fallback is None:  # listed (not trashed), so routable
+                if fallback is None:
                     fallback = (row, current, _older_workflows(payload, row[0], current))
     finally:
         reset_settings()
     if fallback is None:
-        pytest.skip("no catalogued clip is named by its project's listing")
+        pytest.skip("no catalogued clip has a routable record in its project's listing")
     row, current, older = fallback
     return (row[0], row[1], older[0] if older else str(uuid.uuid4()), *row[3:]), current
 

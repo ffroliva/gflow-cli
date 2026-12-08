@@ -189,12 +189,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it fills a catalogued clip's missing aspect. A 4K upscale (it spends credits) keeps the
   download menu unless the listing confirms the catalog row: when the listing names a newer
   workflow or another aspect, cannot be read, or the direct read is off
-  (`GFLOW_CLI_WIRE_READS=0`; off by default on macOS). A clip the listing names but cannot
-  route goes to the download menu at every scale. Below 4K, when the listing cannot be read or
-  the direct read is off, the catalog row still routes the upscale and can still name the
-  pre-extension workflow; with a proxy configured no clip goes direct. Every direct upscale
-  below 4K now reads the listing first, which shares Flow's throttle window: a throttled read
-  runs the browser path. CLI and MCP share the change.
+  (`GFLOW_CLI_WIRE_READS=0`; off by default on macOS). A newer workflow the listing names but
+  cannot route (not a video, or an unmeasured aspect) goes to the download menu at every
+  scale. Below 4K, when the listing cannot be read (a throttle included), names the catalogued
+  workflow without a routable record, or the direct read is off, the catalog row still routes
+  the upscale, with no browser for the token-free reads, and can still name the pre-extension
+  workflow; with a proxy configured no clip goes direct. Every direct upscale now reads the
+  listing first, which shares Flow's throttle window. CLI and MCP share the change.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

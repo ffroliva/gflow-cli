@@ -81,10 +81,11 @@ _listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
 
 
 def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -> None:
-    """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
-    current upscale call (:func:`listed_row_scope` forgets it). Called only when the listing
-    names another workflow than the local catalog row, or the row lacks a workflow id or
-    aspect."""
+    """Lay ``row`` over ``media_id``'s catalog row for the current upscale call
+    (:func:`listed_row_scope` forgets it). ``row`` is what Flow's listing names when it does
+    not confirm the catalog row's workflow and aspect (a workflow id and aspect, or a workflow
+    id marked ``source: unroutable``), or ``{"source": "unconfirmed"}`` alone when a 4K upscale
+    could not have the listing confirm the row (#1900)."""
     _listed_rows[(profile_dir, media_id)] = row
 
 

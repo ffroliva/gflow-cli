@@ -18,8 +18,9 @@ resubmitted. A failure after the POST is ``Indeterminate`` and is never resent.
 
 The token-free reads also answer with no browser at all (spike 2026-12-08): the profile's
 stored cookies and the shell's ``at`` (:func:`flow_wire.read_text`). :func:`browserless_upscale`
-tries them before any launch; :func:`listed_source_row` resolves a clip the catalog lacks
-from the project's ``Zzl0ze`` listing.
+tries them before any launch. :func:`listed_source_row` reads a clip's current workflow and
+aspect from the project's ``Zzl0ze`` listing, which win over a catalog row they do not
+confirm: the row may lack them or predate an extension (#1900).
 """
 
 from __future__ import annotations
@@ -210,8 +211,9 @@ def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
 async def read_listed_row(
     profile_dir: Path, project_id: str, media_id: str
 ) -> dict[str, str] | None:
-    """:func:`listed_source_row` from the project's ``Zzl0ze`` listing, read with no browser;
-    ``None`` when the read fails or names nothing measured."""
+    """:func:`listed_source_row` from the project's ``Zzl0ze`` listing, read with no browser:
+    a workflow id and aspect, or a workflow id marked ``source: unroutable``; ``None`` when
+    the read fails (a throttle included) or the listing does not name the clip."""
     try:
         text = await flow_wire.read_text(
             profile_dir, LISTING_RPC, [f"projects/{project_id}", None, None, None, [1]]
