@@ -1503,7 +1503,9 @@ On `flow.google.com`, a project can keep a title other than the one requested. A
 created project continues under Flow's title when the title reply is unavailable and gflow
 can still verify the project, or when the reply names another title and a readback
 confirms it. A standalone `project rename` continues only in the second case; a rename
-whose reply is lost still requires confirmation of the requested title. The command warns
+whose reply is lost still requires confirmation of the requested title. If Flow reverts the
+typed title before Enter (its bonus-credit promo can take focus from the title field), gflow
+types it again, up to three times, before it waits for the reply. The command warns
 about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
 "message": ...}`. Every command that creates a project under a requested title reports it:

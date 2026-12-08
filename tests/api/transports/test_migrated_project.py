@@ -94,10 +94,21 @@ class _Loc:
         if self.page.fill_times_out:
             raise mc.PlaywrightTimeoutError("Locator.fill: Timeout 30000ms exceeded")
         self.page.filled = value
+        self.page.fills += 1
+        if self.page.discarded_fills:
+            # #1867: focus left the field before Enter (the promo handler's close click), and
+            # flow-editable-text reverted the edit, so Enter commits the old title: no o8DA4.
+            self.page.discarded_fills -= 1
+            self.page.reverted = True
+            return
+        self.page.current_title = value
 
     async def press(self, key: str, **kw: Any) -> None:
         self.page.action_timeouts.append(kw.get("timeout"))
         if key == "Enter":
+            if self.page.reverted:
+                self.page.reverted = False
+                return
             await self.page.fire(self.page.on_enter)
 
     async def is_visible(self) -> bool:
@@ -119,6 +130,9 @@ class FakePage:
         self.clicks: list[str] = []
         self.filled: str | None = None
         self.current_title = ""
+        self.fills = 0
+        self.discarded_fills = 0
+        self.reverted = False
         self.present: dict[str, bool] = {mc.NEW_PROJECT_BUTTON: True, mc.PROJECT_TITLE_INPUT: True}
         self.on_click: dict[str, tuple[str, str] | None] = {}
         self.on_enter: tuple[str, str] | None = None
@@ -1084,6 +1098,50 @@ async def test_rename_fill_and_press_carry_explicit_timeouts() -> None:
     page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["t"]))
     await mc.rename_project(page, PID, "t")  # type: ignore[arg-type]
     assert len(page.action_timeouts) == 2 and all(page.action_timeouts)
+
+
+async def test_rename_retypes_a_title_flow_discarded_before_the_enter() -> None:
+    """#1867: an edit reverted on blur sends no o8DA4; it is typed again, not waited on."""
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    page.current_title = "dez. 08 - 01:24"
+    page.discarded_fills = 1
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["wanted"]))
+
+    try:
+        saved: object = await mc.rename_project(page, PID, "wanted", timeout_s=0.5)  # type: ignore[arg-type]
+    except RpcResponseUnavailableError as exc:  # the exit 7 the canary saw
+        saved = exc
+
+    assert saved == "wanted"
+    assert page.fills == 2
+
+
+async def test_create_renames_although_the_first_edit_was_discarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1867 as the canary met it: create's own rename, the promo blurring the first edit."""
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=("dez. 08 - 01:24", [])))
+    page = _page_creating(title="dez. 08 - 01:24")
+    page.current_title = "dez. 08 - 01:24"
+    page.discarded_fills = 1
+    page.on_enter = (_batch(mc.RENAME_PROJECT_RPC), _frame("o8DA4", ["my film"]))
+
+    info = await mc.create_project(page, "my film", timeout_s=0.5)  # type: ignore[arg-type]
+
+    assert (info.title, info.title_unconfirmed) == ("my film", False)
+
+
+async def test_rename_typing_is_bounded_when_every_edit_is_discarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = FakePage(url=f"https://flow.google.com/project/{PID}")
+    page.current_title = "old"
+    page.discarded_fills = 99
+    monkeypatch.setattr(mc, "_project_snapshot", AsyncMock(return_value=("old", [])))
+
+    with pytest.raises(RpcResponseUnavailableError, match=mc.RENAME_PROJECT_RPC):
+        await mc.rename_project(page, PID, "wanted", timeout_s=0.02)  # type: ignore[arg-type]
+    assert page.fills == mc.RENAME_TYPING_ATTEMPTS
 
 
 async def test_rename_fill_timeout_is_typed_drift_not_a_raw_playwright_error() -> None:

@@ -1008,6 +1008,10 @@ async def _confirmed_echo(page: Page, project_id: str, echoed: object, title: st
     return echoed
 
 
+#: Fill + Enter tries when Flow discards the typed title before the Enter (#1867).
+RENAME_TYPING_ATTEMPTS = 3
+
+
 async def rename_project(
     page: Page,
     project_id: str,
@@ -1048,10 +1052,16 @@ async def rename_project(
 
     async def submit() -> None:
         try:
-            _require_rename_page(page, target, project_id)
-            await field.fill(title, timeout=15_000)
-            _require_rename_page(page, target, project_id)
-            await field.press("Enter", timeout=15_000)
+            for attempt in range(1, RENAME_TYPING_ATTEMPTS + 1):
+                _require_rename_page(page, target, project_id)
+                await field.fill(title, timeout=15_000)
+                _require_rename_page(page, target, project_id)
+                await field.press("Enter", timeout=15_000)
+                if await field.input_value() == title:
+                    return
+                # #1867: focus left the field between fill and Enter (the promo's close click
+                # runs before the press), Flow reverted the edit and Enter sent no o8DA4.
+                log.info("migrated.project_title_edit_discarded", attempt=attempt)
         except PlaywrightTimeoutError as e:
             raise UiSelectorDriftError(
                 detail=(

@@ -67,6 +67,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A project rename no longer waits 120 s and exits 7 when Flow drops the typed title
+  ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** On flow.google.com, when Flow's
+  bonus-credit promo appears between typing the title and pressing Enter, the promo and its
+  close take focus from the title field. Flow then reverts the edit, so Enter sends no rename request. gflow waited 120 s
+  for a reply that could not come, then exited 7 (`o8DA4 request sent: no`). `gflow project
+  create --name` and the commands that create a titled project could also report Flow's default
+  title instead of the requested one. gflow now checks the field after Enter and types the
+  title again, up to three times. This affects `gflow project create` and `gflow project
+  rename`, their MCP twins, and the commands that create a project for a generation.
 - **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
   error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
   flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
