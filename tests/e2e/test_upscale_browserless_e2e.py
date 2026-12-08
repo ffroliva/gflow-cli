@@ -114,9 +114,12 @@ def test_cli_uncatalogued_clip_resolves_from_the_listing(
 
 
 def _clip_without_1080p_export(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """An Omni clip whose ``<wf>_upsampled`` record is absent (read with no browser)."""
+    """An Omni clip whose ``<wf>_upsampled`` record is absent (read with no browser), ``wf``
+    being the listing's current workflow, as the product reads it: a catalog row can name an
+    older one."""
     from gflow_cli.api import flow_wire
     from gflow_cli.api.transports.direct_http._parse import existing_record
+    from gflow_cli.api.transports.direct_http._upscale import read_listed_row
     from gflow_cli.config import get_settings
 
     monkeypatch.setattr("tests.e2e.test_direct_upscale_scales_e2e._TRIES", 12)
@@ -126,7 +129,10 @@ def _clip_without_1080p_export(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
     reset_settings()
     profile_dir = get_settings().profile_subdir(env["GFLOW_CLI_PROFILE"])
     for row in rows:
-        derived = f"{row[2]}_upsampled"
+        listed = asyncio.run(read_listed_row(profile_dir, row[1], row[0]))
+        if listed is None:
+            continue
+        derived = f"{listed['workflow_id']}_upsampled"
         text = asyncio.run(flow_wire.read_text(profile_dir, "jwpduf", [None, None, [[derived]]]))
         if existing_record(text, "jwpduf", derived) is None:
             reset_settings()
