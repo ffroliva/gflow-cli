@@ -47,6 +47,7 @@ __all__ = [
     "Route",
     "VideoWireTarget",
     "choose_image_route",
+    "choose_image_upscale_route",
     "choose_upscale_route",
     "choose_video_route",
     "direct_can_serve",
@@ -105,6 +106,9 @@ VIDEO_RESOLUTION_ENUMS: dict[int, str] = {4: "360p"}
 #: 1080p, 720p and 270p were measured (spike 2026-12-07); 4K (billed, Ultra only) goes direct
 #: by decision, unmeasured, unless a credit cap needs the menu's quote.
 DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
+#: Image upscale scales sent over direct HTTP (``SPrCad``) on flow.google.com. 2K was
+#: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, unmeasured.
+DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
 UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 
@@ -353,6 +357,14 @@ def choose_upscale_route(
         and _is_environment_supported(flow_host=flow_host, proxy_configured=proxy_configured)
         and catalog_workflow_id(catalog_row) is not None
         and upscale_aspect_slot(catalog_row) is not None
+    )
+    return Route.DIRECT if direct else Route.UI
+
+
+def choose_image_upscale_route(scale: str, *, flow_host: str, proxy_configured: bool) -> Route:
+    """Decide whether an image upscale goes over direct HTTP; it needs no catalog row."""
+    direct = scale in DIRECT_IMAGE_UPSCALE_SCALES and _is_environment_supported(
+        flow_host=flow_host, proxy_configured=proxy_configured
     )
     return Route.DIRECT if direct else Route.UI
 

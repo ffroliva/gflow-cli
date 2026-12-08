@@ -2077,9 +2077,7 @@ async def _run_upscale_tool(
         project_id=resolved_project,
         scale=client.upscale_scale if scale_from_client else scale_label,
         target=target,
-        # The route taken, not the planned one; only upsample_video sets it (an image
-        # upscale has no direct route, so its planned route is the one taken).
-        route=(client.upscale_route if kind == "video" else route).value,
+        route=client.upscale_route.value,  # the route taken, not the planned one
         visibility=client.visibility.value,
     )
 

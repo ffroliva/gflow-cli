@@ -330,6 +330,25 @@ def _sprcad_b64(text: str, scale: str) -> str | None:
     return None
 
 
+def decode_upscaled_image(b64_data: str, scale_label: str) -> bytes:
+    """The image in an ``SPrCad`` reply's base64 string, checked to be a JPEG or PNG."""
+    try:
+        image_bytes = base64.b64decode(b64_data)
+    except ValueError as exc:
+        raise WireFormatError(
+            detail="upsampleImage returned undecodable image data",
+            route="upsampleImage",
+            **upscale_failure_outcome(scale_label),
+        ) from exc
+    if extension_from_magic(image_bytes) not in (".jpg", ".png"):
+        raise WireFormatError(
+            detail="upscaled output is not a valid PNG/JPEG",
+            route="upsampleImage",
+            **upscale_failure_outcome(scale_label),
+        )
+    return image_bytes
+
+
 def _sprcad_listener(
     found_b64: asyncio.Future[str], scale: str
 ) -> Callable[[Response], Awaitable[None]]:
@@ -491,22 +510,7 @@ async def upscale_image_migrated(
                 found_b64.exception()  # mark retrieved: a late refusal after a capture is moot
             await restore_capture_hooks(page)
 
-    try:
-        image_bytes = base64.b64decode(b64_data)
-    except ValueError as exc:
-        raise WireFormatError(
-            detail="upsampleImage returned undecodable image data",
-            route="upsampleImage",
-            **upscale_failure_outcome(scale_label),
-        ) from exc
-
-    if extension_from_magic(image_bytes) not in (".jpg", ".png"):
-        raise WireFormatError(
-            detail="upscaled output is not a valid PNG/JPEG",
-            route="upsampleImage",
-            **upscale_failure_outcome(scale_label),
-        )
-
+    image_bytes = decode_upscaled_image(b64_data, scale_label)
     log.info(
         "migrated_upscale.completed",
         media_id=media_id,

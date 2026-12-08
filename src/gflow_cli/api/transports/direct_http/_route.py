@@ -13,6 +13,7 @@ from gflow_cli.api import flow_wire
 from gflow_cli.api.generation_route import (
     Route,
     choose_image_route,
+    choose_image_upscale_route,
     choose_upscale_route,
     choose_video_route,
     direct_can_serve,
@@ -138,4 +139,12 @@ def upscale_route(scale: str, catalog_row: object | None) -> Route:
         flow_host=settings.flow_host,
         proxy_configured=flow_wire.proxy_configured(),
         credit_capped=settings.max_credits is not None,
+    )
+
+
+def image_upscale_route(scale: str) -> Route:
+    """The route an image upscale takes, from the settings alone (no catalog read)."""
+    settings = get_settings()
+    return choose_image_upscale_route(
+        scale, flow_host=settings.flow_host, proxy_configured=flow_wire.proxy_configured()
     )

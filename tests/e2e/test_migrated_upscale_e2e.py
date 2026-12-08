@@ -99,8 +99,16 @@ def real_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _image_upscale_visibility() -> str:
-    """An image upscale is headed under ``auto`` (#1554); an explicit setting wins."""
+    """The image download menu is headed under ``auto`` (#1554); an explicit setting wins."""
     return "headed" if OUTER_VISIBILITY == "auto" else OUTER_VISIBILITY
+
+
+@pytest.fixture()
+def menu_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2K and 4K go over direct HTTP by default (#1592); the kill switch keeps these tests on
+    the download menu they exist to cover (the direct route has its own e2e)."""
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    reset_settings()
 
 
 @pytest.mark.e2e_image
@@ -108,6 +116,7 @@ def _image_upscale_visibility() -> str:
 async def test_migrated_image_upscale_2k_e2e(
     e2e_profile_dir: Path,
     real_catalog: None,
+    menu_path: None,
     tmp_path: Path,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
@@ -170,6 +179,7 @@ async def test_migrated_image_upscale_2k_e2e(
 async def test_mcp_upscale_image_2k_e2e(
     e2e_profile_dir: Path,
     real_catalog: None,
+    menu_path: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

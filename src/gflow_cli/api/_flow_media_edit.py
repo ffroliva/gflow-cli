@@ -260,6 +260,7 @@ class MediaEditSurface(GenerationSurface):
         """Incident/typed-error boundary for the upscale path (WireFormat/WAF
         failures here are exactly the discovery evidence the recorder exists
         to keep — e.g. the open unexplained HTTP 400 class)."""
+        self.upscale_route = Route.UI  # until the direct route is taken
         try:
             return await self._upsample_image_impl(
                 media_id=media_id,
@@ -314,7 +315,7 @@ class MediaEditSurface(GenerationSurface):
         )
 
         migrated = functools.partial(
-            self._drive_migrated_image_upscale,
+            self._migrated_image_upscale,
             project_id=project_id,
             media_id=media_id,
             target_resolution=target_resolution,
@@ -369,7 +370,7 @@ class MediaEditSurface(GenerationSurface):
         await write_asset_async(target, image_bytes)
         return target
 
-    async def _drive_migrated_image_upscale(
+    async def _migrated_image_upscale(
         self,
         *,
         project_id: str,
@@ -377,28 +378,104 @@ class MediaEditSurface(GenerationSurface):
         target_resolution: TargetResolution,
         out_path: Path,
     ) -> AnyPath:
+        """flow.google.com: ``SPrCad`` over direct HTTP where the route allows it (#1592),
+        else the image's download menu."""
+        if self._image_upscale_is_direct(target_resolution):
+            image_bytes = await self._image_upscale_through_retry(
+                project_id, media_id, target_resolution
+            )
+        else:
+            image_bytes = await self._image_upscale_via_menu(
+                project_id, media_id, target_resolution
+            )
+        target = self._write_target(out_path)
+        target = adjust_key_extension(target, image_bytes)
+        await write_asset_async(target, image_bytes)
+        logger.info(
+            "image.upscale_completed",
+            media_id=media_id,
+            resolution=target_resolution.name,
+            bytes=len(image_bytes),
+            route=self.upscale_route.value,
+        )
+        return target
+
+    def _image_upscale_is_direct(self, target_resolution: TargetResolution) -> bool:
+        """Decided from the settings alone; a transport without the direct path is the menu."""
+        if not hasattr(type(self.transport), "upscale_image_direct"):
+            return False
+        from gflow_cli.api.transports.direct_http._route import image_upscale_route
+
+        scale = "4k" if target_resolution is TargetResolution.RES_4K else "2k"
+        return image_upscale_route(scale) is Route.DIRECT
+
+    async def _image_upscale_via_menu(
+        self, project_id: str, media_id: str, target_resolution: TargetResolution
+    ) -> bytes:
         from gflow_cli.api.transports.migrated_upscale import upscale_image_migrated
 
         page = await self._checkout_page()
         try:
-            image_bytes = await upscale_image_migrated(
+            return await upscale_image_migrated(
                 page,
                 project_id=project_id,
                 media_id=media_id,
                 target_resolution=target_resolution,
             )
-            target = self._write_target(out_path)
-            target = adjust_key_extension(target, image_bytes)
-            await write_asset_async(target, image_bytes)
-            logger.info(
-                "image.upscale_completed",
-                media_id=media_id,
-                resolution=target_resolution.name,
-                bytes=len(image_bytes),
-            )
-            return target
         finally:
             self._checkin_page(page)
+
+    async def _image_upscale_through_retry(
+        self, project_id: str, media_id: str, target_resolution: TargetResolution
+    ) -> bytes:
+        """``SPrCad`` through the refusal retry loop; its UI step is the download menu.
+
+        A 4K request Flow refuses before upscaling anything goes to the menu, which reads
+        whether the account offers 4K (4K direct is unmeasured); a refused 2K is final.
+        """
+        from gflow_cli.api.transports.direct_http._image_upscale import IMAGE_UPSCALE_REFUSED
+
+        async def menu() -> bytes:
+            self.upscale_route = Route.UI
+            return await self._image_upscale_via_menu(project_id, media_id, target_resolution)
+
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        if setting is VisibilitySetting.AUTO:
+            # Headless was refused on one account while headed passed, in the page and over
+            # direct HTTP alike (spike 2026-12-08): the retry and the menu run headed.
+            setting = VisibilitySetting.HEADED
+        self.upscale_route = Route.DIRECT
+        try:
+            return await run_with_retry(
+                cast("RetryHost", self),
+                direct=lambda before: cast(
+                    "DirectHttpTransport", self.transport
+                ).upscale_image_direct(
+                    project_id=project_id,
+                    media_id=media_id,
+                    resolution=target_resolution,
+                    on_before_submit=before,
+                ),
+                ui=menu,
+                setting=setting,
+            )
+        except UpscaleUnavailableError as exc:
+            # Only Flow refusing the direct request itself; the menu's own refusal names
+            # another route and propagates.
+            if (
+                target_resolution is not TargetResolution.RES_4K
+                or exc.route != IMAGE_UPSCALE_REFUSED
+            ):
+                raise
+            await self._relaunch_for_menu(setting)
+            return await menu()
+
+    async def _relaunch_for_menu(self, setting: VisibilitySetting) -> None:
+        """Relaunch at the download menu's own visibility, as the retry loop's UI step does."""
+        ui_visibility = plan_visibility(setting, (Route.UI,))
+        host = cast("RetryHost", self)
+        if host.visibility != ui_visibility:
+            await host.relaunch(ui_visibility)
 
     async def upsample_video(
         self,
@@ -504,11 +581,7 @@ class MediaEditSurface(GenerationSurface):
                 media_id=source.media_id,
                 scale=scale or "default",
             )
-            # The menu runs at the UI's own visibility, as the retry loop's UI step does.
-            ui_visibility = plan_visibility(self._menu_setting(scale), (Route.UI,))
-            host = cast("RetryHost", self)
-            if host.visibility != ui_visibility:
-                await host.relaunch(ui_visibility)
+            await self._relaunch_for_menu(self._menu_setting(scale))
             self.upscale_route = Route.UI
             return await self._upscale_via_menu(project_id, source.media_id, scale)
 
