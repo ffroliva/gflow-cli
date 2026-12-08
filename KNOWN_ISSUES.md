@@ -182,7 +182,8 @@ now anchor on the grid tile's `/asb/<token>`, #1542). Capture:
 requested model NARWHAL"; fixed in v0.83.1, #958) or Pro, any supported aspect and count 1–4, then observes the page's own synchronous
 `ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path, and captioned image UUIDs
 catalogued in the same `--project` bind in place (#995), and one UUID from another project
-(or not catalogued) goes by id over direct HTTP with `nano2` (#933); every referenced id must appear in
+(or not catalogued) goes by id over direct HTTP (#933: up to 4 with `nano2`, captioned, 9:16 and count 1 when several, or one with
+`nano2-lite`/`nano-pro` at 9:16 and count 1, #1906); every referenced id must appear in
 the submit body before the result is trusted. Other UUID/entity references, Agent
 instructions, and Imagen 4 remain pre-submit refusals on this host.
 

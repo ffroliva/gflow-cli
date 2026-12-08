@@ -15,7 +15,7 @@ transports.
      media asset with a `display_name` → reference it *by identity*: `@Name` or `--reference-entity`.
    - An **arbitrary / one-off image** (a local file, or a look/style you don't intend to reuse) →
      `--ref` (local path; image `i2i` also accepts an in-project media UUID, and on flow.google.com
-     one media UUID from another project with `nano2`, #933).
+     media UUIDs from another project by id, #933/#1906).
 
 2. **HOW you author it** (only matters once you've chosen "by identity")
    - Inline, readable, agent-friendly → `@Name` in the prompt.
@@ -130,7 +130,8 @@ the display name for an explicit id. `video r2v` still needs a `--ref` image or 
   and kept its Flow caption (the default `GFLOW_CLI_HISTORY_PROMPTS=store`). The catalog only
   routes it: the tile must still be in the page's project grid (matched by `/asb/<token>`),
   so a stale row fails with exit 32 instead of attaching something else. A UUID from another
-  project, or one without a recorded caption, still exits 36. Because nothing is uploaded,
+  project, or one without a recorded caption, goes by media id over direct HTTP where its
+  shape is measured (#933, #1906) and otherwise exits 36. Because nothing is uploaded,
   this path never meets Flow's one-time upload-terms dialog. On `video i2v`, mixed local +
   UUID pairs are supported, and if a stored caption was renamed in Flow the Frames picker
   clears the search box to match the exact `/asb/<token>` in the unfiltered project list.
