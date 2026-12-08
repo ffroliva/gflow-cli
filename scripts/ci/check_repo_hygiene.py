@@ -186,8 +186,7 @@ def _check_root_docs(files: list[str]) -> list[str]:
 
 
 def _baseline() -> frozenset[str]:
-    text = SUPERPOWERS_BASELINE.read_text(encoding="utf-8")
-    return frozenset(line.strip() for line in text.splitlines() if line.strip())
+    return frozenset(SUPERPOWERS_BASELINE.read_text(encoding="utf-8").splitlines())
 
 
 def _check_superpowers_additions(files: list[str], *, baseline: frozenset[str]) -> list[str]:

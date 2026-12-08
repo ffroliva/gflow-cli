@@ -1,6 +1,7 @@
 """`/gflow:status` finds plans in the untracked .local/plans/ folder (decision of 2026-12-07)."""
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 
@@ -49,3 +50,17 @@ def test_local_plan_wins_over_a_newer_tracked_one(
     monkeypatch.setattr(active_plan, "PLAN_DIRS", (local, tracked))
 
     assert active_plan._find_plan("upload-consent") == plans[0]
+
+
+def test_local_plans_of_the_main_checkout_come_first() -> None:
+    # Every worktree of a clone shares the main checkout's .local/, found via the common git dir.
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=_MOD_PATH.parent,
+    ).stdout.strip()
+    main_checkout_plans = Path(common).parent / ".local" / "plans"
+
+    assert active_plan.PLAN_DIRS == (main_checkout_plans, active_plan.SUPERPOWERS_DIR)
