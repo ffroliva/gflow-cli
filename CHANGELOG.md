@@ -69,6 +69,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The MCP `wait=false` e2e test checks the `wait` description over the wire
+  ([#481](https://github.com/ffroliva/gflow-cli/issues/481)).** Through a real `gflow mcp run`,
+  a new zero-cost scenario asserts that `tools/list` describes `wait` on `gflow_generate_image`
+  and `gflow_generate_video`, against the same phrases as the offline schema test (now shared in
+  `tests/mcp/_wait_contract.py`) and with default `true`. The completing `wait=false` job must
+  return its pending handle within 10 seconds, and generates into `GFLOW_CLI_E2E_PROJECT` when
+  set instead of creating a project; the mid-job close scenario still creates one, so the job is
+  running when the client closes. No product behaviour changed.
+
 - **KNOWN_ISSUES records a measured run of an image from another project used as a video
   frame.** On flow.google.com the Frames picker opens on the current project, and its project
   selector lists another project's images; choosing one binds it without a copy or an upload
