@@ -55,6 +55,7 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
+    UploadConsentRequiredError,
     WafRejectionError,
     WireFormatError,
 )
@@ -1900,6 +1901,13 @@ async def _dialog_opened(page: Page, before: int) -> bool:
         return False
 
 
+async def _consent_opened(page: Page, before: int) -> bool:
+    try:
+        return await consent_count(page) > before
+    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
+        return False
+
+
 async def toolbar_upload(  # noqa: PLR0913
     page: Page,
     files: Any,
@@ -1957,6 +1965,7 @@ async def toolbar_upload(  # noqa: PLR0913
             answer = await await_reply_or_consent(
                 page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
             )
+            consent_seen = True  # ``None`` is returned only on the consent element
             blocked = (
                 f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
                 f"no {request_name} request left the page"
@@ -1977,12 +1986,15 @@ async def toolbar_upload(  # noqa: PLR0913
                     remediation_hint=timeout_hint,
                 ) from None
             answer = None
+            consent_seen = await _consent_opened(page, consent_before)
             blocked = (
                 f"a dialog opened after the file was chosen and no {request_name} request "
                 "left the page — most likely Flow's one-time upload-terms confirmation"
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
-            raise MediaUploadRejectedError(
+            # Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496).
+            error = UploadConsentRequiredError if consent_seen else MediaUploadRejectedError
+            raise error(
                 detail=f"migrated host: {blocked} (host=migrated)",
                 route=route,
                 remediation_hint=upload_terms_remediation(noun),

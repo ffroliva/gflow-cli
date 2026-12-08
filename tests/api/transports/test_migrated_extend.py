@@ -1818,6 +1818,9 @@ async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
     page = _UploadPage(rights_dialog)
     with pytest.raises(MediaUploadRejectedError, match="upload-terms") as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
+    # Not the consent element: the generic class, never exit 46 (#1496 scenario 3).
+    assert type(caught.value) is MediaUploadRejectedError
+    assert exit_code_for(caught.value) == 27
     assert "--user-data-dir=<profile_dir>" in (caught.value.remediation_hint or "")
     assert len(page.clicks) == 2  # toolbar add, then its upload entry: no dialog button
     assert str(page.files).endswith(".mp4")  # a staged path, never the bytes in memory
@@ -1860,7 +1863,12 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     assert "macOS" in hint
     assert "gflow serve" in hint
     assert "gflow mcp run" in hint
-    assert exit_code_for(caught.value) == 27
+    # The consent element itself: ask the account owner, not "fix your file" (#1496).
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    assert isinstance(caught.value, UploadConsentRequiredError)
+    assert exit_code_for(caught.value) == 46
+    assert caught.value.to_problem_details()["next_action"] == "consent"
     assert len(page.clicks) == 2  # never a click on the consent dialog
 
 
@@ -1918,6 +1926,40 @@ async def test_a_generic_dialog_during_an_upload_does_not_fail_fast(
 
     page = _UploadPage(dialog_then_reply)
     assert await uv.upload_video(page, PID, clip) == UPLOADED_MEDIA  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_consent_element_seen_only_when_the_budget_ran_out_is_still_consent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The timeout branch checks the consent element against its baseline too, so a
+    consent dialog the polls missed is exit 46 with the image wording (#1496 scenario 4)."""
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    async def timeout(*_a: Any, **_kw: Any) -> Any:
+        raise TimeoutError
+
+    monkeypatch.setattr(mx_common, "await_reply_or_consent", timeout)
+
+    async def consent(page: _UploadPage) -> None:
+        page.dialogs += 1
+        page.consent += 1
+
+    with pytest.raises(UploadConsentRequiredError) as caught:
+        await mx_common.toolbar_upload(
+            _UploadPage(consent),  # type: ignore[arg-type]
+            "frame.png",
+            is_upload_url=lambda url: "upload" in url,
+            read_reply=lambda _r: _coro(None),
+            timeout_s=0.01,
+            noun="image",
+            request_name="image upload",
+            reply_from="Flow image upload",
+            route="flow:upload/image",
+            timeout_hint="",
+        )
+    assert exit_code_for(caught.value) == 46
+    assert "once per account" in (caught.value.remediation_hint or "")
 
 
 def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
