@@ -30,12 +30,17 @@ A live quote is a separate step.
 
 Create the ignored `out/` directory and copy `story.json` to
 `out/my-story.json`. Change the `attach` shot's duration from 6 to 8, then
-export and preview again. The `attach` line should now show 8s.
+export and preview it as a new run. A new manifest filename or directory
+gives this run its own state file. The `attach` line should show 8s and be
+pending, even if the earlier run completed that shot.
 
 ```sh
-uv run python export_movie.py out/my-story.json out/my-movie.toml
-uv run gflow movie run out/my-movie.toml --out-dir out/clips --dry-run
+uv run python export_movie.py out/my-story.json out/retimed/movie.toml
+uv run gflow movie run out/retimed/movie.toml --out-dir out/retimed/clips --dry-run
 ```
+
+Choose another unused manifest path and clip directory for each retiming
+of a completed shot.
 
 Use manifest fields such as `camera`, `lighting` and `negative` on each
 shot, and `style.palette` for the whole movie. You can omit optional fields
@@ -52,7 +57,17 @@ uv run --with "Pillow>=10.1" python render_reference.py out/reference
 
 The report and story use an illustrative format. The `inspired_by` links let
 an editor change the shot order while retaining the original reference beats.
-Before a live run, set `project` in `out/my-story.json` to your Flow project
-ID, export it again, and use the generated `out/my-movie.toml` with a
-signed-in gflow profile. Keep the checked-in `movie.toml` as the reference
-export. The edited manifest and its run state stay under `out/`.
+For a live run in a new Flow project, copy the edited story into its own
+directory under `out/`, for example `out/project-b/story.json`, and set
+`project` in that copy to the new Flow project ID. Export and preview it
+using a fresh manifest and clip directory so it has its own run state.
+
+```sh
+uv run python export_movie.py out/project-b/story.json out/project-b/movie.toml
+uv run gflow movie run out/project-b/movie.toml --out-dir out/project-b/clips --dry-run
+```
+
+After checking the plan, run without `--dry-run` with a signed-in gflow
+profile. The live run writes a sibling `movie-state.json` for resuming
+that run.
+Keep the checked-in `movie.toml` as the reference export.
