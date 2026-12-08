@@ -23,6 +23,7 @@ from gflow_cli.api.transports.direct_http._upscale import (
     listed_source_row,
 )
 from gflow_cli.api.transports.frame_builder import build_rpc_body
+from gflow_cli.errors import RateLimitError
 from tests.api.transports.test_direct_http_upscale import (
     _GIF,
     _MP4_360,
@@ -138,6 +139,31 @@ async def test_a_wire_read_that_fails_hands_over_to_the_browser(
     assert await _run(UpscaleFlow({}), "270p") is None
 
 
+@pytest.mark.asyncio
+async def test_a_running_export_is_read_once_and_left_to_the_browser_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The browser path polls it; a second 10-minute poll here would double the wait."""
+    flow = UpscaleFlow({"jwpduf": [_reply("jwpduf", _UP, 2)] * 3})
+    _wire(monkeypatch, flow)
+
+    assert await _run(flow, "1080p") is None
+    assert flow.events.count("jwpduf") == 2  # the existence check, then one status read
+
+
+@pytest.mark.asyncio
+async def test_flow_throttling_is_reported_not_retried_in_a_browser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def throttled(*_a: object) -> str:
+        raise RateLimitError("throttled")
+
+    monkeypatch.setattr(flow_wire, "read_text", throttled)
+
+    with pytest.raises(RateLimitError):
+        await _run(UpscaleFlow({}), "270p")
+
+
 # --- Zzl0ze: the current workflow and the aspect slot of a clip the catalog lacks ---------
 
 _OLD_WF = "11111111-2222-4333-8444-555555555555"
@@ -163,6 +189,7 @@ def test_the_listing_names_the_current_workflow_and_aspect(slot: int, aspect: st
     [
         _listing(3),  # an aspect slot never measured (no square video exists to measure)
         _listing(None),
+        _listing([2]),  # a changed shape: not a slot number
         _listing(2, media="99999999-2222-4333-8444-555555555555"),  # the clip is not listed
         None,
         json.loads("[]"),

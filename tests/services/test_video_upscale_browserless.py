@@ -9,9 +9,11 @@ from typing import Any
 import pytest
 
 from gflow_cli.api import _flow_media_edit, flow_wire
-from gflow_cli.api._flow_media_edit import upscale_catalog_row
+from gflow_cli.api._flow_media_edit import remember_listed_row, upscale_catalog_row
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.generation_route import catalog_workflow_id
 from gflow_cli.config import get_settings
+from gflow_cli.errors import RateLimitError
 from gflow_cli.services.video_upscale import upscale_without_browser
 from tests.api.transports.test_direct_http_upscale import _GIF, _SOURCE, _catalog
 from tests.api.transports.test_direct_http_upscale_browserless import _listing
@@ -166,3 +168,38 @@ async def test_no_browserless_read_where_the_direct_route_is_off(
 
     assert result is None
     assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_the_ui_automation_kill_switch_sends_nothing_without_the_browser(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is None
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_throttled_listing_read_is_reported(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    async def throttled(*_a: object) -> str:
+        raise RateLimitError("throttled")
+
+    monkeypatch.setattr(flow_wire, "read_text", throttled)
+
+    with pytest.raises(RateLimitError):
+        await _run(profile_dir, tmp_path)
+
+
+def test_a_complete_catalog_row_wins_over_a_remembered_listing(profile_dir: Path) -> None:
+    """The clip was extended since: the catalog (after a sync) names the newer workflow."""
+    _catalog()
+    remember_listed_row(profile_dir, _SOURCE, {"workflow_id": "old", "aspect": "9:16"})
+
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+
+    assert catalog_workflow_id(row) == _WF

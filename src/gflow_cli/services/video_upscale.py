@@ -17,7 +17,8 @@ from gflow_cli.api._flow_media_edit import (
     upscale_out_path,
 )
 from gflow_cli.api._flow_session import write_target
-from gflow_cli.api.generation_route import Route, choose_upscale_route
+from gflow_cli.api.generation_route import Route, direct_upscale_allowed
+from gflow_cli.api.transports import resolve_transport_name
 from gflow_cli.api.transports.direct_http._upscale import (
     browserless_upscale,
     read_listed_row,
@@ -30,9 +31,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from gflow_cli.config import Settings
-
-#: A row the direct route accepts: asks whether the host, proxy and cap allow it at all.
-_COMPLETE_ROW = {"workflow_id": "-", "aspect": "16:9"}
 
 
 class BrowserlessUpscale(NamedTuple):
@@ -54,14 +52,17 @@ async def upscale_without_browser(
     """The upscale saved from token-free reads with no browser, or ``None`` for the browser
     path. ``scale=None`` (the default rule) is tried as 1080p: an export Flow already holds."""
     exported = scale or DEFAULT_VIDEO_SCALE
-    direct_allowed = choose_upscale_route(
-        exported,
-        _COMPLETE_ROW,
-        flow_host=settings.flow_host,
-        proxy_configured=flow_wire.proxy_configured(),
-        credit_capped=settings.max_credits is not None,
-    )
-    if not settings.wire_reads or direct_allowed is not Route.DIRECT:
+    direct = resolve_transport_name() == "direct_http"  # ui_automation: the kill switch
+    if (
+        not direct
+        or not settings.wire_reads
+        or not direct_upscale_allowed(
+            exported,
+            flow_host=settings.flow_host,
+            proxy_configured=flow_wire.proxy_configured(),
+            credit_capped=settings.max_credits is not None,
+        )
+    ):
         return None
     row = upscale_catalog_row(settings, profile_dir, media_id)
     if upscale_source(media_id, exported, row) is None:

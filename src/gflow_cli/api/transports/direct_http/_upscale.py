@@ -54,7 +54,7 @@ from gflow_cli.api.transports.migrated_video_upscale import (
     _decode_export,
     mp4_track_dimensions,
 )
-from gflow_cli.errors import UpscaleUnavailableError, WireFormatError
+from gflow_cli.errors import RateLimitError, UpscaleUnavailableError, WireFormatError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -185,7 +185,8 @@ def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
     row, or ``None`` when the clip is not listed or its aspect slot is unmeasured."""
     workflow_id = current_workflow(payload, media_id)
     record = find_record(payload, (0, workflow_id)) if workflow_id else None
-    aspect = _LISTED_ASPECTS.get(_at(record, 5, 6, 1, 0, 4))
+    slot = _at(record, 5, 6, 1, 0, 4)
+    aspect = _LISTED_ASPECTS.get(slot) if isinstance(slot, int) else None
     if workflow_id is None or aspect is None:
         return None
     return {"workflow_id": workflow_id, "aspect": aspect}
@@ -200,11 +201,13 @@ async def read_listed_row(
         text = await flow_wire.read_text(
             profile_dir, LISTING_RPC, [f"projects/{project_id}", None, None, None, [1]]
         )
+        payload = next((p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC), None)
+        return listed_source_row(payload, media_id)
+    except RateLimitError:
+        raise  # Flow throttles the profile: the browser would be refused too
     except Exception as exc:  # noqa: BLE001 - an unread listing leaves the menu path
         log.info("direct.upscale_listing_unread", cause=type(exc).__name__)
         return None
-    payload = next((p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC), None)
-    return listed_source_row(payload, media_id)
 
 
 async def browserless_upscale(
@@ -226,10 +229,13 @@ async def browserless_upscale(
             data, derived_exists = await _before_submit(client, read, source, project_id)
             if data is None and derived_exists:
                 derived = _expected_id(source)
-                record = await _poll(read, derived, _POLL_TIMEOUT_S, poll_interval_s)
+                # One read: a running export is left to the browser path's own poll.
+                record = await _poll(read, derived, 0.0, poll_interval_s)
                 if record.is_done:
                     data = await _fetch_clip(client, read, record)
                     _check_mp4_resolution(data, source.scale)
+    except RateLimitError:
+        raise  # Flow throttles the profile: the browser would be refused too
     except Exception as exc:  # noqa: BLE001 - nothing was sent; the browser path decides
         log.info("direct.upscale_browserless_unavailable", cause=type(exc).__name__)
         return None

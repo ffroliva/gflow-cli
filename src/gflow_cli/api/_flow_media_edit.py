@@ -17,7 +17,12 @@ import structlog
 from gflow_cli.api import routes, video_extend
 from gflow_cli.api._flow_retry import run_with_retry
 from gflow_cli.api.credit_cap import enforce_credit_cap
-from gflow_cli.api.generation_route import Route, plan_visibility
+from gflow_cli.api.generation_route import (
+    Route,
+    catalog_workflow_id,
+    plan_visibility,
+    upscale_aspect_slot,
+)
 from gflow_cli.api.image_upscale import (
     TargetResolution,
     UpsampleImageRequest,
@@ -64,10 +69,13 @@ def upscale_catalog_row(
     any browser work, by the client and by the caller that plans the launch visibility."""
     listed = _listed_rows.get((profile_dir, media_id))
     row = _catalog_row(settings, profile_dir, media_id)
-    return row if listed is None else {**(row or {}), **listed}
+    complete = row is not None and catalog_workflow_id(row) and upscale_aspect_slot(row) is not None
+    return row if listed is None or complete else {**(row or {}), **listed}
 
 
 #: Rows :func:`remember_listed_row` resolved from Flow's project listing, per process.
+# shortcut: never shrinks and never expires (a few bytes per clip; a catalog row that becomes
+# complete wins over it); bound it if a long-lived `gflow serve` upscales many such clips.
 _listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
 
 
