@@ -12,10 +12,11 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from gflow_cli.api.image import (
-    Aspect as ImageAspect,
+    ASPECT_TO_CLI,
+    GenerateImageRequest,
 )
 from gflow_cli.api.image import (
-    GenerateImageRequest,
+    Aspect as ImageAspect,
 )
 from gflow_cli.api.image import (
     Model as ImageModel,
@@ -52,6 +53,7 @@ __all__ = [
     "direct_upscale_allowed",
     "choose_video_route",
     "direct_can_serve",
+    "multi_ref_limit",
     "is_bare_t2v",
     "plan_visibility",
     "selected_video_request",
@@ -110,17 +112,27 @@ DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: Image upscale scales sent over direct HTTP (``SPrCad``) on flow.google.com. 2K was
 #: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, unmeasured.
 DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
+#: Most image references one direct ``ogiZ0b`` carries: 2, 3 and 4 were measured with nano2,
+#: portrait and count 1 only, from this project, another one, and both (#1906).
+DIRECT_MAX_IMAGE_REFS = 4
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
+#: The CLI name a user types for each image model, for messages.
+_MODEL_NAMES = {
+    ImageModel.HARBOR_SEAL: "nano2-lite",
+    ImageModel.GEM_PIX_2: "nano-pro",
+    ImageModel.IMAGEN_3_5: "image4",
+}
 UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 
 
 def direct_can_serve(request: GenerateImageRequest) -> bool:
     """True only for an image request whose every wire slot is measured.
 
-    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one reference (a captioned
-    in-project image, or any image outside the project, #933) or one named character (count
-    1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
-    text-to-image with count 1.
+    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, with one reference (an
+    in-project image, captioned or not, or any image outside the project, #933/#1906) or
+    one named character (count 1-4), or 2 to ``DIRECT_MAX_IMAGE_REFS`` distinct references
+    (portrait, count 1). HARBOR_SEAL and GEM_PIX_2: portrait, count 1, with at most one
+    reference, from another project (#1906).
     """
     return (
         request.model in IMAGE_WIRE_MODELS
@@ -141,23 +153,46 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
     return (
         request.aspect is ImageAspect.PORTRAIT
         and request.count == 1
-        and not request.refs
+        # one image from another project, measured (#1906); an in-project one was not
+        and all(not ref.in_project for ref in request.refs)
+        and len(request.refs) <= 1
         and not request.reference_entities
         and not request.reference_entity_names
     )
 
 
+def multi_ref_limit(request: GenerateImageRequest) -> str | None:
+    """The measured limit several image references break, or ``None`` (#1906): 2 to
+    ``DIRECT_MAX_IMAGE_REFS`` distinct, captioned references with nano2, 9:16 and count 1."""
+    refs = request.refs
+    if len(refs) < 2:  # noqa: PLR2004 - one reference has its own rules
+        return None
+    if request.model is not ImageModel.NARWHAL:
+        name = _MODEL_NAMES.get(request.model, request.model.value)
+        return f"several image references with {name} (nano2 only)"
+    if len(refs) > DIRECT_MAX_IMAGE_REFS:
+        return f"more than {DIRECT_MAX_IMAGE_REFS} image references"
+    if request.count != 1:
+        return "several image references with a count above 1"
+    if request.aspect is not ImageAspect.PORTRAIT:
+        return f"several image references at {ASPECT_TO_CLI[request.aspect]} (9:16 only)"
+    if len({ref.name.lower() for ref in refs}) != len(refs):
+        return "the same image reference twice"
+    if not all(ref.display_name for ref in request.refs):
+        # The stand-in caption was measured with a single reference only.
+        return "several image references with an uncaptioned one"
+    return None
+
+
 def _references_measured(request: GenerateImageRequest) -> bool:
-    if not request.refs:
-        return True
-    (ref, *more) = request.refs
-    if more:
+    if multi_ref_limit(request) is not None:
         return False
-    if not ref.in_project:
-        # Flow's ogiZ0b references an image of another project, or one gflow never
-        # catalogued, by its media id alone (#933, measured); the UI picker cannot.
-        return True
-    return bool(ref.display_name) and not ref.local_path
+    # Flow's ogiZ0b references an image of another project, or one gflow never catalogued,
+    # by its media id alone (#933); the UI picker cannot. An uncaptioned in-project one gets
+    # the stand-in chip caption, whether or not its downloaded file is kept (#1906): the UI
+    # refuses it. A captioned in-project one holding its local file goes through the upload
+    # rules (#772).
+    return not any(r.in_project and r.local_path and r.display_name for r in request.refs)
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:
@@ -346,6 +381,17 @@ def catalog_workflow_id(row: object) -> str | None:
     return _read_catalog_field(row, "workflow_id", "flow_workflow_id")
 
 
+#: The ``source`` a video upscale lays over a catalog row Flow's listing did not confirm (the
+#: read off, failed, or naming no routable record): the row may predate an extension (#1900).
+UNCONFIRMED = "unconfirmed"
+#: The ``source`` of a listed clip Flow's listing names but no route can send: not a video,
+#: or an unmeasured aspect slot. Its current workflow is laid over a catalog row, so an older
+#: catalogued workflow is never exported at any scale (#1900).
+UNROUTABLE = "unroutable"
+#: Row sources a 4K upscale (it spends credits) never sends direct.
+_MENU_AT_4K = frozenset({"listing", UNCONFIRMED})
+
+
 def direct_upscale_allowed(
     scale: str, *, flow_host: str, proxy_configured: bool, credit_capped: bool
 ) -> bool:
@@ -370,7 +416,10 @@ def choose_upscale_route(
 
     A capped 4K goes to the menu, whose item carries the quote the cap is checked against. So
     does a 4K of a clip resolved from Flow's listing (``source: listing``): the check for an
-    existing export keys on the unmeasured 4K id, and would miss a 4K the menu made.
+    existing export keys on the unmeasured 4K id, and would miss a 4K the menu made. And so
+    does a 4K of a catalog row the listing did not confirm (``source: unconfirmed``, #1900).
+    A clip the listing names but cannot route (``source: unroutable``) goes to the menu at
+    every scale.
     """
     allowed = direct_upscale_allowed(
         scale, flow_host=flow_host, proxy_configured=proxy_configured, credit_capped=credit_capped
@@ -379,7 +428,8 @@ def choose_upscale_route(
         allowed
         and catalog_workflow_id(catalog_row) is not None
         and upscale_aspect_slot(catalog_row) is not None
-        and not (scale == "4k" and _catalog_value(catalog_row, "source") == "listing")
+        and _catalog_value(catalog_row, "source") != UNROUTABLE
+        and not (scale == "4k" and _catalog_value(catalog_row, "source") in _MENU_AT_4K)
     )
     return Route.DIRECT if direct else Route.UI
 

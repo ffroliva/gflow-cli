@@ -237,8 +237,8 @@ class EditorGateMixin(AgentModeMixin):
         else Escape. Best-effort — a dialog that stays is reported by whichever
         click it blocks next, with the overlay named there.
 
-        The bonus-credit promo opens about a second after load, after this check has
-        looked, so it gets a handler for the page's life instead (#1641)."""
+        The bonus-credit promo and the "What's new" changelog can open after this check
+        has looked, so they get a handler for the page's life instead (#1641, #1933)."""
         await guard_promo(page)
         dialog = page.locator(DIALOG).first
         try:
