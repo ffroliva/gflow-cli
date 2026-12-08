@@ -1049,7 +1049,38 @@ class _DialogPage(_Page):
         return _Counted(self) if selector == mc.DIALOG else _Locator(self)
 
 
+class _ConsentPage(_DialogPage):
+    """Flow's ``<flow-upload-consent-dialog>`` appears with the generic dialog."""
+
+    def __init__(self) -> None:
+        super().__init__(before=0, after=1)
+        self.consent = [0, 1]
+
+    def locator(self, selector: str) -> Any:
+        page = self
+        if selector != mc.UPLOAD_CONSENT_DIALOG:
+            return super().locator(selector)
+
+        class _Consent(_Locator):
+            async def count(self) -> int:
+                return page.consent.pop(0) if len(page.consent) > 1 else page.consent[0]
+
+        return _Consent(self)
+
+
 class TestUploadTermsDialog:
+    async def test_the_consent_element_is_exit_46(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from gflow_cli.errors import UploadConsentRequiredError
+        from gflow_cli.json_output import exit_code_for
+
+        monkeypatch.setattr(mc, "_rpc_replies", _replies({}))
+        with pytest.raises(UploadConsentRequiredError) as exc:
+            await _create(_ConsentPage(), tmp_path)
+        assert exit_code_for(exc.value) == 46
+        assert exc.value.remediation_hint == mc.UPLOAD_TERMS_REMEDIATION
+
     async def test_a_dialog_with_no_reply_is_the_terms_dialog_not_a_retry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -1062,6 +1093,7 @@ class TestUploadTermsDialog:
         monkeypatch.setattr(mc, "_rpc_replies", silent)
         with pytest.raises(MediaUploadRejectedError, match="upload-terms") as exc:
             await _create(_DialogPage(before=0, after=1), tmp_path)
+        assert type(exc.value) is MediaUploadRejectedError  # another dialog: never exit 46
         assert attempts == [1]
         assert exc.value.remediation_hint == mc.UPLOAD_TERMS_REMEDIATION
 

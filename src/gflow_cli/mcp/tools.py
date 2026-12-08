@@ -1066,6 +1066,9 @@ async def gflow_generate_image(
 ) -> dict[str, Any]:
     """Generate an image via Google Flow's Imagen.
 
+    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
+    local image upload: ask the account owner to accept it once in Flow.
+
     Args:
         prompt: The text prompt describing the desired image. Supports ``@AssetName``
             mentions to tag a saved project character or media asset by name (resolves to
@@ -1303,6 +1306,9 @@ async def gflow_generate_video(  # NOSONAR
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Generate a video via Google Flow's Veo.
+
+    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
+    local image upload: ask the account owner to accept it once in Flow.
 
     Args:
         prompt: The text prompt describing the desired video. Supports ``@CharacterName``

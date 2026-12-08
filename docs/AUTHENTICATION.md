@@ -435,6 +435,39 @@ gflow auth logout --profile work
 gflow auth logout --profile work --yes  # no confirmation
 ```
 
+### Accepting Flow's video upload terms
+
+```bash
+gflow auth accept-upload-terms --profile work
+```
+
+Before an account's first video upload, Flow asks the account owner to confirm they hold
+the rights to use the video. gflow never accepts that confirmation on its own: when an
+upload meets it, the command stops with exit 46 (`UploadConsentRequiredError`,
+`next_action: "consent"`) and nothing is uploaded or spent.
+
+The account owner records the acceptance once per profile with this command. It must run
+in a terminal (stdin and stdout), prints what is affirmed, and asks for the profile name
+to be typed back; there is no `--yes`, and no MCP tool can run it. It then opens Chrome on
+flow.google.com, headed, and stores the acceptance where Flow keeps it: the
+`flow-video-upload-consent-dismissed` value in the profile's `localStorage`. It reports
+success only after a reload reads the value back.
+
+- It applies to every later video upload by any gflow process on that profile (CLI,
+  `gflow serve`, `gflow mcp run`, agents), with no further prompt.
+- It is tied to the gflow profile, not to the Google account: another profile signed in
+  to the same account needs its own run.
+- It covers video only. The image confirmation follows the Google account; accept it once
+  by uploading an image in Flow.
+- gflow has no command to undo it yet. To undo it by hand, start Chrome with
+  `--user-data-dir=<profile_dir>` (no gflow command using the profile), open
+  flow.google.com, and remove that `localStorage` key in the developer tools.
+- If an upload still stops with exit 46 after the command ran on that profile, Flow has
+  changed where it keeps the acceptance; report it.
+
+Agents must never run this command for the account owner, including through a terminal
+emulator: the acceptance affirms the owner's rights to the content.
+
 ## Profile naming
 
 ### Convention

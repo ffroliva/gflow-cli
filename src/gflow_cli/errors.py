@@ -60,6 +60,7 @@ from gflow_cli._errors.flow import (
     TaskNotFoundError,
     UiModeUnavailableError,
     UiSelectorDriftError,
+    UploadConsentRequiredError,
     UpscaleUnavailableError,
 )
 from gflow_cli._errors.flow import (
@@ -170,6 +171,7 @@ __all__ = [
     "TransportTimeoutError",
     "UiModeUnavailableError",
     "UiSelectorDriftError",
+    "UploadConsentRequiredError",
     "UpscaleUnavailableError",
     "VideoModelSelectionError",
     "VideoAssemblyError",
@@ -255,6 +257,10 @@ EXIT_CODE_MAP: dict[type[GFlowError], int] = {
     # MediaUploadRejectedError (issue #287): Flow's upload endpoint refused the
     # input file (uploadImage 4xx). Direct GFlowError subclass; exit 27 lets
     # scripts branch on "re-encode the input image" vs generic error (1).
+    # UploadConsentRequiredError (#1496): the upload met Flow's one-time rights
+    # confirmation. A MediaUploadRejectedError subclass, so it must stay above the
+    # parent's row: exit 46 tells "ask the account owner" from "fix your file" (27).
+    UploadConsentRequiredError: 46,
     MediaUploadRejectedError: 27,
     # ReferenceNotFoundError (#493 recon): a reference name identified an asset the
     # project picker does not offer. Direct GFlowError subclass; exit 32 lets scripts

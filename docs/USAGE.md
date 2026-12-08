@@ -179,7 +179,28 @@ gflow auth renew [--profile NAME | --all] [--json]
 gflow auth list [--json]
 gflow auth use NAME              # make NAME the default profile
 gflow auth logout [--profile NAME] [--yes]   # delete a saved session (asks first)
+gflow auth accept-upload-terms [--profile NAME]   # the account owner records Flow's video upload terms
 ```
+
+### `gflow auth accept-upload-terms`
+
+Flow asks once, before the first video upload, that the account owner confirm they have
+the rights to use the video. Until that is accepted, `video extend` and `video edit` of a
+local file stop with exit 46 (`next_action: "consent"`). The account owner runs this
+command once per profile, in a terminal, to record the acceptance:
+
+```bash
+gflow auth accept-upload-terms --profile work
+```
+
+It prints what is affirmed, asks for the profile name to be typed back, and opens Chrome
+on flow.google.com (headed) to record it. It refuses with exit 2 when stdin or stdout is
+not a terminal, when the profile name is unsafe or the profile does not exist, and when
+the typed name does not match. A profile that already holds the acceptance is reported
+as such and left unchanged. The acceptance applies to video only: the image acceptance
+follows the Google account and is given once in Flow. Never run it for the account owner
+from an agent, including through a terminal emulator. More in
+[AUTHENTICATION.md](AUTHENTICATION.md#accepting-flows-video-upload-terms).
 
 ## `gflow credits`
 
@@ -3520,6 +3541,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `25` | `FlowAgentUiError`    | The profile is on Flow's Agentic UI cohort and the classic media panel is unrecoverable for this operation — **or**, on `flow.google.com`'s agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), the agent did something other than what was asked: a second credit confirmation, more results than requested, or an image turn that made nothing (a video turn that makes nothing ends in exit 9, `TransportTimeoutError`, instead) | On labs this is rare since v0.38.0 (#332): the mode controller reliably recovers agentic→classic, so first retry with `--ui-mode classic`. On the agent-only composer it is `retryable: false` — read `detail` (it may include the agent's last reply), rephrase the prompt, and check the project before re-running a video. See KNOWN_ISSUES |
 | `26` | `MediaAttributionError` | Generated media could not be reliably attributed to this request (issue #281) | Re-run; a dedicated project with fewer pre-existing assets avoids the ambiguity |
 | `27` | `MediaUploadRejectedError` | Flow's upload endpoint refused the input file (`uploadImage` 4xx, issue #287) | Re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`), or reference the asset by its media UUID |
+| `46` | `UploadConsentRequiredError` | The upload met Flow's one-time upload-rights confirmation (#1496) | Ask the account owner: for video, `gflow auth accept-upload-terms --profile NAME` in a terminal; for an image, accept it once in Flow |
 | `28` | `UiModeUnavailableError` | The Flow UI arm this command required (`--ui-mode`/`GFLOW_CLI_UI_MODE`; `-i` forces agentic for images; **labs video always requires classic** — no agentic labs video driver exists; an agent-only `flow.google.com` composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed before this policy and never exits 28) couldn't be reached after a switch attempt; aborted before submitting — no credits spent (issue #299) | Retry (the cohort flaps per load); try another `--profile`; for images you can also relax `GFLOW_CLI_UI_MODE` — for video there is nothing to relax |
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
 | `30` | `QueueSchemaError`    | A `gflow serve`/MCP worker-queue task payload has an unrecognized `schema_version` or fails validation against the typed request DTOs | Usually means gflow-cli was downgraded after a newer version enqueued the task, or the payload was hand-edited; re-enqueue with a compatible version |

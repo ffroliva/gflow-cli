@@ -91,6 +91,29 @@ async def test_refuses_an_unknown_voice_before_any_browser(tmp_path: Path) -> No
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+async def test_the_image_consent_dialog_reaches_the_caller_as_consent(tmp_path: Path) -> None:
+    """#1496 scenario 17: an image tool hitting Flow's consent dialog returns exit 46's
+    envelope, so the agent asks the account owner instead of fixing its input."""
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    (tmp_path / "face.png").write_bytes(b"x")
+    err = UploadConsentRequiredError(remediation_hint=upload_terms_remediation("image"))
+    with (
+        patch.object(character_tools, "FlowApiClient", return_value=_client()),
+        patch.object(character_tools, "character_create_from_files", AsyncMock(side_effect=err)),
+        patch.object(character_tools.OperationRecorder, "open", return_value=MagicMock()),
+    ):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", image=str(tmp_path / "face.png")
+        )
+    assert result["status"] == "error"
+    assert result["error"]["type"].endswith("/upload-consent-required")
+    assert result["error"]["next_action"] == "consent"
+    assert "once per account" in result["error"]["remediation_hint"]
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_a_refused_image_comes_back_as_a_problem_not_a_crash(tmp_path: Path) -> None:
     (tmp_path / "x.txt").write_bytes(b"x")
     service = AsyncMock(side_effect=ConfigurationError(detail="cannot use x.txt"))

@@ -14,7 +14,9 @@ if TYPE_CHECKING:
 #: Whether Flow may have billed the failed operation (#1201).
 Charged = Literal["no", "maybe", "yes"]
 #: What a caller should do next (#1201). See docs/ERRORS.md for each value's meaning.
-NextAction = Literal["retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "none"]
+NextAction = Literal[
+    "retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "consent", "none"
+]
 CHARGED_VALUES: frozenset[str] = frozenset(get_args(Charged))
 NEXT_ACTION_VALUES: frozenset[str] = frozenset(get_args(NextAction))
 #: The actions that mean "run it again": ``retryable`` is true exactly for these.

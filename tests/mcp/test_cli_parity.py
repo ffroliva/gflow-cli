@@ -141,6 +141,11 @@ _MCP_EXEMPT: dict[str, str] = {
         "interactive session management — opens a visible browser for manual profile actions"
     ),
     "auth logout": "interactive session management",
+    # #1496: the rights affirmation is the account owner's and needs a terminal; an MCP
+    # client (or an elicitation it answers) cannot prove the owner gave it.
+    "auth accept-upload-terms": (
+        "the rights affirmation is the account owner's and needs a terminal (#1496)"
+    ),
     # Not interactive, but an agent reaches the renewal where it pays off: an expired
     # session surfaces as a credits failure, and gflow_get_credits(refresh=true) renews
     # it with the same `auth/renew.py`. Revisit if an agent needs to renew without a

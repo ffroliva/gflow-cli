@@ -65,6 +65,7 @@ COMMAND_CAPABILITY: dict[str, str | None] = {
     "auth list": None,
     "auth login": None,
     "auth logout": None,
+    "auth accept-upload-terms": None,
     "auth open": None,
     "auth renew": None,
     "auth status": None,

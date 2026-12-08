@@ -1818,6 +1818,9 @@ async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
     page = _UploadPage(rights_dialog)
     with pytest.raises(MediaUploadRejectedError, match="upload-terms") as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
+    # Not the consent element: the generic class, never exit 46 (#1496 scenario 3).
+    assert type(caught.value) is MediaUploadRejectedError
+    assert exit_code_for(caught.value) == 27
     assert "--user-data-dir=<profile_dir>" in (caught.value.remediation_hint or "")
     assert len(page.clicks) == 2  # toolbar add, then its upload entry: no dialog button
     assert str(page.files).endswith(".mp4")  # a staged path, never the bytes in memory
@@ -1851,10 +1854,14 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert time.monotonic() - started < 5
     hint = caught.value.remediation_hint or ""
-    # gflow auth open comes first; everyday Chrome does not carry the consent over.
+    # accept-upload-terms comes first, followed by gflow auth open, then manual Chrome.
     assert "gflow auth open" in hint
-    assert hint.index("gflow auth open") < hint.index("upload a video")
-    assert hint.index("--user-data-dir=<profile_dir>") < hint.index("upload a video")
+    assert (
+        hint.index("accept-upload-terms")
+        < hint.index("gflow auth open")
+        < hint.index("--user-data-dir=<profile_dir>")
+        < hint.index("upload a video")
+    )
     assert "upload any video" not in hint
     assert "once per account" not in hint
     assert "--password-store=basic" in hint  # #222
@@ -1862,7 +1869,12 @@ async def test_the_video_consent_dialog_fails_fast_naming_the_profile_storage(
     assert "macOS" in hint
     assert "gflow serve" in hint
     assert "gflow mcp run" in hint
-    assert exit_code_for(caught.value) == 27
+    # The consent element itself: ask the account owner, not "fix your file" (#1496).
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    assert isinstance(caught.value, UploadConsentRequiredError)
+    assert exit_code_for(caught.value) == 46
+    assert caught.value.to_problem_details()["next_action"] == "consent"
     assert len(page.clicks) == 2  # never a click on the consent dialog
 
 
@@ -1922,11 +1934,59 @@ async def test_a_generic_dialog_during_an_upload_does_not_fail_fast(
     assert await uv.upload_video(page, PID, clip) == UPLOADED_MEDIA  # type: ignore[arg-type]
 
 
+@pytest.mark.asyncio
+async def test_a_consent_element_seen_only_when_the_budget_ran_out_is_still_consent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The timeout branch checks the consent element against its baseline too, so a
+    consent dialog the polls missed is exit 46 with the image wording (#1496 scenario 4)."""
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    async def timeout(*_a: Any, **_kw: Any) -> Any:
+        raise TimeoutError
+
+    monkeypatch.setattr(mx_common, "await_reply_or_consent", timeout)
+
+    async def consent(page: _UploadPage) -> None:
+        page.dialogs += 1
+        page.consent += 1
+
+    with pytest.raises(UploadConsentRequiredError) as caught:
+        await mx_common.toolbar_upload(
+            _UploadPage(consent),  # type: ignore[arg-type]
+            "frame.png",
+            is_upload_url=lambda url: "upload" in url,
+            read_reply=lambda _r: _coro(None),
+            timeout_s=0.01,
+            noun="image",
+            request_name="image upload",
+            reply_from="Flow image upload",
+            route="flow:upload/image",
+            timeout_hint="",
+        )
+    assert exit_code_for(caught.value) == 46
+    assert "once per account" in (caught.value.remediation_hint or "")
+
+
 def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
-    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 
     assert "profile_dir" not in upload_terms_remediation("image")
     assert "once per account" in upload_terms_remediation("image")
+    assert "accept-upload-terms" not in upload_terms_remediation("image")
+
+
+def test_the_video_remediation_names_the_owner_command_and_a_renamed_key() -> None:
+    """#1496 scenarios 1 and 9: the account owner runs the command in a terminal; if it
+    already ran on the profile, Flow moved the acceptance and that is worth a report."""
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
+
+    hint = upload_terms_remediation("video")
+    assert "account owner runs `gflow auth accept-upload-terms --profile <name>`" in hint
+    assert "in a terminal" in hint
+    assert "already run on this profile" in hint
+    assert "report it" in hint
+    assert hint.index("accept-upload-terms") < hint.index("--user-data-dir=<profile_dir>")
 
 
 @pytest.mark.asyncio
@@ -2170,3 +2230,36 @@ def test_extend_expectation_is_frozen() -> None:
     expect = mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None)
     with pytest.raises(FrozenInstanceError):
         expect.duration = 6  # type: ignore[misc]
+
+
+class _StoragePage:
+    """``page.evaluate`` against an in-memory ``localStorage``; records every call."""
+
+    def __init__(self, store: dict[str, str] | None = None) -> None:
+        self.store = dict(store or {})
+        self.calls: list[tuple[str, Any]] = []
+
+    async def evaluate(self, script: str, arg: Any = None) -> Any:
+        self.calls.append((script, arg))
+        if "setItem" in script:
+            key, value = arg
+            self.store[key] = value
+            return None
+        return self.store.get(arg)
+
+
+@pytest.mark.asyncio
+async def test_the_video_consent_key_is_read_and_written_and_never_cleared() -> None:
+    """#1496: the account owner's acceptance is the string "true" under Flow's own key.
+    The adapter touches that key only, through getItem / setItem, and never clears it."""
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+
+    page = _StoragePage({"other": "x"})
+    assert await consent.read_video_consent(page) is None  # type: ignore[arg-type]
+    await consent.write_video_consent(page)  # type: ignore[arg-type]
+    assert await consent.read_video_consent(page) == "true"  # type: ignore[arg-type]
+    assert page.store == {"other": "x", consent.VIDEO_CONSENT_KEY: "true"}
+    assert consent.VIDEO_CONSENT_KEY == "flow-video-upload-consent-dismissed"
+    for script, arg in page.calls:
+        assert "removeItem" not in script and "clear" not in script
+        assert consent.VIDEO_CONSENT_KEY in (arg if isinstance(arg, list) else [arg])
