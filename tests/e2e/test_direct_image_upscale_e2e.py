@@ -32,7 +32,7 @@ from PIL import Image
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_images
 from gflow_cli.mcp import tools as mcp_tools
-from tests.e2e._visibility import OUTER_VISIBILITY, expected_visibility
+from tests.e2e._visibility import OUTER_VISIBILITY
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
@@ -90,8 +90,15 @@ def _check_image(path: Path) -> None:
 
 
 def _check_visibility(result: dict[str, Any], *, retried: bool) -> None:
-    """Headless under ``auto``; headed only after a refused headless token was retried."""
-    expected = "headed" if retried and OUTER_VISIBILITY == "auto" else expected_visibility()
+    """Headless under ``auto``; headed only after a refused headless token was retried.
+
+    The tests force ``direct_http``, so the outer kill switch does not apply; an explicit
+    setting wins.
+    """
+    if OUTER_VISIBILITY in ("headed", "headless"):
+        expected = OUTER_VISIBILITY
+    else:
+        expected = "headed" if retried else "headless"
     assert result["visibility"] == expected, (result, retried)
 
 

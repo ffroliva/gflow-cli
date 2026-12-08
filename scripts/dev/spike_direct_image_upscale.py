@@ -241,7 +241,11 @@ async def main() -> None:
         await page.goto(f"{_ORIGIN}/project/{args.project}", wait_until="domcontentloaded")
         wire = Wire(page, profile_dir)
         try:
-            payload, action = await control(page, wire, args.project, args.media)
+            if "control" in arms:
+                payload, action = await control(page, wire, args.project, args.media)
+            else:  # the 2K payload the control arm captured (spike 2026-12-08)
+                ctx = [None, 22, None, None, None, args.project, None, None, None, None]
+                payload, action = [args.media, 1, ctx], "IMAGE_GENERATION"
             if payload is None:
                 _log("STOP", reason="no SPrCad payload captured; replays unmeasured")
                 return
