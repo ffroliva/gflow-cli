@@ -82,15 +82,16 @@ In v0.115.0:
   two accounts, 0 credits; 4K by decision, not measured, #1592). One account refuses a headless
   token for it, in the page and direct alike, so under `auto` a refusal is retried once headed; the
   download menu (headed) remains for the kill switch and a request that could not be sent.
-- **`video upscale` of a clip with a workflow id and a 16:9 or 9:16 aspect** (from the local
-  catalog, or else from the project listing `Zzl0ze`, read with no browser while the direct read is on)
-  goes over direct HTTP:
+- **`video upscale` of a clip with a workflow id and a 16:9 or 9:16 aspect** (from the project
+  listing `Zzl0ze`, read first with no browser while the direct read is on, which wins over a local
+  catalog row it does not confirm, #1900; else from the local catalog) goes over direct HTTP:
   1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original and the 270p
   GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). With
   `GFLOW_CLI_WIRE_READS` on, the token-free reads (270p, the 720p original, an export Flow already
   holds) run with **no browser at all**, from the saved cookies (measured on two accounts,
   2026-12-08). 4K goes direct by decision, not measured (no Ultra account); a credit cap or a
-  refusal before acceptance keeps it on the menu, and so does a clip resolved from the listing. Other clips drive the download menu headless at
+  refusal before acceptance keeps it on the menu, and so does a clip whose catalogued workflow and
+  aspect the listing did not confirm (resolved from it, the listing unread, or the direct read off). Other clips drive the download menu headless at
   720p / 270p / 4K (#1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.

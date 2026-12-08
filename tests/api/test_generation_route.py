@@ -650,6 +650,14 @@ def test_upscale_route_4k_of_a_listing_resolved_clip_stays_on_the_menu() -> None
     assert _upscale("4k", {"workflow_id": "wf", "aspect": "16:9"}) is Route.DIRECT
 
 
+def test_upscale_route_4k_of_an_unconfirmed_catalog_row_stays_on_the_menu() -> None:
+    """A catalog row the listing did not confirm may predate an extension (#1900): 4K, which
+    spends credits, keeps the menu; the 0-credit scales still go direct."""
+    unconfirmed = {"workflow_id": "wf", "aspect": "16:9", "source": "unconfirmed"}
+    assert _upscale("4k", unconfirmed) is Route.UI
+    assert _upscale("270p", unconfirmed) is Route.DIRECT
+
+
 def test_upscale_route_ui_for_unmeasured_aspects() -> None:
     """A square or unknown aspect was never measured."""
     assert _upscale("1080p", FakeCatalogRow(aspect_ratio="1:1")) is Route.UI

@@ -18,8 +18,9 @@ resubmitted. A failure after the POST is ``Indeterminate`` and is never resent.
 
 The token-free reads also answer with no browser at all (spike 2026-12-08): the profile's
 stored cookies and the shell's ``at`` (:func:`flow_wire.read_text`). :func:`browserless_upscale`
-tries them before any launch; :func:`listed_source_row` resolves a clip the catalog lacks
-from the project's ``Zzl0ze`` listing.
+tries them before any launch. :func:`listed_source_row` reads a clip's current workflow and
+aspect from the project's ``Zzl0ze`` listing, which win over a catalog row they do not
+confirm: the row may lack them or predate an extension (#1900).
 """
 
 from __future__ import annotations
@@ -32,7 +33,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard, cast
 import structlog
 
 from gflow_cli.api import flow_wire
-from gflow_cli.api.generation_route import Route, catalog_workflow_id, upscale_aspect_slot
+from gflow_cli.api.generation_route import (
+    UNROUTABLE,
+    Route,
+    catalog_workflow_id,
+    upscale_aspect_slot,
+)
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
 from gflow_cli.api.transports._mc_common import LISTING_RPC
 from gflow_cli.api.transports.batchexecute import (
@@ -176,6 +182,7 @@ async def run_direct_upscale(
     log.info(
         "direct.upscale",
         media_id=source.media_id,
+        workflow_id=source.workflow_id,
         scale=source.scale,
         bytes=len(data),
         total_ms=int((time.perf_counter() - started) * 1000),
@@ -185,23 +192,28 @@ async def run_direct_upscale(
 
 def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
     """The workflow id and aspect a ``Zzl0ze`` listing gives ``media_id``, as a catalog-shaped
-    row marked ``source: listing``, or ``None`` when the clip is not listed, is not a video
-    (its model key, :data:`_VIDEO_MODEL_PREFIXES`), or its aspect slot is unmeasured."""
+    row marked ``source: listing``, or ``None`` when the clip is not listed. A listed clip that
+    is not a video (its model key, :data:`_VIDEO_MODEL_PREFIXES`) or whose aspect slot is
+    unmeasured gives its current workflow marked ``source: unroutable``: no route sends it
+    direct, so a catalog row naming an older workflow is never used (#1900)."""
     workflow_id = current_workflow(payload, media_id)
-    record = find_record(payload, (0, workflow_id)) if workflow_id else None
+    if workflow_id is None:
+        return None
+    record = find_record(payload, (0, workflow_id))
     model, slot = _at(record, 5, 6, 1, 0, 0), _at(record, 5, 6, 1, 0, 4)
     video = isinstance(model, str) and model.startswith(_VIDEO_MODEL_PREFIXES)
     aspect = _LISTED_ASPECTS.get(slot) if type(slot) is int and video else None
-    if workflow_id is None or aspect is None:
-        return None
+    if aspect is None:
+        return {"workflow_id": workflow_id, "source": UNROUTABLE}
     return {"workflow_id": workflow_id, "aspect": aspect, "source": "listing"}
 
 
 async def read_listed_row(
     profile_dir: Path, project_id: str, media_id: str
 ) -> dict[str, str] | None:
-    """:func:`listed_source_row` from the project's ``Zzl0ze`` listing, read with no browser;
-    ``None`` when the read fails or names nothing measured."""
+    """:func:`listed_source_row` from the project's ``Zzl0ze`` listing, read with no browser:
+    a workflow id and aspect, or a workflow id marked ``source: unroutable``; ``None`` when
+    the read fails (a throttle included) or the listing does not name the clip."""
     try:
         text = await flow_wire.read_text(
             profile_dir, LISTING_RPC, [f"projects/{project_id}", None, None, None, [1]]
@@ -239,7 +251,12 @@ async def browserless_upscale(
         log.info("direct.upscale_browserless_unavailable", cause=type(exc).__name__)
         return None
     if data is not None:
-        log.info("direct.upscale_browserless", media_id=source.media_id, scale=source.scale)
+        log.info(
+            "direct.upscale_browserless",
+            media_id=source.media_id,
+            workflow_id=source.workflow_id,
+            scale=source.scale,
+        )
     return data
 
 
