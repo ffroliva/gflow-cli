@@ -44,9 +44,11 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
 _LAUNCH = "client.persistent_context_launch"
+_WIRE_READS = "GFLOW_CLI_WIRE_READS"
 
 
 def _cli(env: RedactedEnv, media_id: str, project_id: str, scale: str, out: Path) -> Any:
+    env[_WIRE_READS] = "1"  # the no-browser reads are what is under test (off on macOS)
     proc = _gflow(
         env,
         *("video", "upscale", media_id, "--scale", scale, "--json"),
@@ -161,6 +163,7 @@ def _mcp(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, row: Any, scale: str
     for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR"):
         monkeypatch.setenv(key, env[key])
     monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "direct_http")
+    monkeypatch.setenv(_WIRE_READS, "1")
     monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
     monkeypatch.delenv("GFLOW_CLI_MAX_CREDITS", raising=False)
     reset_settings()
