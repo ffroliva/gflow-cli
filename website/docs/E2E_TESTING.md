@@ -678,6 +678,18 @@ This work is tracked in the project backlog.
 
 ---
 
+## Catalog sync on `flow.google.com` — `tests/e2e/test_data_sync_captions_e2e.py`
+
+`gflow data sync --names` syncs captions and presence from each project's `Zzl0ze` listing
+(#1815). The test reads one project's real listing, seeds an isolated catalog with nameless
+rows plus one id Flow cannot list, and checks the captions, the ghost mark and a no-op second
+run. Zero credits, no browser. It uses the same project variable as the migrated-host tests
+and skips without it:
+
+```bash
+GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_PROJECT=<project-uuid>     uv run pytest -m e2e_auth tests/e2e/test_data_sync_captions_e2e.py -v
+```
+
 ## Migrated host (`flow.google.com`) — `tests/e2e/test_migrated_host_e2e.py`
 
 Google is moving accounts onto `flow.google.com` (#639). Under the default

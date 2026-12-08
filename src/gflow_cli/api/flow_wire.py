@@ -4,7 +4,8 @@ The profile's saved cookies (``auth/cookies.read_cookies_for``) go on one GET of
 shell, which carries the page's ``at`` token (``SNlM0e``), session id (``FdrFJe``) and
 build label (``cfb2h``); batchexecute POSTs then execute RPC ``nzlxg`` (credit balance read,
 decoded by ``CreditsInfo.from_nzlxg``), ``HTrJv`` (the model catalog, #1550), ``UpteDb`` (one
-page of the project listing, #1799), ``pGCYOe`` (media trash/restore mutations, #1363) or
+page of the project listing, #1799), ``Zzl0ze`` (one project's contents, #1815), ``pGCYOe``
+(media trash/restore mutations, #1363) or
 ``jHPbke`` (project creation, #1798, behind ``GFLOW_CLI_WIRE_WRITES``, off by default).
 Spikes: 2026-11-10 cookie jar (#1234), #1192, #1221, 2026-12-05 direct create (#1798).
 
@@ -30,8 +31,8 @@ Its throttle (HTTP 429 on either request, in-band code 8) names project creation
 throttle window neither opens on it nor holds it back.
 
 Nothing here retries a 4xx, follows a redirect, keeps a cookie Flow sets, or executes
-unallowed RPCs outside the reads ``nzlxg``, ``HTrJv``, ``UpteDb`` and the writes ``pGCYOe``,
-``jHPbke``. All state is per profile: one account's failure never affects another.
+unallowed RPCs outside the reads ``nzlxg``, ``HTrJv``, ``UpteDb``, ``Zzl0ze`` and the writes
+``pGCYOe``, ``jHPbke``. All state is per profile: one account's failure never affects another.
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ import structlog
 from gflow_cli.api._retry import parse_retry_after
 from gflow_cli.api.dto import CreditsInfo, ProjectInfo
 from gflow_cli.api.transports.batchexecute import parse_frames, rpc_errors
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.auth.cookies import CookieStoreUnreadable, read_cookies_for, require_in_home
 from gflow_cli.browser_manager import profile_last_version
 from gflow_cli.config import Settings, get_settings
@@ -80,6 +82,7 @@ _ORIGIN = "https://flow.google.com"
 _BATCHEXECUTE = f"{_ORIGIN}/_/AiSandboxAngularFrontend/data/batchexecute"
 # The video upscale's token-free reads, sent with no browser (#1554, spike 2026-12-08).
 _UPSCALE_RPCIDS = frozenset({"as29s", "QZasKb", "jwpduf", "Zzl0ze"})
+# Zzl0ze is also the data sync's project contents read (#1815).
 _READ_RPCIDS = frozenset({"nzlxg", "HTrJv", "UpteDb"}) | _UPSCALE_RPCIDS
 # Never on _gateway.WRITE_RPCIDS: the gateway's sender has no reconcile rule for a lost reply.
 _WRITE_RPCIDS = frozenset({"pGCYOe", "jHPbke"})
@@ -180,11 +183,13 @@ _RPC_REFUSED = frozenset({3, 7, 16})
 
 # Named for what it signals (fall back to the browser), not as an error: hence N818.
 class WireReadUnavailable(Exception):  # noqa: N818
-    """The direct read cannot answer; the reason is all it carries (no body, no str(exc))."""
+    """The direct read cannot answer; the reason is all it carries (no body, no str(exc)),
+    plus, for ``RPC_ERROR``, Flow's numeric status codes."""
 
-    def __init__(self, reason: WireFallbackReason) -> None:
+    def __init__(self, reason: WireFallbackReason, codes: tuple[int, ...] = ()) -> None:
         super().__init__(reason.value)
         self.reason = reason
+        self.codes = codes
 
 
 @dataclass(frozen=True)
@@ -637,7 +642,7 @@ def _frame(text: str, profile_dir: Path, rpcid: str, event: str) -> object:
         _read_window(rpcid)[0][profile_dir] = (_clock() + _THROTTLE_DEFAULT_S, 429)
         detail = f"RPC status {_RPC_THROTTLED}"
         raise _throttled_error(429, _THROTTLE_DEFAULT_S, rpcid, detail)
-    raise WireReadUnavailable(WireFallbackReason.RPC_ERROR)
+    raise WireReadUnavailable(WireFallbackReason.RPC_ERROR, codes=tuple(codes))
 
 
 async def read_model_catalog(profile_dir: Path, *, settings: Settings | None = None) -> object:
@@ -666,6 +671,28 @@ async def read_project_page(
         "UpteDb",
         payload,
         event="project_listing",
+        settings=settings,
+        total_s=_PROJECT_PAGE_TOTAL_S,
+    )
+
+
+async def read_project_contents(
+    profile_dir: Path, project_id: str, *, settings: Settings | None = None
+) -> object:
+    """One project's contents (``Zzl0ze``, #1815), sent as the project page sends it.
+
+    The raw frame, for ``services.catalog_sync.parse_project_contents``: slot 1 holds the
+    project's items with their captions, slot 2 its media. A 377-item project came back in
+    one reply (2026-12-08 spike). Same rules and failures as :func:`read_project_page`.
+    """
+    if not is_media_uuid(project_id):  # interpolated into the request: a UUID or nothing
+        msg = "project id must be a UUID"
+        raise ValueError(msg)
+    return await _read_raw_frame(
+        profile_dir,
+        "Zzl0ze",
+        [f"projects/{project_id}", None, None, None, [1]],
+        event="project_contents",
         settings=settings,
         total_s=_PROJECT_PAGE_TOTAL_S,
     )

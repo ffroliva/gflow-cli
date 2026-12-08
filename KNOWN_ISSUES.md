@@ -488,7 +488,7 @@ full-page media-library UI (#174) can fail earlier at `mode_switch_trigger`.
 
 ### Fresh generations may record without a `display_name` (async Flow caption)
 
-- **Status:** Mitigated on the labs caption path — remedies shipped via [#543](https://github.com/ffroliva/gflow-cli/issues/543) and [#542](https://github.com/ffroliva/gflow-cli/issues/542); open on an account served flow.google.com, where gflow cannot backfill captions yet ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815))
+- **Status:** Mitigated — remedies shipped via [#543](https://github.com/ffroliva/gflow-cli/issues/543) and [#542](https://github.com/ffroliva/gflow-cli/issues/542); on an account served flow.google.com the backfill reads each project's own listing since [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)
 - **Affected:** UUID `--ref` / frame references to *just-generated* assets (v0.58.0+)
 
 Flow computes an asset's caption (`displayName`) asynchronously server-side, so
@@ -503,8 +503,9 @@ listing endpoint on labs.google (privacy-gated to `store` history mode), and
 `gflow doctor` (#542) surfaces the affected-row count. On labs.google, freshly
 generated rows whose caption has not landed yet stay nameless until the next
 sync sweep. On an account served flow.google.com, the sync updates project
-titles only and does not backfill asset captions, so those rows stay nameless
-after a sync; gflow cannot drive caption sync there yet (#1815).
+titles and then backfills captions and presence from each project's own listing
+(`Zzl0ze`), read directly with no browser (#1815); a row stays nameless only
+until its caption appears there.
 
 ### `gflow run --config` references cannot resume (#913)
 

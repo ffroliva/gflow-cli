@@ -88,7 +88,7 @@ These conditions also send a request that would otherwise go direct to the heade
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
-| `data sync` | none on the title route; headed on the labs sync | The title route reads project titles from Flow's listing (`UpteDb`) directly, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)); it runs when `GFLOW_CLI_FLOW_HOST=flow.google.com`, or under `auto` when the profile's last observed host is flow.google.com. Otherwise, including `auto` with no observed host, the labs sync reads each project in the profile's browser |
+| `data sync` | none on the title route; headed on the labs sync | The flow.google.com route reads project titles from Flow's listing (`UpteDb`), then each nameless project's captions and presence (`Zzl0ze`), directly, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); it runs when `GFLOW_CLI_FLOW_HOST=flow.google.com`, or under `auto` when the profile's last observed host is flow.google.com. Otherwise, including `auto` with no observed host, the labs sync reads each project in the profile's browser |
 | `telemetry status` | none | Local settings and one weekly upload (every `telemetry` subcommand) |
 | `update` | none | Runs the installer |
 | `models list` | none | Live retirement dates, read at most once a day through the default profile (its cookies); the static table is the fallback; `--refresh` forces a read (also `models show`) |

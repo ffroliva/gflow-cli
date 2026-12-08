@@ -1604,6 +1604,54 @@ async def test_an_in_band_throttle_holds_the_next_read_for_its_window(
     assert len(flow.posts) == sent
 
 
+# --- one project's contents (#1815): Zzl0ze, the project page's own listing --------------
+
+_PROJECT = "515c6647-ffa3-4948-a26d-dbc7f124ebf1"
+
+
+def _zzl0ze_reply(payload: object) -> str:
+    import json
+
+    inner = json.dumps(payload)
+    return ")]}'\n" + json.dumps([["wrb.fr", "Zzl0ze", inner, None, None, None, "generic"]]) + "\n"
+
+
+async def test_the_project_contents_read_posts_zzl0ze_as_the_project_page_does(
+    profile: Path, flow: _Flow
+) -> None:
+    import json
+    from urllib.parse import parse_qs
+
+    contents = [None, [], [], None, None, None, None, [None, None, None, None, 1]]
+    flow.rpc = lambda _r: httpx.Response(200, text=_zzl0ze_reply(contents))
+
+    assert await flow_wire.read_project_contents(profile, _PROJECT) == contents
+    post = flow.posts[0]
+    assert post.url.params["rpcids"] == "Zzl0ze"
+    f_req = json.loads(parse_qs(post.content.decode())["f.req"][0])
+    assert json.loads(f_req[0][0][1]) == [f"projects/{_PROJECT}", None, None, None, [1]]
+
+
+async def test_a_not_found_contents_reply_carries_its_status_code(
+    profile: Path, flow: _Flow
+) -> None:
+    import json
+
+    error = json.dumps([["wrb.fr", "Zzl0ze", None, None, None, [5], "generic"]])
+    flow.rpc = lambda _r: httpx.Response(200, text=")]}'\n" + error + "\n")
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_project_contents(profile, _PROJECT)
+    assert _reason(exc) is WireFallbackReason.RPC_ERROR
+    assert exc.value.codes == (5,)
+
+
+async def test_a_project_id_that_is_not_a_uuid_is_never_sent(profile: Path, flow: _Flow) -> None:
+    with pytest.raises(ValueError, match="project id"):
+        await flow_wire.read_project_contents(profile, "p1/../x")
+    assert flow.posts == []
+
+
 # --- the video upscale's token-free reads (#1554): reply text, a budget sized for a GIF ------
 
 
