@@ -9,7 +9,7 @@
 
 - [ ] Issue triaged with `issue-assessment` (verdict + which surfaces reproduce it: CLI / MCP / both)
 - [ ] `predict` verdict recorded (transport / auth / selector / schema changes only)
-- [ ] `scenario` + `plan` written under `docs/superpowers/plans/<date>-<slug>/` and linked here
+- [ ] `scenario` + `plan` written (kept out of the repository, in `.local/plans/<date>-<slug>/`)
 - [ ] `check` green, including the step 1b CLI↔MCP mirror sweep
 - [ ] MCP twin added, or a reasoned exemption in `tests/mcp/test_cli_parity.py`
 - [ ] **E2E evidence provided** — name the `tests/e2e/` test you ran and paste its result, or point at the new test this PR adds. If you could not run it, say why here:
