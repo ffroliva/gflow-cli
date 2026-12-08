@@ -94,7 +94,7 @@ async def test_refuses_an_unknown_voice_before_any_browser(tmp_path: Path) -> No
 async def test_the_image_consent_dialog_reaches_the_caller_as_consent(tmp_path: Path) -> None:
     """#1496 scenario 17: an image tool hitting Flow's consent dialog returns exit 46's
     envelope, so the agent asks the account owner instead of fixing its input."""
-    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
     from gflow_cli.errors import UploadConsentRequiredError
 
     (tmp_path / "face.png").write_bytes(b"x")

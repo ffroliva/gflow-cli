@@ -520,7 +520,7 @@ async def test_worker_extend_consent_dialog_persists_exit_46_and_consent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#1496 scenario 16: gflow_extend_video's queued path keeps the consent envelope."""
-    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
     from gflow_cli.errors import UploadConsentRequiredError
 
     db_path = tmp_path / "gflow.db"

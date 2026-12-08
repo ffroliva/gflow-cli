@@ -205,8 +205,9 @@ async def gflow_extend_video(  # noqa: PLR0913
     """Continue a local video file or Flow clip UUID by one segment on flow.google.com.
 
     Flow's one-time upload-rights confirmation returns exit 46 with ``next_action:
-    "consent"``: ask the account owner to run ``gflow auth accept-upload-terms`` in a
-    terminal; never run it yourself.
+    "consent"``: for the source video, ask the account owner to run ``gflow auth
+    accept-upload-terms`` in a terminal (never run it yourself); for a reference image,
+    ask them to accept it once in Flow. The error's ``remediation_hint`` names which.
     """
     checked, pre_err = _preflight_extend_inputs(
         source=source,

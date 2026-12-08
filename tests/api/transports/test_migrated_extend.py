@@ -1963,7 +1963,7 @@ async def test_a_consent_element_seen_only_when_the_budget_ran_out_is_still_cons
 
 
 def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
-    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 
     assert "profile_dir" not in upload_terms_remediation("image")
     assert "once per account" in upload_terms_remediation("image")
@@ -1973,7 +1973,7 @@ def test_the_image_upload_remediation_keeps_the_account_wide_wording() -> None:
 def test_the_video_remediation_names_the_owner_command_and_a_renamed_key() -> None:
     """#1496 scenarios 1 and 9: the account owner runs the command in a terminal; if it
     already ran on the profile, Flow moved the acceptance and that is worth a report."""
-    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+    from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 
     hint = upload_terms_remediation("video")
     assert "account owner runs `gflow auth accept-upload-terms --profile <name>`" in hint

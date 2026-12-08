@@ -35,9 +35,7 @@ from gflow_cli.api.transports._mc_upload_consent import (
     await_reply_or_consent,
     consent_count,
     consent_opened,
-)
-from gflow_cli.api.transports._mc_upload_consent import (
-    upload_terms_remediation as upload_terms_remediation,
+    upload_terms_remediation,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
