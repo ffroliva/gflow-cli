@@ -474,13 +474,21 @@ def installed_chromium_version(engine: BrowserEngine | None = None) -> str | Non
     """
     try:
         registry_path = _engine_package_dir(engine) / "driver" / "package" / "browsers.json"
-        registry = json.loads(registry_path.read_text(encoding="utf-8"))
-        for browser in registry.get("browsers", []):
-            if browser.get("name") == "chromium":
-                version = browser.get("browserVersion")
-                return str(version) if version else None
-    except Exception:  # noqa: BLE001 — best-effort by contract; any failure → None
+        raw: object = json.loads(registry_path.read_text(encoding="utf-8"))
+    except (ImportError, OSError, ValueError):
         return None
+    if not isinstance(raw, dict):
+        return None
+    registry = cast("dict[str, object]", raw)
+    browsers = registry.get("browsers")
+    if not isinstance(browsers, list):
+        return None
+    for item in cast("list[object]", browsers):
+        if isinstance(item, dict):
+            entry = cast("dict[str, object]", item)
+            if entry.get("name") == "chromium":
+                version = entry.get("browserVersion")
+                return str(version) if version else None
     return None
 
 

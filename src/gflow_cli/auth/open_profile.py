@@ -25,6 +25,7 @@ from gflow_cli.browser_manager import (
     profile_in_use_error,
 )
 from gflow_cli.config import BrowserEngine, Settings, get_settings
+from gflow_cli.data.redaction import scrub_secrets
 from gflow_cli.errors import AuthMissingError, ConfigurationError, SecurityError
 from gflow_cli.profile_lease import ProfileLease
 
@@ -49,17 +50,35 @@ def _validate_open_url(url: str) -> str:
     """Require an https:// URL with a non-empty host before navigating."""
     candidate = url.strip()
     try:
-        parsed = urllib.parse.urlparse(candidate)
+        parsed = urllib.parse.urlsplit(candidate)
+        _ = parsed.port
     except ValueError:
         parsed = None
-    if parsed is None or parsed.scheme.lower() != "https" or not parsed.netloc:
+    if parsed is None or parsed.scheme.lower() != "https" or not parsed.hostname:
         raise ConfigurationError(
-            detail=f"Invalid --url {url!r}: expected an https:// URL.",
+            detail="Invalid --url: expected an https:// URL with a valid host.",
             remediation_hint=(
                 "Pass a full https:// URL such as https://flow.google.com/ or omit --url."
             ),
         )
     return candidate
+
+
+def _sanitize_url_for_display(url: str) -> str:
+    """Strip credentials, query params, and fragments before logging or display."""
+    parsed = urllib.parse.urlsplit(url)
+    host = parsed.hostname or ""
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+    sanitized = urllib.parse.urlunsplit((parsed.scheme, netloc, parsed.path, "", ""))
+    return scrub_secrets(sanitized)
+
+
+def _persist_chrome_strategy(profile_dir: Path, channel: str | None) -> None:
+    """Persist the chrome marker once Chrome opens a profile without one."""
+    if channel == "chrome" and not chrome_strategy_requested(profile_dir):
+        (profile_dir / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
 
 
 def _validate_profile_boundary(profile_dir: Path, settings: Settings) -> None:
@@ -141,13 +160,14 @@ async def _navigate_initial_page(
     except Exception as exc:  # noqa: BLE001 - keep interactive window open on load/net errors
         if closed.is_set() or not ctx.pages:
             return
+        display_url = _sanitize_url_for_display(target_url)
         logger.warning(
             "auth_open_initial_navigation_failed",
-            url=target_url,
-            error=str(exc),
+            url=display_url,
+            error=type(exc).__name__,
         )
         _console.print(
-            f"[yellow]Initial navigation to {escape(target_url)} did not complete "
+            f"[yellow]Initial navigation to {escape(display_url)} did not complete "
             f"({escape(type(exc).__name__)}).[/yellow] The browser remains open so you "
             "can retry or navigate manually; close it or press Ctrl-C when done."
         )
@@ -210,6 +230,7 @@ async def open_profile_browser(
         )
 
     target_url = _validate_open_url(url or DEFAULT_OPEN_URL)
+    display_url = _sanitize_url_for_display(target_url)
     channel = _resolve_open_channel(profile_dir, browser)
 
     async with ProfileLease(profile_dir):
@@ -223,9 +244,9 @@ async def open_profile_browser(
             "auth_open_started",
             profile_dir=str(profile_dir),
             channel=channel or "internal",
-            url=target_url,
+            url=display_url,
         )
-        _console.print(f"\nOpening profile browser at [cyan]{escape(target_url)}[/cyan]")
+        _console.print(f"\nOpening profile browser at [cyan]{escape(display_url)}[/cyan]")
         _console.print(f"  profile dir: {escape(str(profile_dir))}")
         _console.print(
             "[dim]Complete any manual steps, then close the browser window or press "
@@ -253,6 +274,7 @@ async def open_profile_browser(
                     raise in_use from exc
                 raise
 
+            _persist_chrome_strategy(profile_dir, channel)
             closed = _attach_close_listener(ctx)
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             await _navigate_initial_page(page, ctx, closed, target_url)

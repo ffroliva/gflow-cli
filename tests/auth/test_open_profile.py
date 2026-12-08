@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from rich.console import Console
 from structlog.testing import capture_logs
 
 from gflow_cli.auth.internal_chromium import GEMINI_URL
@@ -131,6 +133,7 @@ class TestValidateOpenUrl:
             "file:///etc/passwd",
             "https://",
             "https://[::1",
+            "https://flow.google.com:99999/",
             "not-a-url",
             "",
         ],
@@ -138,6 +141,12 @@ class TestValidateOpenUrl:
     def test_rejects_non_https_or_empty_host(self, bad_url: str) -> None:
         with pytest.raises(ConfigurationError, match="https://"):
             _validate_open_url(bad_url)
+
+    def test_error_detail_does_not_echo_url_credentials(self) -> None:
+        with pytest.raises(ConfigurationError) as caught:
+            _validate_open_url("http://user:s3cret@flow.google.com/?token=tok123")
+        assert "s3cret" not in caught.value.detail
+        assert "tok123" not in caught.value.detail
 
 
 class TestResolveOpenChannel:
@@ -504,3 +513,114 @@ class TestOpenProfileBrowser:
         assert any(e["event"] == "auth_open_initial_navigation_failed" for e in logs)
         with ProfileLease(pdir):
             pass
+
+    @pytest.mark.asyncio
+    async def test_chrome_switch_persists_strategy_only_after_launch_succeeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap_fail, _pw_f, _ctx_f, _page_f = _build_fake_playwright(
+            launch_error=RuntimeError("launch failed")
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch(
+                "gflow_cli.auth.open_profile.is_playwright_chrome_channel_available",
+                return_value=True,
+            ),
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap_fail),
+            pytest.raises(RuntimeError, match="launch failed"),
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            await open_profile_browser(pdir, browser="chrome")
+
+        assert not (pdir / ".gflow_browser_strategy").exists()
+
+        ap_ok, _pw_o, _ctx_o, _page_o = _build_fake_playwright(auto_close_after_goto=True)
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch(
+                "gflow_cli.auth.open_profile.is_playwright_chrome_channel_available",
+                return_value=True,
+            ),
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap_ok),
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            await open_profile_browser(pdir, browser="chrome")
+
+        assert (pdir / ".gflow_browser_strategy").read_text(encoding="utf-8") == "chrome"
+
+        # Existing marker with trailing newline stays untouched.
+        (pdir / ".gflow_browser_strategy").write_text("chrome\n", encoding="utf-8")
+        ap_again, _pw_a, _ctx_a, _page_a = _build_fake_playwright(auto_close_after_goto=True)
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch(
+                "gflow_cli.auth.open_profile.is_playwright_chrome_channel_available",
+                return_value=True,
+            ),
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap_again),
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            await open_profile_browser(pdir, browser="chrome")
+
+        assert (pdir / ".gflow_browser_strategy").read_text(encoding="utf-8") == "chrome\n"
+
+    @pytest.mark.asyncio
+    async def test_logs_and_console_strip_sensitive_url_parts_while_goto_keeps_full_url(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        secret_url = (
+            "https://user:s3cret@flow.google.com/project/abc"
+            "?X-Goog-Signature=sig123&token=tok456#frag789"
+        )
+        ap, _pw, ctx, page = _build_fake_playwright(
+            auto_close_after_goto=False,
+            goto_error=RuntimeError(f"Page.goto failed at {secret_url}"),
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+        buf = StringIO()
+        test_console = Console(file=buf, force_terminal=False, no_color=True, width=300)
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.open_profile._console", test_console),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+            capture_logs() as logs,
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            task = asyncio.create_task(
+                open_profile_browser(pdir, browser="internal", url=secret_url)
+            )
+            await asyncio.sleep(0.05)
+            ctx.fire_close()
+            await asyncio.wait_for(task, timeout=1.0)
+
+        page.goto.assert_awaited_once_with(
+            secret_url,
+            wait_until="domcontentloaded",
+            timeout=60_000,
+        )
+        started = next(e for e in logs if e["event"] == "auth_open_started")
+        assert started["url"] == "https://flow.google.com/project/abc"
+        failed = next(e for e in logs if e["event"] == "auth_open_initial_navigation_failed")
+        assert failed["url"] == "https://flow.google.com/project/abc"
+        assert failed["error"] == "RuntimeError"
+        rendered = buf.getvalue()
+        assert "https://flow.google.com/project/abc" in rendered
+        for leaked in ("s3cret", "user:", "sig123", "tok456", "frag789"):
+            assert leaked not in started["url"]
+            assert leaked not in failed["url"]
+            assert leaked not in failed["error"]
+            assert leaked not in rendered
