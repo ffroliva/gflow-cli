@@ -1,7 +1,9 @@
 """Flow's upload-terms consent modal: fail fast when it blocks an upload (#719, #1540).
 
-gflow never accepts the modal: accepting affirms the account owner holds the rights
-to the content, which a tool may not claim on their behalf.
+gflow never accepts the modal on its own: accepting affirms the account owner holds the
+rights to the content, which a tool may not claim on their behalf. For video, the account
+owner records the acceptance in a profile with `gflow auth accept-upload-terms` (#1496),
+which writes the value below through ``write_video_consent``.
 """
 
 from __future__ import annotations
@@ -35,6 +37,23 @@ VIDEO_CONSENT_REMEDIATION = (
     "(an error, a quota notice, a re-login), that is the one blocking the upload. Nothing "
     "was spent; re-run when done."
 )
+
+
+#: Flow's own ``localStorage`` key for the video acceptance; ``"true"`` suppresses the
+#: dialog. Read once when the editor boots (2026-12-07 spike, #1496).
+VIDEO_CONSENT_KEY = "flow-video-upload-consent-dismissed"
+
+
+async def read_video_consent(page: Page) -> str | None:
+    """The key's value on the page's origin, ``None`` when it is absent."""
+    return await page.evaluate("k => window.localStorage.getItem(k)", VIDEO_CONSENT_KEY)
+
+
+async def write_video_consent(page: Page) -> None:
+    """Record the acceptance. There is deliberately no clear: an acceptance is never lost."""
+    await page.evaluate(
+        "([k, v]) => window.localStorage.setItem(k, v)", [VIDEO_CONSENT_KEY, "true"]
+    )
 
 
 async def consent_count(page: Page) -> int:

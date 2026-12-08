@@ -2210,3 +2210,36 @@ def test_extend_expectation_is_frozen() -> None:
     expect = mx.ExtendExpectation(media_id=MEDIA, workflow_id=WF, aspect=None)
     with pytest.raises(FrozenInstanceError):
         expect.duration = 6  # type: ignore[misc]
+
+
+class _StoragePage:
+    """``page.evaluate`` against an in-memory ``localStorage``; records every call."""
+
+    def __init__(self, store: dict[str, str] | None = None) -> None:
+        self.store = dict(store or {})
+        self.calls: list[tuple[str, Any]] = []
+
+    async def evaluate(self, script: str, arg: Any = None) -> Any:
+        self.calls.append((script, arg))
+        if "setItem" in script:
+            key, value = arg
+            self.store[key] = value
+            return None
+        return self.store.get(arg)
+
+
+@pytest.mark.asyncio
+async def test_the_video_consent_key_is_read_and_written_and_never_cleared() -> None:
+    """#1496: the account owner's acceptance is the string "true" under Flow's own key.
+    The adapter touches that key only, through getItem / setItem, and never clears it."""
+    from gflow_cli.api.transports import _mc_upload_consent as consent
+
+    page = _StoragePage({"other": "x"})
+    assert await consent.read_video_consent(page) is None  # type: ignore[arg-type]
+    await consent.write_video_consent(page)  # type: ignore[arg-type]
+    assert await consent.read_video_consent(page) == "true"  # type: ignore[arg-type]
+    assert page.store == {"other": "x", consent.VIDEO_CONSENT_KEY: "true"}
+    assert consent.VIDEO_CONSENT_KEY == "flow-video-upload-consent-dismissed"
+    for script, arg in page.calls:
+        assert "removeItem" not in script and "clear" not in script
+        assert consent.VIDEO_CONSENT_KEY in (arg if isinstance(arg, list) else [arg])
