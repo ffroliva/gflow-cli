@@ -11,18 +11,23 @@ This spike drives the SAME production attach functions ``run_video`` calls
 fresh page load and a fresh, distinct local image, so each is a fresh upload.
 
 Guards (zero credits):
-  * every ``batchexecute`` request except ``maseQ`` (never intercepted, so the upload path is
-    untouched) is routed through :func:`is_submit_request`; a generation submit is ABORTED
-    before it leaves the browser and the spike exits 3 at once;
+  * every ``batchexecute`` request except a pure ``maseQ`` upload (``rpcids`` exactly
+    ``maseQ``, never intercepted, so the upload path is untouched) goes through
+    :func:`should_abort`; a generation submit, an undecodable body or a guard error ABORTS the
+    request before it leaves the browser. The attempt in progress then finishes, and the run
+    stops after it with exit 3;
   * ``SubmitWatch`` (production) observes every attempt as a backstop;
-  * ``gflow credits user`` is read before and after the run; a drop or an unreadable balance
-    exits 4.
+  * an agent-only composer is refused before any attach, as production refuses it;
+  * ``gflow credits user`` is read before the run and, in a ``finally``, after it; a drop or
+    an unreadable balance exits 4.
 
     python scripts/dev/spike_719_attach_uploads.py --profile ffroliva \
         --project <id> --surface i2v --count 12 --large 2
 
 Writes JSONL to ``scripts/dev/_spike_out/`` (gitignored): one line per attempt with the
-surface, file size, maseQ sent/answered (+ seconds) and the error class/exit code if any.
+surface, file size, each maseQ (status and seconds, or the browser's failure text when the
+request was cancelled), the page navigations seen during the attempt, the media id, and the
+error class/exit code if any.
 """
 
 # ruff: noqa: E501
@@ -48,7 +53,6 @@ from gflow_cli.api.transports._mc_common import (  # noqa: E402
     UPLOAD_RPC,
     SubmitWatch,
     batch_rpcids,
-    url_rpcid,
     url_rpcids,
 )
 from gflow_cli.api.transports.migrated_composer import MigratedComposer  # noqa: E402
@@ -69,21 +73,46 @@ def is_submit_request(url: str, body: str) -> bool:
     return "aisandbox-pa.googleapis.com" in url and "generate" in url.lower()
 
 
+def is_upload_only(url: str) -> bool:
+    """A ``batchexecute`` call carrying the upload and nothing else (``%2C`` lists decoded)."""
+    return "batchexecute" in url and url_rpcids(url) == [UPLOAD_RPC]
+
+
 def routed(url: str) -> bool:
-    """Which URLs the guard intercepts: everything but the upload itself."""
+    """Which URLs the guard intercepts: everything but a pure upload."""
     if "batchexecute" in url:
-        return url_rpcid(url) != UPLOAD_RPC
+        return not is_upload_only(url)
     return "aisandbox-pa.googleapis.com" in url
 
 
+def should_abort(req: Any) -> bool:
+    """Fail closed: a submit, an unreadable body or any error in the check aborts."""
+    try:
+        return is_submit_request(str(req.url), req.post_data or "")
+    except Exception:  # noqa: BLE001 - the guard must never let a request through on error
+        return True
+
+
+class AgentOnlyComposerError(RuntimeError):
+    """The agent-only composer was served; production refuses local i2v/r2v there too."""
+
+
+def refuse_agent_only(kind: str) -> None:
+    if kind == "agent_only":
+        raise AgentOnlyComposerError("agent-only composer served; nothing attached")
+
+
 def read_credits(profile: str) -> int | None:
-    proc = subprocess.run(  # noqa: S603, S607 - fixed argv, uv on PATH
-        ["uv", "run", "gflow", "credits", "user", "--profile", profile, "--json"],  # noqa: S607 - uv on PATH
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(  # noqa: S603, S607 - fixed argv, uv on PATH
+            ["uv", "run", "gflow", "credits", "user", "--profile", profile, "--json"],  # noqa: S607 - uv on PATH
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
     try:
         data = json.loads(proc.stdout)
     except ValueError:
@@ -136,24 +165,35 @@ async def _session(profile: str, project: str, surface: str, images: list[Path],
 
         async def guard(route: Any) -> None:
             req = route.request
-            try:
-                body = req.post_data or ""
-            except UnicodeDecodeError:
-                body = ""
-            if is_submit_request(req.url, body):
-                submits.append(req.url[:160])
-                step("ABORT", f"submit-type request blocked: {req.url[:120]}")
+            if should_abort(req):
+                submits.append(str(req.url)[:160])
+                step("ABORT", f"request blocked by the submit guard: {str(req.url)[:120]}")
                 await route.abort()
                 return
             await route.continue_()
 
         await context.route(routed, guard)
 
+        navigations: list[float] = []
+
         def on_request(req: Any) -> None:
-            if url_rpcid(req.url) == UPLOAD_RPC:
+            if is_upload_only(req.url):
                 uploads.append(
-                    {"t_sent": time.monotonic(), "req": req, "status": None, "t_reply": None}
+                    {
+                        "t_sent": time.monotonic(),
+                        "req": req,
+                        "status": None,
+                        "t_reply": None,
+                        "failure": None,
+                    }
                 )
+
+        def on_request_failed(req: Any) -> None:
+            # a reload cancelling the upload must not read as "Flow never answered"
+            for u in uploads:
+                if u["req"] is req:
+                    u["failure"] = str(req.failure or "failed")[:200]
+                    u["t_reply"] = time.monotonic()
 
         def on_response(resp: Any) -> None:
             for u in uploads:
@@ -162,11 +202,19 @@ async def _session(profile: str, project: str, surface: str, images: list[Path],
 
         context.on("request", on_request)
         context.on("response", on_response)
+        context.on("requestfailed", on_request_failed)
         page = await context.new_page()
+        page.on(
+            "framenavigated",
+            lambda frame: (
+                navigations.append(time.monotonic()) if frame is page.main_frame else None
+            ),
+        )
         composer = MigratedComposer()
         failures = 0
         for n, path in enumerate(images):
             uploads.clear()
+            navigations.clear()
             request = GenerateVideoRequest(
                 prompt="spike 719 attach (never submitted)",
                 mode=mode,
@@ -187,6 +235,7 @@ async def _session(profile: str, project: str, surface: str, images: list[Path],
                     )
                     kind = await composer.ensure_editor_for(page, project, needs_classic=True)
                     rec["composer"] = kind
+                    refuse_agent_only(kind)
                     await composer.apply_video_settings(page, request)
                     if mode is Mode.I2V:
                         media_id, _ = await attach_video_frames(
@@ -196,7 +245,7 @@ async def _session(profile: str, project: str, surface: str, images: list[Path],
                         (media_id,) = await composer.attach_references(
                             page, project, request.reference_images
                         )
-                    rec.update(ok=True, media_id=bool(media_id))
+                    rec.update(ok=bool(media_id), media_id=media_id)
                 except Exception as exc:  # noqa: BLE001 - record every failure shape
                     failures += 1
                     rec.update(
@@ -212,10 +261,12 @@ async def _session(profile: str, project: str, surface: str, images: list[Path],
                 {
                     "status": u["status"],
                     "reply_s": round(u["t_reply"] - u["t_sent"], 2) if u["t_reply"] else None,
+                    "failure": u["failure"],
                     "body_bytes": len(u["req"].post_data_buffer or b""),
                 }
                 for u in uploads
             ]
+            rec["navigations_s"] = [round(t - start, 2) for t in navigations]
             with out.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
             step(
@@ -247,22 +298,25 @@ def main() -> int:
     if before is None:
         step("STOP", "credit balance unreadable before the run")
         return 4
-    images = make_images(out.parent / "719_images", args.surface, args.count, args.large)
-    rc = asyncio.run(_session(args.profile, args.project, args.surface, images, out))
-    after = read_credits(args.profile)
-    step("credits", f"after={after}")
-    with out.open("a", encoding="utf-8") as fh:
-        fh.write(
-            json.dumps(
-                {"summary": True, "credits_before": before, "credits_after": after, "rc": rc}
+    rc: int | None = None
+    try:
+        images = make_images(out.parent / "719_images", args.surface, args.count, args.large)
+        rc = asyncio.run(_session(args.profile, args.project, args.surface, images, out))
+    finally:  # the after-run balance is read on Ctrl-C and on errors too
+        after = read_credits(args.profile)
+        step("credits", f"after={after}")
+        with out.open("a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {"summary": True, "credits_before": before, "credits_after": after, "rc": rc}
+                )
+                + "\n"
             )
-            + "\n"
-        )
-    step("out", str(out))
+        step("out", str(out))
     if after is None or after < before:
         step("STOP", "credit balance dropped or unreadable after the run")
         return 4
-    return rc
+    return rc if rc is not None else 1
 
 
 if __name__ == "__main__":
