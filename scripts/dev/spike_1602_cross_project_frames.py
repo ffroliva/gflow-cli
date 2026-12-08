@@ -160,6 +160,37 @@ def should_abort(
         return True
 
 
+def option_index(options: list[str], token: str | None) -> int | None:
+    """Where ``token`` is among the picker's option tokens, or ``None``."""
+    return options.index(token) if token in options else None
+
+
+def allowed_drop(findings: dict[str, Any], *, allow_one_submit: bool) -> int:
+    """The balance drop a run may show: the quote of the one submit it sent, else 0."""
+    quote = findings.get("quote_before_send")
+    return quote if allow_one_submit and findings.get("sent_submits") and quote else 0
+
+
+def verdict(
+    findings: dict[str, Any], before: int, after: int | None, *, allow_one_submit: bool
+) -> int:
+    """Exit code: 4 for an unreadable balance or a drop beyond the allowance, 1 for an error."""
+    limit = allowed_drop(findings, allow_one_submit=allow_one_submit)
+    if after is None or before - after > limit:
+        step("STOP", f"credit balance dropped beyond {limit} or unreadable after the run")
+        return 4
+    return 1 if "error" in findings else 0
+
+
+def collect(a: Any, findings: dict[str, Any], session: Any) -> None:
+    """Run the session, recording a failure in ``findings`` instead of raising."""
+    try:
+        findings.update(asyncio.run(session(a)))
+    except Exception as exc:  # noqa: BLE001 - record the failure shape, then read credits
+        log.warning("spike_1602.session_failed", error=type(exc).__name__)
+        findings["error"] = f"{type(exc).__name__}: {str(exc)[:400]}"
+
+
 def redact(text: str, names: dict[str, str]) -> str:
     """Replace known ids with their role and every other UUID with ``<uuid>``."""
     for value, role in names.items():
@@ -446,9 +477,9 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
         ctrl_search = await _search(page, picker, a.source_caption)
         f["control"] = {
             "unfiltered": len(ctrl_all),
-            "unfiltered_has_source": src_token in ctrl_all,
+            "unfiltered_has_source": option_index(ctrl_all, src_token) is not None,
             "search": len(ctrl_search),
-            "search_has_source": src_token in ctrl_search,
+            "search_has_source": option_index(ctrl_search, src_token) is not None,
         }
         await page.keyboard.press("Escape")
 
@@ -463,10 +494,10 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
         searched = await _search(page, picker, a.source_caption)
         f["target"] = {
             "unfiltered": len(unfiltered),
-            "unfiltered_has_source": src_token in unfiltered,
+            "unfiltered_has_source": option_index(unfiltered, src_token) is not None,
             "unfiltered_in_target_grid": sum(t in tgt_tokens for t in unfiltered),
             "search": len(searched),
-            "search_has_source": src_token in searched,
+            "search_has_source": option_index(searched, src_token) is not None,
         }
         await picker.locator(PICKER_SEARCH).first.fill("")
         await page.wait_for_timeout(2500)
@@ -478,14 +509,15 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
             after = await _options(page)
             f["after_switch"] = {
                 "options": len(after),
-                "has_source": src_token in after,
+                "has_source": option_index(after, src_token) is not None,
                 "in_source_grid": sum(t in src_tokens for t in after),
                 "in_target_grid": sum(t in tgt_tokens for t in after),
             }
-            if src_token in after:
+            index = option_index(after, src_token)
+            if index is not None:
                 # Q3/Q2: click the foreign option under the STRICT guard.
                 state["phase"], state["strict"] = "pick_foreign", True
-                opt = page.locator(f"{PICKER} {PICKER_OPTION}").nth(after.index(src_token))
+                opt = page.locator(f"{PICKER} {PICKER_OPTION}").nth(index)
                 await opt.click(timeout=4000)
                 await page.wait_for_timeout(6000)
                 confirm = page.locator("button.detail-add-to-prompt-btn")
@@ -494,7 +526,7 @@ async def _session(a: argparse.Namespace) -> dict[str, Any]:  # noqa: PLR0915 - 
                     await page.wait_for_timeout(4000)
                 bound = [str(t) for t in await page.evaluate(_BOUND_ASBS_JS, BOUND_CHIP)]
                 f["bound_chips"] = len(bound)
-                bound_source = src_token in bound
+                bound_source = option_index(bound, src_token) is not None
                 f["bound_is_source_token"] = bound_source
         if not bound_source:
             await page.keyboard.press("Escape")
@@ -660,9 +692,7 @@ def main() -> int:
     findings: dict[str, Any] = {}
     t0 = time.monotonic()
     try:
-        findings = asyncio.run(_session(a))
-    except Exception as exc:  # noqa: BLE001 - record the failure shape, then read credits
-        findings["error"] = f"{type(exc).__name__}: {str(exc)[:400]}"
+        collect(a, findings, _session)
     finally:
         after = read_credits(a.profile)
         findings.update(
@@ -670,12 +700,7 @@ def main() -> int:
         )
         out.write_text(json.dumps(findings, indent=2), encoding="utf-8")
         step("out", str(out))
-    quote = findings.get("quote_before_send")
-    allowed_drop = quote if a.allow_one_submit and findings.get("sent_submits") and quote else 0
-    if after is None or before - after > allowed_drop:
-        step("STOP", f"credit balance dropped beyond {allowed_drop} or unreadable after the run")
-        return 4
-    return 1 if "error" in findings else 0
+    return verdict(findings, before, after, allow_one_submit=a.allow_one_submit)
 
 
 if __name__ == "__main__":
