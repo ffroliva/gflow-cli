@@ -39,6 +39,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
+
 _COUNTS_ENV = "GFLOW_MEASURE_READS_OUT"
 _FLOW_HOSTS = ("flow.google.com", "labs.google", "aisandbox-pa.googleapis.com")
 _STATIC_TYPES = frozenset({"script", "stylesheet", "image", "font", "media", "manifest"})
@@ -84,16 +86,20 @@ def classify(url: str, body: str | None = None, resource_type: str | None = None
 
 
 def _safely(count: Callable[[], None]) -> None:
-    """Run one counting step; a failure here must never break the command being measured."""
+    """Run one counting step; an unreadable request is reported, never raised into the command.
+
+    Expected: a body that is not text or not the expected JSON (``ValueError``, incl.
+    ``UnicodeDecodeError``; ``LookupError``; ``TypeError``) and a streamed httpx body that
+    has not been read (``httpx.RequestNotRead``). Anything else is a bug here and raises.
+    """
     try:
         count()
-    except Exception:  # noqa: BLE001, S110 - a missed count beats a broken command
-        pass
+    except (ValueError, LookupError, TypeError, httpx.RequestNotRead) as exc:
+        print(f"measure_flow_reads: request not counted ({type(exc).__name__})", file=sys.stderr)
 
 
 def _install(counts: Counter[str]) -> None:
     """Wrap the three seams every gflow request to Flow passes through."""
-    import httpx
     from playwright.async_api import APIRequestContext, BrowserType
 
     send = httpx.AsyncClient.send

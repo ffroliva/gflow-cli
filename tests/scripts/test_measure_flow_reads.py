@@ -104,7 +104,9 @@ async def test_a_wire_read_is_counted_by_rpc_id(
     assert counts == Counter({"direct get:flow.google.com/": 1, "direct batchexecute:nzlxg": 1})
 
 
-async def test_a_counting_failure_never_breaks_the_request(seams: None) -> None:
+async def test_a_counting_failure_never_breaks_the_request(
+    seams: None, capsys: pytest.CaptureFixture[str]
+) -> None:
     async def stream() -> AsyncIterator[bytes]:
         yield b"x"
 
@@ -116,6 +118,7 @@ async def test_a_counting_failure_never_breaks_the_request(seams: None) -> None:
         reply = await client.post(f"{_BE}?rpcids=nzlxg", content=stream())
     assert reply.text == "ok"
     assert counts == Counter()
+    assert "request not counted (RequestNotRead)" in capsys.readouterr().err
 
 
 async def test_the_request_api_is_counted(seams: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -165,7 +168,6 @@ async def test_a_browser_context_counts_flow_requests(
     context: Any = await BrowserType.launch_persistent_context(object(), "dir")  # type: ignore[arg-type]
     context.handler(_Request(f"{_BE}?rpcids=nzlxg", "fetch"))
     context.handler(_Request("https://flow.google.com/main.js", "script"))
-    context.handler(object())  # a malformed event is skipped, never raised into Playwright
     assert counts == Counter({"browser launches": 1, "browser batchexecute:nzlxg": 1})
 
 
