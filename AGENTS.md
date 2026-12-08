@@ -61,8 +61,9 @@ In v0.115.0:
 - **Measured request shapes go over direct HTTP.** Chrome starts headless only to mint the
   reCAPTCHA token (text-to-image, image-to-image with one in-project reference or one
   saved character, `gflow run` image rows without a reference, text-to-video at measured settings,
-  image-to-video from a local start frame, a 1080p or 720p video upscale; `serve` and `mcp run` follow the same rules).
-  An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process.
+  image-to-video from a local start frame, a 1080p or 720p video upscale, a 2K image upscale; `serve` and `mcp run` follow the same rules).
+  An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process
+  (an image upscale retries headed under `auto`).
 - **Two project surfaces can skip the browser.** With `GFLOW_CLI_WIRE_WRITES=1` (off by
   default), a standalone `gflow project create` sends Flow's create RPC (`jHPbke`) with no
   browser when Flow accepts it, under the default `direct_http` transport unless
@@ -77,13 +78,20 @@ In v0.115.0:
   direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
 - **`image upload --project`** uploads into an existing project with the same write and follows the
   `image i2i --ref` row: headless under `auto`, by decision (#1200).
-- **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
-  two accounts while headed passed (#1554).
-- **`video upscale` of a catalogued clip** (a workflow id, 16:9 or 9:16, any model) goes over
-  direct HTTP: 1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original
-  and the 270p GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). 4K goes
-  direct by decision, not measured (no Ultra account); a credit cap or a refusal before acceptance
-  keeps it on the menu. Other clips drive the download menu headless at 720p / 270p / 4K (#1554).
+- **`image upscale` goes over direct HTTP:** `SPrCad` with a token minted headless (2K measured on
+  two accounts, 0 credits; 4K by decision, not measured, #1592). One account refuses a headless
+  token for it, in the page and direct alike, so under `auto` a refusal is retried once headed; the
+  download menu (headed) remains for the kill switch and a request that could not be sent.
+- **`video upscale` of a clip with a workflow id and a 16:9 or 9:16 aspect** (from the local
+  catalog, or else from the project listing `Zzl0ze`, read with no browser while the direct read is on)
+  goes over direct HTTP:
+  1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original and the 270p
+  GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). With
+  `GFLOW_CLI_WIRE_READS` on, the token-free reads (270p, the 720p original, an export Flow already
+  holds) run with **no browser at all**, from the saved cookies (measured on two accounts,
+  2026-12-08). 4K goes direct by decision, not measured (no Ultra account); a credit cap or a
+  refusal before acceptance keeps it on the menu, and so does a clip resolved from the listing. Other clips drive the download menu headless at
+  720p / 270p / 4K (#1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.
 - **`video r2v` from one local image** drives Flow's composer in a headless browser under `auto`
@@ -93,7 +101,8 @@ In v0.115.0:
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run` with characters or instruction cards, other r2v, edit, end-frame i2v,
   1080p menu upscale, scene/character create, instructions,
   credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
-  instructions, scenes or `character create --face-prompt` yet in either mode, #639/#1587). Each was measured in #1554;
+  instructions or scenes yet in either mode, #639; `character create --face-prompt` runs there in Flow's
+  character editor, headed, #1587). Each was measured in #1554;
   the agent-only composer, recognised only after the page loads, runs in the browser the command
   launched and is unmeasured headless (no account is served it, #799).
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read

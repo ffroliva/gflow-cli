@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
+  flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
+  generates the face (and, with `--body-prompt`, the body) in Flow's character editor, then
+  sets the name, personality and voice. Image quota, no credits. `--model nanopro`,
+  `--format-prompt` and `--locale` are not driven there yet and exit 36 before anything is
+  created. The MCP tool `gflow_character_create` takes `face_prompt` and `body_prompt`
+  (refused under `GFLOW_MCP_NO_SPEND`); the CLI's `--model`, `--format-prompt` and `--locale`
+  stay CLI-only ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587), progress on
+  [#691](https://github.com/ffroliva/gflow-cli/issues/691)).
 - **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
   to make a talking-avatar video: a character with a voice, three reference-to-video takes from
   three camera angles, a lip-sync check per take, `gflow video assemble` to join them and
@@ -27,6 +36,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gflow video upscale` reads with no browser where no token is needed, and routes clips the
+  catalog lacks.** With `GFLOW_CLI_WIRE_READS` on (the default except on macOS; skipped while a
+  proxy is configured), the 270p GIF (`QZasKb`), the 720p original of a 720p clip (`as29s` and
+  a download) and a 1080p, 720p or 4K export Flow already holds (`jwpduf`, `as29s`) are read
+  with the profile's saved cookies before any browser starts; the `--json` and MCP result then
+  report `"visibility": null`. A clip absent from the local catalog, or catalogued without a
+  workflow id or aspect, is resolved from the project's listing (`Zzl0ze`, also read with no
+  browser): its current workflow and its aspect slot, so it takes the direct route instead of
+  the download menu (not at 4K, whose existing-export check keys on an unmeasured id). Anything
+  that needs a token runs the browser path as before; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides. The MCP tool `gflow_upscale_video` shares the change. Measured on two
+  accounts at 0 credits (`scripts/dev/spike_upscale_browserless_reads.py`). Flow offers no
+  square video (16:9 and 9:16 only, re-measured), so no square clip exists to route
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
 - **`gflow video upscale` goes over direct HTTP at every scale for a catalogued clip.** A clip
   the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or duration,
   skips the download menu: 1080p, and 720p of a clip below 720p, send Flow's export request
@@ -40,6 +62,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quote, and a 4K or 720p request Flow refuses before accepting it falls back to the menu; a request
   Flow accepted is never resent. The MCP tool `gflow_upscale_video` routes the same way
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **`gflow image upscale` goes over direct HTTP.** On flow.google.com, `--scale 2k` sends Flow's
+  upscale request (`SPrCad`) with a reCAPTCHA token minted in a headless browser and saves the
+  JPEG its reply carries, instead of clicking the image's download menu in a headed window.
+  Measured three times on each of two accounts at 0 credits; without a token Flow refuses the
+  request. One of the two accounts refuses a headless token for it and accepts a headed one, so
+  under `auto` a refused token is retried once in a headed browser. `--scale 4k` goes the same
+  way by decision, not measured (no Ultra account); a 4K request Flow refuses before upscaling
+  anything (an error frame or an HTTP 4xx), and a request refused as an invalid argument, fall
+  back to the download menu. A 2K request refused with a named reason is exit 22 and a throttle
+  is exit 4, both `charged: no`; any other 2K failure after the send is a free rerun. The saved
+  image's long edge is checked against the scale (2K at least 2000 px, 4K more than 3000 px,
+  [#1894](https://github.com/ffroliva/gflow-cli/issues/1894)). A request that could not be sent
+  falls back to the menu, and one that was sent is never resent; the kill switch, a proxy and labs.google keep the
+  menu. `--json` and the MCP tool `gflow_upscale_image` now report the route taken (`direct` or
+  `ui`) instead of always `ui` ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)).
 - **The short video model aliases `omni` and `flash` select Omni 1.2 Flash.** Flow retires
   Omni 1.1 Flash on 2026-12-07, so `omni` and `flash` (accepted over MCP `model` and in movie
   manifests) now resolve to `omni_1_2_flash` instead of `omni_flash`. Omni 1.2 Flash offers
@@ -76,6 +113,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps only successful clips and passes over a disabled download control or menu item, now
   that #1868 reports the former as exit 23. The direct upscale tests report each candidate's
   problem detail. No product behaviour changed.
+- **A project rename no longer waits 120 s and exits 7 when Flow drops the typed title
+  ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** On flow.google.com, when Flow's
+  bonus-credit promo appears between typing the title and pressing Enter, the promo and its
+  close take focus from the title field. Flow then reverts the edit, so Enter sends no rename
+  request. gflow waited 120 s for a reply that could not come, then exited 7 (`o8DA4 request
+  sent: no`). `gflow project create --name` and the commands that create a titled project could
+  also report Flow's default title instead of the requested one. gflow now watches for the
+  rename request after Enter. If none leaves the page within 2 s, it closes the promo and types
+  the title again, for up to three attempts. It never types again once a request has left. If
+  no attempt sends a request, gflow reads the saved title back at once instead of waiting
+  120 s. This affects `gflow project create` and `gflow project
+  rename`, their MCP twins, and the commands that create a project for a generation.
 - **A crashed nightly canary run no longer resets the failure streak
   ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** A RED whose pytest process
   crashed records no failing test, and it overwrote the previous night's failure fingerprint

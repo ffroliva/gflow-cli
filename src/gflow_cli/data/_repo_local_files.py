@@ -269,7 +269,7 @@ class LocalFilesRepo(RepositoryBase):
             WHERE flow_project_id = ?
               AND mode = 'character'
               AND status = 'started'
-              AND COALESCE(json_extract(metadata_json, '$.source'), '') != 'files'
+              AND json_extract(metadata_json, '$.source') IS NULL
             ORDER BY started_at DESC
             """,
             (flow_project_id,),

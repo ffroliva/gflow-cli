@@ -294,10 +294,19 @@ gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 Upscale a **platform-generated** image to 2K or 4K (the same 1K/2K/4K options Flow's
 download menu offers) and save it locally. Uploaded images are not supported.
 
-> **When Flow serves `flow.google.com` (#639):** gflow drives the image detail view's download
-> menu, which answers on the `SPrCad` batchexecute wire with the upscaled JPEG. When Chrome
-> drops that reply, gflow takes the same JPEG from the page's own download (#1027). Verified for 2K
-> on 2026-10-07; 4K was seen only as a disabled option (exit 22) on the account used.
+> **When Flow serves `flow.google.com` (#639):** gflow sends Flow's upscale request (`SPrCad`)
+> over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
+> reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
+> refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
+> 4K request Flow refuses before upscaling anything (an error frame or an HTTP 4xx), and a 2K
+> request it refuses as an invalid argument, fall back to the download menu, which reports a
+> disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
+> throttle (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) is exit 4, `retry_after`; both are
+> `charged: no`. `--json` reports the route taken (`direct` or `ui`).
+>
+> The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
+> request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG
+> from the page's own download (#1027).
 
 ```text
 gflow image upscale MEDIA_ID --scale 2k|4k [OPTIONS]
@@ -569,7 +578,8 @@ gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p --json
 ```
 
 With `--json`, a saved export prints `{"status": "ok", "media_id", "project_id", "scale",
-"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`), the
+"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`;
+`visibility` is the browser's launch mode, `null` when the file was read with no browser), the
 same fields `gflow_upscale_video` returns. A failure prints `{"status": "fail", "error": {...}}`
 with the exit code, `charged` and `next_action`, so a refused 1080p export reads `charged: "no"`,
 `next_action: "wait"`, exit 10 ([ERRORS](ERRORS.md)).
@@ -599,6 +609,16 @@ Notes:
   not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.
+- **No browser for the token-free reads** (#1554): with `GFLOW_CLI_WIRE_READS` on (the default
+  except on macOS; skipped while a proxy is configured), the 270p GIF, the 720p original of a
+  720p clip and a 1080p, 720p or 4K export Flow already holds are read with the profile's saved
+  cookies before any browser starts. A clip the catalog lacks (pass `--project`), or holds
+  without a workflow id or aspect, is resolved from the project's listing the same way and then
+  takes the direct route below, except at 4K, which keeps the download menu (the check for an
+  existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
+  Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
+  fallbacks of the default rule run in the browser. Anything that needs a token runs the
+  browser path; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides.
 - **Direct HTTP for a catalogued clip** ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
@@ -1503,7 +1523,11 @@ On `flow.google.com`, a project can keep a title other than the one requested. A
 created project continues under Flow's title when the title reply is unavailable and gflow
 can still verify the project, or when the reply names another title and a readback
 confirms it. A standalone `project rename` continues only in the second case; a rename
-whose reply is lost still requires confirmation of the requested title. The command warns
+whose reply is lost still requires confirmation of the requested title. If Flow reverts the
+typed title before Enter (its bonus-credit promo can take focus from the title field), Enter
+sends no rename request. gflow then types the title again, for up to three attempts, and never
+once a request has left. If no attempt sends one, it reads the saved title back at once. The
+command warns
 about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
 "message": ...}`. Every command that creates a project under a requested title reports it:
@@ -2030,12 +2054,14 @@ design + wire protocol: [CHARACTER](CHARACTER.md). Every subcommand takes
 
 ### `gflow character create`
 
-> ⚠️ **Costs credits with `--face-prompt`.** The prompt-generated `create` runs **two paid image generations**: a face
-> reference (slot 0), then a front/side/back triptych body (slot 1) seeded by
-> that face. It runs as a **persist-before-spend, crash-recoverable saga** — the
-> entity id and workflow rows are recorded before the credited generation, so a
-> crashed run is recoverable. Generation requires a Chrome-strategy profile.
-> `--image` / `--body-image` generates nothing and spends no credits (see below).
+> ⚠️ **Spends image quota with `--face-prompt`.** The prompt-generated `create` runs **two image
+> generations**: a face reference (slot 0), then a front/side/back triptych body (slot 1).
+> On an account served flow.google.com they are driven in Flow's character editor and cost
+> image quota, no credits (see below). With `GFLOW_CLI_FLOW_HOST=labs.google` the labs path
+> runs as a **persist-before-spend, crash-recoverable saga** — the entity id and workflow
+> rows are recorded before the generation, so a crashed run is recoverable. Generation
+> requires a Chrome-strategy profile. `--image` / `--body-image` generates nothing and
+> spends neither (see below).
 
 ```text
 gflow character create [OPTIONS]
@@ -2091,7 +2117,23 @@ ported yet ([#639](https://github.com/ffroliva/gflow-cli/issues/639)).
 gflow character create --project <id> --name "Nora"   --image ./nora-face.png --body-image ./nora-body.png --voice Aoede
 ```
 
-There is **no aspect-ratio control** for characters. With `--face-prompt`, generated images are
+**From prompts on flow.google.com (`--face-prompt`).** On an account served flow.google.com,
+gflow types `--face-prompt` into the character editor's draft page and clicks generate:
+Flow creates the character and generates its face (Flow's default model, `nano2`). With
+`--body-prompt` it then generates the body into slot 1 from the same triptych instruction,
+and sets the name, personality and voice as `--image` does. Image quota, no credits.
+`--model nanopro`, `--format-prompt` and `--locale` are not driven in that editor yet and
+are refused before anything is created (exit 36, `charged: no`,
+[#1587](https://github.com/ffroliva/gflow-cli/issues/1587)). There is no resume saga on this
+path: a failure after the character is created names its entity id when it is known, is
+marked not retryable, and gflow deletes nothing. The MCP twin is `gflow_character_create`
+with `face_prompt` / `body_prompt`.
+
+```bash
+gflow character create --project <id> --name "Nora" --face-prompt "a calm studio portrait" --body-prompt "red wool coat" --voice Aoede
+```
+
+There is **no aspect-ratio control** for characters. On the labs path, generated images are
 **downloaded** to local (or cloud) storage; the signed `fifeUrl` is used only at
 download time and never persisted. The result reports the entity id, the bound
 workflow ids, and each saved slot's local path (face, body).
@@ -2099,11 +2141,11 @@ workflow ids, and each saved slot's local path (face, body).
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends
 face (and body) image quota again. Check with `gflow character list` before re-running,
-and remove a duplicate with `gflow character rm`. On the prompt-generated path, what *is*
+and remove a duplicate with `gflow character rm`. On the labs prompt-generated path, what *is*
 guaranteed is **resume after an interrupted run**: if a create is killed mid-saga, the next run with the same name
 picks up the recorded entity instead of minting a second one, so a crash costs no extra
-quota. The `--image` path has no resume: a failure after the portrait upload is not
-retryable, so check `gflow character list` before re-running.
+quota. The flow.google.com paths (`--image`, and `--face-prompt` in the editor) have no
+resume: a failure after the character is created is not retryable, so check `gflow character list` before re-running.
 
 ### `gflow character list`
 

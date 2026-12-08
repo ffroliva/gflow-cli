@@ -367,11 +367,12 @@ def upscale_result(
     scale: str,
     target: Any,
     route: str,
-    visibility: str,
+    visibility: str | None,
 ) -> dict[str, Any]:
     """The result of ``image upscale`` / ``video upscale``, shared by ``--json`` and MCP.
 
-    ``route`` is the route taken (``direct`` or ``ui``); ``bytes`` is 0 for a cloud target.
+    ``route`` is the route taken (``direct`` or ``ui``); ``visibility`` is the browser's launch
+    mode, ``None`` when no browser ran; ``bytes`` is 0 for a cloud target.
     """
     from pathlib import Path
 

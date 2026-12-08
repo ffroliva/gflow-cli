@@ -34,13 +34,13 @@ Use `gflow generations list images` or `videos` to find a media ID, `generations
 
 ## 2. Generation Modes, Frames, References, and Characters
 
-**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
+**How a generation runs.** Measured request shapes (text-to-image, image-to-image with one in-project reference or one saved character, `gflow run` image rows without a reference, text-to-video at measured settings, image-to-video from a local start frame, 1080p video upscale, 2K image upscale) go over direct HTTP: Chrome starts headless only to mint the reCAPTCHA token, and the request leaves without driving Flow's UI. Other shapes drive Flow's UI, headless where measured and headed otherwise ([BROWSER_MODES](BROWSER_MODES.md)). Every result reports `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`; `GFLOW_CLI_BROWSER_VISIBILITY=auto|headless|headed` overrides the mode.
 
 ### Images
 - **Modes:** `image t2i` (text-to-image), `image i2i` (image-to-image with `--ref`), `image generate` (bridge verb resolving to `t2i` or `i2i`), or MCP `gflow_generate_image`.
 - **Aspects:** `1:1`, `9:16`, `16:9`, `4:3`, `3:4`. **Count:** `1–4` per call.
 - **Partial saves (CLI exit `80`):** if `--count > 1` saves some images before a download fails, CLI exits `80` (`partial: true`, `missing_media_ids: [...]`) and MCP returns `completed` with `missing_media_ids`; save missing images from the Flow project (`gflow download` / `gflow_download_media` currently recover videos only). `movie run` exits `80` when some scenes' clips are on disk and others are not; a re-run downloads the billed ones without a new generation (#1717). A run stopped by `--fail-fast` or the credit cap exits with that error's code instead.
-- **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; runs in a headed Chrome session by default).
+- **Image upscale:** `image upscale` / `gflow_upscale_image` (`2k` or Ultra-gated `4k`; over direct HTTP with a reCAPTCHA token minted in a headless browser, #1592).
 
 ### Videos
 - **Modes:** `video t2v` (text-to-video), `video i2v` (start frame + optional `--end-frame`), `video r2v` (reference-to-video via `--ref` / saved characters), `video generate` (bridge verb), `video extend`, `video edit`, `video chain`, or MCP `gflow_generate_video` / `gflow_extend_video` / `gflow_edit_video`; a multi-scene manifest runs with `gflow movie run` or MCP `gflow_movie_run`.
@@ -63,9 +63,9 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 
 ## 3. Credits, Quotas, and Spend Safety
 
-- **What spends Veo credits:** Veo/Omni video generations (`t2v`, `i2v`, `r2v`, `extend`, `edit`, `chain`), `character create --face-prompt`, and `4k` video upscales (`video upscale --scale 4k`, Ultra only).
+- **What spends Veo credits:** Veo/Omni video generations (`t2v`, `i2v`, `r2v`, `extend`, `edit`, `chain`), and `4k` video upscales (`video upscale --scale 4k`, Ultra only).
 - **What spends 0 Flow credits:**
-  - **Images (`t2i`, `i2i`, `2k` upscale):** draw from a per-model daily image quota, not Veo credits.
+  - **Images (`t2i`, `i2i`, `2k` upscale, `character create --face-prompt`):** draw from a per-model daily image quota, not Veo credits.
   - **Free utilities:** `auth status|renew`, `credits user|list`, `models`, `capabilities`, `docs`, `data list|stats|download`, `media trash|restore`, `scene create --out-file`, `instructions`, `character create --image`, `video upscale` (`720p`/`1080p`/`270p`), `video assemble`, `video captions`, `video transcribe`, `voice tts`.
 - **Pre-submit credit cap:** pass `--max-credits N` (`max_credits` on MCP, or env `GFLOW_CLI_MAX_CREDITS`) on billed video commands to inspect Flow's quote before submit. Unreadable or over-cap quotes abort pre-submit with exit `45` (`CreditCapExceededError`, `charged: no`).
 - **No-spend MCP mode:** running `gflow mcp run --no-spend` (or `GFLOW_MCP_NO_SPEND=1`) unregisters the credit-spending tools (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`). `gflow_upscale_image` stays registered for `2k`, which uses the image quota and spends zero Flow credits. It refuses `4k` before opening a browser because the credit cost is unknown.

@@ -595,7 +595,7 @@ async def _run_upscale(
                 project_id=project_id,
                 scale=scale_label,
                 target=target,
-                route=Route.UI.value,  # an image upscale has no direct route
+                route=client.upscale_route.value,  # the route taken (#1592)
                 visibility=client.visibility.value,
             )
         )
