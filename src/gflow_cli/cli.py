@@ -415,7 +415,10 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
 @click.option(
     "--url",
     default=None,
-    help="Initial https:// URL to open (defaults to Google Flow).",
+    help=(
+        "Initial https:// URL to open (defaults to Flow's labs URL, "
+        "which redirects to flow.google.com)."
+    ),
 )
 def auth_open(profile: str | None, browser: str, url: str | None) -> None:
     """Open an existing profile's browser for manual steps without auto-closing."""
@@ -432,6 +435,13 @@ def auth_open(profile: str | None, browser: str, url: str | None) -> None:
         if e.remediation_hint:
             console.print(f"[dim]{escape(e.remediation_hint)}[/dim]")
         sys.exit(exit_code_for(e))
+    except Exception as e:
+        from gflow_cli.data.redaction import scrub_secrets
+
+        console.print(
+            f"[red]Unexpected error opening browser: {escape(scrub_secrets(str(e)))}[/red]"
+        )
+        sys.exit(1)
     if result.clean_teardown:
         console.print(
             f"[green]Browser closed.[/green] Profile released: {escape(str(result.profile_dir))}"

@@ -474,21 +474,16 @@ def installed_chromium_version(engine: BrowserEngine | None = None) -> str | Non
     """
     try:
         registry_path = _engine_package_dir(engine) / "driver" / "package" / "browsers.json"
-        raw: object = json.loads(registry_path.read_text(encoding="utf-8"))
-    except (ImportError, OSError, ValueError):
+    except ImportError:
         return None
-    if not isinstance(raw, dict):
-        return None
-    registry = cast("dict[str, object]", raw)
-    browsers = registry.get("browsers")
-    if not isinstance(browsers, list):
-        return None
-    for item in cast("list[object]", browsers):
-        if isinstance(item, dict):
-            entry = cast("dict[str, object]", item)
-            if entry.get("name") == "chromium":
-                version = entry.get("browserVersion")
+    try:
+        registry = json.loads(registry_path.read_text(encoding="utf-8"))
+        for browser in registry.get("browsers", []):
+            if browser.get("name") == "chromium":
+                version = browser.get("browserVersion")
                 return str(version) if version else None
+    except Exception:  # noqa: BLE001 — best-effort by contract; any failure → None
+        return None
     return None
 
 
@@ -523,10 +518,7 @@ def ensure_profile_engine_compatible(
     if channel is not None:
         return
     profile_version = profile_last_version(profile_dir)
-    # Call zero-arg form when engine is None so existing 0-arg monkeypatches stay valid.
-    engine_version = (
-        installed_chromium_version() if engine is None else installed_chromium_version(engine)
-    )
+    engine_version = installed_chromium_version(engine)
     if profile_version is None or engine_version is None:
         return
     profile_major = _major_version(profile_version)

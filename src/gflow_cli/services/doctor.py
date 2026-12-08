@@ -688,8 +688,9 @@ _COMPOSER_NOTES: dict[str, tuple[Severity, str]] = {
     ),
     "unknown": (
         "warn",
-        "no known composer rendered; run `gflow auth open --profile <name>`, open the"
-        " project in that browser, close it, then re-run: gflow doctor --composer PROJECT_ID",
+        "no known composer rendered; ask the account owner to run"
+        " `gflow auth open --profile <name>`, open the project in that browser,"
+        " close it, then re-run: gflow doctor --composer PROJECT_ID",
     ),
 }
 

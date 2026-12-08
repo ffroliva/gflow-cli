@@ -130,20 +130,17 @@ def _attach_close_listener(ctx: Any) -> asyncio.Event:
     def _on_close(*_args: object) -> None:
         closed.set()
 
-    on_fn = getattr(ctx, "on", None)
-    if callable(on_fn):
-        on_fn("close", _on_close)
+    ctx.on("close", _on_close)
     return closed
 
 
-async def _wait_until_context_closed(ctx: Any, closed: asyncio.Event | None = None) -> None:
+async def _wait_until_context_closed(ctx: Any, closed: asyncio.Event) -> None:
     """Suspend until the user closes the browser window or all pages close."""
-    event = closed if closed is not None else _attach_close_listener(ctx)
-    while not event.is_set():
+    while not closed.is_set():
         if not ctx.pages:
             break
         try:
-            await asyncio.wait_for(event.wait(), timeout=0.5)
+            await asyncio.wait_for(closed.wait(), timeout=0.5)
         except TimeoutError:
             continue
 
@@ -224,16 +221,19 @@ async def open_profile_browser(
     settings = get_settings()
     _validate_profile_boundary(profile_dir, settings)
     if not profile_dir.exists():
+        profile_name = profile_dir.name.removeprefix("profile_") or profile_dir.name
         raise AuthMissingError(
             f"Profile directory {profile_dir} does not exist.",
-            remediation_hint="Run `gflow auth login` to create a profile first.",
+            remediation_hint=(
+                f"Run `gflow auth login --profile {profile_name}` to create a profile first."
+            ),
         )
 
-    target_url = _validate_open_url(url or DEFAULT_OPEN_URL)
+    target_url = _validate_open_url(DEFAULT_OPEN_URL if url is None else url)
     display_url = _sanitize_url_for_display(target_url)
-    channel = _resolve_open_channel(profile_dir, browser)
 
     async with ProfileLease(profile_dir):
+        channel = _resolve_open_channel(profile_dir, browser)
         ensure_profile_engine_compatible(
             profile_dir,
             channel,

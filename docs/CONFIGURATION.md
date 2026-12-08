@@ -452,7 +452,7 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
 **What:** Whether the browser gflow launches for a Flow command is headless or headed (visible).
-`auth login` is always headed.
+`auth login`, `auth open`, and `auth accept-upload-terms` are always headed.
 **Values:** `auto` | `headless` | `headed`
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
@@ -556,7 +556,7 @@ Measurement script: `scripts/dev/spike_offscreen_window.py`.
 ### `GFLOW_CLI_BROWSER_PROXY`
 
 **What:** A proxy for every browser gflow launches: generation (CLI and MCP),
-`gflow auth login`, `auth renew` and the session check behind `auth status`
+`gflow auth login`, `auth open`, `auth renew` and the session check behind `auth status`
 ([#1036](https://github.com/ffroliva/gflow-cli/issues/1036)).
 **Values:** `http://host:port` | `https://host:port` | `socks5://host:port`; the port is
 required, and credentials (`user:pass@`) are refused, see below

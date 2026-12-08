@@ -477,7 +477,7 @@ def test_browsers_missing_flags_when_no_chromium(
     healthy_doctor_env: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("gflow_cli.browser_manager.installed_chromium_version", lambda: None)
+    monkeypatch.setattr("gflow_cli.browser_manager.installed_chromium_version", lambda *_args: None)
     flagged = _flagged(run_all(_clean_db(tmp_path), get_settings()), "env.browsers_missing")
     assert flagged
     assert flagged[0].severity == "warn"

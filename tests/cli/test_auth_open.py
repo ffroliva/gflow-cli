@@ -130,3 +130,25 @@ def test_auth_open_keyboard_interrupt_exits_130(monkeypatch: pytest.MonkeyPatch)
 
     assert result.exit_code == 130
     assert "profile lock released" in result.output
+
+
+def test_auth_open_unexpected_launch_error_prints_one_line_and_exits_1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _make_profile("default")
+    monkeypatch.setattr(
+        "gflow_cli.auth.open_browser",
+        AsyncMock(
+            side_effect=RuntimeError(
+                "Missing X server or $DISPLAY (https://user:s3cret@flow.google.com/)"
+            )
+        ),
+    )
+
+    result = CliRunner().invoke(main, ["auth", "open"])
+
+    assert result.exit_code == 1
+    assert "Unexpected error opening browser:" in result.output
+    assert "Missing X server or $DISPLAY" in result.output
+    assert "s3cret" not in result.output
+    assert "Traceback" not in result.output

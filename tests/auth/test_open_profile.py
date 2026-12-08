@@ -197,8 +197,7 @@ class TestWaitUntilContextClosed:
     async def test_returns_when_pages_become_empty(self) -> None:
         ctx = MagicMock(name="ctx")
         ctx.pages = []
-        ctx.on = MagicMock()
-        await _wait_until_context_closed(ctx)
+        await _wait_until_context_closed(ctx, asyncio.Event())
 
 
 class TestOpenProfileBrowser:
@@ -220,8 +219,18 @@ class TestOpenProfileBrowser:
         missing = home / "profile_missing"
         with patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings:
             mock_settings.return_value.home = home
-            with pytest.raises(AuthMissingError, match="does not exist"):
+            with pytest.raises(AuthMissingError, match="does not exist") as caught:
                 await open_profile_browser(missing)
+        assert "gflow auth login --profile missing" in (caught.value.remediation_hint or "")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("empty_url", ["", "   "])
+    async def test_rejects_empty_or_whitespace_url(self, tmp_path: Path, empty_url: str) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        with patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings:
+            mock_settings.return_value.home = home
+            with pytest.raises(ConfigurationError, match="https://"):
+                await open_profile_browser(pdir, url=empty_url)
 
     @pytest.mark.asyncio
     async def test_opens_chrome_profile_waits_for_close_and_releases_lease_in_order(
@@ -503,6 +512,12 @@ class TestOpenProfileBrowser:
             await asyncio.sleep(0.05)
             assert not task.done()
             ctx.close.assert_not_awaited()
+            with (
+                patch("gflow_cli.profile_lease._registry", {}),
+                pytest.raises(ProfileLockedError),
+                ProfileLease(pdir),
+            ):
+                pass
 
             ctx.fire_close()
             returned = await asyncio.wait_for(task, timeout=1.0)
@@ -624,3 +639,34 @@ class TestOpenProfileBrowser:
             assert leaked not in failed["url"]
             assert leaked not in failed["error"]
             assert leaked not in rendered
+
+    @pytest.mark.asyncio
+    async def test_resolves_channel_after_acquiring_profile_lease(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap, pw, _ctx, _page = _build_fake_playwright(auto_close_after_goto=True)
+        orig_acquire = ProfileLease.acquire
+
+        def acquire_and_upgrade_strategy(self: ProfileLease) -> ProfileLease:
+            acquired = orig_acquire(self)
+            (pdir / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
+            return acquired
+
+        monkeypatch.setattr(ProfileLease, "acquire", acquire_and_upgrade_strategy)
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch(
+                "gflow_cli.auth.open_profile.is_playwright_chrome_channel_available",
+                return_value=True,
+            ),
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            await open_profile_browser(pdir, browser="auto")
+
+        assert pw.chromium.launch_persistent_context.call_args.kwargs["channel"] == "chrome"
