@@ -12,6 +12,8 @@ import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from gflow_cli.errors import MediaUploadRejectedError, UploadConsentRequiredError
+
 if TYPE_CHECKING:
     from playwright.async_api import Page
 
@@ -38,6 +40,30 @@ VIDEO_CONSENT_REMEDIATION = (
     "carry over. If a different dialog is open instead (an error, a quota notice, a "
     "re-login), that is the one blocking the upload. Nothing was spent."
 )
+
+
+#: A timeout where no upload request left the page and no dialog opened: nothing reached
+#: Flow and nothing blocks the next attempt, so it is re-run (#1914).
+UNSENT_UPLOAD_REMEDIATION = (
+    "No upload request left the page and nothing on the page held it, so nothing reached "
+    "Flow: re-run the command. Nothing was spent."
+)
+
+
+def blocked_upload(
+    consent: bool, blocked: str, *, route: str, noun: str
+) -> MediaUploadRejectedError:
+    """Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496).
+
+    Both ask for the account owner's acceptance, so both read ``next_action: "consent"``.
+    """
+    error = UploadConsentRequiredError if consent else MediaUploadRejectedError
+    return error(
+        detail=f"migrated host: {blocked} (host=migrated)",
+        route=route,
+        remediation_hint=upload_terms_remediation(noun),
+        next_action="consent",
+    )
 
 
 #: Flow's own ``localStorage`` key for the video acceptance; ``"true"`` suppresses the

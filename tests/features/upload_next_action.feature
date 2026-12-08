@@ -33,9 +33,10 @@ Feature: a failed upload on flow.google.com names the action its cause needs (#1
   Scenario Outline: a video upload fault names its next action
     Given the editor of an existing project where <fault>
     When a video upload runs
-    Then it fails with exit 27, next_action "reconcile" and retryable false
+    Then it fails with exit 27, next_action "<action>" and retryable <retryable>
 
     Examples:
-      | fault                                     |
-      | the reply to the sent upload is withheld  |
-      | Flow's 200 reply carries no media id      |
+      | fault                                     | action    | retryable |
+      | the file chooser is handed nothing        | retry     | true      |
+      | the reply to the sent upload is withheld  | reconcile | false     |
+      | Flow's 200 reply carries no media id      | reconcile | false     |

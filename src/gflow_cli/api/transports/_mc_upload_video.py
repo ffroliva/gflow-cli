@@ -39,6 +39,13 @@ VIDEO_UPLOAD_PATH_MARKER = "/upload/v1/flow/upload/video/"
 #: Upload budget = base + size / rate. The rate is deliberately conservative (1 MiB/s),
 #: so a 1 GB clip (the cap) is given ~19 minutes rather than a fixed 3 that only fits a
 #: fast link.
+#: The name is the user's own file stem, so an older clip under it is not this upload.
+_RECONCILE_CLIP = (
+    "The clip may already be in the project: check the project for a clip named in this "
+    "error added by this run (an earlier clip with the same name does not count). If it "
+    "is there, pass its media id instead of the file; if it is absent, re-run. Nothing "
+    "was spent."
+)
 VIDEO_UPLOAD_BASE_S = 120.0
 VIDEO_UPLOAD_BYTES_PER_S = 1024 * 1024
 
@@ -157,16 +164,14 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         is_upload_url=lambda url: VIDEO_UPLOAD_PATH_MARKER in url,
         read_reply=_read_video_reply,
         timeout_s=video_upload_timeout_s(video_path.stat().st_size),
-        upload_name=video_path.name,
+        upload_name=video_path.stem,  # Flow lists an uploaded video by its stem
         noun="video",
         request_name="video upload",
         reply_from="Flow video upload",
         route=route,
         timeout_hint=(
-            "If nothing left the page, check flow.google.com for a one-time video "
-            "upload-terms confirmation dialog or file-type notice. If the request left "
-            "the page, the link may be slower than the budget allows: check the project "
-            "for the clip, then re-run if it is absent. Nothing was spent."
+            "The request left the page and Flow did not answer in time; the link may be "
+            f"slower than the budget allows. {_RECONCILE_CLIP}"
         ),
     )
     ids = _parse_upload_reply(raw or "", project_id=project_id)
@@ -174,15 +179,13 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         raise MediaUploadRejectedError(
             detail=(
                 "migrated host: Flow video upload answered 200 without mediaId/workflowId "
-                f"(upload={video_path.name})"
+                f'(upload="{video_path.stem}")'
             ),
             status=200,
             route=route,
             next_action="reconcile",  # Flow may have stored the clip (#1914)
             remediation_hint=(
-                "Flow answered the upload without ids gflow can bind, so the clip may already "
-                "be in the project: check the project for the upload named in this error, then "
-                "re-run if it is absent. Nothing was spent."
+                f"Flow answered the upload without ids gflow can bind. {_RECONCILE_CLIP}"
             ),
         )
     log.info("migrated.video_uploaded", media_id=ids[0], status=200)

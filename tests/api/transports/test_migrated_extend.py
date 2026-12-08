@@ -1900,7 +1900,7 @@ async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait
     # #1914: a sent clip may be stored, so the hint matches next_action "reconcile".
     assert caught.value.resolved_next_action() == "reconcile"
     assert "check the project" in caught.value.remediation_hint
-    assert "(upload=clip.mp4)" in str(caught.value)
+    assert '(upload="clip")' in str(caught.value)  # Flow lists a video by its stem
 
 
 @pytest.mark.asyncio
@@ -2164,7 +2164,7 @@ async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: An
     with pytest.raises(MediaUploadRejectedError) as caught:
         await uv.upload_video(_UploadPage(incomplete), PID, clip)  # type: ignore[arg-type]
     assert caught.value.detail == (
-        "migrated host: Flow video upload answered 200 without mediaId/workflowId (upload=clip.mp4)"
+        'migrated host: Flow video upload answered 200 without mediaId/workflowId (upload="clip")'
     )
     assert caught.value.status == 200
     assert caught.value.route == "flow:upload/video"
@@ -2174,8 +2174,11 @@ async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: An
     err = caught.value
     outcome = (err.charged, err.resolved_next_action(), is_retryable(err))
     assert outcome == ("no", "reconcile", False)
-    assert "(upload=clip.mp4)" in str(err)
+    assert '(upload="clip")' in str(err)
     assert "check the project" in err.remediation_hint
+    # The name is the user's own, so an older clip under it is not this upload (#1917).
+    assert "earlier" in err.remediation_hint
+    assert "media id" in err.remediation_hint
     assert "ffmpeg" not in err.remediation_hint
 
 

@@ -513,8 +513,9 @@ class FakeFileChooser:
             "no_id": ["CAE", 1],
             "project_first": [PROJ_UUID, MEDIA_UP, "CAE"],
         }
-        if reply == "declined":  # Flow's own refusal, measured 2026-10-20 (#755)
-            refusal = [["wrb.fr", "maseQ", None, None, None, [3], "generic"]]
+        if str(reply).startswith("declined"):  # Flow's refusal, measured 2026-10-20 (#755)
+            code = int(str(reply).partition(":")[2] or 3)  # "declined:8": another gRPC code
+            refusal = [["wrb.fr", "maseQ", None, None, None, [code], "generic"]]
             text = ")]}'\n\n10\n" + json.dumps(refusal) + "\n"
             self.page._fire_response(FakeResponse(_batch_url("maseQ"), text, 200))
             return
@@ -2612,6 +2613,10 @@ async def test_attach_names_the_one_time_terms_dialog_when_one_opens(
     # The wrong advice this replaces must not survive on this branch.
     assert "re-encoding" not in ei.value.remediation_hint
     assert ei.value.route == "batchexecute:maseQ"
+    # Not Flow's own consent element, so exit 27; the hint asks for the owner's acceptance,
+    # and next_action says the same (#1917).
+    assert type(ei.value) is MediaUploadRejectedError
+    assert ei.value.resolved_next_action() == "consent"
 
 
 async def test_attach_does_not_blame_a_dialog_that_was_already_open(
@@ -2734,6 +2739,9 @@ async def test_attach_refuses_when_the_first_id_in_the_reply_is_the_project(
         ("no_id", "reconcile"),  # HTTP 200, but no id to bind
         ("project_first", "reconcile"),
         ("declined", "fix_input"),  # Flow refused this file
+        # Any other error frame is Flow refusing the upload, never an unbound 200 (#1917).
+        ("declined:8", "fix_input"),
+        ("declined:13", "fix_input"),
         (400, "fix_input"),
     ],
 )
@@ -2755,12 +2763,23 @@ async def test_each_upload_failure_names_the_next_action_its_cause_needs(
         next_action,
         next_action == "retry",
     )
+    hint = ei.value.remediation_hint
     if next_action == "reconcile":
-        # Reconciling needs the run-unique name Flow lists the upload under.
-        assert re.search(r"\(upload=01-pre-submit-[0-9a-f]{8}\.png\)", str(ei.value))
+        # Reconciling needs the run-unique name Flow lists the upload under, quoted so a
+        # name with brackets or spaces survives (#1917).
+        assert re.search(r'\(upload="01-pre-submit-[0-9a-f]{8}\.png"\)', str(ei.value))
         # The refusal hint (re-encode the file) would contradict reconcile (#1917).
-        assert "check the project" in ei.value.remediation_hint
-        assert "ffmpeg" not in ei.value.remediation_hint
+        assert "check the project" in hint
+        assert "ffmpeg" not in hint
+        # Found: the media id is passed instead of uploading again (#1917).
+        assert "--ref <media id>" in hint
+    if next_action == "retry":
+        # A retryable error must not send the caller to look for a blocker by hand (#1917).
+        assert "re-run" in hint
+        assert "modal" not in hint
+        assert "dialog" not in hint
+    if str(reply).startswith("declined:"):
+        assert f"gRPC code {str(reply).partition(':')[2]}" in str(ei.value)
 
 
 async def test_attach_is_reference_not_found_when_the_picker_lists_no_such_name(

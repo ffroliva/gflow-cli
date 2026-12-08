@@ -75,16 +75,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its cause needs. An upload request that left the page and got no reply in time, and a reply
   that carries no media id gflow can bind (an image reply with no id or with the project's id
   first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
-  `retryable: false`, because Flow may already hold the file: check the project before
-  uploading it again. A timeout where no upload request left the page and no dialog opened
-  reads `next_action: "retry"` with `retryable: true`. On these image and video uploads, a file
-  Flow refuses (an HTTP error, or `maseQ` answering `INVALID_ARGUMENT`) keeps `fix_input`. The
-  timeout and unbound-reply errors name the upload as `(upload=<name>)`, and their hints say to
-  check the project for it. The exit code does not change, and
-  the CLI `--json` envelope and the MCP queued task carry the same values. Each changed cause
-  is provoked on Flow's real editor by `tests/e2e/test_upload_next_action_bdd.py`: the chooser
-  handed nothing, the reply to a sent upload withheld, and Flow's real 200 reply altered, for
-  image and video uploads; the reconcile rows also find the named upload in the project.
+  `retryable: false`, because Flow may already hold the file: check the project for it and, if
+  it is there, pass its media id instead of the file. A timeout where no upload request left
+  the page and no dialog opened reads `next_action: "retry"` with `retryable: true` and a plain
+  re-run hint. A dialog other than Flow's consent element that holds the upload stays exit 27
+  and reads `next_action: "consent"`, as its hint already asked for the account owner. On these
+  image and video uploads, a file Flow refuses (an HTTP error, or any `maseQ` error frame,
+  whatever its gRPC code) keeps `fix_input`. The timeout and unbound-reply errors name the
+  upload as `(upload="<name>")`, quoted; a video is named by the file stem Flow lists it under,
+  and its hint says an earlier clip with the same name does not count. The exit code does not
+  change, and the CLI `--json` envelope and the MCP queued task carry the same values.
+  `tests/e2e/test_upload_next_action_bdd.py` provokes the causes on Flow's real editor: for an
+  image, the chooser handed nothing, the reply to a sent upload withheld, and Flow's real 200
+  reply altered (ids removed, or the project id first), and for the withheld and id-less rows it
+  finds the named upload in the project; for a video, the reply withheld and the real 200 reply
+  with its ids removed, and the chooser handed nothing.
 
 - **The MCP `wait=false` e2e test checks the `wait` description over the wire
   ([#481](https://github.com/ffroliva/gflow-cli/issues/481)).** Through a real `gflow mcp run`,

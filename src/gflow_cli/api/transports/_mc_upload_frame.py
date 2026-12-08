@@ -58,8 +58,9 @@ UPLOAD_TERMS_REMEDIATION = upload_terms_remediation("image")
 #: For a 200 reply gflow cannot bind: Flow may hold the image, so it is not the file (#1914).
 UNBOUND_UPLOAD_REMEDIATION = (
     "Flow answered the upload but gflow could not bind a media id, so the image may already "
-    "be in the project: check the project for the upload named in this error, then re-run "
-    "if it is absent. Nothing was spent."
+    "be in the project: check the project for the upload named in this error. If it is "
+    "there, pass its media id instead of the file (--ref <media id>, or "
+    "--initial-frame/--end-frame <media id>); if it is absent, re-run. Nothing was spent."
 )
 
 
@@ -156,18 +157,18 @@ class UploadFrameMixin(SettingsPaneMixin):
             route=route,
             upload_name=display_name,
             timeout_hint=(
-                "If the request left the page, Flow accepted the upload and did not "
-                "answer in time — an intermittent fault on this host (#719), not "
-                "your file: check the project for the upload named in this error, then "
-                "re-run if it is absent; the same file usually succeeds. If nothing "
-                "left the page, something client-side stopped it — check for a modal "
-                "on flow.google.com. Either way nothing was spent. Re-encoding the "
+                "The request left the page and Flow did not answer in time — an "
+                "intermittent fault on this host (#719), not your file: check the "
+                "project for the upload named in this error: if it is there, pass its "
+                "media id instead of the file (--ref <media id>, or "
+                "--initial-frame/--end-frame <media id>); if it is absent, re-run, and "
+                "the same file usually succeeds. Nothing was spent. Re-encoding the "
                 "image does NOT help; three different files were ruled out in #719."
             ),
         )
         if text is None:
             service_error = _unreadable_rpc_error(
-                UPLOAD_RPC, location=f"{safe_page_url(page.url)} (upload={display_name})"
+                UPLOAD_RPC, location=f'{safe_page_url(page.url)} (upload="{display_name}")'
             )
             try:
                 _, tiles = await _project_snapshot(page, project_id, upload_name=display_name)
@@ -182,10 +183,20 @@ class UploadFrameMixin(SettingsPaneMixin):
             except Exception as exc:  # noqa: BLE001 - retain the original uncertain reply
                 log.info("migrated.upload_readback_unverified", error_type=type(exc).__name__)
             raise service_error
+        errors = [e for e in rpc_errors(text) if e.rpcid == UPLOAD_RPC]
+        if errors and errors[0].code != 3:
+            # Any other error frame (quota, permission, internal) is Flow refusing the
+            # upload, not an unbound 200: nothing was stored, so it is not reconciled.
+            raise MediaUploadRejectedError(
+                detail=(
+                    f"migrated host: Flow refused the upload of {display_name} "
+                    f"({UPLOAD_RPC} answered gRPC code {errors[0].code})"
+                ),
+                status=200,
+                route=route,
+            )
         media_id = _first_uuid(text)
-        if media_id is None and any(
-            e.rpcid == UPLOAD_RPC and e.code == 3 for e in rpc_errors(text)
-        ):
+        if errors:
             # gRPC 3 INVALID_ARGUMENT: Flow refused this file (a 1x1 PNG, measured
             # 3/3 on 2026-10-20), not a protocol break (#755).
             raise MediaUploadRejectedError(
@@ -204,7 +215,7 @@ class UploadFrameMixin(SettingsPaneMixin):
             raise MediaUploadRejectedError(
                 detail=(
                     f"migrated host: {UPLOAD_RPC} answered 200 without a media id "
-                    f"(upload={display_name})"
+                    f'(upload="{display_name}")'
                 ),
                 status=200,
                 route=route,
@@ -220,7 +231,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                     f"migrated host: the first id in the {UPLOAD_RPC} reply is the "
                     f"project id ({project_id}), not a new media id — the reply "
                     "shape changed and the upload cannot be bound safely "
-                    f"(upload={display_name})"
+                    f'(upload="{display_name}")'
                 ),
                 status=200,
                 route=route,

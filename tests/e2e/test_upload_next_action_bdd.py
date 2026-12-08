@@ -1,9 +1,10 @@
 """E2E: a failed upload on flow.google.com names the action its cause needs (#1914).
 
 Binds ``tests/features/upload_next_action.feature``. Selected by ``-m e2e_image``; needs
-``GFLOW_CLI_E2E_PROJECT``, a project on the e2e profile. The video rows also need the
-profile's video upload consent (``gflow auth accept-upload-terms``, the account owner's to
-give) and ``ffmpeg``, and skip without them.
+``GFLOW_CLI_E2E_PROJECT``, a project on the e2e profile. Every row needs the profile's
+upload consent for its media and skips without it (for video, ``gflow auth
+accept-upload-terms``, the account owner's to give); the video rows also need ``ffmpeg``. The
+chooser rows skip under ``GFLOW_CLI_BROWSER_ENGINE=patchright``.
 
 **Why an e2e.** Offline, a fake page proves each raise site sets its ``next_action``. Only
 Flow's real editor proves the fault reaches that raise site: the real chooser, the real
@@ -11,7 +12,7 @@ upload request and the real reply, with one thing changed per row.
 
 **How each fault is provoked.**
 
-- *The chooser is handed nothing*: ``FileChooser.set_files`` does nothing, so no upload
+- *The chooser is handed nothing*: Playwright's ``FileChooser.set_files`` does nothing, so no upload
   request leaves the page and no dialog opens.
 - *The reply is withheld*: the upload request is forwarded to Flow (``route.fetch``), so Flow
   stores the file, and the reply is then aborted before the app reads it (#719 shape B).
@@ -48,7 +49,7 @@ from gflow_cli.api.transports._mc_common import (
 )
 from gflow_cli.api.transports._mc_upload_consent import read_video_consent
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
-from gflow_cli.errors import MediaUploadRejectedError, is_retryable
+from gflow_cli.errors import MediaUploadRejectedError, UploadConsentRequiredError, is_retryable
 from gflow_cli.json_output import exit_code_for
 
 scenarios("../features/upload_next_action.feature")
@@ -56,7 +57,7 @@ scenarios("../features/upload_next_action.feature")
 _BUDGET_S = 30.0
 _IMAGE_ROUTE = re.compile(r"batchexecute.*rpcids=maseQ")
 _VIDEO_ROUTE = f"**{_mc_upload_video.VIDEO_UPLOAD_PATH_MARKER}**"
-_UPLOAD_NAME = re.compile(r"\(upload=([^)]+)\)")
+_UPLOAD_NAME = re.compile(r'\(upload="([^"]+)"\)')
 
 
 @given(parsers.parse("the editor of an existing project where {fault}"), target_fixture="world")
@@ -123,15 +124,21 @@ async def _run(world: dict[str, Any], kind: str, path: Path) -> None:
                 await composer.upload(page, project, path)
             else:
                 await _mc_upload_video.upload_video(page, project, path)
+        except UploadConsentRequiredError:
+            pytest.skip("the profile has not accepted Flow's upload terms (owner-only)")
         except MediaUploadRejectedError as exc:
             world["error"] = exc
         else:
             pytest.fail(f"the {kind} upload succeeded under the fault: {fault}")
         named = _UPLOAD_NAME.search(world["error"].detail or "")
         if kind == "image" and named and world["error"].next_action == "reconcile":
-            _, tiles = await _project_snapshot(page, project, upload_name=named.group(1))
-            world["held"] = [t["id"] for t in tiles if t["name"] == named.group(1)]
             world["name"] = named.group(1)
+            try:  # only the "project holds" scenario asserts on the lookup
+                _, tiles = await _project_snapshot(page, project, upload_name=named.group(1))
+            except Exception as exc:  # noqa: BLE001 - reported by the step that needs it
+                world["lookup_error"] = repr(exc)
+            else:
+                world["held"] = [t["id"] for t in tiles if t["name"] == named.group(1)]
 
 
 @when(parsers.parse("an {kind} upload runs"))
@@ -142,6 +149,8 @@ def _upload(
     monkeypatch.setattr(_mc_upload_frame, "FRAME_UPLOAD_S", _BUDGET_S)
     monkeypatch.setattr(_mc_upload_video, "video_upload_timeout_s", lambda _size: _BUDGET_S)
     if "chooser" in world["fault"]:
+        if os.environ.get("GFLOW_CLI_BROWSER_ENGINE", "").strip().lower() == "patchright":
+            pytest.skip("the chooser fault patches Playwright's FileChooser, not patchright's")
 
         async def hand_nothing(self: FileChooser, *_args: Any, **_kwargs: Any) -> None:
             del self
@@ -164,4 +173,5 @@ def _envelope(world: dict[str, Any], action: str, retryable: str) -> None:
 def _held(world: dict[str, Any]) -> None:
     assert world["error"].next_action == "reconcile", world["error"].detail
     assert "name" in world, f"no upload name in: {world['error'].detail}"
+    assert "held" in world, world.get("lookup_error")
     assert len(world["held"]) == 1, f"{world['name']} found {len(world['held'])} times"

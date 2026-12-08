@@ -157,11 +157,16 @@ place today:
 - On flow.google.com, a `MediaUploadRejectedError` (exit 27) whose upload request left the
   page without a reply in time, or whose reply carries no media id gflow can bind (no id, the
   project's id first, or a video reply without `mediaId`/`workflowId`), reads `no` /
-  `reconcile`: Flow may already hold the file, so check the project before uploading it again.
-  A timeout where no upload request left the page and no dialog opened reads `no` / `retry`.
-  On these uploads, a file Flow refuses keeps the default `fix_input` (a refused
+  `reconcile`: Flow may already hold the file, so check the project before uploading it again,
+  and pass the media id of the upload found there instead of the file.
+  A timeout where no upload request left the page and no dialog opened reads `no` / `retry`,
+  and its hint is a plain re-run. A dialog other than Flow's consent element that holds the
+  upload stays exit 27 and reads `no` / `consent`, like exit 46. On these uploads, a file Flow
+  refuses (an HTTP error, or any `maseQ` error frame) keeps the default `fix_input` (a refused
   `character create` portrait reads `reconcile`, since Flow may hold the character). The
-  timeout and unbound-reply messages name the upload as `(upload=<name>)`; a refusal does not
+  timeout and unbound-reply messages name the upload as `(upload="<name>")`, quoted; for a
+  video the name is the file stem Flow lists it under, and since it is the user's own name, an
+  earlier clip with the same name is not this upload. A refusal names no upload
   ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).
 - A failed write of a generated asset to disk or a bucket (`ConfigurationError`) reads
   `maybe` / `reconcile`: the asset is in the Flow project. A scene render's write reads

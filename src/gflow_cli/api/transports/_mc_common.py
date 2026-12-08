@@ -31,11 +31,12 @@ from gflow_cli.api.transports._common import (
     safe_page_url,
 )
 from gflow_cli.api.transports._mc_upload_consent import (
+    UNSENT_UPLOAD_REMEDIATION,
     UPLOAD_CONSENT_DIALOG,
     await_reply_or_consent,
+    blocked_upload,
     consent_count,
     consent_opened,
-    upload_terms_remediation,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -56,7 +57,6 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    UploadConsentRequiredError,
     WafRejectionError,
     WireFormatError,
 )
@@ -1887,16 +1887,6 @@ async def _dialog_opened(page: Page, before: int) -> bool:
         return False
 
 
-def _blocked(consent: bool, blocked: str, *, route: str, noun: str) -> MediaUploadRejectedError:
-    """Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496)."""
-    error = UploadConsentRequiredError if consent else MediaUploadRejectedError
-    return error(
-        detail=f"migrated host: {blocked} (host=migrated)",
-        route=route,
-        remediation_hint=upload_terms_remediation(noun),
-    )
-
-
 async def toolbar_upload(  # noqa: PLR0913
     page: Page,
     files: Any,
@@ -1968,14 +1958,14 @@ async def toolbar_upload(  # noqa: PLR0913
                     if sent
                     else "no upload request ever left the page"
                 )
-                named = f" (upload={upload_name})" if upload_name else ""
+                named = f' (upload="{upload_name}")' if upload_name else ""
                 raise MediaUploadRejectedError(
                     detail=(
                         f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
                         f"of choosing the file — {went_out}{named}"
                     ),
                     route=route,
-                    remediation_hint=timeout_hint,
+                    remediation_hint=timeout_hint if sent else UNSENT_UPLOAD_REMEDIATION,
                     # A sent request may have stored the file (#719); an unsent one is re-run.
                     next_action="reconcile" if sent else "retry",
                 ) from None
@@ -1986,7 +1976,7 @@ async def toolbar_upload(  # noqa: PLR0913
                 "left the page — most likely Flow's one-time upload-terms confirmation"
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
-            raise _blocked(consent_seen, blocked, route=route, noun=noun)
+            raise blocked_upload(consent_seen, blocked, route=route, noun=noun)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
