@@ -165,8 +165,10 @@ place today:
   no generation record) is not billed, and is retried once from a new headless browser process.
   A second refusal is final: `WafRejectionError`
   with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
-  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and `--browser-visibility headed`
-  ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). Any failure after a direct submit was sent,
+  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and, when the retry ran headless,
+  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). A video
+  upscale's hint also asks the person to check that the clip's download options offer the
+  scale ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
   refused the same way on the UI path reads `no` / `wait` too.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as

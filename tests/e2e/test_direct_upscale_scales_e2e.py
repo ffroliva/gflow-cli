@@ -14,6 +14,10 @@ log event, so no download menu ran), the output's track size or ``GIF8`` header,
 balance the run left unchanged. A clip that already carries the export takes the
 no-submit path, which is still direct. 4K is never sent (it bills credits).
 
+On an account whose download menu does not offer 1080p, Flow refuses every ``p0UkFb`` as
+unusual activity; the refusal tests assert that the final error points to the clip's download
+options (#1573), and skip on an account Flow accepts.
+
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
         tests/e2e/test_direct_upscale_scales_e2e.py -v
 """
@@ -225,5 +229,80 @@ def test_mcp_upscale_goes_direct(
         break
     else:
         pytest.fail(f"no candidate clip upscaled at {scale}: {failures}")
+    reset_settings()
+    assert _balance(mcp_env) == before
+
+
+#: #1573: on one account whose download menu did not offer 1080p, Flow refused every
+#: ``p0UkFb`` as unusual activity. A success never counts as a pass: these tests skip when Flow
+#: accepts the upscale (the account is offered the scale) or every candidate already holds a
+#: 1080p export (no ``p0UkFb`` is sent).
+_OMNI = "AND model = 'omni_1_2_flash'"
+
+
+def _assert_refusal_hint(error: dict[str, Any]) -> None:
+    assert (error["charged"], error["next_action"]) == ("no", "wait"), error
+    hint = error["remediation_hint"]
+    assert "download options" in hint, hint
+    # The headed retry is offered only when the retry ran headless (#1573 review).
+    assert ("--browser-visibility headed" in hint) == (OUTER_VISIBILITY != "headed"), hint
+
+
+def test_cli_refused_upscale_points_to_the_download_options(
+    e2e_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rows = _real_rows(e2e_env, monkeypatch, _OMNI)
+    before = _balance(e2e_env)
+    exported: list[str] = []
+    for media_id, project_id, *rest in rows:
+        _seed(e2e_env, (media_id, project_id, *rest))
+        proc = _gflow(
+            e2e_env,
+            *("video", "upscale", media_id, "--scale", "1080p", "--json"),
+            *("--project", project_id, "--out", str(tmp_path / media_id)),
+        )
+        if proc.returncode == 0 and "direct.upscale_post" not in proc.stderr:
+            exported.append(media_id)  # an existing export: nothing was sent, try the next
+            continue
+        if proc.returncode == 0:
+            pytest.skip("Flow accepted the 1080p upscale: this account is offered it (#1573)")
+        assert proc.returncode == 10, _reason(proc)
+        _assert_refusal_hint(json.loads(proc.stdout)["error"])
+        break
+    else:
+        pytest.skip(f"every candidate already holds a 1080p export: {exported}")
+    assert _balance(e2e_env) == before
+
+
+def test_mcp_refused_upscale_points_to_the_download_options(
+    mcp_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = _real_rows(mcp_env, monkeypatch, _OMNI)
+    before = _balance(mcp_env)
+    for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR"):
+        monkeypatch.setenv(key, mcp_env[key])
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "direct_http")
+    monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
+    reset_settings()
+    for row in rows:
+        _seed(mcp_env, row)
+        result = asyncio.run(
+            mcp_tools.gflow_upscale_video(
+                media_id=row[0],
+                scale="1080p",
+                project=row[1],
+                profile=mcp_env["GFLOW_CLI_PROFILE"],
+                browser_visibility=OUTER_VISIBILITY,
+            )
+        )
+        if result.get("status") in ("completed", "ok"):
+            continue  # accepted, or an existing export: never a pass
+        error = result["error"]  # the MCP error envelope nests the problem, as --json does
+        assert error["type"].endswith("/waf-rejection"), result  # the exit-10 class
+        _assert_refusal_hint(error)
+        break
+    else:
+        reset_settings()
+        pytest.skip("Flow accepted, or every candidate already holds a 1080p export (#1573)")
     reset_settings()
     assert _balance(mcp_env) == before

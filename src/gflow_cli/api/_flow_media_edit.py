@@ -189,6 +189,27 @@ def _image_refusal_hint(setting: VisibilitySetting) -> str:
     return f"{hint}; the second attempt already ran in a headed browser."
 
 
+def _video_refusal_hint(setting: VisibilitySetting, scale: str | None, exported: str) -> str:
+    """Both direct video upscale attempts refused (#1573).
+
+    On one account whose download menu did not offer the scale, every ``p0UkFb`` (about 40,
+    three clips) was refused this way, and no new page, process, headed browser or hour of
+    waiting cleared it; so the hint points to the download options first. ``next_action``
+    stays ``wait``: on an account that is offered the scale, the cooldown, or a headed retry
+    when the retry ran headless, is still what can help.
+    """
+    named = f"{exported}, the default scale," if scale is None else exported
+    hint = (
+        "Both attempts were refused and nothing was charged. On one account whose download "
+        "menu did not offer the scale, Flow refused every upscale request this way. Check that "
+        f"the clip's download options in Google Flow offer {named}; if they do, wait for the "
+        "30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
+    )
+    if setting is VisibilitySetting.HEADED:
+        return f"{hint}; the second attempt already ran in a headed browser."
+    return f"{hint}, or retry with --browser-visibility headed (MCP browser_visibility='headed')."
+
+
 class MediaEditSurface(GenerationSurface):
     """Media edit surface: upscale and extend an existing image or clip."""
 
@@ -670,14 +691,21 @@ class MediaEditSurface(GenerationSurface):
             return await self._upscale_via_menu(project_id, source.media_id, scale)
 
         self.upscale_route = Route.DIRECT
-        return await run_with_retry(
-            cast("RetryHost", self),
-            direct=lambda before: transport().upscale_video_direct(
-                project_id=project_id, source=source, on_before_submit=before
-            ),
-            ui=menu,
-            setting=self._menu_setting(scale),
-        )
+        setting = self._menu_setting(scale)
+        try:
+            return await run_with_retry(
+                cast("RetryHost", self),
+                direct=lambda before: transport().upscale_video_direct(
+                    project_id=project_id, source=source, on_before_submit=before
+                ),
+                ui=menu,
+                setting=setting,
+            )
+        except WafRejectionError as exc:
+            # A post-accept refusal reads reconcile; a refused menu keeps its own hint.
+            if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
+                exc.remediation_hint = _video_refusal_hint(setting, scale, source.scale)
+            raise
 
     def _menu_setting(self, scale: str | None) -> VisibilitySetting:
         """The retry loop's visibility setting: the download menu at 720p, 270p and 4K is a

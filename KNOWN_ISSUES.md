@@ -1197,9 +1197,13 @@ gflow retries it **once**, from a new headless browser process. In the
 a page Flow had refused stayed refused for about 20 minutes, while fresh pages in new
 browser processes were accepted in both headless and headed mode: page freshness, not
 visibility, was the variable. Any refused page is discarded, so the next mint uses a new
-one. A second refusal is final, not charged, and its remediation names
-`--browser-visibility headed` and the 30–60 minute cooldown in
-[ACCOUNT_SAFETY § When Google does push back](docs/ACCOUNT_SAFETY.md#when-google-does-push-back).
+one. A second refusal is final, not charged, and its remediation names the 30–60 minute
+cooldown in
+[ACCOUNT_SAFETY § When Google does push back](docs/ACCOUNT_SAFETY.md#when-google-does-push-back)
+and, when the retry ran headless, `--browser-visibility headed`. A video upscale's remediation
+also asks the person to check that the clip's download options offer the scale (#1573: on one
+account whose menu did not, every attempt was refused and waits of up to an hour did not clear
+it).
 
 **Likely contributing factors:**
 - Repeated automated runs on the same profile within a short window
