@@ -32,9 +32,10 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports._mc_upload_consent import (
     UPLOAD_CONSENT_DIALOG,
-    VIDEO_CONSENT_REMEDIATION,
     await_reply_or_consent,
     consent_count,
+    consent_opened,
+    upload_terms_remediation,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -55,6 +56,7 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
+    UploadConsentRequiredError,
     WafRejectionError,
     WireFormatError,
 )
@@ -1841,21 +1843,6 @@ class SubmitWatch:
         self._page.remove_listener("request", self._on_request)
 
 
-def upload_terms_remediation(noun: str) -> str:
-    """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
-    if noun == "video":
-        return VIDEO_CONSENT_REMEDIATION
-    return (
-        f"Open the project on flow.google.com, upload any {noun} by hand, "
-        f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
-        "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, uploads "
-        "work unattended. If you see a different dialog instead "
-        "(an error, a quota notice, a re-login), that is the one blocking "
-        "the upload. Nothing was spent; re-run when done."
-    )
-
-
 async def _open_upload_chooser(page: Page) -> Any:
     """Toolbar ``+`` → the ``upload`` menu item → Playwright's file chooser."""
     add = page.locator(TOOLBAR_ADD).first
@@ -1898,6 +1885,16 @@ async def _dialog_opened(page: Page, before: int) -> bool:
         # A dead or navigated page raises here too; escaping would replace a
         # mapped exit 27 with an unmapped traceback (#752).
         return False
+
+
+def _blocked(consent: bool, blocked: str, *, route: str, noun: str) -> MediaUploadRejectedError:
+    """Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496)."""
+    error = UploadConsentRequiredError if consent else MediaUploadRejectedError
+    return error(
+        detail=f"migrated host: {blocked} (host=migrated)",
+        route=route,
+        remediation_hint=upload_terms_remediation(noun),
+    )
 
 
 async def toolbar_upload(  # noqa: PLR0913
@@ -1957,6 +1954,7 @@ async def toolbar_upload(  # noqa: PLR0913
             answer = await await_reply_or_consent(
                 page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
             )
+            consent_seen = True  # ``None`` is returned only on the consent element
             blocked = (
                 f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
                 f"no {request_name} request left the page"
@@ -1977,16 +1975,13 @@ async def toolbar_upload(  # noqa: PLR0913
                     remediation_hint=timeout_hint,
                 ) from None
             answer = None
+            consent_seen = await consent_opened(page, consent_before)
             blocked = (
                 f"a dialog opened after the file was chosen and no {request_name} request "
                 "left the page — most likely Flow's one-time upload-terms confirmation"
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
-            raise MediaUploadRejectedError(
-                detail=f"migrated host: {blocked} (host=migrated)",
-                route=route,
-                remediation_hint=upload_terms_remediation(noun),
-            )
+            raise _blocked(consent_seen, blocked, route=route, noun=noun)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)

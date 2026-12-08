@@ -52,6 +52,7 @@ from gflow_cli.api.transports._mc_common import (
     _submit_refusal,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
+from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG
 from gflow_cli.api.transports._mc_upload_frame import UPLOAD_TERMS_REMEDIATION
 from gflow_cli.api.transports.batchexecute import (
     RpcError,
@@ -70,6 +71,7 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
+    UploadConsentRequiredError,
     WireFormatError,
 )
 from gflow_cli.redaction import redact_sensitive_text
@@ -507,9 +509,9 @@ def _maybe_created_hint(entity_id: str | None, project_id: str) -> str:
     )
 
 
-async def _dialog_count(page: Page) -> int | None:
+async def _dialog_count(page: Page, selector: str = DIALOG) -> int | None:
     try:
-        return await page.locator(DIALOG).count()
+        return await page.locator(selector).count()
     except Exception as exc:  # noqa: BLE001 - a probe is never the failure it reports
         log.info("migrated.character_dialog_probe_failed", error=type(exc).__name__)
         return None
@@ -1010,11 +1012,19 @@ async def _create_attempt(
     await clear_overlays(page)
     await page.locator(FOOTER_UPLOAD).first.wait_for(state="visible", timeout=30_000)
     dialogs_before = await _dialog_count(page)
+    consent_before = await _dialog_count(page, UPLOAD_CONSENT_DIALOG)
     upload = partial(_choose_file, page, FOOTER_UPLOAD, portrait)
     got = await _rpc_replies(page, (CREATE_RPC, UPLOAD_RPC), upload, timeout_s=90, sent=sent)
     dialogs_after = await _dialog_count(page) if not got and not sent else None
     if dialogs_before is not None and dialogs_after is not None and dialogs_after > dialogs_before:
-        raise MediaUploadRejectedError(
+        consent_after = await _dialog_count(page, UPLOAD_CONSENT_DIALOG)
+        consent = (
+            consent_before is not None
+            and consent_after is not None
+            and consent_after > consent_before
+        )
+        # Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496).
+        raise (UploadConsentRequiredError if consent else MediaUploadRejectedError)(
             detail=(
                 f"a dialog opened after the portrait was chosen and no {UPLOAD_RPC} request "
                 f"left the page: most likely Flow's one-time upload-terms confirmation "

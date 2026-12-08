@@ -43,6 +43,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "auth list": False,
     "auth use": False,
     "auth logout": False,
+    "auth accept-upload-terms": False,
     "character create": True,
     "character list": False,
     "character show": False,

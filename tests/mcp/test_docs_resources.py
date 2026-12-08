@@ -521,3 +521,11 @@ def test_no_published_section_exceeds_the_resource_cap() -> None:
         for sec in _parse_doc_sections(text):
             size = len(text[sec.start : sec.end].encode("utf-8"))
             assert size < 65_536, f"{topic.slug}/{sec.slug} is {size} bytes"
+
+
+def test_both_instruction_sets_name_the_consent_next_action() -> None:
+    """#1496: every next_action an agent can receive is explained at initialization."""
+    from gflow_cli.mcp.instructions import build_mcp_instructions
+
+    for text in (build_mcp_instructions(), build_mcp_instructions(no_spend=True)):
+        assert "`consent`" in text
