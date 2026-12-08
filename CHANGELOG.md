@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
+  in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the
+  one-time video upload-rights acceptance in the browser profile, and gflow never accepts it
+  on its own. The command writes the acceptance where Flow reads it and checks it survives a
+  reload, so later `video extend` and `video edit` uploads of local files on that profile
+  proceed unattended. It runs only in a terminal, with the profile name typed back; it has no
+  `--yes`, no `--json` and no MCP twin, because the affirmation is the account owner's. It
+  opens Chrome headed. An existing acceptance is reported and never cleared.
 - **`data sync --names` backfills captions and presence on flow.google.com.** After the project
   titles, the command now names nameless catalog rows and ghost-marks media Flow no longer
   lists, as the labs sync does, by reading each project's own listing (`Zzl0ze`) directly with
@@ -61,6 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **An upload stopped by Flow's upload-rights confirmation now exits 46
+  (`UploadConsentRequiredError`, `next_action: "consent"`), not 27
+  ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** The new class is a
+  `MediaUploadRejectedError` subclass, raised only when `<flow-upload-consent-dialog>` was
+  seen and no upload request left the page; any other dialog stays 27 with `fix_input`.
+  `consent` is a new `next_action` value meaning "ask the account owner"; it is not
+  retryable. Scripts that matched exit 27 for this dialog, and clients that switch on the
+  known `next_action` values, need the new case. The video remediation names the new command.
 - **A direct `gflow video upscale` refused twice as unusual activity now also points to the
   clip's download options.** On one account whose download menu did not offer the scale, Flow
   refused every upscale request (about 40, on three clips) with `PUBLIC_ERROR_UNUSUAL_ACTIVITY`,

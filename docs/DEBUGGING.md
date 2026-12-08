@@ -125,7 +125,8 @@ Captured: `FlowAppError` (31), `FlowAgentUiError` (25),
 `UiSelectorDriftError` (23), `FlowAccountChooserError` (38),
 `TransportTimeoutError` (9), `BrowserSessionClosedError` (15),
 `WireFormatError` (7), `WafRejectionError` (10), `NetworkError` (6),
-`MediaUploadRejectedError` (27, [#770](https://github.com/ffroliva/gflow-cli/issues/770)),
+`MediaUploadRejectedError` (27, [#770](https://github.com/ffroliva/gflow-cli/issues/770)) and its
+`UploadConsentRequiredError` (46, [#1496](https://github.com/ffroliva/gflow-cli/issues/1496)),
 unexpected exceptions while a page is alive, and `ProfileLockedError` (11)
 as a **metadata-only** bundle (no Chrome is launched; the local human output
 also shows the recorded lock owner's PID/start-time evidence — advisory

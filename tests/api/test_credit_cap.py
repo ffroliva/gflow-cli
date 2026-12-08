@@ -70,7 +70,7 @@ def test_agents_doc_and_e2e_refusal_pin_credit_cap_exit_and_omni_1_2() -> None:
 
     root = Path(__file__).resolve().parents[2]
     agents_md = (root / "AGENTS.md").read_text(encoding="utf-8")
-    assert "3–45 by default" in agents_md
+    assert "3–46 by default" in agents_md
     assert "45 `CreditCapExceededError`" in agents_md
     e2e_src = (root / "tests" / "e2e" / "test_credit_cap_refusal_bdd.py").read_text(
         encoding="utf-8"

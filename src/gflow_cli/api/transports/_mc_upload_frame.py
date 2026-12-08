@@ -37,10 +37,10 @@ from gflow_cli.api.transports._mc_common import (
     _unique_display_name,
     _unreadable_rpc_error,
     toolbar_upload,
-    upload_terms_remediation,
     url_rpcid,
 )
 from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
+from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 from gflow_cli.api.transports.batchexecute import rpc_errors
 from gflow_cli.errors import (
     MediaUploadRejectedError,
