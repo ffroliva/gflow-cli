@@ -180,7 +180,7 @@ class _Asset:
     def __init__(
         self,
         local_files,
-        flow_media_id="m",
+        flow_media_id="550e8400-e29b-41d4-a716-446655440000",  # _A_UUID
         metadata_json=None,
         kind: AssetKind = AssetKind.IMAGE,
         flow_project_id=None,
@@ -430,6 +430,28 @@ def test_resolve_payload_refs_image_records_flow_project() -> None:
     assert payload["ref_meta"] == {
         _A_UUID: {"display_name": "Clay sun", "flow_project_id": "proj-1"}
     }
+
+
+def test_resolve_payload_refs_image_refuses_a_catalogued_video() -> None:
+    """#933: a clip's UUID left in ``refs`` would go direct as an out-of-project image
+    reference, a billed submit; it is a 400 before the queue."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    repo = _FakeRepo(asset=_Asset([], flow_media_id=_A_UUID, kind=AssetKind.VIDEO))
+    err = _resolve_payload_refs(repo, "default", {"refs": [_A_UUID]}, task_type="i2i")
+    assert err is not None
+    assert err["error"]["title"] == "Video Clip As Reference"
+
+
+def test_resolve_payload_refs_image_sends_the_assets_media_id() -> None:
+    """#933: a ref matched by workflow id or local id is sent as the asset's media id."""
+    from gflow_cli.mcp.tools import _resolve_payload_refs
+
+    repo = _FakeRepo(asset=_Asset([], flow_media_id=_A_UUID, flow_project_id="proj-2"))
+    payload = {"refs": ["11111111-2222-4333-8444-555555555555"]}
+    assert _resolve_payload_refs(repo, "default", payload, task_type="i2i") is None
+    assert payload["refs"] == [_A_UUID]
+    assert payload["ref_meta"] == {_A_UUID: {"flow_project_id": "proj-2"}}
 
 
 def test_format_mcp_error_with_detail_and_remediation() -> None:

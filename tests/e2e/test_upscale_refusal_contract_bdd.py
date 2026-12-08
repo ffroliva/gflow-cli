@@ -46,6 +46,7 @@ from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.queries import list_videos
 from gflow_cli.errors import (
     TransportTimeoutError,
+    UiSelectorDriftError,
     UpscaleUnavailableError,
     WafRejectionError,
     exit_code_for,
@@ -72,6 +73,15 @@ _EMPTY_BODY = ")]}'\n\n1234\n" + json.dumps([["wrb.fr", _EXPORT_RPC, "[]", None,
 _STALL_BUDGET_S = 25.0
 
 
+def _control_disabled(exc: Exception) -> bool:
+    """A click never landed because its control was disabled: the download button (exit 23
+    since #1868, the Playwright timeout as its cause) or the menu item (a raw timeout). The
+    clip is passed over; any other drift or timeout is a real failure."""
+    if isinstance(exc, UiSelectorDriftError):
+        exc = exc.__cause__ if isinstance(exc.__cause__, Exception) else exc
+    return isinstance(exc, PlaywrightTimeoutError) and "not enabled" in str(exc)
+
+
 def _rpcids(req: Any) -> set[str]:
     """Every rpc a request carries: ``rpcids`` may list several, comma-separated."""
     query = parse_qs(urlsplit(req.url).query).get("rpcids", [""])[0]
@@ -92,10 +102,10 @@ def world(
     monkeypatch.delenv("GFLOW_CLI_DB_PATH", raising=False)  # the user's real catalog
     reset_settings()
     db_path = get_settings().resolved_db_path()
-    rows = [
+    rows = [  # only a finished clip has an export to offer; a failed one's control is disabled
         r
         for r in list_videos(db_path=db_path, profile=profile, limit=200, offset=0)
-        if r.project_id
+        if r.project_id and r.status == "MEDIA_GENERATION_STATUS_SUCCESSFUL"
     ]
     if not rows:
         pytest.skip(f"no catalogued clips for profile {profile!r}")
@@ -153,8 +163,8 @@ async def _first(world: dict[str, Any]) -> None:
         except UpscaleUnavailableError as exc:  # Flow offers no 1080p for this clip
             passed.append(f"{row.media_id}: {exc.detail}")
             continue
-        except PlaywrightTimeoutError as exc:
-            if "not enabled" not in str(exc):
+        except (UiSelectorDriftError, PlaywrightTimeoutError) as exc:
+            if not _control_disabled(exc):
                 raise
             # The clip's download control stayed disabled (not hydrated); #1564 owns that.
             passed.append(f"{row.media_id}: download control disabled")
@@ -228,8 +238,8 @@ def _stored(world: dict[str, Any]) -> None:
                     saved = await _export(world, row)
                 except UpscaleUnavailableError:
                     break
-                except PlaywrightTimeoutError as exc:
-                    if "not enabled" not in str(exc):
+                except (UiSelectorDriftError, PlaywrightTimeoutError) as exc:
+                    if not _control_disabled(exc):
                         raise
                     break
                 if _EXPORT_RPC not in world["seen"] and saved.is_file():

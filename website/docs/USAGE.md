@@ -295,10 +295,19 @@ gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 Upscale a **platform-generated** image to 2K or 4K (the same 1K/2K/4K options Flow's
 download menu offers) and save it locally. Uploaded images are not supported.
 
-> **When Flow serves `flow.google.com` (#639):** gflow drives the image detail view's download
-> menu, which answers on the `SPrCad` batchexecute wire with the upscaled JPEG. When Chrome
-> drops that reply, gflow takes the same JPEG from the page's own download (#1027). Verified for 2K
-> on 2026-10-07; 4K was seen only as a disabled option (exit 22) on the account used.
+> **When Flow serves `flow.google.com` (#639):** gflow sends Flow's upscale request (`SPrCad`)
+> over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
+> reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
+> refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
+> 4K request Flow refuses before upscaling anything (an error frame or an HTTP 4xx), and a 2K
+> request it refuses as an invalid argument, fall back to the download menu, which reports a
+> disabled option as exit 22. A 2K request Flow refuses with a named reason is exit 22, and a
+> throttle (gRPC `RESOURCE_EXHAUSTED`, HTTP 429) is exit 4, `retry_after`; both are
+> `charged: no`. `--json` reports the route taken (`direct` or `ui`).
+>
+> The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
+> request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG
+> from the page's own download (#1027).
 
 ```text
 gflow image upscale MEDIA_ID --scale 2k|4k [OPTIONS]
@@ -570,7 +579,8 @@ gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p --json
 ```
 
 With `--json`, a saved export prints `{"status": "ok", "media_id", "project_id", "scale",
-"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`), the
+"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`;
+`visibility` is the browser's launch mode, `null` when the file was read with no browser), the
 same fields `gflow_upscale_video` returns. A failure prints `{"status": "fail", "error": {...}}`
 with the exit code, `charged` and `next_action`, so a refused 1080p export reads `charged: "no"`,
 `next_action: "wait"`, exit 10 ([ERRORS](ERRORS.md)).
@@ -600,6 +610,16 @@ Notes:
   not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.
+- **No browser for the token-free reads** (#1554): with `GFLOW_CLI_WIRE_READS` on (the default
+  except on macOS; skipped while a proxy is configured), the 270p GIF, the 720p original of a
+  720p clip and a 1080p, 720p or 4K export Flow already holds are read with the profile's saved
+  cookies before any browser starts. A clip the catalog lacks (pass `--project`), or holds
+  without a workflow id or aspect, is resolved from the project's listing the same way and then
+  takes the direct route below, except at 4K, which keeps the download menu (the check for an
+  existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
+  Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
+  fallbacks of the default rule run in the browser. Anything that needs a token runs the
+  browser path; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides.
 - **Direct HTTP for a catalogued clip** ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export
@@ -1183,8 +1203,11 @@ Options:
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](https://github.com/ffroliva/gflow-cli/blob/develop/docs/REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project` and keeps its Flow caption
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); any other UUID, and instruction/Imagen-4
-> image forms, still exit 36. `flow.google.com` forces the migrated composer,
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)). One image UUID from another project,
+> or one gflow never catalogued, is sent by its media id over direct HTTP with the default
+> `nano2` model and no other reference ([#933](https://github.com/ffroliva/gflow-cli/issues/933));
+> an id Flow does not find on the account exits 32 (`next_action: fix_input`). Any other UUID
+> request, and instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
 > `labs.google` switches it off — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host).
 
 ```bash
@@ -1504,7 +1527,11 @@ On `flow.google.com`, a project can keep a title other than the one requested. A
 created project continues under Flow's title when the title reply is unavailable and gflow
 can still verify the project, or when the reply names another title and a readback
 confirms it. A standalone `project rename` continues only in the second case; a rename
-whose reply is lost still requires confirmation of the requested title. The command warns
+whose reply is lost still requires confirmation of the requested title. If Flow reverts the
+typed title before Enter (its bonus-credit promo can take focus from the title field), Enter
+sends no rename request. gflow then types the title again, for up to three attempts, and never
+once a request has left. If no attempt sends one, it reads the saved title back at once. The
+command warns
 about the title and continues with the same project ID. The warning is
 `{"type": "project_title_unconfirmed", "project_id": ..., "saved_title": ...,
 "message": ...}`. Every command that creates a project under a requested title reports it:
@@ -2471,45 +2498,60 @@ Exit codes: `0` success, `2` confirmation missing in non-interactive shell or us
 
 ## `gflow data sync`
 
-Reconcile the local catalog's display names against Flow's own project-listing
-endpoint (`flow.projectInitialData`) — the source of the captions the media
-picker searches by. **Credit-free**: one listing GET per project (~0.5s,
-session-cookie auth); no generation surface is touched. **Writes by
+Reconcile the local catalog's display names against Flow's own project listings —
+the source of the captions the media picker searches by. On labs.google that is
+`flow.projectInitialData`; on flow.google.com it is the project page's `Zzl0ze` read
+(below). **Credit-free**: one listing read per project (~0.5s, session-cookie auth);
+no generation surface is touched. **Writes by
 default** — pass `--dry-run` to preview.
 
-**On flow.google.com: project titles ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)).** Flow retired the labs
-listing endpoint on flow.google.com (it answers 404), so there `--names` syncs
-**project titles** instead: it pages through Flow's own project listing
+**On flow.google.com: project titles, then captions and presence ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** Flow retired the labs
+listing endpoint on flow.google.com (it answers 404), so there `--names` first syncs
+**project titles**: it pages through Flow's own project listing
 (`UpteDb`, 100 projects per call, the largest page Flow accepts) with a direct
 read, no browser, and sets the stored title of every catalog project Flow lists.
 Flow's title wins; `source` and `created_at` keep their own rules, a project the
 catalog does not hold is never inserted, and an unchanged title is not counted.
 Every page is read before anything is written, and the titles are written in one
-transaction, so a failure on any page or row changes nothing. Media display names and presence
-are not synced on this host yet. The route follows the host Flow served:
+transaction, so a failure on any page or row changes nothing. It then syncs **media display
+names and presence** exactly as the labs sync below does, project by project, but reads each
+project's contents from the project page's own listing (`Zzl0ze`) with a direct read and no
+browser, so one call per nameless project, credit-free. That listing carries each item's
+caption, and an item it no longer lists is ghost-marked only when the listing is known
+complete: no page marker anywhere in the reply and fewer records than the largest reply
+measured complete (377). Otherwise the captions are written, no ghost marks are set, and
+the run counts the project in `incomplete_projects` with a warning. In one measurement an
+item moved to Flow's Trash was still listed (so not ghost-marked); that is not guaranteed
+for every item. A project deleted in Flow (Flow answers status 5, not found) is skipped and
+counted in `projects_gone` with a warning; its rows are left as they are and the run does not
+fail. Like the labs sync, this sweep needs `GFLOW_CLI_WIRE_READS` on. The route follows the host Flow served:
 `GFLOW_CLI_FLOW_HOST=flow.google.com`, or `auto` (the default) when the profile's
 last observed host is flow.google.com; otherwise the labs sync below runs.
 `--project` limits which catalog projects are written, and paging stops once
-every one of them is listed; `--limit`, `--since`, `--all` and `--max-projects`
-apply to the labs sync only (their `--help` says so). Under `auto`, a profile
+every one of them is listed; `--project`, `--limit`, `--since`, `--all` and `--max-projects`
+scope the caption sweep as they do the labs sync, and do not change the title sync (their
+`--help` says so). Under `auto`, a profile
 with no observed host runs the labs sync. When that sync ends in exit `7`, or in
 exit `3` because the labs listing answered 401, the error's hint starts by saying to
 run `gflow credits user --profile NAME` once for that profile, which records the
 host if Flow now serves the account on flow.google.com; for exit `3` the sign-in
 advice follows it. A profile with a recorded host does not get this hint.
 
-- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`
-  `--json` returns `mode: "titles"`, `route: "project_titles_wire"`,
-  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`.
+- Output: `Sync titles: N project(s) listed in P page(s), W title(s) written.`, then the
+  labs sync's `Sync: …` line for the captions. `--json` returns `mode: "titles_and_media"`,
+  `route: "project_titles_wire"`, `media_route: "project_contents_wire"`,
+  `projects_listed`, `pages`, `titles_written`, `truncated` and `warnings`, plus the labs
+  sync's counts (`projects_visited`, `names_written`, `ghosts_marked`, `ghosts_cleared`,
+  `rows_still_nameless`, `failures`), `projects_gone` and `incomplete_projects`. When the
+  sweep fails after the titles were written, the `--json` error carries those fields in
+  `error.sync_report`, so what was written is not lost.
   With `--dry-run`, `titles_written` counts the titles that would change; nothing
   is written. In text mode, `reading page N` goes to stderr for each page, unless
   text logs at INFO or DEBUG are on, which replace the progress lines and log no
   page; `--json` prints no progress.
 - Paging stops at the last page (no next token), on a repeated token, or at a
   cap of 50 pages (5,000 projects). The last two set `truncated: true` and print
-  a warning; projects past that point are not synced. The title sync always appends
-  one more warning, after any truncation warning: media captions and presence are
-  not synced on this host yet (#1815). An empty first page with
+  a warning; projects past that point are not synced. An empty first page with
   no next token is an account with no projects; an empty page after the first,
   an empty page that still carries a next token, a reply that is not a list, or
   a page whose rows are not a list, is an unreadable listing (`unparseable`,
@@ -2526,7 +2568,9 @@ advice follows it. A profile with a recorded host does not get this hint.
   (`FlowApiError`); a reply gflow cannot read (`unparseable`, `unexpected`) is
   exit `7` (`WireFormatError`); `GFLOW_CLI_WIRE_READS=0` (the macOS default) or
   a configured proxy is exit `11` (`ConfigurationError`; `gflow doctor` shows
-  the direct read's health). Each names the route `project_titles_wire`, reads
+  the direct read's health). Each names the route `project_titles_wire` (a caption read:
+  `project_contents_wire`, recorded per project like any labs listing failure, exit `34` when
+  some projects fail; signed out stops the run), reads
   `charged: no` and names the reason in its detail. A throttle (HTTP 429, or the
   in-band status code 8) is exit `4` (`RateLimitError`) and an HTTP 503 exit `6`
   (`NetworkError`), both with this route and `charged: no`.
@@ -2541,21 +2585,25 @@ gflow data sync --names [OPTIONS]
 
 Options:
   --names               Sync display names + presence; on flow.google.com,
-                        project titles instead (required; the only sync
-                        mode, explicit by design).
+                        project titles too (required; the only sync mode,
+                        explicit by design).
   --project ID          Limit the sweep to specific Flow project id(s); on
-                        flow.google.com, the projects whose titles are
+                        flow.google.com, also the projects whose titles are
                         written. Repeatable.
   --limit N             Visit at most N nameless projects (newest first).
-                        Not used by the flow.google.com title sync.
+                        On flow.google.com it bounds the caption sweep, not
+                        the title sync.
   --since DATETIME      Only consider rows created at/after this time
-                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). Not used
-                        by the flow.google.com title sync.
+                        (e.g. 2026-08-01 or 2026-08-01T12:00:00). On
+                        flow.google.com it scopes the caption sweep, not
+                        the title sync.
   --all                 Explicit full sweep of all nameless projects
-                        (this is also the default scope). Not used by the
-                        flow.google.com title sync.
-  --max-projects N      Hard cap on projects visited per run. Not used by
-                        the flow.google.com title sync.  [default: 50]
+                        (this is also the default scope). On
+                        flow.google.com the title sync always reads every
+                        project.
+  --max-projects N      Hard cap on projects visited per run. On
+                        flow.google.com it caps the caption sweep, not the
+                        title sync.  [default: 50]
   --dry-run             Fetch listings and preview what would be written
                         (no DB writes). Without it, sync WRITES by default.
   --json                Emit a JSON summary instead of text.

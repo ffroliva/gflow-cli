@@ -109,6 +109,15 @@ def _parse_iso_to_epoch(value: object) -> float:
     return time.time() + 3300.0
 
 
+def write_target(settings: Settings, out_path: Path) -> AnyPath:
+    """``out_path``, or its key under the configured cloud ``storage_uri``."""
+    if settings.storage_uri:
+        key = _storage_key_from_path(out_path, settings.output_dir)
+        return storage_path(settings.storage_uri, settings.output_dir, key)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    return out_path
+
+
 def _storage_key_from_path(out_path: Path, output_dir: Path) -> str:
     """Compute a relative storage key from *out_path*.
 
@@ -1095,9 +1104,4 @@ class FlowSession:
 
     def _write_target(self, out_path: Path) -> AnyPath:
         """``out_path``, or its key under the configured cloud ``storage_uri``."""
-        storage_uri = self.settings.storage_uri
-        if storage_uri:
-            key = _storage_key_from_path(out_path, self.settings.output_dir)
-            return storage_path(storage_uri, self.settings.output_dir, key)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        return out_path
+        return write_target(self.settings, out_path)

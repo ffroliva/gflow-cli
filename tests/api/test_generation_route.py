@@ -16,6 +16,7 @@ from gflow_cli.api.generation_route import (
     Route,
     VideoWireTarget,
     choose_image_route,
+    choose_image_upscale_route,
     choose_upscale_route,
     choose_video_route,
     direct_can_serve,
@@ -640,6 +641,15 @@ def test_upscale_route_4k_direct_by_decision_unless_capped() -> None:
     assert free is Route.DIRECT
 
 
+def test_upscale_route_4k_of_a_listing_resolved_clip_stays_on_the_menu() -> None:
+    """The existing-export check keys on the unmeasured 4K id: a 4K the menu made would be
+    missed and bought again, so a clip the catalog lacks keeps the menu at 4K only."""
+    listed = {"workflow_id": "wf", "aspect": "16:9", "source": "listing"}
+    assert _upscale("4k", listed) is Route.UI
+    assert _upscale("1080p", listed) is Route.DIRECT
+    assert _upscale("4k", {"workflow_id": "wf", "aspect": "16:9"}) is Route.DIRECT
+
+
 def test_upscale_route_ui_for_unmeasured_aspects() -> None:
     """A square or unknown aspect was never measured."""
     assert _upscale("1080p", FakeCatalogRow(aspect_ratio="1:1")) is Route.UI
@@ -744,7 +754,15 @@ def test_auto_ui_route_launches_headed() -> None:
     local_ref_obj_req = GenerateImageRequest(
         prompt="p",
         model=ImageModel.NARWHAL,
-        refs=[ImageRef("ref-uuid", local_path="local.png", local_sha256="sha256abc")],
+        refs=[
+            ImageRef(
+                "ref-uuid",
+                display_name="r",
+                local_path="local.png",
+                local_sha256="sha256abc",
+                in_project=True,
+            )
+        ],
     )
     assert (
         plan_visibility(
@@ -940,6 +958,41 @@ def test_direct_can_serve_rules() -> None:
         model=ImageModel.NARWHAL,
     )
     assert direct_can_serve(req_at) is False
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        # Catalogued in another project: Flow references it by media id (#933, measured).
+        ImageRef("uuid-1", display_name="img1"),
+        # ...with its catalogued local file and no caption: the file is not uploaded.
+        ImageRef("uuid-1", local_path="a.jpg", local_sha256="0" * 64),
+        # Not catalogued at all.
+        ImageRef("uuid-1"),
+    ],
+)
+def test_a_uuid_ref_from_outside_the_project_goes_direct(ref: ImageRef) -> None:
+    request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
+    assert direct_can_serve(request) is True
+
+
+def test_an_in_project_ref_keeps_its_ui_rules() -> None:
+    """#933 changes only out-of-project refs: an in-project ref with no caption, or with
+    its local file, keeps the UI path (#995/#772)."""
+    for ref in (
+        ImageRef("uuid-1", in_project=True),
+        ImageRef(
+            "uuid-1", in_project=True, display_name="i", local_path="a", local_sha256="0" * 64
+        ),
+    ):
+        request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[ref])
+        assert direct_can_serve(request) is False
+
+
+def test_two_out_of_project_refs_stay_ui() -> None:
+    refs = [ImageRef("uuid-1"), ImageRef("uuid-2")]
+    request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=refs)
+    assert direct_can_serve(request) is False
 
 
 @pytest.mark.parametrize(
@@ -1260,3 +1313,20 @@ def test_video_fallback_setting_keeps_a_measured_run_headless(
     request = GenerateVideoRequest(prompt="a harbour", mode=Mode.T2V, duration=8)
     got = video_fallback_setting("auto", launched, request, measured_run=measured_run)
     assert got is expected
+
+
+@pytest.mark.parametrize("scale", ["2k", "4k"])
+def test_image_upscale_routes_direct_on_flow_google(scale: str) -> None:
+    route = choose_image_upscale_route(scale, flow_host="auto", proxy_configured=False)
+    assert route is Route.DIRECT
+
+
+@pytest.mark.parametrize(
+    ("scale", "flow_host", "proxy"),
+    [("2k", "labs.google", False), ("2k", "auto", True), ("1k", "auto", False)],
+)
+def test_image_upscale_routes_ui_off_flow_google_or_unknown_scale(
+    scale: str, flow_host: str, proxy: bool
+) -> None:
+    route = choose_image_upscale_route(scale, flow_host=flow_host, proxy_configured=proxy)
+    assert route is Route.UI

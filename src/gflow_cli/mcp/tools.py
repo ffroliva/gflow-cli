@@ -795,22 +795,18 @@ def _enrich_image_refs(
     data_repo: DataRepository,
     profile: str,
     payload: dict[str, Any],
-) -> None:
-    """Annotate each media-id ref in an image ``payload`` with its Flow
-    ``display_name`` and on-disk ``local_path`` (best-effort), so the transport
-    can attach it by **selecting the already-existing Flow asset** in the
-    reference picker — the preferred path (no duplicate upload) — with the local
-    file as an upload fallback. Never errors: an uncatalogued UUID is still a
-    valid media id to attach in place (PR #245 — image refs pass through).
-    """
-    refs = payload.get("refs")
-    if not refs:
-        return
+) -> dict[str, Any] | None:
+    """Annotate each media-id ref in an image ``payload`` with its Flow ``display_name``,
+    on-disk ``local_path`` and project (best-effort), and send the asset's own media id. An
+    uncatalogued UUID passes through (PR #245); a catalogued clip is a 400 (#933)."""
+    refs: list[str] = payload.get("refs") or []
     meta: dict[str, dict[str, str]] = {}
-    for ref in refs:
-        asset = data_repo.get_asset_by_any_id(profile, ref)
-        if asset is None:
+    for i, ref in enumerate(refs):
+        if (asset := data_repo.get_asset_by_any_id(profile, ref)) is None:
             continue
+        if asset.kind is not AssetKind.IMAGE:  # it would go direct as an image (#933)
+            return _video_clip_as_reference()
+        refs[i] = ref = asset.flow_media_id  # matched by workflow or local id: send the media id
         entry = _ref_meta_entry(asset)
         # Kept out of _ref_meta_entry so a bare flow_project_id alone never satisfies
         # the i2v "usable frame" check (#995/#1542).
@@ -820,6 +816,7 @@ def _enrich_image_refs(
             meta[ref] = entry
     if meta:
         payload["ref_meta"] = meta
+    return None
 
 
 def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
@@ -881,8 +878,7 @@ def _resolve_payload_refs(
 ) -> dict[str, Any] | None:
     """Resolve media-id refs in ``payload`` in place, by task type."""
     if task_type not in _VIDEO_TASK_TYPES:
-        _enrich_image_refs(data_repo, profile, payload)
-        return None
+        return _enrich_image_refs(data_repo, profile, payload)
     if task_type == "i2v":
         return _resolve_i2v_payload_refs(data_repo, profile, payload)
     if "refs" in payload:
@@ -1030,10 +1026,10 @@ def _build_video_media_inputs(
         "@Name; reference an arbitrary one-off image via reference_images. See "
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
-        "reference files. The picker uses @Name or reference_entity_names to "
-        "find characters. A UUID media "
-        "reference the local catalog records in that same project is referenced in "
-        "place (#995), but any other UUID, an entity id with no name (neither in "
+        "reference files. The picker uses @Name or reference_entity_names to find characters. "
+        "A UUID media reference the local catalog records in that same project is referenced in "
+        "place (#995), one from another project or uncatalogued by id with nano2 (#933; an "
+        "unknown id is exit 32). Any other UUID, an entity id with no name (neither in "
         "reference_entity_names nor from an @Name in the prompt), and image4 "
         "are not ported to that composer yet and fail before submit; retrying will not "
         "clear it. On an agent-only "
@@ -1844,10 +1840,11 @@ async def gflow_download_media(
         "out_dir is the output directory (defaults to configured images directory; "
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
-        "A scale the image's download menu does not list returns UpscaleUnavailableError "
-        "(exit 22) naming the listed scales. "
-        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. "
-        "Under auto, it opens a headed browser."
+        "On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless "
+        "(GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once "
+        "headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a "
+        "refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. "
+        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured."
     ),
 )
 @_guarded
@@ -1920,24 +1917,18 @@ async def gflow_upscale_image(
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
         "flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). "
-        "Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; "
-        "4k requires Flow Ultra); a scale the clip's menu does not list returns "
-        "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
-        "lists (never 4k, which spends credits), planned like 1080p; the result's scale "
-        "names the scale exported. "
-        "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
-        "(2026-11-29); 4k Ultra export spends credits "
-        "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
-        "A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect goes over "
-        "direct HTTP with a headless browser: 1080p and 720p (of a smaller clip) mint a "
-        "reCAPTCHA token for Flow's export request; the 720p original and the 270p GIF are read "
-        "with no token; a 1080p or 720p export Flow already holds is downloaded with no new "
-        "request. 4k goes "
-        "the same way by decision, unmeasured, unless GFLOW_CLI_MAX_CREDITS is set (then the "
-        "menu, whose item carries the quote). Other clips drive the download menu: 720p, 270p "
-        "and 4k headless, 1080p in a visible browser (browser_visibility overrides). The "
-        "result names route and visibility."
+        "Flow decides which scales a clip offers (4k needs Flow "
+        "Ultra); an unlisted scale returns UpscaleUnavailableError (exit 22) naming the listed "
+        "ones. Scale omitted: 1080p, else 720p, else the 270p GIF (never 4k), planned like 1080p; "
+        "the result's scale names the one exported. 1080p, 720p and the GIF spend 0 credits; 4k "
+        "spends credits (50 measured on Omni 1.2 Flash). A clip with a workflow id and a 16:9 or "
+        "9:16 aspect (local catalog, else Flow's listing with GFLOW_CLI_WIRE_READS on, not at 4k) "
+        "goes over direct HTTP: 1080p and 720p of a smaller clip mint a token in a headless "
+        "browser; the 720p original, the GIF and an existing export need no token and, with "
+        "GFLOW_CLI_WIRE_READS on, no browser. 4k goes direct by decision unless "
+        "GFLOW_CLI_MAX_CREDITS is set. Other clips use the download menu: 720p, 270p and 4k "
+        "headless, 1080p headed (browser_visibility overrides). The result names route and "
+        "visibility (null when no browser ran)."
     ),
 )
 @_guarded
@@ -1950,9 +1941,6 @@ async def gflow_upscale_video(
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p.
-
-    Driven on flow.google.com only. 1080p/720p/270p exports are free; 4k spends
-    Flow Ultra credits (50 credits measured on Omni 1.2 Flash).
 
     Args:
         media_id: The Flow media ID (UUID) of the generated video.
@@ -1968,8 +1956,7 @@ async def gflow_upscale_video(
             'headless' or 'headed', case-insensitive; any other value is a 400.
 
     Returns:
-        Dict with status, media_id, project_id, scale, path, size bytes, 'route' and
-        'visibility'.
+        status, media_id, project_id, scale, path, bytes, route, visibility (None: no browser).
     """
     visibility = _browser_visibility(browser_visibility)
     if isinstance(visibility, dict):
@@ -2057,29 +2044,36 @@ async def _run_upscale_tool(
     )
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
-    route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-    visibility = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=route)
-    async with (
-        _profile_lock(profile),
-        FlowApiClient(
-            profile_dir=profile_dir,
-            visibility=visibility,
-            out_dir=output_root,
-            settings=settings,
-        ) as client,
-    ):
-        target = await upscale(client, resolved_project, out_path)
-
+    from gflow_cli.api._flow_media_edit import listed_row_scope
     from gflow_cli.json_output import upscale_result
+    from gflow_cli.services.video_upscale import upscale_without_browser as no_browser
+
+    async with _profile_lock(profile):
+        with listed_row_scope(profile_dir, media_id):
+            requested = None if scale_from_client else scale_label
+            args = settings, profile_dir, media_id, resolved_project, requested, out_path
+            if kind == "video" and (saved := await no_browser(*args)):  # no browser (#1554)
+                return upscale_result(
+                    media_id=media_id,
+                    project_id=resolved_project,
+                    scale=saved.scale,
+                    target=saved.target,
+                    route="direct",
+                    visibility=None,
+                )
+            rt = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
+            vis = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=rt)
+            async with FlowApiClient(
+                profile_dir=profile_dir, visibility=vis, out_dir=output_root, settings=settings
+            ) as client:
+                target = await upscale(client, resolved_project, out_path)
 
     return upscale_result(
         media_id=media_id,
         project_id=resolved_project,
         scale=client.upscale_scale if scale_from_client else scale_label,
         target=target,
-        # The route taken, not the planned one; only upsample_video sets it (an image
-        # upscale has no direct route, so its planned route is the one taken).
-        route=(client.upscale_route if kind == "video" else route).value,
+        route=client.upscale_route.value,  # the route taken, not the planned one
         visibility=client.visibility.value,
     )
 

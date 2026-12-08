@@ -1,0 +1,247 @@
+"""``video upscale`` before any browser launch (#1554): one service for the CLI and MCP."""
+
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gflow_cli.api import _flow_media_edit, flow_wire
+from gflow_cli.api._flow_media_edit import (
+    listed_row_scope,
+    remember_listed_row,
+    upscale_catalog_row,
+)
+from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.generation_route import catalog_workflow_id
+from gflow_cli.config import get_settings
+from gflow_cli.errors import RateLimitError
+from gflow_cli.services.video_upscale import upscale_without_browser
+from tests.api.transports.test_direct_http_upscale import _GIF, _SOURCE, _catalog
+from tests.api.transports.test_direct_http_upscale_browserless import _listing
+from tests.api.transports.test_direct_http_video import _PROJECT, _WF, _frame
+
+_GIF_REPLY = _frame("QZasKb", [base64.b64encode(_GIF).decode()])
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_flow_media_edit, "_listed_rows", {})
+    monkeypatch.setattr(flow_wire, "proxy_configured", lambda: False)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")  # tests/conftest.py turns it off
+
+
+@pytest.fixture
+def profile_dir(tmp_path: Path) -> Path:
+    path = tmp_path / "profile_upscaler"
+    path.mkdir()
+    return path
+
+
+def _replies(monkeypatch: pytest.MonkeyPatch, replies: dict[str, str]) -> list[str]:
+    sent: list[str] = []
+
+    async def read_text(_p: Path, rpcid: str, _payload: list[Any]) -> str:
+        sent.append(rpcid)
+        if rpcid not in replies:
+            raise WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
+        return replies[rpcid]
+
+    monkeypatch.setattr(flow_wire, "read_text", read_text)
+    return sent
+
+
+async def _run(profile_dir: Path, tmp_path: Path, scale: str | None = "270p") -> Any:
+    return await upscale_without_browser(
+        settings=get_settings(),
+        profile_dir=profile_dir,
+        media_id=_SOURCE,
+        project_id=_PROJECT,
+        scale=scale,
+        out_path=tmp_path / "out" / f"{_SOURCE}_{scale or '1080p'}.mp4",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_catalogued_gif_is_saved_with_no_browser(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    result = await _run(profile_dir, tmp_path)
+
+    assert result is not None
+    assert Path(str(result.target)).suffix == ".gif"
+    assert Path(str(result.target)).read_bytes() == _GIF
+    assert result.scale == "270p"
+    assert sent == ["QZasKb"]
+
+
+@pytest.mark.asyncio
+async def test_an_uncatalogued_clip_is_resolved_from_the_listing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+
+    result = await _run(profile_dir, tmp_path)
+
+    assert result is not None
+    assert sent == ["Zzl0ze", "QZasKb"]
+    # The browser path that may follow (another scale, a mint) routes on the listed row too.
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert row is not None
+    assert (row["workflow_id"], row["aspect"]) == (_WF, "9:16")
+
+
+@pytest.mark.asyncio
+async def test_a_catalogued_clip_is_not_looked_up_in_the_listing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    await _run(profile_dir, tmp_path)
+
+    assert "Zzl0ze" not in sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("listing", [_listing(3), None])
+async def test_an_unresolved_clip_leaves_the_menu_path(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, listing: Any
+) -> None:
+    replies = {} if listing is None else {"Zzl0ze": _frame("Zzl0ze", listing)}
+    sent = _replies(monkeypatch, replies)
+
+    assert await _run(profile_dir, tmp_path) is None
+    assert sent == ["Zzl0ze"]
+    assert upscale_catalog_row(get_settings(), profile_dir, _SOURCE) is None
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_needs_a_token_returns_nothing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """1080p with no export: the token mint needs the browser, which then runs as before."""
+    _catalog()
+    sent = _replies(monkeypatch, {"jwpduf": _frame("jwpduf", [[]])})
+
+    assert await _run(profile_dir, tmp_path, scale="1080p") is None
+    assert sent == ["jwpduf"]
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_the_default_scale_is_tried_as_1080p(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {})
+
+    assert await _run(profile_dir, tmp_path, scale=None) is None
+    assert sent == ["jwpduf"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"wire_reads": False},
+        {"flow_host": "labs.google"},
+        {"max_credits": 10},  # a capped 4K reads its quote from the menu
+    ],
+)
+async def test_no_browserless_read_where_the_direct_route_is_off(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, setting: dict[str, Any]
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+    settings = get_settings().model_copy(update=setting)
+
+    result = await upscale_without_browser(
+        settings=settings,
+        profile_dir=profile_dir,
+        media_id=_SOURCE,
+        project_id=_PROJECT,
+        scale="4k" if "max_credits" in setting else "270p",
+        out_path=tmp_path / "x.mp4",
+    )
+
+    assert result is None
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_the_ui_automation_kill_switch_sends_nothing_without_the_browser(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is None
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_a_throttled_listing_read_leaves_the_browser_path(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    async def throttled(*_a: object) -> str:
+        raise RateLimitError("throttled")
+
+    monkeypatch.setattr(flow_wire, "read_text", throttled)
+
+    assert await _run(profile_dir, tmp_path) is None
+
+
+def test_a_complete_catalog_row_wins_over_a_remembered_listing(profile_dir: Path) -> None:
+    """The clip was extended since: the catalog (after a sync) names the newer workflow."""
+    _catalog()
+    remember_listed_row(profile_dir, _SOURCE, {"workflow_id": "old", "aspect": "9:16"})
+
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+
+    assert catalog_workflow_id(row) == _WF
+
+
+def test_a_listed_row_lives_for_one_upscale_call_only(profile_dir: Path) -> None:
+    """Under serve/MCP a clip extended later must not route on a remembered workflow."""
+    with listed_row_scope(profile_dir, _SOURCE):
+        remember_listed_row(profile_dir, _SOURCE, {"workflow_id": _WF, "aspect": "9:16"})
+        assert catalog_workflow_id(upscale_catalog_row(get_settings(), profile_dir, _SOURCE))
+
+    assert upscale_catalog_row(get_settings(), profile_dir, _SOURCE) is None
+
+
+@pytest.mark.asyncio
+async def test_an_uncatalogued_clip_at_4k_sends_no_upscale_read(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(2))})
+
+    assert await _run(profile_dir, tmp_path, scale="4k") is None
+    assert sent == []  # a listed clip keeps the menu at 4K, so the listing is not read
+
+
+@pytest.mark.asyncio
+async def test_a_saved_read_is_written_as_uncharged(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """A 0-credit read: nothing to reconcile; a failed save is a local path to fix."""
+    from gflow_cli.services import video_upscale
+
+    seen: dict[str, object] = {}
+
+    async def write(_target: object, _data: bytes, **kw: object) -> None:
+        seen.update(kw)
+
+    monkeypatch.setattr(video_upscale, "write_asset_async", write)
+    _catalog()
+    _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is not None
+    assert seen == {"charged": "no", "next_action": "fix_input"}

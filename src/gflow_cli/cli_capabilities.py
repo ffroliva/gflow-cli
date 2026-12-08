@@ -51,10 +51,12 @@ UPLOAD = "upload"
 _MIGRATED_IMAGE = (
     "flow.google.com: gflow drives text-to-image and image-to-image from local files "
     "(with @Character mentions), and references to images the catalog records in this "
-    "--project (#913/#995), and `character create --face-prompt` in the character editor "
-    "with Flow's default model (#1587). Not driven there yet (exit 36): Agent instructions, the "
-    "image4 (Imagen 4) model, `image batch`, a Flow media UUID the catalog does not "
-    "record in this --project, existing-image references mixed with local files, and a "
+    "--project (#913/#995), one Flow media UUID from another project or not catalogued, "
+    "by its id over direct HTTP with the nano2 model (#933), and `character create "
+    "--face-prompt` in the character editor with Flow's default model (#1587). Not driven "
+    "there yet (exit 36): Agent instructions, the image4 (Imagen 4) model, `image batch`, "
+    "any other request with a Flow media UUID the catalog does not record in this "
+    "--project, existing-image references mixed with local files, and a "
     "character given by id without a name. The agent-only composer (#799) takes "
     "text-to-image only."
 )
@@ -145,7 +147,8 @@ _FIXED: dict[str, Entry] = {
     "reconcile": (
         "partial",
         "`gflow data sync --names` refreshes catalog names and presence from Flow on "
-        "labs.google (#543), and project titles on flow.google.com (#1799); CLI only. "
+        "labs.google (#543), and project titles, names and presence on flow.google.com "
+        "(#1799, #1815); CLI only. "
         "No `reconcile <id>` yet (#1199).",
     ),
     "credits.balance": (
