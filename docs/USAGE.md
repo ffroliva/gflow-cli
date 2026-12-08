@@ -1218,12 +1218,15 @@ Options:
 > `--reference-entity` paired with `--reference-entity-name` (#723). `image t2i` and local-file `image i2i` also run on a moved
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
-> local catalog records that image in the same `--project` and keeps its Flow caption
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)). One image UUID from another project,
-> or one gflow never catalogued, is sent by its media id over direct HTTP with the default
-> `nano2` model and no other reference ([#933](https://github.com/ffroliva/gflow-cli/issues/933));
-> an id Flow does not find on the account exits 32 (`next_action: fix_input`). Any other UUID
-> request, and instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
+> local catalog records that image in the same `--project`
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is sent
+> over direct HTTP with the stand-in caption `image`. Image UUIDs from another project, or ones
+> gflow never catalogued, are sent by media id over direct HTTP
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
+> `nano2` model (count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
+> and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); an id Flow does not
+> find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
+> instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
 > `labs.google` switches it off — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host).
 
 ```bash

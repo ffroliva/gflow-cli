@@ -739,10 +739,10 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if any(not ref.in_project for ref in request.refs):
         # Referenced in place only when this run generated it here (#913) or the
         # catalog records it here (#995); any other UUID only goes direct (#933).
-        return "a Flow media UUID the catalog does not record in this --project"
+        return "a Flow media UUID from outside this --project, in a shape direct HTTP does not send"
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
-        return "a reference to an image Flow returned without a caption"
+        return "an uncaptioned image reference, in a shape direct HTTP does not send"
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.

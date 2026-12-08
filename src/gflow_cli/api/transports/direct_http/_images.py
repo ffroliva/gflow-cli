@@ -156,7 +156,7 @@ async def run_direct_images(
             entry_seeds=tuple(1 + secrets.randbelow(2**31 - 1) for _ in range(request.count)),
             aspect=request.aspect,
             # Flow shows the media's own caption whatever the chip says (#933, measured), so
-            # an uncaptioned out-of-project ref gets a stand-in.
+            # an uncaptioned ref gets a stand-in (in the project too, #1906, measured).
             references=tuple((ref.name, ref.display_name or "image") for ref in request.refs),
             characters=characters,
         )

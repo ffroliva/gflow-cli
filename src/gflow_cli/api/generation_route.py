@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 __all__ = [
     "catalog_workflow_id",
     "IMAGE_WIRE_MODELS",
+    "DIRECT_MAX_IMAGE_REFS",
     "DIRECT_UPSCALE_SCALES",
     "MEASURED_VIDEO_KEYS",
     "VIDEO_FAMILY_MODELS",
@@ -110,6 +111,9 @@ DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: Image upscale scales sent over direct HTTP (``SPrCad``) on flow.google.com. 2K was
 #: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, unmeasured.
 DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
+#: Most image references one direct ``ogiZ0b`` carries: several were measured with nano2 and
+#: count 1 only, from this project, another one, and both (#1906).
+DIRECT_MAX_IMAGE_REFS = 4
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
 UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 
@@ -117,10 +121,10 @@ UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 def direct_can_serve(request: GenerateImageRequest) -> bool:
     """True only for an image request whose every wire slot is measured.
 
-    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one reference (a captioned
-    in-project image, or any image outside the project, #933) or one named character (count
-    1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
-    text-to-image with count 1.
+    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, with one reference (an
+    in-project image, captioned or not, or any image outside the project, #933/#1906) or
+    one named character (count 1-4), or 2 to ``DIRECT_MAX_IMAGE_REFS`` references (count 1).
+    HARBOR_SEAL and GEM_PIX_2: portrait, count 1, with at most one reference (#1906).
     """
     return (
         request.model in IMAGE_WIRE_MODELS
@@ -141,23 +145,21 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
     return (
         request.aspect is ImageAspect.PORTRAIT
         and request.count == 1
-        and not request.refs
+        and len(request.refs) <= 1  # one image from another project, measured (#1906)
         and not request.reference_entities
         and not request.reference_entity_names
     )
 
 
 def _references_measured(request: GenerateImageRequest) -> bool:
-    if not request.refs:
-        return True
-    (ref, *more) = request.refs
-    if more:
+    refs = request.refs
+    if len(refs) > 1 and (len(refs) > DIRECT_MAX_IMAGE_REFS or request.count != 1):
         return False
-    if not ref.in_project:
-        # Flow's ogiZ0b references an image of another project, or one gflow never
-        # catalogued, by its media id alone (#933, measured); the UI picker cannot.
-        return True
-    return bool(ref.display_name) and not ref.local_path
+    # Flow's ogiZ0b references an image of another project, or one gflow never catalogued,
+    # by its media id alone (#933); the UI picker cannot. An uncaptioned in-project one gets
+    # the stand-in chip caption (#1906). An in-project one holding its local file goes
+    # through the upload rules (#772).
+    return not any(ref.in_project and ref.local_path for ref in refs)
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:

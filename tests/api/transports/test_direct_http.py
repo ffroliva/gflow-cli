@@ -75,7 +75,8 @@ def test_direct_can_serve_excluded_shapes(kwargs: dict[str, object]) -> None:
     [
         {"count": 2},
         {"aspect": Aspect.LANDSCAPE},
-        {"refs": (ImageRef(name="r", in_project=True, display_name="r"),)},
+        # one reference is measured (#1906); two are not, for these models
+        {"refs": (ImageRef(name="r"), ImageRef(name="s"))},
         {"reference_entities": ("entity-1",), "reference_entity_names": ("Alice",)},
         {"reference_entity_names": ("Alice",)},
     ],
@@ -861,8 +862,20 @@ def test_direct_can_serve_one_in_project_reference(count: int) -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"refs": (_IN_PROJECT, replace(_IN_PROJECT, name="00000000-0000-0000-0000-000000000003"))},
-        {"refs": (replace(_IN_PROJECT, display_name=""),)},
+        # several references with count 2, or more than were measured (#1906)
+        {
+            "refs": (
+                _IN_PROJECT,
+                replace(_IN_PROJECT, name="00000000-0000-0000-0000-000000000003"),
+            ),
+            "count": 2,
+        },
+        {
+            "refs": tuple(
+                replace(_IN_PROJECT, name=f"00000000-0000-0000-0000-00000000001{i}")
+                for i in range(5)
+            )
+        },
     ],
 )
 def test_direct_can_serve_refuses_unmeasured_reference_shapes(kwargs: dict[str, object]) -> None:
@@ -1795,7 +1808,8 @@ def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> N
     assert direct_only(GenerateImageRequest(prompt="x", refs=(_FOREIGN,))) is True
     assert direct_only(GenerateImageRequest(prompt="x", refs=(_IN_PROJECT,))) is False
     two = (_FOREIGN, replace(_FOREIGN, name="00000000-0000-0000-0000-000000000007"))
-    assert direct_only(GenerateImageRequest(prompt="x", refs=two)) is False  # the UI says 36
+    assert direct_only(GenerateImageRequest(prompt="x", refs=two)) is True  # measured (#1906)
+    assert direct_only(GenerateImageRequest(prompt="x", refs=two, count=2)) is False  # UI: 36
     assert direct_only(GenerateImageRequest(prompt="x")) is False
 
 

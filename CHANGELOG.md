@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`image i2i --ref <media uuid>` sends more reference shapes over direct HTTP on
+  flow.google.com ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** A catalogued
+  image in the target project with no stored caption goes direct with the stand-in chip
+  caption `image`, instead of exiting 36. One image reference with `nano2-lite` or `nano-pro`
+  (9:16, count 1) goes direct. With `nano2` and count 1, 2 to 4 references go direct, from the
+  project, another project or both; with one from another project the request is direct-only,
+  as a single one is. Several local `--ref` files are uploaded and then sent the same way.
+  Each shape was measured with a live request whose result shows the references. More than 4
+  references, several with count above 1, and several with another model keep their previous
+  route (the composer, or exit 36 for an image of another project, whose message now says the
+  shape is not one direct HTTP sends). MCP `gflow_generate_image` `reference_images` follows
+  the same routing.
 - **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
   in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the
   one-time video upload-rights acceptance in the browser profile, and gflow never accepts it
@@ -178,6 +190,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
 
 ### Fixed
+
+- **A direct image request with several references is built as Flow builds it
+  ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** The prompt document now holds
+  one chip per reference with a two-space text run between them, as Flow's own two-reference
+  submit does; a single chip holding every reference was refused by Flow (rpc error 3). No
+  release sent such a request, because the route allowed one reference only.
 
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
