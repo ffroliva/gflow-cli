@@ -11,6 +11,7 @@ so you can run only what you can afford:
     pytest -m "e2e_auth"                         # zero credits
     pytest -m "e2e_tts"                          # network TTS, zero Flow credits
     pytest -m "e2e_audio"                        # ElevenLabs credits; GFLOW_CLI_E2E_RUN_AUDIO=1
+    pytest -m "e2e_auth" tests/e2e/test_upload_consent_e2e.py  # $0; GFLOW_CLI_E2E_RUN_CONSENT=1
     pytest -m "e2e and not e2e_batch and not e2e_video"  # cheap
     pytest -m "e2e"                              # full regression
 
