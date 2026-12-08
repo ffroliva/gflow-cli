@@ -26,7 +26,10 @@ Pre-registered readings
 Usage::
 
     uv run python scripts/dev/spike_1605_clip_editor_dom.py --profile <name> \
-        --project <pid> --media <media id> [--headed]
+        --project <pid> --media <media id> [--headed] [--drive]
+
+``--drive`` runs the production ``run_video_edit`` instead of the DOM probe and exits 4 unless
+the guard captured (and aborted) a ``jIps6``. ``billed_aborted`` lists the aborted RPC ids.
 """
 
 from __future__ import annotations
@@ -106,18 +109,21 @@ async def probe(page: Any, project: str, media: str) -> dict[str, Any]:
             log_lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip()]
             rec["trial_click_log"] = log_lines[-8:]
         if rec["trial_click"] == "ok":
-            await first.click(timeout=4000)
-            items = page.locator(
-                ".cdk-overlay-container [role='menuitem'], "
-                ".cdk-overlay-container [role='menuitemradio']"
-            )
-            await page.wait_for_timeout(1500)
-            rec["menu_items"] = await items.evaluate_all(
-                "(els) => els.map((e) => ({text: e.textContent.trim().slice(0, 80), "
-                "disabled: e.disabled ?? null, aria: e.getAttribute('aria-disabled')}))"
-            )
-            await page.screenshot(path=str(OUT / "menu.png"))
-            await page.keyboard.press("Escape")
+            try:
+                await first.click(timeout=4000)
+                items = page.locator(
+                    ".cdk-overlay-container [role='menuitem'], "
+                    ".cdk-overlay-container [role='menuitemradio']"
+                )
+                await page.wait_for_timeout(1500)
+                rec["menu_items"] = await items.evaluate_all(
+                    "(els) => els.map((e) => ({text: e.textContent.trim().slice(0, 80), "
+                    "disabled: e.disabled ?? null, aria: e.getAttribute('aria-disabled')}))"
+                )
+                await page.screenshot(path=str(OUT / "menu.png"))
+                await page.keyboard.press("Escape")
+            except Exception as exc:  # noqa: BLE001 - keep the record printable
+                rec["menu"] = f"{type(exc).__name__}: {str(exc).splitlines()[0][:300]}"
     return rec
 
 
@@ -144,7 +150,7 @@ async def drive(page: Any, project: str, media: str) -> dict[str, Any]:
             ),
             timeout=180,
         )
-    except BaseException as exc:  # noqa: BLE001 - a spike records every outcome
+    except Exception as exc:  # noqa: BLE001 - a spike records every outcome
         node: BaseException | None = exc
         while node is not None:
             chain.append(f"{type(node).__name__}: {str(node)[:900]}")
@@ -177,9 +183,13 @@ async def main() -> int:
         page.context.on("response", guard.on_response)
         run = drive if args.drive else probe
         rec = await run(page, args.project, args.media)
-    rec |= {"billed_aborted": len(guard.captured), "leaks": len(guard.leaks)}
+    rpcs = sorted({rpc for c in guard.captured for rpc in c.get("billed_ids", ["?"])})
+    rec |= {"billed_aborted": rpcs, "leaks": len(guard.leaks)}
     print(json.dumps(rec, indent=1))
-    return 3 if guard.leaks else 0
+    if guard.leaks:
+        return 3
+    # --drive must reach the submit: nothing billed captured means the driver stopped earlier.
+    return 4 if args.drive and "jIps6" not in rpcs else 0
 
 
 if __name__ == "__main__":
