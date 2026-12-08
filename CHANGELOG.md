@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A re-runnable count of the requests each command sends to Flow
+  ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
+  runs commands in fresh processes and counts Flow requests by RPC id and route (gflow's direct
+  requests apart from the browser's). The counts and the resulting decision, to keep the
+  per-read caches under one set of rules rather than add a shared cache port, are recorded in
+  [ARCHITECTURE § Flow reads per command](docs/ARCHITECTURE.md#flow-reads-per-command-and-the-read-caches).
+  No command behaviour changes.
 - **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
   in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the
   one-time video upload-rights acceptance in the browser profile, and gflow never accepts it
