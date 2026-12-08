@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
 from gflow_cli.errors import (
     FlowAppError,
     RpcResponseUnavailableError,
@@ -494,7 +495,7 @@ async def test_create_closes_the_bonus_promo_before_clicking_new_project() -> No
     assert info.project_id == PID
     assert page.clicks == [mc.PROMO_DIALOG_CLOSE, mc.NEW_PROJECT_BUTTON]
     # #1641: the guard stays for the page's life; the promo returns on every load.
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
 
 
 async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
@@ -511,7 +512,7 @@ async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
     with pytest.raises(UiSelectorDriftError, match="cdk-overlay-backdrop"):
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
     assert any(e["event"] == "migrated.promo_not_dismissed" for e in install_log_capture.entries)
 
 
