@@ -158,26 +158,47 @@ def test_cli_uncatalogued_clip_mints_on_the_direct_route(
     assert _balance(e2e_env) == before
 
 
-def _stale_workflow(env: RedactedEnv, row: Any) -> tuple[str, str]:
-    """``(stale, current)`` for a real clip: ``current`` is the workflow Flow's listing names
-    now; ``stale`` an older workflow the listing holds for the clip (an extension), else a
-    workflow id Flow never issued, standing in for a catalog row written before one."""
+#: Projects whose listing is read when looking for a naturally stale catalog row.
+_STALE_PROJECTS = 30
+
+
+def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, str]:
+    """A real clip whose catalog row names an older workflow than Flow's listing (it was
+    extended after it was catalogued), with the listing's current workflow. Without one in
+    the profile's catalog, a real clip is given an older workflow the listing holds for it,
+    else one Flow never issued: either stands in for a row written before an extension."""
     from gflow_cli.api import flow_wire
     from gflow_cli.api.transports._mc_common import LISTING_RPC
     from gflow_cli.api.transports.batchexecute import current_workflow, parse_frames
     from gflow_cli.config import get_settings
 
+    monkeypatch.setattr("tests.e2e.test_direct_upscale_scales_e2e._TRIES", 1000)
+    rows = _real_rows(env, monkeypatch, "")
+    if home := env.get("GFLOW_CLI_HOME"):
+        monkeypatch.setenv("GFLOW_CLI_HOME", home)
     reset_settings()
     profile_dir = get_settings().profile_subdir(env["GFLOW_CLI_PROFILE"])
-    text = asyncio.run(
-        flow_wire.read_text(profile_dir, LISTING_RPC, [f"projects/{row[1]}", None, None, None, [1]])
-    )
-    reset_settings()
-    payload: Any = next(p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC)
-    current = current_workflow(payload, row[0])
-    assert current, "the listing does not name the clip"
-    older = [r[0] for r in payload[0] if r[2] == row[0] and r[0] != current]
-    return (older[0] if older else str(uuid.uuid4())), current
+
+    def listing(project_id: str) -> Any:
+        rpc = [f"projects/{project_id}", None, None, None, [1]]
+        text = asyncio.run(flow_wire.read_text(profile_dir, LISTING_RPC, rpc))
+        return next(p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC)
+
+    try:
+        for project_id in list(dict.fromkeys(r[1] for r in rows))[:_STALE_PROJECTS]:
+            payload = listing(project_id)
+            for row in (r for r in rows if r[1] == project_id):
+                current = current_workflow(payload, row[0])
+                if current and current != row[2]:
+                    return row, current
+        row = rows[0]
+        payload = listing(row[1])
+        current = current_workflow(payload, row[0])
+        assert current, "the listing does not name the clip"
+        older = [r[0] for r in payload[0] if r[2] == row[0] and r[0] != current]
+        return (row[0], row[1], older[0] if older else str(uuid.uuid4()), *row[3:]), current
+    finally:
+        reset_settings()
 
 
 def test_cli_stale_catalog_row_exports_the_listed_workflow(
@@ -185,16 +206,15 @@ def test_cli_stale_catalog_row_exports_the_listed_workflow(
 ) -> None:
     """#1900: the catalog row names a workflow from before an extension; the 270p GIF is
     exported from the workflow the listing names now, with no browser and 0 credits."""
-    row = _real_rows(e2e_env, monkeypatch, "")[0]
-    stale, current = _stale_workflow(e2e_env, row)
+    row, current = _stale_row(e2e_env, monkeypatch)
     before = _balance(e2e_env)
-    _seed(e2e_env, (row[0], row[1], stale, *row[3:]))
+    _seed(e2e_env, row)
 
     result, stderr = _cli(e2e_env, row[0], row[1], "270p", tmp_path)
 
     _assert_no_browser(result, stderr)
     line = next(ln for ln in stderr.splitlines() if "direct.upscale_browserless" in ln)
-    assert current in line and stale not in line, line
+    assert current in line and row[2] not in line, line
     _check_output(Path(result["path"]), 0)
     assert _balance(e2e_env) == before
 
@@ -253,10 +273,10 @@ def test_mcp_stale_catalog_row_exports_the_listed_workflow(
     mcp_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The MCP twin of #1900: the export is read from the listed workflow, with no browser."""
-    row = _real_rows(mcp_env, monkeypatch, "")[0]
-    stale, current = _stale_workflow(mcp_env, row)
+    row, current = _stale_row(mcp_env, monkeypatch)
+    stale = row[2]
     before = _balance(mcp_env)
-    _seed(mcp_env, (row[0], row[1], stale, *row[3:]))
+    _seed(mcp_env, row)
     sent: list[Any] = []
     from gflow_cli.api import flow_wire
 
