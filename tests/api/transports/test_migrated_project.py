@@ -398,6 +398,27 @@ async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
 
+async def test_create_page_load_timeout_is_a_typed_retryable_timeout_charging_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # #1892: the projects page not loading in time escaped as a bare TimeoutError (exit 1).
+    # Create was never clicked, so nothing exists to reconcile and a re-run is safe.
+    from gflow_cli.json_output import exit_code_for
+
+    async def slow_goto(*_: Any, **__: Any) -> None:
+        raise mc.PlaywrightTimeoutError("Page.goto: Timeout 45000ms exceeded.")
+
+    page = _page_creating()
+    monkeypatch.setattr(page, "goto", slow_goto)
+
+    with pytest.raises(TransportTimeoutError, match="projects page") as exc:
+        await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert exit_code_for(exc.value) == 9
+    assert (exc.value.charged, exc.value.next_action) == ("no", "retry")
+    assert is_retryable(exc.value)
+    assert page.clicks == []
+
+
 async def test_create_click_timeout_is_typed_drift_charging_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

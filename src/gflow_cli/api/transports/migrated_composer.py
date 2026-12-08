@@ -872,6 +872,18 @@ async def create_project(
                 charged="no",
                 retryable=True,
             ) from exc
+        if type(exc).__name__ == "TimeoutError":  # playwright's or patchright's (#1892)
+            raise TransportTimeoutError(
+                detail=(
+                    f"flow.google.com's projects page did not load in time "
+                    f"({safe_page_url(page.url)}); Create was not clicked, so no project "
+                    "was created."
+                ),
+                route="migrated.create_project",
+                remediation_hint="Re-run the command; nothing was created or charged.",
+                charged="no",
+                retryable=True,
+            ) from exc
         raise
     before = str(page.url)
     deadline = time.monotonic() + timeout_s

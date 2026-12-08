@@ -198,13 +198,16 @@ async def test_a_failed_generation_bundle_is_not_hollow(e2e_profile_dir: Path) -
         "if name.startswith('gflow_cli.api.transports') and hasattr(mod, 'READY_ANCHOR')]; "
         "from gflow_cli.cli import main; sys.argv[0] = 'gflow'; main()"
     )
+    # The kill switch keeps the run on the composer: by default a t2i into an existing
+    # project goes over direct HTTP, never waits for the renamed anchor, and succeeds (#1892).
+    ui_env = RedactedEnv({**env, "GFLOW_CLI_TRANSPORT": "ui_automation"})
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", driver, "image", "t2i", "a blue ceramic cup on oak"]
         + ["--profile", profile_name, "--project", projects[0]["project_id"]],
         capture_output=True,
         text=True,
         timeout=300,
-        env=env,
+        env=ui_env,
     )
     assert result.returncode == 23, f"exit {result.returncode}: {result.stderr[-800:]}"
 
