@@ -28,6 +28,7 @@ project; each video row may leave a 1 s clip.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import shutil
@@ -57,7 +58,7 @@ scenarios("../features/upload_next_action.feature")
 _BUDGET_S = 30.0
 _IMAGE_ROUTE = re.compile(r"batchexecute.*rpcids=maseQ")
 _VIDEO_ROUTE = f"**{_mc_upload_video.VIDEO_UPLOAD_PATH_MARKER}**"
-_UPLOAD_NAME = re.compile(r'\(upload="([^"]+)"\)')
+_UPLOAD_NAME = re.compile(r'\(upload=("(?:[^"\\]|\\.)*")\)')  # JSON-quoted (#1917)
 
 
 @given(parsers.parse("the editor of an existing project where {fault}"), target_fixture="world")
@@ -132,13 +133,13 @@ async def _run(world: dict[str, Any], kind: str, path: Path) -> None:
             pytest.fail(f"the {kind} upload succeeded under the fault: {fault}")
         named = _UPLOAD_NAME.search(world["error"].detail or "")
         if kind == "image" and named and world["error"].next_action == "reconcile":
-            world["name"] = named.group(1)
+            name = world["name"] = json.loads(named.group(1))
             try:  # only the "project holds" scenario asserts on the lookup
-                _, tiles = await _project_snapshot(page, project, upload_name=named.group(1))
+                _, tiles = await _project_snapshot(page, project, upload_name=name)
             except Exception as exc:  # noqa: BLE001 - reported by the step that needs it
                 world["lookup_error"] = repr(exc)
             else:
-                world["held"] = [t["id"] for t in tiles if t["name"] == named.group(1)]
+                world["held"] = [t["id"] for t in tiles if t["name"] == name]
 
 
 @when(parsers.parse("an {kind} upload runs"))

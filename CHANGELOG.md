@@ -76,21 +76,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that carries no media id gflow can bind (an image reply with no id or with the project's id
   first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
   `retryable: false`, because Flow may already hold the file: check the project for it; a copy
-  found there is in no local catalog, so a re-run uploads the file again and the earlier copy
-  can be removed in Flow. A timeout where no upload request left the page and no dialog opened
+  found there is not in the local catalog, so re-running is the simple path: it uploads the
+  file again, and the earlier copy can be removed in Flow. A timeout where no upload request left the page and no dialog opened
   reads `next_action: "retry"` with `retryable: true` and a plain re-run hint; when a dialog
   was already open before the file was chosen it reads `next_action: "wait"` and says to close
   that dialog first. A dialog other than Flow's consent element that holds the upload stays
   exit 27 and reads `next_action: "consent"`, as its hint already asked for the account owner,
   on `character create` too. A `maseQ` error frame reads by its gRPC code: `INVALID_ARGUMENT`
-  keeps `fix_input`; internal and unavailable read `retry`; an exhausted quota reads `wait`;
-  Flow's bot-check refusal raises the `WafRejectionError` a refused submit gets
-  (`charged: "no"`, `wait`); any other code reads `reconcile`. None advises re-encoding the
-  file, which #719 ruled out. An HTTP error from the upload endpoint keeps `fix_input`. The
+  keeps `fix_input`; an exhausted quota reads `wait`; Flow's bot-check refusal
+  (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`, whatever the code) now exits 10 with the
+  `WafRejectionError` a refused submit gets (`charged: "no"`, `wait`) instead of exit 27; any
+  other code, internal and unavailable included, reads `reconcile`, because the frame answered
+  a request that carried the file and such a code can follow a committed write. None advises
+  re-encoding the file, which #719 ruled out. An HTTP error from the upload endpoint keeps `fix_input`. The
   timeout, unbound-reply and error-frame errors name the upload as `(upload="<name>")`,
-  quoted; a video is named by the file stem Flow lists it under, and its hint says an earlier
-  clip with the same name does not count. The exit code does not change, and the CLI `--json`
-  envelope and the MCP queued task carry the same values.
+  JSON-quoted; a video is named by the file stem Flow lists it under, and its hint says an
+  earlier clip with the same name does not count. Apart from the bot-check refusal, the exit
+  code does not change, and the CLI `--json` envelope and the MCP queued task carry the same
+  values.
   `tests/e2e/test_upload_next_action_bdd.py` provokes the causes on Flow's real editor: for an
   image, the chooser handed nothing, the reply to a sent upload withheld, and Flow's real 200
   reply altered (ids removed, or the project id first), and for the withheld and id-less rows it

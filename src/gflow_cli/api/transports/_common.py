@@ -204,6 +204,11 @@ def flow_landing_kind(url: object) -> str | None:
 _ACCOUNT_INDEX_RE = re.compile(r"/u/\d+/")
 
 
+def upload_marker(name: str) -> str:
+    """``(upload="<name>")`` for an error message, JSON-quoted so any name survives (#1917)."""
+    return f"(upload={json.dumps(name, ensure_ascii=False)})"
+
+
 def safe_page_url(url: object) -> str:
     """A page URL reduced to scheme+host+path — safe to put in a user-facing message.
 

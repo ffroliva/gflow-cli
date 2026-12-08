@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
+from gflow_cli.api.transports._common import upload_marker
 from gflow_cli.api.transports._mc_common import (
     UUID_RE,
     _unique_display_name,  # pyright: ignore[reportPrivateUsage]
@@ -46,9 +47,9 @@ VIDEO_UPLOAD_BYTES_PER_S = 1024 * 1024
 _RECONCILE_CLIP = (
     "The clip may already be in the project: check the project for a clip named in this "
     "error added by this run (an earlier clip with the same name does not count). If it "
-    "is there, gflow cannot use that copy by id, because it is not in the local catalog: "
-    "re-running uploads the clip again, and the earlier copy can be removed in Flow. If it "
-    "is absent, re-run. Nothing was spent."
+    "is there, it is not in the local catalog, so re-running is the simple path: it uploads "
+    "the clip again, and the earlier copy can be removed in Flow. If it is absent, re-run. "
+    "Nothing was spent."
 )
 
 
@@ -181,7 +182,7 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         raise MediaUploadRejectedError(
             detail=(
                 "migrated host: Flow video upload answered 200 without mediaId/workflowId "
-                f'(upload="{video_path.stem}")'
+                f"{upload_marker(video_path.stem)}"
             ),
             status=200,
             route=route,

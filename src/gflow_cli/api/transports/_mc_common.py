@@ -29,6 +29,7 @@ from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
     safe_page_url,
+    upload_marker,
 )
 from gflow_cli.api.transports._mc_upload_consent import (
     UPLOAD_CONSENT_DIALOG,
@@ -1959,7 +1960,7 @@ async def toolbar_upload(  # noqa: PLR0913
                     else "no upload request ever left the page"
                     + (" while a dialog was already open" if dialogs_before else "")
                 )
-                named = f' (upload="{upload_name}")' if upload_name else ""
+                named = f" {upload_marker(upload_name)}" if upload_name else ""
                 raise MediaUploadRejectedError(
                     detail=(
                         f"migrated host: no {request_name} reply within {timeout_s:.0f}s "

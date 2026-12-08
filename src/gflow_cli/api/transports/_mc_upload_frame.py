@@ -15,7 +15,7 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.refusal import unusual_activity_refusal
-from gflow_cli.api.transports._common import safe_page_url
+from gflow_cli.api.transports._common import safe_page_url, upload_marker
 from gflow_cli.api.transports._mc_common import (
     BOUND_CHIP,
     EMPTY_CHIP,
@@ -41,7 +41,6 @@ from gflow_cli.api.transports._mc_common import (
     url_rpcid,
 )
 from gflow_cli.api.transports._mc_settings_pane import SettingsPaneMixin
-from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON, RpcError, rpc_errors
 from gflow_cli.errors import (
     GFlowError,
@@ -57,34 +56,32 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger(__name__)
 
-#: What to do about Flow's one-time "rights to use this image" dialog (#719).
-UPLOAD_TERMS_REMEDIATION = upload_terms_remediation("image")
-#: What a found-but-unbound upload means for the next run (#1917): it is in no local catalog
-#: (``gflow data sync`` only names rows the catalog already holds), so no flag can take its id.
+#: What a found-but-unbound upload means for the next run (#1917): ``gflow data sync`` only
+#: names rows the catalog already holds, so the found copy stays out of the local catalog.
 _IF_FOUND = (
-    "If it is there, gflow cannot use that copy by id, because it is not in the local "
-    "catalog: re-running uploads the file again, and the earlier copy can be removed in "
-    "Flow. If it is absent, re-run. Nothing was spent."
+    "If it is there, it is not in the local catalog, so re-running is the simple path: it "
+    "uploads the file again, and the earlier copy can be removed in Flow. If it is absent, "
+    "re-run. Nothing was spent."
 )
 #: For a 200 reply gflow cannot bind: Flow may hold the image, so it is not the file (#1914).
 UNBOUND_UPLOAD_REMEDIATION = (
     "Flow answered the upload but gflow could not bind a media id, so the image may already "
     f"be in the project: check the project for the upload named in this error. {_IF_FOUND}"
 )
-#: gRPC codes that say Flow failed, not the file (#1917): internal and unavailable re-run,
-#: an exhausted quota waits. Only code 3 (INVALID_ARGUMENT) is measured as a refused file.
-_TRANSIENT_CODES = frozenset({13, 14})
+#: gRPC RESOURCE_EXHAUSTED: Flow's in-band throttle (``api/flow_wire.py``), so it waits.
 _QUOTA_CODE = 8
 
 
 def _upload_error_frame(err: RpcError, display_name: str, route: str) -> GFlowError:
-    """The error for a ``maseQ`` error frame other than INVALID_ARGUMENT (#1917).
+    """The error for a ``maseQ`` error frame that is not Flow refusing the file (#1917).
 
-    None of them is shown to be the file's fault, so none advises re-encoding: a bot-check
-    refusal is the WAF error a refused submit gets, internal/unavailable re-run, an
-    exhausted quota waits, and anything else is reconciled, since it is unclassified.
+    None of them is shown to be the file's fault, so none advises re-encoding. Reasons
+    decide first: a bot-check refusal is the WAF error a refused submit gets (exit 10). An
+    exhausted quota waits. Anything else is reconciled: the frame answered a request that
+    carried the file, and a code such as INTERNAL can follow a committed write (#723).
     """
-    named = f'{UPLOAD_RPC} answered gRPC code {err.code} (upload="{display_name}")'
+    code = "no gRPC code" if err.code is None else f"gRPC code {err.code}"
+    named = f"{UPLOAD_RPC} answered {code} {upload_marker(display_name)}"
     if UNUSUAL_ACTIVITY_REASON in err.reasons:
         return unusual_activity_refusal(
             f"migrated host: Flow refused the upload: {named}, {UNUSUAL_ACTIVITY_REASON}",
@@ -92,24 +89,22 @@ def _upload_error_frame(err: RpcError, display_name: str, route: str) -> GFlowEr
             charged="no",
             next_action="wait",
         )
-    if err.code in _TRANSIENT_CODES:
-        action: NextAction = "retry"
-        hint = "Flow had a transient fault, not a fault in the file: re-run."
-    elif err.code == _QUOTA_CODE:
-        action = "wait"
-        hint = "Flow's upload quota is exhausted: wait before running it again."
+    if err.code == _QUOTA_CODE:
+        action: NextAction = "wait"
+        hint = "Flow's upload quota is exhausted: wait before running it again. Nothing was spent."
     else:
         action = "reconcile"
         hint = (
-            "Flow answered with an error gflow does not classify, so the file is not shown "
-            f"to be at fault: check the project for the upload named in this error. {_IF_FOUND}"
+            "Flow answered the upload with an error, so the file is not shown to be at fault "
+            "and Flow may still hold it: check the project for the upload named in this "
+            f"error. {_IF_FOUND}"
         )
     return MediaUploadRejectedError(
         detail=f"migrated host: Flow did not take the upload: {named}",
         status=200,
         route=route,
         next_action=action,
-        remediation_hint=hint if action == "reconcile" else f"{hint} Nothing was spent.",
+        remediation_hint=hint,
     )
 
 
@@ -215,7 +210,7 @@ class UploadFrameMixin(SettingsPaneMixin):
         )
         if text is None:
             service_error = _unreadable_rpc_error(
-                UPLOAD_RPC, location=f'{safe_page_url(page.url)} (upload="{display_name}")'
+                UPLOAD_RPC, location=f"{safe_page_url(page.url)} {upload_marker(display_name)}"
             )
             try:
                 _, tiles = await _project_snapshot(page, project_id, upload_name=display_name)
@@ -233,7 +228,8 @@ class UploadFrameMixin(SettingsPaneMixin):
         # An error frame decides before any id is read: a refusal that happens to carry a
         # UUID must not be bound as an upload.
         errors = [e for e in rpc_errors(text) if e.rpcid == UPLOAD_RPC]
-        if errors and errors[0].code != 3:
+        # Reasons decide before the code: a bot check on INVALID_ARGUMENT is not the file.
+        if errors and (errors[0].code != 3 or UNUSUAL_ACTIVITY_REASON in errors[0].reasons):
             raise _upload_error_frame(errors[0], display_name, route)
         media_id = _first_uuid(text)
         if errors:
@@ -255,7 +251,7 @@ class UploadFrameMixin(SettingsPaneMixin):
             raise MediaUploadRejectedError(
                 detail=(
                     f"migrated host: {UPLOAD_RPC} answered 200 without a media id "
-                    f'(upload="{display_name}")'
+                    f"{upload_marker(display_name)}"
                 ),
                 status=200,
                 route=route,
@@ -271,7 +267,7 @@ class UploadFrameMixin(SettingsPaneMixin):
                     f"migrated host: the first id in the {UPLOAD_RPC} reply is the "
                     f"project id ({project_id}), not a new media id — the reply "
                     "shape changed and the upload cannot be bound safely "
-                    f'(upload="{display_name}")'
+                    f"{upload_marker(display_name)}"
                 ),
                 status=200,
                 route=route,
