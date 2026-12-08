@@ -60,8 +60,24 @@ def upscale_catalog_row(
     settings: Settings, profile_dir: Path, media_id: str
 ) -> dict[str, Any] | None:
     """The local catalog row a direct upscale routes on, or ``None`` (no catalog, no row, or
-    an unreadable catalog). Read before any browser work, by the client and by the caller
-    that plans the launch visibility."""
+    an unreadable catalog), with a row Flow's listing resolved for it laid over. Read before
+    any browser work, by the client and by the caller that plans the launch visibility."""
+    listed = _listed_rows.get((profile_dir, media_id))
+    row = _catalog_row(settings, profile_dir, media_id)
+    return row if listed is None else {**(row or {}), **listed}
+
+
+#: Rows :func:`remember_listed_row` resolved from Flow's project listing, per process.
+_listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
+
+
+def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -> None:
+    """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
+    rest of this process. Called only when the local catalog lacks either value."""
+    _listed_rows[(profile_dir, media_id)] = row
+
+
+def _catalog_row(settings: Settings, profile_dir: Path, media_id: str) -> dict[str, Any] | None:
     from gflow_cli.data.queries import get_video_source
 
     db_path = settings.resolved_db_path()
@@ -74,6 +90,15 @@ def upscale_catalog_row(
     except (DataStoreError, OSError) as exc:
         logger.info("video.upscale_catalog_unread", cause=type(exc).__name__)
         return None
+
+
+def upscale_out_path(out_path: Path, media_id: str, requested: str | None, exported: str) -> Path:
+    """Where an upscale is saved: ``<media_id>_<scale>`` for the default rule, else
+    ``out_path`` with the exported format's extension."""
+    ext = ".gif" if exported == "270p" else ".mp4"
+    if requested is None:
+        return out_path.with_name(f"{media_id}_{exported}{ext}")
+    return out_path if out_path.suffix.lower() == ext else out_path.with_suffix(ext)
 
 
 # upsampleImage returns the upscaled image inline as base64 in `encodedImage`
@@ -539,12 +564,7 @@ class MediaEditSurface(GenerationSurface):
                 video_bytes = await self._upscale_via_menu(project_id, media_id, scale)
             else:
                 video_bytes = await self._default_upscale_through_retry(project_id, source, scale)
-            ext = ".gif" if self.upscale_scale == "270p" else ".mp4"
-            if scale is None:
-                out_path = out_path.with_name(f"{media_id}_{self.upscale_scale}{ext}")
-            elif out_path.suffix.lower() != ext:
-                out_path = out_path.with_suffix(ext)
-
+            out_path = upscale_out_path(out_path, media_id, scale, self.upscale_scale)
             target = self._write_target(out_path)
             await write_asset_async(target, video_bytes)
             logger.info(

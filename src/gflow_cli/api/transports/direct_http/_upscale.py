@@ -15,6 +15,11 @@ key ``veo_3_1_upsampler_4k`` from Flow's model catalog and the record id Flow's 
 Every read before the submit ends ``NotSent`` on failure, so the retry loop runs the
 download menu instead. The derived record is read first and an existing one is polled, not
 resubmitted. A failure after the POST is ``Indeterminate`` and is never resent.
+
+The token-free reads also answer with no browser at all (spike 2026-12-08): the profile's
+stored cookies and the shell's ``at`` (:func:`flow_wire.read_text`). :func:`browserless_upscale`
+tries them before any launch; :func:`listed_source_row` resolves a clip the catalog lacks
+from the project's ``Zzl0ze`` listing.
 """
 
 from __future__ import annotations
@@ -22,15 +27,20 @@ from __future__ import annotations
 import re
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeGuard, cast
 
 import structlog
 
+from gflow_cli.api import flow_wire
 from gflow_cli.api.generation_route import Route, catalog_workflow_id, upscale_aspect_slot
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
+from gflow_cli.api.transports._mc_common import LISTING_RPC
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON,
     GenerationRecord,
+    _at,
+    current_workflow,
+    find_record,
     parse_frames,
 )
 from gflow_cli.api.transports.direct_http._gateway import SubmitAttempt, _client, _post_request
@@ -73,6 +83,9 @@ _POLL_TIMEOUT_S = 600.0
 GIF_EXPORT_RPC = "QZasKb"
 #: The short side below which a 720p request is Flow's upscale rather than the original.
 _ORIGINAL_720P = 720
+#: A ``Zzl0ze`` record's model item carries the ``p0UkFb`` aspect slot at ``[5][6][1][0][4]``
+#: (92/92 clips, two accounts, spike 2026-12-08). Flow offers no square video, so only these.
+_LISTED_ASPECTS = {2: "16:9", 1: "9:16"}
 
 
 class _Export(NamedTuple):
@@ -164,6 +177,64 @@ async def run_direct_upscale(
         bytes=len(data),
         total_ms=int((time.perf_counter() - started) * 1000),
     )
+    return data
+
+
+def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
+    """The workflow id and aspect a ``Zzl0ze`` listing gives ``media_id``, as a catalog-shaped
+    row, or ``None`` when the clip is not listed or its aspect slot is unmeasured."""
+    workflow_id = current_workflow(payload, media_id)
+    record = find_record(payload, (0, workflow_id)) if workflow_id else None
+    aspect = _LISTED_ASPECTS.get(_at(record, 5, 6, 1, 0, 4))
+    if workflow_id is None or aspect is None:
+        return None
+    return {"workflow_id": workflow_id, "aspect": aspect}
+
+
+async def read_listed_row(
+    profile_dir: Path, project_id: str, media_id: str
+) -> dict[str, str] | None:
+    """:func:`listed_source_row` from the project's ``Zzl0ze`` listing, read with no browser;
+    ``None`` when the read fails or names nothing measured."""
+    try:
+        text = await flow_wire.read_text(
+            profile_dir, LISTING_RPC, [f"projects/{project_id}", None, None, None, [1]]
+        )
+    except Exception as exc:  # noqa: BLE001 - an unread listing leaves the menu path
+        log.info("direct.upscale_listing_unread", cause=type(exc).__name__)
+        return None
+    payload = next((p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC), None)
+    return listed_source_row(payload, media_id)
+
+
+async def browserless_upscale(
+    profile_dir: Path,
+    source: UpscaleSource,
+    project_id: str,
+    *,
+    http_transport: httpx.AsyncBaseTransport | None = None,
+    poll_interval_s: float = 5.0,
+) -> bytes | None:
+    """The file from the token-free reads with no browser, or ``None`` when the upscale needs
+    a token (or a read failed): the browser path then runs as before and decides."""
+
+    async def read(rpcid: str, payload: object) -> str:
+        return await flow_wire.read_text(profile_dir, rpcid, cast("list[Any]", payload))
+
+    try:
+        async with _client(http_transport) as client:
+            data, derived_exists = await _before_submit(client, read, source, project_id)
+            if data is None and derived_exists:
+                derived = _expected_id(source)
+                record = await _poll(read, derived, _POLL_TIMEOUT_S, poll_interval_s)
+                if record.is_done:
+                    data = await _fetch_clip(client, read, record)
+                    _check_mp4_resolution(data, source.scale)
+    except Exception as exc:  # noqa: BLE001 - nothing was sent; the browser path decides
+        log.info("direct.upscale_browserless_unavailable", cause=type(exc).__name__)
+        return None
+    if data is not None:
+        log.info("direct.upscale_browserless", media_id=source.media_id, scale=source.scale)
     return data
 
 

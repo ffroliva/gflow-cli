@@ -273,3 +273,28 @@ async def test_image_upscale_launches_at_the_planned_visibility(
     assert res["status"] == "ok", res
     assert seen["visibility"] is BrowserVisibility(launch)
     assert res["visibility"] == launch
+
+
+@pytest.mark.asyncio
+async def test_video_upscale_read_without_a_browser_launches_nothing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The MCP twin runs the same pre-browser reads as the CLI (#1554)."""
+    from gflow_cli.mcp.tools import gflow_upscale_video
+    from gflow_cli.services.video_upscale import BrowserlessUpscale
+
+    saved = tmp_path / f"{_VALID_MEDIA_ID}_1080p.mp4"
+    saved.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+    browserless = AsyncMock(return_value=BrowserlessUpscale(saved, "1080p"))
+    monkeypatch.setattr("gflow_cli.services.video_upscale.upscale_without_browser", browserless)
+
+    def no_client(**_: object) -> None:
+        raise AssertionError("no browser client may start")
+
+    monkeypatch.setattr("gflow_cli.mcp.tools.FlowApiClient", no_client)
+
+    res = await gflow_upscale_video(media_id=_VALID_MEDIA_ID, project=_VALID_PROJECT_ID)
+
+    assert (res["route"], res["visibility"], res["scale"]) == ("direct", None, "1080p")
+    assert res["path"] == str(saved)
+    assert browserless.await_args.kwargs["scale"] is None  # the default rule

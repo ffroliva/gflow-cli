@@ -233,3 +233,30 @@ def test_video_upscale_short_o_with_a_directory_points_to_out(runner: CliRunner)
     result = _invoke(runner, ["video", "upscale", _MEDIA_ID, "-o", "./clips"])
     assert result.exit_code == 2
     assert "use --out ./clips" in result.output
+
+
+def test_video_upscale_read_without_a_browser_reports_no_visibility(
+    runner: CliRunner, tmp_path: Path
+) -> None:
+    """A token-free read with stored cookies saves the file before any launch (#1554)."""
+    import json
+
+    from gflow_cli.services.video_upscale import BrowserlessUpscale
+
+    saved = tmp_path / f"{_MEDIA_ID}_270p.gif"
+    saved.write_bytes(b"GIF89a")
+    browserless = AsyncMock(return_value=BrowserlessUpscale(saved, "270p"))
+    client = _mock_client(saved)
+    with patch("gflow_cli.services.video_upscale.upscale_without_browser", browserless):
+        result = _invoke(
+            runner,
+            ["video", "upscale", _MEDIA_ID, "--scale", "270p", "--project", _PROJECT_ID, "--json"],
+            client=client,
+        )
+
+    assert result.exit_code == 0, result.output
+    out = json.loads(result.output)
+    assert (out["route"], out["visibility"], out["scale"]) == ("direct", None, "270p")
+    assert out["path"] == str(saved)
+    client.__aenter__.assert_not_awaited()
+    assert browserless.await_args.kwargs["scale"] == "270p"

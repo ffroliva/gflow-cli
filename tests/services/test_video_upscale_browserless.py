@@ -1,0 +1,168 @@
+"""``video upscale`` before any browser launch (#1554): one service for the CLI and MCP."""
+
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gflow_cli.api import _flow_media_edit, flow_wire
+from gflow_cli.api._flow_media_edit import upscale_catalog_row
+from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.config import get_settings
+from gflow_cli.services.video_upscale import upscale_without_browser
+from tests.api.transports.test_direct_http_upscale import _GIF, _SOURCE, _catalog
+from tests.api.transports.test_direct_http_upscale_browserless import _listing
+from tests.api.transports.test_direct_http_video import _PROJECT, _WF, _frame
+
+_GIF_REPLY = _frame("QZasKb", [base64.b64encode(_GIF).decode()])
+
+
+@pytest.fixture(autouse=True)
+def _clean(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_flow_media_edit, "_listed_rows", {})
+    monkeypatch.setattr(flow_wire, "proxy_configured", lambda: False)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")  # tests/conftest.py turns it off
+
+
+@pytest.fixture
+def profile_dir(tmp_path: Path) -> Path:
+    path = tmp_path / "profile_upscaler"
+    path.mkdir()
+    return path
+
+
+def _replies(monkeypatch: pytest.MonkeyPatch, replies: dict[str, str]) -> list[str]:
+    sent: list[str] = []
+
+    async def read_text(_p: Path, rpcid: str, _payload: list[Any]) -> str:
+        sent.append(rpcid)
+        if rpcid not in replies:
+            raise WireReadUnavailable(WireFallbackReason.HTTP_ERROR)
+        return replies[rpcid]
+
+    monkeypatch.setattr(flow_wire, "read_text", read_text)
+    return sent
+
+
+async def _run(profile_dir: Path, tmp_path: Path, scale: str | None = "270p") -> Any:
+    return await upscale_without_browser(
+        settings=get_settings(),
+        profile_dir=profile_dir,
+        media_id=_SOURCE,
+        project_id=_PROJECT,
+        scale=scale,
+        out_path=tmp_path / "out" / f"{_SOURCE}_{scale or '1080p'}.mp4",
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_catalogued_gif_is_saved_with_no_browser(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    result = await _run(profile_dir, tmp_path)
+
+    assert result is not None
+    assert Path(str(result.target)).suffix == ".gif"
+    assert Path(str(result.target)).read_bytes() == _GIF
+    assert result.scale == "270p"
+    assert sent == ["QZasKb"]
+
+
+@pytest.mark.asyncio
+async def test_an_uncatalogued_clip_is_resolved_from_the_listing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+
+    result = await _run(profile_dir, tmp_path)
+
+    assert result is not None
+    assert sent == ["Zzl0ze", "QZasKb"]
+    # The browser path that may follow (another scale, a mint) routes on the listed row too.
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert row is not None
+    assert (row["workflow_id"], row["aspect"]) == (_WF, "9:16")
+
+
+@pytest.mark.asyncio
+async def test_a_catalogued_clip_is_not_looked_up_in_the_listing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    await _run(profile_dir, tmp_path)
+
+    assert "Zzl0ze" not in sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("listing", [_listing(3), None])
+async def test_an_unresolved_clip_leaves_the_menu_path(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, listing: Any
+) -> None:
+    replies = {} if listing is None else {"Zzl0ze": _frame("Zzl0ze", listing)}
+    sent = _replies(monkeypatch, replies)
+
+    assert await _run(profile_dir, tmp_path) is None
+    assert sent == ["Zzl0ze"]
+    assert upscale_catalog_row(get_settings(), profile_dir, _SOURCE) is None
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_needs_a_token_returns_nothing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """1080p with no export: the token mint needs the browser, which then runs as before."""
+    _catalog()
+    sent = _replies(monkeypatch, {"jwpduf": _frame("jwpduf", [[]])})
+
+    assert await _run(profile_dir, tmp_path, scale="1080p") is None
+    assert sent == ["jwpduf"]
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_the_default_scale_is_tried_as_1080p(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {})
+
+    assert await _run(profile_dir, tmp_path, scale=None) is None
+    assert sent == ["jwpduf"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"wire_reads": False},
+        {"flow_host": "labs.google"},
+        {"max_credits": 10},  # a capped 4K reads its quote from the menu
+    ],
+)
+async def test_no_browserless_read_where_the_direct_route_is_off(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path, setting: dict[str, Any]
+) -> None:
+    _catalog()
+    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+    settings = get_settings().model_copy(update=setting)
+
+    result = await upscale_without_browser(
+        settings=settings,
+        profile_dir=profile_dir,
+        media_id=_SOURCE,
+        project_id=_PROJECT,
+        scale="4k" if "max_credits" in setting else "270p",
+        out_path=tmp_path / "x.mp4",
+    )
+
+    assert result is None
+    assert sent == []

@@ -20,8 +20,10 @@ from gflow_cli._cli_helpers import (
     upscale_visibility,
 )
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.generation_route import Route
 from gflow_cli.api.video import is_media_uuid
 from gflow_cli.config import get_settings
+from gflow_cli.storage import AnyPath
 
 console = Console()
 
@@ -116,8 +118,6 @@ async def _run_video_upscale(
 ) -> None:
     from datetime import date
 
-    from gflow_cli._cli_helpers import safe_path_text
-
     settings = get_settings()
     output_root = out_dir if out_dir is not None else settings.output_dir
     from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
@@ -128,29 +128,67 @@ async def _run_video_upscale(
     ext = "gif" if planned == "270p" else "mp4"
     out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{planned}.{ext}"
 
+    from gflow_cli.services.video_upscale import upscale_without_browser
+
+    if not as_json:
+        target_text = scale or "1080p, else 720p, else the 270p GIF"
+        console.print(f"Upscaling video [bold]{media_id}[/bold] to {target_text}...")
+    saved = await upscale_without_browser(
+        settings=settings,
+        profile_dir=profile_dir,
+        media_id=media_id,
+        project_id=project_id,
+        scale=scale,
+        out_path=out_path,
+    )
+    if saved is not None:  # read with the stored cookies: no browser was launched
+        _report_video_upscale(
+            media_id, project_id, saved.scale, saved.target, Route.DIRECT.value, None, as_json
+        )
+        return
     async with FlowApiClient(
         profile_dir=profile_dir,
         visibility=upscale_visibility(settings, profile_dir, media_id, planned),
         out_dir=output_root,
     ) as client:
-        if not as_json:
-            target_text = scale or "1080p, else 720p, else the 270p GIF"
-            console.print(f"Upscaling video [bold]{media_id}[/bold] to {target_text}...")
         target = await client.upsample_video(
             media_id=media_id,
             project_id=project_id,
             scale=scale,
             out_path=out_path,
         )
+    _report_video_upscale(
+        media_id,
+        project_id,
+        scale or client.upscale_scale,
+        target,
+        client.upscale_route.value,
+        client.visibility.value,
+        as_json,
+    )
+
+
+def _report_video_upscale(
+    media_id: str,
+    project_id: str,
+    scale: str,
+    target: AnyPath,
+    route: str,
+    visibility: str | None,
+    as_json: bool,
+) -> None:
+    """The ``--json`` result or the ``Saved:`` line; ``visibility`` is None with no browser."""
+    from gflow_cli._cli_helpers import safe_path_text
+
     if as_json:
         json_output.emit(
             json_output.upscale_result(
                 media_id=media_id,
                 project_id=project_id,
-                scale=scale or client.upscale_scale,
+                scale=scale,
                 target=target,
-                route=client.upscale_route.value,
-                visibility=client.visibility.value,
+                route=route,
+                visibility=visibility,
             )
         )
         return
