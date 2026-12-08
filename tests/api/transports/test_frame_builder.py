@@ -142,6 +142,18 @@ def test_an_in_project_reference_rides_slot_2_and_a_prompt_chip() -> None:
     assert entry[8] == [[[None, [["media-1", "Lighthouse"]]], ["  a fox"]]]
 
 
+def test_two_references_are_two_chips_with_a_spacer_between() -> None:
+    """Flow's own two-reference I2I submit, captured 2026-12-08 (#1906): one chip run per
+    image, a two-space text run between them, and the text after the last chip. A single
+    chip run holding both images is refused by Flow (rpc error 3)."""
+    _, inner, _ = _decode_body(_build(references=(("m-1", "Cliff"), ("m-2", "Dawn"))))
+    entry = inner[1][0]
+    assert entry[2] == [["m-1", None, None, None, 1], ["m-2", None, None, None, 1]]
+    assert entry[8] == [
+        [[None, [["m-1", "Cliff"]]], ["  "], [None, [["m-2", "Dawn"]]], ["  a fox"]]
+    ]
+
+
 def test_no_reference_keeps_the_plain_prompt_document() -> None:
     _, inner, _ = _decode_body(_build())
     assert inner[1][0][2] is None

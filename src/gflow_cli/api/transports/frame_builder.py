@@ -51,7 +51,8 @@ def build_ogiz0b_body(
     ``(media_id, display_name)``, in the project or in another one of the account (#933):
     Flow's own I2I submit carries each at ``entry[2]`` and as a chip ahead of the prompt
     text, which then starts with two spaces (captured
-    2026-11-22; multi-image repetition per entry captured and proven live 2026-11-25).
+    2026-11-22; multi-image repetition per entry captured and proven live 2026-11-25). Several
+    references are one chip each, separated by a two-space text run (captured 2026-12-08, #1906).
     ``characters`` are ``(entity_id, name)``: each at ``entry[10]`` and as a character
     chip, the text then starting with one space (captured 2026-11-23; multi-image
     repetition per entry captured and proven live 2026-11-25). The two are never combined:
@@ -215,7 +216,12 @@ def _prompt_document(
 ) -> list[object]:
     """``entry[8]``: the prompt as Flow's composer serialises it, chips first."""
     if references:
-        return [[[None, [[media_id, name] for media_id, name in references]], [f"  {prompt}"]]]
+        # One chip run per image, two spaces between them (#1906, captured with two).
+        runs: list[object] = []
+        for media_id, name in references:
+            runs += [[None, [[media_id, name]]], ["  "]]
+        runs[-1] = [f"  {prompt}"]
+        return [runs]
     if characters:
         chips = [[None, None, [entity_id, name]] for entity_id, name in characters]
         return [[[None, *chips], [f" {prompt}"]]]
