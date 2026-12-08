@@ -3,7 +3,8 @@
 The token-free reads (the 270p GIF, the 720p original, an export Flow already holds) answer
 with the profile's stored cookies, as the credits read does (spike 2026-12-08). A clip the
 local catalog lacks, or holds without a workflow id or aspect, is resolved from the project's
-listing first. Anything else, and any failure, leaves the browser path to run as before.
+listing first, except at 4K, which keeps the download menu for such a clip. Anything else,
+and any failure of these reads (a throttle included), leaves the browser path to run as before.
 """
 
 from __future__ import annotations
@@ -65,6 +66,8 @@ async def upscale_without_browser(
         return None
     row = upscale_catalog_row(settings, profile_dir, media_id)
     if upscale_source(media_id, exported, row) is None:
+        if exported == "4k":  # a listing-resolved clip keeps the menu at 4K: no read needed
+            return None
         listed = await read_listed_row(profile_dir, project_id, media_id)
         if listed is None:
             return None
@@ -75,5 +78,5 @@ async def upscale_without_browser(
     if data is None:
         return None
     target = write_target(settings, upscale_out_path(out_path, media_id, scale, exported))
-    await write_asset_async(target, data, charged="no", next_action="retry")  # a 0-credit read
+    await write_asset_async(target, data, charged="no", next_action="fix_input")  # 0 credits
     return BrowserlessUpscale(target, exported)

@@ -187,7 +187,7 @@ async def test_the_ui_automation_kill_switch_sends_nothing_without_the_browser(
 
 
 @pytest.mark.asyncio
-async def test_a_throttled_listing_read_is_reported(
+async def test_a_throttled_listing_read_leaves_the_browser_path(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
     async def throttled(*_a: object) -> str:
@@ -195,8 +195,7 @@ async def test_a_throttled_listing_read_is_reported(
 
     monkeypatch.setattr(flow_wire, "read_text", throttled)
 
-    with pytest.raises(RateLimitError):
-        await _run(profile_dir, tmp_path)
+    assert await _run(profile_dir, tmp_path) is None
 
 
 def test_a_complete_catalog_row_wins_over_a_remembered_listing(profile_dir: Path) -> None:
@@ -225,14 +224,14 @@ async def test_an_uncatalogued_clip_at_4k_sends_no_upscale_read(
     sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(2))})
 
     assert await _run(profile_dir, tmp_path, scale="4k") is None
-    assert sent == ["Zzl0ze"]  # no jwpduf: the 4K export id is unmeasured
+    assert sent == []  # a listed clip keeps the menu at 4K, so the listing is not read
 
 
 @pytest.mark.asyncio
 async def test_a_saved_read_is_written_as_uncharged(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
-    """A 0-credit read whose write fails is retried, not reconciled."""
+    """A 0-credit read: nothing to reconcile; a failed save is a local path to fix."""
     from gflow_cli.services import video_upscale
 
     seen: dict[str, object] = {}
@@ -245,4 +244,4 @@ async def test_a_saved_read_is_written_as_uncharged(
     _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
 
     assert await _run(profile_dir, tmp_path) is not None
-    assert seen == {"charged": "no", "next_action": "retry"}
+    assert seen == {"charged": "no", "next_action": "fix_input"}

@@ -83,7 +83,8 @@ _listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
 
 def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -> None:
     """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
-    rest of this process. Called only when the local catalog lacks either value."""
+    current upscale call (:func:`listed_row_scope` forgets it). Called only when the local
+    catalog lacks either value."""
     _listed_rows[(profile_dir, media_id)] = row
 
 
