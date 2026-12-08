@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -157,6 +158,98 @@ def test_cli_uncatalogued_clip_mints_on_the_direct_route(
     assert _balance(e2e_env) == before
 
 
+#: Project listings read when looking for a naturally stale catalog row: few, so the burst
+#: does not throttle the command's own listing read that follows.
+_STALE_PROJECTS = 12
+
+
+def _older_workflows(node: Any, media_id: str, current: str) -> list[str]:
+    """Workflow ids of the listing's other records for ``media_id`` (``[wf, project, media,
+    ...]``, wherever the payload nests them): the versions before an extension."""
+    if not isinstance(node, list):
+        return []
+    items = cast("list[Any]", node)
+    own = len(items) > 2 and items[2] == media_id and isinstance(items[0], str)
+    found = [items[0]] if own and items[0] != current else []
+    return found + [wf for item in items for wf in _older_workflows(item, media_id, current)]
+
+
+def _stale_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, str]:
+    """A real clip whose catalog row names an older workflow than Flow's listing (it was
+    extended after it was catalogued), with the listing's current workflow. Without one, a
+    listed clip is given an older workflow the listing holds for it, else one Flow never
+    issued: either stands in for a row written before an extension. A listing that cannot
+    be read (a throttle included) skips the test: it is the precondition, not the subject."""
+    from gflow_cli.api import flow_wire
+    from gflow_cli.api.transports._mc_common import LISTING_RPC
+    from gflow_cli.api.transports.batchexecute import parse_frames
+    from gflow_cli.api.transports.direct_http._upscale import listed_source_row
+    from gflow_cli.config import get_settings
+
+    monkeypatch.setattr("tests.e2e.test_direct_upscale_scales_e2e._TRIES", 1000)
+    rows = _real_rows(env, monkeypatch, "")
+    if home := env.get("GFLOW_CLI_HOME"):
+        monkeypatch.setenv("GFLOW_CLI_HOME", home)
+    reset_settings()
+    profile_dir = get_settings().profile_subdir(env["GFLOW_CLI_PROFILE"])
+
+    def listing(project_id: str) -> Any:
+        rpc = [f"projects/{project_id}", None, None, None, [1]]
+        try:
+            text = asyncio.run(flow_wire.read_text(profile_dir, LISTING_RPC, rpc))
+        except Exception as exc:  # noqa: BLE001 - the precondition read, not the subject
+            pytest.skip(f"the project listing could not be read: {type(exc).__name__}")
+        return next((p for rpcid, p in parse_frames(text) if rpcid == LISTING_RPC), None)
+
+    fallback: tuple[Any, str, list[str]] | None = None
+    try:
+        for project_id in list(dict.fromkeys(r[1] for r in rows))[:_STALE_PROJECTS]:
+            payload = listing(project_id)
+            for row in (r for r in rows if r[1] == project_id):
+                listed = listed_source_row(payload, row[0])  # None: not listed (trashed)
+                if listed is None or "aspect" not in listed:  # unroutable: the menu, by design
+                    continue
+                current = listed["workflow_id"]
+                if current != row[2]:
+                    return row, current
+                if fallback is None:
+                    fallback = (row, current, _older_workflows(payload, row[0], current))
+    finally:
+        reset_settings()
+    if fallback is None:
+        pytest.skip("no catalogued clip has a routable record in its project's listing")
+    row, current, older = fallback
+    return (row[0], row[1], older[0] if older else str(uuid.uuid4()), *row[3:]), current
+
+
+@pytest.mark.parametrize(("scale", "short_side"), [("270p", 0), ("720p", 720)])
+def test_cli_stale_catalog_row_exports_the_listed_workflow(
+    scale: str,
+    short_side: int,
+    e2e_env: RedactedEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """#1900: the catalog row names a workflow from before an extension; the export is made
+    from the workflow the listing names now, at 0 credits (never 4K). 270p is read with no
+    browser. 720p is either the current version's 720p original (no token) or, for a smaller
+    one, Flow's 720p upscale (a token minted headless); both are checked for a 720p track."""
+    row, current = _stale_row(e2e_env, monkeypatch)
+    before = _balance(e2e_env)
+    _seed(e2e_env, row)
+
+    result, stderr = _cli(e2e_env, row[0], row[1], scale, tmp_path)
+
+    assert result["route"] == "direct", result
+    if scale == "270p":
+        _assert_no_browser(result, stderr)
+    done = [ln for ln in stderr.splitlines() if "direct.upscale" in ln and "workflow_id" in ln]
+    assert done, "no direct upscale was logged"
+    assert all(current in ln and row[2] not in ln for ln in done), done
+    _check_output(Path(result["path"]), short_side)
+    assert _balance(e2e_env) == before
+
+
 @pytest.fixture()
 def mcp_env(
     e2e_env: RedactedEnv, e2e_profile_dir: Path, monkeypatch: pytest.MonkeyPatch
@@ -204,6 +297,33 @@ def test_mcp_reads_with_no_browser(
 
     _assert_no_browser(result)
     _check_output(Path(result["path"]), short_side)
+    assert _balance(mcp_env) == before
+
+
+def test_mcp_stale_catalog_row_exports_the_listed_workflow(
+    mcp_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The MCP twin of #1900: the export is read from the listed workflow, with no browser."""
+    row, current = _stale_row(mcp_env, monkeypatch)
+    stale = row[2]
+    before = _balance(mcp_env)
+    _seed(mcp_env, row)
+    sent: list[Any] = []
+    from gflow_cli.api import flow_wire
+
+    real_read = flow_wire.read_text
+
+    async def spy(profile_dir: Path, rpcid: str, payload: list[Any]) -> str:
+        sent.append((rpcid, payload))
+        return await real_read(profile_dir, rpcid, payload)
+
+    monkeypatch.setattr(flow_wire, "read_text", spy)
+
+    result = _mcp(mcp_env, monkeypatch, row, "270p")
+
+    _assert_no_browser(result)
+    assert ("QZasKb", [None, current]) in sent and ("QZasKb", [None, stale]) not in sent
+    _check_output(Path(result["path"]), 0)
     assert _balance(mcp_env) == before
 
 

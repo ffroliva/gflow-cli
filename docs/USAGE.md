@@ -646,6 +646,7 @@ Notes:
   same way by decision, not measured (no Ultra account): with `GFLOW_CLI_MAX_CREDITS` set it
   keeps the menu, whose item carries the quote the cap is checked against, and a 4K request
   Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+  With `GFLOW_CLI_WIRE_READS` on (the default everywhere except macOS, and only with no proxy configured), every direct upscale first reads Flow's project listing (`Zzl0ze`): its current workflow and aspect win over the catalog row, so a clip extended since it was catalogued exports its current version. That read shares Flow's throttle window; when it fails (a throttle included), the catalog row routes the scales below 4K as before, with no browser for the token-free reads, and 4K keeps the download menu. `4k` goes direct only when the listing confirms the catalogued workflow and aspect; when the listing names another version, cannot be read, or `GFLOW_CLI_WIRE_READS` is off, it keeps the download menu ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)). With the read off, the catalog row alone routes the other scales and can name a pre-extension workflow.
 - **flow.google.com only.** There is no labs.google route; `GFLOW_CLI_FLOW_HOST=labs.google`
   refuses the command with exit 36.
 - **Cost:** the 1080p export was measured free (1 observation, 2026-10-07), as were the 720p
@@ -1218,12 +1219,15 @@ Options:
 > `--reference-entity` paired with `--reference-entity-name` (#723). `image t2i` and local-file `image i2i` also run on a moved
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
-> local catalog records that image in the same `--project` and keeps its Flow caption
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)). One image UUID from another project,
-> or one gflow never catalogued, is sent by its media id over direct HTTP with the default
-> `nano2` model and no other reference ([#933](https://github.com/ffroliva/gflow-cli/issues/933));
-> an id Flow does not find on the account exits 32 (`next_action: fix_input`). Any other UUID
-> request, and instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
+> local catalog records that image in the same `--project`
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is sent
+> over direct HTTP with the stand-in caption `image`. Image UUIDs from another project, or ones
+> gflow never catalogued, are sent by media id over direct HTTP
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
+> `nano2` model (captioned, 9:16 and count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
+> and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); an id Flow does not
+> find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
+> instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
 > `labs.google` switches it off — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host).
 
 ```bash
@@ -2160,7 +2164,14 @@ gflow character create --project <id> --name "Nora" --face-prompt "a calm studio
 There is **no aspect-ratio control** for characters. On the labs path, generated images are
 **downloaded** to local (or cloud) storage; the signed `fifeUrl` is used only at
 download time and never persisted. The result reports the entity id, the bound
-workflow ids, and each saved slot's local path (face, body).
+workflow ids, and each saved slot's local path (face, body). On the labs path (and in
+`gflow movie run`, which creates `identity = "entity"` characters the same way on either host),
+each slot's media id is read from Flow, from flow.google.com's project read when the labs listing
+refuses (#1811). When gflow cannot read a generated slot's media id, the slot shows
+`(not saved)` and the command prints a yellow warning (on stderr with `-o id`); `--json` carries
+it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id", "message"}`, and
+`movie run` prints it under the character. The image is still bound to the character in Flow;
+only gflow's copy of its media id and the local file are missing.
 
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends
@@ -3337,7 +3348,11 @@ that row's position in `prompts` (0-based).
 - **`batch:N` or a local file.** A media id or `reference_entity` in a row is refused
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
-  picker, so its child is refused (exit 36, "an image Flow returned without a caption").
+  picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
+  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); direct is then its only
+  route, so when direct HTTP cannot start (for example a configured proxy) the row stops with
+  exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
+  image reference").
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 

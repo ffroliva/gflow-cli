@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`image i2i --ref <media uuid>` sends more reference shapes over direct HTTP on
+  flow.google.com ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** A catalogued
+  image in the target project with no stored caption goes direct with the stand-in chip
+  caption `image`, instead of exiting 36, whether or not its downloaded file is kept. One
+  image reference from another project with `nano2-lite` or `nano-pro` (9:16, count 1) goes
+  direct. With `nano2`, 9:16 and count 1, 2 to 4 distinct captioned references go direct:
+  images in the project with no local file kept, images from another project, or both (an
+  in-project image whose downloaded file is kept takes the composer, which refuses an image
+  from another project beside it). An uncaptioned reference goes direct alone only. A request whose only route is direct (an image from
+  another project, or one with no caption) stops with exit 11 naming the cause when direct
+  HTTP cannot start, instead of exiting 36. Each shape was measured with a live request whose
+  result shows the references. Other shapes keep their previous route: more than 4
+  references, the same reference twice, several with count above 1, another aspect or another
+  model, and `nano2-lite`/`nano-pro` with an image already in the project; the exit-36 reason
+  now says the reference was not sent over direct HTTP. Local `--ref` files keep their route: a
+  request with several references that includes a local file stays on the composer, and the
+  headless upload applies to one file with `nano2` only. MCP `gflow_generate_image` `reference_images` follows
+  the same routing.
 - **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
   in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the
   one-time video upload-rights acceptance in the browser profile, and gflow never accepts it
@@ -221,6 +239,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Flow's "What's new" changelog dialog no longer blocks uploads and other clicks on
+  flow.google.com ([#1933](https://github.com/ffroliva/gflow-cli/issues/1933)).** Flow shows
+  the dialog once per account for each release, and it can open after the editor is ready,
+  after the one-shot dismissal has looked. Its backdrop then took the click on the toolbar
+  Add media button, and `image upload --project`, `image i2i --ref <file>` and the local-file
+  video attach uploads timed out before any upload started. The page-life guard that closes
+  the bonus-credit promo (#1641) now also dismisses the changelog whenever it covers a click,
+  through the dialog's initial-focus button and never through its other button, which opens
+  the changelog list and leaves the project.
+- **`gflow movie run` with entity characters reads each generated image's media id on
+  flow.google.com ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The
+  character saga (`movie run` with `identity = "entity"` characters, and `gflow character create
+  --face-prompt` on labs.google) recovers a slot's ids after the labs capture times out. It read
+  each workflow's media id only from the labs project listing, which answers 404 on an account
+  served flow.google.com, so the body slot came back with an empty media id and no local file,
+  silently. When the labs listing refuses (401/404 under `auto`), or under
+  `GFLOW_CLI_FLOW_HOST=flow.google.com`, the id is now read from flow.google.com's project read
+  (`Zzl0ze`), whose items carry each workflow's primary media id; a workflow not listed yet is
+  read again every 5 s for up to 90 s, the character editor's own settle window (the body slot; the face slot reads once and then takes the character's thumbnail, and a reply large enough to be a capped first page is not read again). If no read yields the id, the slot produces a
+  `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id:
+  `movie run` prints it under the character, and `character create` prints it in yellow (on
+  stderr with `-o id`) and lists it in `warnings` under `--json`. A resumed run repeats the
+  warning for a slot recorded without a media id; it does not read the id again. The miss is logged with the project and workflow, and an
+  empty media id is no longer sent to Flow's workflow commit, which would have cleared the id
+  Flow had already set. `gflow character create` on flow.google.com builds the character in
+  Flow's character editor and does not take this path.
+- **A direct image request with several references is built as Flow builds it
+  ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** The prompt document now holds
+  one chip per reference with a two-space text run between them, as Flow's own two-reference
+  submit does; a single chip holding every reference was refused by Flow (rpc error 3). No
+  release sent such a request, because the route allowed one reference only.
+- **`video upscale` no longer exports the pre-extension version of a clip whose catalog row
+  predates an extension in Flow, while the project listing is readable, and never spends 4K
+  credits on a workflow the listing did not confirm
+  ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)).** A local catalog row written
+  before the clip was extended names the earlier workflow, and the upscale used it in
+  preference to the project listing. The listing (`Zzl0ze`) is now read before routing
+  whenever the direct read is available: its current workflow wins over the catalog row, and
+  it fills a catalogued clip's missing aspect. A 4K upscale (it spends credits) keeps the
+  download menu unless the listing confirms the catalog row: when the listing names a newer
+  workflow or another aspect, cannot be read, or the direct read is off
+  (`GFLOW_CLI_WIRE_READS=0`; off by default on macOS). A newer workflow the listing names but
+  cannot route (not a video, or an unmeasured aspect) goes to the download menu at every
+  scale. Below 4K, when the listing cannot be read (a throttle included), names the catalogued
+  workflow without a routable record, or the direct read is off, the catalog row still routes
+  the upscale, with no browser for the token-free reads, and can still name the pre-extension
+  workflow; with a proxy configured no clip goes direct. Every direct upscale now reads the
+  listing first, which shares Flow's throttle window. CLI and MCP share the change.
+- **A new project whose projects page does not load in time is a typed, retryable timeout, not
+  an unexpected error ([#1892](https://github.com/ffroliva/gflow-cli/issues/1892)).** Creating
+  a project on flow.google.com (any `--project-name` run, or a generation with no `--project`)
+  let the browser's navigation timeout escape as a bare `TimeoutError`: exit 1, "Unexpected
+  error", no problem details. It is now `TransportTimeoutError` (exit 9, or 44 under
+  `GFLOW_CLI_EXIT_CODES=2`) with `charged: "no"` and `next_action: "retry"`, because Create was
+  never clicked and nothing exists to reconcile.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

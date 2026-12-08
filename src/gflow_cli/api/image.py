@@ -235,7 +235,7 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
         return f"Warning: {media} is {got}, not the requested {warning['requested']}."
     if kind == "echoed_reference":
         return f"Warning: {media} is byte-identical to a reference image."
-    if kind == "project_title_unconfirmed":
+    if kind in ("project_title_unconfirmed", "character_media_unread"):
         return f"Warning: {warning['message']}"
     return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."
 

@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gflow_cli.api.transports import migrated_composer as mc
+from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
 from gflow_cli.errors import (
     FlowAppError,
     RpcResponseUnavailableError,
@@ -398,6 +399,73 @@ async def test_create_without_the_fab_is_drift_naming_the_anchor() -> None:
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
 
+# Patchright's TimeoutError is a distinct class of the same name; patchright may not be
+# installed, so a stand-in joins the engine-error tuple the way the real one does.
+_PatchrightTimeout = type("TimeoutError", (Exception,), {"__module__": "patchright._impl._errors"})
+
+
+@pytest.fixture
+def _patchright_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine_errors = mc.retryable_engine_errors
+    monkeypatch.setattr(
+        mc, "retryable_engine_errors", lambda: (*engine_errors(), _PatchrightTimeout)
+    )
+
+
+def _goto_times_out(page: FakePage, error: type[Exception], *, lands_on: str | None = None) -> None:
+    async def slow_goto(*_: Any, **__: Any) -> None:
+        if lands_on is not None:
+            page.url = lands_on
+        raise error("Page.goto: Timeout 45000ms exceeded.")
+
+    page.goto = slow_goto  # type: ignore[method-assign]
+
+
+@pytest.mark.usefixtures("_patchright_engine")
+@pytest.mark.parametrize("error", [mc.PlaywrightTimeoutError, _PatchrightTimeout])
+async def test_create_page_load_timeout_is_a_typed_retryable_timeout_charging_nothing(
+    error: type[Exception],
+) -> None:
+    # #1892: the projects page not loading in time escaped as a bare TimeoutError (exit 1).
+    # Create was never clicked, so nothing exists to reconcile and a re-run is safe.
+    from gflow_cli.json_output import exit_code_for
+
+    page = _page_creating()
+    _goto_times_out(page, error)
+
+    with pytest.raises(TransportTimeoutError, match="projects page") as exc:
+        await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert exit_code_for(exc.value) == 9
+    assert (exc.value.charged, exc.value.next_action) == ("no", "retry")
+    assert is_retryable(exc.value)
+    assert page.clicks == []
+
+
+async def test_create_page_load_timeout_on_a_known_landing_names_the_landing() -> None:
+    # A session sent to Flow's landing page is not a slow page: retrying would loop.
+    page = _page_creating()
+    _goto_times_out(page, mc.PlaywrightTimeoutError, lands_on="https://flow.google.com/about")
+
+    with pytest.raises(FlowAppError) as exc:
+        await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
+    assert not isinstance(exc.value, TransportTimeoutError)
+    assert exc.value.next_action == "reauth"
+
+
+@pytest.mark.usefixtures("_patchright_engine")
+async def test_a_patchright_anchor_wait_timeout_is_not_reported_as_a_slow_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Only the navigation is a retryable timeout; a missing new-project button is not.
+    async def anchor_times_out(*_: Any, **__: Any) -> None:
+        raise _PatchrightTimeout("Locator.wait_for: Timeout 20000ms exceeded.")
+
+    monkeypatch.setattr(mc, "_wait_anchor", anchor_times_out)
+
+    with pytest.raises(_PatchrightTimeout):
+        await mc.create_project(_page_creating(), "x", timeout_s=0.1)  # type: ignore[arg-type]
+
+
 async def test_create_click_timeout_is_typed_drift_charging_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -427,7 +495,7 @@ async def test_create_closes_the_bonus_promo_before_clicking_new_project() -> No
     assert info.project_id == PID
     assert page.clicks == [mc.PROMO_DIALOG_CLOSE, mc.NEW_PROJECT_BUTTON]
     # #1641: the guard stays for the page's life; the promo returns on every load.
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
 
 
 async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
@@ -444,7 +512,7 @@ async def test_a_promo_close_that_raises_is_logged_and_the_click_reports_it(
     with pytest.raises(UiSelectorDriftError, match="cdk-overlay-backdrop"):
         await mc.create_project(page, "x", timeout_s=0.1)  # type: ignore[arg-type]
 
-    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE]
+    assert list(page.locator_handlers) == [mc.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
     assert any(e["event"] == "migrated.promo_not_dismissed" for e in install_log_capture.entries)
 
 

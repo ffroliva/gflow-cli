@@ -241,7 +241,10 @@ place today:
   reached no Flow endpoint and falls back to the UI path. `BrowserSessionClosedError` reads
   `no` / `retry` where nothing was written: a `gflow project create` whose browser closes
   before Create is clicked, and a standalone `gflow project rename` (renaming again sets the
-  same title).
+  same title). `TransportTimeoutError` (exit 9) also reads `no` / `retry`, not its class
+  default `maybe`, when flow.google.com's projects page does not load in time while creating a
+  project: Create was not clicked, so nothing exists
+  ([#1892](https://github.com/ffroliva/gflow-cli/issues/1892)).
 - When Flow confirms project creation but the title reply is lost, gflow can keep
   the saved title after verifying the project. If it cannot verify the project, or
   a standalone rename's title remains unconfirmed, `RpcResponseUnavailableError`

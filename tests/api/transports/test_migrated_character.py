@@ -140,6 +140,30 @@ class TestCharacters:
         info[3:] = [None, flag]
         assert bool(parse_project_read(payload, project_id=_PROJECT).characters) is listed
 
+    def test_each_workflow_maps_to_its_own_primary_media_id(self) -> None:
+        """#1811: slot 1 items are ``[workflow id, _, _, [.., primary media id at 4], ..]``."""
+        media = _read().primary_media_ids
+        assert media[_PORTRAIT_WF] == "00000000-0000-4000-8000-000000000006"
+        assert media[_BODY_WF] == "00000000-0000-4000-8000-000000000002"
+
+    def test_a_media_id_that_is_not_a_uuid_is_left_out(self) -> None:
+        """A URL here would be fetched by ``download`` with the session's cookies."""
+        payload = _payload()
+        payload[1][0][3][4] = "https://example.invalid/x"
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
+    def test_an_item_without_a_media_id_is_left_out(self) -> None:
+        payload = _payload()
+        payload[1][0][3][4] = None
+        payload[1].append("not an item")
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
+    def test_the_read_counts_every_slot_1_item(self) -> None:
+        """#1811: a listing at the measured page size may be capped; the count says so."""
+        payload = _payload()
+        payload[1].append("not an item")
+        assert parse_project_read(payload).item_count == len(payload[1])
+
     def test_the_voice_is_canonical_not_wire_case(self) -> None:
         (char,) = _read().characters
         assert char.voice == "Aoede"

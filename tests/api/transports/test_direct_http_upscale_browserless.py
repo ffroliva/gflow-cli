@@ -200,10 +200,20 @@ def test_the_listing_names_the_current_workflow_and_aspect(slot: int, aspect: st
         _listing(True),  # a bool is not a slot number
         _listing(2, model="nano_banana_2"),  # an image: never sent to p0UkFb
         _listing(2, model=None),  # type: ignore[arg-type]
+    ],
+)
+def test_a_listed_clip_without_a_measured_answer_is_unroutable(payload: Any) -> None:
+    """The current workflow is still named, so a stale catalog row is never used (#1900)."""
+    assert listed_source_row(payload, _SOURCE) == {"workflow_id": _WF, "source": "unroutable"}
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
         _listing(2, media="99999999-2222-4333-8444-555555555555"),  # the clip is not listed
         None,
         json.loads("[]"),
     ],
 )
-def test_a_listing_without_a_measured_answer_resolves_nothing(payload: Any) -> None:
+def test_a_listing_that_does_not_name_the_clip_resolves_nothing(payload: Any) -> None:
     assert listed_source_row(payload, _SOURCE) is None
