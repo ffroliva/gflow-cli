@@ -290,10 +290,16 @@ gflow image i2i "make it cinematic" --ref "$UUID" --project "$P"
 Upscale a **platform-generated** image to 2K or 4K (the same 1K/2K/4K options Flow's
 download menu offers) and save it locally. Uploaded images are not supported.
 
-> **When Flow serves `flow.google.com` (#639):** gflow drives the image detail view's download
-> menu, which answers on the `SPrCad` batchexecute wire with the upscaled JPEG. When Chrome
-> drops that reply, gflow takes the same JPEG from the page's own download (#1027). Verified for 2K
-> on 2026-10-07; 4K was seen only as a disabled option (exit 22) on the account used.
+> **When Flow serves `flow.google.com` (#639):** gflow sends Flow's upscale request (`SPrCad`)
+> over direct HTTP with a reCAPTCHA token minted in a headless browser, and saves the JPEG the
+> reply carries (#1592; 2K measured on two accounts, 0 credits). Under `auto`, a token Flow
+> refuses is retried once in a headed browser. 4K goes the same way by decision, not measured; a
+> 4K request Flow refuses before upscaling anything falls back to the download menu, which reports
+> a disabled option as exit 22. `--json` reports the route taken (`direct` or `ui`).
+>
+> The download menu remains for the kill switch (`--transport ui_automation`), a proxy, and a
+> request that could not be sent. When Chrome drops the menu's reply, gflow takes the same JPEG
+> from the page's own download (#1027).
 
 ```text
 gflow image upscale MEDIA_ID --scale 2k|4k [OPTIONS]

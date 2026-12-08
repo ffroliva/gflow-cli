@@ -33,6 +33,7 @@
 | `video i2v` | headless | **本地**起始帧，9:16，默认模型（Veo 3.1 Lite）或 `--model veo-lite`，不带 `--duration` / `--resolution`：已测量的图生视频键。EXIF 方向为四分之一圈旋转的 JPEG（竖拍的手机照片）走 UI 路径 |
 | `video generate` | headless | 解析为 `t2v` / `i2v` / `r2v`；适用解析后命令的规则 |
 | `video upscale` | headless | 本地媒体库中有 workflow id 且为 16:9 或 9:16 的片段，任意模型：1080p 和 720p 通过 Flow 的导出请求（令牌在浏览器中生成），720p 原片和 270p GIF 无需令牌直接读取。4K 按决定走同一路径，未测量（没有 Ultra 账号；消耗积分）；设置 `GFLOW_CLI_MAX_CREDITS` 时仍走菜单（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `image upscale` | headless | 2K 通过 Flow 的放大请求完成，令牌在浏览器中生成；已在两个账户上测量，0 积分（[#1592](https://github.com/ffroliva/gflow-cli/issues/1592)）。拒绝无头令牌的账户会以有头模式重试一次。4K 按决定走同一路径（未测量） |
 | `video chain` | per clip | 每个片段都是已测量形态时走直接路径；只要有一个片段走 UI，整条链都以有头模式启动 |
 | `serve` | same rules | MCP 工具和 HTTP 端点与 CLI 完全相同地为每个请求选择路径；`browser_visibility` 是 `--browser-visibility` 的单次调用对应参数 |
 | `mcp run` | same rules | 同 `serve` |
@@ -57,7 +58,7 @@
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
-| `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
+| `image upscale` (menu) | headed | 在关闭开关、使用代理、labs.google 或直连请求未能发送时运行下载菜单；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |

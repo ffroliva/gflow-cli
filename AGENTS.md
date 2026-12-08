@@ -77,8 +77,10 @@ In v0.115.0:
   direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
 - **`image upload --project`** uploads into an existing project with the same write and follows the
   `image i2i --ref` row: headless under `auto`, by decision (#1200).
-- **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
-  two accounts while headed passed (#1554).
+- **`image upscale` goes over direct HTTP:** `SPrCad` with a token minted headless (2K measured on
+  two accounts, 0 credits; 4K by decision, not measured, #1592). One account refuses a headless
+  token for it, in the page and direct alike, so under `auto` a refusal is retried once headed; the
+  download menu (headed) remains for the kill switch and a request that could not be sent.
 - **`video upscale` of a catalogued clip** (a workflow id, 16:9 or 9:16, any model) goes over
   direct HTTP: 1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original
   and the 270p GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). 4K goes

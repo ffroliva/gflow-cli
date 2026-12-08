@@ -1847,7 +1847,8 @@ async def gflow_download_media(
         "A scale the image's download menu does not list returns UpscaleUnavailableError "
         "(exit 22) naming the listed scales. "
         "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. "
-        "Under auto, it opens a headed browser."
+        "It goes over direct HTTP with a reCAPTCHA token minted in a headless browser; under "
+        "auto, a refused token is retried once in a headed browser."
     ),
 )
 @_guarded
