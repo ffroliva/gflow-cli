@@ -333,3 +333,41 @@ async def test_upsample_video_refused_under_labs_google_kill_switch(
 
     mock_upscale.assert_not_awaited()
     c._checkout_page.assert_not_awaited()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_a_page_served_labs_keeps_the_headed_launch_under_auto(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1592 plans image upscale direct (launched headless); the labs path was never measured
+    headless, so a page Flow served on labs.google relaunches headed before minting."""
+    from gflow_cli.api.submit_policy import BrowserVisibility
+    from gflow_cli.config import reset_settings
+
+    monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
+    reset_settings()
+    c = _client(tmp_path, post_return={"encodedImage": _PNG_B64})
+    c.visibility = BrowserVisibility.HEADLESS
+    events: list[str] = []
+
+    async def relaunch(visibility: BrowserVisibility, **_: object) -> None:
+        events.append(f"relaunch:{visibility.value}")
+        c.visibility = visibility
+
+    async def mint(_action: str) -> str:
+        events.append("mint")
+        return "tok-abc"
+
+    c.relaunch = relaunch  # type: ignore[method-assign]
+    c._mint_recaptcha_token = mint  # type: ignore[method-assign]
+    monkeypatch.setattr(c, "served_route", lambda **_: "labs")
+
+    await c.upsample_image(
+        media_id=_MEDIA_ID,
+        project_id=_PROJECT_ID,
+        target_resolution=TargetResolution.RES_2K,
+        out_path=tmp_path / "out" / "x.png",
+    )
+
+    assert events == ["relaunch:headed", "mint"]
+    reset_settings()

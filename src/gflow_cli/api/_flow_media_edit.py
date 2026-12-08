@@ -327,6 +327,9 @@ class MediaEditSurface(GenerationSurface):
             raise_if_migrated(self._page, at="image_upscale_flow_host_kill_switch")
         if route == "migrated":
             return await migrated()
+        # Image upscale is planned direct and may have launched headless (#1592); the labs
+        # path was never measured headless, so it keeps the headed launch it had before.
+        await self._relaunch_for_ui(VisibilitySetting(self.settings.browser_visibility))
 
         try:
             token = await self._mint_recaptcha_token(recaptcha_action)
@@ -464,11 +467,11 @@ class MediaEditSurface(GenerationSurface):
         except UpscaleUnavailableError as exc:
             if exc.route != IMAGE_REFUSED_BEFORE_UPSCALE or self.upscale_route is Route.UI:
                 raise
-            await self._relaunch_for_menu(setting)
+            await self._relaunch_for_ui(setting)
             return await menu()
 
-    async def _relaunch_for_menu(self, setting: VisibilitySetting) -> None:
-        """Relaunch at the download menu's own visibility, as the retry loop's UI step does."""
+    async def _relaunch_for_ui(self, setting: VisibilitySetting) -> None:
+        """Relaunch at the UI path's own visibility, as the retry loop's UI step does."""
         ui_visibility = plan_visibility(setting, (Route.UI,))
         host = cast("RetryHost", self)
         if host.visibility != ui_visibility:
@@ -578,7 +581,7 @@ class MediaEditSurface(GenerationSurface):
                 media_id=source.media_id,
                 scale=scale or "default",
             )
-            await self._relaunch_for_menu(self._menu_setting(scale))
+            await self._relaunch_for_ui(self._menu_setting(scale))
             self.upscale_route = Route.UI
             return await self._upscale_via_menu(project_id, source.media_id, scale)
 
