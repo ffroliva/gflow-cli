@@ -154,7 +154,7 @@ total=$(printf '%s\n' "$spikes" | grep -c .)
 git diff <BASE_SHA>...<REVIEWED_SHA> | grep -ohiE '/about|batchexecute|recaptcha|networkidle|SNlM0e|aisandbox[a-z-]*|agent-mode|referenceEntit[a-z]*|SignOutOptions|\bflow-[a-z-]+|ya29|SAPISID' \
 | tr 'A-Z' 'a-z' | sort -u | while read -r t; do
     # Only spike records: the same files the total counts, never local plans or scenarios.
-    hits=$(printf '%s\n' "$spikes" | xargs -d '\n' grep -li -- "$t" 2>/dev/null)
+    hits=$(printf '%s\n' "$spikes" | tr '\n' '\0' | xargs -0 grep -li -- "$t" 2>/dev/null)
     n=$(printf '%s\n' "$hits" | grep -c . )
     # A term matching most of the corpus is a topic, not a lead. Skip it.
     [ "$n" -gt 0 ] && [ "$n" -le $(( total / 3 )) ] && printf '## %s (%s)\n%s\n' "$t" "$n" "$hits"
