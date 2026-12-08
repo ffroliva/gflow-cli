@@ -81,7 +81,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Flow refuses (an HTTP error, or `maseQ` answering `INVALID_ARGUMENT`) keeps `fix_input`. The
   timeout and unbound-reply errors name the upload as `(upload=<name>)`, and their hints say to
   check the project for it. The exit code does not change, and
-  the CLI `--json` envelope and the MCP queued task carry the same values.
+  the CLI `--json` envelope and the MCP queued task carry the same values. Each changed cause
+  is provoked on Flow's real editor by `tests/e2e/test_upload_next_action_bdd.py`: the chooser
+  handed nothing, the reply to a sent upload withheld, and Flow's real 200 reply altered, for
+  image and video uploads; the reconcile rows also find the named upload in the project.
+
 - **The MCP `wait=false` e2e test checks the `wait` description over the wire
   ([#481](https://github.com/ffroliva/gflow-cli/issues/481)).** Through a real `gflow mcp run`,
   a new zero-cost scenario asserts that `tools/list` describes `wait` on `gflow_generate_image`
