@@ -267,6 +267,14 @@ def test_create_prints_an_unread_media_id_warning(tmp_path: Path) -> None:
     assert "Warning: the body image was generated" in " ".join(output.split())
 
 
+def test_create_id_output_still_prints_the_warning(tmp_path: Path) -> None:
+    """``-o id`` prints the entity id on stdout and the warning on stderr."""
+    output = _invoke_create_with_paths(
+        tmp_path, ("face.png", None), extra_args=["-o", "id"], warnings=(_UNREAD,)
+    )
+    assert "Warning: the body image was generated" in " ".join(output.split())
+
+
 def test_create_json_has_no_warnings_key_when_all_ids_were_read(tmp_path: Path) -> None:
     output = _invoke_create_with_paths(tmp_path, ("face.png", "body.png"), extra_args=["--json"])
     assert "warnings" not in json.loads(output)

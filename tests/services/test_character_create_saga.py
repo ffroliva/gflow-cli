@@ -672,3 +672,23 @@ async def test_read_media_ids_carry_no_warning() -> None:
     client = _make_client()
     result = await character_create(client, _make_recorder(), **_saga_kwargs(body=BODY_REQ))
     assert result.warnings == ()
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_slot_without_a_media_id_warns_again() -> None:
+    """#1811: a slot recorded with an empty media id is still reported on resume."""
+    client = _make_client()
+    recorder = _make_recorder()
+    recorder.repository.find_incomplete_character = MagicMock(
+        return_value={
+            "row_id": ROW_ID,
+            "entity_id": ENTITY_ID,
+            "workflow_ids": [WF0, WF1],
+            "primary_media_ids": [M0, ""],
+        }
+    )
+
+    result = await character_create(client, recorder, **_saga_kwargs(body=BODY_REQ))
+
+    client.generate_character_image.assert_not_called()
+    assert [(w["slot"], w["workflow_id"]) for w in result.warnings] == [("body", WF1)]

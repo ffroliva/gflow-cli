@@ -67,17 +67,22 @@ async def _commit_slot(
         await client.commit_workflow(workflow_id, project_id=project_id, primary_media_id=media_id)  # type: ignore[attr-defined]
         return
     log.warning("character_create.media_id_unread", slot=slot, workflow_id=workflow_id)
-    warnings.append(
-        {
-            "type": "character_media_unread",
-            "slot": slot,
-            "workflow_id": workflow_id,
-            "message": (
-                f"the {slot} image was generated and bound to the character in Flow, but "
-                "gflow could not read its media id, so it was not saved locally."
-            ),
-        }
-    )
+    warnings.append(_media_unread(slot, workflow_id))
+
+
+_SLOTS = ("face", "body")
+
+
+def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
+    return {
+        "type": "character_media_unread",
+        "slot": slot,
+        "workflow_id": workflow_id,
+        "message": (
+            f"the {slot} image was generated and bound to the character in Flow, but "
+            "gflow could not read its media id, so it was not saved locally."
+        ),
+    }
 
 
 def _log_character_create_failure(exc: Exception, entity_id: str) -> None:
@@ -256,7 +261,12 @@ async def character_create(
     # be on disk from the prior run; we do NOT re-generate/re-download it).
     image_paths: list[str | None] = [None for _ in prior_wf_ids]
     generated_new = False
-    warnings: list[dict[str, str]] = []
+    # A slot recorded by an earlier run without a media id is still unread (#1811).
+    warnings: list[dict[str, str]] = [
+        _media_unread(slot, wf)
+        for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False)
+        if not media
+    ]
 
     try:
         # ------------------------------------------------------------------

@@ -372,3 +372,68 @@ async def test_a_failing_zzl0ze_read_leaves_the_media_id_empty_and_logged(
     assert [
         e["workflow_id"] for e in logs if e["event"] == "character.workflow_media_lookup_failed"
     ] == ["wf-body-1"]
+
+
+@pytest.mark.asyncio
+async def test_zzl0ze_is_read_again_until_the_workflow_is_listed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """#1811: Zzl0ze lags writes, so a workflow missing from the first read is re-read."""
+    from gflow_cli.api import _flow_characters
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    monkeypatch.setattr(_flow_characters.asyncio, "sleep", AsyncMock())
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        side_effect=[
+            ProjectRead(characters=(), voices=()),
+            ProjectRead(characters=(), voices=(), primary_media_ids={"wf-body-1": "media-body"}),
+        ]
+    )
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+    )
+
+    assert result[:2] == ("wf-body-1", "media-body")
+    assert client._read_migrated_project.await_count == 2  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_workflow_never_listed_gives_up_after_the_settle_reads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    from gflow_cli.api import _flow_characters
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+
+    monkeypatch.setattr(_flow_characters.asyncio, "sleep", AsyncMock())
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="flow.google.com", listing=AsyncMock()
+    )
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=())
+    )
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+    )
+
+    assert result == ("wf-body-1", "", None)
+    assert client._read_migrated_project.await_count == _flow_characters._MEDIA_ID_READS  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_labs_listing_degrades_to_an_empty_media_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    client = _served_host_client(
+        monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock(return_value=["not", "trpc"])
+    )
+
+    result = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=1
+    )
+
+    assert result == ("wf-body-1", "", None)

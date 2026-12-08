@@ -6,6 +6,7 @@ bodies are unchanged.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, cast
 from urllib.parse import quote
@@ -43,6 +44,11 @@ if TYPE_CHECKING:
     from gflow_cli.api.transports.migrated_character import CreatedCharacter, ProjectRead
 
 logger = structlog.get_logger(__name__)
+
+
+#: ``Zzl0ze`` reads before a workflow missing from the listing is given up (#1811).
+_MEDIA_ID_READS = 3
+_MEDIA_ID_REREAD_S = 5.0
 
 
 def _labs_primary_media_id(listing: JsonObject, workflow_id: str) -> str | None:
@@ -392,39 +398,49 @@ class CharacterSurface(MediaEditSurface):
             await self._raise_with_incident(e, phase="character_generation")
 
     async def _zzl0ze_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
-        media_id = (await self._read_migrated_project(project_id)).primary_media_ids.get(
-            workflow_id
+        """*workflow_id*'s primary media id from ``Zzl0ze``'s item slot.
+
+        Reads lag writes (see ``migrated_character.READ_SETTLE_S``), so a workflow
+        not listed yet is read again, :data:`_MEDIA_ID_READS` times in all."""
+        for attempt in range(_MEDIA_ID_READS):
+            if attempt:
+                await asyncio.sleep(_MEDIA_ID_REREAD_S)
+            read = await self._read_migrated_project(project_id)
+            if media_id := read.primary_media_ids.get(workflow_id):
+                return media_id
+        logger.warning(
+            "character.workflow_media_unlisted",
+            project_id=project_id,
+            workflow_id=workflow_id,
+            reads=_MEDIA_ID_READS,
         )
-        if media_id is None:
-            logger.warning(
-                "character.workflow_media_unlisted",
-                project_id=project_id,
-                workflow_id=workflow_id,
-            )
-        return media_id
+        return None
+
+    async def _read_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
+        if self.settings.flow_host == _MIGRATED_FLOW_HOST:
+            return await self._zzl0ze_primary_media_id(project_id, workflow_id)
+        try:
+            listing = await self.fetch_project_listing(project_id)
+        except (AuthExpiredError, WireFormatError) as exc:
+            if not self._labs_project_route_refused(exc, event="character.labs_route_refused"):
+                raise
+            return await self._zzl0ze_primary_media_id(project_id, workflow_id)
+        return _labs_primary_media_id(listing, workflow_id)
 
     async def _workflow_primary_media_id(self, project_id: str, workflow_id: str) -> str | None:
-        """Flow's own ``metadata.primaryMediaId`` for *workflow_id*, or ``None``.
+        """Flow's own primary media id for *workflow_id*, or ``None``.
 
-        Read from the project listing rather than inferred, because inferring it
-        is what corrupted a body workflow: the entity exposes one thumbnail id,
-        and reusing it across slots wrote the portrait's media onto the body.
-        Best-effort — a listing fault leaves the caller to fall back. The labs
-        listing answers 401/404 on an account served flow.google.com; there, and
-        under ``flow_host=flow.google.com``, the id comes from ``Zzl0ze``'s item
-        slot instead (#1811), as :meth:`_list_characters` routes. When neither read
-        yields it, the saga reports the empty id as a ``character_media_unread``
-        warning.
+        Read from Flow rather than inferred, because inferring it is what
+        corrupted a body workflow: the entity exposes one thumbnail id, and
+        reusing it across slots wrote the portrait's media onto the body.
+        Best-effort — any fault leaves the caller to fall back. The labs listing
+        answers 401/404 on an account served flow.google.com; there, and under
+        ``flow_host=flow.google.com``, the id comes from ``Zzl0ze``'s item slot
+        instead (#1811), as :meth:`_list_characters` routes. When no read yields
+        it, the saga reports the empty id as a ``character_media_unread`` warning.
         """
         try:
-            if self.settings.flow_host == _MIGRATED_FLOW_HOST:
-                return await self._zzl0ze_primary_media_id(project_id, workflow_id)
-            try:
-                listing = await self.fetch_project_listing(project_id)
-            except (AuthExpiredError, WireFormatError) as exc:
-                if not self._labs_project_route_refused(exc, event="character.labs_route_refused"):
-                    raise
-                return await self._zzl0ze_primary_media_id(project_id, workflow_id)
+            return await self._read_primary_media_id(project_id, workflow_id)
         except Exception:  # noqa: BLE001 - diagnostic read, never fatal
             logger.warning(
                 "character.workflow_media_lookup_failed",
@@ -433,7 +449,6 @@ class CharacterSurface(MediaEditSurface):
                 exc_info=True,
             )
             return None
-        return _labs_primary_media_id(listing, workflow_id)
 
     async def _character_slot_from_entity(
         self,

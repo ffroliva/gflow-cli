@@ -78,7 +78,7 @@ from gflow_cli.errors import (
 from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
     from pathlib import Path
 
     from playwright.async_api import Page
@@ -136,7 +136,7 @@ class ProjectRead:
     characters: tuple[Character, ...]
     voices: tuple[Voice, ...]
     #: Workflow (an image item's id) -> its primary media id, from slot 1 (#1811).
-    primary_media_ids: dict[str, str] = dc_field(default_factory=dict[str, str])
+    primary_media_ids: Mapping[str, str] = dc_field(default_factory=dict[str, str])
 
 
 def _drift(payload: object, what: str, rpcid: str = PROJECT_READ_RPC) -> WireFormatError:

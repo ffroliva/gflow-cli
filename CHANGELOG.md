@@ -179,18 +179,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`gflow character create --face-prompt` reads each generated image's media id on
+- **`gflow movie run` with entity characters reads each generated image's media id on
   flow.google.com ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The
-  per-workflow media id was read only from the labs project listing, which answers 404 on an
-  account served flow.google.com, so the body slot came back with an empty media id and no local
-  file, silently. When the labs listing refuses (401/404 under `auto`), or under
+  character saga (`movie run` with `identity = "entity"` characters, and `gflow character create
+  --face-prompt` on labs.google) recovers a slot's ids after the labs capture times out. It read
+  each workflow's media id only from the labs project listing, which answers 404 on an account
+  served flow.google.com, so the body slot came back with an empty media id and no local file,
+  silently. When the labs listing refuses (401/404 under `auto`), or under
   `GFLOW_CLI_FLOW_HOST=flow.google.com`, the id is now read from flow.google.com's project read
-  (`Zzl0ze`), whose items carry each workflow's primary media id, and both slots are saved. If
-  that read also fails, the slot produces a `character_media_unread` warning naming the slot
-  (`face` or `body`) and its workflow id (yellow text, `warnings` in `--json`, and `warnings` in
-  the `gflow_character_create` MCP reply), the miss is logged with the project and workflow, and
-  gflow no longer sends an empty media id to Flow's workflow commit, which would have cleared the
-  id Flow had already set.
+  (`Zzl0ze`), whose items carry each workflow's primary media id; a workflow not listed yet is
+  read again, three reads 5 s apart. If no read yields the id, the slot produces a
+  `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id:
+  `movie run` prints it under the character, and `character create` prints it in yellow (on
+  stderr with `-o id`) and lists it in `warnings` under `--json`. A resumed run reports a slot
+  recorded without a media id again. The miss is logged with the project and workflow, and an
+  empty media id is no longer sent to Flow's workflow commit, which would have cleared the id
+  Flow had already set. `gflow character create` on flow.google.com builds the character in
+  Flow's character editor and does not take this path.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

@@ -206,7 +206,6 @@ async def gflow_character_create(
             "workflow_ids": list(result.workflow_ids),
             "primary_media_ids": list(result.primary_media_ids),
         },
-        **({"warnings": list(result.warnings)} if result.warnings else {}),
     }
 
 

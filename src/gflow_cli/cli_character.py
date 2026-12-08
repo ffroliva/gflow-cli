@@ -26,6 +26,7 @@ from gflow_cli.api.character import (
     canonical_voice,
 )
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.image import describe_result_warning
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
@@ -458,6 +459,8 @@ def _emit_created(result: CharacterCreateResult, output_format: str) -> None:
         )
     elif output_format == "id":
         click.echo(result.entity_id)
+        for warning in result.warnings:
+            click.echo(describe_result_warning(warning), err=True)
     else:
         console.print(f"[bold green]Character created:[/bold green] {result.entity_id}")
         for wf_id in result.workflow_ids:

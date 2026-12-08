@@ -848,28 +848,35 @@ def test_character_create_attaches_voice_and_personality(e2e_env: RedactedEnv) -
 # ---------------------------------------------------------------------------
 
 
-def test_character_create_reads_every_slot_media_id(e2e_env: RedactedEnv) -> None:
-    """Live face + body ``character create`` (2 image generations, zero credits).
+async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
+    e2e_env: RedactedEnv, e2e_profile_dir: Path
+) -> None:
+    """The saga's slot read-back on a live character (2 image generations, zero credits).
 
-    The labs listing answers 401/404 on an account served flow.google.com, so each
-    workflow's primary media id is read from ``Zzl0ze`` there (#1811). Both slots must
-    come back with their own media id and a downloaded file, and no
-    ``character_media_unread`` warning; an empty id is the failure this guards. The
-    character is moved to Flow's Trash afterwards.
+    ``_character_slot_from_entity`` is how the ``character create`` saga (``movie run``
+    with entity characters on any host; ``character create`` on labs) recovers a slot's
+    ids after the labs capture times out. It used to read each workflow's media id only
+    from the labs listing, which answers 404 on an account served flow.google.com, so
+    the body slot came back with an empty id and no file (#1811). Without the ``Zzl0ze``
+    read, slot 1 here returns ``""`` and this test fails.
+
+    The character is built with ``gflow character create`` (its ids are the input) and
+    moved to Flow's Trash afterwards.
     """
+    from gflow_cli.api.client import FlowApiClient
+
     _require_character_optin()
     project_id = _require_project()
     env = _character_env(e2e_env)
-    name = f"e2e-media-{uuid.uuid4().hex[:8]}"
 
-    result = _run_gflow(
+    created = _run_gflow(
         [
             "character",
             "create",
             "--project",
             project_id,
             "--name",
-            name,
+            f"e2e-media-{uuid.uuid4().hex[:8]}",
             "--face-prompt",
             os.environ.get(_FACE_ENV, _DEFAULT_FACE_PROMPT),
             "--body-prompt",
@@ -877,34 +884,44 @@ def test_character_create_reads_every_slot_media_id(e2e_env: RedactedEnv) -> Non
             # No --locale: flow.google.com's character editor refuses it with exit 36 (#1587).
             "--json",
         ],
-        env=env,
-        timeout=_CREATE_TIMEOUT_S,
+        env,
+        _CREATE_TIMEOUT_S,
     )
-    assert result.returncode == 0, (
-        f"character create exited {result.returncode}\n"
-        f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    assert created.returncode == 0, (
+        f"character create exited {created.returncode}\n"
+        f"STDOUT:\n{created.stdout}\nSTDERR:\n{created.stderr}"
     )
-    payload = _parse_json_stdout(result, "character create")
-    created = cast("dict[str, object]", payload["character"])
+    character = cast(
+        "dict[str, object]", _parse_json_stdout(created, "character create")["character"]
+    )
+    entity_id = str(character["entity_id"])
+    workflow_ids = cast("list[str]", character["workflow_ids"])
     try:
-        media_ids = cast("list[str]", created["primary_media_ids"])
-        paths = cast("list[str | None]", created["image_paths"])
-        assert "warnings" not in payload, f"a slot's media id was not read: {payload}"
-        assert len(media_ids) == 2 and all(media_ids), created
-        assert media_ids[0] != media_ids[1], f"the body took the face's media id: {created}"
-        assert all(p and Path(p).is_file() for p in paths), f"a slot has no local file: {created}"
-    finally:
-        removed = _run_gflow(
-            [
-                "character",
-                "rm",
-                "--project",
-                project_id,
-                "--id",
-                str(created["entity_id"]),
-                "--yes",
-            ],
+        assert len(workflow_ids) == 2, character
+        async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
+            slots = [
+                await client._character_slot_from_entity(  # noqa: SLF001
+                    project_id=project_id, entity_id=entity_id, image_reference_index=index
+                )
+                for index in (0, 1)
+            ]
+    except BaseException:
+        _run_gflow(  # best effort: the assertion above is the failure to report
+            ["character", "rm", "--project", project_id, "--id", entity_id, "--yes"],
             env,
             _CREATE_TIMEOUT_S,
         )
-        assert removed.returncode == 0, f"cleanup failed: {removed.stderr[-500:]}"
+        raise
+    removed = _run_gflow(
+        ["character", "rm", "--project", project_id, "--id", entity_id, "--yes"],
+        env,
+        _CREATE_TIMEOUT_S,
+    )
+    assert all(slot is not None for slot in slots), slots
+    found = cast("list[tuple[str, str, object]]", slots)
+    assert [wf for wf, _m, _p in found] == workflow_ids, found
+    media = [m for _wf, m, _p in found]
+    paths = [p for _wf, _m, p in found]
+    assert all(media) and media[0] != media[1], f"a slot has no media id of its own: {found}"
+    assert len(paths) == 2 and all(p and Path(str(p)).is_file() for p in paths), found
+    assert removed.returncode == 0, f"cleanup failed: {removed.stderr[-500:]}"

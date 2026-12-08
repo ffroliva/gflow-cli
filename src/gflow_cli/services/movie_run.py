@@ -39,7 +39,7 @@ from gflow_cli.api.credit_cap import (
 )
 from gflow_cli.api.dto import GenerationCheckpoint, GenerationCheckpointObserver
 from gflow_cli.api.generation_route import Route
-from gflow_cli.api.image import AgentInstruction
+from gflow_cli.api.image import AgentInstruction, describe_result_warning
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports.migrated_recover import recover_clip
@@ -1175,6 +1175,8 @@ async def _create_character(
             label = f"slot{slot}"
         path_display = p or "(unavailable)"
         _say(f"    {label}: {path_display}")
+    for warning in result.warnings:
+        _say(f"    [yellow]{escape(describe_result_warning(warning))}[/yellow]")
 
 
 def _resolve_entities(
