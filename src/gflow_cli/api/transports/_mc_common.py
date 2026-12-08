@@ -1889,6 +1889,16 @@ async def _dialog_opened(page: Page, before: int) -> bool:
         return False
 
 
+def _blocked(consent: bool, blocked: str, *, route: str, noun: str) -> MediaUploadRejectedError:
+    """Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496)."""
+    error = UploadConsentRequiredError if consent else MediaUploadRejectedError
+    return error(
+        detail=f"migrated host: {blocked} (host=migrated)",
+        route=route,
+        remediation_hint=upload_terms_remediation(noun),
+    )
+
+
 async def toolbar_upload(  # noqa: PLR0913
     page: Page,
     files: Any,
@@ -1973,13 +1983,7 @@ async def toolbar_upload(  # noqa: PLR0913
                 "left the page — most likely Flow's one-time upload-terms confirmation"
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
-            # Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496).
-            error = UploadConsentRequiredError if consent_seen else MediaUploadRejectedError
-            raise error(
-                detail=f"migrated host: {blocked} (host=migrated)",
-                route=route,
-                remediation_hint=upload_terms_remediation(noun),
-            )
+            raise _blocked(consent_seen, blocked, route=route, noun=noun)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
