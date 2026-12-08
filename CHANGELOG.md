@@ -246,6 +246,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The nightly canary names the tests it skipped for want of a project
+  ([#1904](https://github.com/ffroliva/gflow-cli/issues/1904)).** A canary scheduled without
+  `register_task.ps1 -Project` skipped every project-gated test in its tier each night,
+  among them the selector drift check and the `data sync --names` captions test, and the
+  published summary showed only a skip count. When no project is given, each canary comment
+  now lists those tests under
+  **Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**, and
+  `-Project` runs the pinned captions test in a separate short run; the main tier never gets
+  it. That run has its own timeout and JUnit report, and its counts and failures are merged
+  into the canary result. The captions test fails, rather than skips, when its project lists no named media or Flow returns the listing
+  incomplete. The project id stays machine-local, in the scheduled task's arguments;
+  `docs/E2E_TESTING.md` documents it.
+
 - **Flow's "What's new" changelog dialog no longer blocks uploads and other clicks on
   flow.google.com ([#1933](https://github.com/ffroliva/gflow-cli/issues/1933)).** Flow shows
   the dialog once per account for each release, and it can open after the editor is ready,
