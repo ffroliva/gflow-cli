@@ -180,3 +180,82 @@ async def test_a_file_the_upload_check_refuses_keeps_its_old_route(tmp_path: Pat
     req = await _run(_Refusing(), text)
 
     assert req.ref_paths == (text,) and req.refs == ()
+
+
+async def test_several_uploaded_files_keep_the_composer_route(tmp_path: Path) -> None:
+    """#1906 measured several references only as catalogued media ids: a request with more
+    than one reference that includes an uploaded file stays on the composer, as before."""
+    from gflow_cli.api.generation_route import direct_can_serve
+
+    paths = [tmp_path / "a.png", tmp_path / "b.png"]
+    for i, path in enumerate(paths):
+        path.write_bytes(_PNG + bytes([i]))
+    recorder = OperationRecorder.open(get_settings())
+    seen: list[GenerateImageRequest] = []
+
+    async def _generate(req: GenerateImageRequest) -> str:
+        seen.append(req)
+        return "ok"
+
+    try:
+        await generate_reusing_uploads(
+            _Client(),  # type: ignore[arg-type]
+            GenerateImageRequest(prompt="a cup", ref_paths=tuple(paths)),
+            recorder=recorder,
+            profile_name="p1",
+            profile_dir=Path("profile_p1"),
+            project=_PROJECT,
+            generate=_generate,
+        )
+    finally:
+        recorder.close()
+    (sent,) = seen
+    assert len(sent.refs) == 2 and not sent.ref_paths
+    assert direct_can_serve(sent) is False
+
+
+async def test_one_uploaded_file_still_goes_direct(ref: Path) -> None:
+    """One uploaded file goes direct after the upload, as measured (#1554)."""
+    from gflow_cli.api.generation_route import direct_can_serve
+
+    sent = await _run(_Client(), ref)
+    assert direct_can_serve(sent) is True
+
+
+async def test_an_unreadable_file_after_upload_still_keeps_the_composer(tmp_path: Path) -> None:
+    """The post-upload hash may fail (the file moved): the file keeps its old route, so a
+    several-reference request stays on the composer and nothing raises."""
+    from gflow_cli.api.generation_route import direct_can_serve
+
+    paths = [tmp_path / "a.png", tmp_path / "b.png"]
+    for i, path in enumerate(paths):
+        path.write_bytes(_PNG + bytes([i]))
+
+    class _Vanishing(_Client):
+        async def upload_reference_in_place(self, project_id: str, path: Path) -> ImageRef | None:
+            ref = await super().upload_reference_in_place(project_id, path)
+            path.unlink()
+            return ref
+
+    recorder = OperationRecorder.open(get_settings())
+    seen: list[GenerateImageRequest] = []
+
+    async def _generate(req: GenerateImageRequest) -> str:
+        seen.append(req)
+        return "ok"
+
+    try:
+        await generate_reusing_uploads(
+            _Vanishing(),  # type: ignore[arg-type]
+            GenerateImageRequest(prompt="a cup", ref_paths=tuple(paths)),
+            recorder=recorder,
+            profile_name="p1",
+            profile_dir=Path("profile_p1"),
+            project=_PROJECT,
+            generate=_generate,
+        )
+    finally:
+        recorder.close()
+    (sent,) = seen
+    assert sent.ref_paths == tuple(paths)
+    assert direct_can_serve(sent) is False

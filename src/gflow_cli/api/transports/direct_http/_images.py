@@ -156,7 +156,7 @@ async def run_direct_images(
             entry_seeds=tuple(1 + secrets.randbelow(2**31 - 1) for _ in range(request.count)),
             aspect=request.aspect,
             # Flow shows the media's own caption whatever the chip says (#933, measured), so
-            # an uncaptioned out-of-project ref gets a stand-in.
+            # an uncaptioned ref gets a stand-in (in the project too, #1906, measured).
             references=tuple((ref.name, ref.display_name or "image") for ref in request.refs),
             characters=characters,
         )
@@ -259,12 +259,16 @@ def _reference_missing(
     if project not in _session._found_projects:
         return None
     names = ", ".join(ref.name for ref in request.refs)
+    # Flow's frame names no id, so with several the unknown one cannot be told apart.
+    several = len(request.refs) > 1
+    which = "one or more of the reference images" if several else "the reference image"
+    ids = "one of those media ids" if several else "that media id"
     return ReferenceNotFoundError(
-        detail=f"Flow does not find the reference image {names} ({outcome.cause})",
+        detail=f"Flow does not find {which} {names} ({outcome.cause})",
         route="batchexecute:ogiZ0b",
         remediation_hint=(
-            "Flow found no image with that media id on this account, so nothing was "
-            "generated. Check the id (`gflow data list images`) and the --profile."
+            f"Flow found no image with {ids} on this account, so nothing was "
+            "generated. Check the ids (`gflow data list images`) and the --profile."
         ),
     )
 
