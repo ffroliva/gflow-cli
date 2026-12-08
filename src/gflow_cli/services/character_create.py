@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.transports.migrated_character import CreatedCharacter
     from gflow_cli.data.recorder import OperationRecorder
 
 log = structlog.get_logger(__name__)
@@ -466,6 +467,72 @@ async def character_create_from_files(
         voice=voice,
         personality=personality,
     )
+    return _record_editor_create(
+        recorder,
+        created,
+        source="files",
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project_id=project_id,
+        name=name,
+        voice=voice,
+        personality=personality,
+    )
+
+
+async def character_create_from_prompts(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    face_prompt: str,
+    body_prompt: str | None = None,
+    voice: str | None = None,
+    personality: str | None = None,
+) -> CharacterCreateResult:
+    """Generate a character from prompts on flow.google.com (#1587) and record it.
+
+    The character editor creates the entity with its portrait, so there is no resume saga:
+    as with :func:`character_create_from_files`, a failure after the create names the
+    entity and is not retryable, and the operation is recorded once the transport returns."""
+    name = check_name(name, field="name")
+    created = await client.create_character_from_prompts(
+        project_id,
+        name=name,
+        face_prompt=face_prompt,
+        body_prompt=body_prompt,
+        voice=voice,
+        personality=personality,
+    )
+    return _record_editor_create(
+        recorder,
+        created,
+        source="prompts",
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project_id=project_id,
+        name=name,
+        voice=voice,
+        personality=personality,
+    )
+
+
+def _record_editor_create(
+    recorder: OperationRecorder,
+    created: CreatedCharacter,
+    *,
+    source: str,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    voice: str | None,
+    personality: str | None,
+) -> CharacterCreateResult:
+    """Record a character the editor already created, in one STARTED-then-COMPLETED pair."""
     row_id: str | None = None
     try:
         row_id = recorder.record_character_started(
@@ -474,7 +541,7 @@ async def character_create_from_files(
             project_id=project_id,
             entity_id=created.entity_id,
             name=name,
-            source="files",
+            source=source,
         )
         recorder.record_character_completed(
             row_id=row_id,
@@ -492,13 +559,14 @@ async def character_create_from_files(
             detail=exc.detail,
             entity_id=created.entity_id,
         )
-        # A row left STARTED would be resumed by the next prompt-generated create of the
-        # same name, which spends credits on an entity this run already finished.
+        # Abandon a row left STARTED: only a labs-saga row (no source) is ever resumed, but
+        # a finished character must not read as in progress.
         if row_id is not None:
             with contextlib.suppress(DataStoreError):
                 recorder.record_character_abandoned(row_id=row_id, exc=exc)
     log.info(
-        "character_create.from_files_completed",
+        "character_create.editor_completed",
+        source=source,
         entity_id=created.entity_id,
         workflow_count=len(created.workflow_ids),
     )

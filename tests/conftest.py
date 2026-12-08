@@ -292,6 +292,22 @@ def _reset_telemetry_run_facts() -> Iterator[None]:
     telemetry._PROCESS_FACTS.clear()
 
 
+class _EveryProject:
+    def __contains__(self, _key: object) -> bool:
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _direct_projects_found(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Offline, the direct route's project read (#1864) counts every project as found, so a
+    mocked Flow is not asked ``ngNC2``. ``test_direct_http_missing_project.py`` restores the
+    real check; e2e tests always run it."""
+    if request.node.get_closest_marker("e2e") is None:
+        from gflow_cli.api.transports.direct_http import _session
+
+        monkeypatch.setattr(_session, "_found_projects", _EveryProject())
+
+
 @pytest.fixture(autouse=True)
 def _reset_docs_catalog_cache() -> Iterator[None]:
     """Keep process-wide docs_catalog caching from leaking mocked dirs across tests."""

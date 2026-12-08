@@ -489,9 +489,10 @@ class ImageRef:
     local_sha256: str = ""
     #: True only for an image already in the project being driven: one this run
     #: generated (``"ref": "batch:N"``) or uploaded (a local-file ref), #913. On
-    #: flow.google.com only such a ref is referenced in place; a UUID ref from anywhere
-    #: else stays unported (exit 36). A catalogued image recorded in the target project
-    #: counts too (#995, :func:`recorded_in_project`).
+    #: flow.google.com only such a ref is referenced in place by the composer. A catalogued
+    #: image recorded in the target project counts too (#995, :func:`recorded_in_project`).
+    #: Any other UUID ref goes by id over direct HTTP where its shape is measured (#933),
+    #: and is otherwise unported (exit 36).
     in_project: bool = False
 
     def __post_init__(self) -> None:

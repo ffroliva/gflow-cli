@@ -32,9 +32,10 @@ from gflow_cli.api.transports._common import (
 )
 from gflow_cli.api.transports._mc_upload_consent import (
     UPLOAD_CONSENT_DIALOG,
-    VIDEO_CONSENT_REMEDIATION,
     await_reply_or_consent,
     consent_count,
+    consent_opened,
+    upload_terms_remediation,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -55,6 +56,7 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
+    UploadConsentRequiredError,
     WafRejectionError,
     WireFormatError,
 )
@@ -736,7 +738,7 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
         # Referenced in place only when this run generated it here (#913) or the
-        # catalog records it in this project (#995); any other UUID is not ported.
+        # catalog records it here (#995); any other UUID only goes direct (#933).
         return "a Flow media UUID the catalog does not record in this --project"
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
@@ -1232,7 +1234,7 @@ def request_body(request: Any) -> str:
     about whether the assertion works.
     """
     try:
-        body = str(request.post_data or "")
+        body = str(getattr(request, "post_data", None) or "")
     except Exception:  # noqa: BLE001 - Playwright's post_data raises on undecodable bytes
         return ""
     return unquote_plus(body) if body else ""
@@ -1769,17 +1771,16 @@ async def rpc_reply(
 ) -> Any:
     """Run ``action`` and return the payload of the first ``rpcid`` frame the page gets.
 
-    A refusal frame for ``rpcid`` raises at once instead of waiting out the timeout, and a
-    body the page could not hand over is counted, so a timeout can say "no READABLE reply"
-    rather than "Flow did not answer" (the body may have been sent and lost, #1009).
-    With ``write``, a lost body for ``rpcid`` itself raises ``RpcResponseUnavailableError``
-    at once: the write may have saved, so the caller reads the outcome back (#992).
+    A refusal frame raises at once; a timeout says if the request left the page, how many answers
+    it got and how many bodies were unreadable (#1009, #1867). With ``write``, a lost ``rpcid``
+    body raises ``RpcResponseUnavailableError`` at once: the caller reads the outcome back (#992).
     """
     reply: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-    unreadable = [0]
+    unreadable, answered = [0], [0]
 
     async def on_response(response: Any) -> None:
         url = str(getattr(response, "url", ""))
+        answered[0] += carries_rpc(getattr(response, "request", response), frozenset((rpcid,)))
         if reply.done() or "batchexecute" not in url:
             return
         try:
@@ -1793,19 +1794,26 @@ async def rpc_reply(
 
     page.on("response", on_response)
     try:
-        await action()
-        try:
-            return await asyncio.wait_for(reply, timeout=timeout_s)
-        except TimeoutError as e:
-            raise TransportTimeoutError(
-                detail=(
-                    f"no readable {rpcid} reply from flow.google.com within {timeout_s:.0f}s "
-                    f"on {safe_page_url(page.url)} (host=migrated; "
-                    f"{unreadable[0]} batchexecute bodies unreadable)"
-                ),
-            ) from e
+        with SubmitWatch(page, frozenset((rpcid,))) as sent:
+            await action()
+            try:
+                return await asyncio.wait_for(reply, timeout=timeout_s)
+            except TimeoutError as e:
+                raise TransportTimeoutError(
+                    detail=(
+                        f"no readable {rpcid} reply from flow.google.com within {timeout_s:.0f}s "
+                        f"on {safe_page_url(page.url)} (host=migrated; {rpcid} request sent: "
+                        f"{'yes' if sent.seen() else 'no'}, {answered[0]} answered; "
+                        f"{unreadable[0]} batchexecute bodies unreadable)"
+                    ),
+                ) from e
     finally:
         page.remove_listener("response", on_response)
+
+
+def carries_rpc(request: Any, rpcs: frozenset[str]) -> bool:  # in any position (#1816)
+    url, body = str(getattr(request, "url", "")), request_body(request)
+    return "batchexecute" in url and not rpcs.isdisjoint(batch_rpcids(url_rpcids(url), body))
 
 
 class SubmitWatch:
@@ -1822,12 +1830,7 @@ class SubmitWatch:
         self._seen = False
 
     def _on_request(self, request: Any) -> None:
-        url = str(getattr(request, "url", ""))
-        if (
-            "batchexecute" in url
-            and (url_rpcid(url) or body_rpcid(request_body(request))) in self._rpcs
-        ):
-            self._seen = True
+        self._seen = self._seen or carries_rpc(request, self._rpcs)
 
     def seen(self) -> bool:
         return self._seen
@@ -1838,21 +1841,6 @@ class SubmitWatch:
 
     def __exit__(self, *_exc: object) -> None:
         self._page.remove_listener("request", self._on_request)
-
-
-def upload_terms_remediation(noun: str) -> str:
-    """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
-    if noun == "video":
-        return VIDEO_CONSENT_REMEDIATION
-    return (
-        f"Open the project on flow.google.com, upload any {noun} by hand, "
-        f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
-        "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, uploads "
-        "work unattended. If you see a different dialog instead "
-        "(an error, a quota notice, a re-login), that is the one blocking "
-        "the upload. Nothing was spent; re-run when done."
-    )
 
 
 async def _open_upload_chooser(page: Page) -> Any:
@@ -1897,6 +1885,16 @@ async def _dialog_opened(page: Page, before: int) -> bool:
         # A dead or navigated page raises here too; escaping would replace a
         # mapped exit 27 with an unmapped traceback (#752).
         return False
+
+
+def _blocked(consent: bool, blocked: str, *, route: str, noun: str) -> MediaUploadRejectedError:
+    """Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496)."""
+    error = UploadConsentRequiredError if consent else MediaUploadRejectedError
+    return error(
+        detail=f"migrated host: {blocked} (host=migrated)",
+        route=route,
+        remediation_hint=upload_terms_remediation(noun),
+    )
 
 
 async def toolbar_upload(  # noqa: PLR0913
@@ -1956,6 +1954,7 @@ async def toolbar_upload(  # noqa: PLR0913
             answer = await await_reply_or_consent(
                 page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
             )
+            consent_seen = True  # ``None`` is returned only on the consent element
             blocked = (
                 f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
                 f"no {request_name} request left the page"
@@ -1976,16 +1975,13 @@ async def toolbar_upload(  # noqa: PLR0913
                     remediation_hint=timeout_hint,
                 ) from None
             answer = None
+            consent_seen = await consent_opened(page, consent_before)
             blocked = (
                 f"a dialog opened after the file was chosen and no {request_name} request "
                 "left the page — most likely Flow's one-time upload-terms confirmation"
             )
         if answer is None:  # the send is held behind a dialog gflow does not accept
-            raise MediaUploadRejectedError(
-                detail=f"migrated host: {blocked} (host=migrated)",
-                route=route,
-                remediation_hint=upload_terms_remediation(noun),
-            )
+            raise _blocked(consent_seen, blocked, route=route, noun=noun)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)

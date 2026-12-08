@@ -431,6 +431,12 @@ MAPPING_ROWS = [
         "generation_failed",
     ),
     (
+        {"type": ERRORS + "flow-account-chooser", "detail": "wrong account"},
+        409,
+        "invalid_request_error",
+        "account_mismatch",
+    ),
+    (
         {"type": ERRORS + "unknown", "status": None, "detail": "d"},
         500,
         "server_error",

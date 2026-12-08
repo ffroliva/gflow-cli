@@ -1,10 +1,10 @@
-# Account safety — what this tool does, what it doesn't, and what it can't promise
+# Account safety: gflow-cli and your Google account
 
-> **The short answer.** Automating a Google product that has no public API carries
-> real account risk, and nothing on this page removes it. What gflow-cli does is
-> avoid looking like a bot *by not behaving like one*, fail loudly instead of
-> hammering a surface that pushed back, and tell you the truth when Google blocks
-> it. What it does **not** do is hide from Google.
+> **The short answer.** gflow-cli automates Google Flow on your own Google
+> account, and that carries real account risk that nothing on this page removes.
+> What gflow-cli does is avoid looking like a bot *by not behaving like one*, fail
+> loudly instead of hammering a surface that pushed back, and tell you the truth
+> when Google blocks it. What it does **not** do is hide from Google.
 >
 > This page exists because everything below was already true and scattered across
 > five files, so a reasonable person could not find it before deciding to install
@@ -136,6 +136,11 @@ gflow retries a refused submit **once**, from a new headless browser process: a 
 Flow has refused stayed refused for about 20 minutes in measurement, while a fresh
 browser process was accepted. A second refusal is final and not charged; its message
 points here.
+
+A refused **video upscale** may not be a bot check at all: on one account whose download menu
+did not offer the scale, Flow refused every upscale request the same way, and waits of up to an
+hour did not clear it. Check the clip's download options in Flow before waiting
+([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)).
 
 1. **Stop.** Each rejected request can raise the score further.
 2. **Cool down** 30–60 min, then probe with a single small generation before

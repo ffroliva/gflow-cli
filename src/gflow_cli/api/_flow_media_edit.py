@@ -10,6 +10,7 @@ import base64
 import functools
 import time
 import uuid
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -17,18 +18,19 @@ import structlog
 from gflow_cli.api import routes, video_extend
 from gflow_cli.api._flow_retry import run_with_retry
 from gflow_cli.api.credit_cap import enforce_credit_cap
-from gflow_cli.api.generation_route import Route, plan_visibility
+from gflow_cli.api.generation_route import (
+    Route,
+    catalog_workflow_id,
+    plan_visibility,
+    upscale_aspect_slot,
+)
 from gflow_cli.api.image_upscale import (
     TargetResolution,
     UpsampleImageRequest,
     build_upsample_image_body,
 )
 from gflow_cli.api.submit_policy import VisibilitySetting
-from gflow_cli.api.transports._common import (
-    flow_host_kind,
-    migrated_route,
-    raise_if_migrated,
-)
+from gflow_cli.api.transports._common import raise_if_migrated
 from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
     media_name_from_generate_response,
@@ -46,9 +48,10 @@ from gflow_cli.paths import adjust_key_extension
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
 
-    from gflow_cli.api._flow_retry import RetryHost
+    from gflow_cli.api._flow_retry import BeforeSubmit, RetryHost
     from gflow_cli.api.dto import GenerationCheckpointObserver
     from gflow_cli.api.transports.direct_http import DirectHttpTransport
     from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
@@ -64,8 +67,38 @@ def upscale_catalog_row(
     settings: Settings, profile_dir: Path, media_id: str
 ) -> dict[str, Any] | None:
     """The local catalog row a direct upscale routes on, or ``None`` (no catalog, no row, or
-    an unreadable catalog). Read before any browser work, by the client and by the caller
-    that plans the launch visibility."""
+    an unreadable catalog), with a row Flow's listing resolved for it laid over. Read before
+    any browser work, by the client and by the caller that plans the launch visibility."""
+    listed = _listed_rows.get((profile_dir, media_id))
+    row = _catalog_row(settings, profile_dir, media_id)
+    complete = row is not None and catalog_workflow_id(row) and upscale_aspect_slot(row) is not None
+    return row if listed is None or complete else {**(row or {}), **listed}
+
+
+#: Rows :func:`remember_listed_row` resolved from Flow's project listing, per process.
+# Kept for one upscale call only (see listed_row_scope): a clip extended later, under a
+# long-lived serve or MCP process, is read from the listing again.
+_listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
+
+
+def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -> None:
+    """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
+    current upscale call (:func:`listed_row_scope` forgets it). Called only when the local
+    catalog lacks either value."""
+    _listed_rows[(profile_dir, media_id)] = row
+
+
+@contextmanager
+def listed_row_scope(profile_dir: Path, media_id: str) -> Generator[None, None, None]:
+    """One upscale call (its no-browser reads and the browser path): the row the listing
+    resolved for ``media_id`` is forgotten when it ends."""
+    try:
+        yield
+    finally:
+        _listed_rows.pop((profile_dir, media_id), None)
+
+
+def _catalog_row(settings: Settings, profile_dir: Path, media_id: str) -> dict[str, Any] | None:
     from gflow_cli.data.queries import get_video_source
 
     db_path = settings.resolved_db_path()
@@ -78,6 +111,15 @@ def upscale_catalog_row(
     except (DataStoreError, OSError) as exc:
         logger.info("video.upscale_catalog_unread", cause=type(exc).__name__)
         return None
+
+
+def upscale_out_path(out_path: Path, media_id: str, requested: str | None, exported: str) -> Path:
+    """Where an upscale is saved: ``<media_id>_<scale>`` for the default rule, else
+    ``out_path`` with the exported format's extension."""
+    ext = ".gif" if exported == "270p" else ".mp4"
+    if requested is None:
+        return out_path.with_name(f"{media_id}_{exported}{ext}")
+    return out_path if out_path.suffix.lower() == ext else out_path.with_suffix(ext)
 
 
 # upsampleImage returns the upscaled image inline as base64 in `encodedImage`
@@ -131,12 +173,50 @@ def _is_png_or_jpeg(data: bytes) -> bool:
     return data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
 
 
+#: Video download-menu scales measured headless (``_cli_helpers.HEADLESS_UI_SURFACES``).
+_HEADLESS_MENU_SCALES = frozenset({"720p", "270p", "4k"})
+
+
+def _image_refusal_hint(setting: VisibilitySetting) -> str:
+    """Both direct image upscale attempts refused: image upscale has no visibility flag, and
+    under ``auto`` the second attempt already ran headed."""
+    hint = (
+        "Both attempts were refused and nothing was charged. Wait for the 30-60 minute "
+        "cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
+    )
+    if setting is VisibilitySetting.HEADLESS:
+        return f"{hint}, or set GFLOW_CLI_BROWSER_VISIBILITY=headed."
+    return f"{hint}; the second attempt already ran in a headed browser."
+
+
+def _video_refusal_hint(setting: VisibilitySetting, scale: str | None, exported: str) -> str:
+    """Both direct video upscale attempts refused (#1573).
+
+    On one account whose download menu did not offer the scale, every ``p0UkFb`` (about 40,
+    three clips) was refused this way, and no new page, process, headed browser or hour of
+    waiting cleared it; so the hint points to the download options first. ``next_action``
+    stays ``wait``: on an account that is offered the scale, the cooldown, or a headed retry
+    when the retry ran headless, is still what can help.
+    """
+    named = f"{exported}, the default scale," if scale is None else exported
+    hint = (
+        "Both attempts were refused and nothing was charged. On one account whose download "
+        "menu did not offer the scale, Flow refused every upscale request this way. Check that "
+        f"the clip's download options in Google Flow offer {named}; if they do, wait for the "
+        "30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
+    )
+    if setting is VisibilitySetting.HEADED:
+        return f"{hint}; the second attempt already ran in a headed browser."
+    return f"{hint}, or retry with --browser-visibility headed (MCP browser_visibility='headed')."
+
+
 class MediaEditSurface(GenerationSurface):
     """Media edit surface: upscale and extend an existing image or clip."""
 
-    #: The route the last successful ``upsample_video`` took (direct, or the download menu),
-    #: which can differ from the planned one when a direct attempt ends ``NotSent``. Set by
-    #: every path of that call; declared without a default so the facade contract is unchanged.
+    #: The route the last successful ``upsample_video`` or ``upsample_image`` took (direct,
+    #: or the download menu), which can differ from the planned one when a direct attempt
+    #: falls back. Set by every path of those calls; declared without a default so the facade
+    #: contract is unchanged.
     upscale_route: Route
     #: The scale the last successful ``upsample_video`` exported: the one asked for, or with
     #: none asked for, the one the default resolved to (#1344).
@@ -248,23 +328,6 @@ class MediaEditSurface(GenerationSurface):
             unit_cost=unit_cost,
         )
 
-    def served_route(self, *, prefer_migrated: bool) -> str:
-        """``migrated_route`` for the host this client's page was actually served."""
-        url = getattr(self._page, "url", None)
-        synthetic = False
-        if flow_host_kind(url) is None and getattr(self.transport, "parked_after_migrated", False):
-            # Parked on about:blank after a migrated run (image, video or upload): the
-            # URL no longer names the host, and reading it as labs mints reCAPTCHA on
-            # about:blank (#914).
-            url = "https://flow.google.com/"
-            synthetic = True
-        return migrated_route(
-            url,
-            self.settings.flow_host,
-            prefer_migrated=prefer_migrated,
-            profile_dir=None if synthetic else self.profile_dir,
-        )
-
     async def upsample_image(
         self,
         *,
@@ -277,6 +340,7 @@ class MediaEditSurface(GenerationSurface):
         """Incident/typed-error boundary for the upscale path (WireFormat/WAF
         failures here are exactly the discovery evidence the recorder exists
         to keep — e.g. the open unexplained HTTP 400 class)."""
+        self.upscale_route = Route.UI  # until the direct route is taken
         try:
             return await self._upsample_image_impl(
                 media_id=media_id,
@@ -331,7 +395,7 @@ class MediaEditSurface(GenerationSurface):
         )
 
         migrated = functools.partial(
-            self._drive_migrated_image_upscale,
+            self._migrated_image_upscale,
             project_id=project_id,
             media_id=media_id,
             target_resolution=target_resolution,
@@ -342,6 +406,9 @@ class MediaEditSurface(GenerationSurface):
             raise_if_migrated(self._page, at="image_upscale_flow_host_kill_switch")
         if route == "migrated":
             return await migrated()
+        # Image upscale is planned direct and may have launched headless (#1592); the labs
+        # path was never measured headless, so it keeps the headed launch it had before.
+        await self._relaunch_for_ui(VisibilitySetting(self.settings.browser_visibility))
 
         try:
             token = await self._mint_recaptcha_token(recaptcha_action)
@@ -386,7 +453,7 @@ class MediaEditSurface(GenerationSurface):
         await write_asset_async(target, image_bytes)
         return target
 
-    async def _drive_migrated_image_upscale(
+    async def _migrated_image_upscale(
         self,
         *,
         project_id: str,
@@ -394,28 +461,105 @@ class MediaEditSurface(GenerationSurface):
         target_resolution: TargetResolution,
         out_path: Path,
     ) -> AnyPath:
+        """flow.google.com: ``SPrCad`` over direct HTTP where the route allows it (#1592),
+        else the image's download menu."""
+        if self._image_upscale_is_direct(target_resolution):
+            image_bytes = await self._image_upscale_through_retry(
+                project_id, media_id, target_resolution
+            )
+        else:
+            image_bytes = await self._image_upscale_via_menu(
+                project_id, media_id, target_resolution
+            )
+        target = self._write_target(out_path)
+        target = adjust_key_extension(target, image_bytes)
+        await write_asset_async(target, image_bytes)
+        logger.info(
+            "image.upscale_completed",
+            media_id=media_id,
+            resolution=target_resolution.name,
+            bytes=len(image_bytes),
+            route=self.upscale_route.value,
+        )
+        return target
+
+    def _image_upscale_is_direct(self, target_resolution: TargetResolution) -> bool:
+        """Decided from the settings alone; a transport without the direct path is the menu."""
+        if not hasattr(type(self.transport), "upscale_image_direct"):
+            return False
+        from gflow_cli.api.transports.direct_http._route import image_upscale_route
+
+        scale = "4k" if target_resolution is TargetResolution.RES_4K else "2k"
+        return image_upscale_route(scale) is Route.DIRECT
+
+    async def _image_upscale_via_menu(
+        self, project_id: str, media_id: str, target_resolution: TargetResolution
+    ) -> bytes:
         from gflow_cli.api.transports.migrated_upscale import upscale_image_migrated
 
         page = await self._checkout_page()
         try:
-            image_bytes = await upscale_image_migrated(
+            return await upscale_image_migrated(
                 page,
                 project_id=project_id,
                 media_id=media_id,
                 target_resolution=target_resolution,
             )
-            target = self._write_target(out_path)
-            target = adjust_key_extension(target, image_bytes)
-            await write_asset_async(target, image_bytes)
-            logger.info(
-                "image.upscale_completed",
-                media_id=media_id,
-                resolution=target_resolution.name,
-                bytes=len(image_bytes),
-            )
-            return target
         finally:
             self._checkin_page(page)
+
+    async def _image_upscale_through_retry(
+        self, project_id: str, media_id: str, target_resolution: TargetResolution
+    ) -> bytes:
+        """``SPrCad`` through the refusal retry loop; its UI step is the download menu.
+
+        A request Flow refuses before upscaling anything (any 4K refusal, or gRPC 3) goes to
+        the menu, which reads what the account offers (4K direct is unmeasured); a 2K refused
+        with a named reason is final. An error from the retry loop's own menu step propagates.
+        """
+        from gflow_cli.api.transports.direct_http._image_upscale import (
+            IMAGE_REFUSED_BEFORE_UPSCALE,
+        )
+
+        async def menu() -> bytes:
+            self.upscale_route = Route.UI
+            return await self._image_upscale_via_menu(project_id, media_id, target_resolution)
+
+        async def direct(before: BeforeSubmit | None) -> bytes:
+            self.upscale_route = Route.DIRECT
+            return await cast("DirectHttpTransport", self.transport).upscale_image_direct(
+                project_id=project_id,
+                media_id=media_id,
+                resolution=target_resolution,
+                on_before_submit=before,
+            )
+
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        if setting is VisibilitySetting.AUTO:
+            # Headless was refused on one account while headed passed, in the page and over
+            # direct HTTP alike (spike 2026-12-08): the retry and the menu run headed.
+            setting = VisibilitySetting.HEADED
+        try:
+            return await run_with_retry(
+                cast("RetryHost", self), direct=direct, ui=menu, setting=setting
+            )
+        except UpscaleUnavailableError as exc:
+            if exc.route != IMAGE_REFUSED_BEFORE_UPSCALE or self.upscale_route is Route.UI:
+                raise
+            logger.info("direct.fallback_to_ui", reason=exc.detail)
+            await self._relaunch_for_ui(setting)
+            return await menu()
+        except WafRejectionError as exc:
+            if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
+                exc.remediation_hint = _image_refusal_hint(setting)
+            raise
+
+    async def _relaunch_for_ui(self, setting: VisibilitySetting) -> None:
+        """Relaunch at the UI path's own visibility, as the retry loop's UI step does."""
+        ui_visibility = plan_visibility(setting, (Route.UI,))
+        host = cast("RetryHost", self)
+        if host.visibility != ui_visibility:
+            await host.relaunch(ui_visibility)
 
     async def upsample_video(
         self,
@@ -427,11 +571,11 @@ class MediaEditSurface(GenerationSurface):
     ) -> AnyPath:
         """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p GIF.
 
-        Drives the migrated Flow editor to export an upsampled 1080p Full HD video or
-        animated GIF. There is no labs.google route for this, so
+        A catalogued clip goes over direct HTTP (:func:`upscale_source`); anything else
+        drives the clip's download menu. There is no labs.google route for this, so
         ``GFLOW_CLI_FLOW_HOST=labs.google`` (the kill switch) refuses it with exit 36.
 
-        ``scale=None`` is the default rule (#1344): 1080p (direct for a measured source),
+        ``scale=None`` is the default rule (#1344): 1080p (direct for a catalogued clip),
         else 720p, else the 270p GIF, the first the menu lists enabled; the
         file is then named ``<media_id>_<scale>`` in ``out_path``'s directory and
         :attr:`upscale_scale` names the scale exported.
@@ -462,12 +606,7 @@ class MediaEditSurface(GenerationSurface):
                 video_bytes = await self._upscale_via_menu(project_id, media_id, scale)
             else:
                 video_bytes = await self._default_upscale_through_retry(project_id, source, scale)
-            ext = ".gif" if self.upscale_scale == "270p" else ".mp4"
-            if scale is None:
-                out_path = out_path.with_name(f"{media_id}_{self.upscale_scale}{ext}")
-            elif out_path.suffix.lower() != ext:
-                out_path = out_path.with_suffix(ext)
-
+            out_path = upscale_out_path(out_path, media_id, scale, self.upscale_scale)
             target = self._write_target(out_path)
             await write_asset_async(target, video_bytes)
             logger.info(
@@ -498,41 +637,41 @@ class MediaEditSurface(GenerationSurface):
     async def _default_upscale_through_retry(
         self, project_id: str, source: UpscaleSource, scale: str | None
     ) -> bytes:
-        """The direct 1080p upscale; with no scale asked for, a refused submit goes to the menu.
+        """The direct upscale; a refused submit goes to the menu unless 1080p was asked for.
 
         Only Flow refusing the ``p0UkFb`` submit itself continues (#1344): nothing was
-        accepted or rendered, and the menu offers the clip's other scales. A render that
-        failed after Flow accepted it, an explicit scale, and an error from the retry loop's
-        own menu step propagate unchanged.
+        accepted or rendered, and the menu offers the clip's other scales (with no scale),
+        picks the clip's own 720p item, or reads 4K's quote and availability (4K direct is
+        unmeasured). An explicit 1080p refusal is final (exit 22, the menu would not list
+        it either). A render that failed after Flow accepted it and an error from the retry
+        loop's own menu step propagate unchanged.
         """
         from gflow_cli.api.transports.direct_http._upscale import REFUSED_BEFORE_RENDER
 
         try:
             return await self._upscale_through_retry(project_id, source, scale)
         except UpscaleUnavailableError as exc:
-            if scale is not None or self.upscale_route is Route.UI:
+            if (scale is not None and source.scale == "1080p") or self.upscale_route is Route.UI:
                 raise
             if exc.route != REFUSED_BEFORE_RENDER:
                 raise
-            logger.info("video.upscale_default_falls_back_to_menu", media_id=source.media_id)
-            # The menu runs at the UI's own visibility (headed under auto), as the retry
-            # loop's UI step does: the scale is not known before the menu opens.
-            ui_visibility = plan_visibility(self.settings.browser_visibility, (Route.UI,))
-            host = cast("RetryHost", self)
-            if host.visibility != ui_visibility:
-                await host.relaunch(ui_visibility)
+            logger.info(
+                "video.upscale_default_falls_back_to_menu",
+                media_id=source.media_id,
+                scale=scale or "default",
+            )
+            await self._relaunch_for_ui(self._menu_setting(scale))
             self.upscale_route = Route.UI
-            return await self._upscale_via_menu(project_id, source.media_id, None)
+            return await self._upscale_via_menu(project_id, source.media_id, scale)
 
     def _direct_upscale_source(self, media_id: str, scale: str) -> UpscaleSource | None:
-        """The catalogued source for a direct 1080p upscale, or ``None`` for the menu.
+        """The catalogued source for a direct upscale, or ``None`` for the menu.
 
         Decided from the local catalog before any page work; a transport without the direct
-        path, another scale, or an unreadable catalog goes to the menu.
+        path, a scale or clip the route does not send direct, or an unreadable catalog goes
+        to the menu.
         """
-        if scale != DEFAULT_VIDEO_SCALE or not hasattr(
-            type(self.transport), "upscale_video_direct"
-        ):
+        if not hasattr(type(self.transport), "upscale_video_direct"):
             return None
         from gflow_cli.api.transports.direct_http._upscale import upscale_source
 
@@ -552,14 +691,30 @@ class MediaEditSurface(GenerationSurface):
             return await self._upscale_via_menu(project_id, source.media_id, scale)
 
         self.upscale_route = Route.DIRECT
-        return await run_with_retry(
-            cast("RetryHost", self),
-            direct=lambda before: transport().upscale_video_direct(
-                project_id=project_id, source=source, on_before_submit=before
-            ),
-            ui=menu,
-            setting=VisibilitySetting(self.settings.browser_visibility),
-        )
+        setting = self._menu_setting(scale)
+        try:
+            return await run_with_retry(
+                cast("RetryHost", self),
+                direct=lambda before: transport().upscale_video_direct(
+                    project_id=project_id, source=source, on_before_submit=before
+                ),
+                ui=menu,
+                setting=setting,
+            )
+        except WafRejectionError as exc:
+            # A post-accept refusal reads reconcile; a refused menu keeps its own hint.
+            if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
+                exc.remediation_hint = _video_refusal_hint(setting, scale, source.scale)
+            raise
+
+    def _menu_setting(self, scale: str | None) -> VisibilitySetting:
+        """The retry loop's visibility setting: the download menu at 720p, 270p and 4K is a
+        measured headless surface (``HEADLESS_UI_SURFACES``, #1554), so under ``auto`` its
+        fallback stays headless; 1080p and the default rule keep the headed menu."""
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        if setting is VisibilitySetting.AUTO and (scale or "").lower() in _HEADLESS_MENU_SCALES:
+            return VisibilitySetting.HEADLESS
+        return setting
 
     async def extend_video_migrated(  # noqa: PLR0913
         self,

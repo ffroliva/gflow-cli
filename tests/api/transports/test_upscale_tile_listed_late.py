@@ -37,7 +37,7 @@ async def test_a_tile_listed_only_after_a_reload_is_found(
     page = _Page()
     tile = MagicMock()
 
-    async def click() -> None: ...
+    async def click(**_: object) -> None: ...
 
     tile.click = click
 

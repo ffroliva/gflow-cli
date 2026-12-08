@@ -39,6 +39,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
@@ -84,6 +85,7 @@ from gflow_cli.profile_store import (
     NoDefaultProfileError,
     NoProfilesError,
     account_locale_for,
+    refuse_if_account_mismatch,
     resolve_profile,
 )
 from gflow_cli.services.credits import inspect_all_profiles as inspect_all_credit_profiles
@@ -793,22 +795,18 @@ def _enrich_image_refs(
     data_repo: DataRepository,
     profile: str,
     payload: dict[str, Any],
-) -> None:
-    """Annotate each media-id ref in an image ``payload`` with its Flow
-    ``display_name`` and on-disk ``local_path`` (best-effort), so the transport
-    can attach it by **selecting the already-existing Flow asset** in the
-    reference picker — the preferred path (no duplicate upload) — with the local
-    file as an upload fallback. Never errors: an uncatalogued UUID is still a
-    valid media id to attach in place (PR #245 — image refs pass through).
-    """
-    refs = payload.get("refs")
-    if not refs:
-        return
+) -> dict[str, Any] | None:
+    """Annotate each media-id ref in an image ``payload`` with its Flow ``display_name``,
+    on-disk ``local_path`` and project (best-effort), and send the asset's own media id. An
+    uncatalogued UUID passes through (PR #245); a catalogued clip is a 400 (#933)."""
+    refs: list[str] = payload.get("refs") or []
     meta: dict[str, dict[str, str]] = {}
-    for ref in refs:
-        asset = data_repo.get_asset_by_any_id(profile, ref)
-        if asset is None:
+    for i, ref in enumerate(refs):
+        if (asset := data_repo.get_asset_by_any_id(profile, ref)) is None:
             continue
+        if asset.kind is not AssetKind.IMAGE:  # it would go direct as an image (#933)
+            return _video_clip_as_reference()
+        refs[i] = ref = asset.flow_media_id  # matched by workflow or local id: send the media id
         entry = _ref_meta_entry(asset)
         # Kept out of _ref_meta_entry so a bare flow_project_id alone never satisfies
         # the i2v "usable frame" check (#995/#1542).
@@ -818,6 +816,7 @@ def _enrich_image_refs(
             meta[ref] = entry
     if meta:
         payload["ref_meta"] = meta
+    return None
 
 
 def _ref_meta_entry(asset: AssetLookup) -> dict[str, str]:
@@ -879,8 +878,7 @@ def _resolve_payload_refs(
 ) -> dict[str, Any] | None:
     """Resolve media-id refs in ``payload`` in place, by task type."""
     if task_type not in _VIDEO_TASK_TYPES:
-        _enrich_image_refs(data_repo, profile, payload)
-        return None
+        return _enrich_image_refs(data_repo, profile, payload)
     if task_type == "i2v":
         return _resolve_i2v_payload_refs(data_repo, profile, payload)
     if "refs" in payload:
@@ -1028,10 +1026,10 @@ def _build_video_media_inputs(
         "@Name; reference an arbitrary one-off image via reference_images. See "
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
-        "reference files. The picker uses @Name or reference_entity_names to "
-        "find characters. A UUID media "
-        "reference the local catalog records in that same project is referenced in "
-        "place (#995), but any other UUID, an entity id with no name (neither in "
+        "reference files. The picker uses @Name or reference_entity_names to find characters. "
+        "A UUID media reference the local catalog records in that same project is referenced in "
+        "place (#995), one from another project or uncatalogued by id with nano2 (#933; an "
+        "unknown id is exit 32). Any other UUID, an entity id with no name (neither in "
         "reference_entity_names nor from an @Name in the prompt), and image4 "
         "are not ported to that composer yet and fail before submit; retrying will not "
         "clear it. On an agent-only "
@@ -1067,6 +1065,9 @@ async def gflow_generate_image(
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Generate an image via Google Flow's Imagen.
+
+    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
+    local image upload: ask the account owner to accept it once in Flow.
 
     Args:
         prompt: The text prompt describing the desired image. Supports ``@AssetName``
@@ -1305,6 +1306,9 @@ async def gflow_generate_video(  # NOSONAR
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Generate a video via Google Flow's Veo.
+
+    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
+    local image upload: ask the account owner to accept it once in Flow.
 
     Args:
         prompt: The text prompt describing the desired video. Supports ``@CharacterName``
@@ -1842,10 +1846,11 @@ async def gflow_download_media(
         "out_dir is the output directory (defaults to configured images directory; "
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
-        "A scale the image's download menu does not list returns UpscaleUnavailableError "
-        "(exit 22) naming the listed scales. "
-        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. "
-        "Under auto, it opens a headed browser."
+        "On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless "
+        "(GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once "
+        "headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a "
+        "refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. "
+        "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured."
     ),
 )
 @_guarded
@@ -1918,20 +1923,18 @@ async def gflow_upscale_image(
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
         "flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). "
-        "Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; "
-        "4k requires Flow Ultra); a scale the clip's menu does not list returns "
-        "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
-        "lists (never 4k, which spends credits), planned like 1080p; the result's scale "
-        "names the scale exported. "
-        "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
-        "(2026-11-29); 4k Ultra export spends credits "
-        "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
-        "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
-        "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
-        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
-        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
-        "result names route and visibility."
+        "Flow decides which scales a clip offers (4k needs Flow "
+        "Ultra); an unlisted scale returns UpscaleUnavailableError (exit 22) naming the listed "
+        "ones. Scale omitted: 1080p, else 720p, else the 270p GIF (never 4k), planned like 1080p; "
+        "the result's scale names the one exported. 1080p, 720p and the GIF spend 0 credits; 4k "
+        "spends credits (50 measured on Omni 1.2 Flash). A clip with a workflow id and a 16:9 or "
+        "9:16 aspect (local catalog, else Flow's listing with GFLOW_CLI_WIRE_READS on, not at 4k) "
+        "goes over direct HTTP: 1080p and 720p of a smaller clip mint a token in a headless "
+        "browser; the 720p original, the GIF and an existing export need no token and, with "
+        "GFLOW_CLI_WIRE_READS on, no browser. 4k goes direct by decision unless "
+        "GFLOW_CLI_MAX_CREDITS is set. Other clips use the download menu: 720p, 270p and 4k "
+        "headless, 1080p headed (browser_visibility overrides). The result names route and "
+        "visibility (null when no browser ran)."
     ),
 )
 @_guarded
@@ -1944,9 +1947,6 @@ async def gflow_upscale_video(
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p.
-
-    Driven on flow.google.com only. 1080p/720p/270p exports are free; 4k spends
-    Flow Ultra credits (50 credits measured on Omni 1.2 Flash).
 
     Args:
         media_id: The Flow media ID (UUID) of the generated video.
@@ -1962,8 +1962,7 @@ async def gflow_upscale_video(
             'headless' or 'headed', case-insensitive; any other value is a 400.
 
     Returns:
-        Dict with status, media_id, project_id, scale, path, size bytes, 'route' and
-        'visibility'.
+        status, media_id, project_id, scale, path, bytes, route, visibility (None: no browser).
     """
     visibility = _browser_visibility(browser_visibility)
     if isinstance(visibility, dict):
@@ -2051,29 +2050,36 @@ async def _run_upscale_tool(
     )
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
-    route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-    visibility = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=route)
-    async with (
-        _profile_lock(profile),
-        FlowApiClient(
-            profile_dir=profile_dir,
-            visibility=visibility,
-            out_dir=output_root,
-            settings=settings,
-        ) as client,
-    ):
-        target = await upscale(client, resolved_project, out_path)
-
+    from gflow_cli.api._flow_media_edit import listed_row_scope
     from gflow_cli.json_output import upscale_result
+    from gflow_cli.services.video_upscale import upscale_without_browser as no_browser
+
+    async with _profile_lock(profile):
+        with listed_row_scope(profile_dir, media_id):
+            requested = None if scale_from_client else scale_label
+            args = settings, profile_dir, media_id, resolved_project, requested, out_path
+            if kind == "video" and (saved := await no_browser(*args)):  # no browser (#1554)
+                return upscale_result(
+                    media_id=media_id,
+                    project_id=resolved_project,
+                    scale=saved.scale,
+                    target=saved.target,
+                    route="direct",
+                    visibility=None,
+                )
+            rt = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
+            vis = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=rt)
+            async with FlowApiClient(
+                profile_dir=profile_dir, visibility=vis, out_dir=output_root, settings=settings
+            ) as client:
+                target = await upscale(client, resolved_project, out_path)
 
     return upscale_result(
         media_id=media_id,
         project_id=resolved_project,
         scale=client.upscale_scale if scale_from_client else scale_label,
         target=target,
-        # The route taken, not the planned one; only upsample_video sets it (an image
-        # upscale has no direct route, so its planned route is the one taken).
-        route=(client.upscale_route if kind == "video" else route).value,
+        route=client.upscale_route.value,  # the route taken, not the planned one
         visibility=client.visibility.value,
     )
 
@@ -2181,24 +2187,23 @@ async def gflow_usage_stats(weeks: int = 12) -> dict[str, Any]:
 @server.tool(
     name="gflow_auth_status",
     description=(
-        "Non-interactive, credit-free Flow session probe (#497). Call this "
-        "BEFORE a generation tool to fail fast on expired auth, before a long "
-        "blocking generation call. The result has isError true unless `status` is "
-        "`authenticated`. Never starts an interactive login flow. May boot a "
-        "short-lived headless browser, which on flow.google.com is the usual path, and "
-        "may take up to ~2 min on a slow network. Every session result also carries "
-        "`wire: {status, build}`, the health of the direct (browser-free) credits read, "
-        "probed first with one GET and one POST to flow.google.com unless the direct read "
-        "is off. `wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or "
-        "`http_401` (Flow refused the saved session), `store_unreadable` (the profile's "
-        "cookies could not be read: Chrome has it open, or it has no saved session), "
-        "`disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), `proxy_configured`, "
-        "`throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, `http_error`, "
-        "`unparseable` or `unexpected`. With `accepted`, credit reads need no browser; any "
-        "other status means they use the browser instead and does not change `status`, "
-        "except `throttled`: Flow is rate-limiting the account, so the browser probe is "
-        "skipped and the result is `status: throttled` with a retryable 429 `error` "
-        "carrying `retry_after` seconds. `build` is Flow's build label when read, else null."
+        "Non-interactive, credit-free Flow session probe (#497). Call it before a generation tool "
+        "to fail fast on expired auth. The result has isError true unless `status` is "
+        "`authenticated`. Never starts an interactive login. May boot a short-lived headless "
+        "browser (the usual path on flow.google.com) and take up to ~2 min on a slow network. A "
+        "profile a failed `gflow auth login --account` marked returns the exit-38 `flow-account-"
+        "chooser` error naming the account to sign in as, with no probe. Every session result also"
+        " carries `wire: {status, build}`, the health of the direct (browser-free) credits read, "
+        "probed first with one GET and one POST to flow.google.com unless the direct read is off. "
+        "`wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or `http_401` "
+        "(Flow refused the saved session), `store_unreadable` (Chrome has the profile open, or it "
+        "has no saved session), `disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), "
+        "`proxy_configured`, `throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, "
+        "`http_error`, `unparseable` or `unexpected`. With `accepted`, credit reads need no "
+        "browser; any other status means they use the browser and does not change `status`, except"
+        " `throttled`: the probe is skipped and the result is `status: throttled` with a retryable"
+        " 429 `error` carrying `retry_after` seconds. `build` is Flow's build label when read, "
+        "else null."
     ),
 )
 @_guarded
@@ -2223,6 +2228,7 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
     if isinstance(resolved, dict):
         return resolved
     log.info("mcp.tool.auth_status", profile=resolved)
+    refuse_if_account_mismatch(auth_mod.profile_dir(resolved))  # #773: no probe for a marked one
     # The wire first: a browser probe holding the profile would lock the cookie jar (#1229).
     wire = await flow_wire.health(auth_mod.profile_dir(resolved))
     if wire["status"] == "throttled":
@@ -2631,6 +2637,7 @@ async def gflow_instructions_apply(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
+        require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
         built: list[AgentInstruction] = []
         for entry in cards:
             raw_refs = entry.get("ref", [])

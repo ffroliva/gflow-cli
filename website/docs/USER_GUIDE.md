@@ -1,3 +1,7 @@
+---
+description: "Task-oriented gflow-cli walkthroughs: sign in, then generate Veo video and Nano Banana images on Google Flow from the terminal, in batches or with characters."
+---
+
 # gflow-cli User Guide
 
 > **Goal:** task-oriented walkthroughs for the most common workflows. Reference material (every flag, every env var, every error class) lives in [USAGE.md](USAGE.md), [CONFIGURATION.md](CONFIGURATION.md), [AUTHENTICATION.md](AUTHENTICATION.md), and [ARCHITECTURE.md](ARCHITECTURE.md). This guide tells you *what to do* in concrete situations.

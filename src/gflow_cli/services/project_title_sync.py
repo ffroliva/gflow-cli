@@ -10,11 +10,15 @@ Every page is read before anything is written, and the writes run in one transac
 read that fails on any page, or a write that fails on any row, changes nothing. The read is
 fresh and uncached (account state, the read-count spike's cache rules table) and is never on
 a generation's critical path: only this command sends it.
+
+:func:`read_project_contents_from_flow` reads one project's contents (``Zzl0ze``, #1815) over
+the same rules and typed errors, for the caption and presence sweep that follows the titles.
 """
 
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -26,15 +30,18 @@ from gflow_cli.errors import (
     AuthExpiredError,
     AuthMissingError,
     ConfigurationError,
+    FlowAccountChooserError,
     FlowApiError,
     GFlowError,
     NetworkError,
     RateLimitError,
     WireFormatError,
 )
+from gflow_cli.profile_store import refuse_if_account_mismatch
+from gflow_cli.services.catalog_sync import ProjectGone
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Generator, Sequence
     from pathlib import Path
 
     from gflow_cli.data.repository import DataRepository
@@ -46,7 +53,9 @@ log = structlog.get_logger(__name__)
 
 # 50 pages of 100 is 5,000 projects; a listing longer than that is reported as truncated.
 MAX_TITLE_PAGES = 50
+_RPC_NOT_FOUND = 5
 ROUTE = "project_titles_wire"
+CONTENTS_ROUTE = "project_contents_wire"
 
 # Titles are remote bytes later rendered in terminals: strip C0/C1 controls, as
 # catalog_sync does for captions.
@@ -166,12 +175,20 @@ async def sync_project_titles(
     return summary
 
 
-def _unavailable(reason: WireFallbackReason) -> GFlowError:
-    detail = f"The direct project listing read is unavailable ({reason.value}); nothing changed."
+def _unavailable(reason: WireFallbackReason, route: str = ROUTE) -> GFlowError:
+    if route == CONTENTS_ROUTE:  # mid-sweep: titles and earlier projects are already saved
+        detail = (
+            f"The direct project contents read is unavailable ({reason.value}); this project "
+            "was not synced, and what earlier steps wrote is kept."
+        )
+    else:
+        detail = (
+            f"The direct project listing read is unavailable ({reason.value}); nothing changed."
+        )
     if reason in flow_wire.AUTH_REASONS:
         return AuthExpiredError(
             detail,
-            route=ROUTE,
+            route=route,
             charged="no",
             remediation_hint=(
                 "Run `gflow auth renew` (or `gflow auth login`) for the profile, then sync again."
@@ -180,7 +197,7 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
     if reason in _PROFILE_UNREADABLE:
         return AuthMissingError(
             detail,
-            route=ROUTE,
+            route=route,
             charged="no",
             remediation_hint=(
                 "Close any Chrome window using the profile, then run "
@@ -189,11 +206,11 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
         )
     # A read's lost reply changed nothing in Flow: the same as a network failure.
     if reason in (WireFallbackReason.NETWORK, WireFallbackReason.REPLY_LOST):
-        return NetworkError(detail, route=ROUTE, charged="no")
+        return NetworkError(detail, route=route, charged="no")
     if reason in _REFUSED:
         return FlowApiError(
             detail,
-            route=ROUTE,
+            route=route,
             charged="no",
             remediation_hint="Flow refused the listing read. Sync again later; `gflow doctor` "
             "shows the direct read's health.",
@@ -201,16 +218,26 @@ def _unavailable(reason: WireFallbackReason) -> GFlowError:
     if reason in _MALFORMED:
         return WireFormatError(
             detail,
-            route=ROUTE,
+            route=route,
             charged="no",
             next_action="none",
             remediation_hint="Flow's listing reply has a shape gflow does not read; please "
             "report it with `gflow doctor` output.",
         )
+    if reason is WireFallbackReason.ACCOUNT_MISMATCH:  # #773
+        return FlowAccountChooserError(
+            detail,
+            route=route,
+            remediation_hint=(
+                "A failed `gflow auth login --account` marked the profile. Run "
+                "`gflow auth login --profile <name> --account <email>` as the required "
+                "account, then sync again."
+            ),
+        )
     hint = "`gflow doctor` shows the direct read's health and what blocks it."
     if reason is WireFallbackReason.DISABLED:
         hint = f"Set GFLOW_CLI_WIRE_READS=1 to allow direct reads. {hint}"
-    return ConfigurationError(detail, route=ROUTE, remediation_hint=hint)
+    return ConfigurationError(detail, route=route, remediation_hint=hint)
 
 
 async def sync_titles_from_flow(
@@ -234,7 +261,7 @@ async def sync_titles_from_flow(
     async def _read(token: str | None) -> object:
         return await flow_wire.read_project_page(profile_dir, token)
 
-    try:
+    with _typed_wire_errors(profile_dir, ROUTE):
         return await sync_project_titles(
             _read,
             repo,
@@ -243,17 +270,46 @@ async def sync_titles_from_flow(
             dry_run=dry_run,
             on_progress=on_progress,
         )
+
+
+async def read_project_contents_from_flow(
+    profile_dir: Path, project_id: str, *, wire_reads: bool
+) -> object:
+    """One project's ``Zzl0ze`` frame over ``flow_wire`` (#1815); failures as for the titles.
+
+    Flow's status 5 (the project was deleted in Flow, measured 2026-12-08) raises
+    :class:`~gflow_cli.services.catalog_sync.ProjectGone`, which the sweep skips."""
+    if not wire_reads:
+        raise _unavailable(WireFallbackReason.DISABLED, CONTENTS_ROUTE)
+    with _typed_wire_errors(profile_dir, CONTENTS_ROUTE):
+        try:
+            return await flow_wire.read_project_contents(profile_dir, project_id)
+        except WireReadUnavailable as exc:
+            if set(exc.codes) == {_RPC_NOT_FOUND}:
+                raise ProjectGone(project_id) from None
+            raise
+
+
+@contextmanager
+def _typed_wire_errors(profile_dir: Path, route: str) -> Generator[None]:
+    """An unavailable read raises its typed error, and a throttle window (``RateLimitError`` /
+    ``NetworkError`` from the wire) is raised again with ``route`` and ``charged="no"``: the
+    wire's own carry the credits read's."""
+    try:
+        yield
     except WireReadUnavailable as exc:
-        log.info("project_titles.unavailable", reason=exc.reason.value)
-        raise _unavailable(exc.reason) from None
+        log.info("project_titles.unavailable", reason=exc.reason.value, route=route)
+        if exc.reason is WireFallbackReason.ACCOUNT_MISMATCH:
+            refuse_if_account_mismatch(profile_dir)  # #773: names the account to sign in as
+        raise _unavailable(exc.reason, route) from None
     except RateLimitError as exc:
         raise RateLimitError(
             exc.detail,
             status=exc.status,
-            route=ROUTE,
+            route=route,
             retry_after=exc.retry_after,
             charged="no",
             remediation_hint="Flow is throttling this account; wait a minute, then sync again.",
         ) from exc
     except NetworkError as exc:
-        raise NetworkError(exc.detail, status=exc.status, route=ROUTE, charged="no") from exc
+        raise NetworkError(exc.detail, status=exc.status, route=route, charged="no") from exc

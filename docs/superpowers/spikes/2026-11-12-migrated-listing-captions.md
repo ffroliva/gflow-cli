@@ -1,5 +1,11 @@
 # Where does flow.google.com keep the caption the `@` picker searches? (2026-11-12)
 
+> **Corrected 2026-12-08 (#1815).** The verdict below that `Zzl0ze` does not carry the
+> caption is wrong. The probe read the caption candidates from slot 2's media records; slot 1's
+> items carry it as `[item id, _, _, [caption, …, primary media id, …], project id]`, and over 9
+> projects every caption gflow had recorded equalled that field. `gflow data sync --names` reads
+> it on flow.google.com; see [FLOW_WIRE_RPCS](../../FLOW_WIRE_RPCS.md).
+
 **Question.** #546 heals a stale catalog caption from the project listing. On an account
 Flow serves flow.google.com, the labs listing `flow.projectInitialData` answers
 `WireFormatError: Flow RPCs have been deprecated and disabled. Flow has migrated to

@@ -14,7 +14,8 @@ transports.
    - A **saved, named asset** in the project — a `gflow character` entity, or a generated/uploaded
      media asset with a `display_name` → reference it *by identity*: `@Name` or `--reference-entity`.
    - An **arbitrary / one-off image** (a local file, or a look/style you don't intend to reuse) →
-     `--ref` (local path; image `i2i` also accepts an in-project media UUID).
+     `--ref` (local path; image `i2i` also accepts an in-project media UUID, and on flow.google.com
+     one media UUID from another project with `nano2`, #933).
 
 2. **HOW you author it** (only matters once you've chosen "by identity")
    - Inline, readable, agent-friendly → `@Name` in the prompt.

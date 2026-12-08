@@ -86,6 +86,7 @@ flow.google.com extend reads `maybe` / `reconcile`.
 | `wait` | Wait for a condition to clear (credits, another process holding the profile) | `false` |
 | `reauth` | Run `gflow auth login` for the profile | `false` |
 | `fix_input` | Change the command, its inputs or the local setup | `false` |
+| `consent` | Ask the account owner to accept Flow's upload terms; never accept them for the owner, and do not retry (exit 46) | `false` |
 | `reconcile` | Settle the outcome first: find the result in Flow (`gflow data download <media_id>` for a billed clip, `gflow scene create --out-file` for a scene) before re-running | `false` |
 | `none` | Nothing a caller can do will change the result | `false` |
 
@@ -165,8 +166,10 @@ place today:
   no generation record) is not billed, and is retried once from a new headless browser process.
   A second refusal is final: `WafRejectionError`
   with `charged: no`, `retryable: false` and `next_action: wait`; its hint names the cooldown in
-  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and `--browser-visibility headed`
-  ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). Any failure after a direct submit was sent,
+  [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md) and, when the retry ran headless,
+  `--browser-visibility headed` ([BROWSER_MODES](BROWSER_MODES.md#the-retry-rule)). A video
+  upscale's hint also asks the person to check that the clip's download options offer the
+  scale ([DIRECT_TRANSPORT § Refusals observed](DIRECT_TRANSPORT.md#refusals-observed)). Any failure after a direct submit was sent,
   a redirect or HTTP 401/403 included, reads `maybe` / `reconcile` and is never resent. A submit
   refused the same way on the UI path reads `no` / `wait` too.
 - `image upscale` and `video upscale`: Flow refusing the upscale or export RPC as
@@ -194,7 +197,7 @@ place today:
   (1080p, 720p and 270p video, 2K image) read `no` / `retry` (re-running spends nothing), and
   4K reads `maybe` / `reconcile` and is never retryable
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
-  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct 1080p route a
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct upscale route a
   failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
@@ -208,7 +211,11 @@ place today:
   reads `no` / `reconcile` and points to the project to check. No generation was
   submitted ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
-  guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
+  guard (`none`), the `/about` landing (`reauth`), the pre-read / pre-submit
+  `flow.google.com` instruction-card refusal (`FlowHostMigratedError`, exit 36,
+  `none` across `gflow instructions`, its MCP twins, and `movie run` when remaining work
+  requires instruction sync, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)), and both
+  balance-read failures.
 - A failed free read reads `no`
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)): `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`,
@@ -347,6 +354,7 @@ reads `next_action: fix_input` when the endpoint refused the request (HTTP 4xx o
 | `https://gflow-cli.dev/errors/flow-account-chooser` | `FlowAccountChooserError` | 38 | `no` | `reauth` |
 | `https://gflow-cli.dev/errors/flow-access-unavailable` | `FlowAccessUnavailableError` | 39 | `no` | `none` |
 | `https://gflow-cli.dev/errors/credit-cap-exceeded` | `CreditCapExceededError` | 45 | `no` | `fix_input` |
+| `https://gflow-cli.dev/errors/upload-consent-required` | `UploadConsentRequiredError` | 46 | `no` | `consent` |
 
 Two video model errors stop a request before submission.
 
@@ -477,6 +485,7 @@ Specific error causes move into the 40–63 range. Codes 10–39 remain unchange
 | `9` | `44` | `TransportTimeoutError` (browser or network timeout) |
 | `10–39` | `10–39` | Specific causes (WAF, config, data store, credits, etc.; unchanged). `22` stays `22` for both `UpscaleUnavailableError` and `ServerCancelUnavailableError` (`gflow cancel` on a submitted job, #1198) |
 | `45` | `45` | `CreditCapExceededError` (Flow's pre-submit quote is unreadable or exceeds `--max-credits`, #1355; same code in both modes) |
+| `46` | `46` | `UploadConsentRequiredError` (Flow's upload-rights confirmation is open and no upload request left the page, #1496; same code in both modes) |
 | `130` | `130` | Interrupted by user (unchanged) |
 
 In the shared `--json` error envelope (and MCP queued failures), `exit_code` reports the

@@ -1,3 +1,7 @@
+---
+description: "gflow-cli documentation: the open-source MCP server and CLI that generates Veo 3.1 and Omni video and Nano Banana images on Google Flow from any agent."
+---
+
 # Introduction
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ffroliva/gflow-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/ffroliva/gflow-cli)

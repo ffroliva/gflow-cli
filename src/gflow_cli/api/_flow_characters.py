@@ -274,6 +274,40 @@ class CharacterSurface(MediaEditSurface):
         finally:
             self._checkin_page(page)
 
+    async def create_character_from_prompts(
+        self,
+        project_id: str,
+        *,
+        name: str,
+        face_prompt: str,
+        body_prompt: str | None = None,
+        voice: str | None = None,
+        personality: str | None = None,
+    ) -> CreatedCharacter:
+        """Generate a character from prompts on flow.google.com's character editor (#1587).
+
+        Costs image quota, never credits."""
+        from gflow_cli.api.transports import migrated_character  # noqa: PLC0415
+
+        if self.settings.flow_host == "labs.google":
+            raise ConfigurationError(
+                detail="generating a character in flow.google.com's character editor; "
+                "GFLOW_CLI_FLOW_HOST pins labs.google, where the labs saga runs instead (#1587)"
+            )
+        page = await self._checkout_page()
+        try:
+            return await migrated_character.create_from_prompts(
+                page,
+                project_id,
+                name=name,
+                face_prompt=face_prompt,
+                body_prompt=body_prompt,
+                personality=personality,
+                voice=voice,
+            )
+        finally:
+            self._checkin_page(page)
+
     async def trash_character(self, project_id: str, entity_id: str) -> None:
         """Move one character to Flow's Trash on the migrated host.
 

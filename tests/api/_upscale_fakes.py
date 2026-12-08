@@ -59,8 +59,8 @@ class _Absent:
 class FakeTarget:
     """``page.locator(tile|download)`` — re-resolved on every action, like Playwright's."""
 
-    def __init__(self, *, present: bool, what: str) -> None:
-        self.present, self.what = present, what
+    def __init__(self, *, present: bool, what: str, clickable: bool = True) -> None:
+        self.present, self.what, self.clickable = present, what, clickable
 
     @property
     def first(self) -> FakeTarget:
@@ -70,8 +70,9 @@ class FakeTarget:
         if not self.present:
             raise PlaywrightTimeoutError(self.what)
 
-    async def click(self) -> None:
-        return None
+    async def click(self, **_: Any) -> None:
+        if not self.clickable:  # #1868: visible, but the click never lands
+            raise PlaywrightTimeoutError(f"{self.what}: click timed out")
 
 
 class FakeMenu:
@@ -99,6 +100,8 @@ def fake_page(
     *,
     tile: bool = True,
     download: bool = True,
+    tile_clickable: bool = True,
+    download_clickable: bool = True,
     captured_b64: str | None = None,
 ) -> MagicMock:
     """A page whose tile/download/menu lookups are driven by the arguments.
@@ -147,9 +150,11 @@ def fake_page(
         if sel == PROMO_DIALOG_CLOSE:  # the promo handler's target; never clicked here
             return MagicMock()
         if "data-media-id" in sel:
-            return FakeTarget(present=tile, what="no tile")
+            return FakeTarget(present=tile, what="no tile", clickable=tile_clickable)
         if "download" in sel:
-            return FakeTarget(present=download, what="no download button")
+            return FakeTarget(
+                present=download, what="no download button", clickable=download_clickable
+            )
         assert sel == MENU_SELECTOR, sel
         return FakeMenu(menu)
 

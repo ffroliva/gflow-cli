@@ -1,3 +1,7 @@
+---
+description: "How gflow-cli tests against the live Google Flow API: the layered strategy, the cost of each end-to-end marker, how to run each layer and how to add tests."
+---
+
 # E2E Testing Strategy
 
 `gflow-cli` tests the real Google Flow API by necessity — the project drives a
@@ -173,6 +177,7 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_E2E_PROFILE` | *(unset)* | Master gate: name of a logged-in Chromium profile. **Required for Layers 3–4.** |
+| `GFLOW_CLI_E2E_PROJECT` | *(unset)* | An existing Flow project id on that profile. Tests that need a project read it; several skip without it. In `tests/e2e/test_mcp_wait_false_bdd.py` it is optional: set, the completing `wait=false` job generates into it instead of creating a project (the run prints which, with `-s`); the mid-job close scenario always creates one. The same file's zero-cost scenario checks the `wait` description in `tools/list` against `tests/mcp/_wait_contract.py` (#481). |
 | `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID`, an endpoint checkout, and `npx wrangler`). |
 | `GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR` | `C:\development\github\gflow-telemetry-endpoint` | Path to a local `gflow-telemetry-endpoint` checkout for `tests/e2e/test_telemetry_upload_e2e.py` (used by `test_410_stops_the_client_for_good` and live D1 queries). If the directory or `npx wrangler` is absent, `test_410_stops_the_client_for_good` skips. |
 | `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. |
@@ -180,6 +185,7 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | `GFLOW_CLI_E2E_VIDEO_MODEL` | `"veo-lite"` | Video model for the chain and transport i2v tests: a Veo 3.1 alias such as `veo-lite` (chains refuse Omni models). |
 | `GFLOW_CLI_E2E_VIDEO_DURATION` | `"4"` | Seconds of video to generate in i2v tests (minimum credit unit). |
 | `GFLOW_CLI_E2E_RUN_REFUSAL` | `"0"` | Set to `"1"` to run the migrated refusal e2e (`e2e_image`): one image submit goes out with its reCAPTCHA token corrupted so Flow refuses it, proving the refusal is reported as `WafRejectionError`. Zero credits, but a refused token can raise the profile's WAF score for hours, so run it **alone** and on a probe profile, never before other image tests in the same session. |
+| `GFLOW_CLI_E2E_RUN_CONSENT` | `"0"` | Set to `"1"` to run the upload consent e2e (#1496, `e2e_auth`, `tests/e2e/test_upload_consent_e2e.py`): with Flow's video consent key set to `"false"` an upload exits 46, then `gflow auth accept-upload-terms` records it and a second upload leaves the page. Zero credits (every upload request is aborted); needs `GFLOW_CLI_E2E_PROJECT` and `ffmpeg`. Opt-in because it changes the profile's consent; it restores the original value. |
 | `GFLOW_CLI_E2E_RUN_SLOW_LINK` | `"0"` | Set to `"1"` to run the slow-link project-create e2e (#1037, `e2e_auth`, `tests/e2e/test_project_create_slow_link_e2e.py`): it holds back Flow's create reply and checks that gflow returns the project it made, or exits 7 (not retryable) when it cannot tell. Zero credits; opt-in because each test leaves one empty project (`e2e-1037-*`, one untitled) and there is no delete route. |
 | `GFLOW_CLI_E2E_ZERO_BALANCE` | `"0"` | Set to `"1"` only on a profile whose Veo balance is exactly 0 to run the zero-balance credits e2e (#1632, `e2e_auth`, `tests/e2e/test_credits_mcp_e2e.py`): `gflow_get_credits` must report `credits: 0` on the direct and browser reads, and the pre-submit balance check must refuse with exit 37 before sending. Reads only, zero credits; opt-in because it fails on any funded profile. |
 | `GFLOW_CLI_E2E_RUN_ENTITY_PROV` | `"0"` | Set to `"1"` to run the entity-provenance e2e (#402) — asserts a generation Flow actually accepted records its `entity_ids` / `entity_names` in `operations.metadata_json`. Opt-in because it drives a real browser generation (no credit cost — images are free). |
@@ -284,7 +290,9 @@ a pure function with all four states covered in
 **Rot vs. drift is decided by a second probe, not by error names.** When a tier
 fails for a reason other than a profile precondition, the canary re-runs
 `gflow auth status`. Session still valid ⇒ the failure is
-drift (`RED`); session now dead ⇒ genuine rot (`AUTH-EXPIRED`). The first live run
+drift (`RED`); session now dead ⇒ genuine rot (`AUTH-EXPIRED`). An exit 11 from
+`gflow auth status` (a held profile lock or another configuration error) is no verdict
+either way: before the run it makes the run `DEFERRED`, after it the run stays `RED`. The first live run
 proved why this matters: an `AuthExpiredError` on `project.createProject`
 *looked* exactly like session rot, but the session verified clean seconds later —
 so it was a real divergence between two auth surfaces, and a name-matching
@@ -300,7 +308,12 @@ failure.
 `DEFERRED` covers every run that **exercised nothing**: a held `ProfileLease`, a
 `ProfileEngineDowngradeError` (profile written by a newer Chromium than the bundled
 engine), a refused `--pull`, or a run where every selected test skipped. All fail
-before reaching Flow, so none can evidence drift.
+before reaching Flow, so none can evidence drift. Failures are judged per test from the
+JUnit: a run is `DEFERRED` only when every failing test stopped at a precondition, and any
+other failure makes it a verdict about Flow, with the precondition tests listed apart under
+**Not run (profile precondition)**. Only a `GREEN`, or a `RED` with no precondition test,
+updates the failure streak; a locked test is missing from the fingerprint, so comparing would
+reset the count and call an unchanged red new.
 
 Two subtleties, both found by council review and both regression-tested:
 
@@ -342,7 +355,9 @@ Windows, exit `0xC0000005`, an access violation) can end the session before pyte
 result, so the run has no counts. When pytest exits non-zero with no failing test recorded, the
 **Reason:** names the exit code, and a RED keeps the run's output, which holds pytest's
 faulthandler traceback, as `~/.gflow-canary/canary-red-<stamp>.log` (beside the `.xml` when
-one was written).
+one was written). Such a RED records no failing test, so like AUTH-EXPIRED and DEFERRED it
+leaves the streak state untouched: the next run still compares its failing set with the last
+run that recorded one.
 
 ### Scope
 
@@ -664,6 +679,18 @@ spending credits on every PR.
 This work is tracked in the project backlog.
 
 ---
+
+## Catalog sync on `flow.google.com` — `tests/e2e/test_data_sync_captions_e2e.py`
+
+`gflow data sync --names` syncs captions and presence from each project's `Zzl0ze` listing
+(#1815). The test reads one project's real listing, seeds an isolated catalog with nameless
+rows plus one id Flow cannot list, and checks the captions, the ghost mark and a no-op second
+run. Zero credits, no browser. It uses the same project variable as the migrated-host tests
+and skips without it:
+
+```bash
+GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_PROJECT=<project-uuid>     uv run pytest -m e2e_auth tests/e2e/test_data_sync_captions_e2e.py -v
+```
 
 ## Migrated host (`flow.google.com`) — `tests/e2e/test_migrated_host_e2e.py`
 

@@ -1,7 +1,9 @@
 """Flow's upload-terms consent modal: fail fast when it blocks an upload (#719, #1540).
 
-gflow never accepts the modal: accepting affirms the account owner holds the rights
-to the content, which a tool may not claim on their behalf.
+gflow never accepts the modal on its own: accepting affirms the account owner holds the
+rights to the content, which a tool may not claim on their behalf. For video, the account
+owner records the acceptance in a profile with `gflow auth accept-upload-terms` (#1496),
+which writes the value below through ``write_video_consent``.
 """
 
 from __future__ import annotations
@@ -17,27 +19,69 @@ if TYPE_CHECKING:
 UPLOAD_CONSENT_DIALOG = "flow-upload-consent-dialog"
 _POLL_S = 0.5
 
-# Reported on #1540 (not re-measured here): Flow keeps the video "rights" consent in the
-# browser, not on the account, under localStorage key ``flow-video-upload-consent-dismissed``.
-# docs/superpowers/spikes/2026-12-01-video-upload-consent-storage.md
+# Measured on 2026-12-07 (#1496): Flow keeps the video "rights" acceptance in the browser
+# profile's localStorage, not on the account, and reads it when the editor boots.
 VIDEO_CONSENT_REMEDIATION = (
-    "Accept it once in Chrome on this gflow profile: with no gflow command using the "
-    "profile (a running `gflow serve` or `gflow mcp run` counts), start Chrome with "
-    "`--user-data-dir=<profile_dir>` (`gflow auth list --json` shows `profile_dir`; on macOS "
-    "and Linux add `--password-store=basic` so Chrome can read gflow's saved sign-in, #222, "
-    "Chrome ignores it on Windows), upload a video on flow.google.com by hand and accept "
-    "the one-time 'rights to use this video' dialog; do not sign in again in that window, "
-    "which would break gflow's saved sign-in. Flow keeps the video acceptance in the "
-    "browser profile, not on your Google account (reported on #1540), so accepting it in "
-    "your everyday Chrome does not carry over. gflow does not accept it for you: it affirms "
-    "that YOU hold the rights to what you upload. If you see a different dialog instead "
-    "(an error, a quota notice, a re-login), that is the one blocking the upload. Nothing "
-    "was spent; re-run when done."
+    "Ask the account owner: the account owner runs "
+    "`gflow auth accept-upload-terms --profile <name>` in a terminal, once for this "
+    "profile, then re-runs this command. An agent must not run it for them: it affirms "
+    "that the owner holds the rights to what gflow uploads. If it was already run on this "
+    "profile, Flow changed where it keeps the acceptance; report it. By hand instead: with "
+    "no gflow command using the profile (a running `gflow serve` or `gflow mcp run` "
+    "counts), start Chrome with `--user-data-dir=<profile_dir>` (`gflow auth list --json` "
+    "shows `profile_dir`; on Linux add `--password-store=basic`, and on macOS add "
+    "`--password-store=basic --use-mock-keychain` so Chrome can read gflow's saved "
+    "sign-in, #222, #1787; Chrome ignores both on Windows), upload a video on "
+    "flow.google.com and accept the one-time 'rights to use this video' dialog; do not "
+    "sign in again in that window. Flow keeps the video acceptance in the browser "
+    "profile, not on the Google account, so accepting it in an everyday Chrome does not "
+    "carry over. If a different dialog is open instead (an error, a quota notice, a "
+    "re-login), that is the one blocking the upload. Nothing was spent."
 )
+
+
+#: Flow's own ``localStorage`` key for the video acceptance; ``"true"`` suppresses the
+#: dialog. Read once when the editor boots (2026-12-07 spike, #1496).
+VIDEO_CONSENT_KEY = "flow-video-upload-consent-dismissed"
+
+
+async def read_video_consent(page: Page) -> str | None:
+    """The key's value on the page's origin, ``None`` when it is absent."""
+    return await page.evaluate("k => window.localStorage.getItem(k)", VIDEO_CONSENT_KEY)
+
+
+async def write_video_consent(page: Page) -> None:
+    """Record the acceptance. There is deliberately no clear: an acceptance is never lost."""
+    await page.evaluate(
+        "([k, v]) => window.localStorage.setItem(k, v)", [VIDEO_CONSENT_KEY, "true"]
+    )
 
 
 async def consent_count(page: Page) -> int:
     return await page.locator(UPLOAD_CONSENT_DIALOG).count()
+
+
+async def consent_opened(page: Page, before: int) -> bool:
+    """True when the consent element count rose above ``before``; a failed probe is False."""
+    try:
+        return await consent_count(page) > before
+    except Exception:  # noqa: BLE001 - a probe is never the failure it reports
+        return False
+
+
+def upload_terms_remediation(noun: str) -> str:
+    """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
+    if noun == "video":
+        return VIDEO_CONSENT_REMEDIATION
+    return (
+        f"Open the project on flow.google.com, upload any {noun} by hand, "
+        f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
+        "does not accept it for you: it affirms that YOU hold the rights "
+        "to what you upload. It appears once per account — after that, uploads "
+        "work unattended. If you see a different dialog instead "
+        "(an error, a quota notice, a re-login), that is the one blocking "
+        "the upload. Nothing was spent; re-run when done."
+    )
 
 
 async def await_reply_or_consent(

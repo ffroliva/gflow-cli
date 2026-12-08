@@ -23,6 +23,7 @@ from gflow_cli.api.submit_policy import (
     not_sent,
 )
 from gflow_cli.api.transports.direct_http._gateway import InFlightGate
+from gflow_cli.api.transports.direct_http._image_upscale import run_direct_image_upscale
 from gflow_cli.api.transports.direct_http._images import run_direct_images, run_direct_upload
 from gflow_cli.api.transports.direct_http._mint import PageTokenSource, ProjectTokens, _arm_page
 from gflow_cli.api.transports.direct_http._route import (
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
     from gflow_cli.api.dto import GeneratedImage
     from gflow_cli.api.generation_route import VideoWireTarget
     from gflow_cli.api.image import GenerateImageRequest
+    from gflow_cli.api.image_upscale import TargetResolution
     from gflow_cli.api.video import GenerateVideoRequest, VideoResult, VideoStartedCallback
 
 log = structlog.get_logger(__name__)
@@ -322,11 +324,12 @@ class DirectHttpTransport(UiAutomationTransport):
         source: UpscaleSource,
         on_before_submit: Callable[[], None] | None = None,
     ) -> bytes:
-        """Upscale a catalogued clip to 1080p with one direct ``p0UkFb`` POST; its mp4 bytes.
+        """Upscale or export a catalogued clip over direct HTTP; its mp4 or GIF bytes.
 
         The caller routes first (:func:`upscale_source`). As :meth:`generate_video`, every
         other outcome raises ``DirectAttemptEnded`` for the retry loop, whose UI step is the
-        download menu. It costs 0 credits, so no balance is read.
+        download menu. 1080p, 720p and the GIF cost 0 credits, so no balance is read; 4K
+        (direct by decision, unmeasured) reads no quote: a credit cap routes it to the menu.
         """
         if not self._setup_done or self._page is None:
             msg = "DirectHttpTransport.setup() must be called before upscale_video_direct()"
@@ -345,6 +348,41 @@ class DirectHttpTransport(UiAutomationTransport):
                 project_id=project_id,
                 source=source,
                 poll_interval_s=self._poll_interval_s,
+                http_transport=self._http_transport,
+                on_before_submit=on_before_submit,
+            ),
+        )
+
+    async def upscale_image_direct(
+        self,
+        *,
+        project_id: str,
+        media_id: str,
+        resolution: TargetResolution,
+        on_before_submit: Callable[[], None] | None = None,
+    ) -> bytes:
+        """Upscale an image over direct HTTP (``SPrCad``); its JPEG or PNG bytes.
+
+        As :meth:`upscale_video_direct`, every other outcome raises ``DirectAttemptEnded`` for
+        the retry loop, whose UI step is the image's download menu.
+        """
+        if not self._setup_done or self._page is None:
+            msg = "DirectHttpTransport.setup() must be called before upscale_image_direct()"
+            raise RuntimeError(msg)
+        page, profile_dir = self._page, self._profile_dir
+        reason = self._why_not_direct_upload()
+        if reason or profile_dir is None:
+            raise not_sent(reason or "no_profile_dir")
+        tokens = self._source_for(page).for_project(project_id)
+        return await self._run_direct(
+            tokens,
+            lambda: run_direct_image_upscale(
+                tokens=tokens,
+                page=page,
+                profile_dir=profile_dir,
+                project_id=project_id,
+                media_id=media_id,
+                resolution=resolution,
                 http_transport=self._http_transport,
                 on_before_submit=on_before_submit,
             ),
