@@ -841,3 +841,109 @@ def test_character_create_attaches_voice_and_personality(e2e_env: RedactedEnv) -
     assert shown_personality == personality, (
         f"personality corrupted on read-back: sent {personality!r}, got {shown_personality!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# #1811 — a slot without a media id is reported, never silently empty
+# ---------------------------------------------------------------------------
+
+
+async def test_saga_slot_lookup_reads_each_body_and_face_media_id(
+    e2e_env: RedactedEnv, e2e_profile_dir: Path, tmp_path: Path
+) -> None:
+    """The saga's slot read-back on a live character (2 image generations, zero credits).
+
+    ``_character_slot_from_entity`` is how the ``character create`` saga (``movie run``
+    with entity characters on any host; ``character create`` on labs) recovers a slot's
+    ids after the labs capture times out. It used to read each workflow's media id only
+    from the labs listing, which answers 404 on an account served flow.google.com, so
+    the body slot came back with an empty id and no file (#1811). Without the ``Zzl0ze``
+    read, slot 1 here returns ``""`` and this test fails.
+
+    The character is built with ``gflow character create`` (its ids are the input) and
+    moved to Flow's Trash afterwards, and any slot image it downloaded is deleted.
+    """
+    from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.config import Settings
+
+    _require_character_optin()
+    project_id = _require_project()
+    env = _character_env(e2e_env)
+
+    created = _run_gflow(
+        [
+            "character",
+            "create",
+            "--project",
+            project_id,
+            "--name",
+            f"e2e-media-{uuid.uuid4().hex[:8]}",
+            "--face-prompt",
+            os.environ.get(_FACE_ENV, _DEFAULT_FACE_PROMPT),
+            "--body-prompt",
+            "full body of the same woman, standing, plain studio background",
+            # No --locale: flow.google.com's character editor refuses it with exit 36 (#1587).
+            "--json",
+        ],
+        env,
+        _CREATE_TIMEOUT_S,
+    )
+    assert created.returncode == 0, (
+        f"character create exited {created.returncode}\n"
+        f"STDOUT:\n{created.stdout}\nSTDERR:\n{created.stderr}"
+    )
+    character = cast(
+        "dict[str, object]", _parse_json_stdout(created, "character create")["character"]
+    )
+    entity_id = str(character["entity_id"])
+    workflow_ids = cast("list[str]", character["workflow_ids"])
+    try:
+        assert len(workflow_ids) == 2, character
+        # Slot images download under tmp_path, not the user's output directory.
+        settings = Settings().model_copy(update={"output_dir": tmp_path})
+        async with FlowApiClient(profile_dir=e2e_profile_dir, settings=settings) as client:
+            slots = [
+                await client._character_slot_from_entity(  # noqa: SLF001
+                    project_id=project_id, entity_id=entity_id, image_reference_index=index
+                )
+                for index in (0, 1)
+            ]
+        shown = _run_gflow(
+            ["character", "show", "--project", project_id, "--id", entity_id, "--json"],
+            env,
+            _SHOW_TIMEOUT_S,
+        )
+        assert shown.returncode == 0, f"character show failed: {shown.stderr[-500:]}"
+    except BaseException:
+        _run_gflow(  # best effort: the assertion above is the failure to report
+            ["character", "rm", "--project", project_id, "--id", entity_id, "--yes"],
+            env,
+            _CREATE_TIMEOUT_S,
+        )
+        raise
+    removed = _run_gflow(
+        ["character", "rm", "--project", project_id, "--id", entity_id, "--yes"],
+        env,
+        _CREATE_TIMEOUT_S,
+    )
+    assert all(slot is not None for slot in slots), slots
+    found = cast("list[tuple[str, str, object]]", slots)
+    assert [wf for wf, _m, _p in found] == workflow_ids, found
+    media = [m for _wf, m, _p in found]
+    paths = [p for _wf, _m, p in found]
+    assert all(media) and media[0] != media[1], f"a slot has no media id of its own: {found}"
+    # Each id must be its own slot's: the face is the entity's thumbnail, and any id the
+    # editor reported at creation must come back in the same slot.
+    shown_char = cast("dict[str, object]", _parse_json_stdout(shown, "character show")["character"])
+    assert media[0] == shown_char["thumbnail_media_id"], (found, shown_char)
+    reported = cast("list[str]", character["primary_media_ids"])
+    assert all(not want or got == want for got, want in zip(media, reported, strict=True)), (
+        f"a slot holds another slot's media id: read {media}, created {reported}"
+    )
+    # The file is a convenience fetched over the labs media route, which answers 401 for
+    # an account with no labs session; a path the read-back does return must exist.
+    assert len(paths) == 2 and all(p is None or Path(str(p)).is_file() for p in paths), found
+    for path in paths:
+        if path is not None:
+            Path(str(path)).unlink()
+    assert removed.returncode == 0, f"cleanup failed: {removed.stderr[-500:]}"
