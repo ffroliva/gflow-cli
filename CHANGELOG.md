@@ -177,6 +177,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-reasoning model, naming the tool's own model pin when it has one. A generation that uses `--tool` keeps the
   original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
   MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
+- **Docs: `video edit` of an existing clip is no longer listed as failing on flow.google.com.**
+  The README, `docs/BROWSER_MODES.md` and `docs/OVERVIEW.md` said that editing a clip by media id
+  exits 23. On 2026-12-08 the edit driver (`run_video_edit`, not the CLI command) took the clip
+  editor to its checked `jIps6` request in the $0 e2e (headed) and in a $0 spike (headless), with
+  the submit aborted, on the account and clip of the report; the
+  account's plan does not withhold edit
+  ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)).
 
 ### Upcoming breaking change
 
