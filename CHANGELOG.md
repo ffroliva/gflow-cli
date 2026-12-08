@@ -61,6 +61,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A direct `gflow video upscale` refused twice as unusual activity now points to the clip's
+  download options first.** Flow answers every upscale request with
+  `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on an account whose download menu does not offer the scale,
+  and a measured refusal of that kind outlasted a new page, a new browser process, a headed
+  browser and an hour's wait. The hint (CLI and MCP alike) no longer suggests
+  `--browser-visibility headed`, and keeps the 30-60 minute cooldown for a scale the menu does
+  offer. Exit code 10, `charged: "no"` and `next_action: "wait"` are unchanged
+  ([#1573](https://github.com/ffroliva/gflow-cli/issues/1573)).
 - **`data sync --names --json` on flow.google.com reports `mode: "titles_and_media"`** instead
   of `mode: "titles"`, since it now syncs captions and presence too; a consumer that matched on
   `"titles"` must accept the new value

@@ -14,6 +14,10 @@ log event, so no download menu ran), the output's track size or ``GIF8`` header,
 balance the run left unchanged. A clip that already carries the export takes the
 no-submit path, which is still direct. 4K is never sent (it bills credits).
 
+On an account whose download menu does not offer 1080p, Flow refuses every ``p0UkFb`` as
+unusual activity; the refusal tests assert that the final error points to the clip's download
+options (#1573), and skip on an account Flow accepts.
+
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
         tests/e2e/test_direct_upscale_scales_e2e.py -v
 """
@@ -227,3 +231,59 @@ def test_mcp_upscale_goes_direct(
         pytest.fail(f"no candidate clip upscaled at {scale}: {failures}")
     reset_settings()
     assert _balance(mcp_env) == before
+
+
+#: #1573: an account whose download menu does not offer a scale gets every ``p0UkFb`` refused
+#: as unusual activity. On any other account Flow accepts, and these tests skip.
+_REFUSED_SKIP = "Flow accepted the upscale: the account is offered 1080p, so no refusal (#1573)"
+
+
+def _refusal_row(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, ...]:
+    row = _real_rows(env, monkeypatch, "AND model = 'omni_1_2_flash'")[0]
+    _seed(env, row)
+    return row
+
+
+def test_cli_refused_upscale_points_to_the_download_options(
+    e2e_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    media_id, project_id, *_ = _refusal_row(e2e_env, monkeypatch)
+    proc = _gflow(
+        e2e_env,
+        *("video", "upscale", media_id, "--scale", "1080p", "--json"),
+        *("--project", project_id, "--out", str(tmp_path)),
+    )
+    if proc.returncode == 0:
+        pytest.skip(_REFUSED_SKIP)
+    assert proc.returncode == 10, _reason(proc)
+    error = json.loads(proc.stdout)["error"]
+    assert (error["charged"], error["next_action"]) == ("no", "wait")
+    assert "download options" in error["remediation_hint"]
+    assert "--browser-visibility headed" not in error["remediation_hint"]
+
+
+def test_mcp_refused_upscale_points_to_the_download_options(
+    mcp_env: RedactedEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    media_id, project_id, *_ = _refusal_row(mcp_env, monkeypatch)
+    for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR"):
+        monkeypatch.setenv(key, mcp_env[key])
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "direct_http")
+    monkeypatch.delenv("GFLOW_CLI_BROWSER_VISIBILITY", raising=False)
+    reset_settings()
+    result = asyncio.run(
+        mcp_tools.gflow_upscale_video(
+            media_id=media_id,
+            scale="1080p",
+            project=project_id,
+            profile=mcp_env["GFLOW_CLI_PROFILE"],
+            browser_visibility=OUTER_VISIBILITY,
+        )
+    )
+    reset_settings()
+    if result.get("status") in ("completed", "ok"):
+        pytest.skip(_REFUSED_SKIP)
+    error = result["error"]  # the MCP error envelope nests the problem, as --json does
+    assert error["type"].endswith("/waf-rejection"), result  # the exit-10 class
+    assert (error["charged"], error["next_action"]) == ("no", "wait"), result
+    assert "download options" in error["remediation_hint"], result

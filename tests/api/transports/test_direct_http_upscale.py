@@ -351,6 +351,31 @@ async def test_unusual_activity_retries_once_through_the_loop(tmp_path: Path) ->
     menu.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_twice_refused_upscale_names_the_download_menu_not_only_a_cooldown(
+    tmp_path: Path,
+) -> None:
+    """#1573: an account whose download menu does not offer the scale gets
+    ``UNUSUAL_ACTIVITY`` on every ``p0UkFb``, on any page, process or visibility and after an
+    hour; the final refusal's hint sends the person to the clip's download options instead of
+    promising that a cooldown or a headed browser clears it."""
+    _catalog()
+    refused = _error_frame("p0UkFb", UNUSUAL_ACTIVITY_REASON)
+    flow = _happy(p0UkFb=[refused, refused], jwpduf=[_STUB, _STUB])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WafRejectionError) as info:
+        await _upscale(client, menu, tmp_path)
+
+    err = info.value
+    assert flow.count("p0UkFb") == 2
+    assert legacy_exit_code_for(err) == 10
+    assert (err.charged, err.next_action, err.retryable) == ("no", "wait", False)
+    assert "download options" in err.remediation_hint
+    assert "--browser-visibility headed" not in err.remediation_hint
+    menu.assert_not_awaited()
+
+
 def test_recorded_omni_clip_routes_direct(tmp_path: Path) -> None:
     """A clip gflow itself recorded (model ``omni_1_2_flash``, 16:9, 4 s) routes direct:
     the recorder stores the CLI model value, and the allowlist must match that."""
