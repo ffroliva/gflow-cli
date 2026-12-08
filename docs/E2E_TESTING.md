@@ -300,7 +300,10 @@ failure.
 `DEFERRED` covers every run that **exercised nothing**: a held `ProfileLease`, a
 `ProfileEngineDowngradeError` (profile written by a newer Chromium than the bundled
 engine), a refused `--pull`, or a run where every selected test skipped. All fail
-before reaching Flow, so none can evidence drift.
+before reaching Flow, so none can evidence drift. Failures are judged per test from the
+JUnit: a run is `DEFERRED` only when every failing test stopped at a precondition, and any
+other failure makes it a verdict about Flow, with the precondition tests listed apart under
+**Not run (profile precondition)**.
 
 Two subtleties, both found by council review and both regression-tested:
 

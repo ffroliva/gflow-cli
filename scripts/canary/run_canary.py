@@ -140,6 +140,8 @@ class Result:
     duration_s: float = 0.0
     failing: tuple[str, ...] = ()
     note: str = ""
+    #: Failing tests that never reached Flow (a profile precondition), listed apart.
+    precondition: tuple[str, ...] = ()
 
 
 def is_precondition_failure(text: str) -> bool:
@@ -153,6 +155,7 @@ def classify(
     failure_text: str,
     auth_ok_after: bool | None = None,
     passed: int = 1,
+    real_failures: tuple[str, ...] = (),
 ) -> str:
     """Pure verdict function — the only place a state is decided.
 
@@ -160,6 +163,9 @@ def classify(
     ``auth_ok_after`` is None when no post-probe was needed (nothing failed).
     ``passed`` defaults to 1 so callers testing only the failure arms need not
     supply it; the zero case is what the green arm guards against.
+    ``real_failures`` are the failing tests that did NOT stop at a profile precondition
+    (``split_failures``). Any one of them makes the run a verdict about Flow: on
+    2026-12-08 six lock failures demoted nine real ones to DEFERRED (#559).
 
     Session rot is distinguished from drift by **re-probing after the run**, not
     by pattern-matching error names. An ``AuthExpiredError`` from the aisandbox
@@ -175,7 +181,7 @@ def classify(
         return AUTH_EXPIRED
     if pytest_rc == 0:
         return GREEN if passed > 0 else DEFERRED
-    if is_precondition_failure(failure_text):
+    if is_precondition_failure(failure_text) and not real_failures:
         return DEFERRED
     if auth_ok_after is False:
         # Healthy at the start and not now: genuine rot.
@@ -372,10 +378,37 @@ def parse_junit(path: Path) -> tuple[int, int, int, tuple[str, ...]]:
                 # path — or an email, or a prompt — straight into a public issue.
                 # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
                 # test findable and closes the channel entirely.
-                base = case.get("name", "").split("[", 1)[0]
-                failing.append(f"{case.get('classname', '')}::{base}")
+                failing.append(_case_name(case))
     failed = failures + errors
     return total - failed - skipped, failed, skipped, tuple(dict.fromkeys(failing))
+
+
+def _case_name(case: ET.Element) -> str:
+    base = case.get("name", "").split("[", 1)[0]
+    return f"{case.get('classname', '')}::{base}"
+
+
+def split_failures(path: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """(real, precondition) failing test names, judged per test case from the JUnit.
+
+    A name is real if ANY of its cases failed for a reason other than a raised profile
+    precondition, so one locked parametrization cannot hide its sibling's regression.
+    A missing or truncated JUnit gives ((), ()), and ``classify`` falls back to the output.
+    """
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
+    except (OSError, ET.ParseError):
+        return (), ()
+    real: dict[str, None] = {}
+    precondition: dict[str, None] = {}
+    for case in root.iter("testcase"):
+        for problem in (*case.findall("failure"), *case.findall("error")):
+            name = _case_name(case)
+            if is_precondition_failure(problem.text or ""):
+                precondition[name] = None
+            else:
+                real[name] = None
+    return tuple(real), tuple(n for n in precondition if n not in real)
 
 
 def preserve_evidence(stamp: str, output: str = "") -> Path | None:
@@ -432,6 +465,9 @@ def render(result: Result, sha: str, markers: str, stamp: str, streak_note: str 
     if result.failing:
         lines += ["", "**Failing:**", ""]
         lines += [f"- `{name}`" for name in result.failing]
+    if result.precondition:
+        lines += ["", "**Not run (profile precondition):**", ""]
+        lines += [f"- `{name}`" for name in result.precondition]
     if result.state == RED:
         # The streak note REPLACES the flat line rather than sitting beside it:
         # "triage at your convenience" next to "this has been red for four nights"
@@ -632,16 +668,18 @@ def main() -> int:
         result = Result(state=DEFERRED, note=refused)
     elif probe_auth(args.profile):
         rc, output, secs = run_tiers(args.profile, args.markers, args.project)
-        passed, failed, skipped, failing = parse_junit(JUNIT_PATH)
-        # Re-probe only when something failed and it was not a profile
+        passed, failed, skipped, _ = parse_junit(JUNIT_PATH)
+        # The Failing list and the streak fingerprint are the tests that reached Flow.
+        real, precondition = split_failures(JUNIT_PATH)
+        # Re-probe only when something failed and it was not ONLY a profile
         # precondition: the post-probe separates session rot from real
         # divergence, and it costs ~45s we should not spend on a green.
         after: bool | None = None
-        if rc != 0 and not is_precondition_failure(output):
+        if rc != 0 and (real or not is_precondition_failure(output)):
             after = probe_auth(args.profile)
-        state = classify(True, rc, output, after, passed)
+        state = classify(True, rc, output, after, passed, real)
         note = run_note(state, rc, output, failed)
-        result = Result(state, passed, failed, skipped, secs, failing, note)
+        result = Result(state, passed, failed, skipped, secs, real, note, precondition)
     else:
         result = Result(state=classify(False, None, ""))
 

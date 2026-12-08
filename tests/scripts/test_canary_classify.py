@@ -377,7 +377,7 @@ def test_sync_refuses_a_dirty_tree_and_reports_rather_than_dying(monkeypatch) ->
     assert not any("checkout" in c for c in calls), "must not touch the tree it refused"
 
 
-def test_tier_run_captures_logs_into_the_junit(monkeypatch) -> None:
+def test_tier_run_captures_logs_into_the_junit(monkeypatch, tmp_path) -> None:
     """The tier must run pytest with ``junit_logging=all`` (#559/#561).
 
     A RED publishes only the failing test's NAME, and the preserved JUnit
@@ -401,6 +401,8 @@ def test_tier_run_captures_logs_into_the_junit(monkeypatch) -> None:
         return _Proc()
 
     monkeypatch.setattr(run_canary, "_run", fake_run)
+    # run_tiers unlinks the JUnit first; the real path is the last run's only evidence.
+    monkeypatch.setattr(run_canary, "JUNIT_PATH", tmp_path / "canary-junit.xml")
     run_canary.run_tiers("denon82", "e2e_auth")
 
     argv = calls[0]
@@ -530,3 +532,83 @@ def test_a_session_renew_cannot_fix_is_still_expired(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(run_canary, "_run", lambda *_a, **_k: _Proc())
     assert run_canary.probe_auth("p") is False
+
+
+# --- a profile lock must not hide a real failure (#559, 2026-12-08) ----------
+
+_LOCK_CASE_TEXT = (
+    "E           PermissionError: [Errno 13] Permission denied\n"
+    "E           gflow_cli.errors.ProfileLockedError: Profile locked: profile is locked\n"
+)
+_DRIFT_CASE_TEXT = (
+    "E   gflow_cli.errors.UiSelectorDriftError: Flow UI selector drift: migrated video upscale\n"
+)
+
+
+def _mixed_junit(tmp_path: Path) -> Path:
+    """The 2026-12-08 dry-run shape: lock failures beside real ones, one name parametrized."""
+    xml = tmp_path / "j.xml"
+    xml.write_text(
+        '<?xml version="1.0"?><testsuites><testsuite tests="5" failures="4" errors="0" '
+        'skipped="0">'
+        '<testcase classname="tests.e2e.test_a" name="test_ok"/>'
+        '<testcase classname="tests.e2e.test_lock" name="test_locked">'
+        f'<failure message="lock">{_LOCK_CASE_TEXT}</failure></testcase>'
+        '<testcase classname="tests.e2e.test_up" name="test_drift">'
+        f'<failure message="drift">{_DRIFT_CASE_TEXT}</failure></testcase>'
+        '<testcase classname="tests.e2e.test_win" name="test_place[a]">'
+        f'<failure message="lock">{_LOCK_CASE_TEXT}</failure></testcase>'
+        '<testcase classname="tests.e2e.test_win" name="test_place[b]">'
+        '<failure message="AssertionError: window off-screen">E   AssertionError: off</failure>'
+        "</testcase></testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return xml
+
+
+def test_split_failures_separates_profile_preconditions_per_test(tmp_path: Path) -> None:
+    """Classified per test case, not over the whole output; a name with one real case is real."""
+    from scripts.canary.run_canary import split_failures
+
+    real, precondition = split_failures(_mixed_junit(tmp_path))
+    assert real == ("tests.e2e.test_up::test_drift", "tests.e2e.test_win::test_place")
+    assert precondition == ("tests.e2e.test_lock::test_locked",)
+
+
+def test_a_lock_beside_a_real_failure_is_red_not_deferred() -> None:
+    """2026-12-08: 6 lock failures demoted 9 real ones (upscale drift, i2i timeout) to
+    DEFERRED, the one label that says 'ignore me'."""
+    combined = f"{_LOCK_CASE_TEXT}\n{_DRIFT_CASE_TEXT}"
+    real = ("tests.e2e.test_up::test_drift",)
+    assert classify(True, 1, combined, auth_ok_after=True, real_failures=real) == RED
+
+
+def test_only_lock_failures_stay_deferred() -> None:
+    assert classify(True, 1, _LOCK_CASE_TEXT, real_failures=()) == DEFERRED
+
+
+def test_main_reports_real_failures_and_notes_preconditions_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.canary import run_canary
+
+    published: list[tuple[str, str]] = []
+    monkeypatch.setattr(run_canary, "JUNIT_PATH", _mixed_junit(tmp_path))
+    monkeypatch.setattr(run_canary, "CANARY_HOME", tmp_path / "home")
+    monkeypatch.setattr(run_canary, "probe_auth", lambda _p: True)
+    monkeypatch.setattr(run_canary, "run_tiers", lambda *_a: (1, _LOCK_CASE_TEXT, 1.0))
+    monkeypatch.setattr(run_canary, "load_state", lambda: {})
+    monkeypatch.setattr(run_canary, "save_state", lambda _s: None)
+    monkeypatch.setattr(run_canary, "rpc_drift_section", lambda write=False: "")
+    monkeypatch.setattr(run_canary, "model_drift_section", lambda _p: "")
+    monkeypatch.setattr(
+        run_canary, "publish", lambda _i, state, body, *_a: published.append((state, body))
+    )
+    monkeypatch.setattr("sys.argv", ["run_canary", "--profile", "p", "--dry-run"])
+
+    assert run_canary.main() == 0
+    state, body = published[0]
+    assert state == RED
+    failing, _, noted = body.partition("**Not run (profile precondition):**")
+    assert "test_up::test_drift" in failing and "test_win::test_place" in failing
+    assert "test_lock::test_locked" in noted and "test_lock::test_locked" not in failing

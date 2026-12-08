@@ -64,6 +64,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crashed records no failing test, and it overwrote the previous night's failure fingerprint
   with an empty one, so the next red could not say whether its failing set had changed. Such a
   run now leaves the streak state untouched, as AUTH-EXPIRED and DEFERRED runs already do.
+- **A profile lock no longer hides a real canary failure
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** One test that stopped at a
+  profile precondition (a held profile lock, an engine downgrade) used to turn the whole run
+  `DEFERRED`, so failures beside it that had reached Flow went unreported. Each failing test is
+  now judged on its own traceback: the run is `DEFERRED` only when every failure is a
+  precondition, otherwise it is classified on the others, which the report lists under
+  **Failing**, with the precondition ones under **Not run (profile precondition)**.
 - **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
   error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
   flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
