@@ -1030,6 +1030,20 @@ def test_an_uncaptioned_in_project_ref_with_its_local_file_goes_direct() -> None
     assert direct_can_serve(request) is True
 
 
+def test_a_run_batch_child_of_an_uncaptioned_parent_goes_direct_only() -> None:
+    """A `gflow run` "batch:N" row references its parent in place with no file; a parent
+    Flow returned without a caption gets the stand-in, so with nano2 it goes direct, and
+    direct is its only route (#1906)."""
+    from gflow_cli.api.transports.direct_http._route import direct_only
+
+    child = ImageRef("uuid-parent", display_name="", in_project=True)
+    request = GenerateImageRequest(prompt="a cat", model=ImageModel.NARWHAL, refs=[child])
+    assert direct_can_serve(request) is True
+    assert direct_only(request) is True
+    lite = replace(request, model=ImageModel.HARBOR_SEAL)
+    assert direct_can_serve(lite) is False
+
+
 def test_an_in_project_ref_with_its_local_file_keeps_the_upload_path() -> None:
     """An in-project ref holding its local file goes through the upload rules (#772)."""
     ref = ImageRef(
@@ -1042,12 +1056,15 @@ def test_an_in_project_ref_with_its_local_file_keeps_the_upload_path() -> None:
 @pytest.mark.parametrize(
     "refs",
     [
-        [ImageRef("uuid-1"), ImageRef("uuid-2")],
+        [ImageRef("uuid-1", display_name="a"), ImageRef("uuid-2", display_name="b")],
         [
-            ImageRef("uuid-1", in_project=True),
+            ImageRef("uuid-1", in_project=True, display_name="a"),
             ImageRef("uuid-2", in_project=True, display_name="b"),
         ],
-        [ImageRef(f"uuid-{i}", in_project=i % 2 == 0) for i in range(DIRECT_MAX_IMAGE_REFS)],
+        [
+            ImageRef(f"uuid-{i}", in_project=i % 2 == 0, display_name=f"c{i}")
+            for i in range(DIRECT_MAX_IMAGE_REFS)
+        ],
     ],
 )
 def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> None:
@@ -1100,6 +1117,17 @@ def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> 
             model=ImageModel.NARWHAL,
             refs=[ImageRef("uuid-1"), ImageRef("uuid-1")],
         ),
+        # several references with one that would get the stand-in caption: measured alone only
+        GenerateImageRequest(
+            prompt="a cat",
+            model=ImageModel.NARWHAL,
+            refs=[ImageRef("uuid-1", display_name="a"), ImageRef("uuid-2", in_project=True)],
+        ),
+        GenerateImageRequest(
+            prompt="a cat",
+            model=ImageModel.NARWHAL,
+            refs=[ImageRef("uuid-1", display_name="a"), ImageRef("uuid-2")],
+        ),
         # ...whatever its letter case
         GenerateImageRequest(
             prompt="a cat",
@@ -1116,6 +1144,30 @@ def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> 
 )
 def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> None:
     assert direct_can_serve(request_) is False
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"model": ImageModel.HARBOR_SEAL}, "nano2"),
+        ({"count": 2}, "count"),
+        ({"aspect": ImageAspect.LANDSCAPE}, "9:16"),
+        ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),
+        ({"refs": [ImageRef("u1", display_name="c"), ImageRef("U1", display_name="c")]}, "twice"),
+        ({"refs": [ImageRef("u1", display_name="c"), ImageRef("u2")]}, "uncaptioned"),
+        ({"refs": [ImageRef("u1", display_name="c")]}, None),
+        ({}, None),
+    ],
+)
+def test_multi_ref_limit_names_the_broken_limit(
+    changes: dict[str, Any], reason: str | None
+) -> None:
+    from gflow_cli.api.generation_route import multi_ref_limit
+
+    two = [ImageRef("u1", display_name="a"), ImageRef("u2", display_name="b")]
+    request = replace(GenerateImageRequest(prompt="a cat", refs=two), **changes)
+    limit = multi_ref_limit(request)
+    assert (limit is None) if reason is None else (reason in (limit or ""))
 
 
 @pytest.mark.parametrize(

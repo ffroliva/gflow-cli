@@ -14,8 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image in the target project with no stored caption goes direct with the stand-in chip
   caption `image`, instead of exiting 36, whether or not its downloaded file is kept. One
   image reference from another project with `nano2-lite` or `nano-pro` (9:16, count 1) goes
-  direct. With `nano2`, 9:16 and count 1, 2 to 4 distinct references go direct, from the
-  project, another project or both. A request whose only route is direct (an image from
+  direct. With `nano2`, 9:16 and count 1, 2 to 4 distinct captioned references go direct:
+  images in the project with no local file kept, images from another project, or both (an
+  in-project image whose downloaded file is kept takes the composer, which refuses an image
+  from another project beside it). An uncaptioned reference goes direct alone only. A request whose only route is direct (an image from
   another project, or one with no caption) stops with exit 11 naming the cause when direct
   HTTP cannot start, instead of exiting 36. Each shape was measured with a live request whose
   result shows the references. Other shapes keep their previous route: more than 4

@@ -9,6 +9,7 @@ by token, never by caption or position.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -239,6 +240,10 @@ def test_only_an_in_project_captioned_reference_is_ported(tmp_path: Any) -> None
         _unported_image_form(_req(refs=(catalog,)))
         == "a Flow media UUID from outside this --project (not sent over direct HTTP)"
     )
+    # Several references from another project at 16:9: the limit broken is named (#1906).
+    two = (catalog, ImageRef(name=PARENT + "x", display_name="b"))
+    reason = _unported_image_form(replace(_req(refs=two), aspect=Aspect.LANDSCAPE)) or ""
+    assert "9:16" in reason
     no_caption = ImageRef(name=PARENT, in_project=True)
     assert "uncaptioned" in (_unported_image_form(_req(refs=(no_caption,))) or "")
     local = tmp_path / "x.png"

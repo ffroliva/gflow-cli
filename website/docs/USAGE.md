@@ -1228,7 +1228,7 @@ Options:
 > over direct HTTP with the stand-in caption `image`. Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
 > ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
-> `nano2` model (9:16 and count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
+> `nano2` model (captioned, 9:16 and count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
 > and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); an id Flow does not
 > find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
 > instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
@@ -3341,8 +3341,11 @@ that row's position in `prompts` (0-based).
 - **`batch:N` or a local file.** A media id or `reference_entity` in a row is refused
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
-  picker, and a `batch:N` row always takes the composer, so its child is refused (exit 36,
-  "an uncaptioned image reference").
+  picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
+  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); direct is then its only
+  route, so when direct HTTP cannot start (for example a configured proxy) the row stops with
+  exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
+  image reference").
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 

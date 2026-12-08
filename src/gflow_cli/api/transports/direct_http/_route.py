@@ -76,8 +76,8 @@ def direct_only_refusal(reason: str) -> ConfigurationError | None:
         ),
         remediation_hint=(
             "Fix the cause named above (for example unset the proxy, or renew the session "
-            "with `gflow auth renew`); an image from another project can also be passed as a "
-            "local file."
+            "with `gflow auth renew`); an image from another project, or an uncaptioned one from "
+            "this --project, can also be passed as its local file with --ref."
         ),
         charged="no",
         retryable=False,

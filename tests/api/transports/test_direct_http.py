@@ -1812,14 +1812,15 @@ async def test_not_found_with_several_references_says_flow_names_none(
         "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(return_value="mock_token")
     )
     transport._http_transport = _shell_and(_ogiz0b_error(5))
-    other = replace(_FOREIGN, name="00000000-0000-0000-0000-000000000007")
-    req = GenerateImageRequest(prompt="at night", refs=(_FOREIGN, other))
+    first = replace(_FOREIGN, display_name="a")
+    other = replace(first, name="00000000-0000-0000-0000-000000000007")
+    req = GenerateImageRequest(prompt="at night", refs=(first, other))
     with pytest.raises(DirectAttemptEnded) as ended:
         await transport.generate_images(project_id="proj-123", request=req)
     detail = ended.value.error.detail or ""
     assert "one or more of the reference images" in detail
     assert "one of those media ids" in (ended.value.error.remediation_hint or "")
-    assert _FOREIGN.name in detail and other.name in detail
+    assert first.name in detail and other.name in detail
 
 
 def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> None:
@@ -1827,7 +1828,8 @@ def test_direct_only_is_a_measured_shape_with_an_out_of_project_reference() -> N
 
     assert direct_only(GenerateImageRequest(prompt="x", refs=(_FOREIGN,))) is True
     assert direct_only(GenerateImageRequest(prompt="x", refs=(_IN_PROJECT,))) is False
-    two = (_FOREIGN, replace(_FOREIGN, name="00000000-0000-0000-0000-000000000007"))
+    captioned = replace(_FOREIGN, display_name="a")
+    two = (captioned, replace(captioned, name="00000000-0000-0000-0000-000000000007"))
     assert direct_only(GenerateImageRequest(prompt="x", refs=two)) is True  # measured (#1906)
     assert direct_only(GenerateImageRequest(prompt="x", refs=two, count=2)) is False  # UI: 36
     assert direct_only(GenerateImageRequest(prompt="x")) is False
@@ -1845,5 +1847,6 @@ def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
     assert "proxy_configured" in (error.detail or "")
     assert "no caption" in (error.detail or "")
     # an uncaptioned image is already in the project: no advice to move it there
-    assert "from this --project" not in (error.remediation_hint or "")
+    assert "from this --project" not in (error.remediation_hint or "").split(";")[0]
+    assert "uncaptioned" in (error.remediation_hint or "")
     assert (exit_code_for(error), error.charged) == (11, "no")

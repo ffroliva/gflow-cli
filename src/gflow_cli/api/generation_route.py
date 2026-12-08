@@ -52,6 +52,7 @@ __all__ = [
     "direct_upscale_allowed",
     "choose_video_route",
     "direct_can_serve",
+    "multi_ref_limit",
     "is_bare_t2v",
     "plan_visibility",
     "selected_video_request",
@@ -153,22 +154,37 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
     )
 
 
-def _references_measured(request: GenerateImageRequest) -> bool:
+def multi_ref_limit(request: GenerateImageRequest) -> str | None:
+    """The measured limit several image references break, or ``None`` (#1906): 2 to
+    ``DIRECT_MAX_IMAGE_REFS`` distinct, captioned references with nano2, 9:16 and count 1."""
     refs = request.refs
+    if len(refs) < 2:  # noqa: PLR2004 - one reference has its own rules
+        return None
+    if request.model is not ImageModel.NARWHAL:
+        return f"several image references with {request.model.value} (nano2 only)"
+    if len(refs) > DIRECT_MAX_IMAGE_REFS:
+        return f"more than {DIRECT_MAX_IMAGE_REFS} image references"
+    if request.count != 1:
+        return "several image references with a count above 1"
+    if request.aspect is not ImageAspect.PORTRAIT:
+        return f"several image references at {request.aspect.value} (9:16 only)"
     if len({ref.name.lower() for ref in refs}) != len(refs):
-        return False  # the same image twice was never measured
-    if len(refs) > 1 and (
-        len(refs) > DIRECT_MAX_IMAGE_REFS
-        or request.count != 1
-        or request.aspect is not ImageAspect.PORTRAIT
-    ):
+        return "the same image reference twice"
+    if not all(ref.display_name for ref in request.refs):
+        # The stand-in caption was measured with a single reference only.
+        return "several image references with an uncaptioned one"
+    return None
+
+
+def _references_measured(request: GenerateImageRequest) -> bool:
+    if multi_ref_limit(request) is not None:
         return False
     # Flow's ogiZ0b references an image of another project, or one gflow never catalogued,
     # by its media id alone (#933); the UI picker cannot. An uncaptioned in-project one gets
     # the stand-in chip caption, whether or not its downloaded file is kept (#1906): the UI
     # refuses it. A captioned in-project one holding its local file goes through the upload
     # rules (#772).
-    return not any(ref.in_project and ref.local_path and ref.display_name for ref in refs)
+    return not any(r.in_project and r.local_path and r.display_name for r in request.refs)
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:

@@ -21,6 +21,7 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.dto import GeneratedImage
+from gflow_cli.api.generation_route import multi_ref_limit
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
@@ -737,9 +738,9 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if request.refs and request.ref_paths:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
-        # Referenced in place only when this run generated it here (#913) or the
-        # catalog records it here (#995); any other UUID only goes direct (#933).
-        return "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+        # In place only here (#913/#995); others go direct (#933) when no limit is broken.
+        reason = "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+        return multi_ref_limit(request) or reason
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
         return "an uncaptioned image reference (not sent over direct HTTP)"
