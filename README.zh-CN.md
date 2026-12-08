@@ -61,7 +61,7 @@
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
-| `video edit` | headed | 在 flow.google.com 账户上，按媒体 ID 编辑已有片段时在任一模式下均以退出码 23 结束（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；本地片段在 2026-12-01 的 $0 e2e 中到达已校验的 `jIps6` 请求（提交被中止）；无头模式尚未测量 |
+| `video edit` | headed | 在 flow.google.com 账户上，编辑驱动程序会到达已校验的 `jIps6` 请求（提交被中止）：按媒体 ID 编辑已有片段时，在 $0 e2e 中以有头模式、在 $0 spike 中以无头模式验证；本地片段仅在 $0 e2e 中以有头模式验证（2026-12-08，[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；计费的无头编辑尚未测量 |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 1080p` (menu) | headed | 直连行未覆盖的片段的 1080p 驱动下载菜单；未测量无头运行 |
 | `scene create` | headed | 场景在 UI 中构建 |

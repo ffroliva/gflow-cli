@@ -76,6 +76,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   title instead of the requested one. gflow now checks the field after Enter and types the
   title again, up to three times. This affects `gflow project create` and `gflow project
   rename`, their MCP twins, and the commands that create a project for a generation.
+- **A crashed nightly canary run no longer resets the failure streak
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** A RED whose pytest process
+  crashed records no failing test, and it overwrote the previous night's failure fingerprint
+  with an empty one, so the next red could not say whether its failing set had changed. Such a
+  run now leaves the streak state untouched, as AUTH-EXPIRED and DEFERRED runs already do.
+- **A profile lock no longer hides a real canary failure
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** One test that stopped at a
+  profile precondition (a held profile lock, an engine downgrade) used to turn the whole run
+  `DEFERRED`, so failures beside it that had reached Flow went unreported. Each failing test is
+  now judged on its own traceback: the run is `DEFERRED` only when every failure is a
+  precondition, otherwise it is classified on the others, which the report lists under
+  **Failing**, with the precondition ones under **Not run (profile precondition)**. Such a
+  run, and an AUTH-EXPIRED one, leaves the failure streak untouched: neither can say whether
+  the failing set changed. The auth probe reads `gflow auth status` exit 11 (a held profile
+  lock or another configuration error) as no verdict instead of an expired session, so a run
+  whose profile is locked is `DEFERRED` before any test starts, and a locked probe after the
+  run no longer turns a RED into AUTH-EXPIRED.
 - **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
   error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
   flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
@@ -169,6 +186,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-reasoning model, naming the tool's own model pin when it has one. A generation that uses `--tool` keeps the
   original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
   MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
+- **Docs: `video edit` of an existing clip is no longer listed as failing on flow.google.com.**
+  The README, `docs/BROWSER_MODES.md` and `docs/OVERVIEW.md` said that editing a clip by media id
+  exits 23. On 2026-12-08 the edit driver (`run_video_edit`, not the CLI command) took the clip
+  editor to its checked `jIps6` request in the $0 e2e (headed) and in a $0 spike (headless), with
+  the submit aborted, on the account and clip of the report; the
+  account's plan does not withhold edit
+  ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)).
 
 ### Upcoming breaking change
 
