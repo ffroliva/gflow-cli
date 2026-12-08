@@ -58,8 +58,11 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | A start frame whose JPEG EXIF orientation is a quarter turn | no | the crop box for a rotated image is not measured |
 | An end frame, a start frame already in the project, references, a character, count above 1, or any other model, duration, resolution or aspect | no | not measured |
 | Any video with a credit cap (`--max-credits`, `GFLOW_CLI_MAX_CREDITS`, MCP `max_credits`) | no | the cap is checked against Flow's quote, which only the UI shows |
-| `video upscale --scale 1080p` of a clip the local catalog records as Omni 1.2 Flash, 4 s, 16:9 | yes | one live upscale of a 360p clip |
-| Any other upscale (4K, 720p, 270p GIF, an uncatalogued or other source) | no | the download menu decides; a scale Flow does not offer is exit 22 |
+| `video upscale` at 1080p, 720p or 270p of a clip with a workflow id and a 16:9 or 9:16 aspect, any model or duration | yes | 1080p and 720p of a clip below 720p send `p0UkFb` (token minted headless); the 720p original (`as29s`) and the 270p GIF (`QZasKb`) are token-free reads ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)) |
+| The same at 4K | by decision, not measured | no Ultra account; a credit cap or a refusal before acceptance keeps the download menu |
+| A clip the local catalog lacks, or records without a workflow id or aspect | yes, when the project listing names them | `Zzl0ze` read with no browser gives the current workflow and, at `record[5][6][1][0][4]`, the `p0UkFb` aspect slot (92/92 clips, two accounts, `scripts/dev/spike_upscale_browserless_reads.py`); otherwise the download menu |
+| The token-free reads (270p GIF, 720p original, an export Flow already holds) | with no browser at all | sent with the profile's saved cookies and `at` when `GFLOW_CLI_WIRE_READS` is on and no proxy is configured; a failure launches the browser path above |
+| A square clip | no | Flow offers no square video (16:9 and 9:16 only, re-measured 2026-12-08), so no such clip can be measured; an unmapped aspect keeps the download menu |
 
 ### Image upscale (`SPrCad`)
 
