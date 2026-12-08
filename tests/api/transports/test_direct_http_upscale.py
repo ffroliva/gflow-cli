@@ -351,6 +351,90 @@ async def test_unusual_activity_retries_once_through_the_loop(tmp_path: Path) ->
     menu.assert_not_awaited()
 
 
+async def _twice_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visibility: str | None, scale: str | None
+) -> WafRejectionError:
+    if visibility is not None:
+        monkeypatch.setenv("GFLOW_CLI_BROWSER_VISIBILITY", visibility)
+    get_settings.cache_clear()
+    _catalog()
+    refused = _error_frame("p0UkFb", UNUSUAL_ACTIVITY_REASON)
+    flow = _happy(p0UkFb=[refused, refused], jwpduf=[_STUB, _STUB])
+    client, menu = _client(tmp_path, flow)
+    try:
+        with pytest.raises(WafRejectionError) as info:
+            await _upscale(client, menu, tmp_path, scale=scale)
+    finally:
+        get_settings.cache_clear()
+    assert flow.count("p0UkFb") == 2
+    menu.assert_not_awaited()
+    return info.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visibility", [None, "headless"])
+async def test_twice_refused_upscale_points_to_the_download_options_and_headed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visibility: str | None
+) -> None:
+    """#1573: on one account whose download menu did not offer the scale, every ``p0UkFb``
+    was refused as unusual activity. Under ``auto`` / ``headless`` the retry ran headless, so
+    the hint keeps the headed retry and adds the download options."""
+    err = await _twice_refused(tmp_path, monkeypatch, visibility, "1080p")
+
+    assert legacy_exit_code_for(err) == 10
+    assert (err.charged, err.next_action, err.retryable) == ("no", "wait", False)
+    assert "download options in Google Flow offer 1080p;" in err.remediation_hint
+    assert "--browser-visibility headed" in err.remediation_hint
+    assert "30-60 minute cooldown" in err.remediation_hint
+
+
+@pytest.mark.asyncio
+async def test_twice_refused_headed_upscale_does_not_offer_headed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under ``headed`` the second attempt already ran headed: the download options and the
+    cooldown only, as the image upscale's own final hint says."""
+    err = await _twice_refused(tmp_path, monkeypatch, "headed", "1080p")
+
+    assert "download options" in err.remediation_hint
+    assert "--browser-visibility headed" not in err.remediation_hint
+    assert "already ran in a headed browser" in err.remediation_hint
+
+
+@pytest.mark.asyncio
+async def test_twice_refused_default_upscale_names_the_default_1080p(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No ``--scale``: the refused request was the default 1080p, and the hint says so."""
+    err = await _twice_refused(tmp_path, monkeypatch, None, None)
+
+    assert "offer 1080p, the default scale," in err.remediation_hint
+
+
+@pytest.mark.asyncio
+async def test_a_wait_refusal_from_the_menu_keeps_its_own_hint(tmp_path: Path) -> None:
+    """The override is for the direct route only: the download menu, reached when nothing
+    was sent, raising its own ``wait`` refusal keeps that refusal's hint."""
+    _catalog()
+    flow = _happy()
+    flow.http_errors["jwpduf"] = 500  # the read before p0UkFb fails: nothing sent, menu runs
+    client, menu = _client(tmp_path, flow)
+    own = WafRejectionError(
+        detail="menu refused",
+        remediation_hint="the menu's own hint",
+        charged="no",
+        next_action="wait",
+    )
+    menu.side_effect = own
+
+    with pytest.raises(WafRejectionError) as info:
+        await _upscale(client, menu, tmp_path)
+
+    assert info.value is own
+    assert info.value.remediation_hint == "the menu's own hint"
+    assert flow.count("p0UkFb") == 0
+
+
 def test_recorded_omni_clip_routes_direct(tmp_path: Path) -> None:
     """A clip gflow itself recorded (model ``omni_1_2_flash``, 16:9, 4 s) routes direct:
     the recorder stores the CLI model value, and the allowlist must match that."""
@@ -617,6 +701,7 @@ async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(tmp_path: Pat
     assert exit_code_for(err) == 10
     assert (err.charged, err.resolved_next_action(), err.retryable) == ("maybe", "reconcile", False)
     assert err.route == "batchexecute:jwpduf"
+    assert "download options" not in err.remediation_hint  # #1573: reconcile keeps its hint
     assert (flow.count("p0UkFb"), flow.count("jwpduf"), flow.count("as29s")) == (1, 2, 0)
     assert not any(e.startswith("relaunch") for e in flow.events)
     menu.assert_not_awaited()

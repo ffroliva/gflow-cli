@@ -21,7 +21,7 @@
   "tools": [
     {
       "name": "gflow_generate_image",
-      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file, if given, must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. The prompt supports @AssetName mentions to tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. A UUID media reference the local catalog records in that same project is referenced in place (#995), but any other UUID, an entity id with no name (neither in reference_entity_names nor from an @Name in the prompt), and image4 are not ported to that composer yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved under another title adds project_title_unconfirmed.",
+      "description": "Generate an image using Google Flow's image models. Produces 1-4 images from a text prompt. out_file, if given, must resolve inside the configured output directory. Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in Flow's menu). Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. The prompt supports @AssetName mentions to tag saved project characters/assets by name (resolves to referenceEntities/referenceImages). Reference a SAVED named asset via @Name; reference an arbitrary one-off image via reference_images. See docs/REFERENCE_STRATEGIES.md. On accounts served from flow.google.com, use an existing project and local reference files. The picker uses @Name or reference_entity_names to find characters. A UUID media reference the local catalog records in that same project is referenced in place (#995), one from another project or uncatalogued by id with nano2 (#933; an unknown id is exit 32). Any other UUID, an entity id with no name (neither in reference_entity_names nor from an @Name in the prompt), and image4 are not ported to that composer yet and fail before submit; retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so reference_images and character references fail there too. Measured shapes are sent over direct HTTP with a headless browser that only mints the reCAPTCHA token; other shapes open a visible browser (browser_visibility overrides). The result names route, visibility and retried. Returns local file paths to the generated images; fewer than count adds images_missing to warnings, a saved image off the requested aspect, identical to a reference or under 8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved under another title adds project_title_unconfirmed.",
       "inputSchema": {
         "properties": {
           "prompt": {
@@ -970,7 +970,7 @@
     },
     {
       "name": "gflow_upscale_image",
-      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). A scale the image's download menu does not list returns UpscaleUnavailableError (exit 22) naming the listed scales. No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured. Under auto, it opens a headed browser.",
+      "description": "Upscale a platform-generated Flow image to 2K or 4K and save it locally. media_id is the UUID of the image to upscale. scale is '2k' or '4k' (4k requires Ultra subscription; Pro/Plus accounts support 2k). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured images directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless (GFLOW_CLI_BROWSER_VISIBILITY overrides it); under auto a refused token is retried once headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured.",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1021,7 +1021,7 @@
     },
     {
       "name": "gflow_upscale_video",
-      "description": "Upscale or export a platform-generated Flow video to 4K Ultra, 1080p Full HD, 720p, or 270p GIF. media_id is the UUID of the video to upscale. scale is '4k' (Ultra 2160p upscale; spends credits), '1080p' (Full HD), '720p' (original, or Flow's upscale of a smaller original), or '270p' (animated GIF). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured videos directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; 4k requires Flow Ultra); a scale the clip's menu does not list returns UpscaleUnavailableError (exit 22) naming the scales it does list. With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu lists (never 4k, which spends credits), planned like 1080p; the result's scale names the scale exported. Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF (2026-11-29); 4k Ultra export spends credits (measured 50 credits on Omni 1.2 Flash, 2026-11-23). A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect goes over direct HTTP with a headless browser: 1080p and 720p (of a smaller clip) mint a reCAPTCHA token for Flow's export request; the 720p original and the 270p GIF are read with no token; a 1080p or 720p export Flow already holds is downloaded with no new request. 4k goes the same way by decision, unmeasured, unless GFLOW_CLI_MAX_CREDITS is set (then the menu, whose item carries the quote). Other clips drive the download menu: 720p, 270p and 4k headless, 1080p in a visible browser (browser_visibility overrides). The result names route and visibility.",
+      "description": "Upscale or export a platform-generated Flow video to 4K Ultra, 1080p Full HD, 720p, or 270p GIF. media_id is the UUID of the video to upscale. scale is '4k' (Ultra 2160p upscale; spends credits), '1080p' (Full HD), '720p' (original, or Flow's upscale of a smaller original), or '270p' (animated GIF). project is optional (resolved from the local catalog when omitted). out_dir is the output directory (defaults to configured videos directory; must resolve inside the configured output directory). profile selects the auth profile (defaults to the active profile). flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). Flow decides which scales a clip offers (4k needs Flow Ultra); an unlisted scale returns UpscaleUnavailableError (exit 22) naming the listed ones. Scale omitted: 1080p, else 720p, else the 270p GIF (never 4k), planned like 1080p; the result's scale names the one exported. 1080p, 720p and the GIF spend 0 credits; 4k spends credits (50 measured on Omni 1.2 Flash). A clip with a workflow id and a 16:9 or 9:16 aspect (local catalog, else Flow's listing with GFLOW_CLI_WIRE_READS on, not at 4k) goes over direct HTTP: 1080p and 720p of a smaller clip mint a token in a headless browser; the 720p original, the GIF and an existing export need no token and, with GFLOW_CLI_WIRE_READS on, no browser. 4k goes direct by decision unless GFLOW_CLI_MAX_CREDITS is set. Other clips use the download menu: 720p, 270p and 4k headless, 1080p headed (browser_visibility overrides). The result names route and visibility (null when no browser ran).",
       "inputSchema": {
         "properties": {
           "media_id": {
@@ -1132,7 +1132,7 @@
     },
     {
       "name": "gflow_auth_status",
-      "description": "Non-interactive, credit-free Flow session probe (#497). Call this BEFORE a generation tool to fail fast on expired auth, before a long blocking generation call. The result has isError true unless `status` is `authenticated`. Never starts an interactive login flow. May boot a short-lived headless browser, which on flow.google.com is the usual path, and may take up to ~2 min on a slow network. Every session result also carries `wire: {status, build}`, the health of the direct (browser-free) credits read, probed first with one GET and one POST to flow.google.com unless the direct read is off. `wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or `http_401` (Flow refused the saved session), `store_unreadable` (the profile's cookies could not be read: Chrome has it open, or it has no saved session), `disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), `proxy_configured`, `throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, `http_error`, `unparseable` or `unexpected`. With `accepted`, credit reads need no browser; any other status means they use the browser instead and does not change `status`, except `throttled`: Flow is rate-limiting the account, so the browser probe is skipped and the result is `status: throttled` with a retryable 429 `error` carrying `retry_after` seconds. `build` is Flow's build label when read, else null.",
+      "description": "Non-interactive, credit-free Flow session probe (#497). Call it before a generation tool to fail fast on expired auth. The result has isError true unless `status` is `authenticated`. Never starts an interactive login. May boot a short-lived headless browser (the usual path on flow.google.com) and take up to ~2 min on a slow network. A profile a failed `gflow auth login --account` marked returns the exit-38 `flow-account-chooser` error naming the account to sign in as, with no probe. Every session result also carries `wire: {status, build}`, the health of the direct (browser-free) credits read, probed first with one GET and one POST to flow.google.com unless the direct read is off. `wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or `http_401` (Flow refused the saved session), `store_unreadable` (Chrome has the profile open, or it has no saved session), `disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), `proxy_configured`, `throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, `http_error`, `unparseable` or `unexpected`. With `accepted`, credit reads need no browser; any other status means they use the browser and does not change `status`, except `throttled`: the probe is skipped and the result is `status: throttled` with a retryable 429 `error` carrying `retry_after` seconds. `build` is Flow's build label when read, else null.",
       "inputSchema": {
         "properties": {
           "profile": {
@@ -1875,7 +1875,7 @@
     },
     {
       "name": "gflow_character_create",
-      "description": "Create a Flow CHARACTER from local image files: `image` is the portrait, `body_image` an optional body image, both paths on the machine running this MCP server. Nothing is generated: spends no credits and no image quota. Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait upload names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. Generating the face from a prompt is CLI-only (`gflow character create --face-prompt`).",
+      "description": "Create a Flow CHARACTER, from local image files or generated from prompts. Give exactly one portrait source: `image` (a path on the machine running this MCP server; `body_image` optional; nothing generated, no credits, no image quota) or `face_prompt` (`body_prompt` optional, a body and outfit description; Flow generates the images with its default model, spending image quota, never credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait request names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. The CLI's --model nanopro, --format-prompt and --locale are not available here. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, the CLI runs its labs path for a face prompt but this tool refuses (exit 11); under the default host setting a project Flow opens on labs.google is refused too.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -1887,8 +1887,16 @@
             "type": "string"
           },
           "image": {
-            "title": "Image",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image"
           },
           "body_image": {
             "anyOf": [
@@ -1901,6 +1909,30 @@
             ],
             "default": null,
             "title": "Body Image"
+          },
+          "face_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Prompt"
+          },
+          "body_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Body Prompt"
           },
           "voice": {
             "anyOf": [
@@ -1934,8 +1966,7 @@
         },
         "required": [
           "project",
-          "name",
-          "image"
+          "name"
         ],
         "title": "gflow_character_createArguments",
         "type": "object"

@@ -288,7 +288,9 @@ a pure function with all four states covered in
 **Rot vs. drift is decided by a second probe, not by error names.** When a tier
 fails for a reason other than a profile precondition, the canary re-runs
 `gflow auth status`. Session still valid ⇒ the failure is
-drift (`RED`); session now dead ⇒ genuine rot (`AUTH-EXPIRED`). The first live run
+drift (`RED`); session now dead ⇒ genuine rot (`AUTH-EXPIRED`). An exit 11 from
+`gflow auth status` (a held profile lock or another configuration error) is no verdict
+either way: before the run it makes the run `DEFERRED`, after it the run stays `RED`. The first live run
 proved why this matters: an `AuthExpiredError` on `project.createProject`
 *looked* exactly like session rot, but the session verified clean seconds later —
 so it was a real divergence between two auth surfaces, and a name-matching
@@ -304,7 +306,12 @@ failure.
 `DEFERRED` covers every run that **exercised nothing**: a held `ProfileLease`, a
 `ProfileEngineDowngradeError` (profile written by a newer Chromium than the bundled
 engine), a refused `--pull`, or a run where every selected test skipped. All fail
-before reaching Flow, so none can evidence drift.
+before reaching Flow, so none can evidence drift. Failures are judged per test from the
+JUnit: a run is `DEFERRED` only when every failing test stopped at a precondition, and any
+other failure makes it a verdict about Flow, with the precondition tests listed apart under
+**Not run (profile precondition)**. Only a `GREEN`, or a `RED` with no precondition test,
+updates the failure streak; a locked test is missing from the fingerprint, so comparing would
+reset the count and call an unchanged red new.
 
 Two subtleties, both found by council review and both regression-tested:
 
@@ -346,7 +353,9 @@ Windows, exit `0xC0000005`, an access violation) can end the session before pyte
 result, so the run has no counts. When pytest exits non-zero with no failing test recorded, the
 **Reason:** names the exit code, and a RED keeps the run's output, which holds pytest's
 faulthandler traceback, as `~/.gflow-canary/canary-red-<stamp>.log` (beside the `.xml` when
-one was written).
+one was written). Such a RED records no failing test, so like AUTH-EXPIRED and DEFERRED it
+leaves the streak state untouched: the next run still compares its failing set with the last
+run that recorded one.
 
 ### Scope
 
@@ -668,6 +677,18 @@ spending credits on every PR.
 This work is tracked in the project backlog.
 
 ---
+
+## Catalog sync on `flow.google.com` — `tests/e2e/test_data_sync_captions_e2e.py`
+
+`gflow data sync --names` syncs captions and presence from each project's `Zzl0ze` listing
+(#1815). The test reads one project's real listing, seeds an isolated catalog with nameless
+rows plus one id Flow cannot list, and checks the captions, the ghost mark and a no-op second
+run. Zero credits, no browser. It uses the same project variable as the migrated-host tests
+and skips without it:
+
+```bash
+GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_PROJECT=<project-uuid>     uv run pytest -m e2e_auth tests/e2e/test_data_sync_captions_e2e.py -v
+```
 
 ## Migrated host (`flow.google.com`) — `tests/e2e/test_migrated_host_e2e.py`
 

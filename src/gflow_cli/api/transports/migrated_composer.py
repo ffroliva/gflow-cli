@@ -68,6 +68,7 @@ from gflow_cli.api.transports._mc_common import (
     NAVIGATION_GRACE_S,
     SubmitWatch,
     _as_list_any,
+    _close_promo,
     _write_outcome_unknown,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -1008,6 +1009,67 @@ async def _confirmed_echo(page: Page, project_id: str, echoed: object, title: st
     return echoed
 
 
+#: Fill + Enter attempts when Flow discards the typed title before the Enter (#1867).
+RENAME_ATTEMPTS = 3
+#: How long an Enter may take to send o8DA4 before the edit counts as discarded (#1867).
+RENAME_SEND_WINDOW_S = 2.0
+
+
+async def _request_left(sent: SubmitWatch) -> bool:
+    """Did the watched request leave the page within :data:`RENAME_SEND_WINDOW_S`?"""
+    deadline = time.monotonic() + RENAME_SEND_WINDOW_S
+    while not sent.seen() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    return sent.seen()
+
+
+async def _type_title(page: Page, field: Any, title: str, project_id: str) -> None:
+    """Fill and Enter the title until an o8DA4 request leaves the page (#1867).
+
+    A reverted edit sends nothing, so it is typed again; once a request has left it never
+    is. No request after every attempt raises, so the caller reads the outcome back."""
+    target = MIGRATED_PROJECT_URL.format(project_id=project_id)
+    try:
+        with SubmitWatch(page, frozenset((RENAME_PROJECT_RPC,))) as sent:
+            for attempt in range(1, RENAME_ATTEMPTS + 1):
+                if attempt > 1:  # the promo that took focus may still be up
+                    if sent.seen():  # a late send: never write twice
+                        return
+                    promo = page.locator(PROMO_DIALOG_CLOSE).first
+                    if await promo.count():
+                        await _close_promo(promo)
+                _require_rename_page(page, target, project_id)
+                await field.fill(title, timeout=15_000)
+                _require_rename_page(page, target, project_id)
+                await field.press("Enter", timeout=15_000)
+                if await _request_left(sent):
+                    return  # the reply, or its loss, settles the rename from here
+                # #1867: focus left the field between fill and Enter (the promo or its
+                # close), Flow reverted the edit and Enter sent no o8DA4.
+                log.info(
+                    "migrated.project_title_edit_discarded",
+                    project_id=project_id,
+                    attempt=attempt,
+                )
+        # Nothing was sent, so no reply can come: settle by readback now, not in 120 s.
+        raise RpcResponseUnavailableError(
+            detail=(
+                f"{RENAME_PROJECT_RPC} request sent: no after {RENAME_ATTEMPTS} attempts; "
+                f"Flow reverted the typed title each time on {safe_page_url(page.url)}"
+            ),
+            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+            charged="no",
+        )
+    except PlaywrightTimeoutError as e:
+        raise UiSelectorDriftError(
+            detail=(
+                f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
+                f"visible but did not accept the new title on {safe_page_url(page.url)} "
+                "(host=migrated)"
+            ),
+        ) from e
+
+
 async def rename_project(
     page: Page,
     project_id: str,
@@ -1046,23 +1108,14 @@ async def rename_project(
         log.info("migrated.project_title_unchanged", project_id=project_id)
         return title
 
-    async def submit() -> None:
-        try:
-            _require_rename_page(page, target, project_id)
-            await field.fill(title, timeout=15_000)
-            _require_rename_page(page, target, project_id)
-            await field.press("Enter", timeout=15_000)
-        except PlaywrightTimeoutError as e:
-            raise UiSelectorDriftError(
-                detail=(
-                    f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
-                    f"visible but did not accept the new title on {safe_page_url(page.url)} "
-                    "(host=migrated)"
-                ),
-            ) from e
-
     try:
-        payload = await rpc_reply(page, RENAME_PROJECT_RPC, submit, timeout_s=timeout_s, write=True)
+        payload = await rpc_reply(
+            page,
+            RENAME_PROJECT_RPC,
+            lambda: _type_title(page, field, title, project_id),
+            timeout_s=timeout_s,
+            write=True,
+        )
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
         saved = await _recover_rename(
             page, project_id, title, original_error, allow_saved_title=allow_saved_title

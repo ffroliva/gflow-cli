@@ -89,13 +89,23 @@ def test_an_unwritable_canary_home_does_not_stop_the_publish(
 
 
 def test_a_dry_run_leaves_the_shared_history_alone(
-    canary: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    canary: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     """CANARY_HOME is shared by every checkout; a developer's dry run must not reset the nightly."""
     writes: list[str] = []
+    junit = tmp_path / "canary-junit.xml"
+    junit.write_text(
+        '<testsuites><testsuite tests="1" failures="1" errors="0" skipped="0">'
+        '<testcase classname="t" name="test_x"><failure>E   AssertionError</failure>'
+        "</testcase></testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(canary, "JUNIT_PATH", junit)
     monkeypatch.setattr(canary, "probe_auth", lambda profile: True)
     monkeypatch.setattr(canary, "run_tiers", lambda *a: (1, "E   AssertionError", 1.0))
-    monkeypatch.setattr(canary, "parse_junit", lambda path: (0, 1, 0, ("t.py::test_x",)))
     monkeypatch.setattr(canary, "rpc_drift_section", lambda write: "")
     monkeypatch.setattr(canary, "model_drift_section", lambda profile: "")
     monkeypatch.setattr(canary, "save_state", lambda *a, **k: writes.append("state"))
@@ -105,6 +115,30 @@ def test_a_dry_run_leaves_the_shared_history_alone(
     assert canary.main() == 0
     assert "[RED]" in capsys.readouterr().out
     assert writes == []
+
+
+def test_a_crashed_tier_leaves_the_streak_alone(
+    canary: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A crash records no test, so it says nothing about Flow; it must not reset the streak.
+
+    On 2026-12-07 pytest died with 0xC0000005 and the run wrote an empty fingerprint over the
+    previous night's, so the next red could no longer say whether its failing set changed.
+    """
+    writes: list[object] = []
+    monkeypatch.setattr(canary, "probe_auth", lambda profile: True)
+    monkeypatch.setattr(canary, "run_tiers", lambda *a: (0xC0000005, "Windows fatal", 1.0))
+    monkeypatch.setattr(canary, "JUNIT_PATH", tmp_path / "absent.xml")  # a crash writes none
+    monkeypatch.setattr(canary, "rpc_drift_section", lambda write: "")
+    monkeypatch.setattr(canary, "model_drift_section", lambda profile: "")
+    monkeypatch.setattr(canary, "preserve_evidence", lambda *a: None)
+    monkeypatch.setattr(canary, "load_state", lambda: {"fingerprint": "abc", "runs": 3})
+    monkeypatch.setattr(canary, "save_state", lambda state: writes.append(state))
+    monkeypatch.setattr(canary, "publish", lambda *a: writes.append(a[1]))
+    monkeypatch.setattr("sys.argv", ["run_canary.py", "--profile", "x", "--issue", "559"])
+
+    assert canary.main() == 0
+    assert writes == ["RED"]
 
 
 def test_publish_names_the_repository_so_it_works_outside_a_checkout(

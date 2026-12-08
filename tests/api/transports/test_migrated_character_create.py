@@ -511,6 +511,7 @@ class TestDriftBeforeTheCreate:
             await _create(_Page(), tmp_path)
         assert exit_code_for(exc.value) == 23
         assert "does not delete" not in (exc.value.remediation_hint or "")
+        assert exc.value.charged == "no"  # nothing left the page (PR #1887 review)
 
 
 class TestRouteNotFollowedAfterCreate:

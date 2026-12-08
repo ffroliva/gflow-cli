@@ -46,7 +46,7 @@ by construction, so Codex / Cursor / Aider / `agy` read exactly what Claude Code
 
 ## Project at a glance
 
-- Python CLI and MCP server for [Google Flow](https://labs.google/fx/tools/flow), built for automation: agents and harnesses generate on a user's own Flow account predictably and spend its credits along an accountable path, with the browser used only to mint the reCAPTCHA token (headless by default) where a request shape is measured — drives Veo (image-to-video, text-to-video) and Imagen (text-to-image) generations from the terminal by reverse-engineering Flow's private REST API at `aisandbox-pa.googleapis.com` — and, for accounts Google has moved to `flow.google.com`, that frontend's `batchexecute` wire (text-to-video, image-to-video from local `--initial-frame`/`--end-frame` files or captioned image UUIDs catalogued in the same `--project` (#1542), reference-to-video from local `--ref` files and/or a named character, and text-to-image/local-file or same-`--project` UUID image-to-image with `@Character` mentions by name, and a single-segment `video extend`, and `character list` / `show`, and `character create --image` from local files, and `character rm` (to Flow's Trash, #1445), and `image upload --project` (#1200), today — an agent-only composer, #799, takes text-to-image and text-to-video only; `GFLOW_CLI_FLOW_HOST`).
+- Python CLI and MCP server for [Google Flow](https://labs.google/fx/tools/flow), built for automation: agents and harnesses generate on a user's own Flow account predictably and spend its credits along an accountable path, with the browser used only to mint the reCAPTCHA token (headless by default) where a request shape is measured — drives Veo (image-to-video, text-to-video) and Imagen (text-to-image) generations from the terminal by reverse-engineering Flow's private REST API at `aisandbox-pa.googleapis.com` — and, for accounts Google has moved to `flow.google.com`, that frontend's `batchexecute` wire (text-to-video, image-to-video from local `--initial-frame`/`--end-frame` files or captioned image UUIDs catalogued in the same `--project` (#1542), reference-to-video from local `--ref` files and/or a named character, and text-to-image/local-file or same-`--project` UUID image-to-image (one UUID from another project goes by id over direct HTTP, #933) with `@Character` mentions by name, and a single-segment `video extend`, and `character list` / `show`, and `character create --image` from local files, and `character rm` (to Flow's Trash, #1445), and `image upload --project` (#1200), today — an agent-only composer, #799, takes text-to-image and text-to-video only; `GFLOW_CLI_FLOW_HOST`).
 - Python 3.11+ · `uv`-managed · `hatchling` builds · headless-mint direct HTTP plus Playwright Chrome UI transport · `pyright` strict · `ruff` · `pytest`.
 - Single-package modular monolith. Top-level modules under `src/gflow_cli/`: `_errors/` (the shared error classes; import them from `errors.py`), `api/`, `auth/`, `data/`, `mcp/`, `services/`, `tools/`, `ui/`, `worker/`, `browser_manager.py`, `cli.py`, `_cli_helpers.py`, `diagnostics.py`, `display_names.py`, `json_output.py`, `media.py`, `profile_lease.py`, `redaction.py`, `storage.py`, `winsec.py`, `_win_owner_only.py`, `cli_project.py`, `cli_cancel.py`, `cli_capabilities.py`, `cli_character.py`, `cli_credits.py`, `cli_data.py`, `cli_audio.py`, `cli_voice.py`, `cli_image.py`, `cli_image_params.py`, `cli_image_upload.py`, `cli_instructions.py`, `cli_media.py`, `cli_models.py`, `cli_movie.py`, `cli_run.py`, `cli_scene.py`, `cli_telemetry.py`, `cli_config.py`, `dotenv_file.py`, `telemetry_upload.py`, `cli_tools.py`, `cli_video.py`, `cli_video_captions.py`, `cli_video_edit.py`, `cli_video_extend.py`, `cli_video_reporting.py`, `cli_video_upscale.py`, `chain.py`, `chain_manifest.py`, `cli_doctor.py`, `cli_docs.py`, `cli_feedback.py`, `cli_gen.py`, `docs_catalog.py`, `cli_update.py`, `composition.py`, `config.py`, `errors.py`, `error_docs.py`, `file_integrity.py`, `flow_selectors/`, `update_check.py`, `exceptions.py`, `image_batch.py`, `movie_manifest.py`, `observability.py`, `paths.py`, `profile_store.py`, `refresh_resolver.py`, `telemetry.py`.
 - Command surface: `gflow auth` (login/status/renew/list/use/logout — `renew` refreshes saved sessions headlessly, no sign-in), `gflow credits` (user/list — Veo balance; read from flow.google.com's own balance reply, #795 — directly, with no browser, when the direct read is on (`GFLOW_CLI_WIRE_READS`; off by default on macOS, skipped while any proxy is configured) and the profile's saved session is accepted, otherwise in the profile's browser, #1229; read-only unless `--refresh`, which renews signed-out sessions first), `gflow voice` (`tts TEXT --out-file PATH`; sends text to Edge or Gemini TTS, no Flow credits) and `gflow audio` (`generate PLAN` generates the sound effects of a TOML plan through ElevenLabs (`ELEVENLABS_API_KEY`), keeps existing files unless `--force`, `--dry-run` needs no key, `--max-credits` caps the summed ElevenLabs cost, writes `manifest.json` with each sound's provenance; MCP twin `gflow_generate_audio`, #1797; `narrate` is deprecated), `gflow image` (t2i/i2i/batch/upload/upscale, and `generate` (alias `gen`), which resolves to t2i or i2i from the inputs), `gflow video` (t2v/i2v/r2v/chain/extend/edit/upscale/assemble/transcribe/captions, and `generate` (alias `gen`), which resolves to t2v/i2v/r2v from the inputs and refuses a frame plus `--ref` with exit 2 — `extend` continues an existing clip past Flow's 8s ceiling, server-seeded from the source so the join is continuous; `edit` edits an existing clip or local video with a prompt on flow.google.com (MCP twin `gflow_edit_video`); `assemble` joins local or locally catalogued clips with optional music/voiceover, credit-free, normalizing to the first clip's size and frame rate; `transcribe` exports SRT through a configured OpenAI-compatible endpoint; `captions` burns subtitles locally, credit-free; `upscale` exports to 4K (Ultra, spends credits), 1080p, 720p, or 270p GIF; no `batch` subcommand; loop `gflow video t2v`/`i2v` from the shell for generated multi-clip runs), `gflow character` (create/list/show/rm/voices — reusable project-scoped Flow Character entities), `gflow scene` (create/show — Add Clip / Scenes, with `create --out-file` for credit-free server-side extended video), `gflow instructions` (persistent Agent-Mode brief cards — add/list/enable/disable/rm/apply/toggle-mode, credits-free, `--project` required), `gflow movie` (run/template — multi-scene manifest pipeline; MCP twin `gflow_movie_run`, resumable by `run_id`, cap required, #1459), `gflow tools` (list/show/run — prompt-rewriting tools, also `--tool` on generation commands), `gflow data` (catalog queries and stats; `data media ID --check` reads Flow's own generation state and the local copy state without downloading or spending credits, MCP twin `gflow_check_media`; top-level aliases `gflow download` and `gflow generations list/show/purge`), `gflow media` (`trash ID --yes` / `restore ID` — move a generated item to Flow's Trash and back, 0 credits), `gflow telemetry` (on/off/status/show; uploads weekly usage totals after the notice), `gflow config` (list/get/set/unset/path — reads and writes the `.env` files gflow loads, `<home>/.env` and, with `--local`, `./.env`; validates as start-up does, masks secrets, `--show-origin` names where each value comes from; secrets come from a hidden prompt or `--stdin`, never argv; `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` run `gflow auth use` and `gflow telemetry on|off`; still runs when a bad `.env` value stops every other command, so it can repair it; MCP twin is the read-only resource `gflow://config`, writes are CLI-only), `gflow docs` (browse the bundled documentation — bare lists every topic, `gflow docs <topic>` prints one as Markdown, `gflow docs --search TERM` searches all of them; there are **no** `list`/`print`/`search` subcommands — read-only, offline; MCP twin is the resources `gflow://docs`, `gflow://docs/{topic}`, and `gflow://docs/{topic}/{section}` for published docs, while `--search` stays CLI-only), `gflow feedback` (`[INCIDENT_ID] [--json]` — drafts a GitHub issue from the newest local incident bundle: allow-listed metadata only, flag names never values, prints the body and a URL to the prefilled Bug report form, sends nothing and cannot file; unsafe id exit 2, no bundle exit 11 naming `GFLOW_CLI_INCIDENT_CAPTURE`; MCP twin `gflow_feedback` returns `{status, title, body, url}`, #1803), `gflow doctor` (read-only pre-flight diagnostic, exit 33 = findings present; `--composer PROJECT_ID` opts in to a browser read of which composer Flow serves, clicking nothing on the project page, MCP twin `gflow_doctor_composer`, #1386), `gflow update` (self-update through the installer that put it here — uv tool / pipx / pip; `--check` only reports; source installs refused, exit 11; deliberately no MCP twin), `gflow project`, `gflow models` (list/show — bare is `list`; plain `gflow models` already reads live retirement dates from Flow's `HTrJv` catalog once a day through the default profile (its cookies, no browser), with a 24 h per-profile snapshot and the static table as fallback; `--profile` picks another profile and `--refresh` forces a read; `provenance` is recorded in `--json`; a family whose date slot is absent or unreadable keeps the static date, while a slot Flow sends as a literal null withdraws it (no warning), so a retirement date can differ from the static table; `show <id> --json` is one `gflow_list_models` entry), `gflow --help --json` (the whole command tree as JSON, #1203), `gflow capabilities` (no call to Flow; yes/no/partial/unknown per capability; MCP twin is the resource `capabilities://self`, docs/CAPABILITIES.md), `gflow cancel <id>` (local abort of a queued job: queued or claimed-not-submitted -> `cancelled`, exit 0, nothing charged; already submitted by a gflow worker -> `abandoned`, exit 22, Flow cannot cancel it and may still charge it; MCP twin is the protocol method `tasks/cancel`), `gflow run` (JSON image-batch config; a row may generate from an earlier row with `"ref": "batch:N"`, referenced in place, no upload, or from a local image file, uploaded once per run), `gflow mcp` (run/setup — stdio MCP server), and `gflow serve` (Streamable HTTP at `/mcp`; `--transport sse` is deprecated; also an OpenAI-compatible `POST /v1/images/generations` and `POST /v1/images/edits` (image-to-image) over `gflow_generate_image`, Flow image models only, plus a static `GET /v1/models` listing them (#1365, #1830), `b64_json` responses, OpenAI-shaped errors, #1365).
@@ -61,8 +61,9 @@ In v0.115.0:
 - **Measured request shapes go over direct HTTP.** Chrome starts headless only to mint the
   reCAPTCHA token (text-to-image, image-to-image with one in-project reference or one
   saved character, `gflow run` image rows without a reference, text-to-video at measured settings,
-  image-to-video from a local start frame, a 1080p or 720p video upscale; `serve` and `mcp run` follow the same rules).
-  An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process.
+  image-to-video from a local start frame, a 1080p or 720p video upscale, a 2K image upscale; `serve` and `mcp run` follow the same rules).
+  An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process
+  (an image upscale retries headed under `auto`).
 - **Two project surfaces can skip the browser.** With `GFLOW_CLI_WIRE_WRITES=1` (off by
   default), a standalone `gflow project create` sends Flow's create RPC (`jHPbke`) with no
   browser when Flow accepts it, under the default `direct_http` transport unless
@@ -77,13 +78,20 @@ In v0.115.0:
   direct once the file is uploaded, launches headless under `auto`, including the UI fallback (measured, #1554).
 - **`image upload --project`** uploads into an existing project with the same write and follows the
   `image i2i --ref` row: headless under `auto`, by decision (#1200).
-- **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
-  two accounts while headed passed (#1554).
-- **`video upscale` of a catalogued clip** (a workflow id, 16:9 or 9:16, any model) goes over
-  direct HTTP: 1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original
-  and the 270p GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). 4K goes
-  direct by decision, not measured (no Ultra account); a credit cap or a refusal before acceptance
-  keeps it on the menu. Other clips drive the download menu headless at 720p / 270p / 4K (#1554).
+- **`image upscale` goes over direct HTTP:** `SPrCad` with a token minted headless (2K measured on
+  two accounts, 0 credits; 4K by decision, not measured, #1592). One account refuses a headless
+  token for it, in the page and direct alike, so under `auto` a refusal is retried once headed; the
+  download menu (headed) remains for the kill switch and a request that could not be sent.
+- **`video upscale` of a clip with a workflow id and a 16:9 or 9:16 aspect** (from the local
+  catalog, or else from the project listing `Zzl0ze`, read with no browser while the direct read is on)
+  goes over direct HTTP:
+  1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original and the 270p
+  GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). With
+  `GFLOW_CLI_WIRE_READS` on, the token-free reads (270p, the 720p original, an export Flow already
+  holds) run with **no browser at all**, from the saved cookies (measured on two accounts,
+  2026-12-08). 4K goes direct by decision, not measured (no Ultra account); a credit cap or a
+  refusal before acceptance keeps it on the menu, and so does a clip resolved from the listing. Other clips drive the download menu headless at
+  720p / 270p / 4K (#1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.
 - **`video r2v` from one local image** drives Flow's composer in a headless browser under `auto`
@@ -93,7 +101,8 @@ In v0.115.0:
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run` with characters or instruction cards, other r2v, edit, end-frame i2v,
   1080p menu upscale, scene/character create, instructions,
   credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
-  instructions, scenes or `character create --face-prompt` yet in either mode, #639/#1587). Each was measured in #1554;
+  instructions or scenes yet in either mode, #639; `character create --face-prompt` runs there in Flow's
+  character editor, headed, #1587). Each was measured in #1554;
   the agent-only composer, recognised only after the page loads, runs in the browser the command
   launched and is unmeasured headless (no account is served it, #799).
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
@@ -355,14 +364,26 @@ reason when whatever justified it changes.
 
 All AI agents and harnesses working on `gflow-cli` follow this standard 10-phase pipeline from issue discovery to public release:
 
+> **Plans, scenarios, specs and spike records stay out of the repository.** They are written
+> to `.local/plans/<date>-<slug>/` (`PLAN.md`, `SCENARIO.md`, `SPIKE.md`, specs) in the main
+> checkout. `.local/` is untracked and every worktree of the clone shares it. They are working
+> material, written for the session that produced them, not project documentation for an
+> outside reader. A finding that users or contributors need goes into the project document
+> it concerns (`docs/ARCHITECTURE.md`, `KNOWN_ISSUES.md`, a docstring), in formal prose.
+> Spike *scripts* (`scripts/dev/spike_*.py`) stay committed tooling. Committed files never
+> link into `.local/`. The files already tracked under `docs/superpowers/{plans,specs,spikes}/`
+> stay; adding one fails `scripts/ci/check_repo_hygiene.py` in CI and the local pre-commit
+> hook. This holds for every harness. Each skill below cites this paragraph instead of
+> restating it.
+
 | Phase | Skill / Command | Purpose | Output Artifact |
 |---|---|---|---|
-| 0. Spike | `/gflow:spike <question>` | Evidence from the live surface (DOM / network / HAR) whenever a claim of absence is in play | `scripts/dev/spike_*.py` + `docs/superpowers/spikes/<date>-<slug>.md` |
+| 0. Spike | `/gflow:spike <question>` | Evidence from the live surface (DOM / network / HAR) whenever a claim of absence is in play | `scripts/dev/spike_*.py` + `.local/plans/<date>-<slug>/SPIKE.md` (untracked) |
 | 1. Triage | `/gflow:issue-assessment <N>` | Read-only issue analysis & root cause hypothesis | `issue_assessment_<N>.md` |
 | 1b. Root cause | `superpowers:systematic-debugging` (the **Bug Lane**, [`skills/issue-resolve`](skills/issue-resolve/SKILL.md)) | Turn the triage *hypothesis* into a proven cause at `<file>:<line>`, then grep every caller so the fix lands at the root | Root cause + the callers it covers |
 | 2. Pre-Implementation | `/gflow:predict <proposal>` | Adversarial audit (D14 YAGNI, security, risks) | GO / CAUTION / STOP verdict |
 | 3. BDD Scaffolding | `/gflow:scenario <feature>` | Edge-case explorer & BDD Gherkin spec | `Scenario:` blocks + the binding its **surface** dictates: a browser-only scenario is tagged `@e2e @e2e_<tier>` and bound from `tests/e2e/`, everything else stays offline in `tests/features/` |
-| 4. Implementation Plan | `/gflow:plan <feature>` | Task-by-task atomic implementation plan | `docs/superpowers/plans/<date>-<slug>/PLAN.md` |
+| 4. Implementation Plan | `/gflow:plan <feature>` | Task-by-task atomic implementation plan | `.local/plans/<date>-<slug>/PLAN.md` (untracked) |
 | 5. Council Review | `/gflow:pr-council-review` / `llm-council` | Multi-dimensional audit across 6 core dimensions | Consensus verdict report |
 | 6. Task Execution | `/gflow:status` | Track unchecked tasks during TDD execution | Next unchecked task |
 | 7. Pre-Commit Quality | `/gflow:check` | The Impeccable Routine (hygiene, ruff, pyright, pytest) | All green local checks |
@@ -459,8 +480,8 @@ Both write to **gitignored** output — `scripts/dev/_spike_out/` and
 `scripts/dev/har-spike/artifacts/`. Captures carry Bearer tokens, cookies and prompts:
 `*.har` is gitignored repo-wide, and a capture must never be committed or pasted into an
 issue unredacted. Use `scripts/dev/har-spike/extract_har_summary.py` for the redacted
-summary that is meant to be shared, and read it before you post it. Findings belong in `docs/superpowers/spikes/`; the evidence
-that produced them stays local.
+summary that is meant to be shared, and read it before you post it. Findings go to `.local/plans/<date>-<slug>/SPIKE.md` (see
+§ Standard Workflow Sequence); the evidence that produced them stays local too.
 
 > **The harness is vendored in for discoverability, and that is the whole point.** It
 > lived in a sibling directory outside git until 2026-09-06. Being outside the repo, no

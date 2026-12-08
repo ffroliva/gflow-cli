@@ -201,10 +201,10 @@ issue as its input: step 0, then step 2 (predict); step 1 only when its "Runs wh
 | # | Skill | Runs when | Exit artifact |
 |---|---|---|---|
 | 0 | isolate and claim, as in [issue-resolve § 1](../issue-resolve/SKILL.md#1-isolate-and-claim), on a `feature/<slug>` branch off `origin/develop` | always | branch pushed; the issue claimed, when there is one |
-| 1 | [spike](../spike/SKILL.md) | the Flow surface's behaviour is unmeasured or an absence is claimed | `docs/superpowers/spikes/<date>-<slug>.md` |
+| 1 | [spike](../spike/SKILL.md) | the Flow surface's behaviour is unmeasured or an absence is claimed | `.local/plans/<date>-<slug>/SPIKE.md` (untracked) |
 | 2 | [predict](../predict/SKILL.md) | its own invocation list matches (a transport, auth, selectors, a schema, a CLI surface or exit-code change, an investigation-gated item) | GO / CAUTION (STOP ends the run) |
 | 3 | [scenario](../scenario/SKILL.md) | always | `Scenario:` blocks, bound per their surface |
-| 4 | [plan](../plan/SKILL.md) | always | `docs/superpowers/plans/<date>-<slug>/PLAN.md`, **approved by the maintainer** — the run pauses here for that approval |
+| 4 | [plan](../plan/SKILL.md) | always | `.local/plans/<date>-<slug>/PLAN.md` (untracked), **approved by the maintainer** — the run pauses here for that approval |
 | 5 | orchestrate *or* in-session | see below | every plan task checked |
 | 6 | [check](../check/SKILL.md) | always | all gates green |
 | 7 | [pr-council-review](../pr-council-review/SKILL.md) in branch mode (its § 8; `/gflow:branch-review` in Claude Code) | always; also `/code-review` and `/ponytail-review` at xhigh in fresh agents where the harness provides them | consensus GREEN on the current head; after fixing findings test first, the council runs again |
@@ -215,9 +215,11 @@ issue as its input: step 0, then step 2 (predict); step 1 only when its "Runs wh
 **Step 5 — execution.** When the plan has several independent tasks and the harness
 provides the `plan-orchestrator` and `execute-orchestrated` skills, hand the reviewed
 plan to `plan-orchestrator` (it builds the task ledger) and run it with
-`execute-orchestrated`. Before the handoff, commit the approved plan (its `## Task N`
-headings are the ledger's task list) and make it name the `feature/<slug>` branch of
-step 0 as its base, so the orchestrator integrates there and never into `develop`; the
+`execute-orchestrated`. The plan is not committed (rule paragraph in
+AGENTS.md § Standard Workflow Sequence): the ledger records its absolute path in `.local/plans/` and its
+hash, and its `## Task N` headings are the ledger's task list. A dispatched Codex worker
+reads only its own worktree, so copy the plan into that worktree's `.local/` before the
+dispatch. Make the plan name the `feature/<slug>` branch of step 0 as its base, so the orchestrator integrates there and never into `develop`; the
 final PR goes from that branch. Otherwise execute in this session, one task at a time from
 [status](../status/SKILL.md), each test first. Either way the plan is frozen: a task that
 cannot be done as written goes back to step 4, not into an improvised change.

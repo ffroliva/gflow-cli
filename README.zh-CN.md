@@ -33,6 +33,7 @@
 | `video i2v` | headless | **本地**起始帧，9:16，默认模型（Veo 3.1 Lite）或 `--model veo-lite`，不带 `--duration` / `--resolution`：已测量的图生视频键。EXIF 方向为四分之一圈旋转的 JPEG（竖拍的手机照片）走 UI 路径 |
 | `video generate` | headless | 解析为 `t2v` / `i2v` / `r2v`；适用解析后命令的规则 |
 | `video upscale` | headless | 本地媒体库中有 workflow id 且为 16:9 或 9:16 的片段，任意模型：1080p 和 720p 通过 Flow 的导出请求（令牌在浏览器中生成），720p 原片和 270p GIF 无需令牌直接读取。4K 按决定走同一路径，未测量（没有 Ultra 账号；消耗积分）；设置 `GFLOW_CLI_MAX_CREDITS` 时仍走菜单（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
+| `image upscale` | headless | 2K 通过 Flow 的放大请求完成，令牌在浏览器中生成；已在两个账户上测量，0 积分（[#1592](https://github.com/ffroliva/gflow-cli/issues/1592)）。拒绝无头令牌的账户会以有头模式重试一次。4K 按决定走同一路径（未测量） |
 | `video chain` | per clip | 每个片段都是已测量形态时走直接路径；只要有一个片段走 UI，整条链都以有头模式启动 |
 | `serve` | same rules | MCP 工具和 HTTP 端点与 CLI 完全相同地为每个请求选择路径；`browser_visibility` 是 `--browser-visibility` 的单次调用对应参数 |
 | `mcp run` | same rules | 同 `serve` |
@@ -57,11 +58,11 @@
 |---|---|---|
 | `auth login` | headed | 交互式登录；需要一次图形界面 |
 | `image batch` | headed | 常驻的 UI 批处理驱动编辑器；在 flow.google.com 账户上 gflow 暂时无法驱动（exit 36，[#639](https://github.com/ffroliva/gflow-cli/issues/639)） |
-| `image upscale --scale 2k` | headed | 在两个账户之一上，无头运行被判为异常活动而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)）；4K 同样 |
+| `image upscale` (menu) | headed | 在关闭开关、使用代理或直连请求未能发送时运行下载菜单（labs.google 改为从有头浏览器发送 `upsampleImage`）；在两个账户之一上，无头运行被拒而有头运行通过（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `movie run` (with characters or instruction cards) | headed | 角色和指令卡需在 Flow 界面中设置，尚未在无头模式下测量 |
 | agent-only composer | 沿用命令自身的启动方式（未测量） | 仅在页面加载后才能识别，因此沿用命令启动的浏览器；没有可用账号被分配到它（[#799](https://github.com/ffroliva/gflow-cli/issues/799)），因此无头模式尚未测量 |
 | `video r2v` (other shapes) | headed | 两张及以上参考图、已存素材、角色或 `@` 提及尚未在无头模式下测量 |
-| `video edit` | headed | 在 flow.google.com 账户上，按媒体 ID 编辑已有片段时在任一模式下均以退出码 23 结束（[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；本地片段在 2026-12-01 的 $0 e2e 中到达已校验的 `jIps6` 请求（提交被中止）；无头模式尚未测量 |
+| `video edit` | headed | 在 flow.google.com 账户上，编辑驱动程序会到达已校验的 `jIps6` 请求（提交被中止）：按媒体 ID 编辑已有片段时，在 $0 e2e 中以有头模式、在 $0 spike 中以无头模式验证；本地片段仅在 $0 e2e 中以有头模式验证（2026-12-08，[#1605](https://github.com/ffroliva/gflow-cli/issues/1605)）；计费的无头编辑尚未测量 |
 | `video i2v --end-frame` | headed | 不是已测量的形态；一次计费的无头运行被拒绝，而有头运行完成（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 | `video upscale --scale 1080p` (menu) | headed | 直连行未覆盖的片段的 1080p 驱动下载菜单；未测量无头运行 |
 | `scene create` | headed | 场景在 UI 中构建 |
@@ -84,7 +85,7 @@
 | `audio narrate` (deprecated) | none | 调用已配置的文字转语音服务 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
-| `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
+| `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，以及媒体标题与存在状态，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)、[#1815](https://github.com/ffroliva/gflow-cli/issues/1815)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
 | `telemetry status` | none | 本地设置和每周一次上传（所有 `telemetry` 子命令） |
 | `update` | none | 运行安装程序 |
 | `models list` | none | 静态模型目录（`models show` 同样） |
@@ -92,6 +93,7 @@
 | `cancel` | none | 本地任务队列 |
 | `auth renew` | none or headless | 以无头方式刷新已保存的会话，无需登录 |
 | `credits user` | none or headless | 已保存的会话被接受时直接读取；否则在该配置文件的浏览器中读取（`credits list` 同样） |
+| `video upscale` | none, else as above | 270p GIF、720p 原始文件和 Flow 已有的导出文件用已保存的会话直接读取；需要令牌的操作以无头模式运行；任何读取失败（包括限流）时同样如此（[#1554](https://github.com/ffroliva/gflow-cli/issues/1554)） |
 
 Flow 以异常活动为由拒绝的直接提交，会从一个新的无头浏览器**重试一次**；第二次拒绝即为最终结果，只有设置了 `--browser-visibility headed`（或 `GFLOW_CLI_BROWSER_VISIBILITY=headed`）时才会打开有头窗口。已在 Windows 上测量；macOS 和 Linux 尚未测量。路由规则以及强制走 UI 路径的条件见 [BROWSER_MODES](docs/BROWSER_MODES.md)。
 
@@ -419,7 +421,7 @@ gflow CLI / MCP server
    └─ other surfaces  ─→ headed Chrome drives Flow's interface (ui_automation)    ─→ Flow
 ```
 
-**当前传输方式：** 对已测量的请求形态，gflow-cli 只为生成 reCAPTCHA 令牌而以无头模式启动 Chrome，然后通过直接 HTTP 把请求发送给 Flow：文生图、带一张同项目参考图或一个已保存角色的图生图、`gflow run` 中不带参考图的图片行、在已测量设置下的文生视频、基于本地首帧的图生视频，以及 1080p 视频放大。`gflow serve` 和 `gflow mcp run` 遵循相同规则。Flow 会把部分提交判定为异常活动而拒绝，且不计费；这种拒绝会从一个新的无头浏览器进程重试一次。`GFLOW_CLI_BROWSER_VISIBILITY`（`auto`、`headless`、`headed`；默认 `auto`）或 `--browser-visibility headed` 可显示窗口。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；证据见[直接视频与无头令牌实测](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)（[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)）。v0.108.0 之前的工作方式只在一处记录：[ARCHITECTURE § Before v0.108.0](docs/ARCHITECTURE.md#before-v01080-a-headed-browser-for-generation)。
+**当前传输方式：** 对已测量的请求形态，gflow-cli 只为生成 reCAPTCHA 令牌而以无头模式启动 Chrome，然后通过直接 HTTP 把请求发送给 Flow：文生图、带一张同项目参考图或一个已保存角色的图生图、`gflow run` 中不带参考图的图片行、在已测量设置下的文生视频、基于本地首帧的图生视频、1080p 视频放大，以及 2K 图片放大。`gflow serve` 和 `gflow mcp run` 遵循相同规则。Flow 会把部分提交判定为异常活动而拒绝，且不计费；这种拒绝会从一个新的无头浏览器进程重试一次（在 `auto` 下，图片放大改用有头浏览器重试）。`GFLOW_CLI_BROWSER_VISIBILITY`（`auto`、`headless`、`headed`；默认 `auto`）或 `--browser-visibility headed` 可显示窗口。逐命令列表见 [BROWSER_MODES](docs/BROWSER_MODES.md)；证据见[直接视频与无头令牌实测](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)（[#1371](https://github.com/ffroliva/gflow-cli/issues/1371)）。v0.108.0 之前的工作方式只在一处记录：[ARCHITECTURE § Before v0.108.0](docs/ARCHITECTURE.md#before-v01080-a-headed-browser-for-generation)。
 
 **两个 Flow 前端：** Google 正在把账号从 `labs.google` 迁移到 `flow.google.com`（[#639](https://github.com/ffroliva/gflow-cli/issues/639)）。两者是同一个产品，但界面组件库和通信协议不同（使用 `batchexecute` 而不是 `aisandbox-pa`）。flow.google.com 驱动支持：
 

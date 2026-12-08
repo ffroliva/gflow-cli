@@ -193,9 +193,23 @@ session verifies, the CLI compares the verified email against `--account`
 mismatch — including when no verified email was recorded at all, since an
 identity assertion that cannot read the identity must not pass.
 
-A mismatch means the profile now holds the *other* account's session: re-run
-`gflow auth login --profile <name> --account <email>` while signed in as the
-required account.
+A mismatch means the profile now holds the *other* account's session, so the
+CLI also marks the profile (a `.gflow_account_mismatch` file in its directory
+naming the required account). While the mark is there, every command and MCP
+tool that generates, edits, reads or renews with the profile refuses it with the
+same exit 38 before reading its cookies or opening a browser, so the wrong account
+is never billed. `gflow auth status` and the MCP `gflow_auth_status` report the
+mark (exit 38, the `flow-account-chooser` error) without probing the session, and
+`gflow doctor` warns about it (exit 33). `gflow models` is the one reader that does
+not refuse: it falls back to its saved snapshot or the built-in table, because the
+model catalog does not depend on the account.
+
+Re-run `gflow auth login --profile <name> --account <email>` while signed in as
+the required account. A login clears the mark only once the profile holds the
+account the mark names, or the account a new `--account` asserts; a plain
+`gflow auth login` that signs in as someone else keeps the mark and exits 38 again.
+If the mark cannot be written (a read-only profile directory), the login still
+exits 38.
 
 #### `--browser [auto|chrome|internal]`
 

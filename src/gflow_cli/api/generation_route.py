@@ -47,7 +47,9 @@ __all__ = [
     "Route",
     "VideoWireTarget",
     "choose_image_route",
+    "choose_image_upscale_route",
     "choose_upscale_route",
+    "direct_upscale_allowed",
     "choose_video_route",
     "direct_can_serve",
     "is_bare_t2v",
@@ -105,6 +107,9 @@ VIDEO_RESOLUTION_ENUMS: dict[int, str] = {4: "360p"}
 #: 1080p, 720p and 270p were measured (spike 2026-12-07); 4K (billed, Ultra only) goes direct
 #: by decision, unmeasured, unless a credit cap needs the menu's quote.
 DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
+#: Image upscale scales sent over direct HTTP (``SPrCad``) on flow.google.com. 2K was
+#: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, unmeasured.
+DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
 UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 
@@ -112,8 +117,9 @@ UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
 def direct_can_serve(request: GenerateImageRequest) -> bool:
     """True only for an image request whose every wire slot is measured.
 
-    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one in-project reference or one
-    named character (count 1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
+    T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, or one reference (a captioned
+    in-project image, or any image outside the project, #933) or one named character (count
+    1-4). HARBOR_SEAL and GEM_PIX_2 were measured only as portrait
     text-to-image with count 1.
     """
     return (
@@ -145,7 +151,13 @@ def _references_measured(request: GenerateImageRequest) -> bool:
     if not request.refs:
         return True
     (ref, *more) = request.refs
-    return not more and ref.in_project and bool(ref.display_name) and not ref.local_path
+    if more:
+        return False
+    if not ref.in_project:
+        # Flow's ogiZ0b references an image of another project, or one gflow never
+        # catalogued, by its media id alone (#933, measured); the UI picker cannot.
+        return True
+    return bool(ref.display_name) and not ref.local_path
 
 
 def _characters_measured(request: GenerateImageRequest) -> bool:
@@ -334,6 +346,18 @@ def catalog_workflow_id(row: object) -> str | None:
     return _read_catalog_field(row, "workflow_id", "flow_workflow_id")
 
 
+def direct_upscale_allowed(
+    scale: str, *, flow_host: str, proxy_configured: bool, credit_capped: bool
+) -> bool:
+    """Whether the scale, host, proxy and credit cap allow a direct video upscale at all,
+    whatever the clip."""
+    return (
+        scale in DIRECT_UPSCALE_SCALES
+        and not (scale == "4k" and credit_capped)
+        and _is_environment_supported(flow_host=flow_host, proxy_configured=proxy_configured)
+    )
+
+
 def choose_upscale_route(
     scale: str,
     catalog_row: object | None,
@@ -344,15 +368,26 @@ def choose_upscale_route(
 ) -> Route:
     """Decide whether a video upscale request can be served directly over HTTP.
 
-    A capped 4K goes to the menu, whose item carries the quote the cap is checked against.
+    A capped 4K goes to the menu, whose item carries the quote the cap is checked against. So
+    does a 4K of a clip resolved from Flow's listing (``source: listing``): the check for an
+    existing export keys on the unmeasured 4K id, and would miss a 4K the menu made.
     """
+    allowed = direct_upscale_allowed(
+        scale, flow_host=flow_host, proxy_configured=proxy_configured, credit_capped=credit_capped
+    )
     direct = (
-        scale in DIRECT_UPSCALE_SCALES
-        and not (scale == "4k" and credit_capped)
-        and catalog_row is not None
-        and _is_environment_supported(flow_host=flow_host, proxy_configured=proxy_configured)
+        allowed
         and catalog_workflow_id(catalog_row) is not None
         and upscale_aspect_slot(catalog_row) is not None
+        and not (scale == "4k" and _catalog_value(catalog_row, "source") == "listing")
+    )
+    return Route.DIRECT if direct else Route.UI
+
+
+def choose_image_upscale_route(scale: str, *, flow_host: str, proxy_configured: bool) -> Route:
+    """Decide whether an image upscale goes over direct HTTP; it needs no catalog row."""
+    direct = scale in DIRECT_IMAGE_UPSCALE_SCALES and _is_environment_supported(
+        flow_host=flow_host, proxy_configured=proxy_configured
     )
     return Route.DIRECT if direct else Route.UI
 

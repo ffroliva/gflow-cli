@@ -715,6 +715,8 @@ class GenerationSurface(WorkspaceSurface):
     ) -> list[GeneratedImage]:
         """A direct-capable transport, through the refusal retry loop (Task 13)."""
 
+        from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
+
         def transport() -> DirectImages:
             return cast("DirectImages", self.transport)  # re-read: a relaunch replaces it
 
@@ -734,6 +736,9 @@ class GenerationSurface(WorkspaceSurface):
             ),
             on_checkpoint=on_checkpoint,
             observe=lambda images, retried: [self._observed(i, retried) for i in images],
+            no_ui_fallback=(
+                direct_route.direct_only_refusal if direct_route.direct_only(request) else None
+            ),
         )
 
     async def _drive_image_generation(
