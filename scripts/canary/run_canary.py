@@ -90,6 +90,12 @@ NUL_SEP = chr(0)
 # cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
 _TIER_TIMEOUT_S = 100 * 60
 _TIMEOUT_MARK = "CanaryTimeout"
+#: `gflow auth status` exit code for a ConfigurationError (ProfileLockedError included).
+_NO_AUTH_VERDICT_RC = 11
+_LOCKED_NOTE = (
+    "`gflow auth status` exited 11: the profile is locked by another process or "
+    "misconfigured, so the session was never read and no test ran"
+)
 
 # Tiers that drive a REAL generation against the live account. #502 is explicit that
 # they stay manual; relying on the default value of --markers is not enforcement.
@@ -156,6 +162,7 @@ def classify(
     auth_ok_after: bool | None = None,
     passed: int = 1,
     real_failures: tuple[str, ...] = (),
+    precondition_failures: tuple[str, ...] = (),
 ) -> str:
     """Pure verdict function — the only place a state is decided.
 
@@ -163,9 +170,10 @@ def classify(
     ``auth_ok_after`` is None when no post-probe was needed (nothing failed).
     ``passed`` defaults to 1 so callers testing only the failure arms need not
     supply it; the zero case is what the green arm guards against.
-    ``real_failures`` are the failing tests that did NOT stop at a profile precondition
-    (``split_failures``). Any one of them makes the run a verdict about Flow: on
-    2026-12-08 six lock failures demoted nine real ones to DEFERRED (#559).
+    ``real_failures`` / ``precondition_failures`` split the failing tests by whether they
+    stopped at a profile precondition (``parse_junit``). Any real one makes the run a verdict
+    about Flow: on 2026-12-08 six lock failures demoted nine real ones to DEFERRED (#559).
+    With no JUnit both are empty and the output decides.
 
     Session rot is distinguished from drift by **re-probing after the run**, not
     by pattern-matching error names. An ``AuthExpiredError`` from the aisandbox
@@ -181,7 +189,7 @@ def classify(
         return AUTH_EXPIRED
     if pytest_rc == 0:
         return GREEN if passed > 0 else DEFERRED
-    if is_precondition_failure(failure_text) and not real_failures:
+    if not real_failures and (precondition_failures or is_precondition_failure(failure_text)):
         return DEFERRED
     if auth_ok_after is False:
         # Healthy at the start and not now: genuine rot.
@@ -282,22 +290,31 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
     return env
 
 
-def probe_auth(profile: str) -> bool:
+def probe_auth(profile: str) -> bool | None:
     """`gflow auth status` probes the Flow session endpoint — no credits.
 
     A failed probe gets one headless `gflow auth renew` and a second probe before it counts
     as expired: on 2026-10-22..24 a stale-but-renewable denon82 session read AUTH-EXPIRED
     three nights running, and nothing short of a human re-login would have cleared it.
+
+    None means no verdict: exit 11 is a ConfigurationError (a held profile lock among them),
+    raised before the session is read, and a renew would stop at the same place.
     """
 
-    def status() -> bool:
+    def status() -> int:
         cmd = [sys.executable, "-m", "gflow_cli", "auth", "status", "--profile", profile]
-        return _run(cmd).returncode == 0
+        return _run(cmd).returncode
 
-    if status():
+    rc = status()
+    if rc == 0:
         return True
+    if rc == _NO_AUTH_VERDICT_RC:
+        return None
     _run([sys.executable, "-m", "gflow_cli", "auth", "renew", "--profile", profile])
-    return status()
+    rc = status()
+    if rc == _NO_AUTH_VERDICT_RC:
+        return None
+    return rc == 0
 
 
 def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, float]:
@@ -355,60 +372,43 @@ def run_note(state: str, rc: int, output: str, failed: int = 1) -> str:
     return ""
 
 
-def parse_junit(path: Path) -> tuple[int, int, int, tuple[str, ...]]:
-    """Return (passed, failed, skipped, failing_test_names) from the JUnit XML."""
-    if not path.exists():
-        return 0, 0, 0, ()
+def parse_junit(
+    path: Path,
+) -> tuple[int, int, int, tuple[str, ...], tuple[str, ...]]:
+    """Return (passed, failed, skipped, real_failing, precondition_failing) from the JUnit.
+
+    Failing tests are judged per test case: a name is real if ANY of its cases failed for a
+    reason other than a raised profile precondition, so one locked parametrization cannot
+    hide its sibling's regression. A missing or truncated JUnit is no result.
+    """
     try:
         root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
-    except ET.ParseError:  # truncated by a crash mid-write: treat as no result
-        return 0, 0, 0, ()
+    except (OSError, ET.ParseError):  # absent, or truncated by a crash mid-write
+        return 0, 0, 0, (), ()
     total = failures = errors = skipped = 0
-    failing: list[str] = []
+    real: dict[str, None] = {}
+    precondition: dict[str, None] = {}
     for suite in root.iter("testsuite"):
         total += int(suite.get("tests", 0))
         failures += int(suite.get("failures", 0))
         errors += int(suite.get("errors", 0))
         skipped += int(suite.get("skipped", 0))
         for case in suite.iter("testcase"):
-            if case.find("failure") is not None or case.find("error") is not None:
-                # Test NAMES are publishable; the parametrize id is NOT a name.
-                # pytest embeds raw param values in `name`, so a case id built
-                # from a profile directory would carry an absolute filesystem
-                # path — or an email, or a prompt — straight into a public issue.
-                # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
-                # test findable and closes the channel entirely.
-                failing.append(_case_name(case))
+            # Test NAMES are publishable; the parametrize id is NOT a name.
+            # pytest embeds raw param values in `name`, so a case id built
+            # from a profile directory would carry an absolute filesystem
+            # path — or an email, or a prompt — straight into a public issue.
+            # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
+            # test findable and closes the channel entirely.
+            name = f"{case.get('classname', '')}::{case.get('name', '').split('[', 1)[0]}"
+            for problem in (*case.findall("failure"), *case.findall("error")):
+                if is_precondition_failure(problem.text or ""):
+                    precondition[name] = None
+                else:
+                    real[name] = None
     failed = failures + errors
-    return total - failed - skipped, failed, skipped, tuple(dict.fromkeys(failing))
-
-
-def _case_name(case: ET.Element) -> str:
-    base = case.get("name", "").split("[", 1)[0]
-    return f"{case.get('classname', '')}::{base}"
-
-
-def split_failures(path: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """(real, precondition) failing test names, judged per test case from the JUnit.
-
-    A name is real if ANY of its cases failed for a reason other than a raised profile
-    precondition, so one locked parametrization cannot hide its sibling's regression.
-    A missing or truncated JUnit gives ((), ()), and ``classify`` falls back to the output.
-    """
-    try:
-        root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
-    except (OSError, ET.ParseError):
-        return (), ()
-    real: dict[str, None] = {}
-    precondition: dict[str, None] = {}
-    for case in root.iter("testcase"):
-        for problem in (*case.findall("failure"), *case.findall("error")):
-            name = _case_name(case)
-            if is_precondition_failure(problem.text or ""):
-                precondition[name] = None
-            else:
-                real[name] = None
-    return tuple(real), tuple(n for n in precondition if n not in real)
+    pre_only = tuple(n for n in precondition if n not in real)
+    return total - failed - skipped, failed, skipped, tuple(real), pre_only
 
 
 def preserve_evidence(stamp: str, output: str = "") -> Path | None:
@@ -666,18 +666,19 @@ def main() -> int:
     output = ""
     if refused:
         result = Result(state=DEFERRED, note=refused)
-    elif probe_auth(args.profile):
+    elif (auth_ok := probe_auth(args.profile)) is None:
+        result = Result(state=DEFERRED, note=_LOCKED_NOTE)
+    elif auth_ok:
         rc, output, secs = run_tiers(args.profile, args.markers, args.project)
-        passed, failed, skipped, _ = parse_junit(JUNIT_PATH)
         # The Failing list and the streak fingerprint are the tests that reached Flow.
-        real, precondition = split_failures(JUNIT_PATH)
+        passed, failed, skipped, real, precondition = parse_junit(JUNIT_PATH)
         # Re-probe only when something failed and it was not ONLY a profile
         # precondition: the post-probe separates session rot from real
         # divergence, and it costs ~45s we should not spend on a green.
         after: bool | None = None
-        if rc != 0 and (real or not is_precondition_failure(output)):
+        if rc != 0 and (real or not (precondition or is_precondition_failure(output))):
             after = probe_auth(args.profile)
-        state = classify(True, rc, output, after, passed, real)
+        state = classify(True, rc, output, after, passed, real, precondition)
         note = run_note(state, rc, output, failed)
         result = Result(state, passed, failed, skipped, secs, real, note, precondition)
     else:
@@ -693,8 +694,12 @@ def main() -> int:
     # untouched rather than reset it — otherwise one night with Chrome open erases
     # the fact that a red has been standing for a week. A RED with no failing test is a
     # crashed tier (#559, 2026-12-07): it recorded no result, so it learned nothing either.
+    # A RED with a locked test cannot say whether the set changed: the locked test is
+    # missing from the fingerprint, so comparing would reset the count and call it new.
     streak_note = ""
-    if result.state == GREEN or result.failing:
+    if result.state == GREEN or (
+        result.state == RED and result.failing and not result.precondition
+    ):
         state, streak_note = continuity(load_state(), result.failing)
         if not args.dry_run:
             save_state(state)

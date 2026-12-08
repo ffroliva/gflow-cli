@@ -124,7 +124,7 @@ def test_parse_junit_counts_and_names(tmp_path) -> None:
         "</testsuite></testsuites>",
         encoding="utf-8",
     )
-    passed, failed, skipped, failing = parse_junit(xml)
+    passed, failed, skipped, failing, _ = parse_junit(xml)
     assert (passed, failed, skipped) == (1, 1, 1)
     assert failing == ("tests.e2e.test_a::test_bad",)
 
@@ -136,7 +136,7 @@ def test_parse_junit_missing_file_is_empty_not_an_error(tmp_path) -> None:
     working directory would send this down the parse branch and pass for the
     wrong reason.
     """
-    assert parse_junit(tmp_path / "absent.xml") == (0, 0, 0, ())
+    assert parse_junit(tmp_path / "absent.xml") == (0, 0, 0, (), ())
 
 
 def test_engine_downgrade_is_deferred_not_red() -> None:
@@ -227,7 +227,7 @@ def test_a_truncated_junit_reads_as_no_result(tmp_path) -> None:
 
     junit = tmp_path / "canary-junit.xml"
     junit.write_text("<testsuites><testsuite tests=", encoding="utf-8")
-    assert run_canary.parse_junit(junit) == (0, 0, 0, ())
+    assert run_canary.parse_junit(junit) == (0, 0, 0, (), ())
 
 
 def test_main_reports_a_crash_and_keeps_its_output(tmp_path, monkeypatch) -> None:
@@ -315,7 +315,7 @@ def test_parametrize_ids_never_reach_the_published_body(tmp_path) -> None:
         "</testsuite></testsuites>",
         encoding="utf-8",
     )
-    _, _, _, failing = parse_junit(xml)
+    _, _, _, failing, _ = parse_junit(xml)
     body = render(Result(RED, 0, 1, 0, 1.0, failing), "abc1234", "e2e_auth", "2026-08-21")
     assert "profile_denon82" not in body
     assert "secret traceback" not in body
@@ -334,7 +334,7 @@ def test_parse_junit_counts_error_elements(tmp_path) -> None:
         "</testsuite></testsuites>",
         encoding="utf-8",
     )
-    passed, failed, skipped, failing = parse_junit(xml)
+    passed, failed, skipped, failing, _ = parse_junit(xml)
     assert (passed, failed, skipped) == (1, 1, 0)
     assert failing == ("t::boom",)
 
@@ -351,7 +351,7 @@ def test_parse_junit_aggregates_multiple_suites(tmp_path) -> None:
         "</testsuites>",
         encoding="utf-8",
     )
-    passed, failed, _, failing = parse_junit(xml)
+    passed, failed, _, failing, _ = parse_junit(xml)
     assert (passed, failed) == (2, 1)
     assert failing == ("a::bad",)
 
@@ -566,11 +566,10 @@ def _mixed_junit(tmp_path: Path) -> Path:
     return xml
 
 
-def test_split_failures_separates_profile_preconditions_per_test(tmp_path: Path) -> None:
+def test_parse_junit_separates_profile_preconditions_per_test(tmp_path: Path) -> None:
     """Classified per test case, not over the whole output; a name with one real case is real."""
-    from scripts.canary.run_canary import split_failures
-
-    real, precondition = split_failures(_mixed_junit(tmp_path))
+    passed, failed, _, real, precondition = parse_junit(_mixed_junit(tmp_path))
+    assert (passed, failed) == (1, 4)
     assert real == ("tests.e2e.test_up::test_drift", "tests.e2e.test_win::test_place")
     assert precondition == ("tests.e2e.test_lock::test_locked",)
 
@@ -587,28 +586,119 @@ def test_only_lock_failures_stay_deferred() -> None:
     assert classify(True, 1, _LOCK_CASE_TEXT, real_failures=()) == DEFERRED
 
 
-def test_main_reports_real_failures_and_notes_preconditions_apart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_junit_of_only_preconditions_is_deferred_whatever_the_output_says() -> None:
+    """The JUnit is the per-test record; the output may not carry the raised line."""
+    locked = ("tests.e2e.test_lock::test_locked",)
+    assert classify(True, 1, "", real_failures=(), precondition_failures=locked) == DEFERRED
+
+
+def _run_main(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    junit: Path,
+    probes: list[bool | None],
+) -> tuple[list[tuple[str, str]], list[object]]:
+    """main() against a JUnit under tmp_path; returns (published (state, body), saved states)."""
     from scripts.canary import run_canary
 
     published: list[tuple[str, str]] = []
-    monkeypatch.setattr(run_canary, "JUNIT_PATH", _mixed_junit(tmp_path))
+    saved: list[object] = []
+    answers = iter(probes)
+    monkeypatch.setattr(run_canary, "JUNIT_PATH", junit)
     monkeypatch.setattr(run_canary, "CANARY_HOME", tmp_path / "home")
-    monkeypatch.setattr(run_canary, "probe_auth", lambda _p: True)
+    monkeypatch.setattr(run_canary, "probe_auth", lambda _p: next(answers))
     monkeypatch.setattr(run_canary, "run_tiers", lambda *_a: (1, _LOCK_CASE_TEXT, 1.0))
-    monkeypatch.setattr(run_canary, "load_state", lambda: {})
-    monkeypatch.setattr(run_canary, "save_state", lambda _s: None)
+    monkeypatch.setattr(run_canary, "load_state", lambda: {"fingerprint": "abc", "runs": 3})
+    monkeypatch.setattr(run_canary, "save_state", saved.append)
+    monkeypatch.setattr(run_canary, "preserve_evidence", lambda *_a: None)
     monkeypatch.setattr(run_canary, "rpc_drift_section", lambda write=False: "")
     monkeypatch.setattr(run_canary, "model_drift_section", lambda _p: "")
     monkeypatch.setattr(
         run_canary, "publish", lambda _i, state, body, *_a: published.append((state, body))
     )
-    monkeypatch.setattr("sys.argv", ["run_canary", "--profile", "p", "--dry-run"])
-
+    monkeypatch.setattr("sys.argv", ["run_canary", "--profile", "p", "--issue", "559"])
     assert run_canary.main() == 0
+    return published, saved
+
+
+def _drift_junit(tmp_path: Path) -> Path:
+    xml = tmp_path / "drift.xml"
+    xml.write_text(
+        '<?xml version="1.0"?><testsuites><testsuite tests="1" failures="1" errors="0" '
+        'skipped="0"><testcase classname="tests.e2e.test_up" name="test_drift">'
+        f'<failure message="drift">{_DRIFT_CASE_TEXT}</failure></testcase>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    return xml
+
+
+def test_main_reports_real_failures_and_notes_preconditions_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published, _ = _run_main(tmp_path, monkeypatch, _mixed_junit(tmp_path), [True, True])
     state, body = published[0]
     assert state == RED
     failing, _, noted = body.partition("**Not run (profile precondition):**")
     assert "test_up::test_drift" in failing and "test_win::test_place" in failing
     assert "test_lock::test_locked" in noted and "test_lock::test_locked" not in failing
+
+
+def test_a_red_with_a_locked_test_leaves_the_streak_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The locked test drops out of the fingerprint, so a streak update would reset the count
+    and call an unchanged red 'new'. The run cannot say whether the set changed."""
+    published, saved = _run_main(tmp_path, monkeypatch, _mixed_junit(tmp_path), [True, True])
+    assert published[0][0] == RED
+    assert saved == []
+    assert "changed" not in published[0][1].lower()
+
+
+def test_an_auth_expired_run_with_failures_leaves_the_streak_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Session rot learned nothing about Flow, whatever tests it failed."""
+    published, saved = _run_main(tmp_path, monkeypatch, _drift_junit(tmp_path), [True, False])
+    assert published[0][0] == AUTH_EXPIRED
+    assert saved == []
+
+
+def test_a_locked_post_probe_does_not_turn_a_red_into_auth_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """probe_auth answers None when the profile is locked: no verdict about the session."""
+    published, _ = _run_main(tmp_path, monkeypatch, _drift_junit(tmp_path), [True, None])
+    assert published[0][0] == RED
+
+
+def test_a_locked_pre_probe_is_deferred_not_auth_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published, saved = _run_main(tmp_path, monkeypatch, tmp_path / "absent.xml", [None])
+    state, body = published[0]
+    assert state == DEFERRED
+    assert "locked" in body
+    assert saved == []
+
+
+def test_probe_auth_reads_exit_11_as_no_verdict_and_does_not_renew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`gflow auth status` exits 11 (ConfigurationError, including ProfileLockedError) when it
+    cannot open the profile; that says nothing about the session, and renew would hit the
+    same lock."""
+    from scripts.canary import run_canary
+
+    calls: list[str] = []
+
+    class _Proc:
+        returncode = 11
+
+    def fake_run(cmd: list[str], **_k: object) -> _Proc:
+        calls.append(cmd[4])
+        return _Proc()
+
+    monkeypatch.setattr(run_canary, "_run", fake_run)
+    assert run_canary.probe_auth("p") is None
+    assert calls == ["status"]
