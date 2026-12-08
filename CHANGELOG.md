@@ -179,6 +179,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Flow's "What's new" changelog dialog no longer blocks uploads and other clicks on
+  flow.google.com ([#1933](https://github.com/ffroliva/gflow-cli/issues/1933)).** Flow shows
+  the dialog once per account for each release, and it can open after the editor is ready,
+  after the one-shot dismissal has looked. Its backdrop then took the click on the toolbar
+  Add media button, and `image upload --project`, `image i2i --ref <file>` and the local-file
+  video attach uploads timed out before any upload started. The page-life guard that closes
+  the bonus-credit promo (#1641) now also dismisses the changelog whenever it covers a click,
+  through the dialog's initial-focus button and never through its other button, which opens
+  the changelog list and leaves the project.
 - **`video upscale` no longer exports the pre-extension version of a clip whose catalog row
   predates an extension in Flow, while the project listing is readable, and never spends 4K
   credits on a workflow the listing did not confirm

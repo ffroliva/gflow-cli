@@ -57,6 +57,19 @@ async def test_a_promo_that_opens_after_the_gate_is_closed() -> None:
     assert page.clicked == [mc.PROMO_DIALOG_CLOSE]
 
 
+async def test_a_changelog_that_opens_after_the_gate_is_dismissed_by_its_focus_button() -> None:
+    # #1933: the "What's new" dialog opens after the gate looked. Its other button
+    # ("View all changelogs") navigates away, so only the focus-initial one may be clicked.
+    page = _Page()
+    await EditorGateMixin._dismiss_dialog(page)  # type: ignore[arg-type]
+
+    guarded = [sel for sel in page.handlers if sel.startswith("#changelog-dialog")]
+    assert guarded == ["#changelog-dialog button[cdkfocusinitial]"]
+    for handler in page.handlers[guarded[0]]:
+        await handler(page.locator(guarded[0]))
+    assert page.clicked == guarded
+
+
 async def test_a_close_that_fails_does_not_hold_later_actions() -> None:
     # Playwright otherwise waits, after the handler, for the promo to hide before every
     # action: a failed close would stall the page instead of naming the occluder.
