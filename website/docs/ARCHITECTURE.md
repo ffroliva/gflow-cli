@@ -502,9 +502,9 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 
 [#1801](https://github.com/ffroliva/gflow-cli/issues/1801) asked whether repeated Flow reads justify one cache port (`get`/`put` with a TTL, keyed by profile and RPC). The answer comes from a count, not a design preference.
 
-**How the count is taken.** `scripts/dev/measure_flow_reads.py --profile NAME` runs each command in a fresh process (module caches start empty, as for a user) and counts every request to a Flow endpoint (batchexecute by RPC id, `aisandbox-pa` by path, the tRPC API, a page load) at the two places all of them pass: `httpx.AsyncClient.send` (route `direct`, gflow's own requests) and a `request` listener on every context `BrowserType.launch_persistent_context` opens (route `browser`, which includes the calls Flow's own page code makes). It blocks and changes nothing. `tests/scripts/test_measure_flow_reads.py` fails if either place stops seeing the requests, or if gflow opens a browser any other way.
+**How the count is taken.** `scripts/dev/measure_flow_reads.py --profile NAME` runs each command in a fresh process (module caches start empty, as for a user) and counts every request to a Flow endpoint (batchexecute by RPC id, `aisandbox-pa` by path, the tRPC API, any other Flow path by method and path; a page's static assets are not counted) at three places: `httpx.AsyncClient.send` (route `direct`, gflow's own requests), Playwright's `APIRequestContext.fetch` / `get` / `post` (route `api`: `page.request` and `context.request` calls, which a context's `request` event does not see), and a `request` listener on every context `BrowserType.launch_persistent_context` opens (route `browser`). The `browser` route cannot tell Flow's page code from gflow's own in-page calls (`page.evaluate` fetches, the page-side project create), so its counts are attributed to the page as a whole. The script blocks and changes nothing, a counting failure never reaches the command, and it refuses to run under `GFLOW_CLI_BROWSER_ENGINE=patchright`, whose classes it does not wrap. `tests/scripts/test_measure_flow_reads.py` fails if any of the three places stops seeing requests.
 
-**The counts** (one run each, an account served flow.google.com, 2026-12-08, Windows; `--skip-image` leaves out the only row that spends daily image quota):
+**The counts** (one run each, an account served flow.google.com, 2026-12-08, Windows; `--skip-image` leaves out the only row that spends daily image quota). The labs.google route is not measured: no account here is served it.
 
 | Command | Direct | Browser | Requests |
 |---|---|---|---|
@@ -516,17 +516,17 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 | `data sync --names` (one nameless project) | 3 | 0 | shell GET, `UpteDb`, `Zzl0ze` |
 | `data sync --names` (no nameless project) | 2 | 0 | shell GET, `UpteDb` |
 | `doctor` | 3 | 0 | one shell GET, `nzlxg`, `HTrJv` |
-| `image t2i`, nano2, one image, new project | 3 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); browser: four page loads, `jHPbke`, and 43 calls from Flow's own page code (`NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
+| `image t2i`, nano2, one image, new project | 3 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); browser: four page loads, `jHPbke`, and 43 further calls attributed to Flow's page code (gflow's own `page.evaluate` calls and `jHPbke` are in the same count; `NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
 
 `video upscale --scale 270p` is not in the table: the measuring profile has no catalogued clip, and the row is added when one is available.
 
-**What the counts show.** No direct read is sent twice within one command: the shell's tokens already serve every POST of a process after the first. Across commands, the only value read again is the credit balance, and that is the value a billed decision depends on. The model catalog already reads once per 24 h. The repeats that do exist sit in the browser route and are sent by Flow's own page code while the reCAPTCHA page loads; a gflow cache cannot remove them, only a route that opens no page can.
+**What the counts show.** No direct read is sent twice within one command: the shell's tokens already serve every POST of a process after the first. Across commands, the only value read again is the credit balance, and that is the value a billed decision depends on. The model catalog already reads once per 24 h. The repeats that do exist sit in the browser route, mostly from the page Flow loads for the reCAPTCHA mint; a gflow cache cannot remove the page's own calls, only a route that opens no page can.
 
 **Decision: keep the per-read caches and align their rules; no shared cache port.** A port would have nothing to serve that is not already served once, and its one candidate for cross-process reuse, the balance, is excluded by the constraint below. The rules every read cache follows:
 
 | Cache | Scope and lifetime | Dropped when |
 |---|---|---|
-| Shell tokens (`at`, `f.sid`, `bl`) in `flow_wire` | per profile, per process | any non-200 or unparseable reply; a direct-route fetch before a mint |
+| Shell tokens (`at`, `f.sid`, `bl`) in `flow_wire` | per profile, per process | any non-200 or unparseable reply; a direct-route fetch before a mint; a Flow-accepted renewal (`flow_wire.session_recovered`) |
 | Signed-out mark in `flow_wire` | per profile, per process, 300 s | a Flow-accepted renewal or health probe |
 | Model catalog snapshot (`services/model_catalog.py`) | per profile, on disk, 24 h | `--refresh`; a `gflow doctor` catalog read rewrites it |
 | Found projects in the direct route (`ngNC2`) | per profile and project, per process | never within the process |
