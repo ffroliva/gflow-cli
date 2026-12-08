@@ -36,6 +36,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`gflow video upscale` reads with no browser where no token is needed, and routes clips the
+  catalog lacks.** With `GFLOW_CLI_WIRE_READS` on (the default except on macOS; skipped while a
+  proxy is configured), the 270p GIF (`QZasKb`), the 720p original of a 720p clip (`as29s` and
+  a download) and a 1080p, 720p or 4K export Flow already holds (`jwpduf`, `as29s`) are read
+  with the profile's saved cookies before any browser starts; the `--json` and MCP result then
+  report `"visibility": null`. A clip absent from the local catalog, or catalogued without a
+  workflow id or aspect, is resolved from the project's listing (`Zzl0ze`, also read with no
+  browser): its current workflow and its aspect slot, so it takes the direct route instead of
+  the download menu (not at 4K, whose existing-export check keys on an unmeasured id). Anything
+  that needs a token runs the browser path as before; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides. The MCP tool `gflow_upscale_video` shares the change. Measured on two
+  accounts at 0 credits (`scripts/dev/spike_upscale_browserless_reads.py`). Flow offers no
+  square video (16:9 and 9:16 only, re-measured), so no square clip exists to route
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
 - **`gflow video upscale` goes over direct HTTP at every scale for a catalogued clip.** A clip
   the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or duration,
   skips the download menu: 1080p, and 720p of a clip below 720p, send Flow's export request

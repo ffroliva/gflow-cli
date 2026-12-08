@@ -574,7 +574,8 @@ gflow video upscale 00000000-0000-4000-8000-000000000002 --scale 1080p --json
 ```
 
 With `--json`, a saved export prints `{"status": "ok", "media_id", "project_id", "scale",
-"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`), the
+"path", "bytes", "route", "visibility"}` (`route` is the route taken, `direct` or `ui`;
+`visibility` is the browser's launch mode, `null` when the file was read with no browser), the
 same fields `gflow_upscale_video` returns. A failure prints `{"status": "fail", "error": {...}}`
 with the exit code, `charged` and `next_action`, so a refused 1080p export reads `charged: "no"`,
 `next_action: "wait"`, exit 10 ([ERRORS](ERRORS.md)).
@@ -604,6 +605,16 @@ Notes:
   not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.
+- **No browser for the token-free reads** (#1554): with `GFLOW_CLI_WIRE_READS` on (the default
+  except on macOS; skipped while a proxy is configured), the 270p GIF, the 720p original of a
+  720p clip and a 1080p, 720p or 4K export Flow already holds are read with the profile's saved
+  cookies before any browser starts. A clip the catalog lacks (pass `--project`), or holds
+  without a workflow id or aspect, is resolved from the project's listing the same way and then
+  takes the direct route below, except at 4K, which keeps the download menu (the check for an
+  existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
+  Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
+  fallbacks of the default rule run in the browser. Anything that needs a token runs the
+  browser path; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides.
 - **Direct HTTP for a catalogued clip** ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export

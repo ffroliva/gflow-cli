@@ -1602,3 +1602,109 @@ async def test_an_in_band_throttle_holds_the_next_read_for_its_window(
     with pytest.raises(RateLimitError):
         await flow_wire.read_project_page(profile, None)
     assert len(flow.posts) == sent
+
+
+# --- the video upscale's token-free reads (#1554): reply text, a budget sized for a GIF ------
+
+
+@pytest.mark.parametrize("rpcid", ["as29s", "QZasKb", "jwpduf", "Zzl0ze"])
+async def test_an_upscale_read_returns_the_whole_reply_text(
+    profile: Path, flow: _Flow, rpcid: str
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text="reply-body")
+
+    assert await flow_wire.read_text(profile, rpcid, ["wf"]) == "reply-body"
+    assert flow.posts[0].url.params["rpcids"] == rpcid
+
+
+async def test_an_upscale_read_outside_the_allow_list_is_refused(profile: Path) -> None:
+    with pytest.raises(ValueError, match="allow-list"):
+        await flow_wire.read_text(profile, "p0UkFb", [])
+
+
+@pytest.mark.parametrize(
+    ("rpcid", "budget"),
+    [
+        ("QZasKb", "_UPSCALE_GIF_TOTAL_S"),
+        ("as29s", "_UPSCALE_READ_TOTAL_S"),
+        ("jwpduf", "_UPSCALE_READ_TOTAL_S"),
+        ("Zzl0ze", "_UPSCALE_READ_TOTAL_S"),
+    ],
+)
+async def test_only_the_gif_read_gets_the_long_budget(
+    profile: Path, monkeypatch: pytest.MonkeyPatch, rpcid: str, budget: str
+) -> None:
+    """A ``QZasKb`` reply is the whole GIF (7.6 MB in 4.5 s measured); the others are small."""
+    seen: dict[str, object] = {}
+
+    async def _spy(_p: Path, rpcid: str, payload: object = None, **kw: object) -> object:
+        seen.update(kw)
+        return httpx.Response(200, text="x"), 0.0
+
+    monkeypatch.setattr(flow_wire, "_execute_direct_rpc", _spy)
+    await flow_wire.read_text(profile, rpcid, [None, "wf"])
+    assert seen["total_s"] == getattr(flow_wire, budget)
+    assert flow_wire._UPSCALE_READ_TOTAL_S < flow_wire._UPSCALE_GIF_TOTAL_S  # pyright: ignore[reportPrivateUsage]
+
+
+def _rpc_error(rpcid: str, code: int) -> str:
+    import json
+
+    envelope = [["wrb.fr", rpcid, None, None, None, [code], "generic"]]
+    return ")]}'\n" + json.dumps(envelope) + "\n"
+
+
+async def test_an_in_band_throttle_on_an_upscale_read_is_a_rate_limit(
+    profile: Path, flow: _Flow, clock: list[float]
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_rpc_error("jwpduf", 8))
+
+    with pytest.raises(RateLimitError) as exc:
+        await flow_wire.read_text(profile, "jwpduf", [None, None, [["wf"]]])
+    assert exc.value.route == "upscale_wire"
+    sent = len(flow.posts)
+    clock[0] += 2.0  # the next upscale read inside the window sends nothing
+    with pytest.raises(RateLimitError):
+        await flow_wire.read_text(profile, "as29s", ["wf"])
+    assert len(flow.posts) == sent
+
+
+async def test_an_error_frame_for_the_upscale_rpc_falls_back(profile: Path, flow: _Flow) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_rpc_error("as29s", 5))
+
+    with pytest.raises(WireReadUnavailable) as exc:
+        await flow_wire.read_text(profile, "as29s", ["wf"])
+    assert _reason(exc) is WireFallbackReason.RPC_ERROR
+
+
+async def test_an_error_frame_for_another_rpc_is_not_this_reads_failure(
+    profile: Path, flow: _Flow
+) -> None:
+    flow.rpc = lambda _r: httpx.Response(200, text=_rpc_error("nzlxg", 8))
+
+    assert "nzlxg" in await flow_wire.read_text(profile, "as29s", ["wf"])
+
+
+@pytest.mark.parametrize("throttled_first", ["as29s", "nzlxg"])
+async def test_upscale_and_credits_reads_keep_separate_throttle_windows(
+    profile: Path, flow: _Flow, throttled_first: str
+) -> None:
+    """A credits 429 does not hold an upscale read, nor an upscale 429 the credits read."""
+
+    def rpc(request: httpx.Request) -> httpx.Response:
+        if request.url.params["rpcids"] == throttled_first:
+            return httpx.Response(429)
+        return httpx.Response(200, text=_REPLY)
+
+    flow.rpc = rpc
+    with pytest.raises(RateLimitError) as exc:
+        if throttled_first == "as29s":
+            await flow_wire.read_text(profile, "as29s", ["wf"])
+        else:
+            await flow_wire.read_credits(profile)
+    assert exc.value.route == ("upscale_wire" if throttled_first == "as29s" else "credits_wire")
+
+    if throttled_first == "as29s":
+        await flow_wire.read_credits(profile)  # not held by the upscale window
+    else:
+        await flow_wire.read_text(profile, "as29s", ["wf"])

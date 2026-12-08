@@ -641,6 +641,15 @@ def test_upscale_route_4k_direct_by_decision_unless_capped() -> None:
     assert free is Route.DIRECT
 
 
+def test_upscale_route_4k_of_a_listing_resolved_clip_stays_on_the_menu() -> None:
+    """The existing-export check keys on the unmeasured 4K id: a 4K the menu made would be
+    missed and bought again, so a clip the catalog lacks keeps the menu at 4K only."""
+    listed = {"workflow_id": "wf", "aspect": "16:9", "source": "listing"}
+    assert _upscale("4k", listed) is Route.UI
+    assert _upscale("1080p", listed) is Route.DIRECT
+    assert _upscale("4k", {"workflow_id": "wf", "aspect": "16:9"}) is Route.DIRECT
+
+
 def test_upscale_route_ui_for_unmeasured_aspects() -> None:
     """A square or unknown aspect was never measured."""
     assert _upscale("1080p", FakeCatalogRow(aspect_ratio="1:1")) is Route.UI

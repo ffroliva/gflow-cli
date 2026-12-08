@@ -10,6 +10,7 @@ import base64
 import functools
 import time
 import uuid
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -17,7 +18,12 @@ import structlog
 from gflow_cli.api import routes, video_extend
 from gflow_cli.api._flow_retry import run_with_retry
 from gflow_cli.api.credit_cap import enforce_credit_cap
-from gflow_cli.api.generation_route import Route, plan_visibility
+from gflow_cli.api.generation_route import (
+    Route,
+    catalog_workflow_id,
+    plan_visibility,
+    upscale_aspect_slot,
+)
 from gflow_cli.api.image_upscale import (
     TargetResolution,
     UpsampleImageRequest,
@@ -42,6 +48,7 @@ from gflow_cli.paths import adjust_key_extension
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
 
     from gflow_cli.api._flow_retry import BeforeSubmit, RetryHost
@@ -60,8 +67,38 @@ def upscale_catalog_row(
     settings: Settings, profile_dir: Path, media_id: str
 ) -> dict[str, Any] | None:
     """The local catalog row a direct upscale routes on, or ``None`` (no catalog, no row, or
-    an unreadable catalog). Read before any browser work, by the client and by the caller
-    that plans the launch visibility."""
+    an unreadable catalog), with a row Flow's listing resolved for it laid over. Read before
+    any browser work, by the client and by the caller that plans the launch visibility."""
+    listed = _listed_rows.get((profile_dir, media_id))
+    row = _catalog_row(settings, profile_dir, media_id)
+    complete = row is not None and catalog_workflow_id(row) and upscale_aspect_slot(row) is not None
+    return row if listed is None or complete else {**(row or {}), **listed}
+
+
+#: Rows :func:`remember_listed_row` resolved from Flow's project listing, per process.
+# Kept for one upscale call only (see listed_row_scope): a clip extended later, under a
+# long-lived serve or MCP process, is read from the listing again.
+_listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
+
+
+def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -> None:
+    """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
+    current upscale call (:func:`listed_row_scope` forgets it). Called only when the local
+    catalog lacks either value."""
+    _listed_rows[(profile_dir, media_id)] = row
+
+
+@contextmanager
+def listed_row_scope(profile_dir: Path, media_id: str) -> Generator[None, None, None]:
+    """One upscale call (its no-browser reads and the browser path): the row the listing
+    resolved for ``media_id`` is forgotten when it ends."""
+    try:
+        yield
+    finally:
+        _listed_rows.pop((profile_dir, media_id), None)
+
+
+def _catalog_row(settings: Settings, profile_dir: Path, media_id: str) -> dict[str, Any] | None:
     from gflow_cli.data.queries import get_video_source
 
     db_path = settings.resolved_db_path()
@@ -74,6 +111,15 @@ def upscale_catalog_row(
     except (DataStoreError, OSError) as exc:
         logger.info("video.upscale_catalog_unread", cause=type(exc).__name__)
         return None
+
+
+def upscale_out_path(out_path: Path, media_id: str, requested: str | None, exported: str) -> Path:
+    """Where an upscale is saved: ``<media_id>_<scale>`` for the default rule, else
+    ``out_path`` with the exported format's extension."""
+    ext = ".gif" if exported == "270p" else ".mp4"
+    if requested is None:
+        return out_path.with_name(f"{media_id}_{exported}{ext}")
+    return out_path if out_path.suffix.lower() == ext else out_path.with_suffix(ext)
 
 
 # upsampleImage returns the upscaled image inline as base64 in `encodedImage`
@@ -539,12 +585,7 @@ class MediaEditSurface(GenerationSurface):
                 video_bytes = await self._upscale_via_menu(project_id, media_id, scale)
             else:
                 video_bytes = await self._default_upscale_through_retry(project_id, source, scale)
-            ext = ".gif" if self.upscale_scale == "270p" else ".mp4"
-            if scale is None:
-                out_path = out_path.with_name(f"{media_id}_{self.upscale_scale}{ext}")
-            elif out_path.suffix.lower() != ext:
-                out_path = out_path.with_suffix(ext)
-
+            out_path = upscale_out_path(out_path, media_id, scale, self.upscale_scale)
             target = self._write_target(out_path)
             await write_asset_async(target, video_bytes)
             logger.info(
