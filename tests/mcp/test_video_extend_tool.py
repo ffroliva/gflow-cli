@@ -516,6 +516,56 @@ async def test_worker_extend_credit_cap_error_persists_exit_45(
 
 
 @pytest.mark.asyncio
+async def test_worker_extend_consent_dialog_persists_exit_46_and_consent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1496 scenario 16: gflow_extend_video's queued path keeps the consent envelope."""
+    from gflow_cli.api.transports._mc_common import upload_terms_remediation
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    db_path = tmp_path / "gflow.db"
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_PROFILES_DIR", str(tmp_path / "profiles"))
+    (tmp_path / "profiles" / "default").mkdir(parents=True)
+    reset_settings()
+
+    fake = MagicMock()
+    fake.__aenter__ = AsyncMock(return_value=fake)
+    fake.__aexit__ = AsyncMock(return_value=None)
+    fake.extend_video_migrated = AsyncMock(
+        side_effect=UploadConsentRequiredError(remediation_hint=upload_terms_remediation("video"))
+    )
+
+    with DataStore.open(db_path) as store:
+        DataRepository(store).upsert_profile("default", tmp_path / "profiles" / "default")
+        q = QueueRepository(store)
+        q.enqueue_task(
+            "extend-consent-1",
+            "default",
+            "extend",
+            {"schema_version": 1, "prompt": "go", "source_media_id": MEDIA, "project_id": PROJECT},
+        )
+        claimed = q.claim_task("extend-consent-1", "test")
+        assert claimed is not None
+
+    worker = FlowWorker("default", str(db_path))
+    try:
+        with patch("gflow_cli.worker.daemon.FlowApiClient", return_value=fake):
+            await worker.process_task(claimed)
+    finally:
+        worker.close()
+
+    with DataStore.open(db_path) as store:
+        row = QueueRepository(store).get_task("extend-consent-1")
+        assert row is not None and row.error is not None
+        assert row.error["exit_code"] == 46
+        assert row.error["next_action"] == "consent"
+        assert row.error["retryable"] is False
+        assert row.error["type"].endswith("/upload-consent-required")
+        assert "accept-upload-terms" in row.error["remediation_hint"]
+
+
+@pytest.mark.asyncio
 async def test_worker_extend_warns_when_flow_kept_another_project_title(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

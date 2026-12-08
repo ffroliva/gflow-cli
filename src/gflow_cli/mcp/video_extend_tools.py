@@ -202,7 +202,12 @@ async def gflow_extend_video(  # noqa: PLR0913
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
     browser_visibility: common.BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
-    """Continue a local video file or Flow clip UUID by one segment on flow.google.com."""
+    """Continue a local video file or Flow clip UUID by one segment on flow.google.com.
+
+    Flow's one-time upload-rights confirmation returns exit 46 with ``next_action:
+    "consent"``: ask the account owner to run ``gflow auth accept-upload-terms`` in a
+    terminal; never run it yourself.
+    """
     checked, pre_err = _preflight_extend_inputs(
         source=source,
         prompt=prompt,
