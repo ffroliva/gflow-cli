@@ -1909,6 +1909,7 @@ async def toolbar_upload(  # noqa: PLR0913
     reply_from: str,
     route: str,
     timeout_hint: str,
+    upload_name: str | None = None,
 ) -> str | None:
     """Hand ``files`` to the toolbar uploader and return the text of the app's own reply.
 
@@ -1916,6 +1917,7 @@ async def toolbar_upload(  # noqa: PLR0913
     waiting (a resumable upload answers more than once). A final status other than 200 is
     exit 27, named after ``reply_from`` ("<reply_from> answered HTTP <status>"); the text
     of a 200 may be ``None`` when it could not be read. Nothing is replayed.
+    A timeout names ``upload_name`` so the project can be checked before a resend (#1914).
     """
     reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
     # The response listener alone cannot tell "the page never asked" from "Flow was
@@ -1966,10 +1968,11 @@ async def toolbar_upload(  # noqa: PLR0913
                     if sent
                     else "no upload request ever left the page"
                 )
+                named = f" (upload={upload_name})" if upload_name else ""
                 raise MediaUploadRejectedError(
                     detail=(
                         f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
-                        f"of choosing the file — {went_out}"
+                        f"of choosing the file — {went_out}{named}"
                     ),
                     route=route,
                     remediation_hint=timeout_hint,

@@ -1897,6 +1897,9 @@ async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert "the request left the page and Flow did not answer" in str(caught.value)
     assert "no upload request" not in str(caught.value)
+    # #1914: a sent clip may be stored, so the hint matches next_action "reconcile".
+    assert caught.value.resolved_next_action() == "reconcile"
+    assert "check the project" in caught.value.remediation_hint
 
 
 @pytest.mark.asyncio

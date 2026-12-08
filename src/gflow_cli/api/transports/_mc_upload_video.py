@@ -164,8 +164,8 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         timeout_hint=(
             "If nothing left the page, check flow.google.com for a one-time video "
             "upload-terms confirmation dialog or file-type notice. If the request left "
-            "the page, the link may be slower than the budget allows; re-run. Nothing "
-            "was spent."
+            "the page, the link may be slower than the budget allows: check the project "
+            "for the clip, then re-run if it is absent. Nothing was spent."
         ),
     )
     ids = _parse_upload_reply(raw or "", project_id=project_id)

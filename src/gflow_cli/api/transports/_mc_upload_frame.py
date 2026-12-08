@@ -148,10 +148,12 @@ class UploadFrameMixin(SettingsPaneMixin):
             request_name=UPLOAD_RPC,
             reply_from=f"the upload rpc {UPLOAD_RPC}",
             route=route,
+            upload_name=display_name,
             timeout_hint=(
                 "If the request left the page, Flow accepted the upload and did not "
                 "answer in time — an intermittent fault on this host (#719), not "
-                "your file: re-run, and the same file usually succeeds. If nothing "
+                "your file: check the project for the upload named in this error, then "
+                "re-run if it is absent; the same file usually succeeds. If nothing "
                 "left the page, something client-side stopped it — check for a modal "
                 "on flow.google.com. Either way nothing was spent. Re-encoding the "
                 "image does NOT help; three different files were ruled out in #719."
@@ -194,7 +196,10 @@ class UploadFrameMixin(SettingsPaneMixin):
             )
         if media_id is None:
             raise MediaUploadRejectedError(
-                detail=f"migrated host: {UPLOAD_RPC} answered 200 without a media id",
+                detail=(
+                    f"migrated host: {UPLOAD_RPC} answered 200 without a media id "
+                    f"(upload={display_name})"
+                ),
                 status=200,
                 route=route,
                 next_action="reconcile",  # Flow may have stored it (#1914)
@@ -207,7 +212,8 @@ class UploadFrameMixin(SettingsPaneMixin):
                 detail=(
                     f"migrated host: the first id in the {UPLOAD_RPC} reply is the "
                     f"project id ({project_id}), not a new media id — the reply "
-                    "shape changed and the upload cannot be bound safely"
+                    "shape changed and the upload cannot be bound safely "
+                    f"(upload={display_name})"
                 ),
                 status=200,
                 route=route,
