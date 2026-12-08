@@ -242,3 +242,14 @@ def test_the_description_names_the_labs_pin() -> None:
 
     tool = server._tool_manager._tools["gflow_character_create"]  # pyright: ignore[reportPrivateUsage]
     assert "GFLOW_CLI_FLOW_HOST=labs.google" in (tool.description or "")
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_a_blank_body_prompt_is_refused_before_any_browser(blank: str) -> None:
+    with patch.object(character_tools, "FlowApiClient", side_effect=AssertionError):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", face_prompt="a portrait", body_prompt=blank
+        )
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Character Source"
