@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from structlog.testing import capture_logs
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api.client import FlowApiClient
@@ -23,6 +24,7 @@ from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
 from gflow_cli.api.transports.direct_http import DirectHttpTransport
 from gflow_cli.config import reset_settings
 from gflow_cli.errors import (
+    GFlowError,
     NetworkError,
     RateLimitError,
     UpscaleUnavailableError,
@@ -32,7 +34,16 @@ from gflow_cli.errors import (
 from tests.api.transports.test_direct_http_video import _PROJECT_UUID, Flow, _frame, _page
 
 _MEDIA = "c55c37ec-4550-4b50-a24b-023730f0f86e"
-_JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+def _jpeg(width: int, height: int) -> bytes:
+    """A JPEG header whose SOF0 frame carries ``width`` x ``height`` (enough for the size check)."""
+    sof = b"\xff\xc0\x00\x11\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big")
+    return b"\xff\xd8" + sof + b"\x03" + b"\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\x00" * 32
+
+
+_JPEG = _jpeg(1536, 2752)  # the measured 2K output of a 768x1376 image
+_JPEG_4K = _jpeg(3072, 5504)
 _MENU = b"\x89PNG\r\n\x1a\n" + b"\x01" * 16
 
 
@@ -123,7 +134,7 @@ async def test_2k_goes_direct_with_the_page_payload(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_4k_sends_resolution_two(tmp_path: Path) -> None:
     """S6: 4K is ``[media, 2, ctx]`` (Flow's bundle maps 2 to 4K; by decision, unmeasured)."""
-    flow = Flow({"SPrCad": [_image_reply()]})
+    flow = Flow({"SPrCad": [_image_reply(_JPEG_4K)]})
     client, menu = _client(tmp_path, flow)
 
     await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
@@ -157,9 +168,11 @@ async def test_an_explicit_headless_setting_retries_headless(
     flow = Flow({"SPrCad": [refused, refused]})
     client, menu = _client(tmp_path, flow)
 
-    with pytest.raises(WafRejectionError):
+    with pytest.raises(WafRejectionError) as raised:
         await _upscale(client, menu, tmp_path)
 
+    assert "--browser-visibility" not in raised.value.remediation_hint
+    assert "GFLOW_CLI_BROWSER_VISIBILITY=headed" in raised.value.remediation_hint
     assert flow.events == ["SPrCad", "relaunch:headless", "SPrCad"]
     menu.assert_not_awaited()
 
@@ -242,9 +255,11 @@ async def test_a_lost_reply_is_not_resent(tmp_path: Path) -> None:
 
     client.transport._http_transport = httpx.MockTransport(broken)  # type: ignore[attr-defined]
 
-    with pytest.raises(NetworkError):
+    with pytest.raises(NetworkError) as raised:
         await _upscale(client, menu, tmp_path)
 
+    # a 2K upscale spends nothing, so a lost reply is a free rerun (never resent here)
+    assert (raised.value.charged, raised.value.next_action) == ("no", "retry")
     assert flow.events == ["SPrCad"]
     menu.assert_not_awaited()
 
@@ -389,3 +404,126 @@ async def test_a_4k_http_429_is_a_rate_limit_not_the_menu(tmp_path: Path) -> Non
         await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
 
     menu.assert_not_awaited()
+
+
+def _frames(*rows: list[object]) -> str:
+    return f")]}}'\n{json.dumps(list(rows))}"
+
+
+def _error_row(reason: str, code: int) -> list[object]:
+    return ["wrb.fr", "SPrCad", None, None, None, [code, None, [[reason]]], "generic"]
+
+
+@pytest.mark.asyncio
+async def test_a_4k_lost_reply_stays_maybe_charged(tmp_path: Path) -> None:
+    """4K billing is unmeasured: a reply lost after the send keeps ``maybe`` / reconcile."""
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, menu = _client(tmp_path, flow)
+    _status(flow, 500)
+    client.transport._http_transport = httpx.MockTransport(flow.answer)  # type: ignore[attr-defined]
+
+    with pytest.raises(NetworkError) as raised:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
+
+    assert raised.value.charged == "maybe"
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resolution", [TargetResolution.RES_2K, TargetResolution.RES_4K])
+async def test_unusual_activity_beside_another_frame_is_never_not_offered(
+    tmp_path: Path, resolution: TargetResolution
+) -> None:
+    """Unusual activity in a multi-frame reply is a refusal of the token, not of the scale:
+    never exit 22 and never a 4K menu resend."""
+    reply = _frames(_error_row(UNUSUAL_ACTIVITY_REASON, 7), _error_row("PUBLIC_ERROR_X", 9))
+    flow = Flow({"SPrCad": [reply]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(Exception) as raised:  # noqa: PT011 - any type but exit 22
+        await _upscale(client, menu, tmp_path, resolution)
+
+    assert not isinstance(raised.value, UpscaleUnavailableError)
+    assert flow.events == ["SPrCad"]
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [13, 14])
+async def test_a_transient_grpc_code_at_2k_is_a_free_retry(tmp_path: Path, code: int) -> None:
+    """INTERNAL / UNAVAILABLE with a reason is transient, not "scale not offered"."""
+    flow = Flow({"SPrCad": [_refusal("PUBLIC_ERROR_BACKEND", code=code)]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(Exception) as raised:  # noqa: PT011 - any type but exit 22
+        await _upscale(client, menu, tmp_path)
+
+    assert not isinstance(raised.value, UpscaleUnavailableError)
+    error = raised.value
+    assert isinstance(error, GFlowError)
+    assert (error.charged, error.retryable) == ("no", True)
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_throttle_names_no_status_model_or_refusal_route(tmp_path: Path) -> None:
+    flow = Flow({"SPrCad": [_refusal("RESOURCE_EXHAUSTED", code=8)]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(RateLimitError) as raised:
+        await _upscale(client, menu, tmp_path)
+
+    assert raised.value.status is None
+    assert raised.value.route == "batchexecute:SPrCad:throttled"
+    assert "model" not in raised.value.remediation_hint.lower()
+
+
+@pytest.mark.asyncio
+async def test_a_4k_reply_that_is_not_larger_than_2k_is_not_saved(tmp_path: Path) -> None:
+    """#1894: the 4K value is unmeasured; a 2K-class image for a 4K request is an error."""
+    flow = Flow({"SPrCad": [_image_reply(_JPEG)]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WireFormatError) as raised:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
+
+    assert (raised.value.charged, raised.value.next_action) == ("maybe", "reconcile")
+    assert flow.events == ["SPrCad"]
+    menu.assert_not_awaited()
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.asyncio
+async def test_a_2k_reply_below_2k_is_not_saved(tmp_path: Path) -> None:
+    flow = Flow({"SPrCad": [_image_reply(_jpeg(768, 1376))]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WireFormatError) as raised:
+        await _upscale(client, menu, tmp_path)
+
+    assert raised.value.charged == "no"
+    assert flow.events == ["SPrCad"]
+
+
+@pytest.mark.asyncio
+async def test_the_4k_menu_fallback_is_logged(tmp_path: Path) -> None:
+    flow = Flow({"SPrCad": [_refusal("PUBLIC_ERROR_TIER", code=9)]})
+    client, menu = _client(tmp_path, flow)
+
+    with capture_logs() as logs:
+        await _upscale(client, menu, tmp_path, TargetResolution.RES_4K)
+
+    assert any(entry["event"] == "direct.fallback_to_ui" for entry in logs)
+
+
+@pytest.mark.asyncio
+async def test_the_final_refusal_under_auto_does_not_name_a_flag(tmp_path: Path) -> None:
+    refused = _refusal(UNUSUAL_ACTIVITY_REASON)
+    flow = Flow({"SPrCad": [refused, refused]})
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(WafRejectionError) as raised:
+        await _upscale(client, menu, tmp_path)
+
+    assert "--browser-visibility" not in raised.value.remediation_hint
+    assert "headed" in raised.value.remediation_hint  # it already retried headed

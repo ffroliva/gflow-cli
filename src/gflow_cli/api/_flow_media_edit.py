@@ -131,6 +131,18 @@ def _is_png_or_jpeg(data: bytes) -> bool:
 _HEADLESS_MENU_SCALES = frozenset({"720p", "270p", "4k"})
 
 
+def _image_refusal_hint(setting: VisibilitySetting) -> str:
+    """Both direct image upscale attempts refused: image upscale has no visibility flag, and
+    under ``auto`` the second attempt already ran headed."""
+    hint = (
+        "Both attempts were refused and nothing was charged. Wait for the 30-60 minute "
+        "cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
+    )
+    if setting is VisibilitySetting.HEADLESS:
+        return f"{hint}, or set GFLOW_CLI_BROWSER_VISIBILITY=headed."
+    return f"{hint}; the second attempt already ran in a headed browser."
+
+
 class MediaEditSurface(GenerationSurface):
     """Media edit surface: upscale and extend an existing image or clip."""
 
@@ -467,8 +479,13 @@ class MediaEditSurface(GenerationSurface):
         except UpscaleUnavailableError as exc:
             if exc.route != IMAGE_REFUSED_BEFORE_UPSCALE or self.upscale_route is Route.UI:
                 raise
+            logger.info("direct.fallback_to_ui", reason=exc.detail)
             await self._relaunch_for_ui(setting)
             return await menu()
+        except WafRejectionError as exc:
+            if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
+                exc.remediation_hint = _image_refusal_hint(setting)
+            raise
 
     async def _relaunch_for_ui(self, setting: VisibilitySetting) -> None:
         """Relaunch at the UI path's own visibility, as the retry loop's UI step does."""

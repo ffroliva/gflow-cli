@@ -362,12 +362,14 @@ async def test_a_page_served_labs_keeps_the_headed_launch_under_auto(
     c._mint_recaptcha_token = mint  # type: ignore[method-assign]
     monkeypatch.setattr(c, "served_route", lambda **_: "labs")
 
-    await c.upsample_image(
-        media_id=_MEDIA_ID,
-        project_id=_PROJECT_ID,
-        target_resolution=TargetResolution.RES_2K,
-        out_path=tmp_path / "out" / "x.png",
-    )
+    try:
+        await c.upsample_image(
+            media_id=_MEDIA_ID,
+            project_id=_PROJECT_ID,
+            target_resolution=TargetResolution.RES_2K,
+            out_path=tmp_path / "out" / "x.png",
+        )
+    finally:
+        reset_settings()
 
     assert events == ["relaunch:headed", "mint"]
-    reset_settings()
