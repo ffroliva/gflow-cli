@@ -610,6 +610,25 @@ def test_media_upload_rejected_error_exit_code_27():
     assert next(code for cls, code in EXIT_CODE_MAP.items() if isinstance(err, cls)) == 27
 
 
+def test_upload_consent_required_error_is_exit_46_and_asks_for_consent():
+    """#1496: the consent dialog is not a bad file. The subclass must resolve to 46
+    before its parent's 27 in the isinstance walk, and tell an agent to ask the owner."""
+    from gflow_cli.errors import (
+        MediaUploadRejectedError,
+        UploadConsentRequiredError,
+        legacy_exit_code_for,
+    )
+
+    err = UploadConsentRequiredError(detail="consent dialog")
+    assert isinstance(err, MediaUploadRejectedError)
+    assert legacy_exit_code_for(err) == 46
+    problem = err.to_problem_details()
+    assert problem["next_action"] == "consent"
+    assert problem["retryable"] is False
+    assert problem["charged"] == "no"
+    assert problem["type"].endswith("/upload-consent-required")
+
+
 def test_mention_index_unavailable_error_exit_code_29():
     """Task B1: an @mention was present but its catalog source (character or
     media) failed to load. Distinct exit code 29 lets callers branch on 'the
