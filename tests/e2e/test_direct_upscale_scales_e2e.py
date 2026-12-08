@@ -127,6 +127,14 @@ def _gflow(env: RedactedEnv, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _reason(proc: subprocess.CompletedProcess[str]) -> str:
+    """The failed run's problem detail, so a red run names why each candidate failed."""
+    try:
+        return str(json.loads(proc.stdout).get("detail"))
+    except (ValueError, AttributeError):
+        return (proc.stderr.strip().splitlines() or ["no output"])[-1]
+
+
 def _balance(env: RedactedEnv) -> int:
     proc = _gflow(env, "credits", "user", "--json")
     assert proc.returncode == 0, f"gflow credits failed (exit {proc.returncode})"
@@ -161,7 +169,7 @@ def test_cli_upscale_goes_direct(
             *("--project", project_id, "--out", str(out_dir)),
         )
         if proc.returncode != 0:
-            failures.append(f"exit {proc.returncode}")
+            failures.append(f"exit {proc.returncode}: {_reason(proc)}")
             continue
         result = json.loads(proc.stdout)
         assert result["route"] == "direct", result
@@ -207,7 +215,8 @@ def test_mcp_upscale_goes_direct(
             )
         )
         if result.get("status") not in ("completed", "ok"):
-            failures.append(str(result.get("title") or result.get("status")))
+            title = result.get("title") or result.get("status")
+            failures.append(f"{title}: {result.get('detail')}")
             continue
         assert result["route"] == "direct", result
         _check_output(Path(result["path"]), short_side)

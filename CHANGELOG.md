@@ -67,6 +67,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Video upscale e2e tests no longer depend on each other's Flow state
+  ([#1891](https://github.com/ffroliva/gflow-cli/issues/1891)).** A clip Flow already holds a
+  1080p export for lists 1080p in its download menu, and the direct 1080p tests leave such
+  exports on the newest Omni 1.2 Flash clips, so the unlisted-scale test now tries clips oldest
+  first and passes over one whose export runs. The refusal-contract test skips failed clips
+  and recognises a disabled download control by the exit-23 error that #1868 introduced. The
+  direct upscale tests report each candidate's problem detail. No product behaviour changed.
+
 - **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
   error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
   flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its

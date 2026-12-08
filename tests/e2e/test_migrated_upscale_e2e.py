@@ -339,7 +339,7 @@ async def test_mcp_video_upscale_720p_runs_headless_e2e(
     assert Path(result["path"]).stat().st_size > 10_000
 
 
-@pytest.mark.e2e_auth  # zero credits: nothing is clicked
+@pytest.mark.e2e_auth  # zero credits: 1080p exports are free (measured)
 @pytest.mark.asyncio
 async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
     e2e_profile_dir: Path,
@@ -355,26 +355,42 @@ async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
     test is the menu's: the direct 1080p route never reads it. Should Flow start listing
     1080p here too, the export runs (measured free) and the test fails, which is the
     signal wanted.
+
+    A clip Flow already holds a 1080p export for lists 1080p (measured 2026-12-08, #1891),
+    and the direct 1080p e2e tests leave such exports on the newest Omni clips. So clips are
+    tried oldest first and a clip whose export runs is passed over; the test fails only when
+    every candidate exports.
     """
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
         pytest.skip("GFLOW_CLI_E2E_PROFILE required")
     rows = list_videos(
-        db_path=get_settings().resolved_db_path(), profile=profile, limit=100, offset=0
+        db_path=get_settings().resolved_db_path(), profile=profile, limit=200, offset=0
     )
-    lite = [r for r in rows if r.project_id and r.model == "omni_1_2_flash"]
-    if not lite:
+    omni = [
+        r
+        for r in reversed(rows)  # oldest first: the newest carry the direct tests' exports
+        if r.project_id and r.model == "omni_1_2_flash" and "FAILED" not in (r.status or "")
+    ]
+    if not omni:
         pytest.skip(f"no catalogued Omni 1.2 Flash clip for profile {profile!r}")
 
+    exported: list[str] = []
     async with FlowApiClient(profile_dir=e2e_profile_dir, transport="ui_automation") as client:
-        with pytest.raises(UpscaleUnavailableError, match="Flow does not offer 1080p") as exc:
-            await client.upsample_video(
-                media_id=lite[0].media_id,
-                project_id=lite[0].project_id,
-                scale="1080p",
-                out_path=tmp_path / "unlisted_1080p.mp4",
-            )
-    assert "720p" in exc.value.detail, exc.value.detail
+        for row in omni[:_CLIP_TRIES]:
+            try:
+                await client.upsample_video(
+                    media_id=row.media_id,
+                    project_id=row.project_id,
+                    scale="1080p",
+                    out_path=tmp_path / f"{row.media_id}_1080p.mp4",
+                )
+            except UpscaleUnavailableError as exc:
+                assert "Flow does not offer 1080p" in exc.detail, exc.detail
+                assert "720p" in exc.detail, exc.detail
+                return
+            exported.append(row.media_id)  # Flow holds an export: its menu lists 1080p
+    pytest.fail(f"every candidate's menu listed 1080p and exported: {exported}")
 
 
 @pytest.mark.e2e_auth  # zero credits: the default never picks 4K; 1080p and 720p measured free
