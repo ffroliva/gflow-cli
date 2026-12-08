@@ -402,13 +402,41 @@ async def test_twice_refused_headed_upscale_does_not_offer_headed_again(
 
 
 @pytest.mark.asyncio
-async def test_twice_refused_default_upscale_names_the_default_1080p(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No ``--scale``: the refused request was the default 1080p, and the hint says so."""
-    err = await _twice_refused(tmp_path, monkeypatch, None, None)
+async def test_twice_refused_default_upscale_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """#1911: no ``--scale`` and both direct 1080p attempts refused (not charged): the
+    download menu resolves the default from the scales it lists, instead of exit 10."""
+    _catalog()
+    refused = _error_frame("p0UkFb", UNUSUAL_ACTIVITY_REASON)
+    flow = _happy(p0UkFb=[refused, refused], jwpduf=[_STUB, _STUB])
+    client, _ = _client(tmp_path, flow)
+    menu = _menu_exporting("720p")
 
-    assert "offer 1080p, the default scale," in err.remediation_hint
+    target = await _upscale(client, menu, tmp_path, scale=None)
+
+    assert flow.count("p0UkFb") == 2
+    assert menu.await_args is not None
+    assert menu.await_args.kwargs["scale"] is None
+    assert client.upscale_route is Route.UI
+    assert target.name == f"{_SOURCE}_720p.mp4"
+
+
+@pytest.mark.asyncio
+async def test_twice_refused_default_upscale_menu_exit_22_names_the_listed_scales(
+    tmp_path: Path,
+) -> None:
+    """The menu's own exit 22 (no default scale listed) is what the person sees."""
+    _catalog()
+    refused = _error_frame("p0UkFb", UNUSUAL_ACTIVITY_REASON)
+    flow = _happy(p0UkFb=[refused, refused], jwpduf=[_STUB, _STUB])
+    client, _ = _client(tmp_path, flow)
+    own = UpscaleUnavailableError(detail="the menu lists only 4K")
+    menu = AsyncMock(side_effect=own)
+
+    with pytest.raises(UpscaleUnavailableError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    assert info.value is own
+    menu.assert_awaited_once()
 
 
 @pytest.mark.asyncio

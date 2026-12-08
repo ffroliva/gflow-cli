@@ -157,7 +157,10 @@ the menu did not offer, and none of a new page, process, visibility or cooldown 
 direct video upscale refused twice therefore also asks the person to check the clip's download
 options before the cooldown, and still offers `--browser-visibility headed` when its retry ran
 headless ([#1573](https://github.com/ffroliva/gflow-cli/issues/1573),
-[probe](../scripts/dev/spike_1573_p0ukfb_refusal_scope.py)). One account is not a rule: whether
+[probe](../scripts/dev/spike_1573_p0ukfb_refusal_scope.py)). With no `--scale`, the default
+1080p refused twice goes to the download menu instead, which exports the scale the account
+lists or exits 22 naming the scales it does list
+([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)). One account is not a rule: whether
 other accounts behave the same, and whether a new page in the same process clears a transient
 refusal on an account that is offered the scale, is not measured (no such refusal could be
 provoked on demand).
