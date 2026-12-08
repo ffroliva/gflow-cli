@@ -1844,12 +1844,10 @@ async def gflow_download_media(
         "out_dir is the output directory (defaults to configured images directory; "
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
-        "On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted in a "
-        "headless browser (headless under auto; an explicit browser visibility wins); under "
-        "auto, a refused token is retried once in a headed browser. Flow refusing a 2K "
-        "upscale with a named reason returns UpscaleUnavailableError (exit 22); a refused 4K "
-        "goes to the image's download menu, which returns exit 22 when it does not list the "
-        "scale. "
+        "On flow.google.com it goes over direct HTTP with a reCAPTCHA token minted headless (under "
+        "auto; an explicit browser visibility wins); under auto a refused token is retried once "
+        "headed. A 2K refusal with a named reason returns UpscaleUnavailableError (exit 22); a "
+        "refused 4K goes to the download menu, which returns exit 22 when it lacks the scale. "
         "No-spend mode allows only 2K, which spends no credits. The cost of 4K is unmeasured."
     ),
 )
