@@ -67,7 +67,7 @@ When an account is served on `flow.google.com` (`GFLOW_CLI_FLOW_HOST=auto`, defa
 
 ## 3. Credits, Quotas, and Spend Safety
 
-- **What spends Veo credits:** Veo/Omni video generations (`t2v`, `i2v`, `r2v`, `extend`, `edit`, `chain`), `character create --face-prompt`, and `4k` video upscales (`video upscale --scale 4k`, Ultra only).
+- **What spends Veo credits:** Veo/Omni video generations (`t2v`, `i2v`, `r2v`, `extend`, `edit`, `chain`), `character create --face-prompt` on the labs path (on flow.google.com it spends image quota only), and `4k` video upscales (`video upscale --scale 4k`, Ultra only).
 - **What spends 0 Flow credits:**
   - **Images (`t2i`, `i2i`, `2k` upscale):** draw from a per-model daily image quota, not Veo credits.
   - **Free utilities:** `auth status|renew`, `credits user|list`, `models`, `capabilities`, `docs`, `data list|stats|download`, `media trash|restore`, `scene create --out-file`, `instructions`, `character create --image`, `video upscale` (`720p`/`1080p`/`270p`), `video assemble`, `video captions`, `video transcribe`, `voice tts`.

@@ -497,9 +497,9 @@ def _editor_drift(exc: PlaywrightError, when: str) -> UiSelectorDriftError:
 def _maybe_created_hint(entity_id: str | None, project_id: str) -> str:
     named = f" (entity {entity_id})" if entity_id else ""
     return (
-        f"The portrait was uploaded, so Flow may have created a character{named} in project "
-        f"{project_id}. Check `gflow character list --project {project_id}` before re-running: "
-        f"a re-run would create another."
+        f"The portrait request left the page, so Flow may have created a character{named} "
+        f"in project {project_id}. Check `gflow character list --project {project_id}` "
+        f"before re-running: a re-run would create another."
     )
 
 
@@ -571,6 +571,7 @@ async def _rpc_replies(
     timeout_s: float,
     grace_s: float = 15.0,
     sent: set[str] | None = None,
+    trigger: str = UPLOAD_RPC,
 ) -> dict[str, Any]:
     """Run ``action`` and collect the first reply of each rpcid, for up to ``timeout_s``.
 
@@ -581,7 +582,8 @@ async def _rpc_replies(
     never follows it is not waited out. A ``C4BZMd`` that arrives first does not shorten
     the upload's own budget: navigating away mid-upload would abort it. ``sent``, when
     given, collects the watched rpcids whose request left the page, so a lost reply can
-    be told from a request that was never made."""
+    be told from a request that was never made. ``trigger`` names the reply that starts the
+    grace wait: the upload by default, the generation for a prompt-built character."""
     got: dict[str, Any] = {}
     first, done = asyncio.Event(), asyncio.Event()
     closed = False
@@ -591,7 +593,7 @@ async def _rpc_replies(
         if closed:  # a body read that outlived the collector must not change its result
             return
         refused = _collect_frames(got, text, rpcids) if text else False
-        if refused or UPLOAD_RPC in got:
+        if refused or trigger in got:
             first.set()
         if refused or all(r in got for r in rpcids):
             done.set()
@@ -972,7 +974,7 @@ async def _open_draft(page: Page, project_id: str) -> None:
     if flow_host_kind(page.url) == "labs":
         raise ConfigurationError(
             detail=(
-                "building a character from local files is driven on flow.google.com; this "
+                "creating a character is driven on flow.google.com's character editor; this "
                 "project opened on labs.google, where it is not ported yet (#639)"
             ),
         )
@@ -1203,9 +1205,22 @@ async def create_from_files(
     entity_id, upload = await _create_entity(page, project_id, portrait)
     log.info("migrated.character_created", entity_id=entity_id, project_id=project_id)
     fill = _Fill(name=name, portrait=portrait, body=body, personality=personality, voice=voice)
+    return await finish_created(
+        _fill_character(page, project_id, entity_id, upload, fill),
+        entity_id=entity_id,
+        name=name,
+        project_id=project_id,
+    )
+
+
+async def finish_created(
+    steps: Awaitable[CreatedCharacter], *, entity_id: str, name: str, project_id: str
+) -> CreatedCharacter:
+    """Run the steps after a create; any failure names the entity and is not retryable.
+    Nothing here deletes: a re-run would create a second character."""
     hint = _orphan_hint(entity_id, name, project_id)
     try:
-        return await _fill_character(page, project_id, entity_id, upload, fill)
+        return await steps
     except PlaywrightError as exc:
         # A browser failure is not a GFlowError: on its own it would surface unclassified
         # and lose the id of a character Flow already holds. The call log's END names why
@@ -1223,8 +1238,172 @@ async def create_from_files(
         raise
 
 
+# --- a character generated from prompts (#1587) ---------------------------------------
+#: Spike ``scripts/dev/spike_migrated_character_face_prompt.py``: on the
+#: draft page a typed prompt and the generate button create the entity (``C4BZMd``) and
+#: generate the portrait into it (``ogiZ0b``, about 16 s); on the editor the body chip
+#: selects slot 1 and the same box generates into it.
+GENERATE_RPC = "ogiZ0b"
+PROMPT_BOX = "flow-character-prompt-box .ProseMirror[contenteditable='true']"
+GENERATE_BUTTON = "flow-generate-icon-button button:has(mat-icon:text-is('arrow_forward'))"
+BODY_CHIP = "flow-slot-chip-button:has(mat-icon:text-is('accessibility_new')) button"
+GENERATE_TIMEOUT_S = 180.0
+#: Same preamble the labs editor path sends (``_ui_common._BODY_TRIPTYCH_PREAMBLE``).
+BODY_PREAMBLE = (
+    "Full-body triptych in three angles: front, side (3/4), and back. "
+    "High resolution, uniform studio lighting, consistent anatomical proportions "
+    "across all angles, solid white background. "
+)
+
+
+def generated_image(payload: object) -> tuple[str, str] | None:
+    """``(workflow_id, media_id)`` from an ``ogiZ0b`` reply, or ``None`` for any other
+    shape: the ids are then read back off the entity instead."""
+    rows = _list(payload) or []
+    first = _list(rows[0]) if rows else None
+    item = _list(first[0]) if first else None
+    media = _str(item[0]) if item else None
+    workflow = _str(item[2]) if item and len(item) > 2 else None
+    return (workflow, media) if workflow and media else None
+
+
+async def _generate(
+    page: Page, prompt: str, rpcids: tuple[str, ...], sent: set[str] | None = None
+) -> dict[str, Any]:
+    """Replace the prompt box's text with ``prompt`` (the body slot pre-fills a template)
+    and click generate; return the replies collected."""
+    box = page.locator(PROMPT_BOX).first
+    await box.wait_for(state="visible", timeout=30_000)
+    await box.click()
+    await page.keyboard.press("ControlOrMeta+a")
+    await page.keyboard.press("Backspace")
+    await page.keyboard.type(prompt)
+    click = page.locator(GENERATE_BUTTON).first.click
+    return await _rpc_replies(
+        page, rpcids, click, timeout_s=GENERATE_TIMEOUT_S, sent=sent, trigger=GENERATE_RPC
+    )
+
+
+async def _create_from_prompt(page: Page, project_id: str, prompt: str) -> tuple[str, Any]:
+    """Create the character by generating its portrait on the draft page; return its id
+    and the generation reply (``None`` when lost). Never retried: a second click would
+    spend quota again and may create a second character."""
+    draft = DRAFT_URL.format(project_id=project_id)
+    sent: set[str] = set()
+    try:
+        # The project read navigates to the project page, so it must come before the draft.
+        known = await _character_ids(page, project_id)
+        await _open_draft(page, project_id)
+        await clear_overlays(page)
+        got = await _generate(page, prompt, (CREATE_RPC, GENERATE_RPC), sent)
+    except PlaywrightError as exc:
+        if sent:
+            raise _unsafe_to_retry(
+                _browser_error(exc, "after the portrait request"),
+                _maybe_created_hint(None, project_id),
+            ) from exc
+        await raise_if_known_landing(page, requested=draft, at=_CHARACTER_AT)
+        raise _browser_error(exc, "before the character was created") from exc
+    if (refusal := _refused(got, CREATE_RPC)) is not None:
+        raise _refusal_error(CREATE_RPC, refusal)
+    if CREATE_RPC in got:
+        entity_id: str | None = created_entity(got[CREATE_RPC], project_id=project_id)
+    else:
+        entity_id = _recover_created(got, getattr(page, "url", ""), project_id)
+    if entity_id is None:
+        if not sent:
+            raise _drift(
+                None, "the generate click sent no request; nothing was created", CREATE_RPC
+            )
+        candidate = await _created_since(page, project_id, known)
+        raise _unsafe_to_retry(
+            _drift(
+                None,
+                "the portrait request left the page but no reply proved what it created",
+                CREATE_RPC,
+            ),
+            _maybe_created_hint(candidate, project_id),
+        )
+    if (refusal := _refused(got, GENERATE_RPC)) is not None:
+        raise _unsafe_to_retry(
+            _refusal_error(GENERATE_RPC, refusal), _maybe_created_hint(entity_id, project_id)
+        )
+    return entity_id, got.get(GENERATE_RPC)
+
+
+async def _generate_body(
+    page: Page, project_id: str, entity_id: str, prompt: str
+) -> tuple[str, str]:
+    """Generate the body into slot 1; the read-back, not the reply, proves it bound there."""
+    await page.locator(BODY_CHIP).first.click()
+    got = await _generate(page, BODY_PREAMBLE + prompt, (GENERATE_RPC,))
+    if (refusal := _refused(got, GENERATE_RPC)) is not None:
+        raise _refusal_error(GENERATE_RPC, refusal)
+    refs = await _settled_refs(page, project_id, entity_id, want=2)
+    if len(refs) < 2:
+        raise _drift(None, "the body generation bound no second image", GENERATE_RPC)
+    ids = generated_image(got.get(GENERATE_RPC))
+    return refs[1], ids[1] if ids and ids[0] == refs[1] else ""
+
+
+@dataclass(frozen=True)
+class _PromptFill:
+    name: str
+    body_prompt: str | None
+    personality: str | None
+    voice: str | None
+
+
+async def _fill_generated(
+    page: Page, project_id: str, entity_id: str, reply: Any, fill: _PromptFill
+) -> CreatedCharacter:
+    """Name the generated character, then generate its body and set its voice."""
+    ids = generated_image(reply)
+    await _follow_to_editor(page, entity_id)
+    await _open_editor(page, project_id, entity_id)
+    await patch_character(page, project_id, entity_id, name=fill.name, personality=fill.personality)
+    if ids is None:
+        refs = await _settled_refs(page, project_id, entity_id, want=1)
+        if not refs:
+            raise _drift(None, "the character holds no generated portrait", GENERATE_RPC)
+        ids = (refs[0], "")
+        await _open_editor(page, project_id, entity_id)
+    workflows, media = [ids[0]], [ids[1]]
+    if fill.body_prompt is not None:
+        wf, body_media = await _generate_body(page, project_id, entity_id, fill.body_prompt)
+        workflows.append(wf)
+        media.append(body_media)
+    if fill.voice is not None:
+        await patch_character(page, project_id, entity_id, voice=fill.voice)
+    return CreatedCharacter(entity_id, tuple(workflows), tuple(media))
+
+
+async def create_from_prompts(
+    page: Page,
+    project_id: str,
+    *,
+    name: str,
+    face_prompt: str,
+    body_prompt: str | None = None,
+    personality: str | None = None,
+    voice: str | None = None,
+) -> CreatedCharacter:
+    """Generate a character from prompts through the character editor (image quota, no
+    credits). The portrait generation creates it; then the name, the body, the voice."""
+    entity_id, reply = await _create_from_prompt(page, project_id, face_prompt)
+    log.info("migrated.character_created", entity_id=entity_id, project_id=project_id)
+    fill = _PromptFill(name=name, body_prompt=body_prompt, personality=personality, voice=voice)
+    return await finish_created(
+        _fill_generated(page, project_id, entity_id, reply, fill),
+        entity_id=entity_id,
+        name=name,
+        project_id=project_id,
+    )
+
+
 __all__ = [
     "CREATE_RPC",
+    "GENERATE_RPC",
     "PATCH_RPC",
     "PROJECT_READ_RPC",
     "UPLOAD_RPC",
@@ -1232,7 +1411,10 @@ __all__ = [
     "ProjectRead",
     "bound_upload",
     "create_from_files",
+    "create_from_prompts",
     "created_entity",
+    "finish_created",
+    "generated_image",
     "parse_project_read",
     "patch_character",
     "read_project",

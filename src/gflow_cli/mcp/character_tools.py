@@ -1,14 +1,15 @@
-"""MCP twin of ``gflow character create --image``: a character built from local files (#639).
+"""MCP twin of ``gflow character create``: a character built from local files (#639) or
+generated from prompts in Flow's character editor (#1587).
 
-Credit-free: the images are uploaded through Flow's character editor and nothing is
-generated, so the tool is not one of the spending tools ``GFLOW_MCP_NO_SPEND`` removes.
-The prompt-generated create stays CLI-only (#691).
+Never billed in credits. A file-built character generates nothing; a prompt-generated one
+spends image quota, so ``face_prompt`` is refused under ``GFLOW_MCP_NO_SPEND`` like the
+other image generation surfaces.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import structlog
 
@@ -18,22 +19,54 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_name
 from gflow_cli.mcp import tools as common
-from gflow_cli.mcp.server import server
-from gflow_cli.services.character_create import character_create_from_files
+from gflow_cli.mcp.server import no_spend_active, server
+from gflow_cli.services.character_create import (
+    character_create_from_files,
+    character_create_from_prompts,
+)
 
 log = structlog.get_logger(__name__)
 
 
+def _check_sources(
+    image: str | None, body_image: str | None, face_prompt: str | None, body_prompt: str | None
+) -> dict[str, Any] | None:
+    """The refusal for a portrait source that is not exactly one of ``image`` and
+    ``face_prompt``, or a body source that does not match it (as the CLI refuses)."""
+    if (image is None) == (face_prompt is None):
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source", "give exactly one of image or face_prompt."
+        )
+    if image is None and body_image is not None:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source",
+            "body_image needs image; a generated face takes body_prompt.",
+        )
+    if image is not None and body_prompt is not None:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source",
+            "a character built from image takes body_image, not body_prompt.",
+        )
+    if face_prompt is not None and no_spend_active():
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Generation Disabled",
+            "face_prompt generates images, which GFLOW_MCP_NO_SPEND disables; pass image instead.",
+        )
+    return None
+
+
 def _check_inputs(
-    project: str, name: str, image: str, body_image: str | None
-) -> tuple[dict[str, Any] | None, Path, Path | None]:
+    project: str, name: str, image: str | None, body_image: str | None
+) -> tuple[dict[str, Any] | None, Path | None, Path | None]:
     """The refusal for a bad project id, blank name or missing image file, else the paths.
 
     Checked before any browser opens, so a bad argument costs nothing."""
-    none = (Path(), None)
+    none = (None, None)
     if (bad := common._validate_project(project)) is not None:  # pyright: ignore[reportPrivateUsage]
         return bad, *none
     check_name(name, field="name")
+    if image is None:
+        return None, *none
     portrait, bad = common._resolve_image_path(image, title="Invalid Image", label="image")  # pyright: ignore[reportPrivateUsage]
     if bad is not None or portrait is None:
         return bad, *none
@@ -50,34 +83,41 @@ def _check_inputs(
 @server.tool(
     name="gflow_character_create",
     description=(
-        "Create a Flow CHARACTER from local image files: `image` is the portrait, "
-        "`body_image` an optional body image, both paths on the machine running this MCP "
-        "server. Nothing is generated: spends no credits and no image quota. Drives the "
-        "character editor on flow.google.com in a browser, then sets the name, personality "
-        "and voice (see gflow_character_voices). A failure after the portrait upload names "
-        "the character's entity_id in remediation_hint when known, otherwise says one may "
+        "Create a Flow CHARACTER, from local image files or generated from prompts. Give "
+        "exactly one portrait source: `image` (a path on the machine running this MCP "
+        "server; `body_image` optional; nothing generated, no credits, no image quota) or "
+        "`face_prompt` (`body_prompt` optional, a body and outfit description; Flow "
+        "generates the images with its default model, spending image quota, never "
+        "credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on "
+        "flow.google.com in a browser, then sets the name, personality and voice (see "
+        "gflow_character_voices). A failure after the portrait request names the "
+        "character's entity_id in remediation_hint when known, otherwise says one may "
         "exist, and is not retryable: check gflow_character_list before calling again. "
-        "gflow deletes nothing. Generating the "
-        "face from a prompt is CLI-only (`gflow character create --face-prompt`)."
+        "gflow deletes nothing. The CLI's --model nanopro, --format-prompt and --locale "
+        "are not available here."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
 async def gflow_character_create(
     project: str,
     name: str,
-    image: str,
+    image: str | None = None,
     body_image: str | None = None,
+    face_prompt: str | None = None,
+    body_prompt: str | None = None,
     voice: str | None = None,
     personality: str | None = None,
     profile: str = "default",
 ) -> dict[str, Any]:
-    """Create a character from local image files (mirrors ``gflow character create --image``).
+    """Create a character (mirrors ``gflow character create``).
 
     Args:
         project: Flow project to create it in.
         name: Display name.
         image: Portrait image path, on the server's filesystem.
-        body_image: Optional body image path, on the server's filesystem.
+        body_image: Optional body image path, on the server's filesystem; only with image.
+        face_prompt: Prompt for a generated portrait, instead of image.
+        body_prompt: Body and outfit description for a generated body; only with face_prompt.
         voice: Preset voice name, case-insensitive (see gflow_character_voices).
         personality: Personality notes.
         profile: gflow-cli profile name; resolves like the CLI when left as "default".
@@ -86,6 +126,8 @@ async def gflow_character_create(
         ``{"status": "ok", "project": ..., "character": {entity_id, name, voice,
         workflow_ids, primary_media_ids}}``.
     """
+    if (refusal := _check_sources(image, body_image, face_prompt, body_prompt)) is not None:
+        return refusal
     refusal, portrait, body = _check_inputs(project, name, image, body_image)
     if refusal is not None:
         return refusal
@@ -95,7 +137,12 @@ async def gflow_character_create(
             "Unknown Voice",
             f"unknown voice: {voice!r}; call gflow_character_voices for valid names.",
         )
-    log.info("mcp.tool.character_create", project=project, body=body_image is not None)
+    log.info(
+        "mcp.tool.character_create",
+        project=project,
+        source="prompts" if face_prompt is not None else "files",
+        body=body_image is not None or body_prompt is not None,
+    )
     resolved = common._resolve_and_validate_profile(profile)  # pyright: ignore[reportPrivateUsage]
     if isinstance(resolved, dict):
         return resolved
@@ -107,18 +154,32 @@ async def gflow_character_create(
     ):
         recorder = OperationRecorder.open(settings)
         try:
-            result = await character_create_from_files(
-                client,
-                recorder,
-                profile_name=resolved,
-                profile_dir=profile_dir,
-                project_id=project,
-                name=name,
-                portrait=portrait,
-                body=body,
-                voice=voice_name,
-                personality=personality,
-            )
+            if face_prompt is not None:
+                result = await character_create_from_prompts(
+                    client,
+                    recorder,
+                    profile_name=resolved,
+                    profile_dir=profile_dir,
+                    project_id=project,
+                    name=name,
+                    face_prompt=face_prompt,
+                    body_prompt=body_prompt,
+                    voice=voice_name,
+                    personality=personality,
+                )
+            else:
+                result = await character_create_from_files(
+                    client,
+                    recorder,
+                    profile_name=resolved,
+                    profile_dir=profile_dir,
+                    project_id=project,
+                    name=name,
+                    portrait=cast("Path", portrait),
+                    body=body,
+                    voice=voice_name,
+                    personality=personality,
+                )
         finally:
             recorder.close()
     return {

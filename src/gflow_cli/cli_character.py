@@ -29,7 +29,11 @@ from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
 from gflow_cli.errors import FlowHostMigratedError, free_read
-from gflow_cli.services.character_create import character_create, character_create_from_files
+from gflow_cli.services.character_create import (
+    character_create,
+    character_create_from_files,
+    character_create_from_prompts,
+)
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -177,9 +181,11 @@ def create(
 ) -> None:
     """Create a new Character entity in a project.
 
-    Generates face (and optionally body) reference images, then persists and
-    patches the entity.  Uses the persist-before-spend saga so a crashed run
-    is recoverable.
+    With --face-prompt (and optionally --body-prompt) Flow's character editor on
+    flow.google.com generates the face and body images (image quota, no credits), then
+    gflow sets the name, personality and voice. --model nanopro, --format-prompt and
+    --locale are not driven there yet and are refused (exit 36). With
+    GFLOW_CLI_FLOW_HOST=labs.google the labs persist-before-spend saga runs instead.
 
     With --image (and optionally --body-image) the character is built from local
     files instead: uploaded through Flow's character editor on flow.google.com, then
@@ -212,6 +218,31 @@ def create(
         )
         return
     face = cast("str", face_prompt)  # _check_create_sources: no --image means a face prompt
+    if settings.flow_host != "labs.google":
+        model_given = (
+            click.get_current_context().get_parameter_source("model")
+            is click.core.ParameterSource.COMMANDLINE
+        )
+        unported = _unported_prompt_options(model if model_given else None, format_prompt, locale)
+        run_with_handlers(
+            lambda: _run_create_from_prompts(
+                profile_name=profile_name,
+                profile_dir=pdir,
+                project_id=project_id,
+                name=name,
+                face_prompt=face,
+                body_prompt=body_prompt,
+                voice=voice,
+                personality=personality,
+                unported=unported,
+                output_format=output_format,
+                settings=settings,
+            ),
+            cli_command="character create",
+            as_json=as_json,
+            output_format=output_format,
+        )
+        return
     run_with_handlers(
         lambda: _run_create(
             profile_name=profile_name,
@@ -345,6 +376,61 @@ async def _run_create_from_files(
                 name=name,
                 portrait=portrait,
                 body=body,
+                voice=voice,
+                personality=personality,
+            )
+        finally:
+            recorder.close()
+    _emit_created(result, output_format)
+
+
+def _unported_prompt_options(
+    model: str | None, format_prompt: bool, locale: str | None
+) -> list[str]:
+    """Generation options the flow.google.com editor path does not drive yet (#1587)."""
+    named = [f"--model {model}"] if model is not None and model.lower() != "nano2" else []
+    named += ["--format-prompt"] if format_prompt else []
+    return named + (["--locale"] if locale is not None else [])
+
+
+async def _run_create_from_prompts(
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    face_prompt: str,
+    body_prompt: str | None,
+    voice: str | None,
+    personality: str | None,
+    unported: list[str],
+    output_format: str,
+    settings: object,
+) -> None:
+    if unported:
+        raise FlowHostMigratedError(
+            detail=(
+                f"{', '.join(unported)}: gflow cannot drive this option in flow.google.com's "
+                "character editor yet (#1587); the face is generated with Flow's default "
+                "model and the prompt as typed."
+            ),
+            remediation_hint=f"Drop {', '.join(unported)}, or build the character from "
+            "local images with --image.",
+            route="character_editor",
+            charged="no",
+        )
+    async with FlowApiClient(profile_dir=profile_dir) as client:
+        recorder = OperationRecorder.open(settings)  # type: ignore[arg-type]
+        try:
+            result = await character_create_from_prompts(
+                client,
+                recorder,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                project_id=project_id,
+                name=name,
+                face_prompt=face_prompt,
+                body_prompt=body_prompt,
                 voice=voice,
                 personality=personality,
             )
