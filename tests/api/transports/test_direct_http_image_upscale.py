@@ -258,3 +258,37 @@ async def test_a_proxy_keeps_the_menu(tmp_path: Path, monkeypatch: pytest.Monkey
     assert "SPrCad" not in flow.events
     assert target.read_bytes() == _MENU
     assert client.upscale_route is Route.UI
+
+
+@pytest.mark.asyncio
+async def test_the_transport_refuses_before_setup() -> None:
+    transport = DirectHttpTransport()
+    with pytest.raises(RuntimeError, match="setup"):
+        await transport.upscale_image_direct(
+            project_id=_PROJECT_UUID, media_id=_MEDIA, resolution=TargetResolution.RES_2K
+        )
+
+
+@pytest.mark.asyncio
+async def test_the_transport_sends_nothing_without_a_profile(tmp_path: Path) -> None:
+    from gflow_cli.api.submit_policy import DirectAttemptEnded, NotSent
+
+    flow = Flow({"SPrCad": [_image_reply()]})
+    client, _ = _client(tmp_path, flow)
+    transport = client.transport
+    transport._profile_dir = None  # type: ignore[attr-defined]
+
+    with pytest.raises(DirectAttemptEnded) as ended:
+        await transport.upscale_image_direct(  # type: ignore[attr-defined]
+            project_id=_PROJECT_UUID, media_id=_MEDIA, resolution=TargetResolution.RES_2K
+        )
+
+    assert isinstance(ended.value.outcome, NotSent)
+    assert flow.events == []
+
+
+def test_undecodable_image_data_is_a_wire_format_error() -> None:
+    from gflow_cli.api.transports.migrated_upscale import decode_upscaled_image
+
+    with pytest.raises(WireFormatError, match="undecodable"):
+        decode_upscaled_image("not base64!", "2K")
