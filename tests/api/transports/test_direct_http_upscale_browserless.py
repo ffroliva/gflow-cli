@@ -183,7 +183,10 @@ def _listing(slot: object, *, media: str = _SOURCE, model: str = "veo_3_1_t2v_li
 def test_the_listing_names_the_current_workflow_and_aspect(slot: int, aspect: str) -> None:
     row = {"workflow_id": _WF, "aspect": aspect, "source": "listing"}
     assert listed_source_row(_listing(slot), _SOURCE) == row
-    assert listed_source_row(_listing(slot, model="omni_1_2_flash"), _SOURCE) == row
+    # The wire's model keys, measured on a live listing (2026-12-08): Omni 1.2 Flash is
+    # ``macaron_cookie_*``, an extension ``models/omni_*``, an upscale ``omni_upsampler_*``.
+    for model in ("macaron_cookie_r2v_5s", "models/omni_1p5_pro_flow", "omni_upsampler_360p"):
+        assert listed_source_row(_listing(slot, model=model), _SOURCE) == row
 
 
 @pytest.mark.parametrize(

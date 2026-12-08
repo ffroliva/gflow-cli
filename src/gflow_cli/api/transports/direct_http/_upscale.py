@@ -85,7 +85,9 @@ GIF_EXPORT_RPC = "QZasKb"
 _ORIGINAL_720P = 720
 #: A ``Zzl0ze`` record's model item carries the ``p0UkFb`` aspect slot at ``[5][6][1][0][4]``
 #: (92/92 clips, two accounts, spike 2026-12-08). Flow offers no square video, so only these.
-_VIDEO_MODEL_PREFIXES = ("veo_", "omni_")
+#: The video model keys a listing carries there (live, 2026-12-08): Veo, Omni 1.2 Flash
+#: (``macaron_cookie_*``), an extension (``models/omni_*``) and an upscale (``omni_*``).
+_VIDEO_MODEL_PREFIXES = ("veo_", "omni_", "models/omni_", "macaron_cookie_")
 _LISTED_ASPECTS = {2: "16:9", 1: "9:16"}
 
 
@@ -184,7 +186,7 @@ async def run_direct_upscale(
 def listed_source_row(payload: object, media_id: str) -> dict[str, str] | None:
     """The workflow id and aspect a ``Zzl0ze`` listing gives ``media_id``, as a catalog-shaped
     row marked ``source: listing``, or ``None`` when the clip is not listed, is not a video
-    (its model key, measured ``veo_``/``omni_``), or its aspect slot is unmeasured."""
+    (its model key, :data:`_VIDEO_MODEL_PREFIXES`), or its aspect slot is unmeasured."""
     workflow_id = current_workflow(payload, media_id)
     record = find_record(payload, (0, workflow_id)) if workflow_id else None
     model, slot = _at(record, 5, 6, 1, 0, 0), _at(record, 5, 6, 1, 0, 4)
