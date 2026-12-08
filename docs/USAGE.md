@@ -1329,11 +1329,13 @@ landscape), and a crop tuple for each frame: the mixed-ratio request kept the po
 portrait pair at `16:9` used `[0.341796875, null, 0.658203125, 1]` for both frames. Both same-ratio
 portrait frames used `[null, null, 1, 1]`. The bodies were aborted before leaving the browser, so
 Flow's server-side acceptance is unmeasured. Text-to-image has no size option. A 2026-12-08
-attempt to produce a different-resolution portrait for the remaining comparison saved a
-`nano2-lite` image at 768×1376. `imagen4` was unavailable on the migrated composer, and
-`nano-pro` returned a model-access refusal; the project listing showed no resulting image.
-Therefore a distinct-sized portrait could not be produced through text-to-image, and composer
-behavior for equal-ratio frames with different resolutions remains unmeasured.
+attempt to produce a different-resolution portrait through text-to-image saved a
+`nano2-lite` image at 768×1376, while `imagen4` was unavailable on the migrated composer and
+`nano-pro` returned a model-access refusal. The comparison was completed with two locally
+created and uploaded solid-colour PNGs: a 720×1280 start and a 1080×1920 end. Both bound in
+the project at `--aspect 9:16`; the aborted `nprQif` body carried portrait aspect code `1`
+and `[null, null, 1, 1]` crops for both frames. No warning element was present. The body was
+aborted before leaving the browser, so server-side acceptance remains unmeasured.
 
 Exit codes specific to this surface: **7** — Chrome lost the upload's reply and the
 readback could not prove the upload saved (`RpcResponseUnavailableError`; check the

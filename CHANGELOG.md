@@ -10,10 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `docs/USAGE.md` records the 2026-12-08 start/end frame aspect and crop measurements for
-  issue [#1603](https://github.com/ffroliva/gflow-cli/issues/1603), including the remaining
-  unequal-resolution gap. The follow-up attempt saved `nano2-lite` at 768×1376; `imagen4` was
-  unavailable on the migrated composer and `nano-pro` returned a model-access refusal with no
-  resulting image in the project, so the different-resolution composer case remains unmeasured.
+  issue [#1603](https://github.com/ffroliva/gflow-cli/issues/1603). The unequal-resolution
+  portrait case used a 720×1280 start and 1080×1920 end; both bound at `--aspect 9:16`, with
+  portrait aspect code `1`, full-frame crops `[null, null, 1, 1]` for both frames, and no
+  warning element. The submit was aborted before leaving the browser.
 
 - **A re-runnable count of the requests each command sends to Flow
   ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
