@@ -1100,6 +1100,12 @@ def test_several_refs_go_direct_with_nano2_and_count_1(refs: list[ImageRef]) -> 
             model=ImageModel.NARWHAL,
             refs=[ImageRef("uuid-1"), ImageRef("uuid-1")],
         ),
+        # ...whatever its letter case
+        GenerateImageRequest(
+            prompt="a cat",
+            model=ImageModel.NARWHAL,
+            refs=[ImageRef("UUID-1"), ImageRef("uuid-1")],
+        ),
         # several references with nano2-lite: measured with nano2 only
         GenerateImageRequest(
             prompt="a cat",

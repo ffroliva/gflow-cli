@@ -260,15 +260,15 @@ def _reference_missing(
         return None
     names = ", ".join(ref.name for ref in request.refs)
     # Flow's frame names no id, so with several the unknown one cannot be told apart.
-    which = (
-        "one or more of the reference images" if len(request.refs) > 1 else "the reference image"
-    )
+    several = len(request.refs) > 1
+    which = "one or more of the reference images" if several else "the reference image"
+    ids = "one of those media ids" if several else "that media id"
     return ReferenceNotFoundError(
         detail=f"Flow does not find {which} {names} ({outcome.cause})",
         route="batchexecute:ogiZ0b",
         remediation_hint=(
-            "Flow found no image with that media id on this account, so nothing was "
-            "generated. Check the id (`gflow data list images`) and the --profile."
+            f"Flow found no image with {ids} on this account, so nothing was "
+            "generated. Check the ids (`gflow data list images`) and the --profile."
         ),
     )
 

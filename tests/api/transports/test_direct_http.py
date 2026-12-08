@@ -1818,6 +1818,7 @@ async def test_not_found_with_several_references_says_flow_names_none(
         await transport.generate_images(project_id="proj-123", request=req)
     detail = ended.value.error.detail or ""
     assert "one or more of the reference images" in detail
+    assert "one of those media ids" in (ended.value.error.remediation_hint or "")
     assert _FOREIGN.name in detail and other.name in detail
 
 
@@ -1843,4 +1844,6 @@ def test_direct_only_refusal_names_the_cause_except_on_labs() -> None:
     assert error is not None
     assert "proxy_configured" in (error.detail or "")
     assert "no caption" in (error.detail or "")
+    # an uncaptioned image is already in the project: no advice to move it there
+    assert "from this --project" not in (error.remediation_hint or "")
     assert (exit_code_for(error), error.charged) == (11, "no")

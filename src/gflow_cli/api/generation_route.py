@@ -110,7 +110,7 @@ DIRECT_UPSCALE_SCALES = frozenset({"4k", "1080p", "720p", "270p"})
 #: Image upscale scales sent over direct HTTP (``SPrCad``) on flow.google.com. 2K was
 #: measured (spike 2026-12-08); 4K (Ultra only) goes direct by decision, unmeasured.
 DIRECT_IMAGE_UPSCALE_SCALES = frozenset({"2k", "4k"})
-#: Most image references one direct ``ogiZ0b`` carries: several were measured with nano2,
+#: Most image references one direct ``ogiZ0b`` carries: 2, 3 and 4 were measured with nano2,
 #: portrait and count 1 only, from this project, another one, and both (#1906).
 DIRECT_MAX_IMAGE_REFS = 4
 #: The ``p0UkFb`` item's aspect slot per catalogued aspect, both spellings; square is unmeasured.
@@ -155,7 +155,7 @@ def _model_shape_measured(request: GenerateImageRequest) -> bool:
 
 def _references_measured(request: GenerateImageRequest) -> bool:
     refs = request.refs
-    if len({ref.name for ref in refs}) != len(refs):
+    if len({ref.name.lower() for ref in refs}) != len(refs):
         return False  # the same image twice was never measured
     if len(refs) > 1 and (
         len(refs) > DIRECT_MAX_IMAGE_REFS

@@ -21,8 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result shows the references. Other shapes keep their previous route: more than 4
   references, the same reference twice, several with count above 1, another aspect or another
   model, and `nano2-lite`/`nano-pro` with an image already in the project; the exit-36 reason
-  now says the reference was not sent over direct HTTP. Local `--ref` files keep the headless
-  upload only for one file with `nano2`. MCP `gflow_generate_image` `reference_images` follows
+  now says the reference was not sent over direct HTTP. Local `--ref` files keep their route: a
+  request with several references that includes a local file stays on the composer, and the
+  headless upload applies to one file with `nano2` only. MCP `gflow_generate_image` `reference_images` follows
   the same routing.
 - **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
   in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the

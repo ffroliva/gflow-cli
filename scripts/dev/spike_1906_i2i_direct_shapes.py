@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from typing import Any
 from urllib.parse import parse_qs, unquote_plus
@@ -44,6 +45,8 @@ from gflow_cli.api.transports.direct_http import _gateway, _images
 from gflow_cli.api.transports.direct_http._transport import DirectHttpTransport
 
 FINDINGS: dict[str, Any] = {"posts": [], "aborted": []}
+_URL = re.compile(r"https?://[^\s\"'\\]+")
+_TOKEN = re.compile(r"[A-Za-z0-9_\-]{40,}")
 #: Reads the direct path may send (FLOW_WIRE_RPCS.md); every other rpc id is aborted.
 READ_RPCS = frozenset({"ngNC2", "UpteDb", "as29s", "Zzl0ze", "DTaVef", "jwpduf", "HTrJv"})
 
@@ -80,8 +83,10 @@ class Guard(httpx.AsyncBaseTransport):
         if request.method == "GET":
             return response
         content = await response.aread()
-        # The reply of a refusal carries Flow's reason; cut short, it holds no token.
-        FINDINGS.setdefault("replies", []).append(content.decode("utf-8", "replace")[:800])
+        # A refusal's reply carries Flow's reason; a success carries signed media URLs, which
+        # are redacted (with any long token-like run) before the reply is recorded.
+        reply = _URL.sub("<url>", content.decode("utf-8", "replace"))
+        FINDINGS.setdefault("replies", []).append(_TOKEN.sub("<redacted>", reply)[:800])
         headers = [
             (k, v)
             for k, v in response.headers.items()

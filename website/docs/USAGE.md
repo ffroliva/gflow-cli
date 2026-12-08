@@ -3341,7 +3341,8 @@ that row's position in `prompts` (0-based).
 - **`batch:N` or a local file.** A media id or `reference_entity` in a row is refused
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
-  picker, so its child is refused (exit 36, "an image Flow returned without a caption").
+  picker, and a `batch:N` row always takes the composer, so its child is refused (exit 36,
+  "an uncaptioned image reference").
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 

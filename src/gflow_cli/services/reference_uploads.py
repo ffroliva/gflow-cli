@@ -56,8 +56,18 @@ async def generate_reusing_uploads(
     if not request.ref_paths:
         return await generate(request), request
 
+    several = len(request.refs) + len(request.ref_paths) > 1
+
     async def upload(path: Path) -> ImageRef | None:
-        return await _upload(client, recorder, profile_name, profile_dir, project, path)
+        ref = await _upload(client, recorder, profile_name, profile_dir, project, path)
+        if ref is None or not several or ref.local_path:
+            return ref
+        # Several references with an uploaded file stay on the composer: direct HTTP was
+        # measured with catalogued media ids only (#1906). A captioned in-project ref
+        # holding its file routes there; the file is its fallback if the picker misses it.
+        resolved = path.resolve()
+        sha256 = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        return dataclasses.replace(ref, local_path=str(resolved), local_sha256=sha256)
 
     reused: dict[str, Path] = {}
     refs: list[ImageRef] = []
