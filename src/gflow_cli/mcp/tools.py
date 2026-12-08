@@ -1921,7 +1921,7 @@ async def gflow_upscale_image(
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
         "flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). "
-        "Flow decides which scales a clip offers (Omni 1.2 Flash lists no 1080p; 4k needs Flow "
+        "Flow decides which scales a clip offers (4k needs Flow "
         "Ultra); an unlisted scale returns UpscaleUnavailableError (exit 22) naming the listed "
         "ones. Scale omitted: 1080p, else 720p, else the 270p GIF (never 4k), planned like 1080p; "
         "the result's scale names the one exported. 1080p, 720p and the GIF spend 0 credits; 4k "

@@ -101,7 +101,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `cancel` | none | Local job queue |
 | `auth renew` | none or headless | Refreshes saved sessions headlessly, with no sign-in |
 | `credits user` | none or headless | Read directly when the saved session is accepted; otherwise in the profile's browser (also `credits list`) |
-| `video upscale` | none, else as above | The 270p GIF, the 720p original and an export Flow already holds are read directly with the saved session; anything needing a token runs headless, and so does a failed read except a throttle, which is reported ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
+| `video upscale` | none, else as above | The 270p GIF, the 720p original and an export Flow already holds are read directly with the saved session; anything needing a token runs headless, and so does any failed read ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 
 A direct submit that Flow refuses as unusual activity is retried **once** from a new headless browser; a second refusal is final, and a headed window opens only when `--browser-visibility headed` (or `GFLOW_CLI_BROWSER_VISIBILITY=headed`) is set. Measured on Windows; macOS and Linux are unmeasured. The route rule and the conditions that force the UI path: [BROWSER_MODES](docs/BROWSER_MODES.md).
 

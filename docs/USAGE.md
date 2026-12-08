@@ -614,7 +614,7 @@ Notes:
   existing 4K export keys on an unmeasured id, so a 4K the menu made could be bought again).
   Without `--scale`, only a 1080p export Flow already holds is read this way; the 720p and GIF
   fallbacks of the default rule run in the browser. Anything that needs a token runs the
-  browser path; for the reads, a throttle (HTTP 429, or Flow's in-band code 8) is reported as a rate-limit error; any other failure, a 503 included, runs the browser path.
+  browser path; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides.
 - **Direct HTTP for a catalogued clip** ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   a clip the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or
   duration, skips the download menu. 1080p, and 720p of a clip below 720p, send Flow's export

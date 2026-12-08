@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workflow id or aspect, is resolved from the project's listing (`Zzl0ze`, also read with no
   browser): its current workflow and its aspect slot, so it takes the direct route instead of
   the download menu (not at 4K, whose existing-export check keys on an unmeasured id). Anything
-  that needs a token runs the browser path as before; for the reads, a throttle (HTTP 429, or Flow's in-band code 8) is reported as a rate-limit error; any other failure, a 503 included, runs the browser path. The MCP tool `gflow_upscale_video` shares the change. Measured on two
+  that needs a token runs the browser path as before; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides. The MCP tool `gflow_upscale_video` shares the change. Measured on two
   accounts at 0 credits (`scripts/dev/spike_upscale_browserless_reads.py`). Flow offers no
   square video (16:9 and 9:16 only, re-measured), so no square clip exists to route
   ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
