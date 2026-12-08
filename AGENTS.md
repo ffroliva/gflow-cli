@@ -61,7 +61,7 @@ In v0.115.0:
 - **Measured request shapes go over direct HTTP.** Chrome starts headless only to mint the
   reCAPTCHA token (text-to-image, image-to-image with one in-project reference or one
   saved character, `gflow run` image rows without a reference, text-to-video at measured settings,
-  image-to-video from a local start frame, 1080p upscale; `serve` and `mcp run` follow the same rules).
+  image-to-video from a local start frame, a 1080p or 720p video upscale; `serve` and `mcp run` follow the same rules).
   An unbilled `PUBLIC_ERROR_UNUSUAL_ACTIVITY` refusal is retried once from a new headless process.
 - **Two project surfaces can skip the browser.** With `GFLOW_CLI_WIRE_WRITES=1` (off by
   default), a standalone `gflow project create` sends Flow's create RPC (`jHPbke`) with no
@@ -79,8 +79,11 @@ In v0.115.0:
   `image i2i --ref` row: headless under `auto`, by decision (#1200).
 - **`image upscale` stays headed:** a headless 2K upscale was refused as unusual activity on one of
   two accounts while headed passed (#1554).
-- **`video upscale` 720p / 270p GIF** drive the download menu headless (measured, 0 credits); 4K
-  video follows that path headless by decision (Ultra only, unmeasured; #1554).
+- **`video upscale` of a catalogued clip** (a workflow id, 16:9 or 9:16, any model) goes over
+  direct HTTP: 1080p and 720p-of-360p through `p0UkFb` (token minted headless), the 720p original
+  and the 270p GIF (`QZasKb`) read with no token (measured, 0 credits, spike 2026-12-07). 4K goes
+  direct by decision, not measured (no Ultra account); a credit cap or a refusal before acceptance
+  keeps it on the menu. Other clips drive the download menu headless at 720p / 270p / 4K (#1554).
 - **A credit-capped `video t2v` of an explicit measured key** reads Flow's quote in a headless
   browser under `auto` (measured, #1554); other capped videos stay headed.
 - **`video r2v` from one local image** drives Flow's composer in a headless browser under `auto`
@@ -90,7 +93,8 @@ In v0.115.0:
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run` with characters or instruction cards, other r2v, edit, end-frame i2v,
   1080p menu upscale, scene/character create, instructions,
   credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
-  instructions, scenes or `character create --face-prompt` yet in either mode, #639/#1587). Each was measured in #1554;
+  instructions or scenes yet in either mode, #639; `character create --face-prompt` runs there in Flow's
+  character editor, headed, #1587). Each was measured in #1554;
   the agent-only composer, recognised only after the page loads, runs in the browser the command
   launched and is unmeasured headless (no account is served it, #799).
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read
@@ -352,14 +356,26 @@ reason when whatever justified it changes.
 
 All AI agents and harnesses working on `gflow-cli` follow this standard 10-phase pipeline from issue discovery to public release:
 
+> **Plans, scenarios, specs and spike records stay out of the repository.** They are written
+> to `.local/plans/<date>-<slug>/` (`PLAN.md`, `SCENARIO.md`, `SPIKE.md`, specs) in the main
+> checkout. `.local/` is untracked and every worktree of the clone shares it. They are working
+> material, written for the session that produced them, not project documentation for an
+> outside reader. A finding that users or contributors need goes into the project document
+> it concerns (`docs/ARCHITECTURE.md`, `KNOWN_ISSUES.md`, a docstring), in formal prose.
+> Spike *scripts* (`scripts/dev/spike_*.py`) stay committed tooling. Committed files never
+> link into `.local/`. The files already tracked under `docs/superpowers/{plans,specs,spikes}/`
+> stay; adding one fails `scripts/ci/check_repo_hygiene.py` in CI and the local pre-commit
+> hook. This holds for every harness. Each skill below cites this paragraph instead of
+> restating it.
+
 | Phase | Skill / Command | Purpose | Output Artifact |
 |---|---|---|---|
-| 0. Spike | `/gflow:spike <question>` | Evidence from the live surface (DOM / network / HAR) whenever a claim of absence is in play | `scripts/dev/spike_*.py` + `docs/superpowers/spikes/<date>-<slug>.md` |
+| 0. Spike | `/gflow:spike <question>` | Evidence from the live surface (DOM / network / HAR) whenever a claim of absence is in play | `scripts/dev/spike_*.py` + `.local/plans/<date>-<slug>/SPIKE.md` (untracked) |
 | 1. Triage | `/gflow:issue-assessment <N>` | Read-only issue analysis & root cause hypothesis | `issue_assessment_<N>.md` |
 | 1b. Root cause | `superpowers:systematic-debugging` (the **Bug Lane**, [`skills/issue-resolve`](skills/issue-resolve/SKILL.md)) | Turn the triage *hypothesis* into a proven cause at `<file>:<line>`, then grep every caller so the fix lands at the root | Root cause + the callers it covers |
 | 2. Pre-Implementation | `/gflow:predict <proposal>` | Adversarial audit (D14 YAGNI, security, risks) | GO / CAUTION / STOP verdict |
 | 3. BDD Scaffolding | `/gflow:scenario <feature>` | Edge-case explorer & BDD Gherkin spec | `Scenario:` blocks + the binding its **surface** dictates: a browser-only scenario is tagged `@e2e @e2e_<tier>` and bound from `tests/e2e/`, everything else stays offline in `tests/features/` |
-| 4. Implementation Plan | `/gflow:plan <feature>` | Task-by-task atomic implementation plan | `docs/superpowers/plans/<date>-<slug>/PLAN.md` |
+| 4. Implementation Plan | `/gflow:plan <feature>` | Task-by-task atomic implementation plan | `.local/plans/<date>-<slug>/PLAN.md` (untracked) |
 | 5. Council Review | `/gflow:pr-council-review` / `llm-council` | Multi-dimensional audit across 6 core dimensions | Consensus verdict report |
 | 6. Task Execution | `/gflow:status` | Track unchecked tasks during TDD execution | Next unchecked task |
 | 7. Pre-Commit Quality | `/gflow:check` | The Impeccable Routine (hygiene, ruff, pyright, pytest) | All green local checks |
@@ -456,8 +472,8 @@ Both write to **gitignored** output — `scripts/dev/_spike_out/` and
 `scripts/dev/har-spike/artifacts/`. Captures carry Bearer tokens, cookies and prompts:
 `*.har` is gitignored repo-wide, and a capture must never be committed or pasted into an
 issue unredacted. Use `scripts/dev/har-spike/extract_har_summary.py` for the redacted
-summary that is meant to be shared, and read it before you post it. Findings belong in `docs/superpowers/spikes/`; the evidence
-that produced them stays local.
+summary that is meant to be shared, and read it before you post it. Findings go to `.local/plans/<date>-<slug>/SPIKE.md` (see
+§ Standard Workflow Sequence); the evidence that produced them stays local too.
 
 > **The harness is vendored in for discoverability, and that is the whole point.** It
 > lived in a sibling directory outside git until 2026-09-06. Being outside the repo, no

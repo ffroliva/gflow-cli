@@ -412,6 +412,8 @@ jobs:
       # test_mcp_tool_refusal_e2e.py starts a stdio server and checks an unknown prompt tool (or an
       # option value with a comma, #1841) is
       # refused with bad-parameter before anything is queued (#1831).
+      # test_promo_dialog_new_project_bdd.py serves a gallery whose bonus-credit promo covers the
+      # New project button, and checks the browser transport closes it and opens the editor (#1866).
       # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
       # checks --tool exits 11 with the configuration error, in text and --json (#1844).
       # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
@@ -435,6 +437,7 @@ jobs:
           tests/e2e/test_tools_truncation_e2e.py
           tests/e2e/test_mcp_tool_refusal_e2e.py
           tests/e2e/test_malformed_tool_file_e2e.py
+          tests/e2e/test_promo_dialog_new_project_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
@@ -533,7 +536,8 @@ jobs:
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
   # (see .superpowers/sdd/task-D1-report.md). Runs the lease unit +
-  # subprocess tests and the OS-specific database permission tests, not the full suite.
+  # subprocess tests, the OS-specific database permission tests and, on macOS, the
+  # #1787 cookie keychain parity test; not the full suite.
   profile-lease-matrix:
     name: ProfileLease (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -573,6 +577,16 @@ jobs:
         # Floor well below the ~29 executed per OS leg — catches collapse, not
         # routine test consolidation.
         run: uv run python scripts/ci/check_test_count.py pytest-lease.xml 10
+
+      # #1787: Playwright seals a profile's cookies with the mock keychain on macOS;
+      # gflow's bare Chrome launch must read them back. Hermetic: local server, no account.
+      - name: macOS cookie keychain parity (#1787)
+        if: runner.os == 'macOS'
+        run: uv run python -m pytest tests/auth/test_real_chrome_macos_keychain.py -q -rA --junitxml=pytest-keychain.xml
+
+      - name: Test-count guard (keychain parity ran, not skipped)
+        if: runner.os == 'macOS'
+        run: uv run python scripts/ci/check_test_count.py pytest-keychain.xml 1
 
   # ── Browser-engine contract (#1319) ────────────────────────────────────────
   # patchright 1.61.2 counted 0 for `.last` on a single match, and no job saw it:

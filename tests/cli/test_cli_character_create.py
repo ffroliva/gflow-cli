@@ -69,6 +69,7 @@ def test_create_happy_face_only(tmp_path: Path) -> None:
     """Basic create with face prompt only exits 0 and prints entity_id + workflow."""
     result = _make_result()
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -119,6 +120,7 @@ def test_create_json_output(tmp_path: Path) -> None:
     """--json flag emits parseable {'status':'ok','character':{...}}."""
     result = _make_result()
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -182,6 +184,7 @@ def _invoke_create_with_paths(
         image_paths=image_paths,
     )
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -249,6 +252,7 @@ def test_create_with_body_prompt(tmp_path: Path) -> None:
     """--body-prompt passes a non-None body CharacterImageRequest to the saga."""
     result = _make_result(workflow_ids=("wf-face-1", "wf-body-1"))
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -308,6 +312,7 @@ def test_create_accented_personality_and_face_prompt(tmp_path: Path) -> None:
 
     result = _make_result()
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -357,6 +362,7 @@ def test_create_accented_personality_and_face_prompt(tmp_path: Path) -> None:
 def test_create_configuration_error_exits_nonzero(tmp_path: Path) -> None:
     """Scenario #21: ConfigurationError from saga maps to non-zero exit code (11)."""
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -390,6 +396,7 @@ def test_create_configuration_error_exits_nonzero(tmp_path: Path) -> None:
 def test_create_wire_format_error_exits_nonzero(tmp_path: Path) -> None:
     """WireFormatError from saga maps to exit code 7."""
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -428,6 +435,7 @@ def _invoke_with_voice(tmp_path: Path, voice_arg: str) -> tuple[int, str, object
     """Run create with the given --voice; return (exit_code, output, voice kwarg)."""
     result = _make_result(voice="Gacrux")
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -566,6 +574,7 @@ def _invoke_with_model(tmp_path: Path, model_arg: str) -> tuple[int, CharacterIm
     """Run create with the given --model and return (exit_code, face request)."""
     result = _make_result()
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -623,6 +632,7 @@ def _invoke_with_format_flag(tmp_path: Path, *, flag: bool) -> tuple[int, object
     """Run create with/without --format-prompt; return (exit_code, format_prompt kwarg)."""
     result = _make_result()
     mock_settings = MagicMock()
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
@@ -815,3 +825,95 @@ def test_canonical_voice_is_case_and_space_insensitive() -> None:
 
     assert canonical_voice("  aOEDE ") == "Aoede"
     assert canonical_voice("Nobody") is None
+
+
+# ---------------------------------------------------------------------------
+# --face-prompt on flow.google.com: the character editor generates it (#1587)
+# ---------------------------------------------------------------------------
+
+_PROMPTS_SAGA = "gflow_cli.cli_character.character_create_from_prompts"
+
+
+def _invoke_prompts(
+    tmp_path: Path, *extra: str, flow_host: str = "auto"
+) -> tuple[object, AsyncMock, AsyncMock]:
+    settings = MagicMock(headless=True, history_prompts="hash", flow_host=flow_host)
+    client_cm = MagicMock()
+    client_cm.__aenter__ = AsyncMock(return_value=AsyncMock())
+    client_cm.__aexit__ = AsyncMock(return_value=False)
+    with (
+        patch(_GET_SETTINGS, return_value=settings),
+        patch(_RESOLVE_PROFILE, return_value="default"),
+        patch(_MAKE_PROVIDER_DIR, return_value=tmp_path / "profiles" / "default"),
+        patch(_CLIENT, return_value=client_cm),
+        patch(_RECORDER_OPEN, return_value=MagicMock()),
+        patch(_PROMPTS_SAGA, new=AsyncMock(return_value=_make_result())) as prompts_saga,
+        patch(_SAGA, new=AsyncMock(return_value=_make_result())) as labs_saga,
+    ):
+        out = CliRunner().invoke(
+            character,
+            ["create", "--project", "proj-1", "--name", "Nora", "--face-prompt", "a face", *extra],
+        )
+    return out, prompts_saga, labs_saga
+
+
+@pytest.mark.parametrize("flow_host", ["auto", "flow.google.com"])
+def test_a_face_prompt_goes_to_the_editor_unless_labs_is_pinned(
+    tmp_path: Path, flow_host: str
+) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(
+        tmp_path, "--body-prompt", "red coat", "--voice", "aoede", flow_host=flow_host
+    )
+    assert out.exit_code == 0, out.output  # type: ignore[attr-defined]
+    labs_saga.assert_not_awaited()
+    kwargs = prompts_saga.await_args.kwargs
+    assert (kwargs["face_prompt"], kwargs["body_prompt"], kwargs["voice"]) == (
+        "a face",
+        "red coat",
+        "Aoede",
+    )
+
+
+def test_labs_pinned_keeps_the_labs_saga(tmp_path: Path) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, flow_host="labs.google")
+    assert out.exit_code == 0, out.output  # type: ignore[attr-defined]
+    prompts_saga.assert_not_awaited()
+    labs_saga.assert_awaited_once()
+
+
+def test_the_default_model_named_explicitly_is_accepted(tmp_path: Path) -> None:
+    out, prompts_saga, _ = _invoke_prompts(tmp_path, "--model", "nano2")
+    assert out.exit_code == 0, out.output  # type: ignore[attr-defined]
+    prompts_saga.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        (("--model", "nanopro"), "--model nanopro"),
+        (("--format-prompt",), "--format-prompt"),
+        (("--locale", "pt-BR"), "--locale"),
+    ],
+)
+def test_unported_generation_options_exit_36_before_anything_is_created(
+    tmp_path: Path, extra: tuple[str, ...], named: str
+) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, *extra, "--json")
+    assert out.exit_code == 36, out.output  # type: ignore[attr-defined]
+    prompts_saga.assert_not_awaited()
+    labs_saga.assert_not_awaited()
+    text: str = out.stdout  # type: ignore[attr-defined]
+    error = json.loads(text[text.index("{\n") :])["error"]  # a structlog line comes first
+    assert named in error["detail"]
+    assert "--image" in error["remediation_hint"]
+    assert "GFLOW_CLI_FLOW_HOST=labs.google" in error["remediation_hint"]
+    assert error["charged"] == "no"
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_face_prompt_is_a_usage_error(blank: str) -> None:
+    out = CliRunner().invoke(
+        character, ["create", "--project", "proj-1", "--name", "Nora", "--face-prompt", blank]
+    )
+    assert out.exit_code == 2, out.output
+    assert "--face-prompt" in out.output

@@ -39,6 +39,7 @@ from gflow_cli import auth as auth_mod
 from gflow_cli import telemetry, telemetry_upload
 from gflow_cli._cli_helpers import _FLOW_ID_RE, default_project, upscale_visibility
 from gflow_cli.api import flow_wire, routes
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.image_upscale import TargetResolution
@@ -84,6 +85,7 @@ from gflow_cli.profile_store import (
     NoDefaultProfileError,
     NoProfilesError,
     account_locale_for,
+    refuse_if_account_mismatch,
     resolve_profile,
 )
 from gflow_cli.services.credits import inspect_all_profiles as inspect_all_credit_profiles
@@ -1927,10 +1929,14 @@ async def gflow_upscale_image(
         "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
         "(2026-11-29); 4k Ultra export spends credits "
         "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
-        "A 1080p upscale of a catalogued measured source goes over direct HTTP with a "
-        "headless browser that only mints the reCAPTCHA token. Under auto, the download-menu "
-        "scales (720p, 270p, and 4k, whose headless run is unmeasured) run in a headless browser; "
-        "1080p planned through the menu opens a visible one (browser_visibility overrides). The "
+        "A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect goes over "
+        "direct HTTP with a headless browser: 1080p and 720p (of a smaller clip) mint a "
+        "reCAPTCHA token for Flow's export request; the 720p original and the 270p GIF are read "
+        "with no token; a 1080p or 720p export Flow already holds is downloaded with no new "
+        "request. 4k goes "
+        "the same way by decision, unmeasured, unless GFLOW_CLI_MAX_CREDITS is set (then the "
+        "menu, whose item carries the quote). Other clips drive the download menu: 720p, 270p "
+        "and 4k headless, 1080p in a visible browser (browser_visibility overrides). The "
         "result names route and visibility."
     ),
 )
@@ -2181,24 +2187,23 @@ async def gflow_usage_stats(weeks: int = 12) -> dict[str, Any]:
 @server.tool(
     name="gflow_auth_status",
     description=(
-        "Non-interactive, credit-free Flow session probe (#497). Call this "
-        "BEFORE a generation tool to fail fast on expired auth, before a long "
-        "blocking generation call. The result has isError true unless `status` is "
-        "`authenticated`. Never starts an interactive login flow. May boot a "
-        "short-lived headless browser, which on flow.google.com is the usual path, and "
-        "may take up to ~2 min on a slow network. Every session result also carries "
-        "`wire: {status, build}`, the health of the direct (browser-free) credits read, "
-        "probed first with one GET and one POST to flow.google.com unless the direct read "
-        "is off. `wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or "
-        "`http_401` (Flow refused the saved session), `store_unreadable` (the profile's "
-        "cookies could not be read: Chrome has it open, or it has no saved session), "
-        "`disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), `proxy_configured`, "
-        "`throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, `http_error`, "
-        "`unparseable` or `unexpected`. With `accepted`, credit reads need no browser; any "
-        "other status means they use the browser instead and does not change `status`, "
-        "except `throttled`: Flow is rate-limiting the account, so the browser probe is "
-        "skipped and the result is `status: throttled` with a retryable 429 `error` "
-        "carrying `retry_after` seconds. `build` is Flow's build label when read, else null."
+        "Non-interactive, credit-free Flow session probe (#497). Call it before a generation tool "
+        "to fail fast on expired auth. The result has isError true unless `status` is "
+        "`authenticated`. Never starts an interactive login. May boot a short-lived headless "
+        "browser (the usual path on flow.google.com) and take up to ~2 min on a slow network. A "
+        "profile a failed `gflow auth login --account` marked returns the exit-38 `flow-account-"
+        "chooser` error naming the account to sign in as, with no probe. Every session result also"
+        " carries `wire: {status, build}`, the health of the direct (browser-free) credits read, "
+        "probed first with one GET and one POST to flow.google.com unless the direct read is off. "
+        "`wire.status` is `accepted` (the saved cookies work), `signed_out_shell` or `http_401` "
+        "(Flow refused the saved session), `store_unreadable` (Chrome has the profile open, or it "
+        "has no saved session), `disabled` (GFLOW_CLI_WIRE_READS=0 or the macOS default), "
+        "`proxy_configured`, `throttled`, `no_chrome_version`, `network`, `redirect`, `http_400`, "
+        "`http_error`, `unparseable` or `unexpected`. With `accepted`, credit reads need no "
+        "browser; any other status means they use the browser and does not change `status`, except"
+        " `throttled`: the probe is skipped and the result is `status: throttled` with a retryable"
+        " 429 `error` carrying `retry_after` seconds. `build` is Flow's build label when read, "
+        "else null."
     ),
 )
 @_guarded
@@ -2223,6 +2228,7 @@ async def gflow_auth_status(profile: str = _DEFAULT_PROFILE) -> dict[str, Any]:
     if isinstance(resolved, dict):
         return resolved
     log.info("mcp.tool.auth_status", profile=resolved)
+    refuse_if_account_mismatch(auth_mod.profile_dir(resolved))  # #773: no probe for a marked one
     # The wire first: a browser probe holding the profile would lock the cookie jar (#1229).
     wire = await flow_wire.health(auth_mod.profile_dir(resolved))
     if wire["status"] == "throttled":
@@ -2631,6 +2637,7 @@ async def gflow_instructions_apply(
     """
 
     async def _op(client: FlowApiClient) -> dict[str, Any]:
+        require_labs_instructions(client, route="agentInfo")  # before the uploads (#1812)
         built: list[AgentInstruction] = []
         for entry in cards:
             raw_refs = entry.get("ref", [])

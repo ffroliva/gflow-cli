@@ -322,11 +322,12 @@ class DirectHttpTransport(UiAutomationTransport):
         source: UpscaleSource,
         on_before_submit: Callable[[], None] | None = None,
     ) -> bytes:
-        """Upscale a catalogued clip to 1080p with one direct ``p0UkFb`` POST; its mp4 bytes.
+        """Upscale or export a catalogued clip over direct HTTP; its mp4 or GIF bytes.
 
         The caller routes first (:func:`upscale_source`). As :meth:`generate_video`, every
         other outcome raises ``DirectAttemptEnded`` for the retry loop, whose UI step is the
-        download menu. It costs 0 credits, so no balance is read.
+        download menu. 1080p, 720p and the GIF cost 0 credits, so no balance is read; 4K
+        (direct by decision, unmeasured) reads no quote: a credit cap routes it to the menu.
         """
         if not self._setup_done or self._page is None:
             msg = "DirectHttpTransport.setup() must be called before upscale_video_direct()"

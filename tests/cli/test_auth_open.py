@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 from click.testing import CliRunner
 
+from gflow_cli.auth import OpenProfileResult
 from gflow_cli.cli import main
 from gflow_cli.config import get_settings
 from gflow_cli.errors import AuthMissingError, ConfigurationError, ProfileLockedError
@@ -25,7 +26,7 @@ def _make_profile(name: str) -> Path:
 
 def test_auth_open_uses_resolved_default_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     pdir = _make_profile("default")
-    mock_open = AsyncMock(return_value=pdir)
+    mock_open = AsyncMock(return_value=OpenProfileResult(profile_dir=pdir, clean_teardown=True))
     monkeypatch.setattr("gflow_cli.auth.open_browser", mock_open)
 
     result = CliRunner().invoke(main, ["auth", "open"])
@@ -38,7 +39,7 @@ def test_auth_open_uses_resolved_default_profile(monkeypatch: pytest.MonkeyPatch
 
 def test_auth_open_forwards_profile_browser_and_url(monkeypatch: pytest.MonkeyPatch) -> None:
     pdir = _make_profile("work")
-    mock_open = AsyncMock(return_value=pdir)
+    mock_open = AsyncMock(return_value=OpenProfileResult(profile_dir=pdir, clean_teardown=True))
     monkeypatch.setattr("gflow_cli.auth.open_browser", mock_open)
 
     result = CliRunner().invoke(
@@ -61,6 +62,20 @@ def test_auth_open_forwards_profile_browser_and_url(monkeypatch: pytest.MonkeyPa
         browser="internal",
         url="https://flow.google.com/project/abc",
     )
+
+
+def test_auth_open_warns_when_teardown_is_incomplete(monkeypatch: pytest.MonkeyPatch) -> None:
+    pdir = _make_profile("default")
+    monkeypatch.setattr(
+        "gflow_cli.auth.open_browser",
+        AsyncMock(return_value=OpenProfileResult(profile_dir=pdir, clean_teardown=False)),
+    )
+
+    result = CliRunner().invoke(main, ["auth", "open"])
+
+    assert result.exit_code == 0, result.output
+    assert "may still hold" in result.output
+    assert "Browser closed." not in result.output
 
 
 def test_auth_open_without_profiles_exits_2() -> None:

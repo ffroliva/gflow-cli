@@ -1,3 +1,7 @@
+---
+description: "gflow-cli tools: TOML-defined prompt transforms, the CLI analogue of Google Flow's Tools menu, run with gflow tools or --tool on a generation command."
+---
+
 # Tools Framework
 
 `gflow-cli` ships a lightweight, **TOML-defined "tool"** concept — the CLI analogue of Google

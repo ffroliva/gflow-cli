@@ -41,13 +41,11 @@ def test_classify_splits_material_and_routine() -> None:
 # --- exit code (advisory) --------------------------------------------------
 def test_exit_code_always_zero_with_material(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mat, "touched_paths", lambda base: ["src/gflow_cli/auth/x.py"])
-    monkeypatch.setattr(mat, "_commit_messages", lambda base: "")
     assert mat.main(["--base", "origin/develop"]) == 0
 
 
 def test_exit_code_always_zero_when_routine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(mat, "touched_paths", lambda base: ["docs/x.md"])
-    monkeypatch.setattr(mat, "_commit_messages", lambda base: "")
     assert mat.main([]) == 0
 
 
@@ -61,20 +59,9 @@ def test_remediation_is_executable_by_non_claude() -> None:
 
 
 # --- traceability signals (report-only) ------------------------------------
-def test_plan_reference_signal_from_path() -> None:
-    sig = mat.traceability_signals(["docs/superpowers/plans/2026-01-01-x/PLAN.md"])
-    assert sig["plan_referenced"] is True
-
-
-def test_plan_reference_signal_from_commit_message() -> None:
-    sig = mat.traceability_signals(["src/x.py"], commit_messages="see superpowers/plans/foo")
-    assert sig["plan_referenced"] is True
-
-
 def test_no_block_when_tests_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     # src touched without tests → signal reported, but exit still 0.
     monkeypatch.setattr(mat, "touched_paths", lambda base: ["src/gflow_cli/auth/x.py"])
-    monkeypatch.setattr(mat, "_commit_messages", lambda base: "")
     sig = mat.traceability_signals(["src/gflow_cli/auth/x.py"])
     assert sig["src_touched"] is True
     assert sig["tests_touched"] is False

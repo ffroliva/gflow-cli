@@ -24,11 +24,7 @@ from gflow_cli.api.image_upscale import (
     build_upsample_image_body,
 )
 from gflow_cli.api.submit_policy import VisibilitySetting
-from gflow_cli.api.transports._common import (
-    flow_host_kind,
-    migrated_route,
-    raise_if_migrated,
-)
+from gflow_cli.api.transports._common import raise_if_migrated
 from gflow_cli.api.transports.migrated_video_upscale import DEFAULT_VIDEO_SCALE
 from gflow_cli.api.video import (
     media_name_from_generate_response,
@@ -129,6 +125,10 @@ def _is_png_or_jpeg(data: bytes) -> bool:
     ``FF D8 FF``.
     """
     return data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"
+
+
+#: Video download-menu scales measured headless (``_cli_helpers.HEADLESS_UI_SURFACES``).
+_HEADLESS_MENU_SCALES = frozenset({"720p", "270p", "4k"})
 
 
 class MediaEditSurface(GenerationSurface):
@@ -246,23 +246,6 @@ class MediaEditSurface(GenerationSurface):
             workflow_id=workflow_id,
             model_key=model_key,
             unit_cost=unit_cost,
-        )
-
-    def served_route(self, *, prefer_migrated: bool) -> str:
-        """``migrated_route`` for the host this client's page was actually served."""
-        url = getattr(self._page, "url", None)
-        synthetic = False
-        if flow_host_kind(url) is None and getattr(self.transport, "parked_after_migrated", False):
-            # Parked on about:blank after a migrated run (image, video or upload): the
-            # URL no longer names the host, and reading it as labs mints reCAPTCHA on
-            # about:blank (#914).
-            url = "https://flow.google.com/"
-            synthetic = True
-        return migrated_route(
-            url,
-            self.settings.flow_host,
-            prefer_migrated=prefer_migrated,
-            profile_dir=None if synthetic else self.profile_dir,
         )
 
     async def upsample_image(
@@ -427,11 +410,11 @@ class MediaEditSurface(GenerationSurface):
     ) -> AnyPath:
         """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p GIF.
 
-        Drives the migrated Flow editor to export an upsampled 1080p Full HD video or
-        animated GIF. There is no labs.google route for this, so
+        A catalogued clip goes over direct HTTP (:func:`upscale_source`); anything else
+        drives the clip's download menu. There is no labs.google route for this, so
         ``GFLOW_CLI_FLOW_HOST=labs.google`` (the kill switch) refuses it with exit 36.
 
-        ``scale=None`` is the default rule (#1344): 1080p (direct for a measured source),
+        ``scale=None`` is the default rule (#1344): 1080p (direct for a catalogued clip),
         else 720p, else the 270p GIF, the first the menu lists enabled; the
         file is then named ``<media_id>_<scale>`` in ``out_path``'s directory and
         :attr:`upscale_scale` names the scale exported.
@@ -498,41 +481,45 @@ class MediaEditSurface(GenerationSurface):
     async def _default_upscale_through_retry(
         self, project_id: str, source: UpscaleSource, scale: str | None
     ) -> bytes:
-        """The direct 1080p upscale; with no scale asked for, a refused submit goes to the menu.
+        """The direct upscale; a refused submit goes to the menu unless 1080p was asked for.
 
         Only Flow refusing the ``p0UkFb`` submit itself continues (#1344): nothing was
-        accepted or rendered, and the menu offers the clip's other scales. A render that
-        failed after Flow accepted it, an explicit scale, and an error from the retry loop's
-        own menu step propagate unchanged.
+        accepted or rendered, and the menu offers the clip's other scales (with no scale),
+        picks the clip's own 720p item, or reads 4K's quote and availability (4K direct is
+        unmeasured). An explicit 1080p refusal is final (exit 22, the menu would not list
+        it either). A render that failed after Flow accepted it and an error from the retry
+        loop's own menu step propagate unchanged.
         """
         from gflow_cli.api.transports.direct_http._upscale import REFUSED_BEFORE_RENDER
 
         try:
             return await self._upscale_through_retry(project_id, source, scale)
         except UpscaleUnavailableError as exc:
-            if scale is not None or self.upscale_route is Route.UI:
+            if (scale is not None and source.scale == "1080p") or self.upscale_route is Route.UI:
                 raise
             if exc.route != REFUSED_BEFORE_RENDER:
                 raise
-            logger.info("video.upscale_default_falls_back_to_menu", media_id=source.media_id)
-            # The menu runs at the UI's own visibility (headed under auto), as the retry
-            # loop's UI step does: the scale is not known before the menu opens.
-            ui_visibility = plan_visibility(self.settings.browser_visibility, (Route.UI,))
+            logger.info(
+                "video.upscale_default_falls_back_to_menu",
+                media_id=source.media_id,
+                scale=scale or "default",
+            )
+            # The menu runs at the UI's own visibility, as the retry loop's UI step does.
+            ui_visibility = plan_visibility(self._menu_setting(scale), (Route.UI,))
             host = cast("RetryHost", self)
             if host.visibility != ui_visibility:
                 await host.relaunch(ui_visibility)
             self.upscale_route = Route.UI
-            return await self._upscale_via_menu(project_id, source.media_id, None)
+            return await self._upscale_via_menu(project_id, source.media_id, scale)
 
     def _direct_upscale_source(self, media_id: str, scale: str) -> UpscaleSource | None:
-        """The catalogued source for a direct 1080p upscale, or ``None`` for the menu.
+        """The catalogued source for a direct upscale, or ``None`` for the menu.
 
         Decided from the local catalog before any page work; a transport without the direct
-        path, another scale, or an unreadable catalog goes to the menu.
+        path, a scale or clip the route does not send direct, or an unreadable catalog goes
+        to the menu.
         """
-        if scale != DEFAULT_VIDEO_SCALE or not hasattr(
-            type(self.transport), "upscale_video_direct"
-        ):
+        if not hasattr(type(self.transport), "upscale_video_direct"):
             return None
         from gflow_cli.api.transports.direct_http._upscale import upscale_source
 
@@ -558,8 +545,17 @@ class MediaEditSurface(GenerationSurface):
                 project_id=project_id, source=source, on_before_submit=before
             ),
             ui=menu,
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=self._menu_setting(scale),
         )
+
+    def _menu_setting(self, scale: str | None) -> VisibilitySetting:
+        """The retry loop's visibility setting: the download menu at 720p, 270p and 4K is a
+        measured headless surface (``HEADLESS_UI_SURFACES``, #1554), so under ``auto`` its
+        fallback stays headless; 1080p and the default rule keep the headed menu."""
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        if setting is VisibilitySetting.AUTO and (scale or "").lower() in _HEADLESS_MENU_SCALES:
+            return VisibilitySetting.HEADLESS
+        return setting
 
     async def extend_video_migrated(  # noqa: PLR0913
         self,

@@ -457,7 +457,7 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
 UI launches **headed**, except the surfaces that launch headless (`video extend` on flow.google.com,
-the page fallback of `media trash` / `media restore`, the video download-menu upscales (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
+the page fallback of `media trash` / `media restore`, the video download-menu upscales of a clip the direct route does not cover (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
 file in an existing project on an otherwise direct request, a credit-capped text-to-video of an
 explicit measured key, reference-to-video from one local image, and a `movie run` with no
 characters and no instruction cards), which launch headless. A run that holds any UI item launches headed for the whole run. A
@@ -777,7 +777,7 @@ Recipes for common setups (another output drive, cloud storage, JSON logs in CI,
 | `gflow config get KEY` prints nothing and exits 1 | No value applies: the key is unset and has no default, or a stored value is refused (the key's own, or a deprecated key's that sets it, such as `GFLOW_CLI_FORCE_AGENT_UI` for `GFLOW_CLI_UI_MODE`), which also stops other commands with exit 11 | `gflow config get KEY --show-origin` prints the note that names the case; `--json` reports `state`, `value`, `effective`, `origin` and `note` |
 | `FileNotFoundError: $GFLOW_CLI_HOME/profile_default not found` | First run, no auth yet | `gflow auth login` |
 | `AuthExpiredError` | Cookies expired or revoked | `gflow auth login --profile <name>` |
-| A run stops on an account chooser, consent or verification screen (`FlowAccountChooserError`, exit 38) | Google wants a person to answer that screen | `gflow auth login --profile <name>` and clear it there; the login window is always visible. Making the generation window visible does not help: the run gives up within 30 s. See [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](#gflow_cli_browser_window_position) |
+| A run stops on an account chooser, consent or verification screen (`FlowAccountChooserError`, exit 38) | Google wants a person to answer that screen | `gflow auth login --profile <name> --account <email>` as the intended account, and clear it there; the login window is always visible. Making the generation window visible does not help: the run gives up within 30 s. See [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](#gflow_cli_browser_window_position) |
 | Every browser step times out, while `curl` and `HTTPS_PROXY` work | Google is reachable only through a proxy, and the browser ignores `HTTPS_PROXY` | Set [`GFLOW_CLI_BROWSER_PROXY`](#gflow_cli_browser_proxy) to the same proxy, then `gflow auth renew` |
 | `ProfileAccessError` (exit code 11) | Chrome cannot write the profile directory (Windows access denied) | Grant write access to the whole profile directory, or use a writable profile. See [Profile-directory permissions](#profile-directory-permissions-at-browser-launch) |
 | Output files don't appear where I expect | Flag > env > .env > default — check actual resolved path | `gflow image t2i ... --verbose` shows the resolved output path |

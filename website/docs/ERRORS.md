@@ -1,3 +1,7 @@
+---
+description: "The gflow-cli error reference: RFC 9457 Problem Details from the CLI and MCP server, stable exit codes per error class, and the recovery step for each."
+---
+
 # Error envelope reference
 
 Every gflow failure is an [RFC 9457](https://datatracker.ietf.org/doc/html/rfc9457)
@@ -194,7 +198,7 @@ place today:
   (1080p, 720p and 270p video, 2K image) read `no` / `retry` (re-running spends nothing), and
   4K reads `maybe` / `reconcile` and is never retryable
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
-  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct 1080p route a
+  [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct upscale route a
   failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
@@ -208,7 +212,11 @@ place today:
   reads `no` / `reconcile` and points to the project to check. No generation was
   submitted ([#1784](https://github.com/ffroliva/gflow-cli/issues/1784)).
 - Sites that provably submitted nothing read `no`: the flow.google.com extend editor
-  guard (`none`), the `/about` landing (`reauth`), and both balance-read failures.
+  guard (`none`), the `/about` landing (`reauth`), the pre-read / pre-submit
+  `flow.google.com` instruction-card refusal (`FlowHostMigratedError`, exit 36,
+  `none` across `gflow instructions`, its MCP twins, and `movie run` when remaining work
+  requires instruction sync, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)), and both
+  balance-read failures.
 - A failed free read reads `no`
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)): `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`,

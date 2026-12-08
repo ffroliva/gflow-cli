@@ -12,6 +12,7 @@ from structlog.testing import capture_logs
 
 from gflow_cli.auth.internal_chromium import GEMINI_URL
 from gflow_cli.auth.open_profile import (
+    OpenProfileResult,
     _resolve_open_channel,
     _validate_open_url,
     _wait_until_context_closed,
@@ -37,6 +38,7 @@ def _build_fake_playwright(
     auto_close_after_goto: bool = True,
     launch_error: Exception | None = None,
     goto_error: Exception | None = None,
+    close_error: Exception | None = None,
     stop_delay_s: float = 0.0,
 ) -> tuple[MagicMock, MagicMock, MagicMock, MagicMock]:
     """Build (async_playwright_factory, pw, ctx, page) doubles."""
@@ -48,6 +50,8 @@ def _build_fake_playwright(
     ctx = MagicMock(name="ctx")
     ctx.pages = [page]
     ctx.new_page = AsyncMock(return_value=page)
+    if close_error is not None:
+        ctx.browser = None
 
     def _on(event: str, handler: Callable[..., Any]) -> None:
         if event == "close":
@@ -73,6 +77,8 @@ def _build_fake_playwright(
     async def _close() -> None:
         if order is not None:
             order.append("close_context")
+        if close_error is not None:
+            raise close_error
 
     ctx.close = AsyncMock(side_effect=_close)
 
@@ -262,7 +268,7 @@ class TestOpenProfileBrowser:
                 pdir, browser="auto", url="https://flow.google.com/project/p1"
             )
 
-        assert returned == pdir
+        assert returned == OpenProfileResult(profile_dir=pdir, clean_teardown=True)
         kwargs = pw.chromium.launch_persistent_context.call_args.kwargs
         assert kwargs["user_data_dir"] == str(pdir)
         assert kwargs["channel"] == "chrome"
@@ -431,9 +437,37 @@ class TestOpenProfileBrowser:
                 timeout=1.0,
             )
 
-        assert returned == pdir
+        assert returned == OpenProfileResult(profile_dir=pdir, clean_teardown=False)
         ctx.close.assert_awaited_once()
         pw.stop.assert_awaited_once()
+        with ProfileLease(pdir):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_context_close_failure_reports_unclean_teardown(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home, pdir = _make_profile(tmp_path, strategy=None)
+        ap, pw, ctx, _page = _build_fake_playwright(
+            auto_close_after_goto=True,
+            close_error=RuntimeError("wedged"),
+        )
+        monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+
+        with (
+            patch("gflow_cli.auth.open_profile.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.open_profile.ensure_profile_engine_compatible"),
+            patch("gflow_cli.auth.strategies.async_playwright", ap),
+            capture_logs() as logs,
+        ):
+            mock_settings.return_value.home = home
+            mock_settings.return_value.lease_wait_seconds = 0.0
+            returned = await open_profile_browser(pdir, browser="internal")
+
+        assert returned == OpenProfileResult(profile_dir=pdir, clean_teardown=False)
+        ctx.close.assert_awaited_once()
+        pw.stop.assert_awaited_once()
+        assert any(e["event"] == "auth_open_teardown_incomplete" for e in logs)
         with ProfileLease(pdir):
             pass
 
@@ -464,7 +498,7 @@ class TestOpenProfileBrowser:
             ctx.fire_close()
             returned = await asyncio.wait_for(task, timeout=1.0)
 
-        assert returned == pdir
+        assert returned == OpenProfileResult(profile_dir=pdir, clean_teardown=True)
         ctx.close.assert_awaited_once()
         pw.stop.assert_awaited_once()
         assert any(e["event"] == "auth_open_initial_navigation_failed" for e in logs)

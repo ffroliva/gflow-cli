@@ -60,6 +60,10 @@ BY_GFLOW_TYPE: dict[str, OpenAIError] = {
     _ERRORS + "auth-missing": _UPSTREAM_AUTH,
     _ERRORS + "aisandbox-auth": _UPSTREAM_AUTH,
     _ERRORS + "auth-browser-rejected": _UPSTREAM_AUTH,
+    # The daemon's profile holds the wrong Google account or stops at Google's account
+    # chooser (#773): a person must sign in again, so a retry cannot help. Not a 401/403,
+    # which would point the client at its own key.
+    _ERRORS + "flow-account-chooser": OpenAIError(409, "invalid_request_error", "account_mismatch"),
     _ERRORS + "waf-rejection": _UPSTREAM_REJECTED,
     _ERRORS + "recaptcha-mint": _UPSTREAM_REJECTED,
     _ERRORS + "no-profile": _MISCONFIGURED,

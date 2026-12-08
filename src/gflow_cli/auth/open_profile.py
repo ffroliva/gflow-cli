@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import urllib.parse
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -34,6 +35,14 @@ logger = structlog.get_logger(__name__)
 _console = Console()
 
 DEFAULT_OPEN_URL = GEMINI_URL
+
+
+@dataclass(frozen=True)
+class OpenProfileResult:
+    """Outcome of an interactive ``gflow auth open`` session."""
+
+    profile_dir: Path
+    clean_teardown: bool = True
 
 
 def _validate_open_url(url: str) -> str:
@@ -144,27 +153,43 @@ async def _navigate_initial_page(
         )
 
 
-async def _close_open_session(ctx: Any, pw: Any) -> BaseException | None:
+async def _close_open_session(ctx: Any, pw: Any) -> tuple[BaseException | None, bool]:
     """Close the context and stop Playwright with bounded, shielded teardown steps."""
     cancelled: BaseException | None = None
+    close_ok = ctx is None
     if ctx is not None:
+        close_result = [False]
+
+        async def _do_close() -> None:
+            close_result[0] = await close_context_bounded(ctx, owner="auth_open")
+
         cancelled = await _teardown_step(
-            close_context_bounded(ctx, owner="auth_open"),
+            _do_close(),
             timeout=CONTEXT_TEARDOWN_TIMEOUT_S,
             owner="auth_open",
             step="context_close",
         )
+        close_ok = close_result[0]
+
+    stop_ok = pw is None
     if pw is not None:
+        driver_stopped = [False]
+
+        async def _do_stop() -> None:
+            await pw.stop()
+            driver_stopped[0] = True
+
         cancelled = (
             await _teardown_step(
-                pw.stop(),
+                _do_stop(),
                 timeout=DRIVER_STOP_TIMEOUT_S,
                 owner="auth_open",
                 step="driver_stop",
             )
             or cancelled
         )
-    return cancelled
+        stop_ok = driver_stopped[0]
+    return cancelled, close_ok and stop_ok
 
 
 async def open_profile_browser(
@@ -172,7 +197,7 @@ async def open_profile_browser(
     *,
     browser: str = "auto",
     url: str | None = None,
-) -> Path:
+) -> OpenProfileResult:
     """Launch a headed browser on an existing profile and wait until it closes."""
     from .strategies import async_playwright
 
@@ -210,6 +235,8 @@ async def open_profile_browser(
         pw: Any = None
         ctx: Any = None
         cancelled: BaseException | None = None
+        clean_teardown = True
+        raising = False
         try:
             pw = await async_playwright().start()
             try:
@@ -230,10 +257,24 @@ async def open_profile_browser(
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             await _navigate_initial_page(page, ctx, closed, target_url)
             await _wait_until_context_closed(ctx, closed)
+        except BaseException:
+            raising = True
+            raise
         finally:
-            cancelled = await _close_open_session(ctx, pw)
+            cancelled, clean_teardown = await _close_open_session(ctx, pw)
+            if not clean_teardown:
+                logger.warning("auth_open_teardown_incomplete", profile_dir=str(profile_dir))
+                if raising or cancelled is not None:
+                    _console.print(
+                        "[yellow]Browser teardown did not finish cleanly; a browser process "
+                        f"may still hold {escape(str(profile_dir))}.[/yellow]"
+                    )
         if cancelled is not None:
             raise cancelled
 
-    logger.info("auth_open_closed", profile_dir=str(profile_dir))
-    return profile_dir
+    logger.info(
+        "auth_open_closed",
+        profile_dir=str(profile_dir),
+        clean_teardown=clean_teardown,
+    )
+    return OpenProfileResult(profile_dir=profile_dir, clean_teardown=clean_teardown)

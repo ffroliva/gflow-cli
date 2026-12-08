@@ -5,6 +5,7 @@ Rows cite docs/superpowers/plans/2026-11-27-headless-direct-transport/SCENARIO.m
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -90,22 +91,29 @@ class UpscaleFlow(Flow):
         super().__init__(replies)
         self.source_paths: dict[str, list[str]] = {}
         self.http_errors: dict[str, int] = {}
+        #: How many calls of an rpcid answer normally before ``http_errors`` applies.
+        self.errors_after: dict[str, int] = {}
         self.download = lambda: httpx.Response(200, content=mp4)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if request.method == "POST":
             rpcid = request.url.params["rpcids"]
             self.source_paths.setdefault(rpcid, []).append(request.url.params["source-path"])
-            if rpcid in self.http_errors:
+            calls = self.events.count(rpcid)
+            if rpcid in self.http_errors and calls >= self.errors_after.get(rpcid, 0):
                 self.events.append(rpcid)
                 return httpx.Response(self.http_errors[rpcid], text="")
         return super().__call__(request)
 
 
+#: ``jwpduf`` for a derived id with no record yet: the read before the submit finds nothing.
+_STUB = _frame("jwpduf", [[_up_record(4, media=None)]])
+
+
 def _happy(*, mp4: bytes = _MP4_1080, **over: list[str]) -> UpscaleFlow:
     replies = {
         "p0UkFb": [_frame("p0UkFb", [[_up_record(6)]])],
-        "jwpduf": [_done("jwpduf", size=len(mp4))],
+        "jwpduf": [_STUB, _done("jwpduf", size=len(mp4))],
         "as29s": [_done("as29s", size=len(mp4), url=_UP_URL)],
     }
     return UpscaleFlow(replies | over, mp4=mp4)
@@ -231,35 +239,39 @@ async def test_upsampled_suffix_found_by_exact_id(tmp_path: Path) -> None:
     """Row 26: a stub for ``<wf>_upsampled`` is not done; the poll waits for the media id,
     then reads ``as29s`` with the derived id and downloads the original mp4."""
     _catalog()
-    stub = _frame("jwpduf", [[_up_record(4, media=None)]])
-    flow = _happy(jwpduf=[stub, _done("jwpduf", size=len(_MP4_1080))])
+    flow = _happy(jwpduf=[_STUB, _STUB, _done("jwpduf", size=len(_MP4_1080))])
     client, menu = _client(tmp_path, flow)
 
     await _upscale(client, menu, tmp_path)
 
-    assert flow.events == ["p0UkFb", "jwpduf", "jwpduf", "as29s", "GET flow-content.google"]
-    assert flow.bodies["jwpduf"][0] == [None, None, [[_UP]]]
+    assert flow.events == [
+        "jwpduf",  # the read before the submit: no record yet
+        "p0UkFb",
+        "jwpduf",
+        "jwpduf",
+        "as29s",
+        "GET flow-content.google",
+    ]
+    assert flow.bodies["jwpduf"] == [[None, None, [[_UP]]]] * 3
     assert flow.bodies["as29s"] == [[_UP]]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("catalogued", "scale", "aspect", "duration"),
+    ("catalogued", "scale", "aspect", "workflow"),
     [
-        (False, "1080p", "landscape", 4.0),  # not in the local catalog
-        (True, "720p", "landscape", 4.0),  # only 1080p goes direct
-        (True, "1080p", None, 4.0),  # no aspect recorded
-        (True, "1080p", "portrait", 4.0),  # 9:16 upscale is not measured
-        (True, "1080p", "landscape", 8.0),  # only a 4 s source was measured
-        (True, "1080p", "landscape", None),  # no duration recorded
+        (False, "1080p", "landscape", _WF),  # not in the local catalog
+        (True, "1080p", None, _WF),  # no aspect recorded
+        (True, "720p", "1:1", _WF),  # a square upscale is not measured
+        (True, "270p", "landscape", None),  # no workflow id recorded
     ],
 )
 async def test_uncatalogued_source_uses_menu(
-    tmp_path: Path, catalogued: bool, scale: str, aspect: str | None, duration: float | None
+    tmp_path: Path, catalogued: bool, scale: str, aspect: str | None, workflow: str | None
 ) -> None:
     """Row 26: what the catalog cannot describe goes to the menu, with no direct attempt."""
     if catalogued:
-        _catalog(aspect=aspect, duration=duration)
+        _catalog(aspect=aspect, workflow_id=workflow)
     flow = _happy()
     client, menu = _client(tmp_path, flow)
 
@@ -328,13 +340,14 @@ async def test_unusual_activity_retries_once_through_the_loop(tmp_path: Path) ->
         p0UkFb=[
             _error_frame("p0UkFb", UNUSUAL_ACTIVITY_REASON),
             _frame("p0UkFb", [[_up_record(6)]]),
-        ]
+        ],
+        jwpduf=[_STUB, _STUB, _done("jwpduf", size=len(_MP4_1080))],
     )
     client, menu = _client(tmp_path, flow)
 
     await _upscale(client, menu, tmp_path)
 
-    assert flow.events[:3] == ["p0UkFb", "relaunch:headless", "p0UkFb"]
+    assert flow.events[:5] == ["jwpduf", "p0UkFb", "relaunch:headless", "jwpduf", "p0UkFb"]
     menu.assert_not_awaited()
 
 
@@ -376,7 +389,7 @@ def test_recorded_omni_clip_routes_direct(tmp_path: Path) -> None:
     source = upscale_source(_SOURCE, "1080p", row)
 
     assert source is not None
-    assert source == UpscaleSource(_SOURCE, _WF)
+    assert source == UpscaleSource(_SOURCE, _WF, "1080p", 2)
 
 
 _MEASURED_ROW = {"model": "omni_1_2_flash", "aspect": "landscape", "duration_seconds": 4.0}
@@ -385,7 +398,10 @@ _MEASURED_ROW = {"model": "omni_1_2_flash", "aspect": "landscape", "duration_sec
 @pytest.mark.parametrize(
     ("ids", "expected"),
     [
-        ({"workflow_id": _WF}, UpscaleSource(_SOURCE, _WF)),  # the route's alias key only
+        (
+            {"workflow_id": _WF},
+            UpscaleSource(_SOURCE, _WF, "1080p", 2),
+        ),  # the route's alias key only
         ({}, None),  # no workflow id at all
         ({"flow_workflow_id": None}, None),
         ({"flow_workflow_id": ""}, None),
@@ -400,17 +416,17 @@ def test_upscale_row_missing_workflow_routes_ui(
 
 
 @pytest.mark.asyncio
-async def test_null_model_routes_menu(tmp_path: Path) -> None:
-    """A catalogued clip with no recorded model is not a measured source: the menu."""
-    _catalog(model=None)
+async def test_any_model_and_duration_routes_direct(tmp_path: Path) -> None:
+    """Spike 2026-12-07: the model and duration are not limits; no recorded model goes direct."""
+    _catalog(model=None, duration=None)
     flow = _happy()
     client, menu = _client(tmp_path, flow)
 
     target = await _upscale(client, menu, tmp_path)
 
-    assert flow.events == []
-    menu.assert_awaited_once()
-    assert target.read_bytes() == b"menu-bytes"
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+    assert target.read_bytes() == _MP4_1080
 
 
 async def _reconcile(client: FlowApiClient, menu: AsyncMock, tmp_path: Path) -> NetworkError:
@@ -454,6 +470,7 @@ async def test_post_send_failure_never_resends_or_opens_menu(tmp_path: Path, fai
     _catalog()
     flow = _happy()
     flow.http_errors[failing] = 500
+    flow.errors_after["jwpduf"] = 1  # the read before the submit answers
     client, menu = _client(tmp_path, flow)
 
     await _reconcile(client, menu, tmp_path)
@@ -590,7 +607,7 @@ async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(tmp_path: Pat
     """#1569: a ``jwpduf`` refusal ends the poll at once as exit 10, ``maybe`` / ``reconcile``,
     instead of a 600 s timeout; nothing is resent and the menu does not run."""
     _catalog()
-    flow = _happy(jwpduf=[_errors("jwpduf", UNUSUAL_ACTIVITY_REASON, code=7)])
+    flow = _happy(jwpduf=[_STUB, _errors("jwpduf", UNUSUAL_ACTIVITY_REASON, code=7)])
     client, menu = _client(tmp_path, flow)
 
     with pytest.raises(WafRejectionError) as caught:
@@ -600,7 +617,7 @@ async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(tmp_path: Pat
     assert exit_code_for(err) == 10
     assert (err.charged, err.resolved_next_action(), err.retryable) == ("maybe", "reconcile", False)
     assert err.route == "batchexecute:jwpduf"
-    assert (flow.count("p0UkFb"), flow.count("jwpduf"), flow.count("as29s")) == (1, 1, 0)
+    assert (flow.count("p0UkFb"), flow.count("jwpduf"), flow.count("as29s")) == (1, 2, 0)
     assert not any(e.startswith("relaunch") for e in flow.events)
     menu.assert_not_awaited()
 
@@ -621,3 +638,349 @@ async def test_unusual_activity_on_the_download_read_is_a_reconcile_refusal(tmp_
     assert (flow.count("p0UkFb"), flow.count("as29s")) == (1, 1)
     assert not any(e.startswith("GET flow-content") for e in flow.events)
     menu.assert_not_awaited()
+
+
+# --- Every scale over direct HTTP (spike 2026-12-07-direct-video-upscale-scales) ---------
+
+_UP_720 = f"{_WF}_720p_upsampled"
+_UP_4K = f"{_WF}_4k_upsampled"
+_ORIG_URL = f"https://flow-content.google/video/{_WF}?Expires=1&Signature=s"
+_MP4_360 = _mp4((640, 360), (0, 0))
+_MP4_720 = _mp4((1280, 720), (0, 0))
+_MP4_4K = _mp4((3840, 2160), (0, 0))
+_GIF = b"GIF89a" + b"\x00" * 32
+
+
+def _rec(record_id: str, status: int, *, url: str | None = None, size: int | None = None) -> str:
+    """One ``jwpduf``/``as29s``-shaped record frame for ``record_id`` (the rpcid is set later)."""
+    details: list[Any] = [None] * 14
+    details[8] = [status]
+    details[13] = size
+    media = None if status == 4 else _UP_MEDIA
+    return json.dumps(
+        [record_id, _PROJECT_UUID if media else None, media, None, None, details, [url]]
+    )
+
+
+def _reply(rpcid: str, record_id: str, status: int, **kw: Any) -> str:
+    return _frame(rpcid, [[json.loads(_rec(record_id, status, **kw))]])
+
+
+def _downloads(flow: UpscaleFlow, *bodies: bytes) -> None:
+    """Serve each GET the next body in turn (the original, then the export)."""
+    queue = list(bodies)
+    flow.download = lambda: httpx.Response(200, content=queue.pop(0))
+
+
+@pytest.fixture
+def mint(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    minted = AsyncMock(return_value="mock_token")
+    monkeypatch.setattr("gflow_cli.api.recaptcha.TokenMinter.mint", minted)
+    return minted
+
+
+@pytest.mark.asyncio
+async def test_1080p_of_a_portrait_clip_sends_the_portrait_slot(tmp_path: Path) -> None:
+    """The aspect slot comes from the catalog: 9:16 is ``item[2] = 1`` (1080x1920 measured)."""
+    _catalog(aspect="portrait", model="veo_3_1_lite", duration=None)
+    flow = _happy(mp4=_mp4((1080, 1920), (0, 0)))
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path)
+
+    item = flow.bodies["p0UkFb"][0][0][0]
+    assert (item[2], item[6], item[31]) == (1, 2, "veo_3_1_upsampler_1080p")
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_720p_of_a_360p_clip_is_upscaled_with_the_omni_key(tmp_path: Path) -> None:
+    """A source below 720p: ``omni_upsampler_360p``, ``item[6] = 1``, ``<wf>_720p_upsampled``."""
+    _catalog()
+    flow = UpscaleFlow(
+        {
+            "as29s": [
+                _reply("as29s", _WF, 3, url=_ORIG_URL, size=len(_MP4_360)),
+                _reply("as29s", _UP_720, 3, url=_ORIG_URL.replace(_WF, _UP_720)),
+            ],
+            "jwpduf": [_reply("jwpduf", _UP_720, 4), _reply("jwpduf", _UP_720, 3)],
+            "p0UkFb": [_reply("p0UkFb", _UP_720, 6)],
+        }
+    )
+    _downloads(flow, _MP4_360, _MP4_720)
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.events == [
+        "as29s",  # the original first: 640x360
+        "GET flow-content.google",
+        "jwpduf",  # no export yet
+        "p0UkFb",
+        "jwpduf",
+        "as29s",
+        "GET flow-content.google",
+    ]
+    item = flow.bodies["p0UkFb"][0][0][0]
+    assert (item[2], item[6], item[31]) == (2, 1, "omni_upsampler_360p")
+    assert flow.bodies["jwpduf"][-1] == [None, None, [[_UP_720]]]
+    assert target.read_bytes() == _MP4_720
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_720p_of_a_720p_clip_is_the_original_with_no_token(
+    tmp_path: Path, mint: AsyncMock
+) -> None:
+    """A 720p source is read as the original: ``as29s`` and a GET, no submit, no token."""
+    _catalog(model="veo_3_1_lite")
+    flow = UpscaleFlow({"as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL, size=len(_MP4_720))]})
+    _downloads(flow, _MP4_720)
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.events == ["as29s", "GET flow-content.google"]
+    assert flow.bodies["as29s"] == [[_WF]]
+    assert target.read_bytes() == _MP4_720
+    mint.assert_not_awaited()
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_270p_gif_is_read_with_qzaskb_and_no_token(tmp_path: Path, mint: AsyncMock) -> None:
+    """``QZasKb [null, <wf>]`` answers the GIF in base64; it is checked for ``GIF8``."""
+    _catalog(aspect="9:16")
+    flow = UpscaleFlow({"QZasKb": [_frame("QZasKb", [base64.b64encode(_GIF).decode()])]})
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="270p")
+
+    assert flow.events == ["QZasKb"]
+    assert flow.bodies["QZasKb"] == [[None, _WF]]
+    assert target.suffix == ".gif"
+    assert target.read_bytes() == _GIF
+    mint.assert_not_awaited()
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply",
+    [
+        _frame("QZasKb", [base64.b64encode(b"not a gif").decode()]),  # wrong header
+        _frame("QZasKb", [None]),  # no GIF in the reply
+    ],
+)
+async def test_unreadable_gif_falls_back_to_the_menu(tmp_path: Path, reply: str) -> None:
+    """A token-free read sent nothing billed: its failure is ``NotSent``, the menu runs."""
+    _catalog()
+    flow = UpscaleFlow({"QZasKb": [reply]})
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="270p")
+
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
+@pytest.mark.asyncio
+async def test_read_before_the_submit_failing_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """HTTP 500 on the derived-record read before ``p0UkFb``: nothing sent, the menu runs."""
+    _catalog()
+    flow = _happy()
+    flow.http_errors["jwpduf"] = 500
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path)
+
+    assert flow.count("p0UkFb") == 0
+    menu.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_existing_export_is_downloaded_without_a_submit(
+    tmp_path: Path, mint: AsyncMock
+) -> None:
+    """The derived record already exists (an earlier export): no ``p0UkFb``, no token."""
+    _catalog()
+    flow = _happy(jwpduf=[_done("jwpduf", size=len(_MP4_1080))])
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path)
+
+    assert flow.events == ["jwpduf", "jwpduf", "as29s", "GET flow-content.google"]
+    assert target.read_bytes() == _MP4_1080
+    mint.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_4k_sends_the_4k_key_and_polls_the_id_flow_returns(tmp_path: Path) -> None:
+    """4K by decision (unmeasured): the 1080p item with ``veo_3_1_upsampler_4k``; the record
+    is read by the id Flow's reply names (here ``<wf>_upsampled``), not the guessed suffix."""
+    _catalog()
+    flow = _happy(
+        mp4=_MP4_4K, jwpduf=[_reply("jwpduf", _UP_4K, 4), _done("jwpduf", size=len(_MP4_4K))]
+    )
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="4k")
+
+    item = flow.bodies["p0UkFb"][0][0][0]
+    assert (item[2], item[6], item[31]) == (2, 2, "veo_3_1_upsampler_4k")
+    assert flow.bodies["jwpduf"] == [[None, None, [[_UP_4K]]], [None, None, [[_UP]]]]
+    assert target.read_bytes() == _MP4_4K
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_4k_polls_the_guessed_id_when_the_reply_names_none(tmp_path: Path) -> None:
+    _catalog()
+    flow = UpscaleFlow(
+        {
+            "p0UkFb": [_frame("p0UkFb", [[]])],
+            "jwpduf": [_reply("jwpduf", _UP_4K, 4), _reply("jwpduf", _UP_4K, 3)],
+            "as29s": [_reply("as29s", _UP_4K, 3, url=_ORIG_URL.replace(_WF, _UP_4K))],
+        },
+        mp4=_MP4_4K,
+    )
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert flow.bodies["jwpduf"][-1] == [None, None, [[_UP_4K]]]
+    assert flow.bodies["as29s"] == [[_UP_4K]]
+
+
+@pytest.mark.asyncio
+async def test_4k_refused_before_acceptance_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """Flow refusing the 4K item itself accepted nothing: the menu reads 4K's quote and
+    availability. One ``p0UkFb``, never resent."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_UPSCALE_NOT_ALLOWED")])
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert flow.count("p0UkFb") == 1
+    menu.assert_awaited_once()
+    assert menu.await_args is not None
+    assert menu.await_args.kwargs["scale"] == "4k"
+    assert target.read_bytes() == b"menu-bytes"
+    assert client.upscale_route is Route.UI
+
+
+@pytest.mark.asyncio
+async def test_4k_failure_after_acceptance_is_never_resent(tmp_path: Path) -> None:
+    """4K accepted, then the poll fails: one ``p0UkFb``, no menu, reconcile."""
+    _catalog()
+    flow = _happy(mp4=_MP4_4K)
+    flow.http_errors["jwpduf"] = 500
+    flow.errors_after["jwpduf"] = 1
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(NetworkError) as caught:
+        await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert caught.value.resolved_next_action() == "reconcile"
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+def test_capped_4k_routes_to_the_menu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``GFLOW_CLI_MAX_CREDITS`` set: 4K keeps the menu, whose item carries the quote."""
+    row = {"flow_workflow_id": _WF, "aspect_ratio": "16:9"}
+    assert upscale_source(_SOURCE, "4k", row) == UpscaleSource(_SOURCE, _WF, "4k", 2)
+    monkeypatch.setenv("GFLOW_CLI_MAX_CREDITS", "10")
+    get_settings.cache_clear()
+    try:
+        assert upscale_source(_SOURCE, "4k", row) is None
+        assert upscale_source(_SOURCE, "1080p", row) is not None
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_720p_upscale_refused_before_acceptance_falls_back_to_the_menu(
+    tmp_path: Path,
+) -> None:
+    """720p always had the menu: Flow refusing the 360p upsampler item goes back to it."""
+    _catalog()
+    flow = UpscaleFlow(
+        {
+            "as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL, size=len(_MP4_360))],
+            "jwpduf": [_reply("jwpduf", _UP_720, 4)],
+            "p0UkFb": [_errors("p0UkFb", "PUBLIC_ERROR_UPSCALE_NOT_ALLOWED")],
+        }
+    )
+    _downloads(flow, _MP4_360)
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.count("p0UkFb") == 1
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
+@pytest.mark.asyncio
+async def test_failed_export_record_is_submitted_again(tmp_path: Path) -> None:
+    """A failed derived record is not an export Flow holds: one new ``p0UkFb``."""
+    _catalog()
+    failed = _reply("jwpduf", _UP, 7)
+    flow = _happy(jwpduf=[failed, _done("jwpduf", size=len(_MP4_1080))])
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path)
+
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_network_error_before_the_submit_falls_back_headless(tmp_path: Path) -> None:
+    """A transport error on the 720p original read sent nothing: the menu runs, and under
+    ``auto`` it stays headless (the 720p menu is a measured headless surface)."""
+    _catalog()
+    flow = UpscaleFlow({"as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL)]})
+
+    def timeout() -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    flow.download = timeout
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.count("p0UkFb") == 0
+    assert "relaunch:headed" not in flow.events
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
+@pytest.mark.asyncio
+async def test_4k_invalid_argument_refusal_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """At 4K (unmeasured item) Flow rejecting the item as invalid is still nothing accepted."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_UNSUPPORTED_ITEM", code=3)])
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert flow.count("p0UkFb") == 1
+    assert "relaunch:headed" not in flow.events
+    menu.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_original_size_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """720p: an original whose size cannot be read picks no upsampler; the menu decides."""
+    _catalog()
+    flow = UpscaleFlow({"as29s": [_reply("as29s", _WF, 3, url=_ORIG_URL)]})
+    _downloads(flow, b"\x00\x00\x00\x08ftyp")
+    client, menu = _client(tmp_path, flow)
+
+    await _upscale(client, menu, tmp_path, scale="720p")
+
+    assert flow.count("p0UkFb") == 0
+    menu.assert_awaited_once()

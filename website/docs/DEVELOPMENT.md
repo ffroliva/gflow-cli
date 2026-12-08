@@ -1,3 +1,7 @@
+---
+description: "The gflow-cli development process for contributors: branching model, pull request protocol, quality and end-to-end gates, and the release pipeline."
+---
+
 # Development Workflow
 
 > For _contributing_ (TDD, quality gates, commit style, how to add a route) see [CONTRIBUTING.md](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md).

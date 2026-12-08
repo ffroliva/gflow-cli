@@ -48,10 +48,12 @@ class _Page:
         self._handlers: list[Any] = []
 
     def on(self, event: str, handler: Any) -> None:
-        self._handlers.append(handler)
+        if event == "response":  # rpc_reply also watches requests (#1867); none are sent here
+            self._handlers.append(handler)
 
     def remove_listener(self, event: str, handler: Any) -> None:
-        self._handlers.remove(handler)
+        if event == "response":
+            self._handlers.remove(handler)
 
     async def goto(self, url: str, **_: Any) -> None:
         self.gotos.append(url)

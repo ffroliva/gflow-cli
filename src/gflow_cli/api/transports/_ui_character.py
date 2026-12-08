@@ -433,7 +433,9 @@ class CharacterGenerationMixin(BatchCaptureMixin):
         after navigation so they don't block subsequent interactions.
         """
         from gflow_cli.api import routes
+        from gflow_cli.api.transports._mc_common import guard_promo  # noqa: PLC0415
 
+        await guard_promo(page)  # #1866: the bonus-credit promo covers this page's clicks too
         url = routes.character_editor_url(locale, project_id, entity_id)
         log.info(
             "ui_automation.entering_character_editor",

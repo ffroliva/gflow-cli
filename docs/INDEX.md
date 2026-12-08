@@ -88,7 +88,7 @@ Slash commands for Claude Code, stored in `.claude/commands/gflow/`. All prefixe
 | `/gflow:status [feature]` | Full state: active plan, progress, next unchecked task | Starting a session; after completing a task |
 | `/gflow:next [feature]` | Next unchecked task only — no context noise | Quick "what do I do right now?" |
 | `/gflow:active` | Which plan is active and its goal — no task detail | Before predict/scenario; quick orientation |
-| `/gflow:plan <feature>` | Create a task-by-task implementation plan → writes `docs/superpowers/plans/` | After predict GO/CAUTION; when a backlog item needs a concrete breakdown |
+| `/gflow:plan <feature>` | Create a task-by-task implementation plan → writes `.local/plans/` (untracked) | After predict GO/CAUTION; when a backlog item needs a concrete breakdown |
 | `/gflow:known-issues` | Surface open and mitigated issues | Before touching auth, reCAPTCHA, or previously-flagged code |
 | `/gflow:changelog` | Show `[Unreleased]` entries + last tagged release | Need a quick picture of recent work |
 | `/gflow:release` | Full release flow (calls `/gflow:changelog` + `/gflow:check`) | Cutting a new version |

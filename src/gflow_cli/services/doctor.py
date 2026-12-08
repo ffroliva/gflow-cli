@@ -567,6 +567,9 @@ _WIRE_HINTS = {
     " (GFLOW_CLI_BROWSER_PROXY, or an environment/system proxy); credits and media trash"
     " read through the browser",
     "throttled": "Flow is throttling this account; wait a minute, then re-run: gflow doctor",
+    "account_mismatch": "a failed `gflow auth login --account` marked this profile, and every"
+    " command refuses it (exit 38); sign in as the required account with: gflow auth login"
+    " --account <email>",
 }
 
 
@@ -583,7 +586,8 @@ def _default_profile(profile: str | None = None) -> tuple[str | None, str]:
 def _check_wire_read(settings: Settings) -> list[Finding]:
     """The direct credit read's health for the default profile (G6, #1229).
 
-    Only ``accepted`` passes; every other status is ``info``, never flipping exit 33: the
+    Only ``accepted`` passes; ``account_mismatch`` warns (exit 33), because every command
+    refuses that profile (#773). Every other status is ``info``, never flipping exit 33: the
     browser read still answers in each, and a state that follows from Chrome being open, the
     network, or a deliberate setting is not a defect. Status and build label only.
     """
@@ -596,6 +600,8 @@ def _check_wire_read(settings: Settings) -> list[Finding]:
     summary = f"status={status} build={build or 'unknown'} (direct credits read, default profile)"
     if status == "accepted":
         return [_finding(_WIRE_READ, "pass", summary)]
+    if status == "account_mismatch":  # #773: the profile is refused, not degraded
+        return [_finding(_WIRE_READ, "warn", summary, _WIRE_HINTS[status])]
     hint = hint or _WIRE_HINTS.get(
         status,
         "credits fall back to the browser read; for details re-run with GFLOW_CLI_LOG_LEVEL=DEBUG",

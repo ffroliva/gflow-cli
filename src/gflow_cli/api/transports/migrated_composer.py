@@ -956,7 +956,7 @@ async def _recover_rename(
     unknown = _write_outcome_unknown(
         original_error,
         RENAME_PROJECT_RPC,
-        f"The rename was sent but not confirmed. Check the title at {target} "
+        f"The rename was not confirmed. Check the title at {target} "
         f"and reuse the project with --project {project_id}.",
     )
     try:
