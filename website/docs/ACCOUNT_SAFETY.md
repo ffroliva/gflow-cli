@@ -2,13 +2,13 @@
 description: "How gflow-cli limits account risk when it automates Google Flow: human-like pacing, loud failures instead of retries, and honest reports when Google blocks."
 ---
 
-# Account safety — what this tool does, what it doesn't, and what it can't promise
+# Account safety: gflow-cli and your Google account
 
-> **The short answer.** Automating a Google product that has no public API carries
-> real account risk, and nothing on this page removes it. What gflow-cli does is
-> avoid looking like a bot *by not behaving like one*, fail loudly instead of
-> hammering a surface that pushed back, and tell you the truth when Google blocks
-> it. What it does **not** do is hide from Google.
+> **The short answer.** gflow-cli automates Google Flow on your own Google
+> account, and that carries real account risk that nothing on this page removes.
+> What gflow-cli does is avoid looking like a bot *by not behaving like one*, fail
+> loudly instead of hammering a surface that pushed back, and tell you the truth
+> when Google blocks it. What it does **not** do is hide from Google.
 >
 > This page exists because everything below was already true and scattered across
 > five files, so a reasonable person could not find it before deciding to install
