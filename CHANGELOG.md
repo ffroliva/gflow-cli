@@ -104,6 +104,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The character Trash e2e test restores its character while Flow's promo is open
+  ([#1898](https://github.com/ffroliva/gflow-cli/issues/1898)).** The test's restore step
+  opened the project Trash without the promo guard, so the bonus-credit promo's backdrop took
+  the hover on the character tile and the test failed. `gflow character rm` itself already
+  closes the promo through the character editor's overlay check; no user-facing behaviour
+  changes.
 - **A project rename no longer waits 120 s and exits 7 when Flow drops the typed title
   ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** On flow.google.com, when Flow's
   bonus-credit promo appears between typing the title and pressing Enter, the promo and its
