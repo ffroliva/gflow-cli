@@ -909,3 +909,241 @@ class TestDisableTranslateOffer:
             s for s in sites if "disable_translate_offer(" not in (src / s).read_text("utf-8")
         ]
         assert not missing, f"generation launch sites without the #1695 pref: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# CHROME_BINARY: the one knob that can name Chromium, Helium, Brave or Vivaldi
+# ---------------------------------------------------------------------------
+
+
+class TestConfiguredBrowserBinary:
+    """``channel="chrome"`` cannot express a Chromium fork, so the environment knob is the
+    only way to name the browser a user actually has. It must be read the same way by login
+    and generation, and a broken value must not be mistaken for "unset"."""
+
+    @staticmethod
+    def _binary(directory: Path, name: str = "helium-browser") -> Path:
+        binary = directory / name
+        binary.write_text("#!/bin/sh\n", encoding="utf-8")
+        binary.chmod(0o755)
+        return binary
+
+    def test_unset_is_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
+        assert bm.configured_browser_binary() is None
+
+    def test_blank_is_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, "   ")
+        assert bm.configured_browser_binary() is None
+
+    def test_executable_is_returned(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        import gflow_cli.browser_manager as bm
+
+        binary = self._binary(tmp_path)
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(binary))
+        assert bm.configured_browser_binary() == str(binary)
+
+    def test_home_relative_path_expands(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        home = tmp_path / "home"
+        home.mkdir()
+        binary = self._binary(home)
+        # Path.expanduser reads HOME on POSIX and USERPROFILE on Windows (CI runs both).
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("USERPROFILE", str(home))
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, "~/helium-browser")
+        assert bm.configured_browser_binary() == str(binary)
+
+    def test_missing_file_raises_rather_than_falling_back(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A typo must fail loudly: silently launching a browser the user did not choose is
+        the defect this knob removes."""
+        import gflow_cli.browser_manager as bm
+
+        missing = tmp_path / "helium-browser"
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(missing))
+        with pytest.raises(ConfigurationError) as excinfo:
+            bm.configured_browser_binary()
+        assert bm.BROWSER_BINARY_ENV in str(excinfo.value)
+        assert str(missing) in str(excinfo.value)
+
+    def test_directory_is_not_a_browser(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(tmp_path))
+        with pytest.raises(ConfigurationError):
+            bm.configured_browser_binary()
+
+    def test_a_path_that_cannot_be_expanded_is_a_configuration_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`~unknownuser/x` makes Path.expanduser raise RuntimeError; a bad value must be
+        reported like any other, not escape as a crash."""
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, "~no-such-user-gflow-review/x")
+        with pytest.raises(ConfigurationError) as excinfo:
+            bm.configured_browser_binary()
+        assert bm.BROWSER_BINARY_ENV in str(excinfo.value)
+
+    def test_identity_prefers_the_binary_over_the_channel(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        binary = self._binary(tmp_path)
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(binary))
+        (tmp_path / ".gflow_browser_strategy").write_text("chrome", encoding="utf-8")
+        monkeypatch.setattr(bm, "channel_for_profile", lambda _p: "chrome")
+        assert bm.launch_browser_identity(tmp_path) == {
+            "channel": None,
+            "executable_path": str(binary),
+        }
+
+    def test_identity_falls_back_to_the_profile_channel(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
+        monkeypatch.setattr(bm, "channel_for_profile", lambda _p: "chrome")
+        assert bm.launch_browser_identity(tmp_path) == {"channel": "chrome"}
+
+    def test_identity_without_marker_is_a_none_channel(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The key stays present and None for a marker-less profile: the kwargs of that
+        launch are a measured contract (#222 / #1140) and callers read the key directly."""
+        import gflow_cli.browser_manager as bm
+
+        monkeypatch.delenv(bm.BROWSER_BINARY_ENV, raising=False)
+        assert bm.launch_browser_identity(tmp_path) == {"channel": None}
+
+    def test_engine_guard_compares_the_configured_browser(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A configured binary is the engine that will open the profile, so its own
+        milestone is compared: pointing CHROME_BINARY at something older than the profile
+        must still refuse (the downgrade cleanup is what #477 exists for), and only an
+        unreadable version falls back to allowing the launch."""
+        import gflow_cli.browser_manager as bm
+        from gflow_cli.errors import ProfileEngineDowngradeError
+
+        (tmp_path / "Last Version").write_text("158.0.1.1", encoding="utf-8")
+        monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+
+        monkeypatch.setattr(bm, "configured_browser_major", lambda: 149)
+        with pytest.raises(ProfileEngineDowngradeError) as excinfo:
+            bm.ensure_profile_engine_compatible(
+                tmp_path, channel=None, executable_path="/usr/bin/older"
+            )
+        # The remedy has to fit the cause: installing Chrome or Playwright's Chromium does
+        # not change which browser CHROME_BINARY selects.
+        assert "CHROME_BINARY" in excinfo.value.remediation_hint
+
+        for major in (158, 159):
+            monkeypatch.setattr(bm, "configured_browser_major", lambda m=major: m)
+            bm.ensure_profile_engine_compatible(
+                tmp_path, channel=None, executable_path="/usr/bin/newer"
+            )
+
+        monkeypatch.setattr(bm, "configured_browser_major", lambda: None)
+        bm.ensure_profile_engine_compatible(
+            tmp_path, channel=None, executable_path="/usr/bin/unknown"
+        )
+
+    def test_the_configured_browser_version_prefers_the_chromium_milestone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Helium prints "Helium 0.22.7.1 (Chromium 158.0.8127.107)": the first number is the
+        fork's own version, so reading it as the engine milestone would under-report by 158
+        majors and silently allow a downgrade."""
+        import subprocess
+
+        import gflow_cli.browser_manager as bm
+
+        binary = self._binary(tmp_path)
+        monkeypatch.setenv(bm.BROWSER_BINARY_ENV, str(binary))
+
+        def _run(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=b"Helium 0.22.7.1 (Chromium 158.0.8127.107)\n"
+            )
+
+        monkeypatch.setattr(bm.subprocess, "run", _run)
+        assert bm.configured_browser_major() == 158
+
+        bm._MAJOR_CACHE.clear()
+        monkeypatch.setattr(
+            bm.subprocess,
+            "run",
+            lambda *_a, **_k: subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=b"Chromium 141.0\n"
+            ),
+        )
+        assert bm.configured_browser_major() == 141
+
+        # A fork's product version is not a Chromium milestone: comparing it would refuse
+        # a launch over a number that means nothing (Helium 0.22.7.1 is Chromium 158).
+        bm._MAJOR_CACHE.clear()
+        monkeypatch.setattr(
+            bm.subprocess,
+            "run",
+            lambda *_a, **_k: subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=b"ForkBrowser 7.7.3851.66\n"
+            ),
+        )
+        assert bm.configured_browser_major() is None
+
+        bm._MAJOR_CACHE.clear()
+        monkeypatch.setattr(
+            bm.subprocess,
+            "run",
+            lambda *_a, **_k: subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=b"no version here\n"
+            ),
+        )
+        assert bm.configured_browser_major() is None
+
+    def test_every_profile_launch_site_takes_its_identity_from_the_resolver(self) -> None:
+        """AST sweep: every launch must pass the browser identity - a channel, an
+        executable_path, or a mapping the resolver produced. Read from the call's keywords,
+        not the file's text, so a comment or an unrelated import cannot satisfy it."""
+        import gflow_cli
+
+        src = Path(gflow_cli.__file__).parent
+        # Bundled by design: `gflow auth login --browser internal` uses no system browser.
+        allowlist = {"auth/internal_chromium.py"}
+        offenders = []
+        for py in src.rglob("*.py"):
+            rel = py.relative_to(src).as_posix()
+            if rel in allowlist:
+                continue
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "launch_persistent_context"
+                ):
+                    continue
+                named = {kw.arg for kw in node.keywords if kw.arg}
+                # Any unpacking counts: the resolver's mapping is passed as `**identity`,
+                # `**launch`, `**kwargs` or `**login_launch_kwargs(...)`. What must not
+                # happen is a launch built only from literals.
+                unpacks = any(kw.arg is None for kw in node.keywords)
+                if not (named & {"channel", "executable_path"} or unpacks):
+                    offenders.append(f"{rel}:{node.lineno}")
+        assert not offenders, (
+            f"launch_persistent_context calls that ignore CHROME_BINARY: {offenders}"
+        )

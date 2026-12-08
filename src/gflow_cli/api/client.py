@@ -87,9 +87,9 @@ from gflow_cli.api.transports.base import (
 from gflow_cli.auth.verification import has_migrated_app_session
 from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
-    channel_for_profile,
     disable_features_args,
     disable_translate_offer,
+    launch_browser_identity,
     profile_in_use_error,
     window_position_args,
 )
@@ -226,7 +226,10 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         dev-scoped recording subclass that adds ``record_video_dir``) can
         augment the launch without any recording/test concern living in this
         core path. The returned dict is identical to the previous inline call,
-        plus an optional ``record_har_path`` when ``GFLOW_CLI_HAR_PATH`` is set.
+        plus an optional ``record_har_path`` when ``GFLOW_CLI_HAR_PATH`` is set,
+        and the browser selection comes from ``launch_browser_identity`` so
+        ``CHROME_BINARY`` reaches generation (``executable_path``) and a profile
+        without one keeps the ``channel`` it always had.
         """
         kwargs: JsonObject = {
             "user_data_dir": str(self.profile_dir),
@@ -234,7 +237,9 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             "viewport": {"width": 1280, "height": 720},
             "locale": "en-US",
             "extra_http_headers": {"Accept-Language": "en-US,en;q=0.9"},
-            "channel": channel_for_profile(self.profile_dir),
+            # CHROME_BINARY names the browser when the user has Chromium, Helium, Brave or
+            # Vivaldi; otherwise this is the profile's channel ("chrome" or nothing).
+            **launch_browser_identity(self.profile_dir),
             "ignore_default_args": [
                 "--enable-automation",
                 "--no-sandbox",
@@ -302,6 +307,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         from gflow_cli.paths import get_cookies_path
 
         channel = kwargs.get("channel")
+        executable_path = kwargs.get("executable_path")
         wants_chrome = chrome_strategy_requested(self.profile_dir)
         executable = resolved_chrome_binary()
         # Resolve the cookie file the way auth/verification does (Chrome 130+
@@ -319,6 +325,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         logger.info(
             "client.persistent_context_launch",
             channel=channel,
+            executable_path=executable_path,
             chrome_strategy_requested=wants_chrome,
             chrome_executable=executable,
             user_data_dir=str(self.profile_dir),
@@ -334,7 +341,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
             # #1036: scheme://host:port (credentials are refused by Settings).
             proxy=proxy_spec.get("server"),
         )
-        if wants_chrome and channel is None:
+        if wants_chrome and channel is None and executable_path is None:
             msg = (
                 "Profile requests the 'chrome' browser strategy "
                 "(.gflow_browser_strategy=chrome) but Playwright's 'chrome' channel is "
@@ -344,15 +351,16 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
                 "Playwright's bundled Chromium. On macOS the bundled Chromium cannot "
                 "decrypt cookies written by real Chrome (Keychain 'Chrome Safe Storage'), "
                 "yielding a logged-out session and an HTTP 401 at project.createProject. "
-                "Install Google Chrome in its default location, "
-                "then retry; or re-run `gflow auth login` to re-capture the session."
+                "Install Google Chrome in its default location, set CHROME_BINARY to the "
+                "browser you sign in with, then retry; or re-run `gflow auth login` to "
+                "re-capture the session."
             )
             if sys.platform == "darwin":
                 raise ConfigurationError(msg)
             logger.warning("client.chrome_strategy_downgraded", detail=msg)
         # #477: refuse a bundled-Chromium open of a profile last written by a
         # newer Chromium — downgrade cleanup can shred the session store.
-        ensure_profile_engine_compatible(self.profile_dir, channel)
+        ensure_profile_engine_compatible(self.profile_dir, channel, executable_path=executable_path)
 
     async def _preread_flow_session_cookies(self) -> None:
         """#222: read the profile's Flow cookies BEFORE the headed generation

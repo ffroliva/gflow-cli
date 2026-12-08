@@ -51,6 +51,7 @@ from gflow_cli import _cli_helpers, browser_manager, paths, profile_store
 from gflow_cli.api import flow_wire, model_catalog
 from gflow_cli.data.store import DataStore, inspect_schema
 from gflow_cli.errors import (
+    ConfigurationError,
     DataStoreError,
     GFlowError,
     NetworkError,
@@ -86,6 +87,7 @@ CHECK_IDS: tuple[str, ...] = (
     "queue.stuck_processing",
     "env.deprecated_vars",
     "env.browsers_missing",
+    "env.browser_binary",
     "env.browser_proxy",
     _UNKNOWN_KEYS,
     "auth.files_present",
@@ -474,7 +476,19 @@ def _check_deprecated_vars(settings: Settings) -> list[Finding]:
 
 
 def _check_browsers_missing() -> list[Finding]:
+    # A configured binary is what every launch uses, so Playwright's bundled build is not
+    # needed and telling the user to download it would be advice for a browser they do not
+    # run (CHROME_BINARY).
     if browser_manager.installed_chromium_version() is not None:
+        return []
+    try:
+        if browser_manager.configured_browser_binary() is not None:
+            return []
+    except ConfigurationError:
+        # `env.browser_binary` reports the bad value and what to do about it; recommending
+        # a bundled Chromium download here would contradict it, and it cannot repair an
+        # override that names a missing file. The check still runs (no exception reaches
+        # the runner's guard), it just has nothing of its own to add.
         return []
     return [
         _finding(
@@ -484,6 +498,23 @@ def _check_browsers_missing() -> list[Finding]:
             "playwright install chromium",
         )
     ]
+
+
+def _check_browser_binary() -> list[Finding]:
+    """Report CHROME_BINARY: the browser every launch drives when it is set."""
+    try:
+        binary = browser_manager.configured_browser_binary()
+    except ConfigurationError as exc:
+        return [_finding("env.browser_binary", "warn", str(exc), "point it at a browser")]
+    if binary is None:
+        return [
+            _finding(
+                "env.browser_binary",
+                "pass",
+                "no browser binary configured (CHROME_BINARY)",
+            )
+        ]
+    return [_finding("env.browser_binary", "info", f"browser binary {binary}")]
 
 
 def _check_browser_proxy(settings: Settings) -> list[Finding]:
@@ -808,6 +839,7 @@ def run_all(
             ("queue.stuck_processing", lambda: _check_stuck_processing(_require(conn))),
             ("env.deprecated_vars", lambda: _check_deprecated_vars(settings)),
             ("env.browsers_missing", _check_browsers_missing),
+            ("env.browser_binary", _check_browser_binary),
             ("env.browser_proxy", lambda: _check_browser_proxy(settings)),
             (_UNKNOWN_KEYS, _check_unknown_keys),
             ("auth.files_present", _check_auth_files_present),

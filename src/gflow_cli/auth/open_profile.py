@@ -22,6 +22,7 @@ from gflow_cli.browser_manager import (
     chrome_strategy_requested,
     ensure_profile_engine_compatible,
     is_playwright_chrome_channel_available,
+    launch_browser_identity,
     profile_in_use_error,
 )
 from gflow_cli.config import BrowserEngine, Settings, get_settings
@@ -235,10 +236,14 @@ async def open_profile_browser(
 
     async with ProfileLease(profile_dir):
         channel = _resolve_open_channel(profile_dir, browser)
+        # CHROME_BINARY names the browser when the user has Chromium, Helium, Brave or
+        # Vivaldi: this window is the one they sign in with, so it must be that browser.
+        identity = launch_browser_identity(profile_dir)
         ensure_profile_engine_compatible(
             profile_dir,
-            channel,
+            identity.get("channel"),
             engine=BrowserEngine.PLAYWRIGHT,
+            executable_path=identity.get("executable_path"),
         )
         # Same one-time Windows DACL sweep generation runs (#472): the window writes cookies.
         ensure_profile_hardened(profile_dir)
@@ -268,7 +273,8 @@ async def open_profile_browser(
                     **login_launch_kwargs(
                         profile_dir,
                         False,
-                        channel=channel,
+                        channel=identity.get("channel"),
+                        executable_path=identity.get("executable_path"),
                         proxy=settings.browser_proxy,
                     ),
                 )

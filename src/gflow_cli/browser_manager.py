@@ -41,6 +41,15 @@ channel_for_profile(profile_dir) -> str | None
     ``"chrome"`` if the profile's strategy marker requests it AND Google
     Chrome proper is available at Playwright's expected paths; else None.
 
+configured_browser_binary() -> str | None
+    The browser named by ``CHROME_BINARY``, or None when unset. Raises
+    ``ConfigurationError`` when it names something that is not a file.
+
+launch_browser_identity(profile_dir) -> dict[str, str]
+    The ``channel`` or ``executable_path`` kwarg for a launch; a configured
+    binary wins, because ``channel`` cannot express Chromium, Helium, Brave
+    or Vivaldi.
+
 chrome_strategy_requested(profile_dir) -> bool
     True if the profile's ``.gflow_browser_strategy`` marker requests
     system Chrome (independent of whether Chrome is actually available).
@@ -64,6 +73,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -427,6 +437,108 @@ def channel_for_profile(profile_dir: Path) -> str | None:
     return None
 
 
+#: Names the Chromium-based browser gflow drives. One knob for both paths: login opens it for
+#: the human, generation launches it with the profile.
+BROWSER_BINARY_ENV = "CHROME_BINARY"
+
+
+def configured_browser_binary() -> str | None:
+    """The browser named by ``CHROME_BINARY``, or ``None`` when the variable is unset.
+
+    Why one knob and not a channel: Playwright's ``channel="chrome"`` resolves to four
+    hardcoded Google-Chrome paths, so a user whose browser is Chromium, Helium, Brave or
+    Vivaldi had no way to name it. Login then fell back to probing four ``/usr/bin`` paths
+    that exclude those browsers, and generation silently used Playwright's bundled build —
+    so the browser the user actually has could not be used at all, and neither path told
+    the other which browser it picked.
+
+    Raises :class:`ConfigurationError` when the variable names something that is not a
+    file. Falling back to a browser the user did not choose is the defect this removes, so
+    a typo must fail loudly instead of being read as "unset".
+    """
+    raw = os.environ.get(BROWSER_BINARY_ENV, "").strip()
+    if not raw:
+        return None
+    # Absolute: a relative value would resolve against whatever CWD each process has, so
+    # the browser launched for one command need not be the one checked for another.
+    try:
+        path = Path(raw).expanduser().resolve()
+    except (OSError, RuntimeError) as exc:
+        # `~unknownuser/x` cannot be expanded, and a path with a NUL byte cannot be
+        # resolved: both are bad values, reported like any other, not crashes.
+        msg = (
+            f"{BROWSER_BINARY_ENV} names {raw}, which cannot be resolved ({type(exc).__name__}). "
+            "Point it at a Chromium-based browser executable, for example "
+            "/usr/bin/helium-browser."
+        )
+        raise ConfigurationError(msg) from exc
+    if not path.is_file() or (os.name != "nt" and not os.access(path, os.X_OK)):
+        msg = (
+            f"{BROWSER_BINARY_ENV} names {raw}, which is not an executable file. Point it "
+            "at a Chromium-based browser executable, for example /usr/bin/helium-browser."
+        )
+        raise ConfigurationError(msg)
+    return str(path)
+
+
+_CHROMIUM_MILESTONE = re.compile(r"Chromium[/ ](\d+)\.", re.IGNORECASE)
+#: Products whose own version IS the Chromium milestone, so their major is comparable.
+#: Measured formats: `Google Chrome 141.0.7390.54`, `Chromium 141.0.7390.54`. A fork's
+#: product version is NOT a milestone (Helium 0.22.7.1 is 158 behind), so any other output
+#: is unknown rather than a guess.
+_MILESTONE_PRODUCTS = re.compile(
+    r"^(?:Google Chrome|Chromium|Chromium-based)\s+(\d+)\.", re.IGNORECASE
+)
+#: `--version` costs a process spawn, so one answer per binary per process is enough.
+_MAJOR_CACHE: dict[str, int | None] = {}
+
+
+def configured_browser_major() -> int | None:
+    """The Chromium milestone of the configured browser, or ``None`` if unreadable.
+
+    Best-effort, for the #477 downgrade compare only: a browser that cannot be run, or whose
+    output names no Chromium milestone, counts as unknown exactly like a bundled engine that
+    cannot be read - and unknown means the launch is allowed, never refused. Helium reports
+    ``Helium 0.22.7.1 (Chromium 158.0.8127.107)``: the parenthesised milestone is read, while
+    the fork's own ``0.22.7.1`` is not a Chromium version at all.
+    """
+    binary = configured_browser_binary()
+    if binary is None:
+        return None
+    if binary in _MAJOR_CACHE:
+        return _MAJOR_CACHE[binary]
+    try:
+        # Bytes, not text: a browser printing one invalid UTF-8 byte must read as unknown,
+        # not abort the launch with a UnicodeDecodeError.
+        out = subprocess.run(  # noqa: S603 - the user's explicit browser at an absolute path
+            [binary, "--version"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        ).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        _MAJOR_CACHE[binary] = None
+        return None
+    match = _CHROMIUM_MILESTONE.search(out) or _MILESTONE_PRODUCTS.search(out)
+    _MAJOR_CACHE[binary] = int(match.group(1)) if match else None
+    return _MAJOR_CACHE[binary]
+
+
+def launch_browser_identity(profile_dir: Path) -> dict[str, Any]:
+    """The ``channel`` / ``executable_path`` kwargs that select a browser for a launch.
+
+    A configured binary wins over the profile's strategy marker: ``channel`` and
+    ``executable_path`` are mutually exclusive, and the marker records only that the
+    profile was signed in by something Chrome-like — never which binary. ``channel`` stays
+    present and ``None`` in the override case because the kwargs of this launch are a
+    measured contract (issue #222 / #1140) and callers read the key directly.
+    """
+    binary = configured_browser_binary()
+    if binary is not None:
+        return {"channel": None, "executable_path": binary}
+    return {"channel": channel_for_profile(profile_dir)}
+
+
 def chrome_strategy_requested(profile_dir: Path) -> bool:
     """True if the profile's ``.gflow_browser_strategy`` marker requests system Chrome.
 
@@ -499,6 +611,7 @@ def ensure_profile_engine_compatible(
     channel: str | None,
     *,
     engine: BrowserEngine | None = None,
+    executable_path: str | None = None,
 ) -> None:
     """Refuse to open ``profile_dir`` with an older bundled Chromium **major
     version** than last wrote it (#477).
@@ -510,14 +623,53 @@ def ensure_profile_engine_compatible(
     milestone downgrades, and a same-milestone build rollback (e.g. pinning
     Playwright back one patch release) is safe and must not brick generation.
     Skipped when ``channel`` resolves to ``"chrome"`` (real Google Chrome
-    manages its own profile lifecycle) and whenever either version is unknown
-    or unparseable (best-effort guard, never a new failure mode on odd hosts).
+    manages its own profile lifecycle) and whenever either version is unknown or
+    unparseable (best-effort guard, never a new failure mode on odd hosts).
+
+    When ``executable_path`` is given (``CHROME_BINARY``), that browser is the
+    engine that will open the profile, not Playwright's bundled one, so its own
+    milestone is compared: a user who points the variable at an older browser
+    after signing in gets the same refusal, instead of the downgrade cleanup this
+    guard exists to prevent.
     Login is deliberately unguarded: it re-mints the session and rewrites the
     profile, making it the recovery path the remediation points at.
     """
     if channel is not None:
         return
     profile_version = profile_last_version(profile_dir)
+    if executable_path is not None:
+        profile_major = _major_version(profile_version) if profile_version else None
+        if profile_major is None:
+            # Nothing to compare against: do not spend a process spawn reading the
+            # browser's version (this runs on the event loop).
+            return
+        configured_major = configured_browser_major()
+        if configured_major is None:
+            return
+        if configured_major >= profile_major:
+            return
+        log.error(
+            "browser_manager.configured_browser_downgrade",
+            profile_dir=str(profile_dir),
+            profile_chromium=profile_version,
+            configured_browser=executable_path,
+            configured_chromium_major=configured_major,
+        )
+        msg = (
+            f"Profile at {profile_dir} was last written by Chromium {profile_version}, "
+            f"but {executable_path} (CHROME_BINARY) reports Chromium major "
+            f"{configured_major}, which is older. Opening it would trigger Chromium's "
+            "downgrade cleanup, which can leave the session store unreadable."
+        )
+        raise ProfileEngineDowngradeError(
+            msg,
+            remediation_hint=(
+                f"Point {BROWSER_BINARY_ENV} at a browser whose Chromium is at least "
+                f"{profile_version}, or re-create the profile with `gflow auth login`. "
+                "Installing Google Chrome or Playwright's Chromium does not change which "
+                "browser the variable selects."
+            ),
+        )
     engine_version = installed_chromium_version(engine)
     if profile_version is None or engine_version is None:
         return

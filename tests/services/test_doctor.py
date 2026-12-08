@@ -29,6 +29,7 @@ import pytest
 from gflow_cli._cli_helpers import safe_path_text
 from gflow_cli.config import get_settings, reset_settings
 from gflow_cli.data.store import DataStore
+from gflow_cli.errors import ConfigurationError
 from gflow_cli.profile_store import ProfileMeta
 from gflow_cli.services.config_store import env_paths
 from gflow_cli.services.doctor import DoctorReport, Finding, run_all
@@ -822,3 +823,76 @@ def test_dangling_symlink_at_db_path_still_fails_db_checks(
     for check_id in _DB_REQUIRED_CHECK_IDS:
         assert by_check[check_id].severity == "fail", (check_id, by_check[check_id])
     assert report.overall_status == "issues"
+
+
+def test_browsers_missing_stands_down_when_a_browser_is_configured(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With CHROME_BINARY every launch drives that binary, so "playwright install chromium"
+    is advice for a browser the user does not run."""
+    monkeypatch.setattr("gflow_cli.browser_manager.installed_chromium_version", lambda: None)
+    monkeypatch.setenv("CHROME_BINARY", "/usr/bin/helium-browser")
+    monkeypatch.setattr(
+        "gflow_cli.browser_manager.configured_browser_binary", lambda: "/usr/bin/helium-browser"
+    )
+    assert not _flagged(run_all(_clean_db(tmp_path), get_settings()), "env.browsers_missing")
+
+
+def test_browser_binary_reports_the_configured_path(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.browser_manager.configured_browser_binary", lambda: "/usr/bin/helium-browser"
+    )
+    report = run_all(_clean_db(tmp_path), get_settings())
+    found = [f for f in report.findings if f.check == "env.browser_binary"]
+    assert found and found[0].severity == "info"
+    assert "/usr/bin/helium-browser" in found[0].summary
+
+
+def test_browser_binary_reports_a_value_that_is_not_a_file(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The resolver raises rather than falling back, so the doctor must report that instead of
+    crashing or claiming the variable is unset."""
+
+    def _raise() -> str | None:
+        msg = "CHROME_BINARY names /nope, which is not a file."
+        raise ConfigurationError(msg)
+
+    monkeypatch.setattr("gflow_cli.browser_manager.configured_browser_binary", _raise)
+    found = _flagged(run_all(_clean_db(tmp_path), get_settings()), "env.browser_binary")
+    assert found and found[0].severity == "warn"
+    assert "CHROME_BINARY" in found[0].summary
+
+
+def test_a_bad_browser_binary_does_not_fail_the_browsers_missing_check(
+    tmp_path: Path,
+    healthy_doctor_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The resolver raises for a value that is not a file. The runner's guard would turn
+    that into a `fail` on env.browsers_missing ("check could not run"), which is a lie: the
+    check did run, and env.browser_binary is the finding that owns the bad value."""
+    monkeypatch.setattr("gflow_cli.browser_manager.installed_chromium_version", lambda: None)
+
+    def _raise() -> str | None:
+        msg = "CHROME_BINARY names /nope, which is not an executable file."
+        raise ConfigurationError(msg)
+
+    monkeypatch.setattr("gflow_cli.browser_manager.configured_browser_binary", _raise)
+    report = run_all(_clean_db(tmp_path), get_settings())
+    by_check = {f.check: f.severity for f in report.findings}
+    # Nothing of its own to say: installing Chromium cannot repair a bad override, and
+    # env.browser_binary is the finding that owns it.
+    assert by_check["env.browsers_missing"] == "pass"
+    assert by_check["env.browser_binary"] == "warn"
+    assert "fail" not in by_check.values()
+    hints = [f.remediation for f in report.findings if f.check == "env.browsers_missing"]
+    assert all("playwright install chromium" not in h for h in hints)

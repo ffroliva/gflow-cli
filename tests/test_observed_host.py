@@ -379,7 +379,7 @@ async def test_auth_renew_records_observed_host(
     monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", MagicMock(return_value=cm))
     monkeypatch.setattr("gflow_cli.browser_manager.channel_for_profile", lambda _p: None)
     monkeypatch.setattr(
-        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda _p, _c: None
+        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda _p, _c, **_kw: None
     )
     monkeypatch.setattr(
         renew,
@@ -429,7 +429,7 @@ async def test_migrated_workspace_verification_records_flow_host(
     monkeypatch.setattr("gflow_cli.auth.strategies.async_playwright", MagicMock(return_value=cm))
     monkeypatch.setattr("gflow_cli.browser_manager.channel_for_profile", lambda _p: None)
     monkeypatch.setattr(
-        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda _p, _c: None
+        "gflow_cli.browser_manager.ensure_profile_engine_compatible", lambda _p, _c, **_kw: None
     )
     monkeypatch.setattr(
         verification,

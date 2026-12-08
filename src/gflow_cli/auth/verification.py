@@ -317,6 +317,7 @@ async def verify_flow_session(
     try:
         from gflow_cli.browser_manager import (
             browser_proxy_kwargs,
+            configured_browser_binary,
             disable_features_args,
             ensure_profile_engine_compatible,
         )
@@ -330,11 +331,19 @@ async def verify_flow_session(
             # 'Last Version' the holder rewrites as it releases): the probe
             # must not trigger downgrade cleanup either. Inside the
             # fail-closed wrapper, so the refusal maps to VERIFICATION_ERROR.
-            ensure_profile_engine_compatible(profile_dir, channel)
+            # A configured binary is the browser that wrote the profile, so the
+            # bundled-engine compare does not apply to it (CHROME_BINARY).
+            binary = configured_browser_binary()
+            launch: dict[str, Any] = {"channel": channel}
+            if binary is not None:
+                launch = {"channel": None, "executable_path": binary}
+            # The channel that is actually launched, not the parameter's default: passing
+            # "chrome" here while launching a configured binary skipped the check.
+            ensure_profile_engine_compatible(profile_dir, launch["channel"], executable_path=binary)
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
-                    channel=channel,
+                    **launch,
                     headless=True,
                     args=[
                         "--password-store=basic",
@@ -550,9 +559,9 @@ async def _verify_migrated_host_fallback(
     """
     from gflow_cli.browser_manager import (
         browser_proxy_kwargs,
-        channel_for_profile,
         disable_features_args,
         ensure_profile_engine_compatible,
+        launch_browser_identity,
         profile_in_use_error,
     )
 
@@ -560,13 +569,17 @@ async def _verify_migrated_host_fallback(
 
     try:
         async with ProfileLease(profile_dir):
-            channel = channel_for_profile(profile_dir)
-            ensure_profile_engine_compatible(profile_dir, channel)
+            identity = launch_browser_identity(profile_dir)
+            ensure_profile_engine_compatible(
+                profile_dir,
+                identity.get("channel"),
+                executable_path=identity.get("executable_path"),
+            )
             async with async_playwright() as pw:
                 try:
                     ctx = await pw.chromium.launch_persistent_context(
                         user_data_dir=str(profile_dir),
-                        channel=channel,
+                        **identity,
                         headless=True,
                         # Same flags as renew.py: the workspace read below visits Flow itself.
                         ignore_default_args=["--enable-automation", "--no-sandbox"],

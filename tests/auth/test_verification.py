@@ -887,6 +887,41 @@ class TestVerifyFlowSessionEngineDowngrade:
         mock_ap.return_value.__aenter__.assert_not_awaited()
         mock_ctx.cookies.assert_not_awaited()
 
+    @pytest.mark.asyncio
+    async def test_a_configured_binary_reaches_the_guard_without_the_default_channel(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The guard must see what is launched. It used to receive the parameter's
+        default channel "chrome" while the launch used a configured binary, which made
+        it return early and skip the compare entirely."""
+        import gflow_cli.browser_manager as bm
+
+        gflow_home = tmp_path / "gflow_home"
+        gflow_home.mkdir()
+        profile = gflow_home / "profile_default"
+        profile.mkdir()
+        binary = tmp_path / "helium-browser"
+        binary.write_text("#!/bin/sh\n", encoding="utf-8")
+        binary.chmod(0o755)
+        monkeypatch.setenv("CHROME_BINARY", str(binary))
+
+        seen: list[tuple[object, object]] = []
+        monkeypatch.setattr(
+            bm,
+            "ensure_profile_engine_compatible",
+            lambda _p, channel, **kw: seen.append((channel, kw.get("executable_path"))),
+        )
+        mock_ap, _mock_ctx = _build_verify_mock()
+        with (
+            patch("gflow_cli.auth.verification.get_settings", **NO_PROXY) as mock_settings,
+            patch("gflow_cli.auth.strategies.async_playwright", mock_ap),
+        ):
+            mock_settings.return_value.home = gflow_home
+            # channel defaults to "chrome" here, as the standalone verifier uses it
+            await verify_flow_session(profile)
+
+        assert seen == [(None, str(binary))]
+
 
 # ---------------------------------------------------------------------------
 # _verify_migrated_host_fallback — the migrated-host session oracle (#791)
@@ -1123,7 +1158,7 @@ class TestMigratedHostFallbackChannel:
         guarded: list[str | None] = []
         monkeypatch.setattr(
             "gflow_cli.browser_manager.ensure_profile_engine_compatible",
-            lambda _p, channel: guarded.append(channel),
+            lambda _p, channel, **_kw: guarded.append(channel),
         )
 
         result = await _verify_migrated_host_fallback(tmp_path, "t")

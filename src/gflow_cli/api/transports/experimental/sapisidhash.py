@@ -210,6 +210,7 @@ class SapisidhashTransport:
         from playwright.async_api import async_playwright  # lazy import
 
         from gflow_cli.browser_manager import (
+            configured_browser_binary,
             disable_features_args,
             ensure_profile_engine_compatible,
         )
@@ -220,10 +221,14 @@ class SapisidhashTransport:
         async with ProfileLease(profile_dir):
             # #477 guard AFTER the lease: a pre-wait check would validate a
             # 'Last Version' the holder rewrites as it releases (TOCTOU).
-            ensure_profile_engine_compatible(profile_dir, None)
+            # Only the configured binary is added here: these transports launched
+            # bundled Chromium before, and a profile marker must not silently change that.
+            binary = configured_browser_binary()
+            ensure_profile_engine_compatible(profile_dir, None, executable_path=binary)
             async with async_playwright() as pw:
                 ctx = await pw.chromium.launch_persistent_context(
                     user_data_dir=str(profile_dir),
+                    executable_path=binary,  # None is dropped by Playwright: unset is unchanged
                     headless=True,
                     viewport={"width": 1280, "height": 720},
                     locale="en-US",

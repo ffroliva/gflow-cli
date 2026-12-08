@@ -28,6 +28,89 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.e2e, pytest.mark.e2e_auth]
 
 
+async def test_auth_open_launches_the_browser_named_by_chrome_binary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CHROME_BINARY is the browser `auth open` starts, not a marker or a fallback.
+
+    The value is pointed at the Chromium Playwright itself would use, because that is the only
+    real browser guaranteed to exist in a hermetic run: the assertion is that the launch
+    carries that exact path as `executable_path` with no channel, and that the page it opens
+    is served - which a binary Playwright cannot drive would fail.
+    """
+    home = tmp_path / "gflow_home"
+    profile = home / "profile_e2e"
+    profile.mkdir(parents=True)
+
+    # The env is read before any launch, so it has to be set before the call. The value is
+    # the Chromium Playwright itself would use: the only real browser a hermetic run has.
+    async with strategies.async_playwright() as pw:
+        chromium_path = pw.chromium.executable_path
+    monkeypatch.setenv("CHROME_BINARY", chromium_path)
+
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_LEASE_WAIT_SECONDS", "0")
+    reset_settings()
+
+    launched = asyncio.Event()
+    navigated = asyncio.Event()
+    holder: dict[str, Any] = {}
+    orig_async_playwright = strategies.async_playwright
+
+    async def _fulfill(route: Any) -> None:
+        await route.fulfill(
+            status=200,
+            content_type="text/html",
+            body="<!doctype html><html><body>chrome binary e2e</body></html>",
+        )
+        navigated.set()
+
+    def _wrapped_async_playwright() -> Any:
+        cm = orig_async_playwright()
+        orig_start = cm.start
+
+        async def _start() -> Any:
+            pw = await orig_start()
+            orig_launch = pw.chromium.launch_persistent_context
+
+            async def _launch(*args: Any, **kwargs: Any) -> Any:
+                assert kwargs.get("executable_path") == chromium_path
+                assert kwargs.get("channel") is None
+                ctx = await orig_launch(*args, **kwargs)
+                await ctx.route("https://flow.google.com/**", _fulfill)
+                holder["ctx"] = ctx
+                launched.set()
+                return ctx
+
+            monkeypatch.setattr(pw.chromium, "launch_persistent_context", _launch)
+            return pw
+
+        monkeypatch.setattr(cm, "start", _start)
+        return cm
+
+    monkeypatch.setattr(strategies, "async_playwright", _wrapped_async_playwright)
+
+    task = asyncio.create_task(
+        # "internal" because this machine has no Google Chrome, which is exactly the case
+        # the override serves; the configured binary is what opens the profile.
+        open_profile_browser(profile, browser="internal", url="https://flow.google.com/")
+    )
+    try:
+        await asyncio.wait_for(launched.wait(), timeout=30.0)
+        await asyncio.wait_for(navigated.wait(), timeout=30.0)
+        ctx = holder["ctx"]
+        for page in list(ctx.pages):
+            await page.close()
+        result = await asyncio.wait_for(task, timeout=30.0)
+        assert result == OpenProfileResult(profile_dir=profile, clean_teardown=True)
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        reset_settings()
+
+
 async def test_auth_open_holds_lease_until_pages_close(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

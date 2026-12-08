@@ -216,10 +216,10 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
         try:
             from gflow_cli.browser_manager import (
                 browser_proxy_kwargs,
-                channel_for_profile,
                 disable_features_args,
                 disable_translate_offer,
                 ensure_profile_engine_compatible,
+                launch_browser_identity,
                 window_position_args,
             )
             from gflow_cli.config import get_settings
@@ -229,17 +229,24 @@ class UiAutomationTransport(VideoGenerationMixin, ImageGenerationMixin):
             # down. aacquire so a #478 opt-in wait polls with asyncio.sleep
             # instead of blocking the event loop.
             self._lease = await ProfileLease(profile_dir).aacquire()
-            channel = channel_for_profile(profile_dir)
+            # The same identity generation uses (FlowApiClient): CHROME_BINARY wins over the
+            # profile's channel, because channel="chrome" cannot name Chromium, Helium, Brave
+            # or Vivaldi, and this transport opens the same profile.
+            identity = launch_browser_identity(profile_dir)
             # #477: refuse a bundled-Chromium open of a profile last written by
             # a newer Chromium — downgrade cleanup can shred the session store.
-            ensure_profile_engine_compatible(profile_dir, channel)
+            ensure_profile_engine_compatible(
+                profile_dir,
+                identity.get("channel"),
+                executable_path=identity.get("executable_path"),
+            )
             disable_translate_offer(profile_dir)  # #1695, with the lease held
             ctx = await pw.chromium.launch_persistent_context(
                 str(profile_dir),
                 headless=False,
                 viewport=cast("ViewportSize", _VIEWPORT),
                 locale=get_settings().locale,
-                channel=channel,
+                **identity,
                 args=[
                     "--disable-blink-features=AutomationControlled",
                     "--password-store=basic",
