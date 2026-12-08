@@ -78,7 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image. No copy or import action was observed on the screens opened: the grid tile overflow
   menu, the asset page and its share dialog. Measured with
   `scripts/dev/spike_1602_cross_project_frames.py`: it aborts every submit except at most one
-  named one (`--allow-one-submit`), and from the first picker click onward also every write. gflow
+  named one (`--allow-one-submit`), and from the click on the other project's image onward also every write (the project-selector switch before it runs with only submits blocked). gflow
   still refuses a cross-project frame UUID with exit 36 (#1602).
 
 - **An upload stopped by Flow's upload-rights confirmation now exits 46
