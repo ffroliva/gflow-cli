@@ -38,6 +38,24 @@ def _clean_flow_wire(monkeypatch: pytest.MonkeyPatch) -> Any:
     flow_wire.reset_state()
 
 
+def _project_direct_calls(transport: DirectHttpTransport) -> dict[str, Any]:
+    from gflow_cli.api.image_upscale import TargetResolution
+    from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
+
+    return {
+        "upload_reference": lambda: transport.upload_reference(
+            project_id="proj-123", path=Path("image.png")
+        ),
+        "upscale_image_direct": lambda: transport.upscale_image_direct(
+            project_id="proj-123", media_id="media", resolution=TargetResolution.RES_2K
+        ),
+        "upscale_video_direct": lambda: transport.upscale_video_direct(
+            project_id="proj-123",
+            source=UpscaleSource("media", "workflow", "1080p", 0),
+        ),
+    }
+
+
 def test_direct_can_serve_plain_t2i() -> None:
     req = GenerateImageRequest(prompt="A cinematic view of mountains")
     assert direct_can_serve(req) is True
@@ -571,7 +589,9 @@ async def test_direct_http_no_profile_dir_falls_back(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["upload", "image_upscale", "video_upscale"])
+@pytest.mark.parametrize(
+    "method", ["upload_reference", "upscale_image_direct", "upscale_video_direct"]
+)
 async def test_project_direct_methods_refuse_environment_before_tokens(
     transport: DirectHttpTransport, monkeypatch: pytest.MonkeyPatch, method: str
 ) -> None:
@@ -581,27 +601,16 @@ async def test_project_direct_methods_refuse_environment_before_tokens(
     transport._source_for = MagicMock(return_value=source)  # type: ignore[method-assign]
 
     with pytest.raises(DirectAttemptEnded) as ended:
-        if method == "upload":
-            await transport.upload_reference(project_id="proj-123", path=Path("image.png"))
-        elif method == "image_upscale":
-            from gflow_cli.api.image_upscale import TargetResolution
-
-            await transport.upscale_image_direct(
-                project_id="proj-123", media_id="media", resolution=TargetResolution.RES_2K
-            )
-        else:
-            from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
-
-            await transport.upscale_video_direct(
-                project_id="proj-123", source=UpscaleSource("media", "workflow", "1080p", 0)
-            )
+        await _project_direct_calls(transport)[method]()
 
     assert ended.value.outcome == NotSent("proxy_configured")
     transport._source_for.assert_not_called()  # type: ignore[attr-defined]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["upload", "image_upscale", "video_upscale"])
+@pytest.mark.parametrize(
+    "method", ["upload_reference", "upscale_image_direct", "upscale_video_direct"]
+)
 async def test_project_direct_methods_refuse_without_profile_before_tokens(
     transport: DirectHttpTransport, method: str
 ) -> None:
@@ -609,23 +618,23 @@ async def test_project_direct_methods_refuse_without_profile_before_tokens(
     transport._source_for = MagicMock()  # type: ignore[method-assign]
 
     with pytest.raises(DirectAttemptEnded) as ended:
-        if method == "upload":
-            await transport.upload_reference(project_id="proj-123", path=Path("image.png"))
-        elif method == "image_upscale":
-            from gflow_cli.api.image_upscale import TargetResolution
-
-            await transport.upscale_image_direct(
-                project_id="proj-123", media_id="media", resolution=TargetResolution.RES_2K
-            )
-        else:
-            from gflow_cli.api.transports.direct_http._upscale import UpscaleSource
-
-            await transport.upscale_video_direct(
-                project_id="proj-123", source=UpscaleSource("media", "workflow", "1080p", 0)
-            )
+        await _project_direct_calls(transport)[method]()
 
     assert ended.value.outcome == NotSent("no_profile_dir")
     transport._source_for.assert_not_called()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method", ["upload_reference", "upscale_image_direct", "upscale_video_direct"]
+)
+async def test_project_direct_methods_require_setup(
+    transport: DirectHttpTransport, method: str
+) -> None:
+    transport._setup_done = False
+    transport._page = None
+    with pytest.raises(RuntimeError, match=rf"must be called before {method}\(\)"):
+        await _project_direct_calls(transport)[method]()
 
 
 @pytest.mark.asyncio

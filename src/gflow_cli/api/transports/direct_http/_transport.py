@@ -209,7 +209,6 @@ class DirectHttpTransport(UiAutomationTransport):
         return await self._direct_for_project(
             project_id,
             "upload_reference",
-            self._why_not_direct_upload,
             lambda tokens, page, profile_dir: run_direct_upload(
                 tokens=tokens,
                 page=page,
@@ -224,7 +223,6 @@ class DirectHttpTransport(UiAutomationTransport):
         self,
         project_id: str,
         name: str,
-        reason_for_project: Callable[[], str | None],
         run: Callable[[ProjectTokens, Page, Path], Awaitable[_T]],
     ) -> _T:
         """Run one project-scoped direct request after its shared transport guards."""
@@ -232,7 +230,7 @@ class DirectHttpTransport(UiAutomationTransport):
             msg = f"DirectHttpTransport.setup() must be called before {name}()"
             raise RuntimeError(msg)
         page, profile_dir = self._page, self._profile_dir
-        reason = reason_for_project()
+        reason = self._why_not_direct_upload()
         if reason or profile_dir is None:
             raise not_sent(reason or "no_profile_dir")
         tokens = self._source_for(page).for_project(project_id)
@@ -346,7 +344,6 @@ class DirectHttpTransport(UiAutomationTransport):
         return await self._direct_for_project(
             project_id,
             "upscale_video_direct",
-            self._why_not_direct_upload,
             lambda tokens, page, profile_dir: run_direct_upscale(
                 tokens=tokens,
                 page=page,
@@ -375,7 +372,6 @@ class DirectHttpTransport(UiAutomationTransport):
         return await self._direct_for_project(
             project_id,
             "upscale_image_direct",
-            self._why_not_direct_upload,
             lambda tokens, page, profile_dir: run_direct_image_upscale(
                 tokens=tokens,
                 page=page,
