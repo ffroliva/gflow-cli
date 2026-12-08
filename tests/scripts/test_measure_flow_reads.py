@@ -289,3 +289,21 @@ def test_render_separates_the_routes() -> None:
         }
     )
     assert "| `credits user` | 0 | 1 | 2 | 0 | 3 |" in table
+
+
+def test_only_matches_the_command_as_typed_and_refuses_an_empty_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+    monkeypatch.setattr(
+        counter, "measure", lambda command, *_a: ran.append(command) or {"exit": 0, "counts": {}}
+    )
+    monkeypatch.setattr(counter, "refuse_patchright", lambda: None)
+    argv = ["m", "--profile", "probe", "--out-dir", str(tmp_path), "--only"]
+
+    monkeypatch.setattr(sys, "argv", [*argv, "models list --refresh"])
+    assert counter.main() == 0
+    assert ran == ["models list --profile probe --refresh --json"]
+
+    monkeypatch.setattr(sys, "argv", [*argv, "no such command"])
+    assert counter.main() == 2

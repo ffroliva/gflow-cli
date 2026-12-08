@@ -123,6 +123,8 @@ def _install(counts: Counter[str]) -> None:
 
     async def counted_send(self: httpx.AsyncClient, request: httpx.Request, **kw: Any) -> Any:
         def count() -> None:
+            if classify(str(request.url), request.method) is None:
+                return  # not Flow: never touch the body of an unrelated request
             body = None if request.method == "GET" else request.content.decode("utf-8", "replace")
             if key := classify(str(request.url), request.method, body):
                 counts[f"direct {key}"] += 1
@@ -257,13 +259,19 @@ def main() -> int:
         command = template.format(p=ns.profile)
         if ns.skip_image and command.startswith("image "):
             continue
-        if ns.only and not any(command.startswith(o) for o in ns.only):
+        # matched as typed, without the inserted profile: "models list --refresh"
+        if ns.only and not any(
+            template.replace(" --profile {p}", "").startswith(o) for o in ns.only
+        ):
             continue
         out = ns.out_dir / f"{i}.json"
         out.unlink(missing_ok=True)
         results[template.format(p="<profile>")] = measure(command, out, ns.profile)
         # after each command: a later timeout or crash keeps the rows already measured
         (ns.out_dir / "results.json").write_text(json.dumps(results, indent=2))
+    if not results:
+        print("no command matched --only / --skip-image", file=sys.stderr)
+        return 2
     print(render(results))
     return 0
 
