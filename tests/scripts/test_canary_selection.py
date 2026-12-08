@@ -210,6 +210,70 @@ def test_a_tier_run_clears_last_nights_junit_and_cannot_spend(
     assert "GFLOW_CLI_E2E_RUN_VIDEO" not in seen["env"]
 
 
+def test_main_tier_never_receives_project_and_extra_run_is_pinned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _runner()
+    junit = tmp_path / "canary-junit.xml"
+    monkeypatch.setattr(mod, "JUNIT_PATH", junit)
+    seen: list[tuple[list[str], dict[str, str], float]] = []
+
+    def completed(
+        cmd: list[str], *, env: dict[str, str], timeout: float
+    ) -> subprocess.CompletedProcess[str]:
+        seen.append((cmd, env, timeout))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setenv("GFLOW_CLI_E2E_PROJECT", "inherited-project")
+    monkeypatch.setattr(mod, "_run", completed)
+
+    mod.run_tiers("p", "e2e_auth or canary", "explicit-project")
+    mod.run_project_tests("p", "explicit-project")
+
+    assert "GFLOW_CLI_E2E_PROJECT" not in seen[0][1]
+    assert seen[0][2] == mod._TIER_TIMEOUT_S
+    assert seen[1][1]["GFLOW_CLI_E2E_PROJECT"] == "explicit-project"
+    assert seen[1][0][seen[1][0].index("--junitxml") + 1] == str(mod.PROJECT_JUNIT_PATH)
+    assert seen[1][2] == mod._PROJECT_TIMEOUT_S
+    assert "tests/e2e/test_data_sync_captions_e2e.py" in seen[1][0]
+    assert seen[1][0][seen[1][0].index("-m", seen[1][0].index("pytest")) + 1] == "e2e"
+
+
+def test_project_run_failure_makes_the_canary_red_and_merges_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _runner()
+    main_junit = tmp_path / "main.xml"
+    project_junit = tmp_path / "project.xml"
+    monkeypatch.setattr(mod, "JUNIT_PATH", main_junit)
+    monkeypatch.setattr(mod, "PROJECT_JUNIT_PATH", project_junit)
+    monkeypatch.setattr(mod, "probe_auth", lambda _profile: True)
+    monkeypatch.setattr(mod, "run_tiers", lambda *_args: (0, "", 2.0))
+    monkeypatch.setattr(mod, "run_project_tests", lambda *_args: (1, "E   AssertionError", 3.0))
+    parsed = iter(
+        [
+            (1, 0, 2, (), ()),
+            (0, 1, 0, ("tests.e2e.test_sync::test_captions",), ()),
+        ]
+    )
+    monkeypatch.setattr(mod, "parse_junit", lambda _path: next(parsed))
+    monkeypatch.setattr(mod, "rpc_drift_section", lambda **_kwargs: "")
+    monkeypatch.setattr(mod, "model_drift_section", lambda _profile: "")
+    monkeypatch.setattr(mod, "continuity", lambda *_args: ({}, ""))
+    reports: list[str] = []
+    monkeypatch.setattr(mod, "publish", lambda _issue, _state, body, *_args: reports.append(body))
+    monkeypatch.setattr(
+        "sys.argv", ["run_canary.py", "--profile", "p", "--project", "project", "--dry-run"]
+    )
+
+    assert mod.main() == 0
+    assert "### RED" in reports[0]
+    assert "| passed | 1 |" in reports[0]
+    assert "| failed | 1 |" in reports[0]
+    assert "test_captions" in reports[0]
+    assert "**Project run:** failed" in reports[0]
+
+
 def test_the_tier_cap_leaves_room_to_publish_before_the_task_limit() -> None:
     """Task Scheduler kills the process at its limit, before it can publish.
 

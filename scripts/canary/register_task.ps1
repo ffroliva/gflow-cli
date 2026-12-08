@@ -34,8 +34,7 @@ param(
     [string]$Time = '03:00',
     [string]$TaskName = 'gflow-canary',
     [string]$Markers = 'e2e_auth or canary',
-    # A project the profile owns, with named media, passed as GFLOW_CLI_E2E_PROJECT: every
-    # project-gated test in the tier skips without it, and the summary lists them (#1904).
+    # -Project runs the pinned project tests in a separate short run; the main tier never gets it.
     [string]$Project = ''
 )
 
@@ -71,11 +70,7 @@ $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -Priority 5 `
     -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries `
     -ExecutionTimeLimit (New-TimeSpan -Hours 2)
 
-if ([string]::IsNullOrWhiteSpace($Project)) {
-    # The runner then falls back to a GFLOW_CLI_E2E_PROJECT the task inherits, if any.
-    Write-Warning ('No -Project: the project-gated tests skip every night unless the task ' +
-        'inherits GFLOW_CLI_E2E_PROJECT from the user environment.')
-}
+Write-Host '-Project runs the pinned project tests in a separate short run; the main tier never gets it.'
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
     -Settings $settings -Description 'Nightly gflow live-e2e canary (#502)' -Force | Out-Null

@@ -398,12 +398,10 @@ manually via `/gflow:live-verify`.
     -RepoRoot C:\path\to\dedicated\clone -Project <project-id>
 ```
 
-`-Project` names a project the canary profile owns, with named media. The runner passes it
-to the tests as `GFLOW_CLI_E2E_PROJECT` (without `-Project` it falls back to a
-`GFLOW_CLI_E2E_PROJECT` the task inherits from the user environment). Every project-gated
-test in the tier reads it, among them the selector drift check and the `data sync --names`
-captions test (`tests/e2e/test_data_sync_captions_e2e.py`, #1815); without it they all skip
-every night. The id is machine-local configuration, held only in the scheduled task's
+`-Project` runs the pinned project tests in a separate short run; the main tier never gets it.
+The pinned list currently contains `tests/e2e/test_data_sync_captions_e2e.py` and runs with
+`GFLOW_CLI_E2E_PROJECT` set. The main tier continues to report project-gated tests as skipped
+when they need a project. The id is machine-local configuration, held only in the scheduled task's
 arguments (`(Get-ScheduledTask gflow-canary).Actions.Arguments`), because project ids are
 account data and are not committed. When no project is given, each canary comment lists
 the tests that skipped for want of one under

@@ -186,8 +186,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   published summary showed only a skip count. When no project is given, each canary comment
   now lists those tests under
   **Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**, and
-  `register_task.ps1` warns before it registers a task without `-Project`. The captions test
-  fails, rather than skips, when its project lists no named media or Flow returns the listing
+  `-Project` runs the pinned captions test in a separate short run; the main tier never gets
+  it. That run has its own timeout and JUnit report, and its counts and failures are merged
+  into the canary result. The captions test fails, rather than skips, when its project lists no named media or Flow returns the listing
   incomplete. The project id stays machine-local, in the scheduled task's arguments;
   `docs/E2E_TESTING.md` documents it.
 
