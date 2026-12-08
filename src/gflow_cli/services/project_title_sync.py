@@ -33,6 +33,7 @@ from gflow_cli.errors import (
     RateLimitError,
     WireFormatError,
 )
+from gflow_cli.profile_store import refuse_if_account_mismatch
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
@@ -256,6 +257,8 @@ async def sync_titles_from_flow(
         )
     except WireReadUnavailable as exc:
         log.info("project_titles.unavailable", reason=exc.reason.value)
+        if exc.reason is WireFallbackReason.ACCOUNT_MISMATCH:
+            refuse_if_account_mismatch(profile_dir)  # #773: names the account to sign in as
         raise _unavailable(exc.reason) from None
     except RateLimitError as exc:
         raise RateLimitError(

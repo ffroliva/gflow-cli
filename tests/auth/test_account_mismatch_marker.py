@@ -45,16 +45,150 @@ def test_a_mismatched_login_marks_the_profile(
     assert marker.read_text(encoding="utf-8").strip() == "expected@example.com"
 
 
-@pytest.mark.parametrize("args", [("--account", "Actual@Example.com"), ()], ids=["match", "bare"])
-def test_a_successful_login_clears_the_marker(
+def _mark(tmp_path: Path, required: str = "expected@example.com") -> Path:
+    marker = tmp_path / "profile_test" / ACCOUNT_MISMATCH_FILE
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(f"{required}\n", encoding="utf-8")
+    return marker
+
+
+@pytest.mark.parametrize(
+    "args", [("--account", "Actual@Example.com"), ()], ids=["asserted", "bare-as-required"]
+)
+def test_a_login_as_the_required_account_clears_the_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
 ) -> None:
-    marker = tmp_path / "profile_test" / ACCOUNT_MISMATCH_FILE
-    marker.parent.mkdir(parents=True)
-    marker.write_text("expected@example.com\n", encoding="utf-8")
-    _login_as(tmp_path, monkeypatch, "actual@example.com")
+    marker = _mark(tmp_path, "actual@example.com")
+    _login_as(tmp_path, monkeypatch, "Actual@example.com")
     assert _invoke(*args) == 0
     assert not marker.exists()
+
+
+def test_a_bare_login_as_another_account_keeps_the_marker_and_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #1886: a plain login must not clear the mark without checking who signed in."""
+    marker = _mark(tmp_path)
+    _login_as(tmp_path, monkeypatch, "actual@example.com")
+    assert _invoke() == 38
+    assert marker.read_text(encoding="utf-8").strip() == "expected@example.com"
+
+
+def test_a_marker_that_cannot_be_written_still_exits_38(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fail(*_a: object) -> None:
+        raise PermissionError("read-only profile")
+
+    monkeypatch.setattr("gflow_cli.profile_store.mark_account_mismatch", _fail)
+    _login_as(tmp_path, monkeypatch, "actual@example.com")
+    assert _invoke("--account", "expected@example.com") == 38
+
+
+def _with_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    monkeypatch.setattr(
+        "gflow_cli.auth.status", lambda name: {"exists": True, "cookies_present": True}
+    )
+
+
+def test_auth_status_reports_a_marked_profile_with_exit_38(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.cli import main as cli
+
+    _mark(tmp_path)
+    _with_session(tmp_path, monkeypatch)
+
+    async def _never(*_a: object, **_k: object) -> object:
+        raise AssertionError("a marked profile needs no session probe")
+
+    monkeypatch.setattr("gflow_cli.auth.verification.verify_flow_profile", _never)
+    result = CliRunner().invoke(cli, ["auth", "status", "--profile", "test"])
+    assert result.exit_code == 38, result.output
+    assert "expected@example.com" in result.output
+
+
+def test_auth_renew_refuses_a_marked_profile_with_exit_38(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.cli import main as cli
+
+    _mark(tmp_path)
+    _with_session(tmp_path, monkeypatch)
+
+    async def _never(*_a: object, **_k: object) -> object:
+        raise AssertionError("a marked profile must not be renewed")
+
+    monkeypatch.setattr("gflow_cli.auth.renew.renew_profile", _never)
+    result = CliRunner().invoke(cli, ["auth", "renew", "--profile", "test"])
+    assert result.exit_code == 38, result.output
+    flat = " ".join(result.output.split())  # Rich wraps the hint
+    assert "gflow auth login --profile test --account expected@example.com" in flat
+
+
+async def test_mcp_auth_status_reports_a_marked_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import reset_settings
+    from gflow_cli.mcp import tools
+
+    _mark(tmp_path)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    reset_settings()
+    monkeypatch.setattr(tools, "_resolve_and_validate_profile", lambda p: "test")
+
+    async def _never(*_a: object, **_k: object) -> object:
+        raise AssertionError("a marked profile needs no session probe")
+
+    monkeypatch.setattr(tools.verification, "verify_flow_profile", _never)
+    result = await tools.gflow_auth_status()
+    assert result["status"] == "error"
+    assert result["error"]["type"].endswith("/flow-account-chooser")
+    assert "expected@example.com" in result["error"]["remediation_hint"]
+
+
+def test_doctor_warns_on_a_marked_default_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.config import get_settings, reset_settings
+    from gflow_cli.services import doctor
+
+    _mark(tmp_path)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path))
+    monkeypatch.setenv("GFLOW_CLI_PROFILE", "test")
+    reset_settings()
+    [finding] = doctor._check_wire_read(get_settings())
+    assert finding.severity == "warn"
+    assert "exit 38" in finding.remediation
+
+
+async def test_title_sync_names_the_account_to_sign_in_as(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.services import project_title_sync as sync
+
+    marker = _mark(tmp_path)
+
+    async def _refuse(*_a: object, **_k: object) -> object:
+        from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+
+        raise WireReadUnavailable(WireFallbackReason.ACCOUNT_MISMATCH)
+
+    monkeypatch.setattr(sync.flow_wire, "read_project_page", _refuse)
+    with pytest.raises(FlowAccountChooserError) as info:
+        await sync.sync_titles_from_flow(marker.parent, object(), "test", wire_reads=True)  # type: ignore[arg-type]
+    assert "--account expected@example.com" in (info.value.remediation_hint or "")
+
+
+def test_openai_route_maps_the_refusal_to_a_4xx() -> None:
+    from gflow_cli.mcp.openai_errors import classify
+
+    envelope = {
+        "status": "error",
+        "error": {"type": "https://gflow-cli.dev/errors/flow-account-chooser"},
+    }
+    assert 400 <= classify(envelope).status < 500
 
 
 def test_the_refusal_is_exit_38_and_names_the_repair(tmp_path: Path) -> None:

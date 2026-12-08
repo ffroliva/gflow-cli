@@ -1718,8 +1718,8 @@ product that bills generations to the signed-in Google account, that is the wron
 paying.
 
 **Fix:** the mismatch now writes `.gflow_account_mismatch` into the profile directory, and
-every command and MCP tool that would use the profile refuses it with exit 38 until a
-`gflow auth login` for that profile succeeds (see
+every command and MCP tool that generates, edits, reads or renews with the profile refuses
+it with exit 38 until a `gflow auth login` signs in as the required account (see
 [AUTHENTICATION](AUTHENTICATION.md#-account-email)).
 
 Two further items on the same issue are unfixed and worth knowing about: a second chooser

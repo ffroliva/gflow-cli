@@ -779,6 +779,8 @@ async def health(profile_dir: Path, settings: Settings | None = None) -> dict[st
     cookie, token, id or URL. Raises only ``SecurityError`` (a profile outside GFLOW_CLI_HOME).
     """
     settings = settings or get_settings()
+    if (profile_dir / ACCOUNT_MISMATCH_FILE).is_file():  # #773: reported whatever else holds
+        return {"status": WireFallbackReason.ACCOUNT_MISMATCH.value, "build": None}
     if not settings.wire_reads:
         return {"status": WireFallbackReason.DISABLED.value, "build": None}
     if _proxy_configured(settings):
