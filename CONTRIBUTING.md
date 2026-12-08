@@ -22,7 +22,7 @@ What a contributor PR is expected to have gone through, phase by phase:
 |---|---|---|
 | Touching a GitHub issue | [`issue-assessment`](skills/issue-assessment/SKILL.md) | A verdict (CONFIRMED / LIKELY / NEEDS-INFO …) and which surfaces reproduce it — CLI, MCP, or both |
 | Transport / auth / selector / schema change | [`predict`](skills/predict/SKILL.md) | A GO / CAUTION / STOP verdict **before** code exists; STOP means open an issue instead |
-| Any feature | [`scenario`](skills/scenario/SKILL.md) → [`plan`](skills/plan/SKILL.md) | `docs/superpowers/plans/<date>-<slug>/SCENARIO.md` + `PLAN.md` — the edge-case table and the task list; link them from the PR (they live on the branch and in the PR's history; at release the durable facts are folded into `docs/superpowers/memory/` and the plan dir is removed) |
+| Any feature | [`scenario`](skills/scenario/SKILL.md) → [`plan`](skills/plan/SKILL.md) | `.local/plans/<date>-<slug>/SCENARIO.md` + `PLAN.md` — the edge-case table and the task list. They are working material and stay out of the repository (see AGENTS.md § Standard Workflow Sequence); the PR body states the scenarios and tasks it covers |
 | Every commit | [`check`](skills/check/SKILL.md) | The Impeccable Routine green (it is the exact CI gate), plus the **step 1b** CLI↔MCP mirror sweep no CI gate can see |
 | Any behavior change | [`tests/e2e/`](tests/e2e/) | The e2e test you ran, or the new one you wrote. E2E is the layer that proves the change works against real Flow — unit + integration + BDD green is never the whole story here. Name the test and paste its result |
 | Anything on a generation path | [`live-verify`](skills/live-verify/SKILL.md) | Evidence against real Flow **on top of** the e2e run — the 5-layer ledger; say plainly what you could **not** verify |
@@ -301,7 +301,8 @@ gate blocks this.
 The repository is public, so everything committed is project documentation: docs,
 specs, plans, scenarios, changelog entries, issue and PR text, and commit messages are
 written formally and neutrally, in the third person and present tense, for a reader
-with no access to the conversation that produced them. A design decision is recorded as
+with no access to the conversation that produced them. New plans, scenarios, specs and spike
+records are not committed at all: they stay in `.local/plans/`. A design decision is recorded as
 decision, rationale and consequences, not as who decided it. Working notes, review
 trails and private research stay out of the tree (`.local/` is git-ignored for them).
 

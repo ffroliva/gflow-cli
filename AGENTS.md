@@ -355,14 +355,26 @@ reason when whatever justified it changes.
 
 All AI agents and harnesses working on `gflow-cli` follow this standard 10-phase pipeline from issue discovery to public release:
 
+> **Plans, scenarios, specs and spike records stay out of the repository.** They are written
+> to `.local/plans/<date>-<slug>/` (`PLAN.md`, `SCENARIO.md`, `SPIKE.md`, specs) in the main
+> checkout. `.local/` is untracked and every worktree of the clone shares it. They are working
+> material, written for the session that produced them, not project documentation for an
+> outside reader. A finding that users or contributors need goes into the project document
+> it concerns (`docs/ARCHITECTURE.md`, `KNOWN_ISSUES.md`, a docstring), in formal prose.
+> Spike *scripts* (`scripts/dev/spike_*.py`) stay committed tooling. Committed files never
+> link into `.local/`. The files already tracked under `docs/superpowers/{plans,specs,spikes}/`
+> stay; adding one fails `scripts/ci/check_repo_hygiene.py` in CI and the local pre-commit
+> hook. This holds for every harness. Each skill below cites this paragraph instead of
+> restating it.
+
 | Phase | Skill / Command | Purpose | Output Artifact |
 |---|---|---|---|
-| 0. Spike | `/gflow:spike <question>` | Evidence from the live surface (DOM / network / HAR) whenever a claim of absence is in play | `scripts/dev/spike_*.py` + `docs/superpowers/spikes/<date>-<slug>.md` |
+| 0. Spike | `/gflow:spike <question>` | Evidence from the live surface (DOM / network / HAR) whenever a claim of absence is in play | `scripts/dev/spike_*.py` + `.local/plans/<date>-<slug>/SPIKE.md` (untracked) |
 | 1. Triage | `/gflow:issue-assessment <N>` | Read-only issue analysis & root cause hypothesis | `issue_assessment_<N>.md` |
 | 1b. Root cause | `superpowers:systematic-debugging` (the **Bug Lane**, [`skills/issue-resolve`](skills/issue-resolve/SKILL.md)) | Turn the triage *hypothesis* into a proven cause at `<file>:<line>`, then grep every caller so the fix lands at the root | Root cause + the callers it covers |
 | 2. Pre-Implementation | `/gflow:predict <proposal>` | Adversarial audit (D14 YAGNI, security, risks) | GO / CAUTION / STOP verdict |
 | 3. BDD Scaffolding | `/gflow:scenario <feature>` | Edge-case explorer & BDD Gherkin spec | `Scenario:` blocks + the binding its **surface** dictates: a browser-only scenario is tagged `@e2e @e2e_<tier>` and bound from `tests/e2e/`, everything else stays offline in `tests/features/` |
-| 4. Implementation Plan | `/gflow:plan <feature>` | Task-by-task atomic implementation plan | `docs/superpowers/plans/<date>-<slug>/PLAN.md` |
+| 4. Implementation Plan | `/gflow:plan <feature>` | Task-by-task atomic implementation plan | `.local/plans/<date>-<slug>/PLAN.md` (untracked) |
 | 5. Council Review | `/gflow:pr-council-review` / `llm-council` | Multi-dimensional audit across 6 core dimensions | Consensus verdict report |
 | 6. Task Execution | `/gflow:status` | Track unchecked tasks during TDD execution | Next unchecked task |
 | 7. Pre-Commit Quality | `/gflow:check` | The Impeccable Routine (hygiene, ruff, pyright, pytest) | All green local checks |
@@ -459,8 +471,8 @@ Both write to **gitignored** output — `scripts/dev/_spike_out/` and
 `scripts/dev/har-spike/artifacts/`. Captures carry Bearer tokens, cookies and prompts:
 `*.har` is gitignored repo-wide, and a capture must never be committed or pasted into an
 issue unredacted. Use `scripts/dev/har-spike/extract_har_summary.py` for the redacted
-summary that is meant to be shared, and read it before you post it. Findings belong in `docs/superpowers/spikes/`; the evidence
-that produced them stays local.
+summary that is meant to be shared, and read it before you post it. Findings go to `.local/plans/<date>-<slug>/SPIKE.md` (see
+§ Standard Workflow Sequence); the evidence that produced them stays local too.
 
 > **The harness is vendored in for discoverability, and that is the whole point.** It
 > lived in a sibling directory outside git until 2026-09-06. Being outside the repo, no

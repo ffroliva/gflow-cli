@@ -51,8 +51,9 @@ collected deletes the evidence that would correct it. If you must fail fast, fai
 
 ## The ladder — cheapest rung that answers the question
 
-1. **Read an existing capture.** `scripts/dev/_spike_out/` and
-   `docs/superpowers/spikes/` may already hold the answer. Free.
+1. **Read an existing capture.** `scripts/dev/_spike_out/`, the main checkout's
+   `.local/plans/*/SPIKE.md` and the older records in `docs/superpowers/spikes/` may
+   already hold the answer. Free.
 2. **In-process probe** — `scripts/dev/spike_*.py`. Playwright driving gflow's own
    transport, so you see exactly what gflow sees. Use when you can already reach the
    surface, or want to observe the production path's own traffic. `$0` unless you
@@ -157,8 +158,9 @@ would settle it, so the next person who sees the condition live knows what to ca
   cookies and prompts, and `*.har` is gitignored repo-wide). Never paste a raw capture
   into an issue — `scripts/dev/har-spike/extract_har_summary.py` produces the redacted
   summary that is safe to share.
-- Findings → `docs/superpowers/spikes/<date>-<slug>.md`. The finding is durable; the
-  bytes that produced it are not.
+- Findings → `.local/plans/<date>-<slug>/SPIKE.md` in the main checkout (untracked; see the
+  rule paragraph in AGENTS.md § Standard Workflow Sequence). A finding users or contributors need also goes into the
+  project document it concerns, in formal prose. The bytes that produced it are not kept.
 - The spike script itself → committed. A question worth asking once gets asked again.
 - A `batchexecute` RPC id you observed and named → a row in
   [`docs/FLOW_WIRE_RPCS.md`](../../docs/FLOW_WIRE_RPCS.md) (or its "seen, not used" list).
