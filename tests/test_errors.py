@@ -616,6 +616,7 @@ def test_upload_consent_required_error_is_exit_46_and_asks_for_consent():
     from gflow_cli.errors import (
         MediaUploadRejectedError,
         UploadConsentRequiredError,
+        is_retryable,
         legacy_exit_code_for,
     )
 
@@ -624,7 +625,7 @@ def test_upload_consent_required_error_is_exit_46_and_asks_for_consent():
     assert legacy_exit_code_for(err) == 46
     problem = err.to_problem_details()
     assert problem["next_action"] == "consent"
-    assert problem["retryable"] is False
+    assert is_retryable(err) is False
     assert problem["charged"] == "no"
     assert problem["type"].endswith("/upload-consent-required")
 

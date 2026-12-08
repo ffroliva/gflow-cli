@@ -94,6 +94,7 @@ Key members: `type`, `title`, `detail`, `remediation_hint`, `charged` (`no|maybe
 | `reauth` | `false` | Ask user to run `gflow auth login --browser chrome` (or `--profile <name>`) |
 | `fix_input` | `false` | Fix arguments, model/mode compatibility, output path, or `--max-credits` |
 | `reconcile` | `false` | **Do not resend.** Check Flow project / `operation_id` / `gflow data download <id>` |
+| `consent` | `false` | Ask the account owner to accept Flow's upload terms (exit 46); never do it for them, do not retry |
 | `none` | `false` | Terminal / capability unavailable (tier gate, host limitation, local abort) |
 
 ### Exit Code Families (CLI)
@@ -129,6 +130,7 @@ Set `GFLOW_CLI_EXIT_CODES=2` for the v2 stable core (remaps `4`–`7` and `9` ->
 | `33` | `33` | `gflow doctor` findings present (diagnostic status, not an error class) | Read findings |
 | `37` | `37` | `InsufficientCreditsError` (account credits too low for selected model) | `wait` / cheaper model |
 | `45` | `45` | `CreditCapExceededError` (quote unreadable or above `--max-credits`) | Ask user before raising cap, or pick cheaper model |
+| `46` | `46` | `UploadConsentRequiredError` (Flow's one-time upload-rights confirmation) | `consent`: ask the account owner |
 | `80` | `80` | Partial `image t2i`/`i2i` save (`--count > 1`), or a `movie run` that delivered some scenes but not all | Download `missing_media_ids`; re-run the movie to fetch billed scenes |
 
 **Follow the `docs` pointer:** whenever an error includes `"docs": "gflow docs <topic>"` or `"docs": "gflow://docs/<topic>"`, fetch that single topic first rather than guessing flags or retrying blindly.

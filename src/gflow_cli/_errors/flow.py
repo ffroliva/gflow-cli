@@ -588,6 +588,25 @@ class MediaUploadRejectedError(GFlowError):
     )
 
 
+class UploadConsentRequiredError(MediaUploadRejectedError):
+    """Raised when an upload meets Flow's one-time upload-rights confirmation (#1496).
+
+    Raised only when ``<flow-upload-consent-dialog>`` was positively detected and no
+    upload request left the page. The file is fine: the account owner has to accept
+    the terms, which an agent must never do on the owner's behalf (#719). The raise
+    sites pass the remediation for the media kind (video or image).
+    """
+
+    problem_type = "https://gflow-cli.dev/errors/upload-consent-required"
+    charged = "no"
+    next_action = "consent"
+    title = "Flow asks the account owner to accept its upload terms"
+    _default_remediation = (
+        "Flow showed its one-time upload-rights confirmation, so nothing was uploaded "
+        "and no credits were spent. Ask the account owner to accept it; do not retry."
+    )
+
+
 class MentionIndexUnavailableError(GFlowError):
     """Raised when a prompt contains an ``@mention`` but a catalog source
     needed to resolve it (character entities or media assets) is unavailable.
