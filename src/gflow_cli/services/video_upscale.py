@@ -1,9 +1,10 @@
 """``video upscale`` before any browser launch (#1554), shared by the CLI and MCP.
 
 The token-free reads (the 270p GIF, the 720p original, an export Flow already holds) answer
-with the profile's stored cookies, as the credits read does (spike 2026-12-08). A clip the
-local catalog lacks, or holds without a workflow id or aspect, is resolved from the project's
-listing first, except at 4K, which keeps the download menu for such a clip. Anything else,
+with the profile's stored cookies, as the credits read does (spike 2026-12-08). The project's
+listing is read first and wins where it names another workflow than the local catalog (a clip
+the catalog lacks, holds incompletely, or holds from before an extension, #1900); such a clip
+keeps the download menu at 4K. An unreadable listing leaves the catalog row. Anything else,
 and any failure of these reads (a throttle included), leaves the browser path to run as before.
 """
 
@@ -18,7 +19,7 @@ from gflow_cli.api._flow_media_edit import (
     upscale_out_path,
 )
 from gflow_cli.api._flow_session import write_target
-from gflow_cli.api.generation_route import direct_upscale_allowed
+from gflow_cli.api.generation_route import catalog_workflow_id, direct_upscale_allowed
 from gflow_cli.api.transports import resolve_transport_name
 from gflow_cli.api.transports.direct_http._upscale import (
     browserless_upscale,
@@ -65,12 +66,12 @@ async def upscale_without_browser(
     ):
         return None
     row = upscale_catalog_row(settings, profile_dir, media_id)
-    if upscale_source(media_id, exported, row) is None:
-        if exported == "4k":  # a listing-resolved clip keeps the menu at 4K: no read needed
-            return None
-        listed = await read_listed_row(profile_dir, project_id, media_id)
-        if listed is None:
-            return None
+    if upscale_source(media_id, exported, row) is None and exported == "4k":
+        return None  # a listing-resolved clip keeps the menu at 4K: no read needed
+    # Read even for a catalogued clip: an extension in Flow since leaves the catalog's
+    # workflow stale, and the listing names the current one (#1900).
+    listed = await read_listed_row(profile_dir, project_id, media_id)
+    if listed is not None and listed["workflow_id"] != catalog_workflow_id(row):
         remember_listed_row(profile_dir, media_id, listed)
         row = upscale_catalog_row(settings, profile_dir, media_id)
     source = upscale_source(media_id, exported, row)

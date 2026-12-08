@@ -239,7 +239,12 @@ async def browserless_upscale(
         log.info("direct.upscale_browserless_unavailable", cause=type(exc).__name__)
         return None
     if data is not None:
-        log.info("direct.upscale_browserless", media_id=source.media_id, scale=source.scale)
+        log.info(
+            "direct.upscale_browserless",
+            media_id=source.media_id,
+            workflow_id=source.workflow_id,
+            scale=source.scale,
+        )
     return data
 
 

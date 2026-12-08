@@ -179,6 +179,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`video upscale` exports the clip's current version after an extension in Flow
+  ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)).** A local catalog row written
+  before the clip was extended names the earlier workflow, and the upscale used it in
+  preference to the project listing, so the export came from the pre-extension version (at 4K
+  it would have spent credits on it). The listing (`Zzl0ze`) is now read before routing
+  whenever the direct read is available, and its current workflow wins; at 4K such a clip
+  keeps the download menu. When the listing cannot be read, the catalog row is used as
+  before. CLI and MCP share the change.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

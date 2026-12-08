@@ -16,11 +16,12 @@ from gflow_cli.api._flow_media_edit import (
 )
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
 from gflow_cli.api.generation_route import catalog_workflow_id
+from gflow_cli.api.transports.direct_http._upscale import upscale_source
 from gflow_cli.config import get_settings
 from gflow_cli.errors import RateLimitError
 from gflow_cli.services.video_upscale import upscale_without_browser
 from tests.api.transports.test_direct_http_upscale import _GIF, _SOURCE, _catalog
-from tests.api.transports.test_direct_http_upscale_browserless import _listing
+from tests.api.transports.test_direct_http_upscale_browserless import _OLD_WF, _listing
 from tests.api.transports.test_direct_http_video import _PROJECT, _WF, _frame
 
 _GIF_REPLY = _frame("QZasKb", [base64.b64encode(_GIF).decode()])
@@ -77,7 +78,7 @@ async def test_a_catalogued_gif_is_saved_with_no_browser(
     assert Path(str(result.target)).suffix == ".gif"
     assert Path(str(result.target)).read_bytes() == _GIF
     assert result.scale == "270p"
-    assert sent == ["QZasKb"]
+    assert sent == ["Zzl0ze", "QZasKb"]  # an unread listing leaves the catalog row
 
 
 @pytest.mark.asyncio
@@ -97,15 +98,15 @@ async def test_an_uncatalogued_clip_is_resolved_from_the_listing(
 
 
 @pytest.mark.asyncio
-async def test_a_catalogued_clip_is_not_looked_up_in_the_listing(
+async def test_a_listing_that_agrees_with_the_catalog_keeps_the_catalog_row(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
+    """Nothing is laid over, so a catalogued clip keeps the direct route at 4K too."""
     _catalog()
-    sent = _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
 
-    await _run(profile_dir, tmp_path)
-
-    assert "Zzl0ze" not in sent
+    assert await _run(profile_dir, tmp_path) is not None
+    assert _flow_media_edit._listed_rows == {}  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.asyncio
@@ -130,7 +131,7 @@ async def test_a_read_that_needs_a_token_returns_nothing(
     sent = _replies(monkeypatch, {"jwpduf": _frame("jwpduf", [[]])})
 
     assert await _run(profile_dir, tmp_path, scale="1080p") is None
-    assert sent == ["jwpduf"]
+    assert sent == ["Zzl0ze", "jwpduf"]
     assert not (tmp_path / "out").exists()
 
 
@@ -142,7 +143,7 @@ async def test_the_default_scale_is_tried_as_1080p(
     sent = _replies(monkeypatch, {})
 
     assert await _run(profile_dir, tmp_path, scale=None) is None
-    assert sent == ["jwpduf"]
+    assert sent == ["Zzl0ze", "jwpduf"]
 
 
 @pytest.mark.asyncio
@@ -198,14 +199,49 @@ async def test_a_throttled_listing_read_leaves_the_browser_path(
     assert await _run(profile_dir, tmp_path) is None
 
 
-def test_a_complete_catalog_row_wins_over_a_remembered_listing(profile_dir: Path) -> None:
-    """The clip was extended since: the catalog (after a sync) names the newer workflow."""
-    _catalog()
-    remember_listed_row(profile_dir, _SOURCE, {"workflow_id": "old", "aspect": "9:16"})
+def test_a_remembered_listing_wins_over_a_complete_catalog_row(profile_dir: Path) -> None:
+    """The listing is read in this call, so it names the clip's current workflow (#1900)."""
+    _catalog(workflow_id=_OLD_WF)
+    remember_listed_row(profile_dir, _SOURCE, {"workflow_id": _WF, "aspect": "9:16"})
 
     row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
 
     assert catalog_workflow_id(row) == _WF
+
+
+@pytest.mark.asyncio
+async def test_a_clip_extended_since_it_was_catalogued_exports_the_listed_workflow(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """The catalog names the pre-extension workflow; the listing the current one (#1900)."""
+    _catalog(workflow_id=_OLD_WF)
+    payloads: dict[str, list[Any]] = {}
+    replies = {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY}
+
+    async def read_text(_p: Path, rpcid: str, payload: list[Any]) -> str:
+        payloads[rpcid] = payload
+        return replies[rpcid]
+
+    monkeypatch.setattr(flow_wire, "read_text", read_text)
+
+    assert await _run(profile_dir, tmp_path) is not None
+    assert payloads["QZasKb"] == [None, _WF]
+    # The browser path that may follow routes on the listed row as well.
+    assert catalog_workflow_id(upscale_catalog_row(get_settings(), profile_dir, _SOURCE)) == _WF
+
+
+@pytest.mark.asyncio
+async def test_a_stale_catalog_row_at_4k_leaves_the_menu_path(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """A billed 4K never goes direct on a stale catalogued workflow (#1900)."""
+    _catalog(workflow_id=_OLD_WF)
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1))})
+
+    assert await _run(profile_dir, tmp_path, scale="4k") is None
+    assert sent == ["Zzl0ze"]
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "4k", row) is None  # the menu drives the current clip
 
 
 def test_a_listed_row_lives_for_one_upscale_call_only(profile_dir: Path) -> None:
