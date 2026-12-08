@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `docs/USAGE.md` records the 2026-12-08 start/end frame aspect and crop measurements for
-  issue [#1603](https://github.com/ffroliva/gflow-cli/issues/1603). The unequal-resolution
-  portrait case used a 720×1280 start and 1080×1920 end; both bound at `--aspect 9:16`, with
-  portrait aspect code `1`, full-frame crops `[null, null, 1, 1]` for both frames, and no
-  warning element. The submit was aborted before leaving the browser.
+- **`docs/USAGE.md` states how Flow's composer handles start and end frames of different shapes
+  ([#1603](https://github.com/ffroliva/gflow-cli/issues/1603)).** Measured on flow.google.com
+  with every submit aborted in the browser: a portrait start with a landscape end, two portrait
+  frames of different resolutions, and frames whose ratio differs from `--aspect` all bind with
+  no warning; the submit body carries the selected aspect code and a centre crop for each frame
+  whose ratio differs from it. Flow's server-side acceptance of such a pair is unmeasured.
+  The spike is `scripts/dev/spike_1603_frame_aspects.py`.
 
 - **A re-runnable count of the requests each command sends to Flow
   ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
