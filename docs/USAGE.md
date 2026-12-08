@@ -2026,12 +2026,14 @@ design + wire protocol: [CHARACTER](CHARACTER.md). Every subcommand takes
 
 ### `gflow character create`
 
-> ⚠️ **Costs credits with `--face-prompt`.** The prompt-generated `create` runs **two paid image generations**: a face
-> reference (slot 0), then a front/side/back triptych body (slot 1) seeded by
-> that face. It runs as a **persist-before-spend, crash-recoverable saga** — the
-> entity id and workflow rows are recorded before the credited generation, so a
-> crashed run is recoverable. Generation requires a Chrome-strategy profile.
-> `--image` / `--body-image` generates nothing and spends no credits (see below).
+> ⚠️ **Spends image quota with `--face-prompt`.** The prompt-generated `create` runs **two image
+> generations**: a face reference (slot 0), then a front/side/back triptych body (slot 1).
+> On an account served flow.google.com they are driven in Flow's character editor and cost
+> image quota, no credits (see below). With `GFLOW_CLI_FLOW_HOST=labs.google` the labs path
+> runs as a **persist-before-spend, crash-recoverable saga** — the entity id and workflow
+> rows are recorded before the generation, so a crashed run is recoverable. Generation
+> requires a Chrome-strategy profile. `--image` / `--body-image` generates nothing and
+> spends neither (see below).
 
 ```text
 gflow character create [OPTIONS]
@@ -2087,7 +2089,23 @@ ported yet ([#639](https://github.com/ffroliva/gflow-cli/issues/639)).
 gflow character create --project <id> --name "Nora"   --image ./nora-face.png --body-image ./nora-body.png --voice Aoede
 ```
 
-There is **no aspect-ratio control** for characters. With `--face-prompt`, generated images are
+**From prompts on flow.google.com (`--face-prompt`).** On an account served flow.google.com,
+gflow types `--face-prompt` into the character editor's draft page and clicks generate:
+Flow creates the character and generates its face (Flow's default model, `nano2`). With
+`--body-prompt` it then generates the body into slot 1 from the same triptych instruction,
+and sets the name, personality and voice as `--image` does. Image quota, no credits.
+`--model nanopro`, `--format-prompt` and `--locale` are not driven in that editor yet and
+are refused before anything is created (exit 36, `charged: no`,
+[#1587](https://github.com/ffroliva/gflow-cli/issues/1587)). There is no resume saga on this
+path: a failure after the character is created names its entity id when it is known, is
+marked not retryable, and gflow deletes nothing. The MCP twin is `gflow_character_create`
+with `face_prompt` / `body_prompt`.
+
+```bash
+gflow character create --project <id> --name "Nora" --face-prompt "a calm studio portrait" --body-prompt "red wool coat" --voice Aoede
+```
+
+There is **no aspect-ratio control** for characters. On the labs path, generated images are
 **downloaded** to local (or cloud) storage; the signed `fifeUrl` is used only at
 download time and never persisted. The result reports the entity id, the bound
 workflow ids, and each saved slot's local path (face, body).
@@ -2095,11 +2113,11 @@ workflow ids, and each saved slot's local path (face, body).
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends
 face (and body) image quota again. Check with `gflow character list` before re-running,
-and remove a duplicate with `gflow character rm`. On the prompt-generated path, what *is*
+and remove a duplicate with `gflow character rm`. On the labs prompt-generated path, what *is*
 guaranteed is **resume after an interrupted run**: if a create is killed mid-saga, the next run with the same name
 picks up the recorded entity instead of minting a second one, so a crash costs no extra
-quota. The `--image` path has no resume: a failure after the portrait upload is not
-retryable, so check `gflow character list` before re-running.
+quota. The flow.google.com paths (`--image`, and `--face-prompt` in the editor) have no
+resume: a failure after the character is created is not retryable, so check `gflow character list` before re-running.
 
 ### `gflow character list`
 

@@ -193,7 +193,7 @@ direct call of the caller returned.
 
 - `get_agent_info` ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)): a served-host
   read and write of a project's instruction cards. Every caller now refuses before the call;
-  the cards are not ported to flow.google.com yet (#639, #1587).
+  the cards are not ported to flow.google.com yet (#639).
 - `run_sync`, `data sync --names` ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)):
   media captions and presence from a served-host source. `Zzl0ze` does not carry the searchable
   caption ([listing captions spike](superpowers/spikes/2026-11-12-migrated-listing-captions.md));

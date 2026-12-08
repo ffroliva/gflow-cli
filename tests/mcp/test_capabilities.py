@@ -521,3 +521,12 @@ def test_every_mapped_key_exists_in_the_document() -> None:
     keys = set(caps.build_capabilities("auto")["capabilities"])
     unknown = {k for k in COMMAND_CAPABILITY.values() if k is not None} - keys
     assert not unknown, f"COMMAND_CAPABILITY names keys the document lacks: {sorted(unknown)}"
+
+
+def test_the_migrated_image_note_names_the_prompt_generated_character() -> None:
+    """docs/CAPABILITIES.md's generate.image row lists ``character create --face-prompt``
+    as driven on flow.google.com (#1587); the served note says the same."""
+    from gflow_cli import cli_capabilities
+
+    note = cli_capabilities._MIGRATED_IMAGE  # pyright: ignore[reportPrivateUsage]
+    assert "character create --face-prompt" in note and "#1587" in note

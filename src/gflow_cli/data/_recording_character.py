@@ -97,8 +97,9 @@ class CharacterRecordingMixin(RecorderCore):
         )
         # Write entity_id + name into metadata_json immediately so a crash
         # before record_character_completed still leaves a recoverable row.
-        # ``source="files"`` marks a create that generates nothing and never resumes: the
-        # prompt saga's resume lookup skips such a row even if it is left STARTED.
+        # A ``source`` ("files", "prompts") marks a create the flow.google.com editor made,
+        # which never resumes: the labs saga's resume lookup skips such a row even if it is
+        # left STARTED.
         meta: dict[str, object] = {"entity_id": entity_id, "name": name}
         if source is not None:
             meta["source"] = source

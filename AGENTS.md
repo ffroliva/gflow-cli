@@ -93,7 +93,8 @@ In v0.115.0:
 - **The remaining UI surfaces stay headed** (`ui_automation`: `image batch`, `movie run` with characters or instruction cards, other r2v, edit, end-frame i2v,
   1080p menu upscale, scene/character create, instructions,
   credit-capped video other than a text-to-video of an explicit measured key; on an account served flow.google.com, gflow cannot drive
-  instructions, scenes or `character create --face-prompt` yet in either mode, #639/#1587). Each was measured in #1554;
+  instructions or scenes yet in either mode, #639; `character create --face-prompt` runs there in Flow's
+  character editor, headed, #1587). Each was measured in #1554;
   the agent-only composer, recognised only after the page loads, runs in the browser the command
   launched and is unmeasured headless (no account is served it, #799).
 - **`auth login`** is interactive and needs a display once; `auth renew` and the credits read

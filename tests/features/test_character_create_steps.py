@@ -127,6 +127,7 @@ def _invoke_create(runner: CliRunner, saga_state: dict[str, Any], tmp_path: Path
     mock_settings.headless = True
     mock_settings.resolved_db_path.return_value = tmp_path / "gflow.db"
     mock_settings.history_prompts = "hash"
+    mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
 
     mock_recorder = MagicMock()
     mock_client_cm = MagicMock()
