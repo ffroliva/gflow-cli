@@ -128,35 +128,32 @@ async def _run_video_upscale(
     ext = "gif" if planned == "270p" else "mp4"
     out_path = output_root / "videos" / date.today().isoformat() / f"{media_id}_{planned}.{ext}"
 
+    from gflow_cli.api._flow_media_edit import listed_row_scope
     from gflow_cli.services.video_upscale import upscale_without_browser
 
     if not as_json:
         target_text = scale or "1080p, else 720p, else the 270p GIF"
         console.print(f"Upscaling video [bold]{media_id}[/bold] to {target_text}...")
-    saved = await upscale_without_browser(
-        settings=settings,
-        profile_dir=profile_dir,
-        media_id=media_id,
-        project_id=project_id,
-        scale=scale,
-        out_path=out_path,
-    )
-    if saved is not None:  # read with the stored cookies: no browser was launched
-        _report_video_upscale(
-            media_id, project_id, saved.scale, saved.target, Route.DIRECT.value, None, as_json
+    with listed_row_scope(profile_dir, media_id):
+        saved = await upscale_without_browser(
+            settings, profile_dir, media_id, project_id, scale, out_path
         )
-        return
-    async with FlowApiClient(
-        profile_dir=profile_dir,
-        visibility=upscale_visibility(settings, profile_dir, media_id, planned),
-        out_dir=output_root,
-    ) as client:
-        target = await client.upsample_video(
-            media_id=media_id,
-            project_id=project_id,
-            scale=scale,
-            out_path=out_path,
-        )
+        if saved is not None:  # read with the stored cookies: no browser was launched
+            _report_video_upscale(
+                media_id, project_id, saved.scale, saved.target, Route.DIRECT.value, None, as_json
+            )
+            return
+        async with FlowApiClient(
+            profile_dir=profile_dir,
+            visibility=upscale_visibility(settings, profile_dir, media_id, planned),
+            out_dir=output_root,
+        ) as client:
+            target = await client.upsample_video(
+                media_id=media_id,
+                project_id=project_id,
+                scale=scale,
+                out_path=out_path,
+            )
     _report_video_upscale(
         media_id,
         project_id,

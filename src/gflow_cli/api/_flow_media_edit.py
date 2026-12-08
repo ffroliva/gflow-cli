@@ -10,6 +10,7 @@ import base64
 import functools
 import time
 import uuid
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -47,6 +48,7 @@ from gflow_cli.paths import adjust_key_extension
 from gflow_cli.storage import AnyPath, write_asset_async
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
 
     from gflow_cli.api._flow_retry import BeforeSubmit, RetryHost
@@ -74,8 +76,8 @@ def upscale_catalog_row(
 
 
 #: Rows :func:`remember_listed_row` resolved from Flow's project listing, per process.
-# shortcut: never shrinks and never expires (a few bytes per clip; a catalog row that becomes
-# complete wins over it); bound it if a long-lived `gflow serve` upscales many such clips.
+# Kept for one upscale call only (see listed_row_scope): a clip extended later, under a
+# long-lived serve or MCP process, is read from the listing again.
 _listed_rows: dict[tuple[Path, str], dict[str, str]] = {}
 
 
@@ -83,6 +85,16 @@ def remember_listed_row(profile_dir: Path, media_id: str, row: dict[str, str]) -
     """Route ``media_id`` on ``row`` (workflow id and aspect read from Flow's listing) for the
     rest of this process. Called only when the local catalog lacks either value."""
     _listed_rows[(profile_dir, media_id)] = row
+
+
+@contextmanager
+def listed_row_scope(profile_dir: Path, media_id: str) -> Generator[None, None, None]:
+    """One upscale call (its no-browser reads and the browser path): the row the listing
+    resolved for ``media_id`` is forgotten when it ends."""
+    try:
+        yield
+    finally:
+        _listed_rows.pop((profile_dir, media_id), None)
 
 
 def _catalog_row(settings: Settings, profile_dir: Path, media_id: str) -> dict[str, Any] | None:

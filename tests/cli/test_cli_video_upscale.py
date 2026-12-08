@@ -259,4 +259,4 @@ def test_video_upscale_read_without_a_browser_reports_no_visibility(
     assert (out["route"], out["visibility"], out["scale"]) == ("direct", None, "270p")
     assert out["path"] == str(saved)
     client.__aenter__.assert_not_awaited()
-    assert browserless.await_args.kwargs["scale"] == "270p"
+    assert browserless.await_args.args[4] == "270p"  # scale

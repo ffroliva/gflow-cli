@@ -1921,24 +1921,18 @@ async def gflow_upscale_image(
         "must resolve inside the configured output directory). "
         "profile selects the auth profile (defaults to the active profile). "
         "flow.google.com only (GFLOW_CLI_FLOW_HOST=labs.google refuses it). "
-        "Flow decides which scales each clip offers (an Omni 1.2 Flash clip lists no 1080p; "
-        "4k requires Flow Ultra); a scale the clip's menu does not list returns "
-        "UpscaleUnavailableError (exit 22) naming the scales it does list. "
-        "With scale omitted: 1080p, else 720p, else the 270p GIF, whichever the clip's menu "
-        "lists (never 4k, which spends credits), planned like 1080p; the result's scale "
-        "names the scale exported. "
-        "Measured: 1080p export spent 0 credits (2026-10-07), as did 720p and the 270p GIF "
-        "(2026-11-29); 4k Ultra export spends credits "
-        "(measured 50 credits on Omni 1.2 Flash, 2026-11-23). "
-        "A clip with a workflow id and a 16:9 or 9:16 aspect (local catalog, else Flow's project "
-        "listing with GFLOW_CLI_WIRE_READS on) goes over direct HTTP: 1080p and 720p (of a "
-        "smaller clip) mint a reCAPTCHA token in a headless browser; the 720p original, the 270p "
-        "GIF and an export Flow already holds need no token and, with GFLOW_CLI_WIRE_READS on, "
-        "no browser (visibility null). 4k goes "
-        "the same way by decision, unmeasured, unless GFLOW_CLI_MAX_CREDITS is set (then the "
-        "menu, whose item carries the quote). Other clips drive the download menu: 720p, 270p "
-        "and 4k headless, 1080p in a visible browser (browser_visibility overrides). The "
-        "result names route and visibility (null when no browser ran)."
+        "Flow decides which scales a clip offers (Omni 1.2 Flash lists no 1080p; 4k needs Flow "
+        "Ultra); an unlisted scale returns UpscaleUnavailableError (exit 22) naming the listed "
+        "ones. Scale omitted: 1080p, else 720p, else the 270p GIF (never 4k), planned like 1080p; "
+        "the result's scale names the one exported. 1080p, 720p and the GIF spend 0 credits; 4k "
+        "spends credits (50 measured on Omni 1.2 Flash). A clip with a workflow id and a 16:9 or "
+        "9:16 aspect (local catalog, else Flow's listing with GFLOW_CLI_WIRE_READS on, not at 4k) "
+        "goes over direct HTTP: 1080p and 720p of a smaller clip mint a token in a headless "
+        "browser; the 720p original, the GIF and an existing export need no token and, with "
+        "GFLOW_CLI_WIRE_READS on, no browser. 4k goes direct by decision unless "
+        "GFLOW_CLI_MAX_CREDITS is set. Other clips use the download menu: 720p, 270p and 4k "
+        "headless, 1080p headed (browser_visibility overrides). The result names route and "
+        "visibility (null when no browser ran)."
     ),
 )
 @_guarded
@@ -1951,9 +1945,6 @@ async def gflow_upscale_video(
     browser_visibility: BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
     """Upscale or export a platform-generated video to 4k, 1080p, 720p, or 270p.
-
-    Driven on flow.google.com only. 1080p/720p/270p exports are free; 4k spends
-    Flow Ultra credits (50 credits measured on Omni 1.2 Flash).
 
     Args:
         media_id: The Flow media ID (UUID) of the generated video.
@@ -1969,8 +1960,7 @@ async def gflow_upscale_video(
             'headless' or 'headed', case-insensitive; any other value is a 400.
 
     Returns:
-        Dict with status, media_id, project_id, scale, path, size bytes, 'route' and
-        'visibility' (None when the reads ran with no browser).
+        status, media_id, project_id, scale, path, bytes, route, visibility (None: no browser).
     """
     visibility = _browser_visibility(browser_visibility)
     if isinstance(visibility, dict):
@@ -2058,20 +2048,29 @@ async def _run_upscale_tool(
     )
 
     log.info(f"mcp.tool.upscale_{kind}", media_id=media_id, scale=scale_label, profile=profile)
+    from gflow_cli.api._flow_media_edit import listed_row_scope
     from gflow_cli.json_output import upscale_result
-    from gflow_cli.services.video_upscale import browserless_upscale_result as no_browser
+    from gflow_cli.services.video_upscale import upscale_without_browser as no_browser
 
     async with _profile_lock(profile):
-        requested = None if scale_from_client else scale_label
-        args = settings, profile_dir, media_id, resolved_project, requested, out_path
-        if kind == "video" and (saved := await no_browser(*args)):
-            return saved  # the token-free reads, with no browser (#1554)
-        route = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
-        vis = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=route)
-        async with FlowApiClient(
-            profile_dir=profile_dir, visibility=vis, out_dir=output_root, settings=settings
-        ) as client:
-            target = await upscale(client, resolved_project, out_path)
+        with listed_row_scope(profile_dir, media_id):
+            requested = None if scale_from_client else scale_label
+            args = settings, profile_dir, media_id, resolved_project, requested, out_path
+            if kind == "video" and (saved := await no_browser(*args)):  # no browser (#1554)
+                return upscale_result(
+                    media_id=media_id,
+                    project_id=resolved_project,
+                    scale=saved.scale,
+                    target=saved.target,
+                    route="direct",
+                    visibility=None,
+                )
+            rt = _upscale_route(settings, profile_dir, media_id, scale_label, kind)
+            vis = upscale_visibility(settings, profile_dir, media_id, scale_label, kind, route=rt)
+            async with FlowApiClient(
+                profile_dir=profile_dir, visibility=vis, out_dir=output_root, settings=settings
+            ) as client:
+                target = await upscale(client, resolved_project, out_path)
 
     return upscale_result(
         media_id=media_id,

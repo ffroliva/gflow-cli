@@ -8,7 +8,7 @@ listing first. Anything else, and any failure, leaves the browser path to run as
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api._flow_media_edit import (
@@ -17,7 +17,7 @@ from gflow_cli.api._flow_media_edit import (
     upscale_out_path,
 )
 from gflow_cli.api._flow_session import write_target
-from gflow_cli.api.generation_route import Route, direct_upscale_allowed
+from gflow_cli.api.generation_route import direct_upscale_allowed
 from gflow_cli.api.transports import resolve_transport_name
 from gflow_cli.api.transports.direct_http._upscale import (
     browserless_upscale,
@@ -41,7 +41,6 @@ class BrowserlessUpscale(NamedTuple):
 
 
 async def upscale_without_browser(
-    *,
     settings: Settings,
     profile_dir: Path,
     media_id: str,
@@ -76,36 +75,5 @@ async def upscale_without_browser(
     if data is None:
         return None
     target = write_target(settings, upscale_out_path(out_path, media_id, scale, exported))
-    await write_asset_async(target, data)
+    await write_asset_async(target, data, charged="no", next_action="retry")  # a 0-credit read
     return BrowserlessUpscale(target, exported)
-
-
-async def browserless_upscale_result(
-    settings: Settings,
-    profile_dir: Path,
-    media_id: str,
-    project_id: str,
-    scale: str | None,
-    out_path: Path,
-) -> dict[str, Any] | None:
-    """:func:`upscale_without_browser` as the MCP tool's result (``visibility`` is None)."""
-    from gflow_cli.json_output import upscale_result
-
-    saved = await upscale_without_browser(
-        settings=settings,
-        profile_dir=profile_dir,
-        media_id=media_id,
-        project_id=project_id,
-        scale=scale,
-        out_path=out_path,
-    )
-    if saved is None:
-        return None
-    return upscale_result(
-        media_id=media_id,
-        project_id=project_id,
-        scale=saved.scale,
-        target=saved.target,
-        route=Route.DIRECT.value,
-        visibility=None,
-    )

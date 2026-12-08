@@ -9,7 +9,11 @@ from typing import Any
 import pytest
 
 from gflow_cli.api import _flow_media_edit, flow_wire
-from gflow_cli.api._flow_media_edit import remember_listed_row, upscale_catalog_row
+from gflow_cli.api._flow_media_edit import (
+    listed_row_scope,
+    remember_listed_row,
+    upscale_catalog_row,
+)
 from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
 from gflow_cli.api.generation_route import catalog_workflow_id
 from gflow_cli.config import get_settings
@@ -203,3 +207,42 @@ def test_a_complete_catalog_row_wins_over_a_remembered_listing(profile_dir: Path
     row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
 
     assert catalog_workflow_id(row) == _WF
+
+
+def test_a_listed_row_lives_for_one_upscale_call_only(profile_dir: Path) -> None:
+    """Under serve/MCP a clip extended later must not route on a remembered workflow."""
+    with listed_row_scope(profile_dir, _SOURCE):
+        remember_listed_row(profile_dir, _SOURCE, {"workflow_id": _WF, "aspect": "9:16"})
+        assert catalog_workflow_id(upscale_catalog_row(get_settings(), profile_dir, _SOURCE))
+
+    assert upscale_catalog_row(get_settings(), profile_dir, _SOURCE) is None
+
+
+@pytest.mark.asyncio
+async def test_an_uncatalogued_clip_at_4k_sends_no_upscale_read(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(2))})
+
+    assert await _run(profile_dir, tmp_path, scale="4k") is None
+    assert sent == ["Zzl0ze"]  # no jwpduf: the 4K export id is unmeasured
+
+
+@pytest.mark.asyncio
+async def test_a_saved_read_is_written_as_uncharged(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """A 0-credit read whose write fails is retried, not reconciled."""
+    from gflow_cli.services import video_upscale
+
+    seen: dict[str, object] = {}
+
+    async def write(_target: object, _data: bytes, **kw: object) -> None:
+        seen.update(kw)
+
+    monkeypatch.setattr(video_upscale, "write_asset_async", write)
+    _catalog()
+    _replies(monkeypatch, {"QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is not None
+    assert seen == {"charged": "no", "next_action": "retry"}

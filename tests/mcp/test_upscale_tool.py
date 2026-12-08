@@ -297,4 +297,4 @@ async def test_video_upscale_read_without_a_browser_launches_nothing(
 
     assert (res["route"], res["visibility"], res["scale"]) == ("direct", None, "1080p")
     assert res["path"] == str(saved)
-    assert browserless.await_args.kwargs["scale"] is None  # the default rule
+    assert browserless.await_args.args[4] is None  # scale: the default rule
