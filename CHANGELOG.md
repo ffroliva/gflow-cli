@@ -185,8 +185,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preference to the project listing, so the export came from the pre-extension version (at 4K
   it would have spent credits on it). The listing (`Zzl0ze`) is now read before routing
   whenever the direct read is available, and its current workflow wins; at 4K such a clip
-  keeps the download menu. When the listing cannot be read, the catalog row is used as
-  before. CLI and MCP share the change.
+  keeps the download menu. When the listing cannot be read, or the direct read is off
+  (`GFLOW_CLI_WIRE_READS` unset, the default on macOS, or a proxy configured), the catalog row
+  routes the upscale as before and can still name the pre-extension workflow.
+  CLI and MCP share the change.
 - **The known issue "An upload request leaves the page and Flow never answers" names the
   uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
   the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and

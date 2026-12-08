@@ -231,6 +231,32 @@ async def test_a_clip_extended_since_it_was_catalogued_exports_the_listed_workfl
 
 
 @pytest.mark.asyncio
+async def test_a_catalog_row_without_an_aspect_takes_it_from_an_agreeing_listing(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """Same workflow, no catalogued aspect: the listing fills it, and the read goes direct."""
+    _catalog(aspect=None)
+    sent = _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1)), "QZasKb": _GIF_REPLY})
+
+    assert await _run(profile_dir, tmp_path) is not None
+    assert sent == ["Zzl0ze", "QZasKb"]
+
+
+@pytest.mark.asyncio
+async def test_an_agreeing_complete_row_at_4k_stays_direct(
+    monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
+) -> None:
+    """Nothing is laid over a catalog row the listing confirms, so 4K keeps the direct route."""
+    _catalog()
+    _replies(monkeypatch, {"Zzl0ze": _frame("Zzl0ze", _listing(1))})
+
+    await _run(profile_dir, tmp_path, scale="4k")
+
+    row = upscale_catalog_row(get_settings(), profile_dir, _SOURCE)
+    assert upscale_source(_SOURCE, "4k", row) is not None
+
+
+@pytest.mark.asyncio
 async def test_a_stale_catalog_row_at_4k_leaves_the_menu_path(
     monkeypatch: pytest.MonkeyPatch, profile_dir: Path, tmp_path: Path
 ) -> None:
