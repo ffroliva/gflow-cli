@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`character create --face-prompt` accepts `--format-prompt` and `--locale` on
+  flow.google.com ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)).** Flow's
+  editor rewrites each prompt when formatting is requested, and the locale selects its
+  language through the `hl` URL parameter. The MCP twin `gflow_character_create` exposes
+  `format_prompt` and `locale`. Nano Banana Pro is not offered in the measured editor, so
+  `--model nanopro` remains refused before generation (exit 36).
 - **`docs/USAGE.md` states how Flow's composer handles start and end frames of different shapes
   ([#1603](https://github.com/ffroliva/gflow-cli/issues/1603)).** Measured on flow.google.com
   with every submit aborted in the browser: a portrait start with a landscape end, two portrait

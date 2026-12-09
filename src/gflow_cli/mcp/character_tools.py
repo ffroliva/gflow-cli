@@ -15,6 +15,7 @@ import structlog
 
 from gflow_cli.api.character import VOICES, canonical_voice
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.transports.migrated_character import validate_character_locale
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_name
@@ -29,7 +30,12 @@ log = structlog.get_logger(__name__)
 
 
 def _check_sources(
-    image: str | None, body_image: str | None, face_prompt: str | None, body_prompt: str | None
+    image: str | None,
+    body_image: str | None,
+    face_prompt: str | None,
+    body_prompt: str | None,
+    format_prompt: bool,
+    locale: str | None,
 ) -> dict[str, Any] | None:
     """The refusal for a portrait source that is not exactly one of ``image`` and
     ``face_prompt``, or a body source that does not match it (as the CLI refuses)."""
@@ -54,6 +60,14 @@ def _check_sources(
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
             "Invalid Character Source",
             "a character built from image takes body_image, not body_prompt.",
+        )
+    if image is not None and format_prompt:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source", "format_prompt applies to a generated face_prompt."
+        )
+    if image is not None and locale is not None:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Character Source", "locale applies to a generated face_prompt."
         )
     if face_prompt is not None and no_spend_active():
         return common._bad_param(  # pyright: ignore[reportPrivateUsage]
@@ -95,14 +109,16 @@ def _check_inputs(
         "exactly one portrait source: `image` (a path on the machine running this MCP "
         "server; `body_image` optional; nothing generated, no credits, no image quota) or "
         "`face_prompt` (`body_prompt` optional, a body and outfit description; Flow "
-        "generates the images with its default model, spending image quota, never "
+        "generates the images with its selected model, spending image quota, never "
         "credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on "
         "flow.google.com in a browser, then sets the name, personality and voice (see "
         "gflow_character_voices). A failure after the portrait request names the "
         "character's entity_id in remediation_hint when known, otherwise says one may "
         "exist, and is not retryable: check gflow_character_list before calling again. "
-        "gflow deletes nothing. The CLI's --model nanopro, --format-prompt and --locale "
-        "are not available here. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, "
+        "gflow deletes nothing. For prompts, format_prompt asks Flow to rewrite each "
+        "prompt before generation and locale selects the editor language. The measured "
+        "picker did not offer Nano Banana Pro, so the CLI has not ported `nanopro` yet. With "
+        "GFLOW_CLI_FLOW_HOST=labs.google set on the server, "
         "the CLI runs its labs path for a face prompt but this tool refuses (exit 11); "
         "under the default host setting a project Flow opens on labs.google is refused "
         "too."
@@ -118,6 +134,8 @@ async def gflow_character_create(
     body_prompt: str | None = None,
     voice: str | None = None,
     personality: str | None = None,
+    format_prompt: bool = False,
+    locale: str | None = None,
     profile: str = "default",
 ) -> dict[str, Any]:
     """Create a character (mirrors ``gflow character create``).
@@ -134,13 +152,26 @@ async def gflow_character_create(
         body_prompt: Body and outfit description for a generated body; only with face_prompt.
         voice: Preset voice name, case-insensitive (see gflow_character_voices).
         personality: Personality notes.
+        format_prompt: Ask Flow to rewrite each generated prompt before submission.
+        locale: BCP-47 language for the character editor; omitted values send no ``hl``
+            parameter to flow.google.com.
         profile: gflow-cli profile name; resolves like the CLI when left as "default".
 
     Returns:
         ``{"status": "ok", "project": ..., "character": {entity_id, name, voice,
         workflow_ids, primary_media_ids}}``.
     """
-    if (refusal := _check_sources(image, body_image, face_prompt, body_prompt)) is not None:
+    try:
+        locale = validate_character_locale(locale)
+    except ValueError as exc:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Locale", str(exc)
+        )
+    if (
+        refusal := _check_sources(
+            image, body_image, face_prompt, body_prompt, format_prompt, locale
+        )
+    ) is not None:
         return refusal
     refusal, portrait, body = _check_inputs(project, name, image, body_image)
     if refusal is not None:
@@ -180,6 +211,8 @@ async def gflow_character_create(
                     body_prompt=body_prompt,
                     voice=voice_name,
                     personality=personality,
+                    format_prompt=format_prompt,
+                    locale=locale,
                 )
             else:
                 result = await character_create_from_files(

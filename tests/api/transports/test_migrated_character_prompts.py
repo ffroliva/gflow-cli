@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -44,6 +45,8 @@ class _Locator:
     async def click(self, **_: Any) -> None:
         self.page.clicks.append(self.selector)
         self.page.events.append(("click", self.selector))
+        if self.selector == mc.GENERATE_BUTTON:
+            self.page.submitted.append(self.page.typed[-1])
 
     async def wait_for(self, **_: Any) -> None:
         self.page.events.append(("wait", self.selector))
@@ -61,6 +64,7 @@ class _Page:
         self.clicks: list[str] = []
         self.typed: list[str] = []
         self.events: list[tuple[str, str]] = []
+        self.submitted: list[str] = []
         self.keyboard = self
 
     async def goto(self, url: str, **_: Any) -> None:
@@ -132,6 +136,70 @@ class TestGeneratedImage:
 
 
 class TestCreateFromPrompts:
+    async def test_explicit_locale_is_encoded_in_draft_route(self) -> None:
+        page = _Page()
+
+        await mc._open_draft(page, PID, locale="pt-BR")  # noqa: SLF001
+
+        assert page.url == f"https://flow.google.com/project/{PID}/character?hl=pt"
+
+    async def test_format_prompt_uses_the_shared_editor_rewrite_helper(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.api.transports._ui_prompt import PromptInputMixin
+
+        page = _Page()
+
+        async def rewrite(_page: Any, *, typed_text: str, **_: Any) -> bool:
+            page.typed[-1] = typed_text + " with a detailed cinematic description"
+            return True
+
+        formatter = AsyncMock(side_effect=rewrite)
+        monkeypatch.setattr(PromptInputMixin, "format_character_prompt", formatter)
+        monkeypatch.setattr(mc, "_open_draft", _nothing)
+        monkeypatch.setattr(mc, "_prompt_created_id", AsyncMock(return_value=EID))
+        monkeypatch.setattr(
+            mc,
+            "_fill_generated",
+            AsyncMock(return_value=mc.CreatedCharacter(EID, (), ())),
+        )
+        monkeypatch.setattr(mc, "_rpc_replies", _replies({"C4BZMd": _create_reply()}))
+
+        await _create(page, format_prompt=True)
+
+        formatter.assert_awaited_once()
+        assert formatter.await_args.kwargs["typed_text"] == "a face"
+        assert page.typed[-1] == "a face with a detailed cinematic description"
+        assert page.submitted == ["a face with a detailed cinematic description"]
+
+    async def test_editor_reopens_keep_the_requested_locale(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        opens: list[str | None] = []
+
+        async def open_editor(*_: Any, locale: str | None = None) -> None:
+            opens.append(locale)
+
+        async def settled(*_: Any, want: int) -> tuple[str, ...]:
+            assert want == 1
+            return (_WF,)
+
+        monkeypatch.setattr(mc, "_follow_to_editor", _nothing)
+        monkeypatch.setattr(mc, "_open_editor", open_editor)
+        monkeypatch.setattr(mc, "patch_character", _nothing)
+        monkeypatch.setattr(mc, "_settled_refs", settled)
+
+        await mc._fill_generated(  # noqa: SLF001
+            _Page(),
+            PID,
+            EID,
+            None,
+            mc._PromptFill("Nora", None, None, None),
+            locale="pt-BR",  # noqa: SLF001
+        )
+
+        assert opens == ["pt-BR", "pt-BR"]
+
     async def test_the_project_is_read_before_the_draft_opens(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -143,7 +211,7 @@ class TestCreateFromPrompts:
             steps.append("read")
             return set()
 
-        async def draft(*_: Any) -> None:
+        async def draft(*_: Any, **__: Any) -> None:
             steps.append("draft")
 
         async def settled(*_: Any, want: int) -> tuple[str, ...]:
@@ -163,7 +231,10 @@ class TestCreateFromPrompts:
     async def test_portrait_name_body_and_voice_in_that_order(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from gflow_cli.api.transports._ui_prompt import PromptInputMixin
+
         steps: list[str] = []
+        formatter = AsyncMock(return_value=True)
 
         async def patch(*_: Any, **fields: Any) -> None:
             steps.append("patch:" + ",".join(k for k, v in fields.items() if v is not None))
@@ -175,15 +246,23 @@ class TestCreateFromPrompts:
         face = {"C4BZMd": _create_reply(), "ogiZ0b": _generate_reply()}
         body = {"ogiZ0b": _generate_reply("m-body", "wf-body")}
         monkeypatch.setattr(mc, "_rpc_replies", _replies(face, body))
+        monkeypatch.setattr(PromptInputMixin, "format_character_prompt", formatter)
         monkeypatch.setattr(mc, "patch_character", patch)
         monkeypatch.setattr(mc, "_settled_refs", settled)
         page = _Page()
 
-        created = await _create(page, body_prompt="red coat", personality="calm", voice="Aoede")
+        created = await _create(
+            page,
+            body_prompt="red coat",
+            personality="calm",
+            voice="Aoede",
+            format_prompt=True,
+        )
 
         assert steps == ["patch:name,personality", "read:2", "patch:voice"]
         assert created == mc.CreatedCharacter(EID, (_WF, "wf-body"), (_MEDIA, "m-body"))
         assert page.typed == ["a face", mc.BODY_PREAMBLE + "red coat"]
+        assert formatter.await_count == 2
         assert page.clicks.count(mc.GENERATE_BUTTON) == 2
         assert mc.BODY_CHIP in page.clicks
 

@@ -27,6 +27,7 @@ from gflow_cli.api.character import (
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import describe_result_warning
+from gflow_cli.api.transports.migrated_character import validate_character_locale
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
@@ -140,7 +141,11 @@ def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...
     type=click.Choice(["nano2", "nanopro"], case_sensitive=False),
     default="nano2",
     show_default=True,
-    help="Character model: nano2 (Nano Banana 2, default) or nanopro (Nano Banana Pro).",
+    help=(
+        "Character model: nano2 (default) or nanopro (Nano Banana Pro). On "
+        "flow.google.com the editor's selected model is used; nanopro is refused "
+        "when Pro is not offered."
+    ),
 )
 @click.option(
     "--format-prompt",
@@ -160,9 +165,10 @@ def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...
 @click.option(
     "--locale",
     default=None,
-    help="BCP-47 locale for the character editor URL. Defaults to the ACCOUNT's own "
-    "locale, resolved live from Flow (#580) — a hardcoded default sends non-en "
-    "accounts to the wrong route and Flow bounces them back mid-prompt.",
+    help=(
+        "BCP-47 locale for the character editor URL (?hl on flow.google.com). When omitted, "
+        "flow.google.com receives no hl parameter; Flow uses the account's locale."
+    ),
 )
 @output_format_option()
 def create(
@@ -185,8 +191,9 @@ def create(
 
     With --face-prompt (and optionally --body-prompt) Flow's character editor on
     flow.google.com generates the face and body images (image quota, no credits), then
-    gflow sets the name, personality and voice. --model nanopro, --format-prompt and
-    --locale are not driven there yet and are refused (exit 36). With
+    gflow sets the name, personality and voice. --format-prompt asks Flow to rewrite
+    each prompt before generation, and --locale selects the editor's language.
+    --model nanopro is refused (exit 36) when the editor does not offer Pro. With
     GFLOW_CLI_FLOW_HOST=labs.google the labs persist-before-spend saga runs instead.
 
     With --image (and optionally --body-image) the character is built from local
@@ -194,6 +201,10 @@ def create(
     named and given the voice and personality. Nothing is generated.
     """
     name = check_name(name, field="name")
+    try:
+        locale = validate_character_locale(locale)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--locale") from exc
     _check_create_sources(face_prompt, image, body_image, body_prompt, format_prompt, locale)
     voice = _normalize_voice(voice)
     profile_name = _resolve_profile(profile)
@@ -221,7 +232,7 @@ def create(
         return
     face = cast("str", face_prompt)  # _check_create_sources: no --image means a face prompt
     if settings.flow_host != "labs.google":
-        unported = _unported_prompt_options(model, format_prompt, locale)
+        unported = _unported_prompt_options(model)
         run_with_handlers(
             lambda: _run_create_from_prompts(
                 profile_name=profile_name,
@@ -232,6 +243,8 @@ def create(
                 body_prompt=body_prompt,
                 voice=voice,
                 personality=personality,
+                format_prompt=format_prompt,
+                locale=locale,
                 unported=unported,
                 output_format=output_format,
                 settings=settings,
@@ -386,11 +399,9 @@ async def _run_create_from_files(
     _emit_created(result, output_format)
 
 
-def _unported_prompt_options(model: str, format_prompt: bool, locale: str | None) -> list[str]:
-    """Generation options the flow.google.com editor path does not drive yet (#1587)."""
-    named = [f"--model {model}"] if model.lower() != "nano2" else []
-    named += ["--format-prompt"] if format_prompt else []
-    return named + (["--locale"] if locale is not None else [])
+def _unported_prompt_options(model: str) -> list[str]:
+    """Model choices absent from the measured flow.google.com editor (#1908)."""
+    return [f"--model {model}"] if model.lower() == "nanopro" else []
 
 
 async def _run_create_from_prompts(
@@ -403,6 +414,8 @@ async def _run_create_from_prompts(
     body_prompt: str | None,
     voice: str | None,
     personality: str | None,
+    format_prompt: bool,
+    locale: str | None,
     unported: list[str],
     output_format: str,
     settings: object,
@@ -410,13 +423,11 @@ async def _run_create_from_prompts(
     if unported:
         raise FlowHostMigratedError(
             detail=(
-                f"{', '.join(unported)}: gflow cannot drive this option in flow.google.com's "
-                "character editor yet (#1587); the face is generated with Flow's default "
-                "model and the prompt as typed."
+                f"{', '.join(unported)}: the measured flow.google.com character editor "
+                "does not offer this model option, so it is not ported yet (#1908)."
             ),
-            remediation_hint=f"Drop {', '.join(unported)}, build the character from local "
-            "images with --image, or set GFLOW_CLI_FLOW_HOST=labs.google to use the labs path "
-            "if Flow serves this account there.",
+            remediation_hint=f"Drop {', '.join(unported)} or choose a model offered by "
+            "the character editor.",
             route="character_editor",
             charged="no",
         )
@@ -434,6 +445,8 @@ async def _run_create_from_prompts(
                 body_prompt=body_prompt,
                 voice=voice,
                 personality=personality,
+                format_prompt=format_prompt,
+                locale=locale,
             )
         finally:
             recorder.close()
