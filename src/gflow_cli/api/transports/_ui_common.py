@@ -51,7 +51,7 @@ _PROJECT_URL_FRAGMENT = "/project/"
 # Image model picker (SOT flow-editor-map.json). Same arrow_drop_down trigger as
 # video; options matched by product name.  Cascade discipline: Tier 1 (structural
 # / ARIA) before Tier 2 (text).  The product names "Nano Banana 2", "Nano Banana
-# Pro", and "Imagen 4" are Google-branded model identifiers that Flow does not
+# Pro", "Nano Banana 3", and "Imagen 4" are Google-branded model identifiers that Flow does not
 # localise across locales — the has-text() entries are therefore locale-stable.
 # Primary locale control is the ``locale=`` kwarg (``GFLOW_CLI_LOCALE``) in
 # launch_persistent_context
