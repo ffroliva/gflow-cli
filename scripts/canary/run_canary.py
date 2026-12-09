@@ -34,7 +34,7 @@ are refused outright (see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring
 enforcement.
 
 Publishing is sanitized for a public repo: SHA, counts, duration, failure class,
-and failing test *base* names. Never raw logs, profile paths, prompts, signed
+and failing (or project-skipped) test *base* names. Never raw logs, profile paths, prompts, signed
 URLs, or parametrize ids.
 
 Usage:
@@ -69,6 +69,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _ISSUE_REPO = "ffroliva/gflow-cli"  # the rolling issue lives here, whatever the checkout says
 JUNIT_PATH = REPO_ROOT / "tmp" / "canary-junit.xml"
+PROJECT_JUNIT_PATH = REPO_ROOT / "tmp" / "canary-project-junit.xml"
+PROJECT_TESTS = ("tests/e2e/test_data_sync_captions_e2e.py",)
 #: The canary's history (streak state, RED evidence, rpc_drift's archive) lives OUTSIDE the
 #: checkout: the remedy for a broken clone is a re-clone (#1747), and on 2026-12-03 the
 #: re-clone deleted all three because they sat in ``tmp/``.
@@ -89,6 +91,7 @@ NUL_SEP = chr(0)
 # Measured 2026-12-03: the 205-test e2e_auth tier was still moving at the old 45-minute
 # cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
 _TIER_TIMEOUT_S = 100 * 60
+_PROJECT_TIMEOUT_S = 15 * 60
 _TIMEOUT_MARK = "CanaryTimeout"
 #: `gflow auth status` exit code for a ConfigurationError (ProfileLockedError included).
 _NO_AUTH_VERDICT_RC = 11
@@ -148,6 +151,9 @@ class Result:
     note: str = ""
     #: Failing tests that never reached Flow (a profile precondition), listed apart.
     precondition: tuple[str, ...] = ()
+    #: Tests skipped because no GFLOW_CLI_E2E_PROJECT was given (#1904), listed apart.
+    unconfigured: tuple[str, ...] = ()
+    project_run: str = ""
 
 
 def is_precondition_failure(text: str) -> bool:
@@ -281,8 +287,9 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
     env = dict(os.environ)
     env["GFLOW_CLI_E2E_PROFILE"] = profile
     if project:
-        # The migrated selector-drift e2e reads it; without it that test skips (#1083).
         env["GFLOW_CLI_E2E_PROJECT"] = project
+    else:
+        env.pop("GFLOW_CLI_E2E_PROJECT", None)
     # FORCE_COLOR leaks ANSI into plain-text assertions and reds ~26 CLI tests.
     env.pop("FORCE_COLOR", None)
     # The opt-in that lets a billed test spend; the nightly never spends.
@@ -340,12 +347,34 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
         "-q", "--no-header",
     ]  # fmt: skip
     try:
-        proc = _run(argv, env=_child_env(profile, project), timeout=_TIER_TIMEOUT_S)
+        proc = _run(argv, env=_child_env(profile), timeout=_TIER_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # Report the hang rather than letting Task Scheduler kill us silently.
         return (
             1,
             f"E   {_TIMEOUT_MARK}: tier exceeded the wall-clock cap",
+            time.monotonic() - started,
+        )
+    return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
+
+
+def run_project_tests(profile: str, project: str) -> tuple[int, str, float]:
+    """Run the pinned, short project-backed coverage after the main canary tier."""
+    PROJECT_JUNIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PROJECT_JUNIT_PATH.unlink(missing_ok=True)
+    started = time.monotonic()
+    argv = [
+        sys.executable, "-m", "pytest", *PROJECT_TESTS,
+        "-m", "e2e",
+        "--junitxml", str(PROJECT_JUNIT_PATH), "-o", "junit_logging=all",
+        "-v", "--no-header",
+    ]  # fmt: skip
+    try:
+        proc = _run(argv, env=_child_env(profile, project), timeout=_PROJECT_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return (
+            1,
+            f"E   {_TIMEOUT_MARK}: project run exceeded the wall-clock cap",
             time.monotonic() - started,
         )
     return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
@@ -372,6 +401,33 @@ def run_note(state: str, rc: int, output: str, failed: int = 1) -> str:
     return ""
 
 
+def _case_name(case: ET.Element) -> str:
+    # Test NAMES are publishable; the parametrize id is NOT a name.
+    # pytest embeds raw param values in `name`, so a case id built
+    # from a profile directory would carry an absolute filesystem
+    # path — or an email, or a prompt — straight into a public issue.
+    # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
+    # test findable and closes the channel entirely.
+    return f"{case.get('classname', '')}::{case.get('name', '').split('[', 1)[0]}"
+
+
+def missing_project_skips(path: Path) -> tuple[str, ...]:
+    """Names of the tests that skipped because ``GFLOW_CLI_E2E_PROJECT`` was not set (#1904).
+
+    Only the name is published, never the skip message. A missing or truncated JUnit is none.
+    """
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
+    except (OSError, ET.ParseError):
+        return ()
+    names: dict[str, None] = {}
+    for case in root.iter("testcase"):
+        for skip in case.findall("skipped"):
+            if "GFLOW_CLI_E2E_PROJECT" in f"{skip.get('message', '')} {skip.text or ''}":
+                names[_case_name(case)] = None
+    return tuple(names)
+
+
 def parse_junit(
     path: Path,
 ) -> tuple[int, int, int, tuple[str, ...], tuple[str, ...]]:
@@ -394,13 +450,7 @@ def parse_junit(
         errors += int(suite.get("errors", 0))
         skipped += int(suite.get("skipped", 0))
         for case in suite.iter("testcase"):
-            # Test NAMES are publishable; the parametrize id is NOT a name.
-            # pytest embeds raw param values in `name`, so a case id built
-            # from a profile directory would carry an absolute filesystem
-            # path — or an email, or a prompt — straight into a public issue.
-            # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
-            # test findable and closes the channel entirely.
-            name = f"{case.get('classname', '')}::{case.get('name', '').split('[', 1)[0]}"
+            name = _case_name(case)
             for problem in (*case.findall("failure"), *case.findall("error")):
                 if is_precondition_failure(problem.text or ""):
                     precondition[name] = None
@@ -462,12 +512,17 @@ def render(result: Result, sha: str, markers: str, stamp: str, streak_note: str 
     ]
     if result.note:
         lines += ["", f"**Reason:** {result.note}"]
+    if result.project_run:
+        lines += ["", f"**Project run:** {result.project_run}"]
     if result.failing:
         lines += ["", "**Failing:**", ""]
         lines += [f"- `{name}`" for name in result.failing]
     if result.precondition:
         lines += ["", "**Not run (profile precondition):**", ""]
         lines += [f"- `{name}`" for name in result.precondition]
+    if result.unconfigured:
+        lines += ["", "**Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**", ""]
+        lines += [f"- `{name}`" for name in result.unconfigured]
     if result.state == RED:
         # The streak note REPLACES the flat line rather than sitting beside it:
         # "triage at your convenience" next to "this has been red for four nights"
@@ -633,7 +688,8 @@ def main() -> int:
     p.add_argument(
         "--project",
         default=os.environ.get("GFLOW_CLI_E2E_PROJECT", ""),
-        help="a project the profile owns, for the selector-drift e2e (#1083)",
+        help="-Project runs the pinned project tests in a separate short run; "
+        "the main tier never gets it",
     )
     p.add_argument("--dry-run", action="store_true", help="execute, print payload, skip GitHub")
     p.add_argument(
@@ -669,9 +725,39 @@ def main() -> int:
     elif (auth_ok := probe_auth(args.profile)) is None:
         result = Result(state=DEFERRED, note=_LOCKED_NOTE)
     elif auth_ok:
-        rc, output, secs = run_tiers(args.profile, args.markers, args.project)
+        rc, output, secs = run_tiers(args.profile, args.markers)
         # The Failing list and the streak fingerprint are the tests that reached Flow.
         passed, failed, skipped, real, precondition = parse_junit(JUNIT_PATH)
+        skips = missing_project_skips(JUNIT_PATH)
+        project_summary = ""
+        if args.project:
+            project_rc, project_output, project_secs = run_project_tests(args.profile, args.project)
+            pp, pf, ps, project_failing, project_precondition = parse_junit(PROJECT_JUNIT_PATH)
+            try:
+                project_root = ET.parse(PROJECT_JUNIT_PATH).getroot()  # noqa: S314 - pytest output
+            except (OSError, ET.ParseError):
+                project_names: set[str] = set()
+            else:
+                project_names = {_case_name(case) for case in project_root.iter("testcase")}
+            covered_skips = tuple(name for name in skips if name in project_names)
+            skipped -= len(covered_skips)
+            skips = tuple(name for name in skips if name not in project_names)
+            passed += pp
+            failed += pf
+            skipped += ps
+            real = tuple(dict.fromkeys((*real, *project_failing)))
+            precondition = tuple(dict.fromkeys((*precondition, *project_precondition)))
+            secs += project_secs
+            rc = rc or project_rc
+            output += "\n" + project_output
+            state_label = (
+                "timed out"
+                if _TIMEOUT_MARK in project_output
+                else ("passed" if project_rc == 0 else "failed")
+            )
+            project_summary = (
+                f"{state_label} ({pp} passed, {pf} failed, {ps} skipped; {project_secs:.1f}s)"
+            )
         # Re-probe only when something failed and it was not ONLY a profile
         # precondition: the post-probe separates session rot from real
         # divergence, and it costs ~45s we should not spend on a green.
@@ -680,7 +766,18 @@ def main() -> int:
             after = probe_auth(args.profile)
         state = classify(True, rc, output, after, passed, real, precondition)
         note = run_note(state, rc, output, failed)
-        result = Result(state, passed, failed, skipped, secs, real, note, precondition)
+        result = Result(
+            state,
+            passed,
+            failed,
+            skipped,
+            secs,
+            real,
+            note,
+            precondition=precondition,
+            unconfigured=skips,
+            project_run=project_summary,
+        )
     else:
         result = Result(state=classify(False, None, ""))
 

@@ -1066,8 +1066,8 @@ async def gflow_generate_image(
 ) -> dict[str, Any]:
     """Generate an image via Google Flow's Imagen.
 
-    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
-    local image upload: ask the account owner to accept it once in Flow.
+    ``next_action: "consent"`` on a local image upload (exit 46): ask the account owner to accept
+    Flow's upload-rights confirmation. Another dialog: 27, ``none``; already open, ``fix_input``.
 
     Args:
         prompt: The text prompt describing the desired image. Supports ``@AssetName``
@@ -1307,8 +1307,8 @@ async def gflow_generate_video(  # NOSONAR
 ) -> dict[str, Any]:
     """Generate a video via Google Flow's Veo.
 
-    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
-    local image upload: ask the account owner to accept it once in Flow.
+    ``next_action: "consent"`` on a local image upload (exit 46): ask the account owner to accept
+    Flow's upload-rights confirmation. Another dialog: 27, ``none``; already open, ``fix_input``.
 
     Args:
         prompt: The text prompt describing the desired video. Supports ``@CharacterName``

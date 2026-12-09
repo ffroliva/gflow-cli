@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   language through the `hl` URL parameter. The MCP twin `gflow_character_create` exposes
   `format_prompt` and `locale`. Nano Banana Pro is not offered in the measured editor, so
   `--model nanopro` remains refused before generation (exit 36).
+- **`docs/USAGE.md` states how Flow's composer handles start and end frames of different shapes
+  ([#1603](https://github.com/ffroliva/gflow-cli/issues/1603)).** Measured on flow.google.com
+  with every submit aborted in the browser: a portrait start with a landscape end, two portrait
+  frames of different resolutions, and frames whose ratio differs from `--aspect` bound in the
+  tested cases, and no warning element appeared; the submit body carries the selected aspect code
+  and a centre crop for each frame whose ratio differs from it. Flow's server-side acceptance of such a pair is unmeasured.
+  The spike is `scripts/dev/spike_1603_frame_aspects.py`.
 
 - **A re-runnable count of the requests each command sends to Flow
   ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
@@ -100,6 +107,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stays 1.
 
 ### Changed
+
+- **An upload that failed without Flow refusing the file no longer says `next_action:
+  "fix_input"` ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).** On
+  flow.google.com, `MediaUploadRejectedError` (exit 27, `charged: "no"`) now names the action
+  its cause needs. An upload request that left the page and got no reply in time, and a reply
+  that carries no media id gflow can bind (an image reply with no id or with the project's id
+  first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
+  `retryable: false`, because Flow may already hold the file: check the project for it; a copy
+  found there is not in the local catalog, so re-running is the simple path: it uploads the
+  file again, and the earlier copy can be removed in Flow. A timeout where no upload request
+  left the page and no dialog is shown reads `next_action: "retry"` with `retryable: true` and
+  a plain re-run hint; only a shown dialog counts, since Flow's working surfaces carry the
+  dialog role while hidden. When a dialog was already shown before the file was chosen, the
+  error reads `next_action: "fix_input"` and says to close that dialog by hand; when it is
+  Flow's own consent element, it is exit 46 with `next_action: "consent"`. A dialog other than
+  Flow's consent element that opens and holds the upload stays exit 27 and reads
+  `next_action: "none"` with a hint to read the dialog, because `gflow auth accept-upload-terms`
+  cannot clear an error, quota or re-login dialog; this also applies to `character create`'s
+  portrait upload. A `maseQ` error frame reads by its reasons first, across every frame: Flow's
+  bot-check refusal (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) now exits 10 with the `WafRejectionError`
+  a refused submit gets (`charged: "no"`, `wait`) instead of exit 27, and a content-safety
+  reason exits 5 with `ContentPolicyError`. Then by its gRPC code: `INVALID_ARGUMENT` keeps
+  `fix_input`; `PERMISSION_DENIED` reads `none` and `UNAUTHENTICATED` is `AuthExpiredError`
+  (`reauth`), both refused before any write; an exhausted quota reads `retry_after`; any other
+  code, internal and unavailable included, reads `reconcile`, because the frame answered a
+  request that carried the file and such a code can follow a committed write. An HTTP error
+  from the upload endpoint reads by its status: a 5xx reads `reconcile` for the same reason,
+  a 429 reads `retry_after`, a 401 is `AuthExpiredError` (`reauth`), and any other 4xx is Flow
+  refusing the file and keeps `fix_input`, with a video-specific hint for a video. Only a
+  refusal of the file advises changing it; #719 ruled out re-encoding for the other causes. A
+  content-safety refusal of an upload says to use a different image, not to shorten a prompt.
+  The timeout, HTTP-error, unbound-reply and error-frame errors name the upload as
+  `(upload="<name>")`, JSON-quoted; a video is named by the stem of the file sent, and its hint
+  says an earlier clip with the same name does not count. Apart from the bot-check,
+  content-safety, signed-out and consent-element cases, the exit
+  code does not change, and the CLI `--json` envelope and the MCP queued task carry the same
+  values.
+  `tests/e2e/test_upload_next_action_bdd.py` provokes the causes on Flow's real editor: for an
+  image, the chooser handed nothing, the reply to a sent upload withheld, and Flow's real 200
+  reply altered (ids removed, or the project id first), and for the withheld and id-less rows it
+  finds the named upload in the project; for a video, the reply withheld and the real 200 reply
+  with its ids removed, and the chooser handed nothing.
 
 - **The MCP `wait=false` e2e test checks the `wait` description over the wire
   ([#481](https://github.com/ffroliva/gflow-cli/issues/481)).** Through a real `gflow mcp run`,
@@ -210,6 +259,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
 
 ### Fixed
+
+- **The nightly canary names the tests it skipped for want of a project
+  ([#1904](https://github.com/ffroliva/gflow-cli/issues/1904)).** A canary scheduled without
+  `register_task.ps1 -Project` skipped every project-gated test in its tier each night,
+  among them the selector drift check and the `data sync --names` captions test, and the
+  published summary showed only a skip count. When no project is given, each canary comment
+  now lists those tests under
+  **Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**, and
+  `-Project` runs the pinned captions test in a separate short run; the main tier never gets
+  it. That run has its own timeout and JUnit report, and its counts and failures are merged
+  into the canary result. The captions test fails, rather than skips, when its project lists no named media or Flow returns the listing
+  incomplete. The project id stays machine-local, in the scheduled task's arguments;
+  `docs/E2E_TESTING.md` documents it.
 
 - **Flow's "What's new" changelog dialog no longer blocks uploads and other clicks on
   flow.google.com ([#1933](https://github.com/ffroliva/gflow-cli/issues/1933)).** Flow shows

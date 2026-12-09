@@ -390,9 +390,21 @@ manually via `/gflow:live-verify`.
 ### Schedule it
 
 ```powershell
-.\scripts\canary\register_task.ps1 -Profile <name> -Issue <n> `
-    -RepoRoot C:\path\to\dedicated\clone
+.\scripts\canary\register_task.ps1 -CanaryProfile <name> -Issue <n> `
+    -RepoRoot C:\path\to\dedicated\clone -Project <project-id>
 ```
+
+`-Project` runs the pinned project tests in a separate short run; the main tier never gets it.
+The pinned list currently contains `tests/e2e/test_data_sync_captions_e2e.py` and runs with
+`GFLOW_CLI_E2E_PROJECT` set. The main tier continues to report project-gated tests as skipped
+when they need a project. The id is machine-local configuration, held only in the scheduled task's
+arguments (`(Get-ScheduledTask gflow-canary).Actions.Arguments`), because project ids are
+account data and are not committed. When no project is given, each canary comment lists
+the tests that skipped for want of one under
+**Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**, so a task registered
+without it is visible rather than a bare skip count (#1904). The captions test fails, rather
+than skips, when the project it is given lists no named media or Flow returns its listing
+incomplete.
 
 Point `-RepoRoot` at a **dedicated clone**, never your working tree: the runner's
 `--pull` refuses a dirty checkout rather than resetting over uncommitted work, and

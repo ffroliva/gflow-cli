@@ -54,8 +54,7 @@ from gflow_cli.api.transports._mc_common import (
     _submit_refusal,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
-from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG
-from gflow_cli.api.transports._mc_upload_frame import UPLOAD_TERMS_REMEDIATION
+from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG, blocked_upload
 from gflow_cli.api.transports._ui_prompt import PromptInputMixin
 from gflow_cli.api.transports.batchexecute import (
     RpcError,
@@ -75,7 +74,6 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    UploadConsentRequiredError,
     WireFormatError,
 )
 from gflow_cli.redaction import redact_sensitive_text
@@ -1065,15 +1063,12 @@ async def _create_attempt(
             and consent_after is not None
             and consent_after > consent_before
         )
-        # Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496).
-        raise (UploadConsentRequiredError if consent else MediaUploadRejectedError)(
-            detail=(
-                f"a dialog opened after the portrait was chosen and no {UPLOAD_RPC} request "
-                f"left the page: most likely Flow's one-time upload-terms confirmation "
-                f"(host=migrated)"
-            ),
+        raise blocked_upload(
+            consent,
+            f"a dialog opened after the portrait was chosen and no {UPLOAD_RPC} request "
+            "left the page",
             route=f"batchexecute:{UPLOAD_RPC}",
-            remediation_hint=UPLOAD_TERMS_REMEDIATION,
+            noun="image",
         )
     return got, sent
 
