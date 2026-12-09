@@ -456,7 +456,7 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ### `GFLOW_CLI_BROWSER_VISIBILITY`
 
 **What:** Whether the browser gflow launches for a Flow command is headless or headed (visible).
-`auth login`, `auth open`, and `auth accept-upload-terms` are always headed.
+`auth login`/`open`/`accept-upload-terms` are always headed.
 **Values:** `auto` | `headless` | `headed`
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
@@ -464,7 +464,7 @@ UI launches **headed**, except the surfaces that launch headless (`video extend`
 the page fallback of `media trash` / `media restore`, the video download-menu upscales of a clip the direct route does not cover (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
 file in an existing project on an otherwise direct request, a credit-capped text-to-video of an
 explicit measured key, reference-to-video from one local image, and a `movie run` with no
-characters and no instruction cards), which launch headless. A run that holds any UI item launches headed for the whole run. A
+characters and no instruction cards). A run that holds any UI item launches headed for the whole run. A
 refusal Flow did not charge is retried once from a new headless browser process. The
 per-command list is [BROWSER_MODES](BROWSER_MODES.md).
 **Per command:** `--browser-visibility auto|headless|headed` on the generation commands, and
@@ -559,8 +559,8 @@ Measurement script: `scripts/dev/spike_offscreen_window.py`.
 
 ### `GFLOW_CLI_BROWSER_PROXY`
 
-**What:** A proxy for every browser gflow launches: generation (CLI and MCP),
-`gflow auth login`, `auth open`, `auth renew` and the session check behind `auth status`
+**What:** A proxy for every browser gflow launches: generation (CLI/MCP),
+`auth login`/`open`/`renew`, and `auth status`
 ([#1036](https://github.com/ffroliva/gflow-cli/issues/1036)).
 **Values:** `http://host:port` | `https://host:port` | `socks5://host:port`; the port is
 required, and credentials (`user:pass@`) are refused, see below
