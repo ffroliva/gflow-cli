@@ -1,5 +1,5 @@
 ---
-description: Create a structured task-by-task implementation plan for a feature and write it to docs/superpowers/plans/.
+description: Create a structured task-by-task implementation plan for a feature and write it to .local/plans/ (untracked).
 ---
 
 # `/gflow:plan <feature>` — Create a feature plan
@@ -10,7 +10,7 @@ description: Create a structured task-by-task implementation plan for a feature 
 
 The skill at `skills/plan/SKILL.md` gathers predict/scenario context, asks ≤3
 clarifying questions, decomposes the feature into atomic committable tasks with
-step + test checklists, and writes `docs/superpowers/plans/<date>-<slug>/PLAN.md`.
+step + test checklists, and writes `.local/plans/<date>-<slug>/PLAN.md` (untracked).
 
 **Typical workflow:**
 ```

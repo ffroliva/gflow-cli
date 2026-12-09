@@ -80,9 +80,19 @@ def strip(clip: Path, out_dir: Path, fps: float = 1.0) -> Path:
     rows = -(-n // cols)  # ceil
     out = out_dir / f"{clip.stem}_{fps:g}fps.png"
     run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(clip.absolute()),
-         "-vf", f"fps={fps},scale=420:-1,tile={cols}x{rows}",
-         "-frames:v", "1", str(out.absolute())],
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(clip.absolute()),
+            "-vf",
+            f"fps={fps},scale=420:-1,tile={cols}x{rows}",
+            "-frames:v",
+            "1",
+            str(out.absolute()),
+        ],
         out_dir,
     )
     return out
@@ -90,7 +100,8 @@ def strip(clip: Path, out_dir: Path, fps: float = 1.0) -> Path:
 
 def probe_fps(clip: Path) -> float:
     out = ffprobe(clip, "stream=r_frame_rate", "-select_streams", "v:0", "-of", "csv=p=0")
-    num, _, den = out.partition("/")
+    # side data (an ICC profile) adds an empty CSV field: "24/1," (#1873)
+    num, _, den = out.split(",")[0].partition("/")
     if not num.strip().isdigit():
         raise RuntimeError(
             f"{clip.name}: ffprobe found no video stream (got {out!r}) — corrupt or not a video"

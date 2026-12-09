@@ -24,6 +24,7 @@ from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON, rpc_e
 from gflow_cli.api.transports.migrated_recover import MIGRATED_CLIP_URL
 from gflow_cli.api.transports.migrated_upscale import (
     DOWNLOAD_BUTTON_SELECTOR,
+    click_or_drift,
     find_download_menu_item,
     install_capture_hooks,
     is_menu_item_disabled,
@@ -192,12 +193,13 @@ async def _open_download_menu(page: Page, *, project_id: str, media_id: str) -> 
         download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
         if download_btn:
             await _wait_for_clip_hydrated(page, clip_loaded)
-            await download_btn.click()
+            what = f"migrated video upscale: the clip editor's download button for {media_id}"
+            await click_or_drift(download_btn, what=what, page=page, route="video_upscale")
             # Clicked again only if the menu is still absent: re-clicking the trigger of an
             # open menu closes it, so a menu that opens within the grace is not clicked again.
             if await wait_for_or_none(page, _MENU_ITEM, _MENU_GRACE_MS) is None:
                 log.info("migrated_video_upscale.menu_click_retry", media_id=media_id)
-                await download_btn.click()
+                await click_or_drift(download_btn, what=what, page=page, route="video_upscale")
                 if await wait_for_or_none(page, _MENU_ITEM, 2_000) is None:
                     log.info("migrated_video_upscale.menu_not_open", media_id=media_id)
                     return
@@ -343,6 +345,7 @@ async def upscale_video_migrated(
     timeout_s: float | None = None,
     max_credits: int | None = None,
     on_scale: Callable[[str], None] | None = None,
+    default_scales: tuple[str, ...] | None = None,
 ) -> bytes:
     """Upscale/export a video on the migrated ``flow.google.com`` frontend.
 
@@ -351,7 +354,9 @@ async def upscale_video_migrated(
     the requested resolution (``tkhd``), so a preview or the 720p original is refused.
 
     ``scale=None`` exports 1080p, else 720p, else the 270p GIF, the first the menu lists
-    enabled (#1344), never 4k; ``on_scale`` receives the scale exported, before the click.
+    enabled (#1344), never 4k; ``default_scales`` narrows that order (#1911: 720p or 270p
+    after two refused direct 1080p attempts). ``on_scale`` receives the scale exported,
+    before the click.
 
     Returns:
         Raw video (MP4 or GIF) bytes.
@@ -368,7 +373,7 @@ async def upscale_video_migrated(
             await _open_download_menu(page, project_id=project_id, media_id=media_id)
             if scale_norm is None:
                 scale_norm = await offered_default_scale(
-                    page, _DEFAULT_SCALES, route="video_upscale"
+                    page, default_scales or _DEFAULT_SCALES, route="video_upscale"
                 )
             if on_scale is not None:
                 on_scale(scale_norm)

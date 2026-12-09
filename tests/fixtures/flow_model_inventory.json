@@ -9,9 +9,10 @@
   "image": [
     "🍌 Nano Banana Pro",
     "🍌 Nano Banana 2.1",
-    "🍌 Nano Banana 2 Lite"
+    "🍌 Nano Banana 2 Lite",
+    "🍌 Nano Banana 3"
   ],
-  "_image_recaptured": "Image list re-read 2026-10-08 on denon82 and ffroliva (en) with scripts/dev/spike_nano_banana_21_wire.py, menu read WHILE OPEN: 'Nano Banana 2' was REPLACED by 'Nano Banana 2.1' (wire BELUGA), not added beside it (#958). The image and top-level provenance remain historical; see _video_recaptured for the newer video inventory.",
+  "_image_recaptured": "Image list re-read 2026-10-08 on denon82 and ffroliva (en) with scripts/dev/spike_nano_banana_21_wire.py, menu read WHILE OPEN: 'Nano Banana 2' was REPLACED by 'Nano Banana 2.1' (wire BELUGA), not added beside it (#958). On 2026-12-09 on flow.google.com, menu read WHILE OPEN also showed '🍌 Nano Banana 3' alongside them (#1922). The top-level provenance remains historical; see _video_recaptured for the newer video inventory.",
   "video": [
     "volume_upOmni 1.2 Flash",
     "volume_upOmni 1.1 Flash 12月5日に提供終了",

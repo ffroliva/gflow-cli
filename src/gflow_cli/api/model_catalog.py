@@ -76,6 +76,7 @@ IMAGE_FAMILY: Mapping[ImageModel, tuple[str, str]] = MappingProxyType(
         ImageModel.NARWHAL: ("beluga_display", "BELUGA"),
         ImageModel.GEM_PIX_2: ("nano_banana_pro", "GEM_PIX_2"),
         ImageModel.HARBOR_SEAL: ("harbor_seal", "HARBOR_SEAL"),
+        ImageModel.BELUGA_THINKING_MED: ("paper_volcano", "BELUGA_THINKING_MED"),
     }
 )
 

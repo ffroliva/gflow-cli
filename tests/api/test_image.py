@@ -110,6 +110,19 @@ class TestImageModel:
         assert Model.from_cli("nano2-lite") is Model.HARBOR_SEAL
         assert Model.from_cli("nano-banana-2-lite") is Model.HARBOR_SEAL
 
+    def test_nano3_aliases(self) -> None:
+        for alias in (
+            "nano3",
+            "nano-3",
+            "nano-banana-3",
+            "nano_banana_3",
+            "nanobanana3",
+            "beluga_thinking_med",
+            "beluga-thinking-med",
+            "NANO3",
+        ):
+            assert Model.from_cli(alias) is Model.BELUGA_THINKING_MED, alias
+
     def test_image4_alias(self) -> None:
         assert Model.from_cli("image4") is Model.IMAGEN_3_5
 
@@ -120,6 +133,7 @@ class TestImageModel:
         assert Model.NARWHAL.value == "NARWHAL"
         assert Model.GEM_PIX_2.value == "GEM_PIX_2"
         assert Model.HARBOR_SEAL.value == "HARBOR_SEAL"
+        assert Model.BELUGA_THINKING_MED.value == "BELUGA_THINKING_MED"
         assert Model.IMAGEN_3_5.value == "IMAGEN_3_5"
 
     def test_unknown_alias_raises(self) -> None:
@@ -193,6 +207,7 @@ class TestReferenceCap:
         assert reference_cap_for(Model.NARWHAL) == 10
         assert reference_cap_for(Model.GEM_PIX_2) == 10
         assert reference_cap_for(Model.HARBOR_SEAL) == 3
+        assert reference_cap_for(Model.BELUGA_THINKING_MED) == 14
         assert reference_cap_for(Model.IMAGEN_3_5) == 3
 
     def test_at_cap_is_allowed(self) -> None:
@@ -226,9 +241,23 @@ class TestReferenceCap:
         req = GenerateImageRequest(
             prompt="ten refs",
             model=Model.NARWHAL,
+            refs=tuple(ImageRef(f"ref-{i}") for i in range(10)),
+        )
+        assert len(req.refs) == 10
+
+    def test_nano3_allows_fourteen_and_rejects_fifteen(self) -> None:
+        req = GenerateImageRequest(
+            prompt="fourteen refs",
+            model=Model.BELUGA_THINKING_MED,
             refs=tuple(ImageRef(f"ref-{i}") for i in range(MAX_IMAGE_REFERENCES)),
         )
-        assert len(req.refs) == MAX_IMAGE_REFERENCES
+        assert len(req.refs) == 14
+        with pytest.raises(ValueError, match="at most 14"):
+            GenerateImageRequest(
+                prompt="fifteen refs",
+                model=Model.BELUGA_THINKING_MED,
+                refs=tuple(ImageRef(f"ref-{i}") for i in range(15)),
+            )
 
     def test_cap_counts_entities_with_image_refs(self) -> None:
         # Character entities count toward the SAME per-model cap as image refs.

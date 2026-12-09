@@ -18,19 +18,27 @@ before and after every test. Without this, any test that calls
 
 from __future__ import annotations
 
-import os
-from collections.abc import Iterator
-from pathlib import Path
+import sys
 
-import av
-import numpy as np
-import pytest
-import structlog
+# Tests import browser_cookie3 directly to patch it; on Windows that would load its
+# shadowcopy dependency (WMI over COM) into the worker, which gflow never does (#1905).
+# Same guard as gflow_cli.auth.cookies._browser_cookie3, set before any other import here
+# and so before any test module loads.
+sys.modules.setdefault("shadowcopy", None)  # type: ignore[assignment]
+
+import os  # noqa: E402
+from collections.abc import Iterator  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import av  # noqa: E402
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+import structlog  # noqa: E402
 
 # Shared doctor fixture (#542) — defined next to its CHECK_IDS constant in
 # tests/fixtures/doctor_env.py; re-exported here so pytest registers it for
 # both tests/services/test_doctor.py and tests/cli/test_cli_doctor.py.
-from tests.fixtures.doctor_env import healthy_doctor_env  # noqa: F401
+from tests.fixtures.doctor_env import healthy_doctor_env  # noqa: E402, F401
 
 # Report scrubber plugin to mask environment secrets in failure reports (#1382).
 pytest_plugins = ["tests._secret_scrub"]
@@ -290,6 +298,22 @@ def _reset_telemetry_run_facts() -> Iterator[None]:
     telemetry._PROCESS_FACTS.clear()
     yield
     telemetry._PROCESS_FACTS.clear()
+
+
+class _EveryProject:
+    def __contains__(self, _key: object) -> bool:
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _direct_projects_found(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Offline, the direct route's project read (#1864) counts every project as found, so a
+    mocked Flow is not asked ``ngNC2``. ``test_direct_http_missing_project.py`` restores the
+    real check; e2e tests always run it."""
+    if request.node.get_closest_marker("e2e") is None:
+        from gflow_cli.api.transports.direct_http import _session
+
+        monkeypatch.setattr(_session, "_found_projects", _EveryProject())
 
 
 @pytest.fixture(autouse=True)

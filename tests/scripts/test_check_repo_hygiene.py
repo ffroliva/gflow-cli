@@ -210,3 +210,46 @@ def test_version_agreement_reports_missing_source_gracefully(tmp_path, monkeypat
 def test_version_agreement_real_tree_agrees() -> None:
     """The actual repo must always be in agreement (the release gate)."""
     assert hygiene._check_version_agreement() == []
+
+
+# --- superpowers artifacts stay local (decision of 2026-12-07) --------------------------------
+
+
+def test_new_superpowers_plan_is_a_violation() -> None:
+    out = hygiene._check_superpowers_additions(
+        ["docs/superpowers/plans/2099-01-01-x/PLAN.md"], baseline=frozenset()
+    )
+    assert len(out) == 1
+    assert "docs/superpowers/plans/2099-01-01-x/PLAN.md" in out[0]
+    # Remediation names where the artifact belongs instead.
+    assert ".local/plans/" in out[0]
+
+
+@pytest.mark.parametrize("folder", ["plans", "specs", "spikes"])
+def test_each_local_only_folder_is_guarded(folder: str) -> None:
+    path = f"docs/superpowers/{folder}/2099-01-01-x.md"
+    assert hygiene._check_superpowers_additions([path], baseline=frozenset()) != []
+
+
+def test_baselined_superpowers_file_passes() -> None:
+    path = "docs/superpowers/spikes/2026-01-01-old.md"
+    assert hygiene._check_superpowers_additions([path], baseline=frozenset({path})) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/superpowers/memory/note.md",  # not one of the guarded folders
+        "docs/ARCHITECTURE.md",
+        "scripts/dev/spike_x.py",  # spike scripts stay committed tooling
+    ],
+)
+def test_other_paths_are_not_guarded(path: str) -> None:
+    assert hygiene._check_superpowers_additions([path], baseline=frozenset()) == []
+
+
+def test_every_tracked_guarded_file_is_in_the_shipped_baseline() -> None:
+    # The real tree must pass the real gate: the baseline is the set of files tracked when the
+    # rule took effect, so a stale or truncated baseline file fails here, not in CI.
+    tracked = hygiene._git_ls_files()
+    assert hygiene._check_superpowers_additions(tracked, baseline=hygiene._baseline()) == []

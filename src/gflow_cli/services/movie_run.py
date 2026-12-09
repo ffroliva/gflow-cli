@@ -28,6 +28,7 @@ from gflow_cli._cli_helpers import (
     video_client_visibility,
     video_route,
 )
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.character import CharacterImageRequest
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.credit_cap import (
@@ -38,7 +39,7 @@ from gflow_cli.api.credit_cap import (
 )
 from gflow_cli.api.dto import GenerationCheckpoint, GenerationCheckpointObserver
 from gflow_cli.api.generation_route import Route
-from gflow_cli.api.image import AgentInstruction
+from gflow_cli.api.image import AgentInstruction, describe_result_warning
 from gflow_cli.api.submit_policy import BrowserVisibility
 from gflow_cli.api.transports._common import recoverable_clip_hint
 from gflow_cli.api.transports.migrated_recover import recover_clip
@@ -69,6 +70,7 @@ from gflow_cli.errors import (
     CreditCapExceededError,
     DataStoreError,
     FlowApiError,
+    FlowHostMigratedError,
     GFlowError,
     MediaDownloadError,
     TaskCancelledError,
@@ -137,6 +139,30 @@ class _BriefSyncCache:
     signature: _CardSetSignature | None = None
 
 
+def _effective_cards(
+    global_cards: tuple[ManifestCard, ...], scene_inst: SceneInstructions | None
+) -> tuple[dict[str, ManifestCard], _CardSetSignature]:
+    """The card set a scene syncs (global cards, its disables and overrides) and its
+    signature."""
+    cards_map: dict[str, ManifestCard] = {c.title.casefold(): c for c in global_cards}
+    if scene_inst is not None:
+        for title in scene_inst.disable:
+            key = title.casefold()
+            if key in cards_map:
+                cards_map[key] = ManifestCard(
+                    title=cards_map[key].title,
+                    text=cards_map[key].text,
+                    ref=cards_map[key].ref,
+                    enabled=False,
+                )
+        for c in scene_inst.card:
+            cards_map[c.title.casefold()] = c
+    signature: _CardSetSignature = tuple(
+        (mc.title, mc.text, tuple(mc.ref), mc.enabled) for _, mc in sorted(cards_map.items())
+    )
+    return cards_map, signature
+
+
 async def _sync_scene_instructions(
     client: FlowApiClient,
     project_id: str,
@@ -154,30 +180,10 @@ async def _sync_scene_instructions(
     ``cache`` skips the fetch/upload/PATCH when the effective set is byte-for-byte
     the set the previous scene already synced.
     """
-    cards_map: dict[str, ManifestCard] = {c.title.casefold(): c for c in global_cards}
-
-    if scene_inst is not None:
-        for title in scene_inst.disable:
-            key = title.casefold()
-            if key in cards_map:
-                cards_map[key] = ManifestCard(
-                    title=cards_map[key].title,
-                    text=cards_map[key].text,
-                    ref=cards_map[key].ref,
-                    enabled=False,
-                )
-        for c in scene_inst.card:
-            cards_map[c.title.casefold()] = c
-
-    if not cards_map:
-        return
-
-    # Skip the network work when this scene's brief is identical to the last synced
-    # one. Computed before any I/O so an unchanged set costs nothing.
-    desired_sig: _CardSetSignature = tuple(
-        (mc.title, mc.text, tuple(mc.ref), mc.enabled) for _, mc in sorted(cards_map.items())
-    )
-    if desired_sig == cache.signature:
+    cards_map, desired_sig = _effective_cards(global_cards, scene_inst)
+    # Skip the network work when this scene's brief is empty or identical to the last
+    # synced one. Computed before any I/O so an unchanged set costs nothing.
+    if not cards_map or desired_sig == cache.signature:
         return
 
     # Read-modify-write: fetch first to preserve each card's stable server id.
@@ -854,6 +860,23 @@ async def _run_movie(
             visibility=visibility,
             measured_ui_surface=plain and visibility is BrowserVisibility.HEADLESS,
         ) as client:
+            context = MovieRunContext(
+                manifest=manifest,
+                state=state,
+                state_path=state_path,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                out_dir=out_dir,
+                # One memo for the whole run so scenes sharing a brief sync it once.
+                brief_cache=_BriefSyncCache(),
+                budget=budget,
+                errors=errors,
+                run_media_ids=run_media_ids,
+                regenerated=regenerated,
+                on_checkpoint=on_checkpoint,
+            )
+            if _manifest_needs_instruction_sync(manifest, state):
+                await _refuse_instructions_and_recover_billed(client, context, settings.flow_host)
             # ------------------------------------------------------------------
             # Phase 1: Characters — create native (entity-identity) characters.
             # text-identity characters need no creation; they are folded into
@@ -874,21 +897,6 @@ async def _run_movie(
             # ------------------------------------------------------------------
             # Scenes — one scene = one clip = one generation
             # ------------------------------------------------------------------
-            context = MovieRunContext(
-                manifest=manifest,
-                state=state,
-                state_path=state_path,
-                profile_name=profile_name,
-                profile_dir=profile_dir,
-                out_dir=out_dir,
-                # One memo for the whole run so scenes sharing a brief sync it once.
-                brief_cache=_BriefSyncCache(),
-                budget=budget,
-                errors=errors,
-                run_media_ids=run_media_ids,
-                regenerated=regenerated,
-                on_checkpoint=on_checkpoint,
-            )
             await _run_scenes(client, recorder, context, continue_on_error=continue_on_error)
 
     finally:
@@ -955,12 +963,20 @@ async def _run_scenes(
     try:
         await _generate_scenes(client, recorder, context, continue_on_error)
     except Exception:
-        try:
-            await _fetch_billed_clips(client, to_fetch, context)
-        except Exception as fetch_exc:  # noqa: BLE001 - the run's own error is the one to report
-            log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
+        await _fetch_billed_after_stop(client, to_fetch, context)
         raise
     await _fetch_billed_clips(client, to_fetch, context)
+
+
+async def _fetch_billed_after_stop(
+    client: FlowApiClient, to_fetch: list[tuple[Scene, SceneState]], context: MovieRunContext
+) -> None:
+    """Fetch billed clips while the run's stop error propagates; that error is the one
+    reported, so a failed fetch is only logged."""
+    try:
+        await _fetch_billed_clips(client, to_fetch, context)
+    except Exception as fetch_exc:  # noqa: BLE001 - the run's own error is the one to report
+        log.warning("movie.refetch_after_stop_failed", error_class=type(fetch_exc).__name__)
 
 
 def _billed_clips_to_fetch(context: MovieRunContext) -> list[tuple[Scene, SceneState]]:
@@ -996,25 +1012,33 @@ async def _fetch_billed_clips(
 def _handled_before(scene: Scene, scene_state: SceneState, context: MovieRunContext) -> bool:
     """True when an earlier run already settled this scene (delivered, to be fetched, or sent
     without an answer); False when it must be generated, including a changed prompt."""
-    if scene_state.status == "submitted":
-        return True  # Flow accepted it in a run that stopped: fetched, never re-submitted
+    if not _scene_settled(context.manifest, scene, scene_state):
+        if scene_state.status == "completed":
+            _say(f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating.")
+            context.regenerated.append(scene.id)
+        return False
     if scene_state.status == "submitting":
         _say(
             f"  [yellow]Scene {scene.id!r} — sent to Flow in a run that stopped before Flow "
             "answered; not sent again.[/yellow] Check the Flow project; give the scene a "
             "new id to generate it again."
         )
-        return True
-    if scene_state.status != "completed":
-        return False
-    manifest = context.manifest
-    if scene_state.is_stale_for(compose_prompt(manifest.style, scene, manifest.characters)):
-        _say(f"  Scene {scene.id!r} — prompt/style changed since last run; regenerating.")
-        context.regenerated.append(scene.id)
-        return False
-    if not needs_fetch(scene_state):
+    elif scene_state.status == "completed" and not needs_fetch(scene_state):
         _say(f"  [dim]Scene {scene.id!r} — already generated, skipping.[/dim]")
     return True
+
+
+def _scene_settled(manifest: MovieManifest, scene: Scene, scene_state: SceneState | None) -> bool:
+    """True when an earlier run settled the scene, so this run never generates it: Flow
+    accepted it (``submitted``), it was sent without an answer (``submitting``, never sent
+    again), or it completed with an unchanged prompt."""
+    if scene_state is None:
+        return False
+    if scene_state.status in ("submitted", "submitting"):
+        return True
+    return scene_state.status == "completed" and not scene_state.is_stale_for(
+        compose_prompt(manifest.style, scene, manifest.characters)
+    )
 
 
 async def _generate_scenes(
@@ -1151,6 +1175,8 @@ async def _create_character(
             label = f"slot{slot}"
         path_display = p or "(unavailable)"
         _say(f"    {label}: {path_display}")
+    for warning in result.warnings:
+        _say(f"    [yellow]{escape(describe_result_warning(warning))}[/yellow]")
 
 
 def _resolve_entities(
@@ -1280,6 +1306,89 @@ def uses_cards_or_face_prompts(manifest: MovieManifest) -> bool:
         or any(s.instructions for s in manifest.scenes)
         or any(c.face_prompt for c in manifest.characters.values())
     )
+
+
+def _pending_scenes(manifest: MovieManifest, state: MovieState) -> list[Scene]:
+    """Scenes that will reach ``_run_one_scene`` (not skipped by ``_handled_before``)."""
+    return [s for s in manifest.scenes if not _scene_settled(manifest, s, state.scenes.get(s.id))]
+
+
+def _manifest_needs_instruction_sync(manifest: MovieManifest, state: MovieState) -> bool:
+    """True when at least one unskipped scene will sync non-empty instruction cards."""
+    return any(
+        _effective_cards(manifest.instructions, s.instructions)[0]
+        for s in _pending_scenes(manifest, state)
+    )
+
+
+def _prefers_migrated(manifest: MovieManifest, scene: Scene) -> bool:
+    """True when an ``auto`` run sends this scene to flow.google.com."""
+    from gflow_cli.api.transports._mc_common import migrated_can_serve  # noqa: PLC0415
+
+    entity_names = _resolve_entity_names(scene, manifest)
+    try:
+        req = _scene_request(
+            scene,
+            compose_prompt(manifest.style, scene, manifest.characters),
+            reference_entities=entity_names,
+            reference_entity_names=entity_names,
+        )
+    except ValueError:
+        return False  # the scene fails on its own when it runs, and switches nothing
+    return migrated_can_serve(req, manifest.project)
+
+
+def _card_sync_after_switch(
+    manifest: MovieManifest, state: MovieState, synced: _CardSetSignature | None
+) -> bool:
+    """True when a pending scene syncs its cards after an EARLIER pending scene would switch
+    an ``auto`` run to flow.google.com. ``synced`` is the run's ``_BriefSyncCache``
+    signature: a scene whose set is already synced sends no card request."""
+    switched = False
+    for scene in _pending_scenes(manifest, state):
+        cards, signature = _effective_cards(manifest.instructions, scene.instructions)
+        if cards and signature != synced:
+            if switched:
+                return True
+            synced = signature
+        switched = switched or _prefers_migrated(manifest, scene)
+    return False
+
+
+def _check_movie_instructions_host(
+    client: FlowApiClient, context: MovieRunContext, flow_host: str
+) -> None:
+    """Refuse with exit 36 before characters or scene 1 if cards hit a migrated session."""
+    require_labs_instructions(client, route="projectInitialData")
+    if flow_host == "labs.google":
+        return  # pinned: no scene switches the run to flow.google.com
+    if client.served_route(prefer_migrated=True) in ("migrated", "blocked") and (
+        _card_sync_after_switch(context.manifest, context.state, context.brief_cache.signature)
+    ):
+        raise FlowHostMigratedError(
+            detail=(
+                "gflow cannot drive instruction cards on flow.google.com yet (#639, #1812), "
+                "and an earlier pending scene in this manifest would switch the session "
+                "from labs.google to flow.google.com before instruction sync runs."
+            ),
+            remediation_hint=(
+                "Remove instruction cards (put the guidance in prompt text), or set "
+                "GFLOW_CLI_FLOW_HOST=labs.google if Flow still serves this account labs."
+            ),
+            route="projectInitialData",
+            charged="no",
+        )
+
+
+async def _refuse_instructions_and_recover_billed(
+    client: FlowApiClient, context: MovieRunContext, flow_host: str
+) -> None:
+    """Refuse unported instruction sync, still fetching already-billed clips missing on disk."""
+    try:
+        _check_movie_instructions_host(client, context, flow_host)
+    except FlowHostMigratedError:
+        await _fetch_billed_after_stop(client, _billed_clips_to_fetch(context), context)
+        raise
 
 
 def _plain_movie(manifest: MovieManifest) -> bool:

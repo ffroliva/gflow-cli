@@ -9,6 +9,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Nano Banana 3 (`nano3` / `nano-3`, `BELUGA_THINKING_MED`, catalog family `paper_volcano`)
+  image model support ([#1922](https://github.com/ffroliva/gflow-cli/issues/1922)).**
+  Adds `Model.BELUGA_THINKING_MED`, the `paper_volcano` `HTrJv` catalog mapping, UI picker
+  matchers/selectors (`Nano Banana 3`), `ALLOWED_MODELS` (`nano3`, `nano-3`), `gflow models`,
+  MCP `gflow_generate_image`, and OpenAI `GET /v1/models` (`nano3`, live-measured
+  14-reference cap on `flow.google.com` where Flow's composer silently drops a 15th on
+  `ogiZ0b` and `gflow` refuses >14 pre-submit, plus 14-image `POST /v1/images/edits`). Measured live on `flow.google.com`: 9:16 count-1
+  text-to-image (returned 1530x2720) and one cross-project `--ref` (9:16, count 1) route over
+  direct HTTP (`ogiZ0b`), while other aspects, counts above 1, local references, thinking
+  levels, and character references route through Flow's UI.
+
+- **`character create --face-prompt` accepts `--format-prompt` and `--locale` on
+  flow.google.com ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)).** Flow's
+  editor rewrites each prompt when formatting is requested, and the locale selects its
+  language through the `hl` URL parameter. The MCP twin `gflow_character_create` exposes
+  `format_prompt` and `locale`. Nano Banana Pro is not offered in the measured editor, so
+  `--model nanopro` remains refused before generation (exit 36).
+- **`docs/USAGE.md` states how Flow's composer handles start and end frames of different shapes
+  ([#1603](https://github.com/ffroliva/gflow-cli/issues/1603)).** Measured on flow.google.com
+  with every submit aborted in the browser: a portrait start with a landscape end, two portrait
+  frames of different resolutions, and frames whose ratio differs from `--aspect` bound in the
+  tested cases, and no warning element appeared; the submit body carries the selected aspect code
+  and a centre crop for each frame whose ratio differs from it. Flow's server-side acceptance of such a pair is unmeasured.
+  The spike is `scripts/dev/spike_1603_frame_aspects.py`.
+
+- **A re-runnable count of the requests each command sends to Flow
+  ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
+  runs commands in fresh processes and counts Flow requests by RPC id and route (gflow's direct
+  requests apart from the browser's). The counts and the resulting decision, to keep the
+  per-read caches under one set of rules rather than add a shared cache port, are recorded in
+  [ARCHITECTURE § Flow reads per command](docs/ARCHITECTURE.md#flow-reads-per-command-and-the-read-caches).
+  No command behaviour changes.
+- **`image i2i --ref <media uuid>` sends more reference shapes over direct HTTP on
+  flow.google.com ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** A catalogued
+  image in the target project with no stored caption goes direct with the stand-in chip
+  caption `image`, instead of exiting 36, whether or not its downloaded file is kept. One
+  image reference from another project with `nano2-lite` or `nano-pro` (9:16, count 1) goes
+  direct. With `nano2`, 9:16 and count 1, 2 to 4 distinct captioned references go direct:
+  images in the project with no local file kept, images from another project, or both (an
+  in-project image whose downloaded file is kept takes the composer, which refuses an image
+  from another project beside it). An uncaptioned reference goes direct alone only. A request whose only route is direct (an image from
+  another project, or one with no caption) stops with exit 11 naming the cause when direct
+  HTTP cannot start, instead of exiting 36. Each shape was measured with a live request whose
+  result shows the references. Other shapes keep their previous route: more than 4
+  references, the same reference twice, several with count above 1, another aspect or another
+  model, and `nano2-lite`/`nano-pro` with an image already in the project; the exit-36 reason
+  now says the reference was not sent over direct HTTP. Local `--ref` files keep their route: a
+  request with several references that includes a local file stays on the composer, and the
+  headless upload applies to one file with `nano2` only. MCP `gflow_generate_image` `reference_images` follows
+  the same routing.
+- **`gflow auth accept-upload-terms`: the account owner records Flow's video upload terms
+  in a profile ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** Flow keeps the
+  one-time video upload-rights acceptance in the browser profile, and gflow never accepts it
+  on its own. The command writes the acceptance where Flow reads it and checks it survives a
+  reload, so later `video extend` and `video edit` uploads of local files on that profile
+  proceed unattended. It runs only in a terminal, with the profile name typed back; it has no
+  `--yes`, no `--json` and no MCP twin, because the affirmation is the account owner's. It
+  opens Chrome headed. An existing acceptance is reported and never cleared.
+- **`data sync --names` backfills captions and presence on flow.google.com.** After the project
+  titles, the command now names nameless catalog rows and ghost-marks media Flow no longer
+  lists, as the labs sync does, by reading each project's own listing (`Zzl0ze`) directly with
+  no browser, one credit-free call per project. The "not synced" warning is gone; `--json`
+  reports `mode: "titles_and_media"`, `media_route: "project_contents_wire"` and the labs sync's
+  counts, and `--project`, `--limit`, `--since` and `--max-projects` scope that sweep. A
+  project deleted in Flow is skipped and counted (`projects_gone`), and a listing gflow cannot
+  prove complete writes captions but sets no ghost marks (`incomplete_projects`); both print a
+  warning. When the sweep fails after the titles were written, the `--json` error carries what
+  was written in `sync_report`. The command stays CLI-only, as before
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).
+- **`image i2i --ref <uuid>` from another project on flow.google.com.** One image UUID that
+  the catalog records in another project, or that gflow never catalogued, no longer exits 36:
+  with the default `nano2` model and no other reference it is sent by its media id over
+  direct HTTP (a headless browser mints the token), whatever project holds the image. The
+  MCP `gflow_generate_image(reference_images=[uuid])` twin follows the same route. An id
+  Flow does not find on the account now ends with exit 32 (`ReferenceNotFoundError`,
+  `next_action: fix_input`; measured, the project gained no image) instead of exit 6 with
+  `next_action: reconcile`. A catalogued video UUID passed as an image
+  reference is refused before anything is sent (CLI exit 2, MCP 400). When the direct
+  route cannot start (a proxy, a signed-out session), the run names that cause (exit 11)
+  instead of falling back to a UI path that cannot select the image. Other models,
+  several references, mixed local/UUID references, and an image in the same `--project`
+  with no stored caption still exit 36 (#933).
+
+- **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
+  flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
+  generates the face (and, with `--body-prompt`, the body) in Flow's character editor, then
+  sets the name, personality and voice. Image quota, no credits. `--model nanopro`,
+  `--format-prompt` and `--locale` are not driven there yet and exit 36 before anything is
+  created. The MCP tool `gflow_character_create` takes `face_prompt` and `body_prompt`
+  (refused under `GFLOW_MCP_NO_SPEND`); the CLI's `--model`, `--format-prompt` and `--locale`
+  stay CLI-only ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587), progress on
+  [#691](https://github.com/ffroliva/gflow-cli/issues/691)).
+- **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
+  to make a talking-avatar video: a character with a voice, three reference-to-video takes from
+  three camera angles, a lip-sync check per take, `gflow video assemble` to join them and
+  optional TV graphics from a Remotion composition. The README links the resulting video
+  ([#1859](https://github.com/ffroliva/gflow-cli/pull/1859)).
 - **`gflow_list_tools` reports `requires_env`.** Each tool lists the settings it names, as
   `gflow tools list --json` does, so an agent can tell that a tool needing an LLM endpoint
   (`GFLOW_CLI_LLM_API_KEY`, or a non-default `GFLOW_CLI_LLM_BASE_URL` alone) hands back the original prompt
@@ -19,6 +116,149 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
   (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
   stays 1.
+
+### Changed
+
+- **An upload that failed without Flow refusing the file no longer says `next_action:
+  "fix_input"` ([#1914](https://github.com/ffroliva/gflow-cli/issues/1914)).** On
+  flow.google.com, `MediaUploadRejectedError` (exit 27, `charged: "no"`) now names the action
+  its cause needs. An upload request that left the page and got no reply in time, and a reply
+  that carries no media id gflow can bind (an image reply with no id or with the project's id
+  first, a video reply with no `mediaId`/`workflowId`), read `next_action: "reconcile"` with
+  `retryable: false`, because Flow may already hold the file: check the project for it; a copy
+  found there is not in the local catalog, so re-running is the simple path: it uploads the
+  file again, and the earlier copy can be removed in Flow. A timeout where no upload request
+  left the page and no dialog is shown reads `next_action: "retry"` with `retryable: true` and
+  a plain re-run hint; only a shown dialog counts, since Flow's working surfaces carry the
+  dialog role while hidden. When a dialog was already shown before the file was chosen, the
+  error reads `next_action: "fix_input"` and says to close that dialog by hand; when it is
+  Flow's own consent element, it is exit 46 with `next_action: "consent"`. A dialog other than
+  Flow's consent element that opens and holds the upload stays exit 27 and reads
+  `next_action: "none"` with a hint to read the dialog, because `gflow auth accept-upload-terms`
+  cannot clear an error, quota or re-login dialog; this also applies to `character create`'s
+  portrait upload. A `maseQ` error frame reads by its reasons first, across every frame: Flow's
+  bot-check refusal (`PUBLIC_ERROR_UNUSUAL_ACTIVITY`) now exits 10 with the `WafRejectionError`
+  a refused submit gets (`charged: "no"`, `wait`) instead of exit 27, and a content-safety
+  reason exits 5 with `ContentPolicyError`. Then by its gRPC code: `INVALID_ARGUMENT` keeps
+  `fix_input`; `PERMISSION_DENIED` reads `none` and `UNAUTHENTICATED` is `AuthExpiredError`
+  (`reauth`), both refused before any write; an exhausted quota reads `retry_after`; any other
+  code, internal and unavailable included, reads `reconcile`, because the frame answered a
+  request that carried the file and such a code can follow a committed write. An HTTP error
+  from the upload endpoint reads by its status: a 5xx reads `reconcile` for the same reason,
+  a 429 reads `retry_after`, a 401 is `AuthExpiredError` (`reauth`), and any other 4xx is Flow
+  refusing the file and keeps `fix_input`, with a video-specific hint for a video. Only a
+  refusal of the file advises changing it; #719 ruled out re-encoding for the other causes. A
+  content-safety refusal of an upload says to use a different image, not to shorten a prompt.
+  The timeout, HTTP-error, unbound-reply and error-frame errors name the upload as
+  `(upload="<name>")`, JSON-quoted; a video is named by the stem of the file sent, and its hint
+  says an earlier clip with the same name does not count. Apart from the bot-check,
+  content-safety, signed-out and consent-element cases, the exit
+  code does not change, and the CLI `--json` envelope and the MCP queued task carry the same
+  values.
+  `tests/e2e/test_upload_next_action_bdd.py` provokes the causes on Flow's real editor: for an
+  image, the chooser handed nothing, the reply to a sent upload withheld, and Flow's real 200
+  reply altered (ids removed, or the project id first), and for the withheld and id-less rows it
+  finds the named upload in the project; for a video, the reply withheld and the real 200 reply
+  with its ids removed, and the chooser handed nothing.
+
+- **The MCP `wait=false` e2e test checks the `wait` description over the wire
+  ([#481](https://github.com/ffroliva/gflow-cli/issues/481)).** Through a real `gflow mcp run`,
+  a new zero-cost scenario asserts that `tools/list` describes `wait` on `gflow_generate_image`
+  and `gflow_generate_video`, against the same phrases as the offline schema test (now shared in
+  `tests/mcp/_wait_contract.py`) and with default `true`. The completing `wait=false` job must
+  return its pending handle within 10 seconds, and generates into `GFLOW_CLI_E2E_PROJECT` when
+  set instead of creating a project; the mid-job close scenario still creates one, so the job is
+  running when the client closes. No product behaviour changed.
+
+- **KNOWN_ISSUES records a measured run of an image from another project used as a video
+  frame.** On flow.google.com the Frames picker opens on the current project, and its project
+  selector lists another project's images; choosing one binds it without a copy or an upload
+  (only the `as29s` read is sent), and the app's `eb1hJf` submit names that image's media id with
+  the target project. Flow accepted that submit in one run on one account (2026-12-08, Veo 3.1
+  Lite, 10 credits as quoted) and generated a clip whose first frame is the other project's
+  image. No copy or import action was observed on the screens opened: the grid tile overflow
+  menu, the asset page and its share dialog. Measured with
+  `scripts/dev/spike_1602_cross_project_frames.py`: it aborts every submit except at most one
+  named one (`--allow-one-submit`), and from the click on the other project's image onward also every write (the project-selector switch before it runs with only submits blocked). gflow
+  still refuses a cross-project frame UUID with exit 36 (#1602).
+
+- **An upload stopped by Flow's upload-rights confirmation now exits 46
+  (`UploadConsentRequiredError`, `next_action: "consent"`), not 27
+  ([#1496](https://github.com/ffroliva/gflow-cli/issues/1496)).** The new class is a
+  `MediaUploadRejectedError` subclass, raised only when `<flow-upload-consent-dialog>` was
+  seen and no upload request left the page; any other dialog stays 27 with `fix_input`.
+  `consent` is a new `next_action` value meaning "ask the account owner"; it is not
+  retryable. Scripts that matched exit 27 for this dialog, and clients that switch on the
+  known `next_action` values, need the new case. The video remediation names the new command.
+- **A direct `gflow video upscale` refused twice as unusual activity now also points to the
+  clip's download options.** On one account whose download menu did not offer the scale, Flow
+  refused every upscale request (about 40, on three clips) with `PUBLIC_ERROR_UNUSUAL_ACTIVITY`,
+  and no new page, new browser process, headed browser or hour of waiting cleared it. The hint
+  (CLI and MCP alike) asks the person to check that the clip's download options offer the scale
+  (naming the default 1080p when no `--scale` was given), then keeps the 30-60 minute cooldown
+  and, when the retry ran headless, `--browser-visibility headed`. Exit code 10,
+  `charged: "no"` and `next_action: "wait"` are unchanged
+  ([#1573](https://github.com/ffroliva/gflow-cli/issues/1573)).
+- **`data sync --names --json` on flow.google.com reports `mode: "titles_and_media"`** instead
+  of `mode: "titles"`, since it now syncs captions and presence too; a consumer that matched on
+  `"titles"` must accept the new value
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).
+- **`gflow video upscale` reads with no browser where no token is needed, and routes clips the
+  catalog lacks.** With `GFLOW_CLI_WIRE_READS` on (the default except on macOS; skipped while a
+  proxy is configured), the 270p GIF (`QZasKb`), the 720p original of a 720p clip (`as29s` and
+  a download) and a 1080p, 720p or 4K export Flow already holds (`jwpduf`, `as29s`) are read
+  with the profile's saved cookies before any browser starts; the `--json` and MCP result then
+  report `"visibility": null`. A clip absent from the local catalog, or catalogued without a
+  workflow id or aspect, is resolved from the project's listing (`Zzl0ze`, also read with no
+  browser): its current workflow and its aspect slot, so it takes the direct route instead of
+  the download menu (not at 4K, whose existing-export check keys on an unmeasured id). Anything
+  that needs a token runs the browser path as before; for the reads, any failure, a throttle (HTTP 429, or Flow's in-band code 8) included, runs the browser path, which decides. The MCP tool `gflow_upscale_video` shares the change. Measured on two
+  accounts at 0 credits (`scripts/dev/spike_upscale_browserless_reads.py`). Flow offers no
+  square video (16:9 and 9:16 only, re-measured), so no square clip exists to route
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **`gflow video upscale` goes over direct HTTP at every scale for a catalogued clip.** A clip
+  the local catalog holds with a workflow id and a 16:9 or 9:16 aspect, any model or duration,
+  skips the download menu: 1080p, and 720p of a clip below 720p, send Flow's export request
+  (`p0UkFb`) with a reCAPTCHA token minted in a headless browser; 720p of a 720p clip reads the
+  original and the 270p GIF is read with `QZasKb`, both with no token. The aspect slot comes
+  from the catalog, a 1080p or 720p export Flow already holds is downloaded without a new request, and a
+  read that fails before anything is sent falls back to the menu. Measured at 0 credits per
+  scale except 4K ([spike](docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)).
+  `--scale 4k` goes the same way by decision, not measured (no Ultra account; about 50 credits
+  through the menu): with `GFLOW_CLI_MAX_CREDITS` set it keeps the menu, whose item carries the
+  quote, and a 4K or 720p request Flow refuses before accepting it falls back to the menu; a request
+  Flow accepted is never resent. The MCP tool `gflow_upscale_video` routes the same way
+  ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)).
+- **`gflow image upscale` goes over direct HTTP.** On flow.google.com, `--scale 2k` sends Flow's
+  upscale request (`SPrCad`) with a reCAPTCHA token minted in a headless browser and saves the
+  JPEG its reply carries, instead of clicking the image's download menu in a headed window.
+  Measured three times on each of two accounts at 0 credits; without a token Flow refuses the
+  request. One of the two accounts refuses a headless token for it and accepts a headed one, so
+  under `auto` a refused token is retried once in a headed browser. `--scale 4k` goes the same
+  way by decision, not measured (no Ultra account); a 4K request Flow refuses before upscaling
+  anything (an error frame or an HTTP 4xx), and a request refused as an invalid argument, fall
+  back to the download menu. A 2K request refused with a named reason is exit 22 and a throttle
+  is exit 4, both `charged: no`; any other 2K failure after the send is a free rerun. The saved
+  image's long edge is checked against the scale (2K at least 2000 px, 4K more than 3000 px,
+  [#1894](https://github.com/ffroliva/gflow-cli/issues/1894)). A request that could not be sent
+  falls back to the menu, and one that was sent is never resent; the kill switch, a proxy and labs.google keep the
+  menu. `--json` and the MCP tool `gflow_upscale_image` now report the route taken (`direct` or
+  `ui`) instead of always `ui` ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)).
+- **The short video model aliases `omni` and `flash` select Omni 1.2 Flash.** Flow retires
+  Omni 1.1 Flash on 2026-12-07, so `omni` and `flash` (accepted over MCP `model` and in movie
+  manifests) now resolve to `omni_1_2_flash` instead of `omni_flash`. Omni 1.2 Flash offers
+  3–15 s and is priced differently (a 4 s clip quoted 12 credits against 7 on Omni 1.1 in the
+  2026-11-19 capture); a `max_credits` cap still refuses before submit. `omni-flash` stays the
+  explicit Omni 1.1 name while Flow lists it
+  ([#1379](https://github.com/ffroliva/gflow-cli/issues/1379)).
+- **A failed `gflow auth login --account` leaves the profile refused.** The mismatch now
+  marks the profile, and every command and MCP tool that generates, edits, reads or renews
+  with it exits 38 before reading its cookies or opening a browser, naming the login that
+  repairs it. `gflow auth status` and `gflow_auth_status` report the mark, `gflow doctor`
+  warns about it, and the OpenAI-compatible route answers 409. Only a login that signs in
+  as the required account clears it. Before, the profile stayed usable as the wrong
+  account, which then paid for generations
+  ([#773](https://github.com/ffroliva/gflow-cli/issues/773)).
 
 ### Deprecated
 
@@ -44,14 +284,193 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IncompleteAudio` when the service closes the connection after sending part of the audio;
   it is now retried like the other connection failures instead of ending the command with
   exit 1 ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)).
-- **`gflow data sync --names` on flow.google.com says what it did not sync
-  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** The title sync now always warns
-  (text on stderr, `warnings` in `--json`) that media captions and presence (ghost marks) are not
-  synced on that host yet, after any truncation warning; `--json` `warnings` is therefore
-  non-empty on every flow.google.com title sync. Under `auto`, on a profile with no observed host,
-  a 401 from the labs listing (exit `3`) now gets the hint exit `7` already gives, placed before
-  the sign-in advice: run `gflow credits user --profile NAME` once to record the host. Captions
-  and presence themselves are still not ported.
+- **`video upscale` with no `--scale` continues in the download menu when Flow refuses both
+  direct 1080p attempts as unusual activity
+  ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).** The run used to stop at
+  exit 10, although on the account measured in #1573 the menu did not list 1080p and a
+  smaller scale was available. The menu now exports 720p, else the 270p GIF, and never sends
+  1080p again; a menu offering neither, or a browser that cannot start for the menu (exit 28
+  or 15), keeps the exit-10 refusal and its cooldown hint, with the menu or launch error as
+  its cause. Nothing is charged by the refused attempts. Errors from the menu after a refused
+  default 1080p (#1344) are now chained to that refusal. An explicit `--scale` keeps the exit-10 refusal and its hint. The MCP
+  tool `gflow_upscale_video` without `scale` behaves the same.
+
+- **The nightly canary names the tests it skipped for want of a project
+  ([#1904](https://github.com/ffroliva/gflow-cli/issues/1904)).** A canary scheduled without
+  `register_task.ps1 -Project` skipped every project-gated test in its tier each night,
+  among them the selector drift check and the `data sync --names` captions test, and the
+  published summary showed only a skip count. When no project is given, each canary comment
+  now lists those tests under
+  **Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**, and
+  `-Project` runs the pinned captions test in a separate short run; the main tier never gets
+  it. That run has its own timeout and JUnit report, and its counts and failures are merged
+  into the canary result. The captions test fails, rather than skips, when its project lists no named media or Flow returns the listing
+  incomplete. The project id stays machine-local, in the scheduled task's arguments;
+  `docs/E2E_TESTING.md` documents it.
+
+- **Flow's "What's new" changelog dialog no longer blocks uploads and other clicks on
+  flow.google.com ([#1933](https://github.com/ffroliva/gflow-cli/issues/1933)).** Flow shows
+  the dialog once per account for each release, and it can open after the editor is ready,
+  after the one-shot dismissal has looked. Its backdrop then took the click on the toolbar
+  Add media button, and `image upload --project`, `image i2i --ref <file>` and the local-file
+  video attach uploads timed out before any upload started. The page-life guard that closes
+  the bonus-credit promo (#1641) now also dismisses the changelog whenever it covers a click,
+  through the dialog's initial-focus button and never through its other button, which opens
+  the changelog list and leaves the project.
+- **`gflow movie run` with entity characters reads each generated image's media id on
+  flow.google.com ([#1811](https://github.com/ffroliva/gflow-cli/issues/1811)).** The
+  character saga (`movie run` with `identity = "entity"` characters, and `gflow character create
+  --face-prompt` on labs.google) recovers a slot's ids after the labs capture times out. It read
+  each workflow's media id only from the labs project listing, which answers 404 on an account
+  served flow.google.com, so the body slot came back with an empty media id and no local file,
+  silently. When the labs listing refuses (401/404 under `auto`), or under
+  `GFLOW_CLI_FLOW_HOST=flow.google.com`, the id is now read from flow.google.com's project read
+  (`Zzl0ze`), whose items carry each workflow's primary media id; a workflow not listed yet is
+  read again every 5 s for up to 90 s, the character editor's own settle window (the body slot; the face slot reads once and then takes the character's thumbnail, and a reply large enough to be a capped first page is not read again). If no read yields the id, the slot produces a
+  `character_media_unread` warning naming the slot (`face` or `body`) and its workflow id:
+  `movie run` prints it under the character, and `character create` prints it in yellow (on
+  stderr with `-o id`) and lists it in `warnings` under `--json`. A resumed run repeats the
+  warning for a slot recorded without a media id; it does not read the id again. The miss is logged with the project and workflow, and an
+  empty media id is no longer sent to Flow's workflow commit, which would have cleared the id
+  Flow had already set. `gflow character create` on flow.google.com builds the character in
+  Flow's character editor and does not take this path.
+- **A direct image request with several references is built as Flow builds it
+  ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)).** The prompt document now holds
+  one chip per reference with a two-space text run between them, as Flow's own two-reference
+  submit does; a single chip holding every reference was refused by Flow (rpc error 3). No
+  release sent such a request, because the route allowed one reference only.
+
+- **`video upscale` no longer exports the pre-extension version of a clip whose catalog row
+  predates an extension in Flow, while the project listing is readable, and never spends 4K
+  credits on a workflow the listing did not confirm
+  ([#1900](https://github.com/ffroliva/gflow-cli/issues/1900)).** A local catalog row written
+  before the clip was extended names the earlier workflow, and the upscale used it in
+  preference to the project listing. The listing (`Zzl0ze`) is now read before routing
+  whenever the direct read is available: its current workflow wins over the catalog row, and
+  it fills a catalogued clip's missing aspect. A 4K upscale (it spends credits) keeps the
+  download menu unless the listing confirms the catalog row: when the listing names a newer
+  workflow or another aspect, cannot be read, or the direct read is off
+  (`GFLOW_CLI_WIRE_READS=0`; off by default on macOS). A newer workflow the listing names but
+  cannot route (not a video, or an unmeasured aspect) goes to the download menu at every
+  scale. Below 4K, when the listing cannot be read (a throttle included), names the catalogued
+  workflow without a routable record, or the direct read is off, the catalog row still routes
+  the upscale, with no browser for the token-free reads, and can still name the pre-extension
+  workflow; with a proxy configured no clip goes direct. Every direct upscale now reads the
+  listing first, which shares Flow's throttle window. CLI and MCP share the change.
+- **A new project whose projects page does not load in time is a typed, retryable timeout, not
+  an unexpected error ([#1892](https://github.com/ffroliva/gflow-cli/issues/1892)).** Creating
+  a project on flow.google.com (any `--project-name` run, or a generation with no `--project`)
+  let the browser's navigation timeout escape as a bare `TimeoutError`: exit 1, "Unexpected
+  error", no problem details. It is now `TransportTimeoutError` (exit 9, or 44 under
+  `GFLOW_CLI_EXIT_CODES=2`) with `charged: "no"` and `next_action: "retry"`, because Create was
+  never clicked and nothing exists to reconcile.
+- **The known issue "An upload request leaves the page and Flow never answers" names the
+  uploads it still affects ([#719](https://github.com/ffroliva/gflow-cli/issues/719)).** Under
+  the default transport (since v0.108.0), `image upload --project`, an `image i2i --ref` file and
+  the start frame of an i2v request sent direct go up as one direct `maseQ` request, so the page
+  cannot lose their reply. The entry stays open for the uploads the page still sends: most i2v
+  frames, the `video r2v`, `video edit` and `video extend --ref` references, local video sources,
+  `character create --image`, and the toolbar fallback. It records a re-measurement (35 of 35
+  answered, 12 through the toolbar, none on the i2v or r2v surfaces) and a workaround for i2v
+  frames: upload with `image upload --project` and pass the id.
+- **A blank body prompt no longer spends image quota.** `gflow character create --body-prompt`
+  with an empty or whitespace-only value now exits 2 before anything is created, and the MCP
+  tool `gflow_character_create` refuses a blank `body_prompt` as "Invalid Character Source",
+  as both already did for a blank face prompt. Before, on flow.google.com, the face was
+  generated and the blank body request was sent to Flow
+  ([#691](https://github.com/ffroliva/gflow-cli/issues/691)).
+- **Video upscale e2e tests no longer depend on each other's Flow state
+  ([#1891](https://github.com/ffroliva/gflow-cli/issues/1891)).** A clip Flow already holds a
+  1080p export for lists 1080p in its download menu, and the direct 1080p tests leave such
+  exports on the newest Omni 1.2 Flash clips. The unlisted-scale test now tries successful
+  clips oldest first, passes over a stored export, fails on a fresh 1080p render (the Flow
+  change it exists to catch) and checks the balance is unchanged. The refusal-contract test
+  keeps only successful clips and passes over a disabled download control or menu item, now
+  that #1868 reports the former as exit 23. The direct upscale tests report each candidate's
+  problem detail. No product behaviour changed.
+- **The character Trash e2e test restores its character while Flow's promo is open
+  ([#1898](https://github.com/ffroliva/gflow-cli/issues/1898)).** The test's restore step
+  opened the project Trash without the promo guard, so the bonus-credit promo's backdrop took
+  the hover on the character tile and the test failed. `gflow character rm` itself already
+  closes the promo through the character editor's overlay check; no user-facing behaviour
+  changes.
+- **A project rename no longer waits 120 s and exits 7 when Flow drops the typed title
+  ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** On flow.google.com, when Flow's
+  bonus-credit promo appears between typing the title and pressing Enter, the promo and its
+  close take focus from the title field. Flow then reverts the edit, so Enter sends no rename
+  request. gflow waited 120 s for a reply that could not come, then exited 7 (`o8DA4 request
+  sent: no`). `gflow project create --name` and the commands that create a titled project could
+  also report Flow's default title instead of the requested one. gflow now watches for the
+  rename request after Enter. If none leaves the page within 2 s, it closes the promo and types
+  the title again, for up to three attempts. It never types again once a request has left. If
+  no attempt sends a request, gflow reads the saved title back at once instead of waiting
+  120 s. This affects `gflow project create` and `gflow project
+  rename`, their MCP twins, and the commands that create a project for a generation.
+- **A crashed nightly canary run no longer resets the failure streak
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** A RED whose pytest process
+  crashed records no failing test, and it overwrote the previous night's failure fingerprint
+  with an empty one, so the next red could not say whether its failing set had changed. Such a
+  run now leaves the streak state untouched, as AUTH-EXPIRED and DEFERRED runs already do.
+- **A profile lock no longer hides a real canary failure
+  ([#559](https://github.com/ffroliva/gflow-cli/issues/559)).** One test that stopped at a
+  profile precondition (a held profile lock, an engine downgrade) used to turn the whole run
+  `DEFERRED`, so failures beside it that had reached Flow went unreported. Each failing test is
+  now judged on its own traceback: the run is `DEFERRED` only when every failure is a
+  precondition, otherwise it is classified on the others, which the report lists under
+  **Failing**, with the precondition ones under **Not run (profile precondition)**. Such a
+  run, and an AUTH-EXPIRED one, leaves the failure streak untouched: neither can say whether
+  the failing set changed. The auth probe reads `gflow auth status` exit 11 (a held profile
+  lock or another configuration error) as no verdict instead of an expired session, so a run
+  whose profile is locked is `DEFERRED` before any test starts, and a locked probe after the
+  run no longer turns a RED into AUTH-EXPIRED.
+- **Instruction cards on flow.google.com are refused with exit 36 instead of a wire-format
+  error ([#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).** On an account served
+  flow.google.com, gflow cannot drive instruction cards yet. `gflow instructions`, its
+  `gflow_instructions_*` MCP twins and a `gflow movie run` whose remaining scenes carry cards
+  now stop with exit 36 (`charged: no`, `next_action: none`) before any card read, image
+  upload, character creation or scene submission. They used to fail with exit 7 where they
+  read the cards (a 404) and with exit 3 where they wrote them (`toggle-mode`, `apply`: no
+  labs.google session token). A stopped `movie run` still downloads clips Flow already billed
+  that are missing on disk.
+- **A direct generation into a `--project` id Flow will not open exits `11` again
+  ([#1864](https://github.com/ffroliva/gflow-cli/issues/1864)).** Since v0.108.0 the direct route
+  (image, video, upload, 1080p upscale; CLI and MCP) sent its request without loading the project
+  page, so the `/404?reason=project` refusal (#974) never ran and Flow accepted a generation into
+  a nonexistent project. The direct route now sends Flow's own project read (`ngNC2`) before any
+  reCAPTCHA mint, and an in-band NOT_FOUND raises `ConfigurationError` (exit `11`, not retryable)
+  with the #974 remediation hint; nothing is minted or sent. A read that fails or answers anything
+  else leaves the request to Flow, as before. A project read as found is not read again in the
+  same process.
+- **`gflow video upscale` and `gflow image upscale` on flow.google.com end with exit 23 when a
+  control does not respond ([#1868](https://github.com/ffroliva/gflow-cli/issues/1868)).** A
+  download button or grid tile that Flow shows but that does not take a click within 10 s (for
+  example, a clip editor that has not finished loading) raised a raw Playwright timeout and exit 1.
+  It now raises `UiSelectorDriftError` (exit 23, `charged: no`, `next_action: retry`), whose remediation says nothing was
+  submitted and the command can be re-run.
+- **The browser transport closes Flow's bonus-credit promo before opening a new project
+  ([#1866](https://github.com/ffroliva/gflow-cli/issues/1866), [#1865](https://github.com/ffroliva/gflow-cli/issues/1865)).**
+  On an account Flow shows the promo, its backdrop took the "New project" click and the run
+  failed with `Could not find 'New project' CTA` (`image batch`, and image and video runs routed
+  through the browser editor). The editor entry and the character editor entry now install the
+  same promo guard the flow.google.com composer uses, which closes the promo through its close
+  control and never claims or declines it. A "New project" click that fails now logs a warning
+  that names the element that took the click. The credits
+  e2e test closes the promo the same way before it opens the account menu.
+- **A lost page reply on flow.google.com says whether the request was sent
+  ([#1867](https://github.com/ffroliva/gflow-cli/issues/1867)).** The `no readable <rpc> reply`
+  timeout detail, including the exit 7 of a project rename whose title could not be read back,
+  now says whether the page sent a request for that RPC and counts the responses it got
+  (`o8DA4 request sent: yes, 0 answered`), so an unsent request, an unanswered one and an
+  unread answer can be told apart; its hint no longer says the rename was sent. The check
+  that withholds `charged: no` once a generation submit has left the page now also sees a
+  submit batched behind another RPC. The cause of the lost rename reply is not yet known; see
+  the [spike](docs/superpowers/spikes/2026-12-07-o8da4-rename-reply.md).
+- **`gflow data sync --names` hints at recording the host after a labs 401
+  ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)).** Under `auto`, on a profile with
+  no observed host, a 401 from the labs listing (exit `3`) now gets the hint exit `7` already
+  gives, placed before the sign-in advice: run `gflow credits user --profile NAME` once to record
+  the host. (A "captions and presence are not synced" warning added in the same cycle was removed
+  when they were ported; see Added.)
 - **An unknown `--tool` no longer reads as a configuration error
   ([#1850](https://github.com/ffroliva/gflow-cli/issues/1850)).** `--tool nope` prints
   `Error: unknown tool 'nope'. Available: ...` without the `Configuration error:` prefix, and
@@ -60,6 +479,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings. `docs/TOOLS.md` lists `image generate`, `video generate` and `video edit` among
   the commands that take `--tool`, and says the spec is checked while options are parsed,
   including under `video chain --dry-run`.
+- **On macOS, gflow's own Chrome launch keeps the saved sign-in readable
+  ([#1787](https://github.com/ffroliva/gflow-cli/issues/1787)).** The bare Chrome that
+  `gflow auth login` falls back to when Playwright cannot drive it now passes `--use-mock-keychain`
+  next to `--password-store=basic`, as Playwright's own launch does, so Chrome does not seal
+  or read the profile's cookies with the macOS Keychain. The manual Chrome steps for the video
+  consent dialog and Google's "Confirm it's you" page name the same flags.
 - **A failed free read no longer asks you to reconcile a charge
   ([#1810](https://github.com/ffroliva/gflow-cli/issues/1810)).** When `gflow data media --check`,
   `gflow data download`, `gflow instructions list`, `gflow character list`, `gflow character show`
@@ -89,6 +514,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   non-reasoning model, naming the tool's own model pin when it has one. A generation that uses `--tool` keeps the
   original prompt and warns on stderr (one fallback notice per process in a quiet batch), and an
   MCP generation reply carries a `prompt_tool_fallback` warning that names the truncation.
+- **Docs: `video edit` of an existing clip is no longer listed as failing on flow.google.com.**
+  The README, `docs/BROWSER_MODES.md` and `docs/OVERVIEW.md` said that editing a clip by media id
+  exits 23. On 2026-12-08 the edit driver (`run_video_edit`, not the CLI command) took the clip
+  editor to its checked `jIps6` request in the $0 e2e (headed) and in a $0 spike (headless), with
+  the submit aborted, on the account and clip of the report; the
+  account's plan does not withhold edit
+  ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)).
 
 ### Upcoming breaking change
 

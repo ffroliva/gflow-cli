@@ -193,9 +193,23 @@ session verifies, the CLI compares the verified email against `--account`
 mismatch — including when no verified email was recorded at all, since an
 identity assertion that cannot read the identity must not pass.
 
-A mismatch means the profile now holds the *other* account's session: re-run
-`gflow auth login --profile <name> --account <email>` while signed in as the
-required account.
+A mismatch means the profile now holds the *other* account's session, so the
+CLI also marks the profile (a `.gflow_account_mismatch` file in its directory
+naming the required account). While the mark is there, every command and MCP
+tool that generates, edits, reads or renews with the profile refuses it with the
+same exit 38 before reading its cookies or opening a browser, so the wrong account
+is never billed. `gflow auth status` and the MCP `gflow_auth_status` report the
+mark (exit 38, the `flow-account-chooser` error) without probing the session, and
+`gflow doctor` warns about it (exit 33). `gflow models` is the one reader that does
+not refuse: it falls back to its saved snapshot or the built-in table, because the
+model catalog does not depend on the account.
+
+Re-run `gflow auth login --profile <name> --account <email>` while signed in as
+the required account. A login clears the mark only once the profile holds the
+account the mark names, or the account a new `--account` asserts; a plain
+`gflow auth login` that signs in as someone else keeps the mark and exits 38 again.
+If the mark cannot be written (a read-only profile directory), the login still
+exits 38.
 
 #### `--browser [auto|chrome|internal]`
 
@@ -407,6 +421,39 @@ gflow auth logout                     # uses resolved default
 gflow auth logout --profile work
 gflow auth logout --profile work --yes  # no confirmation
 ```
+
+### Accepting Flow's video upload terms
+
+```bash
+gflow auth accept-upload-terms --profile work
+```
+
+Before an account's first video upload, Flow asks the account owner to confirm they hold
+the rights to use the video. gflow never accepts that confirmation on its own: when an
+upload meets it, the command stops with exit 46 (`UploadConsentRequiredError`,
+`next_action: "consent"`) and nothing is uploaded or spent.
+
+The account owner records the acceptance once per profile with this command. It must run
+in a terminal (stdin and stdout), prints what is affirmed, and asks for the profile name
+to be typed back; there is no `--yes`, and no MCP tool can run it. It then opens Chrome on
+flow.google.com, headed, and stores the acceptance where Flow keeps it: the
+`flow-video-upload-consent-dismissed` value in the profile's `localStorage`. It reports
+success only after a reload reads the value back.
+
+- It applies to every later video upload by any gflow process on that profile (CLI,
+  `gflow serve`, `gflow mcp run`, agents), with no further prompt.
+- It is tied to the gflow profile, not to the Google account: another profile signed in
+  to the same account needs its own run.
+- It covers video only. The image confirmation follows the Google account; accept it once
+  by uploading an image in Flow.
+- gflow has no command to undo it yet. To undo it by hand, start Chrome with
+  `--user-data-dir=<profile_dir>` (no gflow command using the profile), open
+  flow.google.com, and remove that `localStorage` key in the developer tools.
+- If an upload still stops with exit 46 after the command ran on that profile, Flow has
+  changed where it keeps the acceptance; report it.
+
+Agents must never run this command for the account owner, including through a terminal
+emulator: the acceptance affirms the owner's rights to the content.
 
 ## Profile naming
 

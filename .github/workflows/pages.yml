@@ -11,6 +11,7 @@ on:
       - "llms.txt"
       - "README.md"
       - "sitemap.xml"
+      - "794d0aa51cfb039f0dcadd396703462a.txt"
       - "docs/assets/social/og-image.png"
       - "website/**"
       - ".github/workflows/pages.yml"
@@ -47,6 +48,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html llms.txt sitemap.xml docs/assets/social/og-image.png _site/
+          cp 794d0aa51cfb039f0dcadd396703462a.txt _site/ # IndexNow key, public by design
           tail -n +1 README.md docs/USER_GUIDE.md docs/ERRORS.md > _site/llms-full.txt
           cp -r website/site _site/docs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
@@ -65,3 +67,39 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Notify IndexNow of the site's URLs (best effort)
+        # Tells Bing and the other IndexNow engines what changed. The key is public by design:
+        # IndexNow verifies it by fetching keyLocation. A failure is logged and never fails the
+        # deploy, which has already succeeded by this step.
+        continue-on-error: true
+        env:
+          SITE: https://ffroliva.github.io/gflow-cli
+          INDEXNOW_KEY: 794d0aa51cfb039f0dcadd396703462a
+        run: |
+          python3 - <<'EOF'
+          import json, os, re, urllib.request
+
+          site, key = os.environ["SITE"], os.environ["INDEXNOW_KEY"]
+          headers = {"User-Agent": "gflow-cli-pages-deploy"}
+          try:
+              urls = set()
+              for sitemap in (f"{site}/sitemap.xml", f"{site}/docs/sitemap.xml"):
+                  req = urllib.request.Request(sitemap, headers=headers)
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      urls.update(re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", r.read().decode()))
+              body = {
+                  "host": "ffroliva.github.io",
+                  "key": key,
+                  "keyLocation": f"{site}/{key}.txt",
+                  "urlList": sorted(urls),
+              }
+              req = urllib.request.Request(
+                  "https://api.indexnow.org/indexnow",
+                  data=json.dumps(body).encode(),
+                  headers={**headers, "Content-Type": "application/json; charset=utf-8"},
+              )
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  print(f"IndexNow accepted {len(urls)} URLs: HTTP {r.status}")
+          except Exception as exc:  # best effort: log, never fail the deploy
+              print(f"::warning::IndexNow submission failed: {exc}")
+          EOF

@@ -294,6 +294,14 @@ def _classify_ref(ref: str) -> ImageRef | Path:
     return resolved
 
 
+def _require_image(media_id: str, kind: AssetKind) -> None:
+    """Refuse a catalogued non-image: left untouched it would go direct as an image of
+    another project, a billed submit (#933)."""
+    if kind is not AssetKind.IMAGE:
+        msg = f"--ref {media_id} is a {kind.value} in your catalog, not an image."
+        raise click.UsageError(msg)
+
+
 def _enrich_uuid_refs(
     refs: list[ImageRef], profile_name: str, *, project_id: str | None = None
 ) -> list[ImageRef]:
@@ -324,8 +332,9 @@ def _enrich_uuid_refs(
         except (DataStoreError, OSError) as exc:
             logger.debug("image.ref_enrich_skipped", media_id=ref.name, error=str(exc)[:120])
             return ref
-        if asset is None or asset.kind is not AssetKind.IMAGE:
+        if asset is None:
             return ref
+        _require_image(ref.name, asset.kind)
 
         display_name = ref.display_name
         recorded_name = asset.metadata_json.get("display_name")
@@ -595,7 +604,7 @@ async def _run_upscale(
                 project_id=project_id,
                 scale=scale_label,
                 target=target,
-                route=Route.UI.value,  # an image upscale has no direct route
+                route=client.upscale_route.value,  # the route taken (#1592)
                 visibility=client.visibility.value,
             )
         )

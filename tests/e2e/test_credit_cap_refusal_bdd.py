@@ -132,8 +132,10 @@ def _cli_video(world: dict[str, Any], cap: int) -> None:
     _run_cli_video(world, cap, resolution="360p")
 
 
-@when(parsers.parse("MCP requests an omni-1.2 4-second x1 360p video with max_credits {cap:d}"))
-def _mcp_video(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], cap: int) -> None:
+@when(parsers.parse("MCP requests an {model:S} 4-second x1 360p video with max_credits {cap:d}"))
+def _mcp_video(
+    monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], model: str, cap: int
+) -> None:
     for key, value in world["env"].items():
         monkeypatch.setenv(key, value)
     config.reset_settings()
@@ -142,7 +144,7 @@ def _mcp_video(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], cap: int)
             prompt=_PROMPT,
             mode="t2v",
             aspect="9:16",
-            model="omni-1.2",
+            model=model,
             duration=4,
             resolution="360p",
             count=1,

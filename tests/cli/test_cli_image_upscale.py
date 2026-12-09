@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
+from gflow_cli.api.generation_route import Route
 from gflow_cli.api.image_upscale import TargetResolution
 from gflow_cli.errors import UpscaleUnavailableError
 
@@ -32,6 +33,7 @@ def _mock_client(saved: Path) -> MagicMock:
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=None)
     client.upsample_image = AsyncMock(return_value=saved)
+    client.upscale_route = Route.UI
     return client
 
 
@@ -151,7 +153,8 @@ def test_image_upscale_json_prints_the_mcp_result_shape(runner: CliRunner, tmp_p
     saved = tmp_path / f"{_MEDIA_ID}_2k.png"
     saved.write_bytes(b"x" * 5)
     client = _mock_client(saved)
-    client.visibility = BrowserVisibility.HEADED
+    client.visibility = BrowserVisibility.HEADLESS
+    client.upscale_route = Route.DIRECT  # the route upsample_image took (#1592)
     result = _invoke(
         runner,
         ["image", "upscale", _MEDIA_ID, "--scale", "2k", "--project", _PROJECT_ID, "--json"],
@@ -166,8 +169,8 @@ def test_image_upscale_json_prints_the_mcp_result_shape(runner: CliRunner, tmp_p
         "scale": "2k",
         "path": str(saved),
         "bytes": 5,
-        "route": "ui",
-        "visibility": "headed",
+        "route": "direct",
+        "visibility": "headless",
     }
 
 
@@ -225,7 +228,11 @@ def test_image_upscale_short_o_with_a_directory_points_to_out(runner: CliRunner)
 
 @pytest.mark.parametrize(
     ("env", "launch"),
-    [({}, "headed"), ({"GFLOW_CLI_BROWSER_VISIBILITY": "headless"}, "headless")],
+    [
+        ({}, "headless"),  # direct: only the token is minted headless (#1592)
+        ({"GFLOW_CLI_TRANSPORT": "ui_automation"}, "headed"),  # the download menu (#1554)
+        ({"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, "headed"),
+    ],
 )
 def test_upscale_launches_at_the_planned_visibility(
     runner: CliRunner,
@@ -234,7 +241,7 @@ def test_upscale_launches_at_the_planned_visibility(
     env: dict[str, str],
     launch: str,
 ) -> None:
-    """#1554: an image upscale stays headed under auto; an explicit setting wins."""
+    """#1592: a direct image upscale launches headless under auto; the menu stays headed."""
     from gflow_cli.api.submit_policy import BrowserVisibility
     from gflow_cli.config import reset_settings
 
@@ -244,6 +251,7 @@ def test_upscale_launches_at_the_planned_visibility(
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     reset_settings()
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
     client = _mock_client(tmp_path / f"{_MEDIA_ID}_2k.png")
     args = ["image", "upscale", _MEDIA_ID, "--scale", "2k", "--project", _PROJECT_ID]
     with patch("gflow_cli.cli_image.FlowApiClient", return_value=client) as client_cls:

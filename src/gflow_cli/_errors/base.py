@@ -14,7 +14,9 @@ if TYPE_CHECKING:
 #: Whether Flow may have billed the failed operation (#1201).
 Charged = Literal["no", "maybe", "yes"]
 #: What a caller should do next (#1201). See docs/ERRORS.md for each value's meaning.
-NextAction = Literal["retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "none"]
+NextAction = Literal[
+    "retry", "retry_after", "wait", "reauth", "fix_input", "reconcile", "consent", "none"
+]
 CHARGED_VALUES: frozenset[str] = frozenset(get_args(Charged))
 NEXT_ACTION_VALUES: frozenset[str] = frozenset(get_args(NextAction))
 #: The actions that mean "run it again": ``retryable`` is true exactly for these.
@@ -51,6 +53,7 @@ class ProblemDetails(TypedDict, total=False):
     quoted: int | None  # gflow extension — Flow's pre-submit credit quote
     max_credits: int  # gflow extension — caller's credit ceiling
     docs: str  # gflow extension (#1604) — CLI/MCP documentation pointer
+    sync_report: dict[str, Any]  # gflow extension (#1815) — what a failed data sync wrote
 
 
 class GFlowError(Exception):
@@ -178,6 +181,9 @@ class GFlowError(Exception):
         ids: object = getattr(self, "completed_media_ids", None)
         if isinstance(ids, (list, tuple)) and ids:
             out["completed_media_ids"] = [str(media_id) for media_id in cast("list[object]", ids)]
+        report: object = getattr(self, "sync_report", None)
+        if isinstance(report, dict) and report:  # set by `data sync` on a failed sweep
+            out["sync_report"] = cast("dict[str, Any]", report)
         out["docs"] = cli_docs_pointer(self.problem_type)
         return out
 

@@ -12,8 +12,16 @@ import structlog
 from gflow_cli.api.dto import GenerationCheckpoint
 from gflow_cli.api.transports.migrated_recover import RecoveredClip
 from gflow_cli.api.video import VideoResult, VideoStarted, VideoStatus
-from gflow_cli.composition import Scene, StyleSpec, compose_prompt
-from gflow_cli.errors import CreditCapExceededError, UiSelectorDriftError
+from gflow_cli.composition import (
+    ManifestCard,
+    Scene,
+    SceneInstructions,
+    StyleSpec,
+    compose_prompt,
+    resume_hash,
+)
+from gflow_cli.config import Settings
+from gflow_cli.errors import CreditCapExceededError, FlowHostMigratedError, UiSelectorDriftError
 from gflow_cli.movie_manifest import MovieManifest, MovieState, SceneState
 from gflow_cli.observability import configure_logging
 from gflow_cli.services import movie_run
@@ -37,6 +45,9 @@ class _Client:
         self.submits = 0
         self.caps: list[int | None] = []
         self.page = MagicMock()
+
+    def served_route(self, *, prefer_migrated: bool = False) -> str:
+        return "labs"
 
     async def __aenter__(self) -> _Client:
         return self
@@ -240,7 +251,12 @@ async def test_a_failed_fetch_after_a_stop_keeps_the_stopping_error(tmp_path: Pa
 
 
 async def _run_without_fetch_patch(
-    tmp_path: Path, manifest: MovieManifest, state: MovieState, client: _Client
+    tmp_path: Path,
+    manifest: MovieManifest,
+    state: MovieState,
+    client: _Client,
+    *,
+    settings: Settings | None = None,
 ) -> movie_run.MovieRunResult:
     with (
         patch.object(movie_run, "OperationRecorder") as recorder,
@@ -257,6 +273,7 @@ async def _run_without_fetch_patch(
             profile_dir=tmp_path / "profile",
             out_dir=tmp_path / "out",
             continue_on_error=True,
+            settings=settings,
         )
 
 
@@ -404,3 +421,378 @@ async def test_a_render_flow_failed_counts_against_the_cap(tmp_path: Path) -> No
         )
 
     assert client.caps == [5, 0]
+
+
+@pytest.mark.parametrize("route", ["migrated", "blocked"])
+async def test_movie_run_refuses_later_scene_cards_on_migrated_host_before_scene_1(
+    tmp_path: Path, route: str
+) -> None:
+    """#1812: instruction cards on a later scene stop the run BEFORE scene 1 is submitted."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="plain intro"),
+            Scene(
+                id="s2",
+                action="styled shot",
+                instructions=SceneInstructions(
+                    card=(ManifestCard(title="Look", text="Warm grade."),)
+                ),
+            ),
+        ),
+    )
+    client = _Client(["m1", "m2"])
+    client.served_route = lambda *, prefer_migrated=False: route  # type: ignore[attr-defined]
+
+    with pytest.raises(FlowHostMigratedError) as exc:
+        await _run_without_fetch_patch(
+            tmp_path, manifest, MovieState(title="T", project="p"), client
+        )
+
+    assert client.submits == 0
+    assert exc.value.charged == "no"
+    assert exc.value.resolved_next_action() == "none"
+
+
+async def test_movie_run_refuses_global_instruction_cards_before_scene_1(tmp_path: Path) -> None:
+    """#1812: top-level [[instructions.card]] also refuses before any character or scene."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        instructions=(ManifestCard(title="Global", text="Noir."),),
+        scenes=(Scene(id="s1", action="plain intro"),),
+    )
+    client = _Client(["m1"])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[attr-defined]
+
+    with pytest.raises(FlowHostMigratedError):
+        await _run_without_fetch_patch(
+            tmp_path, manifest, MovieState(title="T", project="p"), client
+        )
+
+    assert client.submits == 0
+
+
+async def test_movie_run_skips_completed_card_scene_on_migrated_host(tmp_path: Path) -> None:
+    """#1812: resuming when the card-bearing scene is already completed on disk still runs."""
+    clip1 = tmp_path / "out" / "m1.mp4"
+    clip1.parent.mkdir(parents=True)
+    clip1.write_bytes(b"clip")
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(
+                id="s1",
+                action="done styled shot",
+                instructions=SceneInstructions(card=(ManifestCard(title="L", text="Warm."),)),
+            ),
+            Scene(id="s2", action="plain finale"),
+        ),
+    )
+    state = MovieState(title="T", project="p")
+    prompt1 = compose_prompt(manifest.style, manifest.scenes[0], manifest.characters)
+    state.scenes["s1"] = SceneState(
+        media_id="m1",
+        flow_operation_id="op-1",
+        local_path=str(clip1),
+        status="completed",
+        prompt=prompt1,
+        style_hash=resume_hash(prompt1),
+    )
+    client = _Client(["m2"])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[attr-defined]
+
+    res = await _run_without_fetch_patch(tmp_path, manifest, state, client)
+    assert res.status == "ok"
+    assert client.submits == 1
+
+
+async def test_movie_run_recovers_submitted_billed_clip_when_instructions_refuse(
+    tmp_path: Path,
+) -> None:
+    """#1812: preflight instruction refusal still fetches already-billed clips missing on disk."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="already submitted"),
+            Scene(
+                id="s2",
+                action="styled shot",
+                instructions=SceneInstructions(card=(ManifestCard(title="L", text="Warm."),)),
+            ),
+        ),
+    )
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m-submitted",
+        flow_operation_id=None,
+        local_path=None,
+        status="submitted",
+        prompt=compose_prompt(manifest.style, manifest.scenes[0], manifest.characters),
+    )
+    client = _Client(["m-new"])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[attr-defined]
+    recovered_path = tmp_path / "out" / "m-submitted.mp4"
+    recovered_path.parent.mkdir(parents=True)
+    recovered_path.write_bytes(b"clip")
+
+    with (
+        patch.object(
+            movie_run,
+            "recover_clip",
+            new=AsyncMock(
+                return_value=RecoveredClip(
+                    media_id="m-submitted", workflow_id="wf-1", path=recovered_path, bytes=4
+                )
+            ),
+        ) as mock_recover,
+        pytest.raises(FlowHostMigratedError) as exc,
+    ):
+        await _run_without_fetch_patch(tmp_path, manifest, state, client)
+
+    mock_recover.assert_awaited_once()
+    assert client.submits == 0
+    assert state.scenes["s1"].local_path == str(recovered_path)
+    assert exc.value.charged == "no"
+    assert exc.value.resolved_next_action() == "none"
+
+
+async def test_movie_run_refuses_host_switching_plan_on_auto_before_scene_1(
+    tmp_path: Path,
+) -> None:
+    """#1812: an initial labs page with an earlier plain T2V scene (prefer_migrated=True ->
+    migrated) refuses BEFORE Scene 1 submits and switches the client to flow.google.com."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="plain intro"),
+            Scene(
+                id="s2",
+                action="styled shot",
+                instructions=SceneInstructions(card=(ManifestCard(title="L", text="Warm."),)),
+            ),
+        ),
+    )
+    client_auto = _Client(["m1", "m2"])
+    client_auto.served_route = (  # type: ignore[attr-defined]
+        lambda *, prefer_migrated=False: "migrated" if prefer_migrated else "labs"
+    )
+
+    with pytest.raises(FlowHostMigratedError) as exc:
+        await _run_without_fetch_patch(
+            tmp_path, manifest, MovieState(title="T", project="p"), client_auto
+        )
+
+    assert client_auto.submits == 0
+    assert exc.value.charged == "no"
+    assert exc.value.resolved_next_action() == "none"
+
+    # When pinned to labs.google on a labs page, prefer_migrated=True stays "labs" and proceeds.
+    from gflow_cli.api.image import ProjectBrief
+
+    client_labs = _Client(["m1", "m2"])
+    client_labs.served_route = lambda *, prefer_migrated=False: "labs"  # type: ignore[attr-defined]
+    client_labs.get_agent_info = AsyncMock(  # type: ignore[attr-defined]
+        return_value=ProjectBrief(enabled=True, cards=())
+    )
+    client_labs.patch_agent_info = AsyncMock(return_value={})  # type: ignore[attr-defined]
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client_labs
+    )
+    assert res.status == "ok"
+    assert client_labs.submits == 2
+
+
+def _labs_client(outcomes: list[Any]) -> _Client:
+    """A client on a labs.google page whose ``auto`` text-to-video goes to flow.google.com."""
+    from gflow_cli.api.image import ProjectBrief
+
+    client = _Client(outcomes)
+    client.served_route = (  # type: ignore[attr-defined]
+        lambda *, prefer_migrated=False: "migrated" if prefer_migrated else "labs"
+    )
+    client.get_agent_info = AsyncMock(  # type: ignore[attr-defined]
+        return_value=ProjectBrief(enabled=True, cards=())
+    )
+    client.patch_agent_info = AsyncMock(return_value={})  # type: ignore[attr-defined]
+    return client
+
+
+_GLOBAL = (ManifestCard(title="Global", text="Noir."),)
+
+
+async def test_a_one_scene_labs_movie_with_global_cards_runs_under_auto(tmp_path: Path) -> None:
+    """#1812: the card scene syncs before its own submit, so it is not an earlier scene."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        instructions=_GLOBAL,
+        scenes=(Scene(id="s1", action="plain intro"),),
+    )
+    client = _labs_client(["m1"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client
+    )
+
+    assert res.status == "ok"
+    assert client.submits == 1
+
+
+async def test_a_brief_synced_once_is_not_synced_after_the_switch(tmp_path: Path) -> None:
+    """#1812: scene 2 shares scene 1's cards, so _BriefSyncCache skips its sync: no refusal."""
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        instructions=_GLOBAL,
+        scenes=(Scene(id="s1", action="intro"), Scene(id="s2", action="finale")),
+    )
+    client = _labs_client(["m1", "m2"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client
+    )
+
+    assert res.status == "ok"
+    assert client.submits == 2
+    client.get_agent_info.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+async def test_an_invalid_scene_fails_on_its_own_instead_of_aborting_the_run(
+    tmp_path: Path,
+) -> None:
+    """#1812: a scene whose request is invalid keeps its per-scene failure under
+    --continue-on-error; the pre-run scan does not raise its ValueError for the whole run."""
+    card = SceneInstructions(card=(ManifestCard(title="L", text="Warm."),))
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(
+            Scene(id="s1", action="bad model", model="bogus"),
+            Scene(id="s2", action="styled", instructions=card),
+        ),
+    )
+    client = _labs_client(["m2"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path, manifest, MovieState(title="T", project="p"), client
+    )
+
+    assert client.submits == 1
+    assert res.status != "ok"
+
+
+async def test_flow_host_labs_google_skips_the_switch_scan(tmp_path: Path) -> None:
+    """#1812: pinned to labs.google, no scene switches the run, so the scan never refuses."""
+    card = SceneInstructions(card=(ManifestCard(title="L", text="Warm."),))
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(Scene(id="s1", action="intro"), Scene(id="s2", action="styled", instructions=card)),
+    )
+    client = _labs_client(["m1", "m2"])
+
+    res = await _run_without_fetch_patch(
+        tmp_path,
+        manifest,
+        MovieState(title="T", project="p"),
+        client,
+        settings=Settings(home=tmp_path, flow_host="labs.google"),
+    )
+
+    assert res.status == "ok"
+    assert client.submits == 2
+
+
+async def test_a_failed_refetch_still_reports_the_instructions_refusal(tmp_path: Path) -> None:
+    """#1812: a billed clip that cannot be fetched is logged; the exit-36 refusal is raised."""
+    card = SceneInstructions(card=(ManifestCard(title="L", text="Warm."),))
+    manifest = MovieManifest(
+        title="T",
+        project="p",
+        style=StyleSpec(),
+        characters={},
+        scenes=(Scene(id="s1", action="submitted"), Scene(id="s2", action="x", instructions=card)),
+    )
+    state = MovieState(title="T", project="p")
+    state.scenes["s1"] = SceneState(
+        media_id="m-submitted",
+        flow_operation_id=None,
+        local_path=None,
+        status="submitted",
+        prompt=compose_prompt(manifest.style, manifest.scenes[0], manifest.characters),
+    )
+    client = _Client([])
+    client.served_route = lambda *, prefer_migrated=False: "migrated"  # type: ignore[method-assign]
+
+    with (
+        structlog.testing.capture_logs() as logs,
+        # A fetch that raises past its own per-clip handler (a state-file write, say).
+        patch.object(movie_run, "_fetch_billed_clip", new=AsyncMock(side_effect=OSError("x"))),
+        pytest.raises(FlowHostMigratedError),
+    ):
+        await _run_without_fetch_patch(tmp_path, manifest, state, client)
+
+    assert client.submits == 0
+    assert any(e["event"] == "movie.refetch_after_stop_failed" for e in logs)
+
+
+async def test_create_character_prints_each_result_warning(tmp_path: Path) -> None:
+    """#1811: a slot whose media id was not read is said, not dropped."""
+    from gflow_cli.api.character import CharacterCreateResult
+
+    unread = {
+        "type": "character_media_unread",
+        "slot": "body",
+        "workflow_id": "wf1",
+        "message": "the body image was generated but gflow could not read its media id.",
+    }
+    result = CharacterCreateResult(
+        entity_id="ent",
+        project_id="p",
+        workflow_ids=("wf0", "wf1"),
+        primary_media_ids=("m0", ""),
+        name="Nora",
+        voice=None,
+        image_paths=("face.png", None),
+        warnings=(unread,),
+    )
+    said: list[str] = []
+    token = movie_run._PROGRESS.set(said.append)  # noqa: SLF001
+    try:
+        with patch.object(movie_run, "character_create", AsyncMock(return_value=result)):
+            await movie_run._create_character(  # noqa: SLF001
+                client=MagicMock(),
+                recorder=MagicMock(),
+                char=MagicMock(face_prompt="f", body_prompt="b", model="m", voice=None),
+                project_id="p",
+                profile_name="x",
+                profile_dir=tmp_path,
+                state=MagicMock(characters={}),
+                state_path=tmp_path / "state.json",
+            )
+    finally:
+        movie_run._PROGRESS.reset(token)  # noqa: SLF001
+    assert any(unread["message"] in line for line in said), said

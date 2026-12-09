@@ -20,12 +20,13 @@ from gflow_cli.api.image import ImageRef, Model
 from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate, not_sent
 from gflow_cli.api.transports._mc_common import _first_uuid, _image_body_references
 from gflow_cli.api.transports._mc_submit_observe import ogiz0b_reply_images
+from gflow_cli.api.transports.direct_http import _session
 from gflow_cli.api.transports.direct_http._gateway import (
     SubmitAttempt,
     _client,
     _post_request,
 )
-from gflow_cli.api.transports.direct_http._session import _session_headers, _shell
+from gflow_cli.api.transports.direct_http._session import _project_shell, _session_headers
 from gflow_cli.api.transports.frame_builder import build_maseq_body, build_ogiz0b_body
 from gflow_cli.api.transports.migrated_character import read_project
 from gflow_cli.errors import MediaUploadRejectedError, ReferenceNotFoundError, WireFormatError
@@ -44,8 +45,9 @@ log = structlog.get_logger(__name__)
 
 # The model name an ogiZ0b body carries on flow.google.com. BELUGA is what the page sends
 # for "Nano Banana 2.1", which replaced NARWHAL in Flow's catalogue (#958); HARBOR_SEAL and
-# GEM_PIX_2 were generated live on direct ogiZ0b (#1549). Every other model routes to the UI
-# transport until its wire name is measured. One table, shared with the route predicate.
+# GEM_PIX_2 (#1549) and BELUGA_THINKING_MED (#1922) were generated live on direct ogiZ0b.
+# Every other model routes to the UI transport until its wire name is measured. One table,
+# shared with the route predicate.
 _WIRE_MODEL: dict[Model, str] = IMAGE_WIRE_MODELS
 
 _CHARACTER_READ_S = 15.0  # a bare @Name's project read; past it, the UI picker decides
@@ -137,7 +139,7 @@ async def run_direct_images(
     started = time.perf_counter()
     attempt = SubmitAttempt(_SUBMIT, profile_dir, tokens, on_before_submit=on_before_submit)
     async with _client(http_transport) as client, attempt:
-        shell = await _shell(client, page, profile_dir)
+        shell = await _project_shell(client, page, profile_dir, project_id)
         characters: tuple[tuple[str, str], ...] = ()
         if request.reference_entity_names:
             async with page_lock:  # a re-arm also holds it, so armed_page() stays open
@@ -154,7 +156,9 @@ async def run_direct_images(
             batch_id=str(uuid.uuid4()).upper(),
             entry_seeds=tuple(1 + secrets.randbelow(2**31 - 1) for _ in range(request.count)),
             aspect=request.aspect,
-            references=tuple((ref.name, ref.display_name) for ref in request.refs),
+            # Flow shows the media's own caption whatever the chip says (#933, measured), so
+            # an uncaptioned ref gets a stand-in (in the project too, #1906, measured).
+            references=tuple((ref.name, ref.display_name or "image") for ref in request.refs),
             characters=characters,
         )
         # Read back from the body that is sent, as the UI submit guard does (#723, #1682).
@@ -170,9 +174,15 @@ async def run_direct_images(
         )
         headers = await _session_headers(page, profile_dir)
         post_started = time.perf_counter()
-        response = await attempt.send(
-            client, _post_request("ogiZ0b", f"/project/{project_id}", shell, headers, body)
-        )
+        try:
+            response = await attempt.send(
+                client, _post_request("ogiZ0b", f"/project/{project_id}", shell, headers, body)
+            )
+        except DirectAttemptEnded as ended:
+            missing = _reference_missing(ended, request, (profile_dir, project_id))
+            if missing is None:
+                raise
+            raise missing from ended
         log.info(
             "direct.image_post",
             status=response.status_code,
@@ -201,7 +211,7 @@ async def run_direct_upload(
     started = time.perf_counter()
     attempt = SubmitAttempt(_UPLOAD, profile_dir, tokens)
     async with _client(http_transport) as client, attempt:
-        shell = await _shell(client, page, profile_dir)
+        shell = await _project_shell(client, page, profile_dir, project_id)
         token = await attempt.mint()
         image = await asyncio.to_thread(path.read_bytes)
         display_name = f"{path.stem}-{secrets.token_hex(4)}{path.suffix}"
@@ -234,6 +244,36 @@ async def run_direct_upload(
 
 
 _INVALID_ARGUMENT = 3  # gRPC: Flow refused the request's content, so nothing was stored
+_NOT_FOUND = 5  # gRPC: a media id the request names does not exist for this account
+
+
+def _reference_missing(
+    ended: DirectAttemptEnded, request: GenerateImageRequest, project: tuple[Path, str]
+) -> ReferenceNotFoundError | None:
+    """Flow answered an image submit that names references with NOT_FOUND, in a project its
+    own read found: an id is unknown to the account and nothing was generated (#933,
+    measured: the project gained no image). With the project unconfirmed the NOT_FOUND may
+    be the project's (Flow's frame names no id), so any other outcome stays as it was."""
+    outcome = ended.outcome
+    if not request.refs or not isinstance(outcome, Indeterminate) or outcome.code != _NOT_FOUND:
+        return None
+    if project not in _session._found_projects:
+        return None
+    names = ", ".join(ref.name for ref in request.refs)
+    # Flow's frame names no id, so with several the unknown one cannot be told apart.
+    several = len(request.refs) > 1
+    which = "one or more of the reference images" if several else "the reference image"
+    ids = "one of those media ids" if several else "that media id"
+    return ReferenceNotFoundError(
+        detail=f"Flow does not find {which} {names} ({outcome.cause})",
+        route="batchexecute:ogiZ0b",
+        remediation_hint=(
+            f"Flow found no image with {ids} on this account, so nothing was "
+            "generated. Check the ids (`gflow data list images`) and the --profile."
+        ),
+    )
+
+
 _UPLOAD_REFUSED_HINT = (
     "Flow refused this image, so nothing was uploaded and no credits were spent. Check that "
     "the file opens as a normal PNG, JPEG, WebP or GIF; re-encoding it without metadata "

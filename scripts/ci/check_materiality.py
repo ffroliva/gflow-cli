@@ -61,7 +61,7 @@ def classify(paths: list[str]) -> tuple[list[str], list[str]]:
     return material, routine
 
 
-def traceability_signals(paths: list[str], commit_messages: str = "") -> dict[str, bool]:
+def traceability_signals(paths: list[str]) -> dict[str, bool]:
     """Report-only signals. Never gate on these."""
     src_touched = any(p.startswith("src/") for p in paths)
     tests_touched = any(p.startswith("tests/") for p in paths)
@@ -72,14 +72,10 @@ def traceability_signals(paths: list[str], commit_messages: str = "") -> dict[st
         or p in ("index.html", "llms.txt")
         for p in paths
     )
-    plan_referenced = any("docs/superpowers/plans/" in p for p in paths) or (
-        "superpowers/plans" in commit_messages
-    )
     return {
         "src_touched": src_touched,
         "tests_touched": tests_touched,
         "docs_touched": docs_touched,
-        "plan_referenced": plan_referenced,
     }
 
 
@@ -107,12 +103,10 @@ def build_report(material: list[str], routine: list[str], signals: dict[str, boo
         lines += ["No material paths touched — routine change.", ""]
 
     # Report-only traceability checklist.
-    plan = "x" if signals["plan_referenced"] else " "
     tests = "x" if signals["tests_touched"] else " "
     docs = "x" if signals["docs_touched"] else " "
     lines += [
         "### Traceability (report-only — never blocks)",
-        f"- [{plan}] references a plan in `docs/superpowers/plans/`",
         f"- [{tests}] touches `tests/` alongside `src/`"
         + (
             "  — _src changed without test changes; verify this is a refactor/docstring/deletion_"
@@ -154,8 +148,8 @@ def _check_material_list_sync(skill_text: str) -> list[str]:
 def touched_paths(base: str) -> list[str]:
     """Files changed on this branch vs base (two-dot — NOT symmetric ...)."""
     try:
-        result = subprocess.run(
-            ["git", "diff", "--name-only", f"{base}..HEAD"],
+        result = subprocess.run(  # noqa: S603 - fixed argv
+            ["git", "diff", "--name-only", f"{base}..HEAD"],  # noqa: S607
             capture_output=True,
             text=True,
             check=True,
@@ -164,20 +158,6 @@ def touched_paths(base: str) -> list[str]:
     except (subprocess.CalledProcessError, OSError):
         return []
     return [p for p in result.stdout.splitlines() if p]
-
-
-def _commit_messages(base: str) -> str:
-    try:
-        result = subprocess.run(
-            ["git", "log", "--format=%B", f"{base}..HEAD"],
-            capture_output=True,
-            text=True,
-            check=True,
-            cwd=ROOT,
-        )
-    except (subprocess.CalledProcessError, OSError):
-        return ""
-    return result.stdout
 
 
 def _emit(report: str) -> None:
@@ -198,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
 
     paths = touched_paths(args.base)
     material, routine = classify(paths)
-    signals = traceability_signals(paths, _commit_messages(args.base))
+    signals = traceability_signals(paths)
     _emit(build_report(material, routine, signals))
 
     # ALWAYS advisory — never fail the build.

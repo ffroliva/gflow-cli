@@ -641,3 +641,54 @@ async def test_rollback_spares_an_entity_the_backend_has_bound(monkeypatch: obje
 
     client.delete_characters.assert_not_called()
     recorder.record_character_abandoned.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# #1811: a slot whose media id could not be read is reported, never cleared
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_unread_body_media_id_warns_and_is_not_committed() -> None:
+    """An empty media id names its slot in ``warnings`` and is never PATCHed onto Flow."""
+    client = _make_client(body_result=(WF1, "", None))
+    recorder = _make_recorder()
+
+    result = await character_create(client, recorder, **_saga_kwargs(body=BODY_REQ))
+
+    # Committing "" would clear the primaryMediaId Flow already gave the workflow.
+    assert client.commit_workflow.call_args_list == [
+        call(WF0, project_id=PROJECT_ID, primary_media_id=M0)
+    ]
+    assert result.workflow_ids == (WF0, WF1)
+    assert [(w["type"], w["slot"], w["workflow_id"]) for w in result.warnings] == [
+        ("character_media_unread", "body", WF1)
+    ]
+    assert "could not read its media id" in result.warnings[0]["message"]
+
+
+@pytest.mark.asyncio
+async def test_read_media_ids_carry_no_warning() -> None:
+    client = _make_client()
+    result = await character_create(client, _make_recorder(), **_saga_kwargs(body=BODY_REQ))
+    assert result.warnings == ()
+
+
+@pytest.mark.asyncio
+async def test_a_resumed_slot_without_a_media_id_warns_again() -> None:
+    """#1811: a slot recorded with an empty media id is still reported on resume."""
+    client = _make_client()
+    recorder = _make_recorder()
+    recorder.repository.find_incomplete_character = MagicMock(
+        return_value={
+            "row_id": ROW_ID,
+            "entity_id": ENTITY_ID,
+            "workflow_ids": [WF0, WF1],
+            "primary_media_ids": [M0, ""],
+        }
+    )
+
+    result = await character_create(client, recorder, **_saga_kwargs(body=BODY_REQ))
+
+    client.generate_character_image.assert_not_called()
+    assert [(w["slot"], w["workflow_id"]) for w in result.warnings] == [("body", WF1)]

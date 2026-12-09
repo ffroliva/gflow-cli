@@ -16,6 +16,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.transports import migrated_character as mc
 from gflow_cli.api.transports import migrated_composer
+from gflow_cli.api.transports._mc_upload_consent import upload_terms_remediation
 from gflow_cli.errors import (
     ConfigurationError,
     MediaUploadRejectedError,
@@ -511,6 +512,7 @@ class TestDriftBeforeTheCreate:
             await _create(_Page(), tmp_path)
         assert exit_code_for(exc.value) == 23
         assert "does not delete" not in (exc.value.remediation_hint or "")
+        assert exc.value.charged == "no"  # nothing left the page (PR #1887 review)
 
 
 class TestRouteNotFollowedAfterCreate:
@@ -1048,8 +1050,39 @@ class _DialogPage(_Page):
         return _Counted(self) if selector == mc.DIALOG else _Locator(self)
 
 
+class _ConsentPage(_DialogPage):
+    """Flow's ``<flow-upload-consent-dialog>`` appears with the generic dialog."""
+
+    def __init__(self) -> None:
+        super().__init__(before=0, after=1)
+        self.consent = [0, 1]
+
+    def locator(self, selector: str) -> Any:
+        page = self
+        if selector != mc.UPLOAD_CONSENT_DIALOG:
+            return super().locator(selector)
+
+        class _Consent(_Locator):
+            async def count(self) -> int:
+                return page.consent.pop(0) if len(page.consent) > 1 else page.consent[0]
+
+        return _Consent(self)
+
+
 class TestUploadTermsDialog:
-    async def test_a_dialog_with_no_reply_is_the_terms_dialog_not_a_retry(
+    async def test_the_consent_element_is_exit_46(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from gflow_cli.errors import UploadConsentRequiredError
+        from gflow_cli.json_output import exit_code_for
+
+        monkeypatch.setattr(mc, "_rpc_replies", _replies({}))
+        with pytest.raises(UploadConsentRequiredError) as exc:
+            await _create(_ConsentPage(), tmp_path)
+        assert exit_code_for(exc.value) == 46
+        assert exc.value.remediation_hint == upload_terms_remediation("image")
+
+    async def test_a_dialog_with_no_reply_is_a_dialog_to_read_not_a_retry(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         attempts: list[int] = []
@@ -1059,10 +1092,13 @@ class TestUploadTermsDialog:
             return {}
 
         monkeypatch.setattr(mc, "_rpc_replies", silent)
-        with pytest.raises(MediaUploadRejectedError, match="upload-terms") as exc:
+        with pytest.raises(MediaUploadRejectedError, match="a dialog opened") as exc:
             await _create(_DialogPage(before=0, after=1), tmp_path)
+        assert type(exc.value) is MediaUploadRejectedError  # another dialog: never exit 46
         assert attempts == [1]
-        assert exc.value.remediation_hint == mc.UPLOAD_TERMS_REMEDIATION
+        assert "read the dialog" in (exc.value.remediation_hint or "")
+        # accept-upload-terms cannot clear an error, quota or re-login dialog (#1917).
+        assert exc.value.resolved_next_action() == "none"
 
     async def test_no_new_dialog_is_not_blamed(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

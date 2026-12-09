@@ -39,6 +39,10 @@ PYTHONUTF8=1 uv run python scripts/ci/check_commit_trailers.py
   regenerate; a link to an existing repository file is rewritten to GitHub. A
   site-only page (`index.md`, `agents.md`, `installation.md`, `onboarding.md`)
   has no canonical source: fix it in `website/docs/` and re-run `--check`.
+- `MISSING-DESCRIPTION:` / `DESCRIPTION-LENGTH:` / `DUPLICATE-DESCRIPTION:` — every
+  published page needs its own meta description of 120 to 160 characters: a
+  `DESCRIPTIONS` entry in the generator for a mirrored page, one
+  `description: "..."` front-matter line for a site-only page.
 
 **1b. Surface blast radius — MCP↔CLI parity and the other mirrors** (read-only; MANDATORY whenever the change touches a CLI command, option, flag help text, exit code, or user-facing error string)
 

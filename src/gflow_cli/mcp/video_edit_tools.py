@@ -155,7 +155,14 @@ async def gflow_edit_video(
     out_file: OutFileParam = None,
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
 ) -> dict[str, Any]:
-    """Edit a local video file or Flow clip UUID via Flow's V2V edit surface."""
+    """Edit a local video file or Flow clip UUID via Flow's V2V edit surface.
+
+    Flow's upload-rights confirmation (exit 46) returns ``next_action: "consent"`` (another
+    dialog is 27, ``none``; one already open, ``fix_input``): for the source video, ask the
+    account owner to run ``gflow auth accept-upload-terms`` in a terminal (never run it
+    yourself); for a reference image, ask them to accept it once in Flow. The error's
+    ``remediation_hint`` names which.
+    """
     checked, pre_err = _preflight_edit_inputs(
         source=source,
         prompt=prompt,

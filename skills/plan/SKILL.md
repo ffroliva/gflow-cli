@@ -5,14 +5,15 @@ description: >
   Creates a structured task-by-task implementation plan for a gflow-cli feature.
   Gathers predict/scenario context, asks ≤3 clarifying questions, decomposes the
   feature into atomic committable tasks with step and test checklists, and writes
-  docs/superpowers/plans/<YYYY-MM-DD>-<slug>/PLAN.md. Invoke after
+  .local/plans/<YYYY-MM-DD>-<slug>/PLAN.md (untracked). Invoke after
   /gflow:predict returns GO or CAUTION and /gflow:scenario output is available.
 ---
 
 # `plan` — Feature Plan Creator
 
 Turns a feature description into a task-by-task implementation plan and writes it
-to `docs/superpowers/plans/<YYYY-MM-DD>-<feature-slug>/PLAN.md`.
+to `.local/plans/<YYYY-MM-DD>-<feature-slug>/PLAN.md` in the main checkout. The plan stays out
+of the repository: see the rule paragraph in AGENTS.md § Standard Workflow Sequence.
 
 **Position in the gflow-cli workflow:**
 ```
@@ -215,13 +216,14 @@ Show the drafted plan to the user. If they approve (or say "write it"), proceed 
 ### Phase 5 — Write the file
 
 ```bash
-mkdir -p docs/superpowers/plans/<YYYY-MM-DD>-<slug>
+# the main checkout's .local/, shared by every worktree of the clone
+mkdir -p "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.local/plans/<YYYY-MM-DD>-<slug>"
 ```
 
-Write the plan to `docs/superpowers/plans/<YYYY-MM-DD>-<slug>/PLAN.md`.
+Write the plan to `.local/plans/<YYYY-MM-DD>-<slug>/PLAN.md` there. Never `git add` it.
 
 Confirm with:
-> Plan written to `docs/superpowers/plans/<YYYY-MM-DD>-<slug>/PLAN.md`.
+> Plan written to `.local/plans/<YYYY-MM-DD>-<slug>/PLAN.md`.
 > Run `/gflow:status --feature <slug>` to start working on it.
 
 ---

@@ -1,6 +1,8 @@
-# Documentation Index
+# gflow-cli documentation
 
-Welcome to the `gflow-cli` documentation. This index is the routing layer: it tells you where each topic lives. Keep `README.md` slim (high-level overview + install) and document deep details here.
+Guides for gflow-cli, the MCP server and CLI for Google Flow: install and sign in, generate Veo video and Nano Banana images, connect an AI assistant over MCP, and fix errors. The user guides are also published at <https://ffroliva.github.io/gflow-cli/docs/>. This index is the routing layer: it tells you where each topic lives.
+
+`README.md` stays a short overview and install guide; detailed material lives in these pages.
 
 | Doc | Purpose | Read when… |
 |---|---|---|
@@ -36,6 +38,7 @@ Welcome to the `gflow-cli` documentation. This index is the routing layer: it te
 | **[docs/EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md)** | S3, MinIO, and Google Cloud Storage output configuration | Sending generated assets to a bucket instead of local disk |
 | **[docs/USER_GUIDE.md](USER_GUIDE.md)** | Task-oriented walkthroughs (first setup, batch video, multi-image, log forensics, recovery, multi-account, migration) | You want to GET SOMETHING DONE — not look up a flag |
 | **[docs/FILM_IMAGE_RECIPE.md](FILM_IMAGE_RECIPE.md)** | Generate a character sheet and matching variants for a film template | Preparing images for Lemo-Opuscar or another film library |
+| **[docs/AVATAR_VIDEO_RECIPE.md](AVATAR_VIDEO_RECIPE.md)** | Make a talking-avatar video: a character, three spoken takes from three angles, lip-sync checks, the joined cut and optional TV graphics | Making a consistent-character video, or replicating the Avalyn video |
 | **[docs/USAGE.md](USAGE.md)** | Command-by-command reference, credit-balance inspection, manifest format, recipes, exit-code table | Day-to-day CLI use — look up specific commands / flags |
 | **[docs/ARCHITECTURE.md](ARCHITECTURE.md)** | Modular monolith, per-worker Page pool, RFC 9457 Problem Details, retry layer | Adding a feature or a new provider |
 | [docs/FLOW_WIRE_RPCS.md](FLOW_WIRE_RPCS.md) | One row per flow.google.com `batchexecute` RPC id gflow knows: action, UI trigger, billed, reCAPTCHA, reply shape, code constant, evidence; and the callers of the retired labs `projectInitialData` read, with each one's status on flow.google.com (#1802) | A wire capture shows an unfamiliar or missing rpc id, you touch a migrated transport, or a labs listing read is refused |
@@ -87,7 +90,7 @@ Slash commands for Claude Code, stored in `.claude/commands/gflow/`. All prefixe
 | `/gflow:status [feature]` | Full state: active plan, progress, next unchecked task | Starting a session; after completing a task |
 | `/gflow:next [feature]` | Next unchecked task only — no context noise | Quick "what do I do right now?" |
 | `/gflow:active` | Which plan is active and its goal — no task detail | Before predict/scenario; quick orientation |
-| `/gflow:plan <feature>` | Create a task-by-task implementation plan → writes `docs/superpowers/plans/` | After predict GO/CAUTION; when a backlog item needs a concrete breakdown |
+| `/gflow:plan <feature>` | Create a task-by-task implementation plan → writes `.local/plans/` (untracked) | After predict GO/CAUTION; when a backlog item needs a concrete breakdown |
 | `/gflow:known-issues` | Surface open and mitigated issues | Before touching auth, reCAPTCHA, or previously-flagged code |
 | `/gflow:changelog` | Show `[Unreleased]` entries + last tagged release | Need a quick picture of recent work |
 | `/gflow:release` | Full release flow (calls `/gflow:changelog` + `/gflow:check`) | Cutting a new version |
@@ -115,6 +118,7 @@ Slash commands for Claude Code, stored in `.claude/commands/gflow/`. All prefixe
 **"How do I create a narration track from text?"** → [USAGE § `gflow voice tts`](USAGE.md#gflow-voice-tts)
 **"How do I transcribe a clip or burn captions into it?"** → [USAGE § `gflow video transcribe` and `gflow video captions`](USAGE.md#gflow-video-transcribe-and-gflow-video-captions)
 **"How do I move a generated item to Flow's Trash, or restore it?"** → [USAGE § `gflow media trash` and `gflow media restore`](USAGE.md#gflow-media-trash-and-gflow-media-restore)
+**"An upload stopped with exit 46 (`next_action: consent`). What now?"** → [AUTHENTICATION § Accepting Flow's video upload terms](AUTHENTICATION.md#accepting-flows-video-upload-terms) (the account owner runs `gflow auth accept-upload-terms` in a terminal; image consent is accepted once in Flow)
 **"How do I cap what a video command may spend?"** → [CONFIGURATION § `GFLOW_CLI_MAX_CREDITS`](CONFIGURATION.md#gflow_cli_max_credits) (`--max-credits` / `--no-max-credits`; refusal is exit 45)
 **"How do I make one clip longer than Flow's 8-second cap?"** → [USAGE § `gflow video extend`](USAGE.md#gflow-video-extend) (costs credits per segment; a segment carries ~7s of content though Flow bills 8s — see [KNOWN_ISSUES](../KNOWN_ISSUES.md))
 **"How do I edit a clip with a prompt and reference images?"** → [USAGE § `gflow video edit`](USAGE.md#gflow-video-edit) (flow.google.com, Omni models, a local file or a clip in the project; up to 5 `--ref` images with a local file, refused with a clip until measured; MCP twin `gflow_edit_video`) · why: [spike 2026-11-25](superpowers/spikes/2026-11-25-clip-editor-references-asset-browser.md)
@@ -149,9 +153,9 @@ Slash commands for Claude Code, stored in `.claude/commands/gflow/`. All prefixe
 **"How do I stop gflow from storing my prompts?"** → [DATA_LAYER § Privacy and redaction](DATA_LAYER.md#privacy-and-redaction)
 **"What does exit code 16 mean and how do I recover?"** → [DATA_LAYER § Persistence-failure handling](DATA_LAYER.md#persistence-failure-handling)
 **"Is my install/catalog healthy?"** → run `gflow doctor` (read-only, never migrates; exit 33 = findings present) — see [USAGE § `gflow doctor`](USAGE.md#gflow-doctor)
-**"My old assets re-upload / have no names?"** → run `gflow data sync --names` (credit-free name backfill from Flow's listing on labs.google); gflow cannot backfill asset captions yet on an account served flow.google.com ([#1815](https://github.com/ffroliva/gflow-cli/issues/1815)) — see [USAGE § `gflow data sync`](USAGE.md#gflow-data-sync)
+**"My old assets re-upload / have no names?"** → run `gflow data sync --names` (credit-free name backfill from Flow's listing; on an account served flow.google.com from each project's `Zzl0ze` listing, with no browser, [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)) — see [USAGE § `gflow data sync`](USAGE.md#gflow-data-sync)
 
-**"My catalog's project titles are stale?"** → on flow.google.com, `gflow data sync --names` syncs project titles from Flow's own project listing, with no browser; it does not backfill asset captions ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799)) — see [USAGE § `gflow data sync`](USAGE.md#gflow-data-sync)
+**"My catalog's project titles are stale?"** → on flow.google.com, `gflow data sync --names` syncs project titles from Flow's own project listing, then asset captions and presence from each project's listing, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)) — see [USAGE § `gflow data sync`](USAGE.md#gflow-data-sync)
 **"How do I use this project's skills in Cursor / Codex / Antigravity / Aider?"** → [skills/README.md](../skills/README.md#use-with-other-agents)
 **"How do I benchmark a skill doc against real tasks?"** → [scripts/dev/skillopt/README.md](../scripts/dev/skillopt/README.md)
 **"How do I compare two models on gflow tasks?"** → set `GFLOW_CLI_LLM_BASE_URL` / `GFLOW_CLI_LLM_API_KEY` at any OpenAI-compatible endpoint, then `uv run python scripts/dev/skillopt/harness.py --model <id>` once per model (see [skillopt README](../scripts/dev/skillopt/README.md))

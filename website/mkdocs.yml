@@ -75,6 +75,7 @@ nav:
       - Characters: CHARACTER.md
       - Movie Generation: MOVIE.md
       - Film image recipe: FILM_IMAGE_RECIPE.md
+      - Avatar video recipe: AVATAR_VIDEO_RECIPE.md
       - Prompt Tools: TOOLS.md
       - Agent Instructions: INSTRUCTIONS.md
       - Prompt Expansion: PROMPT_EXPANSION.md

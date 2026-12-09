@@ -49,7 +49,7 @@ def test_lists_one_entry_per_flow_image_model_in_openai_shape(client: TestClient
 def test_listed_ids_are_the_documented_names(client: TestClient) -> None:
     ids = [e["id"] for e in client.get(PATH).json()["data"]]
 
-    assert ids == ["nano2", "nano-pro", "nano2-lite", "image4"]
+    assert ids == ["nano2", "nano-pro", "nano2-lite", "nano3", "image4"]
 
 
 def test_token_is_required_when_configured() -> None:

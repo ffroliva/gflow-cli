@@ -57,9 +57,11 @@ operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is
 ## Errors, `charged`, `next_action`, and `docs`
 Every application failure returns an RFC 9457 error envelope (a call that fails the tool's
 input schema returns only a plain validation message) with `charged` (`no|maybe|yes`),
-`next_action` (`retry`, `retry_after`, `wait`, `reauth`, `fix_input`, `reconcile`, `none`),
-`retryable`, and `docs` (`gflow://docs/<topic>`). Read the topic named in `error.docs`
-rather than retrying blindly.
+`next_action` (`retry`, `retry_after`, `wait`, `reauth`, `fix_input`, `reconcile`, `consent`,
+`none`), `retryable`, and `docs` (`gflow://docs/<topic>`). Read the topic named in `error.docs`
+rather than retrying blindly. `consent` (exit 46)
+means Flow wants the account owner to accept its upload terms: ask the owner, do not retry, and
+never run `gflow auth accept-upload-terms` yourself.
 """
 
 
