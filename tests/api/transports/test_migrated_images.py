@@ -189,18 +189,40 @@ def test_nano2_submit_accepts_the_beluga_token_nano_banana_2_1_sends() -> None:
     assert "NARWHAL" in problem
 
     # BELUGA is nano2's alias only: every other model still needs its own name.
-    for other in (Model.GEM_PIX_2, Model.HARBOR_SEAL):
+    for other in (Model.GEM_PIX_2, Model.HARBOR_SEAL, Model.BELUGA_THINKING_MED):
         body = submit_body(media=(REFERENCE,))
         assert _image_body_problem(body, (REFERENCE,), model=other) is not None, other
+
+    nb3_body = submit_body(media=(REFERENCE,), model="BELUGA_THINKING_MED")
+    assert _image_body_problem(nb3_body, (REFERENCE,), model=Model.BELUGA_THINKING_MED) is None
+    # BELUGA is a prefix of BELUGA_THINKING_MED: requesting nano2 must refuse NB3 bodies
+    # and prompts merely containing "BELUGA".
+    nb3_for_nano2 = _image_body_problem(nb3_body, (REFERENCE,), model=Model.NARWHAL)
+    assert nb3_for_nano2 is not None and "NARWHAL" in nb3_for_nano2
+    assert _image_body_problem("ogiZ0b BELUGA_THINKING_MED", (), model=Model.NARWHAL) is not None
+    assert _image_body_problem("ogiZ0b BELUGA", (), model=Model.NARWHAL) is None
+    # A prompt word containing "BELUGA" must not satisfy the model check when entry[5] differs.
+    decoy_prompt = submit_body(media=(REFERENCE,), model="GEM_PIX_2").replace(
+        " a prompt", " BELUGA"
+    )
+    assert _image_body_problem(decoy_prompt, (REFERENCE,), model=Model.NARWHAL) is not None
 
 
 def test_nano2_matches_exactly_one_entry_of_the_live_2_1_menu() -> None:
     from gflow_cli.api.transports.migrated_composer import IMAGE_MODEL_MENU_MATCHERS
 
     # Measured on denon82 and ffroliva, 2026-10-08 (spike_nano_banana_21_wire.py).
-    offered = ["🍌 Nano Banana Pro", "🍌 Nano Banana 2 Lite", "🍌 Nano Banana 2.1"]
+    offered = [
+        "🍌 Nano Banana Pro",
+        "🍌 Nano Banana 2 Lite",
+        "🍌 Nano Banana 2.1",
+        "🍌 Nano Banana 3",
+    ]
     matcher = IMAGE_MODEL_MENU_MATCHERS[Model.NARWHAL]
     assert [label for label in offered if matcher.matches(label)] == ["🍌 Nano Banana 2.1"]
+    nb3_matcher = IMAGE_MODEL_MENU_MATCHERS[Model.BELUGA_THINKING_MED]
+    assert [label for label in offered if nb3_matcher.matches(label)] == ["🍌 Nano Banana 3"]
+    assert not nb3_matcher.matches("🍌 Nano Banana 3 [Lower Priority]")
 
 
 def test_nano_banana_2_does_not_match_the_lite_sibling() -> None:

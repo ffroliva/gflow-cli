@@ -81,6 +81,7 @@ IMAGE_WIRE_MODELS: dict[ImageModel, str] = {
     ImageModel.NARWHAL: "BELUGA",
     ImageModel.HARBOR_SEAL: "HARBOR_SEAL",
     ImageModel.GEM_PIX_2: "GEM_PIX_2",
+    ImageModel.BELUGA_THINKING_MED: "BELUGA_THINKING_MED",
 }
 
 #: Exact (model, mode, duration, resolution, aspect) tuples measured on flow.google.com.
@@ -120,6 +121,7 @@ DIRECT_MAX_IMAGE_REFS = 4
 _MODEL_NAMES = {
     ImageModel.HARBOR_SEAL: "nano2-lite",
     ImageModel.GEM_PIX_2: "nano-pro",
+    ImageModel.BELUGA_THINKING_MED: "nano3",
     ImageModel.IMAGEN_3_5: "image4",
 }
 UPSCALE_ASPECT_SLOTS = {"16:9": 2, "landscape": 2, "9:16": 1, "portrait": 1}
@@ -131,8 +133,8 @@ def direct_can_serve(request: GenerateImageRequest) -> bool:
     T2I with BELUGA (Nano Banana 2.1), any aspect, count 1-4, with one reference (an
     in-project image, captioned or not, or any image outside the project, #933/#1906) or
     one named character (count 1-4), or 2 to ``DIRECT_MAX_IMAGE_REFS`` distinct references
-    (portrait, count 1). HARBOR_SEAL and GEM_PIX_2: portrait, count 1, with at most one
-    reference, from another project (#1906).
+    (portrait, count 1). HARBOR_SEAL, GEM_PIX_2, and BELUGA_THINKING_MED: portrait,
+    count 1, with at most one reference, from another project (#1906, #1922).
     """
     return (
         request.model in IMAGE_WIRE_MODELS

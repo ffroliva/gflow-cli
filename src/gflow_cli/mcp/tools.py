@@ -1017,9 +1017,9 @@ def _build_video_media_inputs(
         "Generate an image using Google Flow's image models. "
         "Produces 1-4 images from a text prompt. "
         "out_file, if given, must resolve inside the configured output directory. "
-        "Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), "
-        "nano2-lite (Nano Banana 2 Lite), "
-        "nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in Flow's menu). "
+        "Models: nano2 (Nano Banana 2.1, fast; 'nano2.1' also accepted), nano2-lite "
+        "(Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), "
+        "image4 (Imagen 4, no longer in Flow's menu). "
         "Aspects: 1:1, 9:16, 16:9, 4:3, 3:4. "
         "The prompt supports @AssetName mentions to tag saved project characters/assets by name "
         "(resolves to referenceEntities/referenceImages). Reference a SAVED named asset via "
@@ -1030,14 +1030,14 @@ def _build_video_media_inputs(
         "A UUID media reference the local catalog records in that same project is used in place "
         "(#995; an uncaptioned one only with nano2, alone); others go by id over direct HTTP: up "
         "to 4 with nano2 (if several: captioned, in-project ones with no local file kept, 9:16, "
-        "count 1), or one with nano2-lite/nano-pro at 9:16, count 1 (#933, #1906; an unknown id is "
-        "exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an "
-        "@Name in the prompt), and image4 are not ported to it yet and fail before submit; "
-        "retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so "
-        "reference_images and character references fail there too. "
-        "Measured shapes are sent over direct HTTP with a headless browser that only mints "
-        "the reCAPTCHA token; other shapes open a visible browser (browser_visibility "
-        "overrides). The result names route, visibility and retried. "
+        "count 1), or one with nano2-lite/nano-pro/nano3 at 9:16, count 1, never with a "
+        "thinking_level (#933, #1906, #1922; an unknown id is exit 32). Any other UUID, an entity "
+        "id with no name (not in reference_entity_names nor an @Name in the prompt), and image4 "
+        "are not ported to it yet and fail before submit; retrying will not clear it. On an "
+        "agent-only composer (#799) only text-to-image runs, so reference_images and character "
+        "references fail there too. Measured shapes are sent over direct HTTP with a headless "
+        "browser that only mints the reCAPTCHA token; other shapes open a visible browser "
+        "(browser_visibility overrides). The result names route, visibility and retried. "
         "Returns local file paths to the generated images; fewer than count adds images_missing "
         "to warnings, a saved image off the requested aspect, identical to a reference or under "
         "8 KB adds aspect_mismatch, echoed_reference or tiny_file, and a new project Flow saved "
@@ -1076,7 +1076,7 @@ async def gflow_generate_image(
             ``@Name`` for a saved named asset; use ``reference_images`` for an arbitrary
             one-off image. See ``docs/REFERENCE_STRATEGIES.md``.
         model: Model to use — 'nano2' (Nano Banana 2.1; 'nano2.1' also accepted), 'nano2-lite',
-            'nano-pro', or 'image4'.
+            'nano-pro', 'nano3' (Nano Banana 3), or 'image4'.
         aspect: Aspect ratio — '1:1', '9:16', '16:9', '4:3', '3:4'.
         count: Number of images to generate (1-4).
         reference_images: Optional list of reference images for image-to-image generation.

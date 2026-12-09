@@ -940,48 +940,23 @@ def test_direct_can_serve_rules() -> None:
     )
     assert direct_can_serve(req_beluga_ref) is True
 
-    # Harbor Seal: portrait count 1, no refs -> True
-    req_hs = GenerateImageRequest(
-        prompt="a cat",
-        model=ImageModel.HARBOR_SEAL,
-        aspect=ImageAspect.PORTRAIT,
-        count=1,
-    )
-    assert direct_can_serve(req_hs) is True
-
-    # Harbor Seal: landscape -> False
-    req_hs_land = GenerateImageRequest(
-        prompt="a cat",
-        model=ImageModel.HARBOR_SEAL,
-        aspect=ImageAspect.LANDSCAPE,
-        count=1,
-    )
-    assert direct_can_serve(req_hs_land) is False
-
-    # Harbor Seal: count 2 -> False
-    req_hs_c2 = GenerateImageRequest(
-        prompt="a cat",
-        model=ImageModel.HARBOR_SEAL,
-        aspect=ImageAspect.PORTRAIT,
-        count=2,
-    )
-    assert direct_can_serve(req_hs_c2) is False
-
-    # Harbor Seal with one ref from another project -> True (#1906, measured)
-    req_hs_ref = GenerateImageRequest(
-        prompt="a cat",
-        model=ImageModel.HARBOR_SEAL,
-        aspect=ImageAspect.PORTRAIT,
-        count=1,
-        refs=[ImageRef("uuid-1")],
-    )
-    assert direct_can_serve(req_hs_ref) is True
-    # ...an in-project one is unmeasured -> False
-    in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
-    assert direct_can_serve(replace(req_hs_ref, refs=in_project)) is False
-
-    # Harbor Seal with a ref and count 2 -> False
-    assert direct_can_serve(replace(req_hs_ref, count=2)) is False
+    # Harbor Seal and Beluga Thinking Med (Nano Banana 3): portrait count 1, no refs -> True;
+    # landscape, count 2, or in-project ref -> False
+    for non_narwhal in (ImageModel.HARBOR_SEAL, ImageModel.BELUGA_THINKING_MED):
+        req_m = GenerateImageRequest(
+            prompt="a cat",
+            model=non_narwhal,
+            aspect=ImageAspect.PORTRAIT,
+            count=1,
+        )
+        assert direct_can_serve(req_m) is True
+        assert direct_can_serve(replace(req_m, aspect=ImageAspect.LANDSCAPE)) is False
+        assert direct_can_serve(replace(req_m, count=2)) is False
+        req_m_ref = replace(req_m, refs=[ImageRef("uuid-1")])
+        assert direct_can_serve(req_m_ref) is True
+        in_project = [ImageRef("uuid-1", in_project=True, display_name="img1")]
+        assert direct_can_serve(replace(req_m_ref, refs=in_project)) is False
+        assert direct_can_serve(replace(req_m_ref, count=2)) is False
 
     # Agentic UI mode -> False
     req_agentic = GenerateImageRequest(
@@ -1150,6 +1125,7 @@ def test_unmeasured_multi_ref_shapes_stay_ui(request_: GenerateImageRequest) -> 
     ("changes", "reason"),
     [
         ({"model": ImageModel.HARBOR_SEAL}, "with nano2-lite (nano2 only)"),
+        ({"model": ImageModel.BELUGA_THINKING_MED}, "with nano3 (nano2 only)"),
         ({"count": 2}, "count"),
         ({"aspect": ImageAspect.LANDSCAPE}, "at 16:9 (9:16 only)"),
         ({"refs": [ImageRef(f"u{i}", display_name="c") for i in range(5)]}, "more than 4"),

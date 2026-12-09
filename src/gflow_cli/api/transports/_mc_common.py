@@ -561,6 +561,7 @@ IMAGE_MODEL_MENU_MATCHERS: dict[ImageModel, ModelMenuMatcher] = {
     ImageModel.NARWHAL: ModelMenuMatcher("Nano Banana 2", excludes=("Lite",)),
     ImageModel.GEM_PIX_2: ModelMenuMatcher("Nano Banana Pro"),
     ImageModel.HARBOR_SEAL: ModelMenuMatcher("Nano Banana 2 Lite"),
+    ImageModel.BELUGA_THINKING_MED: ModelMenuMatcher("Nano Banana 3"),
 }
 
 #: Wire tokens an ``ogiZ0b`` body may carry for a model, where not just its own name.
@@ -1372,16 +1373,8 @@ def _r2v_body_problem(
     return None
 
 
-def _image_body_references(body: str) -> tuple[set[str], set[str]] | None:
-    """The media and character ids an ``ogiZ0b`` body carries, or ``None`` if unreadable.
-
-    Measured 2026-10-13 (``scripts/dev/spike_image_submit_references.py``, submit aborted
-    in the browser): each request entry of the decoded ``f.req`` payload carries its MEDIA
-    references at index 2 (``[[<media id>, null, null, null, 1], …]``) and its CHARACTER
-    references at index 10 (``[[<entity id>], …]``). A media chip deleted from the prompt
-    with Backspace still rode slot 2 — the prompt and the request state are not the same
-    thing — so the guard reads the slots, not the prompt.
-    """
+def _parse_image_body(body: str) -> tuple[set[str], set[str], list[str]] | None:
+    """Decode ``ogiZ0b`` ``f.req`` frames into ``(media_ids, entity_ids, models)``."""
     start = body.find("f.req=")
     if start < 0:
         return None
@@ -1395,18 +1388,53 @@ def _image_body_references(body: str) -> tuple[set[str], set[str]] | None:
         ]
         media: set[str] = set()
         entities: set[str] = set()
+        models: list[str] = []
         for frame in frames:
             inner = _as_list_any(json.loads(str(_as_list_any(frame)[1])))
             for entry in _as_list_any(inner[1]):
-                fields = _as_list_any(entry)
-                for slot, into in ((2, media), (10, entities)):
-                    for ref in _as_list_any(fields[slot] if len(fields) > slot else None):
-                        ids = _as_list_any(ref)
-                        if ids and isinstance(ids[0], str):
-                            into.add(ids[0])
+                _read_image_entry(_as_list_any(entry), media, entities, models)
     except (ValueError, IndexError, TypeError):
         return None
-    return (media, entities) if frames else None
+    return (media, entities, models) if frames else None
+
+
+def _read_image_entry(
+    fields: list[Any], media: set[str], entities: set[str], models: list[str]
+) -> None:
+    """Add one request entry's model (slot 5), media (slot 2) and character (slot 10) ids."""
+    models.append(fields[5] if len(fields) > 5 and isinstance(fields[5], str) else "")
+    for slot, into in ((2, media), (10, entities)):
+        for ref in _as_list_any(fields[slot] if len(fields) > slot else None):
+            ids = _as_list_any(ref)
+            if ids and isinstance(ids[0], str):
+                into.add(ids[0])
+
+
+def _image_body_references(body: str) -> tuple[set[str], set[str]] | None:
+    """The media and character ids an ``ogiZ0b`` body carries, or ``None`` if unreadable.
+
+    Measured 2026-10-13 (``scripts/dev/spike_image_submit_references.py``, submit aborted
+    in the browser): each request entry of the decoded ``f.req`` payload carries its MEDIA
+    references at index 2 (``[[<media id>, null, null, null, 1], …]``) and its CHARACTER
+    references at index 10 (``[[<entity id>], …]``). A media chip deleted from the prompt
+    with Backspace still rode slot 2 — the prompt and the request state are not the same
+    thing — so the guard reads the slots, not the prompt.
+    """
+    parsed = _parse_image_body(body)
+    return (parsed[0], parsed[1]) if parsed is not None else None
+
+
+def _body_carries_model(
+    body: str, parsed: tuple[set[str], set[str], list[str]] | None, model: ImageModel
+) -> bool:
+    """Every parsed entry names an accepted wire token; an unparsed body must contain one as
+    a whole token, so ``BELUGA`` (nano2) never matches ``BELUGA_THINKING_MED`` (nano3)."""
+    accepted = IMAGE_MODEL_WIRE_TOKENS.get(model, (model.value,))
+    if parsed is not None:
+        return bool(parsed[2]) and all(m in accepted for m in parsed[2])
+    return any(
+        re.search(rf"(?<![A-Z0-9_]){re.escape(token)}(?![A-Z0-9_])", body) for token in accepted
+    )
 
 
 def _image_body_problem(
@@ -1421,9 +1449,8 @@ def _image_body_problem(
             "migrated host: the image submit body could not be read, so the request "
             "could not be confirmed before Flow acted on it"
         )
-    if model is not None and not any(
-        token in body for token in IMAGE_MODEL_WIRE_TOKENS.get(model, (model.value,))
-    ):
+    parsed = _parse_image_body(body)
+    if model is not None and not _body_carries_model(body, parsed, model):
         return (
             f"migrated host: the image submit body does not carry requested model "
             f"{model.value} — refusing to report a generation made with persisted settings"
@@ -1434,15 +1461,14 @@ def _image_body_problem(
             "migrated host: the image submit body is missing uploaded reference(s) "
             f"{', '.join(missing[:4])} — refusing to report a text-only generation as i2i"
         )
-    found = _image_body_references(body)
-    if found is None:
+    if parsed is None:
         if reference_ids or entity_ids:
             return (
                 "migrated host: the image submit body's reference slots could not be read, "
                 "so it cannot be confirmed to carry exactly the requested references"
             )
         return None
-    media, entities = found
+    media, entities, _ = parsed
     extra = sorted((media - set(reference_ids)) | (entities - set(entity_ids)))
     # Judged on the parsed slots, not the substring check above: an uploaded reference is
     # also named in the prompt document, so it can be "in the body" with slot 2 empty.

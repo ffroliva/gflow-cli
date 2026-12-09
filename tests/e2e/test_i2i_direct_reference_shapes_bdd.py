@@ -130,6 +130,11 @@ def _i2i_lite(world: dict[str, Any]) -> None:
     _i2i(world, "--model", "nano2-lite")
 
 
+@when("image i2i runs with that image's uuid as --ref and model nano3 in the e2e project")
+def _i2i_nano3(world: dict[str, Any]) -> None:
+    _i2i(world, "--model", "nano3")
+
+
 def _mcp(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> None:
     for key in ("GFLOW_CLI_DB_PATH", "GFLOW_CLI_OUTPUT_DIR", "GFLOW_CLI_HISTORY_PROMPTS"):
         monkeypatch.setenv(key, world["env"][key])
