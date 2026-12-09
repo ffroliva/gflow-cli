@@ -309,6 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one chip per reference with a two-space text run between them, as Flow's own two-reference
   submit does; a single chip holding every reference was refused by Flow (rpc error 3). No
   release sent such a request, because the route allowed one reference only.
+
 - **`video upscale` no longer exports the pre-extension version of a clip whose catalog row
   predates an extension in Flow, while the project listing is readable, and never spends 4K
   credits on a workflow the listing did not confirm
