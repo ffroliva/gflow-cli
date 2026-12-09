@@ -1450,12 +1450,11 @@ def _image_body_problem(
             "could not be confirmed before Flow acted on it"
         )
     parsed = _parse_image_body(body)
-    if model is not None:
-        if not _body_carries_model(body, parsed, model):
-            return (
-                f"migrated host: the image submit body does not carry requested model "
-                f"{model.value} — refusing to report a generation made with persisted settings"
-            )
+    if model is not None and not _body_carries_model(body, parsed, model):
+        return (
+            f"migrated host: the image submit body does not carry requested model "
+            f"{model.value} — refusing to report a generation made with persisted settings"
+        )
     missing = [media_id for media_id in reference_ids if media_id not in body]
     if missing:
         return (

@@ -125,7 +125,7 @@
     "_first_uuid": "function (text: 'str') -> 'str | None' sha=49d33dac68bcc1d0",
     "_guard_image_submit": "function (route: 'Any', request: 'Any', reference_ids: 'tuple[str, ...]', model: 'ImageModel | None', entity_ids: 'tuple[str, ...]' = (), *, on_judged: 'Callable[[str | None], None] | None' = None) -> 'str | None' sha=31c6d1a51ae4fd80",
     "_i2v_body_problem": "function (body: 'str', rpcid: 'str', media_id: 'str', end_media_id: 'str | None' = None, prompt: 'str | None' = None) -> 'str | None' sha=d202797b57cb3d89",
-    "_image_body_problem": "function (body: 'str', reference_ids: 'tuple[str, ...]', model: 'ImageModel | None' = None, entity_ids: 'tuple[str, ...]' = ()) -> 'str | None' sha=8543964bb6ae932c",
+    "_image_body_problem": "function (body: 'str', reference_ids: 'tuple[str, ...]', model: 'ImageModel | None' = None, entity_ids: 'tuple[str, ...]' = ()) -> 'str | None' sha=c8bca88093c8c831",
     "_image_body_references": "function (body: 'str') -> 'tuple[set[str], set[str]] | None' sha=b28f62e26c8e81dd",
     "_interpolation_body_problem": "function (body: 'str', rpcid: 'str', start_media_id: 'str | None', end_media_id: 'str | None', prompt: 'str | None' = None) -> 'str | None' sha=8a16fb21967ecd99",
     "_ligature": "function (page: 'Any', name: 'str') -> 'Any' sha=6dbbb5aa3089b887",

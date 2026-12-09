@@ -1224,7 +1224,8 @@ Options:
 > (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
 > local catalog records that image in the same `--project`
 > ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is sent
-> over direct HTTP with the stand-in caption `image`. Image UUIDs from another project, or ones
+> over direct HTTP with the stand-in caption `image`, with `nano2` only and as the only reference
+> (another model refuses it, exit 36). Image UUIDs from another project, or ones
 > gflow never catalogued, are sent by media id over direct HTTP
 > ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
 > `nano2` model (captioned, 9:16 and count 1 when there are several), or one with `nano2-lite`, `nano-pro`, or `nano3` at 9:16

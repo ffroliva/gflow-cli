@@ -183,7 +183,7 @@ requested model NARWHAL"; fixed in v0.83.1, #958), 2 Lite, Pro, or 3, any suppor
 `ogiZ0b` reply. Local I2I files use the existing `maseQ` upload and mention path, and captioned image UUIDs
 catalogued in the same `--project` bind in place (#995), and one UUID from another project
 (or not catalogued) goes by id over direct HTTP (#933: up to 4 with `nano2`, captioned, 9:16 and count 1 when several, or one with
-`nano2-lite`/`nano-pro`/`nano3` at 9:16 and count 1, #1906/#1922); every referenced id must appear in
+`nano2-lite`/`nano-pro`/`nano3` at 9:16 and count 1, #1906/#1922; never with `--thinking-level`); every referenced id must appear in
 the submit body before the result is trusted. Other UUID/entity references, Agent
 instructions, and Imagen 4 remain pre-submit refusals on this host.
 
