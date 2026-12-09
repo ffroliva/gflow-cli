@@ -28,6 +28,7 @@ def test_models_json_lists_image_and_video() -> None:
     # Caps must agree with the i2i ref-cap feature.
     assert by_img["IMAGEN_3_5"]["ref_cap"] == 3
     assert by_img["NARWHAL"]["ref_cap"] == 10
+    assert by_img["BELUGA_THINKING_MED"]["ref_cap"] == 14
     assert by_img["NARWHAL"]["default"] is True
 
     by_vid = {m["name"]: m for m in data["video"]["models"]}
@@ -120,6 +121,7 @@ def test_image_models_carry_flow_product_label() -> None:
     assert by_img["NARWHAL"]["label"] == "Nano Banana 2.1 (labs last showed Nano Banana 2)"
     assert by_img["GEM_PIX_2"]["label"] == "Nano Banana Pro"
     assert by_img["HARBOR_SEAL"]["label"] == "Nano Banana 2 Lite"
+    assert by_img["BELUGA_THINKING_MED"]["label"] == "Nano Banana 3"
     # Imagen 4 left Flow's menu (2026-08-26); never present it as a live name.
     assert by_img["IMAGEN_3_5"]["label"] == "Imagen 4 (not in Flow's menu)"
 
@@ -140,6 +142,15 @@ def test_nano_2_1_spellings_select_the_nano2_tier() -> None:
     for alias in ("nano21", "nano2.1", "nano-2.1"):
         assert alias in ALLOWED_MODELS
         assert Model.from_cli(alias) is Model.NARWHAL
+
+
+def test_nano3_spellings_select_nano_banana_3_tier() -> None:
+    from gflow_cli.api.image import Model
+    from gflow_cli.image_batch import ALLOWED_MODELS
+
+    for alias in ("nano3", "nano-3"):
+        assert alias in ALLOWED_MODELS
+        assert Model.from_cli(alias) is Model.BELUGA_THINKING_MED
 
 
 # --- #1196: `models list` / `models show <id>` --------------------------------

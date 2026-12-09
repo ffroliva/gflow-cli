@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from gflow_cli.api import flow_wire
+from gflow_cli.api._flow_session import RelaunchFailed
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import CreditsInfo
 from gflow_cli.api.generation_route import Route
@@ -39,6 +40,7 @@ from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
     NetworkError,
+    UiModeUnavailableError,
     UpscaleUnavailableError,
     WafRejectionError,
     WireFormatError,
@@ -401,18 +403,110 @@ async def test_twice_refused_headed_upscale_does_not_offer_headed_again(
     assert "already ran in a headed browser" in err.remediation_hint
 
 
+def _twice_refused_default(tmp_path: Path) -> tuple[FlowApiClient, UpscaleFlow]:
+    _catalog()
+    refused = _error_frame("p0UkFb", UNUSUAL_ACTIVITY_REASON)
+    flow = _happy(p0UkFb=[refused, refused], jwpduf=[_STUB, _STUB])
+    client, _ = _client(tmp_path, flow)
+    return client, flow
+
+
 @pytest.mark.asyncio
-async def test_twice_refused_default_upscale_names_the_default_1080p(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_twice_refused_default_upscale_falls_back_to_the_menu(tmp_path: Path) -> None:
+    """#1911: no ``--scale`` and both direct 1080p attempts refused (not charged): the
+    download menu exports 720p or the 270p GIF, never 1080p again, instead of exit 10."""
+    client, flow = _twice_refused_default(tmp_path)
+    menu = _menu_exporting("720p")
+
+    target = await _upscale(client, menu, tmp_path, scale=None)
+
+    assert flow.count("p0UkFb") == 2
+    assert menu.await_args is not None
+    assert menu.await_args.kwargs["scale"] is None
+    assert menu.await_args.kwargs["default_scales"] == ("720p", "270p")
+    assert client.upscale_route is Route.UI
+    assert target.name == f"{_SOURCE}_720p.mp4"
+
+
+@pytest.mark.asyncio
+async def test_twice_refused_default_upscale_with_no_smaller_scale_keeps_the_refusal(
+    tmp_path: Path,
 ) -> None:
-    """No ``--scale``: the refused request was the default 1080p, and the hint says so."""
-    err = await _twice_refused(tmp_path, monkeypatch, None, None)
+    """A menu offering no 720p or 270p (only 1080p) re-raises the exit-10 refusal and its
+    cooldown hint, chained from the menu's exit 22."""
+    client, _ = _twice_refused_default(tmp_path)
+    menu_err = UpscaleUnavailableError(detail="Flow offers none of 720p, 270p: lists 1080p")
+    menu = AsyncMock(side_effect=menu_err)
 
-    assert "offer 1080p, the default scale," in err.remediation_hint
+    with pytest.raises(WafRejectionError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    err = info.value
+    assert legacy_exit_code_for(err) == 10
+    assert (err.charged, err.next_action) == ("no", "wait")
+    assert "30-60 minute cooldown" in err.remediation_hint
+    assert err.__cause__ is menu_err
+    menu.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_a_wait_refusal_from_the_menu_keeps_its_own_hint(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "make_error",
+    [
+        pytest.param(lambda: UiModeUnavailableError(BrowserVisibility.HEADED), id="no_display"),
+        pytest.param(lambda: RelaunchFailed("chrome did not start"), id="relaunch_failed"),
+    ],
+)
+async def test_twice_refused_default_upscale_keeps_the_refusal_when_the_ui_cannot_start(
+    tmp_path: Path, make_error: Any
+) -> None:
+    """Under ``auto`` the menu relaunches headed; on a host with no display (exit 28), or
+    when the new browser process fails to start (exit 15), the refusal, not the launch
+    failure, is what the caller sees."""
+    client, flow = _twice_refused_default(tmp_path)
+    launch_err = make_error()
+    real_relaunch = client.relaunch
+
+    async def relaunch(visibility: BrowserVisibility, **kw: object) -> None:
+        if visibility is BrowserVisibility.HEADED:
+            raise launch_err
+        await real_relaunch(visibility, **kw)
+
+    client.relaunch = relaunch  # type: ignore[method-assign]
+    menu = _menu_exporting("720p")
+
+    with pytest.raises(WafRejectionError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    assert legacy_exit_code_for(info.value) == 10
+    assert info.value.__cause__ is launch_err
+    assert flow.count("p0UkFb") == 2
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_twice_refused_default_upscale_menu_refusal_propagates_once(
+    tmp_path: Path,
+) -> None:
+    """The fallback menu raising its own refusal propagates as itself: no loop."""
+    client, flow = _twice_refused_default(tmp_path)
+    own = WafRejectionError(detail="menu refused", charged="no", next_action="wait")
+    menu = AsyncMock(side_effect=own)
+
+    with pytest.raises(WafRejectionError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    assert info.value is own
+    assert info.value.__cause__ is not None  # chained from the direct refusal
+    assert flow.count("p0UkFb") == 2
+    menu.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scale", ["1080p", None])
+async def test_a_wait_refusal_from_the_menu_keeps_its_own_hint(
+    tmp_path: Path, scale: str | None
+) -> None:
     """The override is for the direct route only: the download menu, reached when nothing
     was sent, raising its own ``wait`` refusal keeps that refusal's hint."""
     _catalog()
@@ -428,11 +522,12 @@ async def test_a_wait_refusal_from_the_menu_keeps_its_own_hint(tmp_path: Path) -
     menu.side_effect = own
 
     with pytest.raises(WafRejectionError) as info:
-        await _upscale(client, menu, tmp_path)
+        await _upscale(client, menu, tmp_path, scale=scale)
 
     assert info.value is own
     assert info.value.remediation_hint == "the menu's own hint"
     assert flow.count("p0UkFb") == 0
+    menu.assert_awaited_once()  # the retry loop's menu step: no second menu
 
 
 def test_recorded_omni_clip_routes_direct(tmp_path: Path) -> None:
@@ -578,6 +673,24 @@ async def test_not_sent_falls_back_to_menu_once(tmp_path: Path) -> None:
     assert client.upscale_route is Route.UI  # the route taken, not the one planned
 
 
+@pytest.mark.asyncio
+async def test_video_upscale_mint_failure_falls_back_to_menu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(side_effect=RuntimeError("no page"))
+    )
+    _catalog()
+    flow = _happy()
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path)
+
+    assert flow.count("p0UkFb") == 0
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
 def _menu_exporting(scale: str) -> AsyncMock:
     """The download menu's default resolution (#1344): reports ``scale`` and returns bytes."""
 
@@ -610,6 +723,26 @@ async def test_default_scale_falls_back_to_the_menu_when_flow_refuses_1080p(
     assert target.read_bytes() == b"menu-bytes"
     # The menu export runs at the UI's visibility (headed under auto), not in the mint browser.
     assert "relaunch:headed" in flow.events
+
+
+@pytest.mark.asyncio
+async def test_default_scale_menu_error_after_a_refused_1080p_is_chained_to_it(
+    tmp_path: Path,
+) -> None:
+    """#1344's fallback: the menu's own error propagates, caused by the direct refusal."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_UNSUPPORTED_ITEM")])
+    client, _ = _client(tmp_path, flow)
+    menu_err = UpscaleUnavailableError(detail="Flow offers none of 1080p, 720p, 270p")
+    menu = AsyncMock(side_effect=menu_err)
+
+    with pytest.raises(UpscaleUnavailableError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    assert info.value is menu_err
+    assert isinstance(info.value.__cause__, UpscaleUnavailableError)
+    assert menu.await_args is not None
+    assert menu.await_args.kwargs["default_scales"] is None  # the full default rule
 
 
 @pytest.mark.asyncio
@@ -687,15 +820,19 @@ async def test_direct_upscale_records_the_direct_route(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(tmp_path: Path) -> None:
+@pytest.mark.parametrize("scale", ["1080p", None])
+async def test_unusual_activity_on_the_poll_is_a_reconcile_refusal(
+    tmp_path: Path, scale: str | None
+) -> None:
     """#1569: a ``jwpduf`` refusal ends the poll at once as exit 10, ``maybe`` / ``reconcile``,
-    instead of a 600 s timeout; nothing is resent and the menu does not run."""
+    instead of a 600 s timeout; nothing is resent and the menu does not run, with no scale
+    given too (#1911: only a refusal before acceptance falls back)."""
     _catalog()
     flow = _happy(jwpduf=[_STUB, _errors("jwpduf", UNUSUAL_ACTIVITY_REASON, code=7)])
     client, menu = _client(tmp_path, flow)
 
     with pytest.raises(WafRejectionError) as caught:
-        await _upscale(client, menu, tmp_path)
+        await _upscale(client, menu, tmp_path, scale=scale)
 
     err = caught.value
     assert exit_code_for(err) == 10

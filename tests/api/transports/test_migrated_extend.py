@@ -16,6 +16,7 @@ import pytest
 from gflow_cli.api.credit_cap import parse_credit_quote
 from gflow_cli.api.transports import _mc_common as mx_common
 from gflow_cli.api.transports import migrated_extend as mx
+from gflow_cli.api.transports._mc_page_guards import CHANGELOG_DISMISS
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.video import VideoStarted
 from gflow_cli.errors import (
@@ -537,7 +538,7 @@ async def test_the_clip_editor_guards_the_late_promo_before_it_loads(
 
     await _run(page)
 
-    assert handlers == [mx_common.PROMO_DIALOG_CLOSE]
+    assert handlers == [mx_common.PROMO_DIALOG_CLOSE, CHANGELOG_DISMISS]
     assert guarded_before_goto == [True]
 
 
@@ -1800,11 +1801,11 @@ async def _coro(value: Any) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
+async def test_video_upload_detects_a_dialog_and_never_accepts_it(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A generic dialog still open when the budget runs out, with nothing sent, is exit 27
-    naming the video remediation; gflow clicks only the toolbar add and upload entries."""
+    asking a person to read it (#1917); gflow clicks only the toolbar add and upload entries."""
     from gflow_cli.api.transports import _mc_upload_video as uv
     from gflow_cli.errors import MediaUploadRejectedError
 
@@ -1816,12 +1817,15 @@ async def test_video_upload_detects_the_rights_dialog_and_never_accepts_it(
         page.dialogs += 1
 
     page = _UploadPage(rights_dialog)
-    with pytest.raises(MediaUploadRejectedError, match="upload-terms") as caught:
+    with pytest.raises(MediaUploadRejectedError, match="a dialog opened") as caught:
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
-    # Not the consent element: the generic class, never exit 46 (#1496 scenario 3).
+    # Not the consent element: the generic class, never exit 46 (#1496 scenario 3), and
+    # never "consent": accept-upload-terms cannot clear an error or quota dialog (#1917).
     assert type(caught.value) is MediaUploadRejectedError
     assert exit_code_for(caught.value) == 27
-    assert "--user-data-dir=<profile_dir>" in (caught.value.remediation_hint or "")
+    assert caught.value.resolved_next_action() == "none"
+    assert "read the dialog" in (caught.value.remediation_hint or "")
+    assert "video upload" in (caught.value.remediation_hint or "")
     assert len(page.clicks) == 2  # toolbar add, then its upload entry: no dialog button
     assert str(page.files).endswith(".mp4")  # a staged path, never the bytes in memory
 
@@ -1903,6 +1907,10 @@ async def test_a_consent_dialog_after_the_upload_left_is_not_blamed_for_the_wait
         await uv.upload_video(page, PID, clip)  # type: ignore[arg-type]
     assert "the request left the page and Flow did not answer" in str(caught.value)
     assert "no upload request" not in str(caught.value)
+    # #1914: a sent clip may be stored, so the hint matches next_action "reconcile".
+    assert caught.value.resolved_next_action() == "reconcile"
+    assert "check the project" in caught.value.remediation_hint
+    assert '(upload="clip")' in str(caught.value)  # Flow lists a video by its stem
 
 
 @pytest.mark.asyncio
@@ -1963,6 +1971,7 @@ async def test_a_consent_element_seen_only_when_the_budget_ran_out_is_still_cons
             reply_from="Flow image upload",
             route="flow:upload/image",
             timeout_hint="",
+            found_hint="",
         )
     assert exit_code_for(caught.value) == 46
     assert "once per account" in (caught.value.remediation_hint or "")
@@ -2044,10 +2053,65 @@ async def test_a_non_200_video_upload_is_exit_27_naming_the_status(tmp_path: Any
 
     with pytest.raises(MediaUploadRejectedError) as caught:
         await uv.upload_video(_UploadPage(refused), PID, clip)  # type: ignore[arg-type]
-    assert caught.value.detail == "migrated host: Flow video upload answered HTTP 413"
+    assert (
+        caught.value.detail == 'migrated host: Flow video upload answered HTTP 413 (upload="clip")'
+    )
     assert caught.value.status == 413
     assert caught.value.route == "flow:upload/video"
     assert exit_code_for(caught.value) == 27
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "next_action"),
+    [(400, "fix_input"), (429, "retry_after"), (500, "reconcile"), (503, "reconcile")],
+)
+async def test_a_video_upload_http_error_names_the_action_its_status_needs(
+    tmp_path: Any, status: int, next_action: str
+) -> None:
+    """#1917: a 5xx answered a request that carried the clip and can follow a committed
+    write, so it is reconciled; a 4xx is Flow refusing the clip, worded for a video."""
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import MediaUploadRejectedError
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def answered(page: _UploadPage) -> None:
+        await page.fire(sent=True, status=status)
+
+    with pytest.raises(MediaUploadRejectedError) as caught:
+        await uv.upload_video(_UploadPage(answered), PID, clip)  # type: ignore[arg-type]
+    err = caught.value
+    assert (err.status, err.charged, err.resolved_next_action()) == (status, "no", next_action)
+    assert exit_code_for(err) == 27
+    hint = err.remediation_hint
+    assert "image" not in hint  # never the image re-encode advice on a video
+    if next_action == "reconcile":
+        assert "check the project" in hint
+        assert "earlier clip" in hint
+    elif next_action == "fix_input":
+        assert "video" in hint
+
+
+@pytest.mark.asyncio
+async def test_a_video_upload_answered_401_is_the_signed_out_error(tmp_path: Any) -> None:
+    """#1917: a 401 is a signed-out session, not the clip: ``reauth``, no re-encode hint."""
+    from gflow_cli.api.transports import _mc_upload_video as uv
+    from gflow_cli.errors import AuthExpiredError
+
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00")
+
+    async def answered(page: _UploadPage) -> None:
+        await page.fire(sent=True, status=401)
+
+    with pytest.raises(AuthExpiredError) as caught:
+        await uv.upload_video(_UploadPage(answered), PID, clip)  # type: ignore[arg-type]
+    err = caught.value
+    assert (err.status, err.charged, err.resolved_next_action()) == (401, "no", "reauth")
+    assert "ffmpeg" not in (err.remediation_hint or "")
+    assert 'answered HTTP 401 (upload="clip")' in str(err)
 
 
 @pytest.mark.asyncio
@@ -2166,10 +2230,22 @@ async def test_a_video_reply_without_ids_is_exit_27_with_status_200(tmp_path: An
     with pytest.raises(MediaUploadRejectedError) as caught:
         await uv.upload_video(_UploadPage(incomplete), PID, clip)  # type: ignore[arg-type]
     assert caught.value.detail == (
-        "migrated host: Flow video upload answered 200 without mediaId/workflowId"
+        'migrated host: Flow video upload answered 200 without mediaId/workflowId (upload="clip")'
     )
     assert caught.value.status == 200
     assert caught.value.route == "flow:upload/video"
+    # #1914: Flow answered, so it may hold the clip; that is reconciled, not re-encoded.
+    from gflow_cli.errors import is_retryable
+
+    err = caught.value
+    outcome = (err.charged, err.resolved_next_action(), is_retryable(err))
+    assert outcome == ("no", "reconcile", False)
+    assert '(upload="clip")' in str(err)
+    assert "check the project" in err.remediation_hint
+    # The name is the user's own, so an older clip under it is not this upload (#1917).
+    assert "earlier" in err.remediation_hint
+    assert "<media id>" not in err.remediation_hint  # no flag takes an unbound clip's id
+    assert "ffmpeg" not in err.remediation_hint
 
 
 @pytest.mark.asyncio

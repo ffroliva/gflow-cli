@@ -48,6 +48,43 @@ if TYPE_CHECKING:
 log = structlog.get_logger(__name__)
 
 
+async def _commit_slot(
+    client: FlowApiClient,
+    *,
+    project_id: str,
+    slot: str,
+    workflow_id: str,
+    media_id: str,
+    warnings: list[dict[str, str]],
+) -> None:
+    """Commit a slot's media id, or report it unread (#1811).
+
+    An empty id is never PATCHed: it would clear the ``primaryMediaId`` Flow
+    already gave the workflow. The workflow stays bound to the character; only
+    gflow's copy of its media id (and the local file) is missing.
+    """
+    if media_id:
+        await client.commit_workflow(workflow_id, project_id=project_id, primary_media_id=media_id)  # type: ignore[attr-defined]
+        return
+    log.warning("character_create.media_id_unread", slot=slot, workflow_id=workflow_id)
+    warnings.append(_media_unread(slot, workflow_id))
+
+
+_SLOTS = ("face", "body")
+
+
+def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
+    return {
+        "type": "character_media_unread",
+        "slot": slot,
+        "workflow_id": workflow_id,
+        "message": (
+            f"the {slot} image was generated and bound to the character in Flow, but "
+            "gflow could not read its media id, so it was not saved locally."
+        ),
+    }
+
+
 def _log_character_create_failure(exc: Exception, entity_id: str) -> None:
     log.error(
         "character_create.failed",
@@ -224,6 +261,12 @@ async def character_create(
     # be on disk from the prior run; we do NOT re-generate/re-download it).
     image_paths: list[str | None] = [None for _ in prior_wf_ids]
     generated_new = False
+    # A slot recorded by an earlier run without a media id is still unread (#1811).
+    warnings: list[dict[str, str]] = [
+        _media_unread(slot, wf)
+        for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False)
+        if not media
+    ]
 
     try:
         # ------------------------------------------------------------------
@@ -246,7 +289,14 @@ async def character_create(
             wf0: str = _face_result[0]
             m0: str = _face_result[1]
             p0 = _face_result[2]
-            await client.commit_workflow(wf0, project_id=project_id, primary_media_id=m0)  # type: ignore[attr-defined]
+            await _commit_slot(
+                client,
+                project_id=project_id,
+                slot="face",
+                workflow_id=wf0,
+                media_id=m0,
+                warnings=warnings,
+            )
             workflow_ids.append(wf0)
             media_ids.append(m0)
             image_paths.append(str(p0) if p0 is not None else None)
@@ -295,7 +345,14 @@ async def character_create(
                 wf1: str = _body_result[0]
                 m1: str = _body_result[1]
                 p1 = _body_result[2]
-                await client.commit_workflow(wf1, project_id=project_id, primary_media_id=m1)  # type: ignore[attr-defined]
+                await _commit_slot(
+                    client,
+                    project_id=project_id,
+                    slot="body",
+                    workflow_id=wf1,
+                    media_id=m1,
+                    warnings=warnings,
+                )
                 workflow_ids.append(wf1)
                 media_ids.append(m1)
                 image_paths.append(str(p1) if p1 is not None else None)
@@ -385,6 +442,7 @@ async def character_create(
         voice=voice,
         image_paths=tuple(image_paths),
         generated_new=generated_new,
+        warnings=tuple(warnings),
     )
 
 
@@ -443,8 +501,12 @@ async def character_create_from_prompts(
     body_prompt: str | None = None,
     voice: str | None = None,
     personality: str | None = None,
+    format_prompt: bool = False,
+    locale: str | None = None,
 ) -> CharacterCreateResult:
-    """Generate a character from prompts on flow.google.com (#1587) and record it.
+    """Generate a character from prompts on flow.google.com (#1587, #1908).
+
+    Optional editor formatting and locale are forwarded unchanged to the migrated path.
 
     The character editor creates the entity with its portrait, so there is no resume saga:
     as with :func:`character_create_from_files`, a failure after the create names the
@@ -457,6 +519,8 @@ async def character_create_from_prompts(
         body_prompt=body_prompt,
         voice=voice,
         personality=personality,
+        format_prompt=format_prompt,
+        locale=locale,
     )
     return _record_editor_create(
         recorder,

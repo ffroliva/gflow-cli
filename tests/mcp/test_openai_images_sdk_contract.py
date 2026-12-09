@@ -119,7 +119,7 @@ def test_5xx_is_not_retried_by_the_sdk(sdk: openai.OpenAI, set_image_tool: SetTo
 def test_sdk_lists_the_flow_image_models(sdk: openai.OpenAI) -> None:
     ids = [m.id for m in sdk.models.list()]
 
-    assert ids == ["nano2", "nano-pro", "nano2-lite", "image4"]
+    assert ids == ["nano2", "nano-pro", "nano2-lite", "nano3", "image4"]
 
 
 def test_sdk_edit_sends_the_image_as_a_reference(

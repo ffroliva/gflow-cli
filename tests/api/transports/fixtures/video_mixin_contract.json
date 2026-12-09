@@ -96,7 +96,7 @@
     "PICKER_PROJECT_SELECTOR_TRIGGERS": "tuple: (\"[role='dialog'] [class*='ProjectDropdownSubTrigger']\", \"[role='dialog'] [role='combobox']\", \"[role='dialog'] button[aria-haspopup='listbox']\", \"[role='dialog'] button[aria-haspopup='menu']:not([class*='SortDropdownSubTrigger'])\")",
     "PICKER_SEARCH_INPUT": "str: '#add-menu-input'",
     "PICKER_VOZES_TAB": "str: \"[role='tab']:has(i.google-symbols:text-is('voice_selection')), button:has(i.google-symbols:text-is('voice_selection'))\"",
-    "PINNED_PLAYWRIGHT": "str: '1.65.2'",
+    "PINNED_PLAYWRIGHT": "str: '1.65.3'",
     "SUPPORTED_PLAYWRIGHT_RANGE": "str: '>=1.65.2,<1.66.0'",
     "VIDEO_ASPECT_TAB_SELECTORS": "dict: {<Aspect.PORTRAIT: 'portrait'>: (\"[role='tab'][id$='-trigger-PORTRAIT']\", \"[role='menu'] [role='tab']:has(i.google-symbols:text-is('crop_9_16'))\", \"[role='tab']:has-text('9:16')\"), <Aspect.LANDSCAPE: 'landscape'>: (\"[role='tab'][id$='-trigger-LANDSCAPE']\", \"[role='menu'] [role='tab']:has(i.google-symbols:text-is('crop_16_9'))\", \"[role='tab']:has-text('16:9')\")}",
     "VIDEO_GENERATE_ROUTES": "tuple: ('batchAsyncGenerateVideoText', 'batchAsyncGenerateVideoStartImage', 'batchAsyncGenerateVideoStartAndEndImage', 'batchAsyncGenerateVideoReferenceImages')",

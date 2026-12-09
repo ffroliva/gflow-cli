@@ -60,7 +60,8 @@ def world(tmp_path: Path) -> dict[str, Any]:
 def _gflow(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed argv, our own CLI
         [sys.executable, "-m", "gflow_cli", *args, "--profile", env["GFLOW_CLI_PROFILE"], "--json"],
-        env=env,
+        # INFO so the prompt_formatted event reaches stderr (the default level is WARNING).
+        env={**env, "GFLOW_CLI_LOG_LEVEL": "INFO"},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -97,6 +98,12 @@ def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
     return _unbilled_bot_refusal(error)
 
 
+def _assert_prompt_formatted(logs: str) -> None:
+    assert "ui_automation.prompt_formatted" in logs, logs[-2000:]
+    assert "ui_automation.format_button_not_found" not in logs, logs[-2000:]
+    assert "ui_automation.format_not_observed" not in logs, logs[-2000:]
+
+
 def _mcp_refused_by_bot_check(result: dict[str, Any]) -> bool:
     error = result.get("error")
     return (
@@ -130,7 +137,7 @@ def _project(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
 @when(
     parsers.parse(
         'the CLI generates "{name}" from a face prompt and a body prompt with voice "{voice}" '
-        'and personality "{pers}"'
+        'and personality "{pers}" with format_prompt and locale pt-BR'
     )
 )
 def _cli_create(
@@ -153,9 +160,14 @@ def _cli_create(
             voice,
             "--personality",
             pers,
+            "--format-prompt",
+            "--locale",
+            "pt-BR",
         )
 
-    world["proc"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _cli_refused_by_bot_check)
+    proc = _once_more_on_bot_refusal(world, e2e_env, attempt, _cli_refused_by_bot_check)
+    _assert_prompt_formatted(proc.stderr)
+    world["proc"] = proc
 
 
 async def _call_tool(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -177,13 +189,14 @@ async def _call_tool(arguments: dict[str, Any]) -> dict[str, Any]:
 @when(
     parsers.parse(
         'the MCP create tool generates "{name}" from {source} with voice "{voice}" '
-        'and personality "{pers}"'
+        'and personality "{pers}" with format_prompt and locale pt-BR'
     )
 )
 def _mcp_create(
     world: dict[str, Any],
     e2e_env: dict[str, str],
     e2e_profile_dir: Path,
+    capsys: pytest.CaptureFixture[str],
     name: str,
     source: str,
     voice: str,
@@ -202,11 +215,15 @@ def _mcp_create(
             **prompts,
             "voice": voice,
             "personality": pers,
+            "format_prompt": True,
+            "locale": "pt-BR",
             "profile": e2e_env["GFLOW_CLI_PROFILE"],
         }
         return asyncio.run(_call_tool(arguments))
 
     world["mcp"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _mcp_refused_by_bot_check)
+    captured = capsys.readouterr()
+    _assert_prompt_formatted(captured.out + captured.err)
 
 
 @when(parsers.parse('the CLI generates "{name}" from a face prompt with --model nanopro'))

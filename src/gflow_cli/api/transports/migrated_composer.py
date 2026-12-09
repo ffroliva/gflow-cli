@@ -842,6 +842,32 @@ async def _recover_created_project(
     return [project_id, [persisted_title]]
 
 
+async def _open_projects_page(page: Page) -> None:
+    """Load the projects page; a load that times out is a typed, retryable timeout (#1892).
+
+    Only the navigation: the new-project anchor wait reports its own miss. A known landing
+    (sign-in, no Flow access) is named first, so it never reads as a slow page to retry."""
+    try:
+        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+    except retryable_engine_errors() as exc:
+        # By name: playwright's and patchright's TimeoutError are distinct classes.
+        if _is_target_closed(exc) or type(exc).__name__ != "TimeoutError":
+            raise
+        await raise_if_known_landing(
+            page, requested=MIGRATED_ROOT_URL, at="migrated.create_project"
+        )
+        raise TransportTimeoutError(
+            detail=(
+                f"flow.google.com's projects page did not load in time "
+                f"({safe_page_url(page.url)}); Create was not clicked, so no project was created."
+            ),
+            route="migrated.create_project",
+            remediation_hint="Re-run the command; nothing was created or charged.",
+            charged="no",
+            retryable=True,
+        ) from exc
+
+
 async def create_project(
     page: Page, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
 ) -> ProjectInfo:
@@ -853,7 +879,7 @@ async def create_project(
     If only the rename was unconfirmed, a verified new project can keep its saved title.
     Leaves ``page`` on the new project, which is where every caller goes next."""
     try:
-        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+        await _open_projects_page(page)
         await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         button = await _wait_anchor(
             page,

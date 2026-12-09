@@ -269,6 +269,7 @@ async def test_upsample_video_happy_path(tmp_path: Path, monkeypatch) -> None:
         media_id=_MEDIA_ID,
         scale="1080p",
         on_scale=ANY,
+        default_scales=None,
     )
     c._checkin_page.assert_called_once_with(mock_page)  # type: ignore[attr-defined]
 

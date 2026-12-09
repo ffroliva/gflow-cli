@@ -17,16 +17,16 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 ## Headless (direct HTTP, the browser only mints the token)
 
-| Command | Browser mode in v0.112.0 | Why |
+| Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` at 9:16, count 1, no reference: the measured image shapes |
+| `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
-| `image i2i` | headless | With `nano2` and exactly one in-project reference, or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4) |
+| `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`, 9:16 or 16:9, count 1: the measured text-to-video key. With no `--model`, the key is built from the model selected in the account's Flow settings, and the command goes direct when that selection forms a measured key; an explicit `--duration` or `--resolution` that no measured key carries (for example `--resolution 720p`) takes the headed UI path from the start |
 | `video i2v` | headless | A **local** start frame, 9:16, the default model (Veo 3.1 Lite) or `--model veo-lite`, no `--duration` / `--resolution`: the measured image-to-video key. A JPEG whose EXIF orientation is a quarter turn (a phone photo taken upright) takes the UI path |
 | `video generate` | headless | Resolves to `t2v` / `i2v` / `r2v`; the rules of the resolved command apply |
-| `video upscale` | headless | A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect, any model or duration ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)), or a clip whose workflow id and aspect Flow's project listing (`Zzl0ze`, read with no browser while `GFLOW_CLI_WIRE_READS` is on) names when the catalog lacks them. `--scale 1080p`, and `--scale 720p` of a clip below 720p, send Flow's export request (`p0UkFb`), which needs the browser's reCAPTCHA token; `--scale 720p` of a 720p clip reads the original and `--scale 270p` reads the GIF (`QZasKb`), with no token. A 1080p or 720p export Flow already holds is downloaded without a new request. `--scale 4k` goes the same way by decision, not measured (no Ultra account; it spends credits, about 50 measured through the menu): with `GFLOW_CLI_MAX_CREDITS` set it keeps the download menu, whose item carries the quote, and a 4K request Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A read that fails before any request is sent falls back to the download menu. The reads that need no token run first with no browser at all (see [No browser](#no-browser)) |
+| `video upscale` | headless | A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect, any model or duration ([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)), or a clip whose workflow id and aspect Flow's project listing (`Zzl0ze`, read with no browser while `GFLOW_CLI_WIRE_READS` is on) names when the catalog lacks them or names an older workflow (a clip extended since it was catalogued, [#1900](https://github.com/ffroliva/gflow-cli/issues/1900)). `--scale 1080p`, and `--scale 720p` of a clip below 720p, send Flow's export request (`p0UkFb`), which needs the browser's reCAPTCHA token; `--scale 720p` of a 720p clip reads the original and `--scale 270p` reads the GIF (`QZasKb`), with no token. A 1080p or 720p export Flow already holds is downloaded without a new request. `--scale 4k` goes the same way by decision, not measured (no Ultra account; it spends credits, about 50 measured through the menu): with `GFLOW_CLI_MAX_CREDITS` set it keeps the download menu, whose item carries the quote, and so does a clip whose catalogued workflow and aspect the project listing did not confirm (the listing unreadable or naming another version, or the direct read off, [#1900](https://github.com/ffroliva/gflow-cli/issues/1900)), and a 4K request Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A read that fails before any request is sent falls back to the download menu. The reads that need no token run first with no browser at all (see [No browser](#no-browser)) |
 | `image upscale` | headless | `--scale 2k` sends `SPrCad` with a token minted in a headless browser; measured three times on each of two accounts, 0 credits ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). One account refuses a headless token for this request, in Flow's page as much as over direct HTTP, and accepts a headed one: under `auto` a refused token is retried once with a headed browser, so on that account a window opens. `--scale 4k` (Ultra) goes direct by decision, not measured; a 4K request Flow refuses before upscaling anything falls back to the download menu |
 | `video chain` | per clip | Direct when every clip is a measured shape; a chain with any UI clip launches headed for the whole chain |
 | `serve` | same rules | The MCP tools and the HTTP endpoint route each request exactly as the CLI does; `browser_visibility` is the per-call twin of `--browser-visibility` |
@@ -53,7 +53,7 @@ browser has been measured, so `auto` runs them headless.
 
 ## Headed (Flow's UI)
 
-| Command | Browser mode in v0.112.0 | Why |
+| Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -85,13 +85,14 @@ These conditions also send a request that would otherwise go direct to the heade
 
 ## No browser
 
-| Command | Browser mode in v0.112.0 | Why |
+| Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
 | `video transcribe` | none | Calls the configured transcription endpoint |
 | `voice tts` | none | Calls the configured text-to-speech service |
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
+| `audio generate` | none | Calls ElevenLabs sound generation (`ELEVENLABS_API_KEY`); no Flow account or credits |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on the title route; headed on the labs sync | The flow.google.com route reads project titles from Flow's listing (`UpteDb`), then each nameless project's captions and presence (`Zzl0ze`), directly, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); it runs when `GFLOW_CLI_FLOW_HOST=flow.google.com`, or under `auto` when the profile's last observed host is flow.google.com. Otherwise, including `auto` with no observed host, the labs sync reads each project in the profile's browser |
@@ -123,7 +124,7 @@ second refusal is final: `WafRejectionError` (exit 10) with `charged: "no"`, `re
 and `next_action: "wait"`. Wait out the cooldown in
 [ACCOUNT_SAFETY](ACCOUNT_SAFETY.md#when-google-does-push-back) before trying again, or run with
 `--browser-visibility headed`. For a video upscale, first check that the clip's download options
-in Flow offer the scale ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)). A failure after the request was sent is never resent: it reports
+in Flow offer the scale ([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)). With no scale given, a twice-refused video upscale continues in the download menu at 720p or the 270p GIF only, never 1080p again; a menu offering neither, or a UI that cannot start (exit 28 or 15), keeps the exit-10 refusal ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)). A failure after the request was sent is never resent: it reports
 `charged: "maybe"` and `next_action: "reconcile"`. If the new browser process cannot start,
 the run ends with `RelaunchFailed` (exit 15, `charged: "no"`), whose detail names the refusal. When a request that reached no Flow endpoint falls back
 to the UI path and its headed browser cannot start, the run ends with `RelaunchFailed` (exit

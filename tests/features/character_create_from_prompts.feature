@@ -13,19 +13,19 @@ Feature: Generate a character from prompts on flow.google.com (#1587, #691)
 
   Scenario: The CLI generates a character's face and body, then reads it back
     Given a throwaway project
-    When the CLI generates "Prompted" from a face prompt and a body prompt with voice "aoede" and personality "warm, direct"
+    When the CLI generates "Prompted" from a face prompt and a body prompt with voice "aoede" and personality "warm, direct" with format_prompt and locale pt-BR
     Then the command returns 2 images
     And listing the project shows "Prompted" with voice "Aoede", 2 images and personality "warm, direct"
 
   Scenario: The MCP create tool generates a character from a face prompt
     Given a throwaway project
-    When the MCP create tool generates "Prompted" from a face prompt with voice "aoede" and personality "warm, direct"
+    When the MCP create tool generates "Prompted" from a face prompt with voice "aoede" and personality "warm, direct" with format_prompt and locale pt-BR
     Then the tool returns 1 image
     And listing the project shows "Prompted" with voice "Aoede", 1 image and personality "warm, direct"
 
   Scenario: The MCP create tool generates a character's face and body
     Given a throwaway project
-    When the MCP create tool generates "Prompted" from a face prompt and a body prompt with voice "aoede" and personality "warm, direct"
+    When the MCP create tool generates "Prompted" from a face prompt and a body prompt with voice "aoede" and personality "warm, direct" with format_prompt and locale pt-BR
     Then the tool returns 2 images
     And listing the project shows "Prompted" with voice "Aoede", 2 images and personality "warm, direct"
 

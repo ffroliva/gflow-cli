@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.115.0"
+version = "0.116.0"
 description = "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -50,6 +50,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Natural Language :: Chinese (Simplified)",
     "Natural Language :: English",
+    "Natural Language :: Portuguese (Brazilian)",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: OS Independent",
@@ -185,6 +186,7 @@ Documentation = "https://ffroliva.github.io/gflow-cli/"
 Repository = "https://github.com/ffroliva/gflow-cli"
 Changelog = "https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md"
 "Documentation (简体中文)" = "https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md"
+"Documentation (pt-BR)" = "https://github.com/ffroliva/gflow-cli/blob/develop/README.pt-BR.md"
 Issues = "https://github.com/ffroliva/gflow-cli/issues"
 Funding = "https://github.com/sponsors/ffroliva"
 "LobeHub Market" = "https://lobechat.com/discover/plugin/gflow-cli"

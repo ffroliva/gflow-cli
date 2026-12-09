@@ -345,6 +345,7 @@ async def upscale_video_migrated(
     timeout_s: float | None = None,
     max_credits: int | None = None,
     on_scale: Callable[[str], None] | None = None,
+    default_scales: tuple[str, ...] | None = None,
 ) -> bytes:
     """Upscale/export a video on the migrated ``flow.google.com`` frontend.
 
@@ -353,7 +354,9 @@ async def upscale_video_migrated(
     the requested resolution (``tkhd``), so a preview or the 720p original is refused.
 
     ``scale=None`` exports 1080p, else 720p, else the 270p GIF, the first the menu lists
-    enabled (#1344), never 4k; ``on_scale`` receives the scale exported, before the click.
+    enabled (#1344), never 4k; ``default_scales`` narrows that order (#1911: 720p or 270p
+    after two refused direct 1080p attempts). ``on_scale`` receives the scale exported,
+    before the click.
 
     Returns:
         Raw video (MP4 or GIF) bytes.
@@ -370,7 +373,7 @@ async def upscale_video_migrated(
             await _open_download_menu(page, project_id=project_id, media_id=media_id)
             if scale_norm is None:
                 scale_norm = await offered_default_scale(
-                    page, _DEFAULT_SCALES, route="video_upscale"
+                    page, default_scales or _DEFAULT_SCALES, route="video_upscale"
                 )
             if on_scale is not None:
                 on_scale(scale_norm)

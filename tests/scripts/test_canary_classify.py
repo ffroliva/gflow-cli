@@ -26,6 +26,7 @@ from scripts.canary.run_canary import (
     continuity,
     is_precondition_failure,
     load_state,
+    missing_project_skips,
     parse_junit,
     render,
     save_state,
@@ -127,6 +128,36 @@ def test_parse_junit_counts_and_names(tmp_path) -> None:
     passed, failed, skipped, failing, _ = parse_junit(xml)
     assert (passed, failed, skipped) == (1, 1, 1)
     assert failing == ("tests.e2e.test_a::test_bad",)
+
+
+def test_skips_for_a_missing_project_are_named_in_the_summary(tmp_path: Path) -> None:
+    """#1904: a test skipped for want of GFLOW_CLI_E2E_PROJECT was only a count, so a canary
+    registered without --project lost the captions and selector-drift coverage silently."""
+    xml = tmp_path / "j.xml"
+    xml.write_text(
+        '<?xml version="1.0"?><testsuites><testsuite tests="3" failures="0" '
+        'errors="0" skipped="2">'
+        '<testcase classname="tests.e2e.test_sync" name="test_captions[D:/profiles/denon]">'
+        '<skipped type="pytest.skip" message="set GFLOW_CLI_E2E_PROJECT to a project">'
+        "tests\\e2e\\test_sync.py:76: set GFLOW_CLI_E2E_PROJECT to a project</skipped></testcase>"
+        '<testcase classname="tests.e2e.test_c" name="test_opt_in[x]">'
+        '<skipped message="set GFLOW_CLI_E2E_RUN_CHARACTER=1"/></testcase>'
+        '<testcase classname="tests.e2e.test_a" name="test_ok"/>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    unconfigured = missing_project_skips(xml)
+    assert unconfigured == ("tests.e2e.test_sync::test_captions",)
+    assert missing_project_skips(tmp_path / "absent.xml") == ()
+
+    body = render(
+        Result(GREEN, passed=1, skipped=2, unconfigured=unconfigured), "abc1234", "e2e_auth", "s"
+    )
+    assert "GFLOW_CLI_E2E_PROJECT" in body
+    assert "- `tests.e2e.test_sync::test_captions`" in body
+    assert "test_opt_in" not in body
+    assert "D:/profiles" not in body  # the parametrize id is stripped, as for failing tests
+    assert "GFLOW_CLI_E2E_PROJECT" not in render(Result(GREEN, passed=1), "abc1234", "m", "s")
 
 
 def test_parse_junit_missing_file_is_empty_not_an_error(tmp_path) -> None:

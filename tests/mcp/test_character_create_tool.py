@@ -76,6 +76,21 @@ async def test_builds_from_files_with_a_canonical_voice(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+@pytest.mark.parametrize("option", [{"format_prompt": True}, {"locale": "pt-BR"}])
+async def test_prompt_options_are_refused_for_file_sources(
+    tmp_path: Path, option: dict[str, Any]
+) -> None:
+    portrait = tmp_path / "face.png"
+    portrait.write_bytes(b"x")
+    with patch.object(character_tools, "FlowApiClient", side_effect=AssertionError):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", image=str(portrait), **option
+        )
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Character Source"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_refuses_an_unknown_voice_before_any_browser(tmp_path: Path) -> None:
     (tmp_path / "x.jpg").write_bytes(b"x")
 
@@ -88,6 +103,34 @@ async def test_refuses_an_unknown_voice_before_any_browser(tmp_path: Path) -> No
         )
     assert result["status"] == "error"
     assert "gflow_character_voices" in result["error"]["detail"]
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+@pytest.mark.parametrize("locale", [" ", "-", "not_a_locale!"])
+async def test_invalid_locale_is_a_bad_parameter(locale: str) -> None:
+    result = await character_tools.gflow_character_create(
+        project=_PROJECT,
+        name="Nora",
+        face_prompt="portrait",
+        locale=locale,
+    )
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Locale"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+async def test_locale_underscores_are_normalised_before_the_saga() -> None:
+    service = AsyncMock(return_value=_CREATED)
+    with (
+        patch.object(character_tools, "FlowApiClient", return_value=_client()),
+        patch.object(character_tools, "character_create_from_prompts", service),
+        patch.object(character_tools.OperationRecorder, "open", return_value=MagicMock()),
+    ):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", face_prompt="portrait", locale="pt_BR"
+        )
+    assert result["status"] == "ok"
+    assert service.await_args.kwargs["locale"] == "pt-BR"
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
@@ -208,6 +251,8 @@ async def test_generates_from_prompts_with_a_canonical_voice(
             face_prompt="a calm face",
             body_prompt="red coat",
             voice="aoede",
+            format_prompt=True,
+            locale="pt-BR",
         )
     assert result["status"] == "ok"
     assert result["character"]["primary_media_ids"] == ["m0", "m1"]
@@ -217,6 +262,8 @@ async def test_generates_from_prompts_with_a_canonical_voice(
         "red coat",
         "Aoede",
     )
+    assert kwargs["format_prompt"] is True
+    assert kwargs["locale"] == "pt-BR"
 
 
 @pytest.mark.usefixtures("_no_rate_limit")

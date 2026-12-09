@@ -12,12 +12,13 @@ are made.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
 from gflow_cli.cli_character import character
@@ -168,12 +169,13 @@ def test_create_json_output(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _invoke_create_with_paths(
+def _invoke_create(
     tmp_path: Path,
     image_paths: tuple[str | None, ...],
     *,
     extra_args: list[str] | None = None,
-) -> str:
+    warnings: tuple[dict[str, str], ...] = (),
+) -> Result:
     """Run `character create` with a stubbed saga result carrying image_paths.
 
     Returns the CLI output.
@@ -183,6 +185,7 @@ def _invoke_create_with_paths(
         primary_media_ids=("media-face-1", "media-body-1"),
         image_paths=image_paths,
     )
+    result = dataclasses.replace(result, warnings=warnings)
     mock_settings = MagicMock()
     mock_settings.flow_host = "labs.google"  # the labs saga (#1587 routes the rest)
     mock_settings.headless = True
@@ -218,7 +221,17 @@ def _invoke_create_with_paths(
             catch_exceptions=False,
         )
     assert cli_result.exit_code == 0, cli_result.output
-    return cli_result.output
+    return cli_result
+
+
+def _invoke_create_with_paths(
+    tmp_path: Path,
+    image_paths: tuple[str | None, ...],
+    *,
+    extra_args: list[str] | None = None,
+    warnings: tuple[dict[str, str], ...] = (),
+) -> str:
+    return _invoke_create(tmp_path, image_paths, extra_args=extra_args, warnings=warnings).output
 
 
 def test_create_prints_saved_image_paths_human(tmp_path: Path) -> None:
@@ -241,6 +254,41 @@ def test_create_json_includes_image_paths(tmp_path: Path) -> None:
     output = _invoke_create_with_paths(tmp_path, (face_p, None), extra_args=["--json"])
     parsed = json.loads(output)
     assert parsed["character"]["image_paths"] == [face_p, None]
+
+
+_UNREAD = {
+    "type": "character_media_unread",
+    "slot": "body",
+    "workflow_id": "wf-body-1",
+    "message": "the body image was generated but gflow could not read its media id.",
+}
+
+
+def test_create_reports_an_unread_media_id_in_json(tmp_path: Path) -> None:
+    """#1811: the slot whose media id is missing is named in `warnings`, not left silent."""
+    output = _invoke_create_with_paths(
+        tmp_path, ("face.png", None), extra_args=["--json"], warnings=(_UNREAD,)
+    )
+    assert json.loads(output)["warnings"] == [_UNREAD]
+
+
+def test_create_prints_an_unread_media_id_warning(tmp_path: Path) -> None:
+    output = _invoke_create_with_paths(tmp_path, ("face.png", None), warnings=(_UNREAD,))
+    assert "Warning: the body image was generated" in " ".join(output.split())
+
+
+def test_create_id_output_still_prints_the_warning(tmp_path: Path) -> None:
+    """``-o id`` prints the entity id on stdout and the warning on stderr."""
+    result = _invoke_create(
+        tmp_path, ("face.png", None), extra_args=["-o", "id"], warnings=(_UNREAD,)
+    )
+    assert result.stdout.split() == ["entity-abc"]
+    assert "Warning: the body image was generated" in " ".join(result.stderr.split())
+
+
+def test_create_json_has_no_warnings_key_when_all_ids_were_read(tmp_path: Path) -> None:
+    output = _invoke_create_with_paths(tmp_path, ("face.png", "body.png"), extra_args=["--json"])
+    assert "warnings" not in json.loads(output)
 
 
 # ---------------------------------------------------------------------------
@@ -891,11 +939,9 @@ def test_the_default_model_named_explicitly_is_accepted(tmp_path: Path) -> None:
     ("extra", "named"),
     [
         (("--model", "nanopro"), "--model nanopro"),
-        (("--format-prompt",), "--format-prompt"),
-        (("--locale", "pt-BR"), "--locale"),
     ],
 )
-def test_unported_generation_options_exit_36_before_anything_is_created(
+def test_unavailable_model_exits_36_before_anything_is_created(
     tmp_path: Path, extra: tuple[str, ...], named: str
 ) -> None:
     out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, *extra, "--json")
@@ -905,9 +951,52 @@ def test_unported_generation_options_exit_36_before_anything_is_created(
     text: str = out.stdout  # type: ignore[attr-defined]
     error = json.loads(text[text.index("{\n") :])["error"]  # a structlog line comes first
     assert named in error["detail"]
-    assert "--image" in error["remediation_hint"]
-    assert "GFLOW_CLI_FLOW_HOST=labs.google" in error["remediation_hint"]
+    assert "choose a model offered" in error["remediation_hint"]
     assert error["charged"] == "no"
+
+
+def test_format_prompt_and_locale_reach_the_migrated_create_saga(tmp_path: Path) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(
+        tmp_path, "--format-prompt", "--locale", "pt-BR", "--json"
+    )
+    assert out.exit_code == 0, out.output  # type: ignore[attr-defined]
+    labs_saga.assert_not_awaited()
+    assert prompts_saga.await_args.kwargs["format_prompt"] is True
+    assert prompts_saga.await_args.kwargs["locale"] == "pt-BR"
+
+
+@pytest.mark.parametrize("locale", [" ", "-", "not_a_locale!"])
+def test_invalid_locale_is_a_usage_error(locale: str) -> None:
+    with patch(_CLIENT, side_effect=AssertionError("invalid locale must be rejected first")):
+        out = CliRunner().invoke(
+            character,
+            [
+                "create",
+                "--project",
+                "proj-1",
+                "--name",
+                "Nora",
+                "--face-prompt",
+                "face",
+                "--locale",
+                locale,
+            ],
+        )
+    assert out.exit_code == 2, out.output
+    assert "--locale" in out.output
+
+
+def test_locale_help_describes_the_omitted_flow_parameter() -> None:
+    out = CliRunner().invoke(character, ["create", "--help"])
+    assert "flow.google.com receives no hl parameter" in out.output
+    assert "resolved live" not in out.output
+
+
+def test_locale_underscores_are_normalised_before_the_saga(tmp_path: Path) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, "--locale", "pt_BR")
+    assert out.exit_code == 0, out.output
+    labs_saga.assert_not_awaited()
+    assert prompts_saga.await_args.kwargs["locale"] == "pt-BR"
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
