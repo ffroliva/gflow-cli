@@ -705,3 +705,179 @@ async def test_a_missed_query_left_as_text_is_removed(clock: _Clock) -> None:
     page.evaluate = AsyncMock(return_value="nothing typed")
     await edit_mod._remove_typed_query(page, "box", "@ref-d56d9d65.png")
     page.keyboard.press.assert_not_called()
+
+
+# --- the post-attach settings pass: Flow renders no model picker once a clip is attached ---
+
+
+def _picker_missing() -> UiSelectorDriftError:
+    return UiSelectorDriftError(
+        detail=(
+            "migrated host: the model picker (arrow_drop_down) is missing in the settings "
+            "pane, so the model cannot be checked or chosen (host=migrated)"
+        )
+    )
+
+
+def _settings_pane(*, picker_buttons: int) -> MagicMock:
+    """A pane whose model-picker button locator matches *picker_buttons* elements."""
+    pane = MagicMock()
+    pane.locator.return_value.filter.return_value.first.count = AsyncMock(
+        return_value=picker_buttons
+    )
+    return pane
+
+
+def _settings_composer(pane: MagicMock, select_model_error: Exception | None) -> MagicMock:
+    fake = MagicMock()
+    fake._open_pane = AsyncMock(return_value=pane)
+    fake._select = AsyncMock()
+    fake._select_model = AsyncMock(side_effect=select_model_error)
+    fake._close_pane = AsyncMock()
+    return fake
+
+
+def _local_request(files: dict[str, Path]) -> EditVideoRequest:
+    return EditVideoRequest(
+        prompt="g",
+        source_video=files["clip"],
+        aspect=Aspect.LANDSCAPE,
+        resolution="720p",
+        max_credits=12,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_post_attach_pass_goes_on_when_the_pane_has_no_model_picker(
+    files: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: Any,
+) -> None:
+    monkeypatch.setattr(edit_mod, "_select_resolution", AsyncMock())
+    monkeypatch.setattr(edit_mod, "_stable_quote", AsyncMock(return_value=9))
+    pane = _settings_pane(picker_buttons=0)
+    fake = _settings_composer(pane, _picker_missing())
+    page = MagicMock()
+    quoted = await edit_mod._apply_main_edit_settings(
+        fake, page, _local_request(files), quote=True, after_attach=True
+    )
+    assert quoted == 9
+    # The rest of the pass still runs: aspect, resolution and count are applied and read back.
+    axes = [c.kwargs["axis"] for c in fake._select.await_args_list]
+    assert axes == ["mode", "submode", "aspect", "count"]
+    edit_mod._select_resolution.assert_awaited_once()  # type: ignore[attr-defined]
+    fake._close_pane.assert_awaited_once_with(page, strict=True)
+    # Not silent: the skipped re-check is logged with the model that was bound earlier.
+    [warning] = [
+        e
+        for e in install_log_capture.entries
+        if e["event"] == "migrated_video_edit.model_picker_absent_after_attach"
+    ]
+    assert warning["model"] == VideoModel.OMNI_1_2_FLASH.value
+    assert warning["log_level"] == "warning"
+
+
+@pytest.mark.asyncio
+async def test_the_pre_attach_pass_still_refuses_a_missing_model_picker(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(edit_mod, "_select_resolution", AsyncMock())
+    fake = _settings_composer(_settings_pane(picker_buttons=0), _picker_missing())
+    page = MagicMock()
+    with pytest.raises(UiSelectorDriftError, match="model picker"):
+        await edit_mod._apply_main_edit_settings(fake, page, _local_request(files), quote=False)
+    fake._close_pane.assert_awaited_once_with(page, strict=False)
+    assert [c.kwargs["axis"] for c in fake._select.await_args_list] == ["mode", "submode"]
+
+
+@pytest.mark.asyncio
+async def test_a_present_picker_that_fails_is_not_tolerated_after_attach(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only an ABSENT picker is let through; one that is there but misbehaves still stops it."""
+    monkeypatch.setattr(edit_mod, "_select_resolution", AsyncMock())
+    drift = UiSelectorDriftError(detail="migrated host: model menu did not open (host=migrated)")
+    fake = _settings_composer(_settings_pane(picker_buttons=1), drift)
+    with pytest.raises(UiSelectorDriftError, match="did not open"):
+        await edit_mod._apply_main_edit_settings(
+            fake, MagicMock(), _local_request(files), quote=True, after_attach=True
+        )
+    fake._close_pane.assert_awaited_once()
+    assert fake._close_pane.await_args.kwargs == {"strict": False}
+
+
+@pytest.mark.asyncio
+async def test_a_model_refusal_that_is_not_drift_is_never_swallowed_after_attach(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(edit_mod, "_select_resolution", AsyncMock())
+    refusal = ConfigurationError(detail="model 'x' is not offered on this account")
+    fake = _settings_composer(_settings_pane(picker_buttons=0), refusal)
+    with pytest.raises(ConfigurationError, match="not offered"):
+        await edit_mod._apply_main_edit_settings(
+            fake, MagicMock(), _local_request(files), quote=True, after_attach=True
+        )
+
+
+@pytest.mark.asyncio
+async def test_an_agreeing_picker_after_attach_is_still_checked(
+    files: dict[str, Path], monkeypatch: pytest.MonkeyPatch, install_log_capture: Any
+) -> None:
+    """On an account where Flow still renders the picker after attaching, the re-check runs."""
+    monkeypatch.setattr(edit_mod, "_select_resolution", AsyncMock())
+    monkeypatch.setattr(edit_mod, "_stable_quote", AsyncMock(return_value=9))
+    pane = _settings_pane(picker_buttons=1)
+    fake = _settings_composer(pane, None)
+    await edit_mod._apply_main_edit_settings(
+        fake, MagicMock(), _local_request(files), quote=True, after_attach=True
+    )
+    fake._select_model.assert_awaited_once()
+    # A pass that succeeds neither probes for an absent picker nor logs the carve-out.
+    pane.locator.return_value.filter.return_value.first.count.assert_not_awaited()
+    assert not [
+        e
+        for e in install_log_capture.entries
+        if e["event"] == "migrated_video_edit.model_picker_absent_after_attach"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_local_edit_asks_for_the_post_attach_pass_only_after_attaching(
+    files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[tuple[str, bool]] = []
+
+    async def settings(*_a: Any, **kw: Any) -> int:
+        order.append(("settings", kw.get("after_attach", False)))
+        return 9
+
+    async def attach(*_a: Any, **kw: Any) -> None:
+        order.append((kw["what"], False))
+
+    monkeypatch.setattr(edit_mod, "_apply_main_edit_settings", settings)
+    monkeypatch.setattr(edit_mod, "_attach_by_click", attach)
+    await _run(
+        EditVideoRequest(
+            prompt="g", source_video=files["clip"], reference_images=(files["ref"],), max_credits=12
+        )
+    )
+    # The tolerant pass is the one after the clip and the reference are attached, never before.
+    assert order == [
+        ("settings", False),
+        ("source video", False),
+        ("reference image", False),
+        ("settings", True),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("buttons", "absent"), [(0, True), (1, False)])
+async def test_the_model_picker_is_absent_only_when_no_button_matches(
+    buttons: int, absent: bool
+) -> None:
+    from gflow_cli.api.transports import _mc_common
+
+    pane = _settings_pane(picker_buttons=buttons)
+    assert await _mc_common._model_picker_absent(MagicMock(), pane) is absent  # noqa: SLF001
+    # Same selector as the visible-picker check: never the image aspect dropdown trigger.
+    assert pane.locator.call_args.args[0] == "button:not(.aspect-ratio-menu-trigger)"

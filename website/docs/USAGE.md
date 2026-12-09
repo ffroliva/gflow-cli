@@ -1465,6 +1465,15 @@ attached through the `@` picker under a run-unique name once Flow has processed 
 90 seconds each). Flow's one-time "rights to use this
 video" dialog is never accepted for you: accept it once by hand in Flow.
 
+The settings are applied twice for a local file: once before anything is attached, and once
+after, so they are in place as the request will be sent (and so the quote for `--max-credits`
+can be read). On some accounts Flow's settings pane has no model picker once a clip is attached.
+The first pass has already chosen the model, so when the second pass finds no picker button at
+all, gflow logs `migrated_video_edit.model_picker_absent_after_attach` and goes on; the submitted
+`jIps6` is still checked for its model family, and that check is the guard on this path. A picker
+that is present but hidden or misbehaving, or the same missing picker before attaching, still
+exits 23 before the submit.
+
 ### Flags
 
 | Flag | Meaning |

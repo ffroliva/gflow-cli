@@ -314,6 +314,26 @@ ARROW_SETTLE_MS = 3500
 ARROW_STEP_MS = 150
 
 
+def _model_picker_button(page: Page, pane: Any) -> Any:
+    """The settings pane's model picker button (the locator; it may match nothing)."""
+    # Not the aspect dropdown, an `arrow_drop_down` trigger `.first` clicked (#1772, #1773).
+    return (
+        pane.locator(f"button:not({IMAGE_ASPECT_MENU_TRIGGER})")
+        .filter(has=_ligature(page, "arrow_drop_down"))
+        .first
+    )
+
+
+async def _model_picker_absent(page: Page, pane: Any) -> bool:
+    """True when the settings pane holds no model picker button at all.
+
+    A picker that is present but hidden (#749's agent-mode shape) is *not* absent: that one
+    stays a refusal. This tells the "Flow rendered no picker" shape, which a caller that has
+    already bound and read back the model may be able to go on past, from every other drift.
+    """
+    return not await _model_picker_button(page, pane).count()
+
+
 async def _visible_model_picker(page: Page, pane: Any, *, what: str) -> Any:
     """The settings pane's model picker button, visible, or a refusal.
 
@@ -321,12 +341,7 @@ async def _visible_model_picker(page: Page, pane: Any, *, what: str) -> Any:
     its text read: that text "matched" the requested model, so the run went on and billed
     whatever Flow had bound (#788). A hidden control is refused, never read.
     """
-    # Not the aspect dropdown, an `arrow_drop_down` trigger `.first` clicked (#1772, #1773).
-    button = (
-        pane.locator(f"button:not({IMAGE_ASPECT_MENU_TRIGGER})")
-        .filter(has=_ligature(page, "arrow_drop_down"))
-        .first
-    )
+    button = _model_picker_button(page, pane)
     try:
         await button.wait_for(state="visible", timeout=4000)
     except Exception:
