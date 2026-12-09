@@ -1130,21 +1130,40 @@ class FlowWorker:
                 on_started=on_started,
                 on_checkpoint=observe_checkpoint,
             )
-        flow_media_id = result.status.media_id
-        result = _relocate_video_output_file(result, task.payload.get("output_file"))
-        try:
-            recorder.record_completed_video(
-                profile_name=self.profile_name,
-                _profile_dir=profile_dir,
-                request=req,
-                result=result,
-                cloud_storage_info=(
-                    cloud_info_from_path(result.local_path)
-                    if result.local_path is not None
-                    else None
-                ),
-            )
-        except DataStoreError as exc:  # the catalog never fails a paid run
-            logger.warning("Failed to record completed video edit", exc_info=exc)
-        raise_if_video_failed(result, flow_media_id)
+        return self._finish_edit_task(
+            recorder=recorder,
+            profile_dir=profile_dir,
+            request=req,
+            result=result,
+            output_file_val=task.payload.get("output_file"),
+        )
+
+    def _finish_edit_task(
+        self,
+        *,
+        recorder: OperationRecorder,
+        profile_dir: Path,
+        request: EditVideoRequest,
+        result: VideoResult,
+        output_file_val: str | None,
+    ) -> str:
+        from gflow_cli.cli_video_reporting import (  # noqa: PLC0415
+            _relocate_and_record_completed_video,
+        )
+
+        output_file = Path(output_file_val) if output_file_val else None
+        relocated = _relocate_and_record_completed_video(
+            recorder,
+            profile_name=self.profile_name,
+            profile_dir=profile_dir,
+            request=request,
+            result=result,
+            output_file=output_file,
+            on_error=lambda exc, _res: logger.warning(
+                "Failed to record completed video edit", exc_info=exc
+            ),
+            cloud_info_fn=cloud_info_from_path,
+        )
+        flow_media_id = relocated.status.media_id
+        raise_if_video_failed(relocated, flow_media_id)
         return flow_media_id

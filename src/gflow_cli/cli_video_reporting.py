@@ -46,6 +46,30 @@ _EXTEND_SEGMENT_SECONDS = 8
 _EXTEND_CONTENT_SECONDS = 7
 
 
+def _record_one_video(
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    request: Any,
+    item: VideoResult,
+    resolve_cloud: Callable[[Path], Any],
+    on_error: Callable[[DataStoreError, VideoResult], None],
+) -> None:
+    try:
+        recorder.record_completed_video(
+            profile_name=profile_name,
+            _profile_dir=profile_dir,
+            request=request,
+            result=item,
+            cloud_storage_info=(
+                resolve_cloud(item.local_path) if item.local_path is not None else None
+            ),
+        )
+    except DataStoreError as exc:
+        on_error(exc, item)
+
+
 def _relocate_and_record_completed_video(
     recorder: OperationRecorder,
     *,
@@ -57,25 +81,90 @@ def _relocate_and_record_completed_video(
     on_error: Callable[[DataStoreError, VideoResult], None],
     cloud_info_fn: Callable[[Path], Any] | None = None,
 ) -> VideoResult:
-    """Relocate ``result.local_path`` to ``output_file`` and persist the completed catalog row."""
-    from gflow_cli.paths import relocate_video_output
+    """Relocate ``result.local_path`` (or variants) and persist completed catalog rows."""
+    from gflow_cli.paths import relocate_video_variants
     from gflow_cli.storage import cloud_info_from_path
 
     resolve_cloud = cloud_info_fn or cloud_info_from_path
-    relocated = relocate_video_output(result, output_file)
-    try:
-        recorder.record_completed_video(
+    relocated: VideoResult = relocate_video_variants(result, output_file)
+    for item in relocated.variants or (relocated,):
+        _record_one_video(
+            recorder,
             profile_name=profile_name,
-            _profile_dir=profile_dir,
+            profile_dir=profile_dir,
             request=request,
-            result=relocated,
-            cloud_storage_info=(
-                resolve_cloud(relocated.local_path) if relocated.local_path is not None else None
-            ),
+            item=item,
+            resolve_cloud=resolve_cloud,
+            on_error=on_error,
         )
-    except DataStoreError as exc:
-        on_error(exc, relocated)
     return relocated
+
+
+def _variant_reason(item: VideoResult) -> str:
+    st = item.status
+    return ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
+
+
+def _emit_multi_table(
+    variants: Sequence[VideoResult],
+    succeeded: Sequence[VideoResult],
+    noun: str,
+    console: Console,
+    *,
+    warnings: list[dict[str, str]] | None = None,
+) -> None:
+    if not succeeded:
+        console.print(f"[red]{noun} failed (0/{len(variants)} succeeded):[/red]")
+        for idx, item in enumerate(variants, 1):
+            console.print(f"  [dim][{idx}][/dim] {escape(_variant_reason(item))}")
+        print_result_warnings(console, warnings or [])
+        raise SystemExit(1)
+    console.print(f"[bold green]Saved {len(succeeded)}/{len(variants)} clip(s):[/bold green]")
+    for idx, item in enumerate(variants, 1):
+        if item.status.succeeded:
+            saved = (
+                safe_path_text(item.local_path)
+                if isinstance(item.local_path, Path)
+                else str(item.local_path)
+            )
+            console.print(f"  [{idx}] {escape(saved)}")
+        else:
+            console.print(f"  [yellow][{idx}] failed:[/yellow] {escape(_variant_reason(item))}")
+    print_result_warnings(console, warnings or [])
+
+
+def _emit_multi_video_result(  # noqa: PLR0913
+    command: str,
+    request: Any,
+    result: VideoResult,
+    output_format: str,
+    is_json: bool,
+    console: Console,
+    *,
+    noun: str,
+    build: Callable[..., dict[str, Any]],
+    warnings: list[dict[str, str]] | None = None,
+) -> None:
+    variants = result.variants
+    succeeded = [item for item in variants if item.status.succeeded]
+    if output_format == OutputFormat.ID.value:
+        print_result_warnings(Console(stderr=True), warnings or [])
+        if not succeeded:
+            Console(stderr=True).print(
+                f"[red]{noun} failed:[/red] {escape(_variant_reason(result))}"
+            )
+            raise SystemExit(1)
+        for item in succeeded:
+            if item.status.media_id:
+                click.echo(item.status.media_id)
+        return
+    if is_json or output_format == OutputFormat.JSON.value:
+        extra = {"warnings": warnings} if warnings else {}
+        json_output.emit(build(command=command, request=request, result=result, **extra))
+        if not succeeded:
+            raise SystemExit(1)
+        return
+    _emit_multi_table(variants, succeeded, noun, console, warnings=warnings)
 
 
 def _emit_video_result(  # noqa: PLR0913
@@ -90,11 +179,24 @@ def _emit_video_result(  # noqa: PLR0913
     build: Callable[..., dict[str, Any]] = json_output.video_result,
     warnings: list[dict[str, str]] | None = None,
 ) -> None:
-    """Emit a one-clip video result according to format (id, json, or human table).
+    """Emit a single- or multi-clip video result according to format (id, json, or human table).
 
     ``warnings`` (#1804) ride along under ``warnings`` / as console lines; none, no key."""
+    if result.variants:
+        _emit_multi_video_result(
+            command,
+            request,
+            result,
+            output_format,
+            is_json,
+            console,
+            noun=noun,
+            build=build,
+            warnings=warnings,
+        )
+        return
     st = result.status
-    reasons = ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
+    reasons = _variant_reason(result)
     if output_format == OutputFormat.ID.value:
         print_result_warnings(Console(stderr=True), warnings or [])  # stdout stays the id
         if not st.succeeded:

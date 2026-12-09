@@ -89,7 +89,8 @@ async def _edit_and_report(
     )
     await validate_edit_inputs(request)
     if not quiet_output:
-        console.print("[dim]Editing video — this takes ~2 minutes…[/dim]")
+        count_note = f" (x{request.count})" if request.count > 1 else ""
+        console.print(f"[dim]Editing video{count_note} — this takes ~2 minutes…[/dim]")
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
     title_warnings: list[dict[str, str]] = []  # #1804
@@ -191,6 +192,14 @@ async def _edit_and_report(
     type=click.Choice(["360p", "720p"], case_sensitive=False),
     help="Output resolution ('360p' or '720p'; 360p requires a local video file).",
 )
+@click.option(
+    "--count",
+    "-n",
+    default=1,
+    show_default=True,
+    type=click.IntRange(1, 4),
+    help="Number of edited clip variants to generate in one submit (1-4; local video files only).",
+)
 @click.option("--profile", default=None, help="Profile name (overrides default).")
 @click.option(
     "--max-credits",
@@ -225,13 +234,14 @@ async def _edit_and_report(
 )
 @out_file_option(help="Explicit output file path for the edited video.")
 @output_format_option(has_out_file=True)
-def edit(
+def edit(  # noqa: PLR0913
     source: str,
     prompt: str,
     refs: tuple[Path, ...],
     model: str,
     aspect: str | None,
     resolution: str | None,
+    count: int,
     profile: str | None,
     max_credits: int | None,
     tool_specs: tuple[str, ...],
@@ -279,6 +289,7 @@ def edit(
         model=VideoModel.from_cli(model) or EDIT_DEFAULT_MODEL,
         aspect=Aspect.from_cli(aspect) if aspect is not None else None,
         resolution=resolution.lower() if resolution is not None else None,
+        count=count,
         max_credits=effective_max,
         original_prompt=original_prompt,
         tool=applied_tool,

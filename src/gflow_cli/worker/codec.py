@@ -610,6 +610,7 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
     raw_max_credits = _optional_int(payload, "max_credits")
     if raw_max_credits is not None and raw_max_credits < 0:
         raise ValueError(_BAD_MAX_CREDITS)
+    raw_count = _optional_int(payload, "count")
     raw_refs = payload.get("reference_images", [])
     if not isinstance(raw_refs, list) or not all(
         isinstance(p, str) for p in cast("list[Any]", raw_refs)
@@ -624,5 +625,6 @@ def build_video_edit_request(payload: dict[str, Any]) -> EditVideoRequest:
         model=VideoModel.from_cli(model_val) or EDIT_DEFAULT_MODEL,
         aspect=VideoAspect.from_cli(aspect_val) if aspect_val else None,
         resolution=_optional_str(payload, "resolution"),
+        count=raw_count if raw_count is not None else 1,
         max_credits=raw_max_credits,
     )

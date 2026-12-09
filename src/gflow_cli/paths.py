@@ -531,6 +531,23 @@ def relocate_video_output(result: Any, output_file: Path | None) -> Any:
     return relocate_video(result, output_file)
 
 
+def relocate_video_variants(result: Any, output_file: Path | None) -> Any:
+    """Apply ``--out-file`` across single- or multi-variant ``VideoResult``s (numbered)."""
+    variants = cast("tuple[Any, ...]", getattr(result, "variants", ()))
+    if not variants:
+        return relocate_video_output(result, output_file)
+    if output_file is not None:
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        relocated = tuple(
+            relocate_video(item, numbered_path(output_file, i))
+            for i, item in enumerate(variants, start=1)
+        )
+    else:
+        relocated = variants
+    primary = next((item for item in relocated if item.status.succeeded), relocated[0])
+    return replace(primary, variants=relocated)
+
+
 def chain_clip_relocator(
     output_file: Path | None,
 ) -> Callable[[int, VideoResult], VideoResult] | None:

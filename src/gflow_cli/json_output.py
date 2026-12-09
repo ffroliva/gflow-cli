@@ -334,6 +334,20 @@ def video_result(
     )
 
 
+def _edit_variant_item(index: int, item: VideoResult) -> dict[str, Any]:
+    st = item.status
+    return {
+        "index": index,
+        "media_id": st.media_id,
+        "workflow_id": item.workflow_id,
+        "generation_status": st.status,
+        "succeeded": st.succeeded,
+        "local_path": str(item.local_path) if item.local_path is not None else None,
+        "failure_reasons": list(st.failure_reasons),
+        "error_message": st.error_message,
+    }
+
+
 def edit_video_result(
     *,
     command: str,
@@ -342,7 +356,7 @@ def edit_video_result(
     warnings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Complete result for a ``video edit`` run (the video shape plus project and workflow)."""
-    return _clip_payload(
+    payload = _clip_payload(
         command,
         result,
         {
@@ -352,12 +366,27 @@ def edit_video_result(
             "mode": "edit",
             "aspect": request.aspect.value if request.aspect is not None else None,
             "resolution": request.resolution,
+            "count": request.count,
             "reference_count": len(request.reference_images),
         },
         warnings,
         project_id=result.project_id,
         workflow_id=result.workflow_id,
     )
+    if result.variants:
+        items = [_edit_variant_item(i, v) for i, v in enumerate(result.variants, 1)]
+        succ = [v for v in result.variants if v.status.succeeded]
+        payload.update(
+            {
+                "requested_count": request.count,
+                "succeeded_count": len(succ),
+                "failed_count": len(result.variants) - len(succ),
+                "local_paths": [str(v.local_path) for v in succ if v.local_path is not None],
+                "media_ids": [v.status.media_id for v in succ if v.status.media_id],
+                "results": items,
+            }
+        )
+    return payload
 
 
 def upscale_result(
