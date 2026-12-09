@@ -33,7 +33,7 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 | Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
-| `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference: the measured image shapes |
+| `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
 | `image i2i` | headless | The measured reference shapes ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): with `nano2`, one image reference (in the project, captioned or not, or from another project; count 1-4) or 2 to 4 distinct captioned ones (9:16, count 1; an in-project one with no local file kept); with `nano2-lite` / `nano-pro` / `nano3`, one image from another project (9:16, count 1); or one saved character passed as `--reference-entity` with its `--reference-entity-name` (count 1-4); none with `--thinking-level` |
 | `run` | per row | Each image row routes on its own shape; a row with a `"ref"` or a character takes the UI path, and a run with any UI row launches headed for the whole run |
@@ -74,11 +74,11 @@ Which commands open a browser, with the default `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video edit` | headed | On an account served flow.google.com, the edit driver reaches the checked `jIps6` request with the submit aborted: for an existing clip by media id, headed in a $0 e2e and headless in a $0 spike; for a local clip, headed in the $0 e2e only (2026-12-08, [#1605](https://github.com/ffroliva/gflow-cli/issues/1605)); a billed headless edit is unmeasured |
 | `video i2v --end-frame` | headed | Not a measured shape; a billed headless run was refused while headed completed ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `video upscale --scale 1080p` (menu) | headed | 1080p of a clip the direct row does not cover drives the download menu; not measured headless |
-| `scene create` | headed | Scenes are built in the UI |
-| `scene show` | headed | Reads the scene in the UI |
+| `scene create` | headed | Scenes are built in the UI; refused on an account served flow.google.com, headless and headed alike |
+| `scene show` | headed | Reads the scene in the UI; refused on flow.google.com, as `scene create` |
 | `character create` | headed | Character creation is a UI surface |
 | `character list` | headed | Reads the project's characters in the UI (also `character show` and `character rm`) |
-| `instructions add` | headed | Agent-mode instruction cards are a UI surface (every `instructions` subcommand) |
+| `instructions add` | headed | Agent-mode instruction cards are a UI surface (every `instructions` subcommand); refused on an account served flow.google.com, headless and headed alike |
 | `project create` | headed | Creates the project in the UI (also `project rename`); with `GFLOW_CLI_WIRE_WRITES=1` (off by default) a standalone create sends Flow's create request with no browser ([BROWSER_MODES](docs/BROWSER_MODES.md)) |
 | `doctor --composer` | headed | Opens one project and reads which composer rendered, clicking nothing on the project page; plain `doctor` opens no browser |
 | `video t2v --max-credits` (other shapes) | headed | A credit-capped video of an unmeasured shape reads Flow's quote in the UI; direct video has no wire quote |
@@ -250,7 +250,7 @@ Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4 and 9:16. Which mode
 - **A server that cannot spend.** `gflow mcp run --no-spend` never registers the credit-spending tools, so an agent cannot call them at all.
 - **Cost before commitment on multi-clip runs.** `video chain`, `video extend` and `movie run` take `--dry-run` to show the plan without submitting anything, and `chain` and `extend` ask before they spend.
 - **Never billed twice.** A billed request is sent once and never retried automatically, and `gflow run --resume` regenerates only the rows the local catalog does not already hold.
-- **Every error says whether you were charged.** Errors carry `charged: yes | no | maybe` and a `next_action` (`retry`, `reauth`, `reconcile`) in both the CLI's `--json` output and MCP replies ([ERRORS](docs/ERRORS.md)).
+- **Every error says whether you were charged.** Errors carry `charged: yes | no | maybe` and, on nearly every error, a `next_action` (`retry`, `reauth`, `reconcile`; the `media trash` confirmation error has none) in both the CLI's `--json` output and MCP replies ([ERRORS](docs/ERRORS.md)).
 - **Paced, not disguised.** gflow paces its submissions, and the commands that still drive Flow's interface use randomised interaction timing. The headless browser reports itself as `HeadlessChrome`. It does no IP rotation, uses no proxy unless you set one, and does no fingerprint spoofing by default ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Fails loudly.** When Flow's interface changes, the run stops with a distinct exit code (selector drift is exit 23) instead of guessing.
 
@@ -310,7 +310,7 @@ Not when you register `gflow mcp run --no-spend`: the credit-spending tools are 
 
 ### Does it run headless or on a server?
 
-Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend`, `media trash`/`restore`, `image i2i` with one local reference, the 720p and 270p video exports, capped text-to-video, reference-to-video from one local image and a plain `movie run` also drive the interface, but headless); on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
+Mostly, yes. Sign-in needs a display once. After that, the measured image and video shapes mint their reCAPTCHA token in a headless Chrome and go to Flow over direct HTTP, with no visible window. Commands that still drive Flow's interface (for example `video edit`, `character create`, `video r2v` with more than one reference) open a headed window and need a display (`video extend`, `media trash`/`restore`, `image i2i` with one local reference, the 720p and 270p video exports, capped text-to-video of an explicit measured key, reference-to-video from one local image and a plain `movie run` also drive the interface, but headless); on a Linux server that means Xvfb. The per-command list is in [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux and accounts Flow serves on labs.google are unmeasured (see [Architecture](#architecture--current-limitations)).
 
 ### Does it work with flow.google.com as well as labs.google?
 

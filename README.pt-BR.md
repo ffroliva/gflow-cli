@@ -28,7 +28,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 | Comando | Modo do navegador na v0.116.0 | Motivo |
 |---|---|---|
-| `image t2i` | headless | Texto para imagem com `nano2` (qualquer proporção, quantidade de 1 a 4), ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência: os formatos de imagem medidos |
+| `image t2i` | headless | Texto para imagem com `nano2` (qualquer proporção, quantidade de 1 a 4), ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
 | `image i2i` | headless | Os formatos de referência medidos ([DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)): com `nano2`, uma imagem de referência (no projeto, com ou sem legenda, ou de outro projeto; quantidade de 1 a 4) ou de 2 a 4 imagens distintas com legenda (9:16, quantidade 1; uma do próprio projeto sem arquivo local guardado); com `nano2-lite` / `nano-pro` / `nano3`, uma imagem de outro projeto (9:16, quantidade 1); ou um personagem salvo passado como `--reference-entity` com o seu `--reference-entity-name` (quantidade de 1 a 4); nenhum deles com `--thinking-level` |
 | `run` | por linha | Cada linha de imagem segue a rota do próprio formato; uma linha com `"ref"` ou com personagem vai pelo caminho da interface, e uma execução com qualquer linha de interface abre com janela do começo ao fim |
@@ -69,11 +69,11 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video edit` | headed | Numa conta atendida pelo flow.google.com, o driver de edição chega à requisição `jIps6` verificada com o envio abortado: para um clipe existente pelo ID de mídia, com janela num e2e de $0 e em headless num spike de $0; para um clipe local, só com janela no e2e de $0 (2026-12-08, [#1605](https://github.com/ffroliva/gflow-cli/issues/1605)); uma edição cobrada em headless não foi medida |
 | `video i2v --end-frame` | headed | Não é um formato medido; uma execução cobrada em headless foi recusada, enquanto com janela foi concluída ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `video upscale --scale 1080p` (menu) | headed | O 1080p de um clipe que a linha direta não cobre usa o menu de download; não foi medido em modo headless |
-| `scene create` | headed | As cenas são montadas na interface |
-| `scene show` | headed | Lê a cena na interface |
+| `scene create` | headed | As cenas são montadas na interface; recusado em contas atendidas pelo flow.google.com, em headless e em headed |
+| `scene show` | headed | Lê a cena na interface; recusado no flow.google.com, como o `scene create` |
 | `character create` | headed | A criação de personagem é uma superfície da interface |
 | `character list` | headed | Lê os personagens do projeto na interface (também `character show` e `character rm`) |
-| `instructions add` | headed | Os cartões de instrução do modo agente são uma superfície da interface (todo subcomando de `instructions`) |
+| `instructions add` | headed | Os cartões de instrução do modo agente são uma superfície da interface (todo subcomando de `instructions`); recusado em contas atendidas pelo flow.google.com, em headless e em headed |
 | `project create` | headed | Cria o projeto na interface (também `project rename`); com `GFLOW_CLI_WIRE_WRITES=1` (desligado por padrão), uma criação avulsa envia a requisição de criação do Flow sem navegador ([BROWSER_MODES](docs/BROWSER_MODES.md)) |
 | `doctor --composer` | headed | Abre um projeto e lê qual compositor foi renderizado, sem clicar em nada na página do projeto; o `doctor` simples não abre navegador |
 | `video t2v --max-credits` (other shapes) | headed | Um vídeo com limite de créditos e formato não medido lê o orçamento do Flow na interface; o vídeo direto não tem orçamento na requisição |
@@ -245,7 +245,7 @@ Vídeo sai em 16:9 e 9:16; imagens em 16:9, 4:3, 1:1, 3:4 e 9:16. Quais modelos 
 - **Um servidor que não consegue gastar.** `gflow mcp run --no-spend` nunca registra as ferramentas que gastam créditos, então um agente de IA não tem como chamá-las.
 - **Veja o custo antes de gastar em execuções com vários clipes.** `video chain`, `video extend` e `movie run` aceitam `--dry-run` para mostrar o plano sem enviar nada, e `chain` e `extend` pedem confirmação antes de gastar.
 - **Nunca cobra duas vezes.** Uma requisição cobrada é enviada uma vez e nunca é repetida automaticamente, e `gflow run --resume` gera de novo só as linhas que o catálogo local ainda não tem.
-- **Todo erro diz se você foi cobrado.** Os erros trazem `charged: yes | no | maybe` e um `next_action` (`retry`, `reauth`, `reconcile`), tanto na saída `--json` da CLI quanto nas respostas MCP ([ERRORS](docs/ERRORS.md)).
+- **Todo erro diz se você foi cobrado.** Os erros trazem `charged: yes | no | maybe` e, em quase todos os erros, um `next_action` (`retry`, `reauth`, `reconcile`; o erro de confirmação do `media trash` não tem), tanto na saída `--json` da CLI quanto nas respostas MCP ([ERRORS](docs/ERRORS.md)).
 - **Ritmo controlado, sem disfarce.** O gflow espaça os envios, e os comandos que ainda acionam a interface do Flow usam tempos de interação aleatórios. O navegador headless se identifica como `HeadlessChrome`. Ele não faz rotação de IP, não usa proxy a menos que você configure um, e não falsifica fingerprint por padrão ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Falha de forma explícita.** Quando a interface do Flow muda, a execução para com um código de saída próprio (mudança de seletor é exit 23) em vez de tentar adivinhar.
 
@@ -305,7 +305,7 @@ Não, se você registrar `gflow mcp run --no-spend`: as ferramentas que gastam c
 
 ### Ele roda em modo headless ou num servidor?
 
-Na maior parte, sim. O login precisa de uma tela uma única vez. Depois disso, os formatos de imagem e vídeo medidos geram o token do reCAPTCHA num Chrome headless e vão para o Flow por HTTP direto, sem nenhuma janela visível. Os comandos que ainda acionam a interface do Flow (por exemplo `video edit`, `character create`, `video r2v` com mais de uma referência) abrem uma janela e precisam de uma tela (`video extend`, `media trash`/`restore`, `image i2i` com uma referência local, as exportações de vídeo em 720p e 270p, texto para vídeo com limite de créditos, referência para vídeo a partir de uma imagem local e um `movie run` simples também acionam a interface, mas em modo headless); num servidor Linux, isso significa Xvfb. A lista por comando está em [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux e contas que o Flow atende no labs.google não foram medidos (veja [Arquitetura](#arquitetura-e-limitações-atuais)).
+Na maior parte, sim. O login precisa de uma tela uma única vez. Depois disso, os formatos de imagem e vídeo medidos geram o token do reCAPTCHA num Chrome headless e vão para o Flow por HTTP direto, sem nenhuma janela visível. Os comandos que ainda acionam a interface do Flow (por exemplo `video edit`, `character create`, `video r2v` com mais de uma referência) abrem uma janela e precisam de uma tela (`video extend`, `media trash`/`restore`, `image i2i` com uma referência local, as exportações de vídeo em 720p e 270p, texto para vídeo com limite de créditos numa chave medida explícita, referência para vídeo a partir de uma imagem local e um `movie run` simples também acionam a interface, mas em modo headless); num servidor Linux, isso significa Xvfb. A lista por comando está em [BROWSER_MODES](docs/BROWSER_MODES.md); macOS, Linux e contas que o Flow atende no labs.google não foram medidos (veja [Arquitetura](#arquitetura-e-limitações-atuais)).
 
 ### Funciona com o flow.google.com e também com o labs.google?
 
@@ -486,16 +486,6 @@ A lista atualizada de patrocinadores fica no [README em inglês](README.md#hall-
 
 ### Histórico de estrelas
 
-<!-- DO NOT strip `sealed_token` from the URLs below. GitHub restricted the public
-     /stargazers endpoint (2026-06-30), so star-history can only build this chart from a
-     token-authenticated request. Its per-repo cache expires in <3 days, so a tokenless
-     URL renders a "GitHub restricted access to star data" placard — served as HTTP 200,
-     which is why nothing catches it. `.github/workflows/star-history-watch.yml` probes
-     for exactly that. The token is sealed with star-history's key and grants metadata
-     read on a public repo; it is safe in a public README, and they recommend it. -->
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=ffroliva/gflow-cli&type=date&theme=dark&legend=top-left&sealed_token=7kTiE_HExjjY2aT7O-_hMxY_Mf6n-ET17mi_RXcRjCSS5rHSBDMd7xFYCzT_yaXhAXrgF8AGTQc6mny_qfuJc7473KGqb-5U41Dpu-tpZIS1IYl-xVQR9ziGJtL0KWQVyWZU1IoUmLWwo43PhgVTo4MJfmWOvluFJq2zlGxE_iLl9wMRgpwQaiC4ufOK" />
-  <img alt="Star history chart for ffroliva/gflow-cli" src="https://api.star-history.com/chart?repos=ffroliva/gflow-cli&type=date&legend=top-left&sealed_token=7kTiE_HExjjY2aT7O-_hMxY_Mf6n-ET17mi_RXcRjCSS5rHSBDMd7xFYCzT_yaXhAXrgF8AGTQc6mny_qfuJc7473KGqb-5U41Dpu-tpZIS1IYl-xVQR9ziGJtL0KWQVyWZU1IoUmLWwo43PhgVTo4MJfmWOvluFJq2zlGxE_iLl9wMRgpwQaiC4ufOK" />
-</picture>
+O gráfico de estrelas fica no [README em inglês](README.md#star-history), o único que o monitoramento do token do gráfico verifica.
 
 Se o `gflow-cli` economiza o seu tempo, deixe uma ⭐ no repositório. É o jeito mais barato de apoiar o projeto.
