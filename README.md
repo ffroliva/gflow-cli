@@ -250,7 +250,7 @@ Video comes in 16:9 and 9:16; images in 16:9, 4:3, 1:1, 3:4 and 9:16. Which mode
 - **A server that cannot spend.** `gflow mcp run --no-spend` never registers the credit-spending tools, so an agent cannot call them at all.
 - **Cost before commitment on multi-clip runs.** `video chain`, `video extend` and `movie run` take `--dry-run` to show the plan without submitting anything, and `chain` and `extend` ask before they spend.
 - **Never billed twice.** A billed request is sent once and never retried automatically, and `gflow run --resume` regenerates only the rows the local catalog does not already hold.
-- **Every error says whether you were charged.** Errors carry `charged: yes | no | maybe` and, on nearly every error, a `next_action` (`retry`, `reauth`, `reconcile`; the `media trash` confirmation error has none) in both the CLI's `--json` output and MCP replies ([ERRORS](docs/ERRORS.md)).
+- **Every error says whether you were charged.** Errors carry `charged: yes | no | maybe` and, on nearly every error, a `next_action` (`retry`, `reauth`, `reconcile`; in CLI `--json` output, the `media trash` confirmation error has none) in both the CLI's `--json` output and MCP replies ([ERRORS](docs/ERRORS.md)).
 - **Paced, not disguised.** gflow paces its submissions, and the commands that still drive Flow's interface use randomised interaction timing. The headless browser reports itself as `HeadlessChrome`. It does no IP rotation, uses no proxy unless you set one, and does no fingerprint spoofing by default ([ACCOUNT_SAFETY](docs/ACCOUNT_SAFETY.md)).
 - **Fails loudly.** When Flow's interface changes, the run stops with a distinct exit code (selector drift is exit 23) instead of guessing.
 
