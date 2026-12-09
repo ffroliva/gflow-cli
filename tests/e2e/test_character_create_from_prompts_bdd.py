@@ -60,7 +60,8 @@ def world(tmp_path: Path) -> dict[str, Any]:
 def _gflow(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed argv, our own CLI
         [sys.executable, "-m", "gflow_cli", *args, "--profile", env["GFLOW_CLI_PROFILE"], "--json"],
-        env=env,
+        # INFO so the prompt_formatted event reaches stderr (the default level is WARNING).
+        env={**env, "GFLOW_CLI_LOG_LEVEL": "INFO"},
         capture_output=True,
         text=True,
         encoding="utf-8",
