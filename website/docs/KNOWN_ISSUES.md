@@ -355,7 +355,7 @@ on the first try.
    Nothing is submitted, so no credit is spent.
 
 **Workaround:** install from a local checkout with the lock carried explicitly —
-`uv tool install --force --with playwright==1.65.2 .` — and check what you have
+`uv tool install --force --with playwright==1.65.3 .` — and check what you have
 with `uv tool run --from gflow-cli python -c "import importlib.metadata as m; print(m.version('playwright'))"`.
 Installs from PyPI are unaffected.
 

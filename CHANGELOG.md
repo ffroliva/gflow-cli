@@ -269,8 +269,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
   The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
 
+### Changed
+
+- **Dependency updates.** The locked versions move to edge-tts 7.4.2, playwright 1.65.3, and
+  newer patch or minor releases of openai, fastapi, platformdirs, pydantic-settings and
+  python-multipart ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)). The pinned
+  reinstall command in the video stall error, the README and KNOWN_ISSUES now names
+  `playwright==1.65.3`, and a test keeps both it and the `uv.lock` version inside the supported range, with the pin
+  no newer than the lock.
+
 ### Fixed
 
+- **`gflow voice tts` retries an Edge stream that drops mid-way.** edge-tts 7.4 raises
+  `IncompleteAudio` when the service closes the connection after sending part of the audio;
+  it is now retried like the other connection failures instead of ending the command with
+  exit 1 ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)).
 - **`video upscale` with no `--scale` continues in the download menu when Flow refuses both
   direct 1080p attempts as unusual activity
   ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).** The run used to stop at
