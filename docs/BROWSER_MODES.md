@@ -13,7 +13,7 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 ## Headless (direct HTTP, the browser only mints the token)
 
-| Command | Browser mode in v0.112.0 | Why |
+| Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -49,7 +49,7 @@ browser has been measured, so `auto` runs them headless.
 
 ## Headed (Flow's UI)
 
-| Command | Browser mode in v0.112.0 | Why |
+| Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -80,13 +80,14 @@ These conditions also send a request that would otherwise go direct to the heade
 
 ## No browser
 
-| Command | Browser mode in v0.112.0 | Why |
+| Command | Browser mode in v0.116.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |
 | `video transcribe` | none | Calls the configured transcription endpoint |
 | `voice tts` | none | Calls the configured text-to-speech service |
 | `audio narrate` (deprecated) | none | Calls the configured text-to-speech service |
+| `audio generate` | none | Calls ElevenLabs sound generation (`ELEVENLABS_API_KEY`); no Flow account or credits |
 | `docs` | none | Bundled documentation |
 | `data list` | none | Local catalog (every `data` subcommand except `data sync`) |
 | `data sync` | none on the title route; headed on the labs sync | The flow.google.com route reads project titles from Flow's listing (`UpteDb`), then each nameless project's captions and presence (`Zzl0ze`), directly, with no browser ([#1799](https://github.com/ffroliva/gflow-cli/issues/1799), [#1815](https://github.com/ffroliva/gflow-cli/issues/1815)); it runs when `GFLOW_CLI_FLOW_HOST=flow.google.com`, or under `auto` when the profile's last observed host is flow.google.com. Otherwise, including `auto` with no observed host, the labs sync reads each project in the profile's browser |

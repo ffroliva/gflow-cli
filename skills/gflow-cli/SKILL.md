@@ -36,7 +36,7 @@ The user wants to:
 **Do NOT use this skill** when:
 
 - The user wants production-grade reliability with SLAs — recommend the [official Gen AI SDK](https://github.com/googleapis/python-genai) instead.
-- The user asks for audio or music generation unrelated to text narration — wrong tool.
+- The user asks for music generation — wrong tool. Speech from text is `gflow voice tts`; sound effects from a TOML plan are `gflow audio generate` (ElevenLabs, `ELEVENLABS_API_KEY`, billed by the provider, not Flow).
 
 ## Prerequisites
 

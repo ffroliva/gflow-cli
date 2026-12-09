@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.116.0] — 2026-12-09
+
 ### Added
 
 - **Nano Banana 3 (`nano3` / `nano-3`, `BELUGA_THINKING_MED`, catalog family `paper_volcano`)
@@ -88,18 +90,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `next_action: reconcile`. A catalogued video UUID passed as an image
   reference is refused before anything is sent (CLI exit 2, MCP 400). When the direct
   route cannot start (a proxy, a signed-out session), the run names that cause (exit 11)
-  instead of falling back to a UI path that cannot select the image. Other models,
-  several references, mixed local/UUID references, and an image in the same `--project`
-  with no stored caption still exit 36 (#933).
+  instead of falling back to a UI path that cannot select the image. Other models, several
+  references and an image in the same `--project` with no stored caption go direct in the
+  shapes the #1906 entry above lists; every other shape keeps its previous route (#933).
 
 - **`character create --face-prompt` on flow.google.com.** On an account Flow serves from
   flow.google.com the command no longer exits 7 on the retired labs `createEntity` route: it
   generates the face (and, with `--body-prompt`, the body) in Flow's character editor, then
-  sets the name, personality and voice. Image quota, no credits. `--model nanopro`,
-  `--format-prompt` and `--locale` are not driven there yet and exit 36 before anything is
-  created. The MCP tool `gflow_character_create` takes `face_prompt` and `body_prompt`
-  (refused under `GFLOW_MCP_NO_SPEND`); the CLI's `--model`, `--format-prompt` and `--locale`
-  stay CLI-only ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587), progress on
+  sets the name, personality and voice. Image quota, no credits. `--model nanopro` is not
+  offered in Flow's editor and exits 36 before anything is created (`--format-prompt` and
+  `--locale` are driven, see #1908 above). The MCP tool `gflow_character_create` takes
+  `face_prompt` and `body_prompt` (refused under `GFLOW_MCP_NO_SPEND`); `--model` stays
+  CLI-only ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587), progress on
   [#691](https://github.com/ffroliva/gflow-cli/issues/691)).
 - **Avatar video recipe.** `docs/AVATAR_VIDEO_RECIPE.md` and `examples/avatar-video/` show how
   to make a talking-avatar video: a character with a voice, three reference-to-video takes from
@@ -116,6 +118,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gflow audio narrate`; no Flow credits are used. `gflow --help --json` gains `deprecated`
   (boolean) and `replaced_by` (a command path or `null`) on every command; the schema version
   stays 1.
+
+- **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
+  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** The plan
+  is checked before any request (exit 11): structural problems first (a sound with a missing or
+  invalid `id` is reported for its `id` only), then, once the structure is valid, every sound's
+  length against ElevenLabs' limits; a sound whose file exists is
+  kept unless `--force`; `--dry-run` needs no key and reports the seconds and expected cost;
+  `--max-credits` refuses a request whose estimated cost (10 credits per second) would bring the
+  run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
+  charges more than its estimate can pass the cap by the difference, after which the run stops;
+  a reply that states no charge is recorded with `cost: null` and its `estimated_cost`, makes
+  `spent` a lower bound (`spent_is_lower_bound`), and under a cap stops with exit 45 only when
+  a later sound needs a request; if the unknown charge is last or all later sounds are kept,
+  the run succeeds with the lower-bound flag. An authentication, quota or validation refusal
+  halts the run.
+  `manifest.json` in the output folder records each sound's status and provenance (source,
+  licence, cost, requested seconds, and delivered seconds, which for ElevenLabs is the
+  requested length), rewritten after every sound. Ctrl-C stops the run before its next
+  request, one run holds an output folder at a time, and a charged sound that is not saved is
+  listed under `failed_attempts` (output, `--json` and the manifest) until the sound is made.
+  If the pending manifest write fails, the paid `.part` is not renamed; a later error-result
+  manifest write records the attempt when possible. When the rename fails, the paid bytes stay
+  in a `.part` file unique to the attempt; while the
+  attempt is still listed in `failed_attempts`, renaming that file to the sound's file and
+  running again keeps it with that attempt's provenance, without a new charge (the `.part` file
+  must be gone and the file must hold the attempt's `sha256`, for exactly one attempt). A sound
+  is recorded as `pending` before its rename, so a run stopped in between is finished by the
+  next one without a request, replacing an existing file even without `--force` (copy it first
+  to keep it); a sound already renamed whose final record was lost is kept with that attempt's
+  provenance, also under `--force`. A dry run moves nothing. If the pending part's digest mismatches and the target
+  is absent, recovery falls through to generation and may make another paid request. When the
+  write itself fails, no bytes are kept, and generating
+  the sound again is charged again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
+  `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
+  tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
+  as `InsufficientCreditsError`).
+- **The weekly telemetry upload carries four more bucketed fields
+  ([#1860](https://github.com/ffroliva/gflow-cli/issues/1860)):** `gen_bucket` (succeeded
+  generations in the week), `active_days` (days with a succeeded generation), `surface` (`none`,
+  `cli`, `mcp` or `both`) and `media_mix` (`none`, `image_only`, `video_only` or `both`). Each is
+  a coarse bucket derived from the local catalog and command counts; no prompt, identifier or
+  exact count is added. The upload is still sent only after the notice and can be turned off
+  with `gflow telemetry off` or `DO_NOT_TRACK=1` ([docs/TELEMETRY.md](docs/TELEMETRY.md)).
+- **Example: an editable story turned into a movie.** `examples/story-from-reference/` maps a
+  story file onto a `gflow movie run` manifest; the exporter validates every field with the
+  manifest parser, and the dry run needs no Flow profile
+  ([#1710](https://github.com/ffroliva/gflow-cli/pull/1710)).
 
 ### Changed
 
@@ -259,6 +308,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as the required account clears it. Before, the profile stayed usable as the wrong
   account, which then paid for generations
   ([#773](https://github.com/ffroliva/gflow-cli/issues/773)).
+- **Dependency updates.** The locked versions move to edge-tts 7.4.2, playwright 1.65.3, and
+  newer patch or minor releases of openai, fastapi, platformdirs, pydantic-settings and
+  python-multipart ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)). The pinned
+  reinstall command in the video stall error, the README and KNOWN_ISSUES now names
+  `playwright==1.65.3`, and a test keeps both it and the `uv.lock` version inside the supported range, with the pin
+  no newer than the lock.
 
 ### Deprecated
 
@@ -268,15 +323,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Warning: 'gflow audio narrate' is deprecated; use 'gflow voice tts'.` on stderr when it runs,
   and `gflow --help --json` reports it with `deprecated: true` and `replaced_by: ["voice", "tts"]`.
   The MCP tool description starts with `Deprecated: use gflow_voice_tts.`
-
-### Changed
-
-- **Dependency updates.** The locked versions move to edge-tts 7.4.2, playwright 1.65.3, and
-  newer patch or minor releases of openai, fastapi, platformdirs, pydantic-settings and
-  python-multipart ([#1871](https://github.com/ffroliva/gflow-cli/pull/1871)). The pinned
-  reinstall command in the video stall error, the README and KNOWN_ISSUES now names
-  `playwright==1.65.3`, and a test keeps both it and the `uv.lock` version inside the supported range, with the pin
-  no newer than the lock.
 
 ### Fixed
 
@@ -522,13 +568,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   account's plan does not withhold edit
   ([#1605](https://github.com/ffroliva/gflow-cli/issues/1605)).
 
-### Upcoming breaking change
-
-- `gflow audio narrate` is removed no sooner than 90 days after the release that ships
-  `gflow voice tts`. Use `gflow voice tts`. `gflow_narrate` stays until 1.0; use `gflow_voice_tts`.
-
-### Fixed
-
 - Every command that takes `--tool` refuses an unknown tool, option or style while it parses
   its options, with exit 2, before it reads a profile, creates a project or starts a browser.
   Single-prompt `image t2i` previously started the browser first
@@ -555,45 +594,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gflow_list_tools` returns each tool's option keys and styles (the styles `gflow tools show`
   prints), so an agent refused for an unknown option or style can find the valid values (#1831).
 
+### Upcoming breaking change
+
+- `gflow audio narrate` is removed no sooner than 90 days after the release that ships
+  `gflow voice tts`. Use `gflow voice tts`. `gflow_narrate` stays until 1.0; use `gflow_voice_tts`.
+
 ## [0.115.0] — 2026-12-06
 
 ### Added
-
-- **`gflow audio generate PLAN` generates sound effects and ambience from a TOML plan file
-  through ElevenLabs ([#1797](https://github.com/ffroliva/gflow-cli/issues/1797)).** The plan
-  is checked before any request (exit 11): structural problems first (a sound with a missing or
-  invalid `id` is reported for its `id` only), then, once the structure is valid, every sound's
-  length against ElevenLabs' limits; a sound whose file exists is
-  kept unless `--force`; `--dry-run` needs no key and reports the seconds and expected cost;
-  `--max-credits` refuses a request whose estimated cost (10 credits per second) would bring the
-  run's spend, read from each reply's `character-cost` header, over the cap, and a reply that
-  charges more than its estimate can pass the cap by the difference, after which the run stops;
-  a reply that states no charge is recorded with `cost: null` and its `estimated_cost`, makes
-  `spent` a lower bound (`spent_is_lower_bound`), and under a cap stops with exit 45 only when
-  a later sound needs a request; if the unknown charge is last or all later sounds are kept,
-  the run succeeds with the lower-bound flag. An authentication, quota or validation refusal
-  halts the run.
-  `manifest.json` in the output folder records each sound's status and provenance (source,
-  licence, cost, requested seconds, and delivered seconds, which for ElevenLabs is the
-  requested length), rewritten after every sound. Ctrl-C stops the run before its next
-  request, one run holds an output folder at a time, and a charged sound that is not saved is
-  listed under `failed_attempts` (output, `--json` and the manifest) until the sound is made.
-  If the pending manifest write fails, the paid `.part` is not renamed; a later error-result
-  manifest write records the attempt when possible. When the rename fails, the paid bytes stay
-  in a `.part` file unique to the attempt; while the
-  attempt is still listed in `failed_attempts`, renaming that file to the sound's file and
-  running again keeps it with that attempt's provenance, without a new charge (the `.part` file
-  must be gone and the file must hold the attempt's `sha256`, for exactly one attempt). A sound
-  is recorded as `pending` before its rename, so a run stopped in between is finished by the
-  next one without a request, replacing an existing file even without `--force` (copy it first
-  to keep it); a sound already renamed whose final record was lost is kept with that attempt's
-  provenance, also under `--force`. A dry run moves nothing. If the pending part's digest mismatches and the target
-  is absent, recovery falls through to generation and may make another paid request. When the
-  write itself fails, no bytes are kept, and generating
-  the sound again is charged again. The key is read from `ELEVENLABS_API_KEY`. The MCP twin is
-  `gflow_generate_audio`, removed under `--no-spend` and rate-limited like the other spending
-  tools. A quota refusal raises the new `ProviderCreditsError` (type `provider-credits`, exit 37,
-  as `InsufficientCreditsError`).
 
 - **`gflow project create` can create the project without a browser, off by default
   ([#1798](https://github.com/ffroliva/gflow-cli/issues/1798)).** With
@@ -8809,7 +8817,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...HEAD
+[0.116.0]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/ffroliva/gflow-cli/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/ffroliva/gflow-cli/compare/v0.113.0...v0.114.0
 [0.113.0]: https://github.com/ffroliva/gflow-cli/compare/v0.112.0...v0.113.0
