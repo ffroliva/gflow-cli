@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`gflow video edit --count` / MCP `gflow_edit_video(count=1..4)` multi-clip video editing with partial-failure resilience ([#1948](https://github.com/ffroliva/gflow-cli/issues/1948)).** Local-file `video edit` now accepts `--count` / `-n` (`1–4`, default `1`), binds the `x1`..`x4` radio in Main Composer Ingredients settings, validates multi-entry `jIps6` submission frames before sending, observes all `N` variant records (`submit_and_observe_many`), and downloads every succeeded variant even when Flow drops individual clips (`requested_count`, `succeeded_count`, `failed_count`, `local_paths`, `media_ids`, and `results[]` in `--json` / MCP results; `--out-file` writes numbered files when `count > 1`). Single-clip (`count=1`) outputs are unchanged; `count > 1` on an existing `source_media_id` refuses pre-submit (`exit 36`, `charged: no`) because the Clip Editor has no count control.
+
 ## [0.117.0] — 2026-12-10
 
 ### Added
