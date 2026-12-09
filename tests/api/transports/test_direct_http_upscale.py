@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from gflow_cli.api import flow_wire
+from gflow_cli.api._flow_session import RelaunchFailed
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.dto import CreditsInfo
 from gflow_cli.api.generation_route import Route
@@ -449,13 +450,21 @@ async def test_twice_refused_default_upscale_with_no_smaller_scale_keeps_the_ref
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "make_error",
+    [
+        pytest.param(lambda: UiModeUnavailableError(BrowserVisibility.HEADED), id="no_display"),
+        pytest.param(lambda: RelaunchFailed("chrome did not start"), id="relaunch_failed"),
+    ],
+)
 async def test_twice_refused_default_upscale_keeps_the_refusal_when_the_ui_cannot_start(
-    tmp_path: Path,
+    tmp_path: Path, make_error: Any
 ) -> None:
-    """Under ``auto`` the menu relaunches headed; on a host with no display that launch
-    fails (exit 28). The refusal, not the launch failure, is what the caller sees."""
+    """Under ``auto`` the menu relaunches headed; on a host with no display (exit 28), or
+    when the new browser process fails to start (exit 15), the refusal, not the launch
+    failure, is what the caller sees."""
     client, flow = _twice_refused_default(tmp_path)
-    launch_err = UiModeUnavailableError(BrowserVisibility.HEADED)
+    launch_err = make_error()
     real_relaunch = client.relaunch
 
     async def relaunch(visibility: BrowserVisibility, **kw: object) -> None:
