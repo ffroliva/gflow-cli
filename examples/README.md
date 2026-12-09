@@ -1,14 +1,20 @@
 # gflow-cli — examples
 
-Runnable example scripts demonstrating how to drive Google Flow's image
-generation surface from Python on a **Google AI Pro or Ultra**
-subscription.
+Examples for generating images with Google Flow on a **Google AI Pro or Ultra**
+subscription and preparing a movie manifest locally.
+
+The [reference-to-story example](story-from-reference/README.md) is a local
+dry run. You can edit its scene plan before previewing it without a Flow
+profile.
 
 > gflow-cli does not bypass billing, plan tiers, or usage limits. It
 > consumes them on the authenticated profile's behalf — the same way
 > the Flow UI does when you click *Create* in the editor.
 
-## Prerequisites
+## Prerequisites for image generation
+
+The reference-to-story dry run uses `uv` from a checkout and needs no Flow
+profile. The following requirements apply to the image generation examples.
 
 1. Active **Google AI Pro or Ultra** subscription on a Google account.
 2. `gflow-cli` installed (`pip install gflow-cli` or `uv pip install
@@ -36,6 +42,7 @@ subscription.
 | [`sample_config.json`](sample_config.json) | Template batch config — three prompts at different aspect ratios. Copy and edit. |
 | [`avatar-video/`](avatar-video/) | A three-take talking-avatar video: a character, three camera angles, lip-sync checks and the joined cut. Walkthrough: [docs/AVATAR_VIDEO_RECIPE.md](../docs/AVATAR_VIDEO_RECIPE.md). |
 | [`sample_prompts.txt`](sample_prompts.txt) | Template prompts file for `--prompts-file` / `--stdin`. One prompt per non-empty line; `#` comments skipped. |
+| [Reference to editable story](story-from-reference/README.md) | Edit a scene plan, export it to a movie manifest, and preview it offline. |
 
 ## Quick start
 
