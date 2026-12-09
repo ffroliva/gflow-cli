@@ -38,6 +38,7 @@ EXPECTED_TREE: dict[str, bool] = {
     "audio generate": True,
     "auth": False,
     "auth login": False,
+    "auth open": False,
     "auth status": False,
     "auth renew": False,
     "auth list": False,

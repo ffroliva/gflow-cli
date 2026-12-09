@@ -48,7 +48,7 @@ def healthy_doctor_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
         "gflow_cli.browser_manager.installed_chromium_version",
-        lambda: "139.0.7258.5",
+        lambda *_args: "139.0.7258.5",
     )
     monkeypatch.setattr(
         "gflow_cli.profile_store.list_profiles",

@@ -177,6 +177,7 @@ See [AUTHENTICATION § Commands](AUTHENTICATION.md#commands). In short:
 ```bash
 gflow auth                       # list profiles, or start the first login
 gflow auth login --browser chrome
+gflow auth open [--profile NAME] [--browser auto|chrome|internal] [--url URL]
 gflow auth status [--profile NAME]
 gflow auth renew [--profile NAME | --all] [--json]
 gflow auth list [--json]

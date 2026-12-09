@@ -476,7 +476,7 @@ def test_launch_guard_refuses_profile_written_by_newer_chromium(
     from gflow_cli.errors import ProfileEngineDowngradeError
 
     (tmp_path / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-    monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+    monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
     client = FlowApiClient(profile_dir=tmp_path, visibility=BrowserVisibility.HEADLESS)
     with pytest.raises(ProfileEngineDowngradeError, match="999"):
         client._log_and_guard_launch({"channel": None})  # noqa: SLF001
@@ -492,7 +492,7 @@ async def test_ui_automation_setup_refuses_profile_engine_downgrade(
     from gflow_cli.errors import ProfileEngineDowngradeError
 
     (tmp_path / "Last Version").write_text("999.0.0.0", encoding="utf-8")
-    monkeypatch.setattr(bm, "installed_chromium_version", lambda: "149.0.7827.55")
+    monkeypatch.setattr(bm, "installed_chromium_version", lambda *_args: "149.0.7827.55")
 
     fake_chromium = MagicMock()
     fake_chromium.launch_persistent_context = AsyncMock()

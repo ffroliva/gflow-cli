@@ -56,6 +56,7 @@ Before any gflow-cli invocation, verify:
 ```bash
 # Auth (one-time)
 gflow auth login                                          # opens Chromium, user signs in
+gflow auth open [--profile NAME]                          # open existing profile without auto-closing (manual consent/checks)
 gflow auth status                                         # confirms session
 gflow auth renew [--profile NAME | --all] [--json]        # headless cookie refresh, no re-login
 gflow auth                                                # bare: list profiles or trigger first login

@@ -295,6 +295,19 @@ generation then stop with exit 11 (`ProfileLockedError`) and say to close that w
 use another `--profile` ([#984](https://github.com/ffroliva/gflow-cli/issues/984),
 [#1059](https://github.com/ffroliva/gflow-cli/issues/1059)).
 
+### `gflow auth open`
+
+Opens a headed browser on an **existing** profile without auto-closing, holding the profile's exclusive lock until you close the window or press `Ctrl-C`. For Flow's video upload-rights dialog, prefer [`gflow auth accept-upload-terms --profile <name>`](#accepting-flows-video-upload-terms); use `gflow auth open` for general one-time manual steps that live in the browser profile — such as completing an interstitial, identity check, or manual inspection — without risking lock contention or macOS Keychain cookie loss ([#1787](https://github.com/ffroliva/gflow-cli/issues/1787), [#1788](https://github.com/ffroliva/gflow-cli/issues/1788)).
+
+```bash
+gflow auth open                                  # default profile, matching its saved strategy
+gflow auth open --profile work                   # named profile
+gflow auth open --url https://flow.google.com/   # explicit https:// landing URL
+gflow auth open --browser internal               # force Playwright's bundled Chromium
+```
+
+Close the browser window (or press `Ctrl-C`) when finished so cookies and `localStorage` flush to disk and the profile lock is released before running other `gflow` commands. If `gflow` prints a teardown warning (browser close or driver stop timed out or failed), cookies and `localStorage` may not have flushed and a browser process may still hold the profile — close any remaining browser window for that profile before running another `gflow` command. Signing in to a different Google account in the opened window leaves `.gflow_account` stale; run `gflow auth login --profile <name>` when switching accounts so `.gflow_account` is refreshed.
+
 ### `gflow auth status`
 
 Reports where the profile lives, then **proves the session**: it probes the session with the profile's cookies (no credits; on flow.google.com this opens a short-lived headless browser) and exits `0` only when the session is verified — `1` otherwise. Handy for scripts: `gflow auth status && gflow run ...`.

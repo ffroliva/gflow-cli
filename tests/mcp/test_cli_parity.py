@@ -137,6 +137,9 @@ _MCP_EXEMPT: dict[str, str] = {
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
+    "auth open": (
+        "interactive session management — opens a visible browser for manual profile actions"
+    ),
     "auth logout": "interactive session management",
     # #1496: the rights affirmation is the account owner's and needs a terminal; an MCP
     # client (or an elicitation it answers) cannot prove the owner gave it.
