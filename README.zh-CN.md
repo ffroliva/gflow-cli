@@ -27,7 +27,7 @@
 |---|---|---|
 | `image t2i` | headless | 使用 `nano2` 的文生图（任意宽高比，数量 1-4），或 9:16、数量 1、无参考图的 `nano2-lite` / `nano-pro` / `nano3`：已测量的图片请求形态 |
 | `image generate` | headless | 解析为 `t2i` 或 `i2i`；解析后的命令适用相同规则 |
-| `image i2i` | headless | 使用 `nano2` 且恰好一张项目内参考图，或通过 `--reference-entity` 及其 `--reference-entity-name` 传入一个已保存的角色（数量 1-4） |
+| `image i2i` | headless | 已测量的参考图形态（[DIRECT_TRANSPORT](docs/DIRECT_TRANSPORT.md)）：使用 `nano2` 时，一张参考图（项目内，有无说明均可，或来自其他项目；数量 1-4），或 2 到 4 张不同的带说明参考图（9:16，数量 1；项目内的参考图须未保留本地文件）；使用 `nano2-lite` / `nano-pro` / `nano3` 时，一张来自其他项目的图片（9:16，数量 1）；或通过 `--reference-entity` 及其 `--reference-entity-name` 传入一个已保存的角色（数量 1-4）；均不可带 `--thinking-level` |
 | `run` | per row | 每个图片行按自身形态选择路径；带 `"ref"` 或角色的行走 UI 路径，只要有一行走 UI，整次运行都以有头模式启动 |
 | `video t2v` | headless | `--model omni-1.2-flash --duration 4 --resolution 360p`，9:16 或 16:9，数量 1：已测量的文生视频键。未指定 `--model` 时，键由账号 Flow 设置中选中的模型构成；若该选择构成已测量的键，命令走直接路径 |
 | `video i2v` | headless | **本地**起始帧，9:16，默认模型（Veo 3.1 Lite）或 `--model veo-lite`，不带 `--duration` / `--resolution`：已测量的图生视频键。EXIF 方向为四分之一圈旋转的 JPEG（竖拍的手机照片）走 UI 路径 |
@@ -84,6 +84,7 @@
 | `video transcribe` | none | 调用已配置的转写端点 |
 | `voice tts` | none | 调用已配置的文字转语音服务 |
 | `audio narrate` (deprecated) | none | 调用已配置的文字转语音服务 |
+| `audio generate` | none | 调用 ElevenLabs 音效生成（`ELEVENLABS_API_KEY`）；不需要 Flow 账号，也不消耗 Flow 额度 |
 | `docs` | none | 随包附带的文档 |
 | `data list` | none | 本地媒体库（除 `data sync` 外的所有 `data` 子命令） |
 | `data sync` | flow.google.com 上为 none；labs.google 上为 headed | 在 flow.google.com 上直接读取项目标题，以及媒体标题与存在状态，不使用浏览器（[#1799](https://github.com/ffroliva/gflow-cli/issues/1799)、[#1815](https://github.com/ffroliva/gflow-cli/issues/1815)）；在 labs.google 上于该配置文件的浏览器中读取每个项目 |
