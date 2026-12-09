@@ -1,3 +1,7 @@
+---
+description: "The gflow-cli local SQLite catalog: what it records for every image, batch and video, how to query it, and how to sync it with your Google Flow projects."
+---
+
 # Data Layer
 
 `gflow-cli` keeps a local SQLite catalog of every new image, batch, and video operation. This document explains what it stores, why, and how to use it.

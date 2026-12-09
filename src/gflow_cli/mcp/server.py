@@ -206,6 +206,7 @@ _SPEND_TOOLS = (
     "gflow_extend_video",
     "gflow_edit_video",
     "gflow_movie_run",
+    "gflow_generate_audio",  # bills the ElevenLabs account (#1797)
 )
 
 
@@ -263,8 +264,10 @@ def _apply_no_spend_policy() -> None:
     error. Tools bind via import-time decorators, so the policy runs as a
     post-registration removal rather than an ``if`` around each decorator.
 
-    The one exception is ``gflow_upscale_image``: its 2K scale draws only from the
-    image quota, so the tool stays registered and refuses other scales per call (#1688).
+    Two tools stay registered and refuse per call instead: ``gflow_upscale_image``,
+    whose 2K scale draws only from the image quota, refuses other scales (#1688); and
+    ``gflow_character_create``, whose ``image`` source generates nothing, refuses
+    ``face_prompt`` (#1587).
     """
     _sync_instructions()
     if not no_spend_active():

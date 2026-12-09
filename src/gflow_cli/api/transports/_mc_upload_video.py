@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import structlog
 
+from gflow_cli.api.transports._common import upload_marker
 from gflow_cli.api.transports._mc_common import (
     UUID_RE,
     _unique_display_name,  # pyright: ignore[reportPrivateUsage]
@@ -41,6 +42,18 @@ VIDEO_UPLOAD_PATH_MARKER = "/upload/v1/flow/upload/video/"
 #: fast link.
 VIDEO_UPLOAD_BASE_S = 120.0
 VIDEO_UPLOAD_BYTES_PER_S = 1024 * 1024
+#: The name is the sent file's stem: the user's own, or a run-unique copy's for an ``@``
+#: mention, so an older clip may share it. A found clip is in no local catalog (#1917).
+_IF_FOUND_CLIP = (
+    "Only a clip added by this run counts; an earlier clip with the same name does not. If it "
+    "is there, it is not in the local catalog, so re-running is the simple path: it uploads "
+    "the clip again, and the earlier copy can be removed in Flow. If it is absent, re-run. "
+    "Nothing was spent."
+)
+_RECONCILE_CLIP = (
+    "The clip may already be in the project: check the project for a clip named in this "
+    f"error. {_IF_FOUND_CLIP}"
+)
 
 
 def video_upload_timeout_s(size_bytes: int) -> float:
@@ -157,23 +170,30 @@ async def _upload(page: Page, project_id: str, video_path: Path) -> tuple[str, s
         is_upload_url=lambda url: VIDEO_UPLOAD_PATH_MARKER in url,
         read_reply=_read_video_reply,
         timeout_s=video_upload_timeout_s(video_path.stat().st_size),
+        upload_name=video_path.stem,  # Flow lists an uploaded video by its stem
+        found_hint=_IF_FOUND_CLIP,
         noun="video",
         request_name="video upload",
         reply_from="Flow video upload",
         route=route,
         timeout_hint=(
-            "If nothing left the page, check flow.google.com for a one-time video "
-            "upload-terms confirmation dialog or file-type notice. If the request left "
-            "the page, the link may be slower than the budget allows; re-run. Nothing "
-            "was spent."
+            "The request left the page and Flow did not answer in time; the link may be "
+            f"slower than the budget allows. {_RECONCILE_CLIP}"
         ),
     )
     ids = _parse_upload_reply(raw or "", project_id=project_id)
     if ids is None:
         raise MediaUploadRejectedError(
-            detail="migrated host: Flow video upload answered 200 without mediaId/workflowId",
+            detail=(
+                "migrated host: Flow video upload answered 200 without mediaId/workflowId "
+                f"{upload_marker(video_path.stem)}"
+            ),
             status=200,
             route=route,
+            next_action="reconcile",  # Flow may have stored the clip (#1914)
+            remediation_hint=(
+                f"Flow answered the upload without ids gflow can bind. {_RECONCILE_CLIP}"
+            ),
         )
     log.info("migrated.video_uploaded", media_id=ids[0], status=200)
     return ids

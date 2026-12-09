@@ -14,6 +14,7 @@ from gflow_cli.api.transports._common import (
     await_url_settled,
     raise_if_known_landing,
 )
+from gflow_cli.api.transports._mc_common import guard_promo
 from gflow_cli.api.transports._ui_common import (
     _BLOCK_PROBE_JS,
     _CHANGELOG_SCOPED_CLOSE,
@@ -334,6 +335,9 @@ class PageNavigationMixin(UiSessionMixin):
         """
         from gflow_cli.api import routes
 
+        # #1866: Flow's bonus-credit promo renders over the gallery after it settles and
+        # its backdrop takes the "New project" click; the migrated paths already guard it.
+        await guard_promo(page)
         if project_id:
             # #580: the ACCOUNT's locale, resolved from where Flow landed at
             # bootstrap — never a hardcoded default. None omits the segment.
@@ -400,29 +404,29 @@ class PageNavigationMixin(UiSessionMixin):
         # banner that the very next line would have accepted.
         await self._require_unblocked(page, out_dir, epoch="gallery")
         for selector in NEW_PROJECT_SELECTORS:
+            loc = page.locator(selector).first
             try:
-                loc = page.locator(selector).first
                 await loc.wait_for(state="visible", timeout=_NEW_PROJECT_PROBE_TIMEOUT_MS)
-                log.info("ui_automation.clicking_new_project", selector=selector)
-                # Explicit timeout: a covered-but-visible CTA passes the wait above and
-                # then blocks on the default 30 s, inside `except: continue`. The
-                # element is already known visible, so 5 s is generous for a real click
-                # and bounds the sweep at seconds instead of minutes.
-                await loc.click(timeout=5000)
-                try:
-                    await page.wait_for_url(
-                        lambda url: _PROJECT_URL_FRAGMENT in url,
-                        timeout=15_000,
-                    )
-                    log.info("ui_automation.entered_editor", url=page.url)
-                    return
-                except Exception:
-                    log.warning(
-                        "ui_automation.new_project_click_did_not_navigate",
-                        selector=selector,
-                    )
-            except Exception:
+            except Exception:  # noqa: BLE001 - not on this page; try the next anchor
                 continue
+            log.info("ui_automation.clicking_new_project", selector=selector)
+            try:
+                # Explicit timeout: a covered-but-visible CTA passes the wait above and
+                # then blocks on the default 30 s. The element is already known visible,
+                # so 5 s is generous for a real click and bounds the sweep at seconds.
+                await loc.click(timeout=5000)
+                await page.wait_for_url(lambda url: _PROJECT_URL_FRAGMENT in url, timeout=15_000)
+            except Exception as exc:  # noqa: BLE001 - next anchor; the reason is kept
+                # The tail: Playwright names the element that took the click last (#1866).
+                log.warning(
+                    "ui_automation.new_project_click_did_not_navigate",
+                    selector=selector,
+                    url=page.url,
+                    error=str(exc)[-400:],
+                )
+                continue
+            log.info("ui_automation.entered_editor", url=page.url)
+            return
 
         # Before blaming the anchor, ask the prior question: is this the gallery at all?
         # NextAuth mounts Flow's OAuth routes on labs.google itself, so a signed-out

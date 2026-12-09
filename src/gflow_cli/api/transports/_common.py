@@ -204,6 +204,11 @@ def flow_landing_kind(url: object) -> str | None:
 _ACCOUNT_INDEX_RE = re.compile(r"/u/\d+/")
 
 
+def upload_marker(name: str) -> str:
+    """``(upload="<name>")`` for an error message, JSON-quoted so any name survives (#1917)."""
+    return f"(upload={json.dumps(name, ensure_ascii=False)})"
+
+
 def safe_page_url(url: object) -> str:
     """A page URL reduced to scheme+host+path — safe to put in a user-facing message.
 
@@ -263,6 +268,15 @@ async def _shows_unavailable_screen(page: object) -> bool:
     except Exception as exc:  # noqa: BLE001 - a probe that fails is a probe that saw nothing
         log.debug("ui_driver.unavailable_probe_failed", error=type(exc).__name__)
         return False
+
+
+#: The hint for a --project id Flow will not open: the page's 404 (#974) and the direct
+#: route's project read (#1864) share it.
+MISSING_PROJECT_HINT = (
+    "Check the --project id: copy it from the project's flow.google.com URL "
+    "(…/project/<id>), make sure the profile is the account that owns it, or "
+    "create one with `gflow project create`."
+)
 
 
 async def raise_if_known_landing(page: object, *, requested: str, at: str) -> None:
@@ -342,11 +356,7 @@ async def raise_if_known_landing(page: object, *, requested: str, at: str) -> No
                 f"({safe}, reason=project): that project id is not found, or not "
                 f"accessible to this account. Not selector drift."
             ),
-            remediation_hint=(
-                "Check the --project id: copy it from the project's flow.google.com URL "
-                "(…/project/<id>), make sure the profile is the account that owns it, or "
-                "create one with `gflow project create`."
-            ),
+            remediation_hint=MISSING_PROJECT_HINT,
         )
     if kind == "signin":
         raise AuthExpiredError(

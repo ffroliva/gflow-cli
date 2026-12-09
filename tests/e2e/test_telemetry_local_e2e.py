@@ -41,6 +41,10 @@ ALLOWED_KEYS = {
     "mcp_clients",
     "crashes",
     "tools",
+    "gen_bucket",
+    "active_days",
+    "surface",
+    "media_mix",
 }
 
 

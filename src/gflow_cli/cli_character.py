@@ -14,6 +14,7 @@ from gflow_cli._cli_helpers import (
     _make_provider_dir,
     _resolve_profile,
     output_format_option,
+    print_result_warnings,
     run_with_handlers,
     spends_credits,
 )
@@ -25,11 +26,17 @@ from gflow_cli.api.character import (
     canonical_voice,
 )
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.image import describe_result_warning
+from gflow_cli.api.transports.migrated_character import validate_character_locale
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
-from gflow_cli.errors import FlowHostMigratedError
-from gflow_cli.services.character_create import character_create, character_create_from_files
+from gflow_cli.errors import FlowHostMigratedError, free_read
+from gflow_cli.services.character_create import (
+    character_create,
+    character_create_from_files,
+    character_create_from_prompts,
+)
 
 console = Console()
 log = structlog.get_logger(__name__)
@@ -134,7 +141,11 @@ def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...
     type=click.Choice(["nano2", "nanopro"], case_sensitive=False),
     default="nano2",
     show_default=True,
-    help="Character model: nano2 (Nano Banana 2, default) or nanopro (Nano Banana Pro).",
+    help=(
+        "Character model: nano2 (default) or nanopro (Nano Banana Pro). On "
+        "flow.google.com the editor's selected model is used; nanopro is refused "
+        "when Pro is not offered."
+    ),
 )
 @click.option(
     "--format-prompt",
@@ -154,9 +165,10 @@ def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...
 @click.option(
     "--locale",
     default=None,
-    help="BCP-47 locale for the character editor URL. Defaults to the ACCOUNT's own "
-    "locale, resolved live from Flow (#580) — a hardcoded default sends non-en "
-    "accounts to the wrong route and Flow bounces them back mid-prompt.",
+    help=(
+        "BCP-47 locale for the character editor URL (?hl on flow.google.com). When omitted, "
+        "flow.google.com receives no hl parameter; Flow uses the account's locale."
+    ),
 )
 @output_format_option()
 def create(
@@ -177,15 +189,22 @@ def create(
 ) -> None:
     """Create a new Character entity in a project.
 
-    Generates face (and optionally body) reference images, then persists and
-    patches the entity.  Uses the persist-before-spend saga so a crashed run
-    is recoverable.
+    With --face-prompt (and optionally --body-prompt) Flow's character editor on
+    flow.google.com generates the face and body images (image quota, no credits), then
+    gflow sets the name, personality and voice. --format-prompt asks Flow to rewrite
+    each prompt before generation, and --locale selects the editor's language.
+    --model nanopro is refused (exit 36) when the editor does not offer Pro. With
+    GFLOW_CLI_FLOW_HOST=labs.google the labs persist-before-spend saga runs instead.
 
     With --image (and optionally --body-image) the character is built from local
     files instead: uploaded through Flow's character editor on flow.google.com, then
     named and given the voice and personality. Nothing is generated.
     """
     name = check_name(name, field="name")
+    try:
+        locale = validate_character_locale(locale)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--locale") from exc
     _check_create_sources(face_prompt, image, body_image, body_prompt, format_prompt, locale)
     voice = _normalize_voice(voice)
     profile_name = _resolve_profile(profile)
@@ -212,6 +231,29 @@ def create(
         )
         return
     face = cast("str", face_prompt)  # _check_create_sources: no --image means a face prompt
+    if settings.flow_host != "labs.google":
+        unported = _unported_prompt_options(model)
+        run_with_handlers(
+            lambda: _run_create_from_prompts(
+                profile_name=profile_name,
+                profile_dir=pdir,
+                project_id=project_id,
+                name=name,
+                face_prompt=face,
+                body_prompt=body_prompt,
+                voice=voice,
+                personality=personality,
+                format_prompt=format_prompt,
+                locale=locale,
+                unported=unported,
+                output_format=output_format,
+                settings=settings,
+            ),
+            cli_command="character create",
+            as_json=as_json,
+            output_format=output_format,
+        )
+        return
     run_with_handlers(
         lambda: _run_create(
             profile_name=profile_name,
@@ -297,6 +339,10 @@ def _check_create_sources(
 ) -> None:
     """Exactly one portrait source; the body source must match it; generation-only flags
     are refused on a file-built character instead of being silently ignored."""
+    if face_prompt is not None and not face_prompt.strip():
+        raise click.UsageError("--face-prompt is blank")
+    if body_prompt is not None and not body_prompt.strip():
+        raise click.UsageError("--body-prompt is blank")
     if (face_prompt is None) == (image is None):
         raise click.UsageError("give exactly one of --face-prompt or --image")
     if image is None:
@@ -353,6 +399,60 @@ async def _run_create_from_files(
     _emit_created(result, output_format)
 
 
+def _unported_prompt_options(model: str) -> list[str]:
+    """Model choices absent from the measured flow.google.com editor (#1908)."""
+    return [f"--model {model}"] if model.lower() == "nanopro" else []
+
+
+async def _run_create_from_prompts(
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    face_prompt: str,
+    body_prompt: str | None,
+    voice: str | None,
+    personality: str | None,
+    format_prompt: bool,
+    locale: str | None,
+    unported: list[str],
+    output_format: str,
+    settings: object,
+) -> None:
+    if unported:
+        raise FlowHostMigratedError(
+            detail=(
+                f"{', '.join(unported)}: the measured flow.google.com character editor "
+                "does not offer this model option, so it is not ported yet (#1908)."
+            ),
+            remediation_hint=f"Drop {', '.join(unported)} or choose a model offered by "
+            "the character editor.",
+            route="character_editor",
+            charged="no",
+        )
+    async with FlowApiClient(profile_dir=profile_dir) as client:
+        recorder = OperationRecorder.open(settings)  # type: ignore[arg-type]
+        try:
+            result = await character_create_from_prompts(
+                client,
+                recorder,
+                profile_name=profile_name,
+                profile_dir=profile_dir,
+                project_id=project_id,
+                name=name,
+                face_prompt=face_prompt,
+                body_prompt=body_prompt,
+                voice=voice,
+                personality=personality,
+                format_prompt=format_prompt,
+                locale=locale,
+            )
+        finally:
+            recorder.close()
+    _emit_created(result, output_format)
+
+
 def _emit_created(result: CharacterCreateResult, output_format: str) -> None:
     if output_format == "json":
         json_output.emit(
@@ -367,10 +467,13 @@ def _emit_created(result: CharacterCreateResult, output_format: str) -> None:
                     "voice": result.voice,
                     "image_paths": [str(p) if p is not None else None for p in result.image_paths],
                 },
+                **({"warnings": list(result.warnings)} if result.warnings else {}),
             }
         )
     elif output_format == "id":
         click.echo(result.entity_id)
+        for warning in result.warnings:
+            click.echo(describe_result_warning(warning), err=True)
     else:
         console.print(f"[bold green]Character created:[/bold green] {result.entity_id}")
         for wf_id in result.workflow_ids:
@@ -380,6 +483,7 @@ def _emit_created(result: CharacterCreateResult, output_format: str) -> None:
         for slot, path in enumerate(result.image_paths):
             label = slot_labels[slot] if slot < len(slot_labels) else f"slot{slot}"
             console.print(f"  {label}: {path if path is not None else '(not saved)'}")
+        print_result_warnings(console, result.warnings)
 
 
 # ---------------------------------------------------------------------------
@@ -417,7 +521,8 @@ async def _run_list(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        chars = await client.list_characters(project_id)
+        with free_read():
+            chars = await client.list_characters(project_id)
     if output_format == "json":
         json_output.emit({"status": "ok", "characters": [_char_to_dict(c) for c in chars]})
     elif output_format == "id":
@@ -489,7 +594,8 @@ async def _run_show(
     as_json: bool = False,
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir) as client:
-        char = await client.get_character(project_id, entity_id=entity_id, name=name)
+        with free_read():
+            char = await client.get_character(project_id, entity_id=entity_id, name=name)
     if output_format == "json":
         json_output.emit({"status": "ok", "character": _char_to_dict(char)})
     elif output_format == "id":

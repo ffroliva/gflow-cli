@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -25,6 +29,90 @@ def _write_toml(tmp_path: Path, content: str) -> Path:
     p = tmp_path / "movie.toml"
     p.write_text(content, encoding="utf-8")
     return p
+
+
+_REFERENCE_EXAMPLE = Path(__file__).resolve().parents[2] / "examples/story-from-reference"
+
+
+def _export_reference_story(
+    story: Path, output: Path, *, check: bool = True
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - local example script and fixture
+        [
+            sys.executable,
+            str(_REFERENCE_EXAMPLE / "export_movie.py"),
+            str(story),
+            str(output),
+        ],
+        check=check,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_reference_story_exports_the_checked_in_manifest(tmp_path: Path) -> None:
+    output = tmp_path / "movie.toml"
+    _export_reference_story(_REFERENCE_EXAMPLE / "story.json", output)
+    assert output.read_bytes() == (_REFERENCE_EXAMPLE / "movie.toml").read_bytes()
+    assert [scene.duration for scene in MovieManifest.from_toml_path(output).scenes] == [4, 6, 8, 6]
+
+
+def test_reference_story_edits_round_trip_to_the_manifest(tmp_path: Path) -> None:
+    story = json.loads((_REFERENCE_EXAMPLE / "story.json").read_text(encoding="utf-8"))
+    story["project"] = "edited-project"
+    story["style"] = {"palette": "ochre and blue"}
+    shot = story["shots"][0]
+    shot.pop("model")
+    shot.update(
+        camera='Slide past the "edge".',
+        lighting="Warm light",
+        negative="No text",
+        instructions={"card": [{"title": "Tone", "text": "Keep the shot quiet", "enabled": False}]},
+    )
+    edited = tmp_path / "story.json"
+    edited.write_text(json.dumps(story), encoding="utf-8")
+    output = tmp_path / "out" / "movie.toml"
+
+    _export_reference_story(edited, output)
+
+    manifest = MovieManifest.from_toml_path(output)
+    scene = manifest.scenes[0]
+    assert manifest.project == "edited-project"
+    assert manifest.style.look == story["look"]
+    assert manifest.style.palette == "ochre and blue"
+    assert (scene.camera, scene.lighting, scene.negative) == (
+        'Slide past the "edge".',
+        "Warm light",
+        "No text",
+    )
+    assert scene.model is None
+    exported = tomllib.loads(output.read_text(encoding="utf-8"))["scenes"][0]
+    assert exported["instructions"] == shot["instructions"]
+    assert {"inspired_by", "narration"}.isdisjoint(exported)
+
+
+@pytest.mark.parametrize(
+    ("edit", "error"),
+    [
+        ({"shots": [{"id": "s1", "action": "Pan right", "camrea": "slow pan"}]}, "camrea"),
+        ({"style": {"look": "ink illustration"}}, "Use one look value"),
+    ],
+)
+def test_reference_story_rejects_invalid_edits_before_writing(
+    tmp_path: Path, edit: dict[str, object], error: str
+) -> None:
+    story = json.loads((_REFERENCE_EXAMPLE / "story.json").read_text(encoding="utf-8"))
+    story.update(edit)
+    edited = tmp_path / "story.json"
+    edited.write_text(json.dumps(story), encoding="utf-8")
+    output = tmp_path / "movie.toml"
+    output.write_text("keep the existing export", encoding="utf-8")
+
+    result = _export_reference_story(edited, output, check=False)
+
+    assert result.returncode == 2
+    assert error in result.stderr
+    assert output.read_text(encoding="utf-8") == "keep the existing export"
 
 
 _MINIMAL_TOML = """\

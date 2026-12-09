@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Audit locked dependencies for known CVEs
         # Fails the build on any known advisory. Accept later via: pip-audit --ignore-vuln <GHSA-id>
         #
@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Audit workflows (zizmor)
         # --offline: the online audits need a GH token and reach the network, so
@@ -174,7 +174,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install ${{ matrix.python }}
@@ -234,7 +234,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install ${{ matrix.python-version }}
@@ -324,7 +324,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -407,6 +407,16 @@ jobs:
       # an issue from it through `gflow feedback` and `gflow_feedback` (#1803): no browser, no Flow.
       # test_name_rule_e2e.py runs the installed wheel with a refused project title and checks it
       # exits 2 before any Flow request, writing nothing to the gflow home (#1808).
+      # test_tools_truncation_e2e.py runs `gflow tools run` against a loopback OpenAI-compatible stub
+      # whose reply stops at the token limit, and checks it is refused (#1793): no browser, no Flow.
+      # test_mcp_tool_refusal_e2e.py starts a stdio server and checks an unknown prompt tool (or an
+      # option value with a comma, #1841) is
+      # refused with bad-parameter before anything is queued (#1831).
+      # test_promo_dialog_new_project_bdd.py serves a gallery whose bonus-credit promo covers the
+      # New project button, and checks the browser transport closes it and opens the editor (#1866).
+      # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
+      # checks --tool exits 11 with the configuration error, in text and --json (#1844).
+      # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -424,6 +434,10 @@ jobs:
           tests/e2e/test_catalog_aliases_e2e.py
           tests/e2e/test_unconfirmed_project_title_bdd.py
           tests/e2e/test_name_rule_e2e.py
+          tests/e2e/test_tools_truncation_e2e.py
+          tests/e2e/test_mcp_tool_refusal_e2e.py
+          tests/e2e/test_malformed_tool_file_e2e.py
+          tests/e2e/test_promo_dialog_new_project_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
@@ -467,7 +481,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -522,7 +536,8 @@ jobs:
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
   # (see .superpowers/sdd/task-D1-report.md). Runs the lease unit +
-  # subprocess tests and the OS-specific database permission tests, not the full suite.
+  # subprocess tests, the OS-specific database permission tests and, on macOS, the
+  # #1787 cookie keychain parity test; not the full suite.
   profile-lease-matrix:
     name: ProfileLease (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -541,7 +556,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -563,6 +578,16 @@ jobs:
         # routine test consolidation.
         run: uv run python scripts/ci/check_test_count.py pytest-lease.xml 10
 
+      # #1787: Playwright seals a profile's cookies with the mock keychain on macOS;
+      # gflow's bare Chrome launch must read them back. Hermetic: local server, no account.
+      - name: macOS cookie keychain parity (#1787)
+        if: runner.os == 'macOS'
+        run: uv run python -m pytest tests/auth/test_real_chrome_macos_keychain.py -q -rA --junitxml=pytest-keychain.xml
+
+      - name: Test-count guard (keychain parity ran, not skipped)
+        if: runner.os == 'macOS'
+        run: uv run python scripts/ci/check_test_count.py pytest-keychain.xml 1
+
   # ── Browser-engine contract (#1319) ────────────────────────────────────────
   # patchright 1.61.2 counted 0 for `.last` on a single match, and no job saw it:
   # every other job installs only `--extra dev`, so the patchright case skipped.
@@ -582,7 +607,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -615,7 +640,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -712,7 +737,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.12

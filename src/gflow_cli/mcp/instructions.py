@@ -31,9 +31,9 @@ _NO_SPEND_INSTRUCTIONS = """\
 
 This server runs in **NO-SPEND mode**: all credit-spending tools (`gflow_generate_image`,
 `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`,
-`gflow_movie_run`) are NOT registered and any call to them fails as an unknown tool. Do not
-attempt paid generation or work around the policy; ask the operator to restart without
-`--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is needed.
+`gflow_movie_run`, `gflow_generate_audio`) are NOT registered and any call to them fails
+as an unknown tool. Do not attempt paid generation or work around the policy; ask the
+operator to restart without `--no-spend` / `GFLOW_MCP_NO_SPEND` if generation is needed.
 
 ## Available Surfaces
 - **Discovery & status (0 credits):** `gflow_auth_status`, `gflow_get_credits`,
@@ -47,7 +47,8 @@ attempt paid generation or work around the policy; ask the operator to restart w
   `gflow_instructions_list`, `gflow_instructions_rm`, `gflow_instructions_set_enabled`,
   `gflow_instructions_toggle_mode`.
 - **Local media, narration & image upscale:** `gflow_video_assemble`, `gflow_video_transcribe`,
-  `gflow_video_captions`, `gflow_narrate`, `gflow_upscale_image`. The image upscale tool accepts
+  `gflow_video_captions`, `gflow_voice_tts` (`gflow_narrate` is its deprecated name),
+  `gflow_upscale_image`. The image upscale tool accepts
   `2k` within the image quota and refuses `4k` before opening a browser because its cost is unknown.
 - **Documentation resources:** read `gflow://docs` for the topic index, `gflow://docs/{topic}`
   for a single topic, `gflow://docs/{topic}/{section}` for one `##` section of a topic, and
@@ -56,9 +57,11 @@ attempt paid generation or work around the policy; ask the operator to restart w
 ## Errors, `charged`, `next_action`, and `docs`
 Every application failure returns an RFC 9457 error envelope (a call that fails the tool's
 input schema returns only a plain validation message) with `charged` (`no|maybe|yes`),
-`next_action` (`retry`, `retry_after`, `wait`, `reauth`, `fix_input`, `reconcile`, `none`),
-`retryable`, and `docs` (`gflow://docs/<topic>`). Read the topic named in `error.docs`
-rather than retrying blindly.
+`next_action` (`retry`, `retry_after`, `wait`, `reauth`, `fix_input`, `reconcile`, `consent`,
+`none`), `retryable`, and `docs` (`gflow://docs/<topic>`). Read the topic named in `error.docs`
+rather than retrying blindly. `consent` (exit 46)
+means Flow wants the account owner to accept its upload terms: ask the owner, do not retry, and
+never run `gflow auth accept-upload-terms` yourself.
 """
 
 

@@ -72,6 +72,7 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}model-mode-incompatibility": "errors",
     # Asset references & uploads
     f"{_PREFIX}media-upload-rejected": "errors",
+    f"{_PREFIX}upload-consent-required": "errors",
     f"{_PREFIX}mention-index-unavailable": "errors",
     f"{_PREFIX}reference-not-found": "media-library",
     # Security boundaries
@@ -90,6 +91,7 @@ ERROR_TYPE_TO_TOPIC: dict[str, str] = {
     f"{_PREFIX}frame-extraction": "errors",
     f"{_PREFIX}indeterminate-outcome": "errors",
     f"{_PREFIX}insufficient-credits": "errors",
+    f"{_PREFIX}provider-credits": "errors",
     f"{_PREFIX}media-download": "errors",
     f"{_PREFIX}scene-concat": "errors",
     f"{_PREFIX}task-cancelled": "errors",

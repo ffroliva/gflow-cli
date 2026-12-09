@@ -131,6 +131,8 @@ __all__ = [
     "run_bridged",
     "spends_credits",
     "spends_credits_decision",
+    "deprecated",
+    "replaced_by",
     "tool_option",
     "upscale_out_dir_option",
 ]
@@ -526,32 +528,36 @@ _TOOL_OPTION_HELP = (
 )
 
 
-def tool_option(func: Callable[..., Any]) -> Callable[..., Any]:
-    """Reusable ``-t/--tool`` Click option (DRY across t2i/i2i/t2v/i2v/r2v/chain).
+def tool_option(
+    category: Literal["image", "video"],
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Reusable ``-t/--tool`` Click option (DRY across t2i/i2i/t2v/i2v/r2v/chain/edit/batch).
 
     Binds to the ``tool_specs: tuple[str, ...]`` parameter. One definition keeps
-    the help text and flag spelling identical on every generation command.
+    the help text and flag spelling identical on every generation command; ``category``
+    is the command's, so a style for the other category is refused while parsing.
     """
     return click.option(
         "-t",
         "--tool",
         "tool_specs",
         multiple=True,
-        callback=_preflight_tool_panels,
+        callback=_TOOL_SPEC_CALLBACKS[category],
         help=_TOOL_OPTION_HELP,
-    )(func)
+    )
 
 
 _SPENDS_CREDITS_ATTR = "gflow_spends_credits"
 
 
 def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
-    """Record whether a leaf command submits a Flow generation (#1203).
+    """Record whether a leaf command spends the user's credits on Flow or another provider (#1203).
 
     Goes OUTERMOST, above ``@<group>.command(...)``, so it marks the Command object.
-    True means a new generation is submitted: a video spends Veo credits, an image spends
-    the daily image quota. Every leaf needs a decision; ``tests/cli/test_help_json.py``
-    fails on an undecorated one.
+    True means a new generation is submitted that the user pays for: a video spends Veo
+    credits, an image spends the daily image quota, and ``audio generate`` spends the
+    provider credits of the user's ElevenLabs account (#1797). Every leaf needs a decision;
+    ``tests/cli/test_help_json.py`` fails on an undecorated one.
     """
 
     def mark(cmd: _CommandT) -> _CommandT:
@@ -564,6 +570,29 @@ def spends_credits(value: bool) -> Callable[[_CommandT], _CommandT]:
 def spends_credits_decision(cmd: click.Command) -> bool | None:
     """The ``@spends_credits`` value of *cmd*, or None when it was never decided."""
     return getattr(cmd, _SPENDS_CREDITS_ATTR, None)
+
+
+_REPLACED_BY_ATTR = "_gflow_replaced_by"
+
+
+def deprecated(replaced_by: tuple[str, ...]) -> Callable[[_CommandT], _CommandT]:
+    """Mark a leaf command as superseded by the command at path *replaced_by*.
+
+    Goes below ``@spends_credits`` and above ``@<group>.command(...)``. It is not click's
+    ``deprecated=`` flag, which makes ``--help`` print a warning; ``--help --json`` reads
+    the marker instead and the command prints its own notice when it runs.
+    """
+
+    def mark(cmd: _CommandT) -> _CommandT:
+        setattr(cmd, _REPLACED_BY_ATTR, replaced_by)
+        return cmd
+
+    return mark
+
+
+def replaced_by(cmd: click.Command) -> tuple[str, ...] | None:
+    """The path of the command that supersedes *cmd*, or None when it is current."""
+    return getattr(cmd, _REPLACED_BY_ATTR, None)
 
 
 def cli_leaves(
@@ -627,6 +656,8 @@ def command_tree(root: click.Group, prefix: tuple[str, ...] = ()) -> dict[str, A
                 "aliases": aliases,
                 "params": [_param_json(p) for p in cmd.params if not getattr(p, "hidden", False)],
                 "spends_credits": spends_credits_decision(cmd),
+                "deprecated": (successor := replaced_by(cmd)) is not None,
+                "replaced_by": list(successor) if successor is not None else None,
             }
             for path, cmd, aliases in cli_leaves(root)
             if path[: len(prefix)] == prefix
@@ -715,7 +746,7 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     try:
         spec = get_tool(name)
     except ConfigurationError as exc:
-        raise click.UsageError(str(exc)) from exc
+        raise click.UsageError(exc.detail or str(exc)) from exc
     unknown_keys = sorted(options.keys() - spec.options_schema.keys())
     if unknown_keys:
         raise click.UsageError(
@@ -730,15 +761,89 @@ def _resolve_tool_options(name: str, options: dict[str, str]) -> ToolSpec:
     return spec
 
 
-def _preflight_tool_panels(
-    _ctx: click.Context, _param: click.Parameter, tool_specs: tuple[str, ...]
+def _preflight_tool_specs(
+    ctx: click.Context,
+    _param: click.Parameter,
+    tool_specs: tuple[str, ...],
+    *,
+    category: Literal["image", "video"],
 ) -> tuple[str, ...]:
-    # Some commands resolve a project over the network before expanding the prompt.
+    """Check every ``--tool`` spec while Click parses (#1844, #1846): some commands resolve a
+    project or open a browser before applying tools, and some apply them outside
+    ``run_with_handlers``. No LLM call and no network here; the rewrite itself runs later."""
+    if not tool_specs or ctx.resilient_parsing:  # tab completion must print nothing
+        return tool_specs
+    group, argv = _invocation(ctx)
+    try:
+        with json_usage_errors(group is not None and wants_json_output(group, argv)):
+            resolve_tool_specs(tool_specs, category=category)
+    except GFlowError as exc:  # a malformed user tool file: exit 11
+        _exit_while_parsing(ctx, exc)
+    return tool_specs
+
+
+# One callback object per category: the gen bridge checks that same-named options agree.
+_TOOL_SPEC_CALLBACKS = {
+    category: functools.partial(_preflight_tool_specs, category=category)
+    for category in ("image", "video")
+}
+
+
+def _invocation(ctx: click.Context) -> tuple[click.Group | None, list[str]]:
+    """The root group and the argv it parsed, as option callbacks see them; no group when a
+    command is invoked on its own."""
+    from gflow_cli import telemetry
+
+    root = ctx.find_root()
+    group = root.command if isinstance(root.command, click.Group) else None
+    return group, root.meta.get(telemetry.ARGV_META, [])
+
+
+def _exit_while_parsing(ctx: click.Context, exc: GFlowError) -> NoReturn:
+    """Exit as ``run_with_handlers`` would for an error raised while Click parses options,
+    before any command body can catch it: JSON under ``--json``, otherwise text on stderr."""
+    from gflow_cli import telemetry
+
+    group, argv = _invocation(ctx)
+    command = telemetry.command_name(group, argv) if group else ctx.command_path
+    if group is not None and wants_json_output(group, argv):
+        emit_error_event(_logger, exc, cli_command=command)
+        json_output.emit(json_output.error_payload(exc))
+        ctx.exit(exit_code_for(exc))
+    ctx.exit(_handle_gflow_error(exc, cli_command=command, stderr=True))
+
+
+def resolve_tool_specs(
+    tool_specs: tuple[str, ...], *, category: Literal["image", "video"]
+) -> list[tuple[ToolSpec, dict[str, str]]]:
+    """Resolve ``--tool`` specs against the registry, pre-network. An unknown tool, option or
+    style, invalid ``panels``, or a tool without ``category`` support raises UsageError; a
+    malformed user tool file raises ConfigurationError.
+    Shared by the CLI and the MCP tools, which refuse before queueing (#1831)."""
+    if not tool_specs:
+        return []
+    from gflow_cli.tools.registry import tool_names
+
+    tool_names()  # check user tool files once before looking up any spec
+    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
     for spec_str in tool_specs:
         name, options = _parse_tool_spec(spec_str)
-        if "panels" in options:
-            _resolve_tool_options(name, options)
-    return tool_specs
+        spec = _resolve_tool_options(name, options)
+        if not spec.supports(category):
+            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
+        # Validate the style value when provided — must match a declared domain
+        # for THIS generation category (an image style is invalid on video, etc).
+        style_val = options.get("style")
+        if style_val is not None and spec.config.domain(style_val, category) is None:
+            valid_styles = sorted(
+                d.name for d in spec.config.domains if d.category in (category, "both")
+            )
+            raise click.UsageError(
+                f"tool {name!r}: unknown {category} style {style_val!r}; "
+                f"valid {category} styles: {valid_styles!r}"
+            )
+        resolved.append((spec, options))
+    return resolved
 
 
 def apply_tool_option(
@@ -763,26 +868,9 @@ def apply_tool_option(
 
     if not tool_specs:
         return text, None, None
-    resolved: list[tuple[ToolSpec, dict[str, str]]] = []
-    for spec_str in tool_specs:
-        name, options = _parse_tool_spec(spec_str)
-        spec = _resolve_tool_options(name, options)
-        if not spec.supports(category):
-            raise click.UsageError(f"tool {name!r} does not support {category} generation.")
-        # Validate the style value when provided — must match a declared domain
-        # for THIS generation category (an image style is invalid on video, etc).
-        style_val = options.get("style")
-        if style_val is not None and spec.config.domain(style_val, category) is None:
-            valid_styles = sorted(
-                d.name for d in spec.config.domains if d.category in (category, "both")
-            )
-            raise click.UsageError(
-                f"tool {name!r}: unknown {category} style {style_val!r}; "
-                f"valid {category} styles: {valid_styles!r}"
-            )
-        resolved.append((spec, options))
-
     # Validate the whole chain before making the first LLM request.
+    resolved = resolve_tool_specs(tool_specs, category=category)
+
     original = text
     current = text
     changed = False
@@ -796,9 +884,18 @@ def apply_tool_option(
             if not quiet:
                 _console.print(f"[cyan]{spec.title} applied:[/cyan] [dim]{current}[/dim]")
         else:
-            _warn_tool_skipped(spec.title, quiet=quiet, not_configured=result.not_configured)
+            _warn_tool_skipped(
+                spec.title,
+                model_setting=llm_model_setting(spec),
+                quiet=quiet,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
+            )
             _record_prompt_tool_warning(
-                warning_sink, spec.name, not_configured=result.not_configured
+                warning_sink,
+                spec.name,
+                not_configured=result.not_configured,
+                was_truncated=result.was_truncated,
             )
     return current, (original if changed else None), applied
 
@@ -812,23 +909,45 @@ def _record_prompt_tool_warning(
     tool_name: str,
     *,
     not_configured: bool,
+    was_truncated: bool = False,
 ) -> None:
     if warning_sink is not None:
+        if was_truncated:
+            message = (
+                "Prompt tool reply was cut off at the token limit (finish_reason=length); "
+                "the original prompt was used."
+            )
+        elif not_configured:
+            message = (
+                "Prompt-tool LLM is not configured; the original prompt was used. Set "
+                "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
+            )
+        else:
+            message = "Prompt tool expansion failed; the original prompt was used."
         warning_sink.append(
             {
                 "type": "prompt_tool_fallback",
                 "tool": tool_name,
-                "message": (
-                    "Prompt-tool LLM is not configured; the original prompt was used. Set "
-                    "GFLOW_CLI_LLM_API_KEY or GFLOW_CLI_LLM_BASE_URL."
-                    if not_configured
-                    else "Prompt tool expansion failed; the original prompt was used."
-                ),
+                "message": message,
             }
         )
 
 
-def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None:
+def llm_model_setting(spec: ToolSpec) -> str:
+    """Name the model setting in effect: a tool's pin wins over GFLOW_CLI_LLM_MODEL."""
+    if spec.config.model:
+        return f"the model pinned in the tool's definition ({spec.config.model!r})"
+    return "GFLOW_CLI_LLM_MODEL"
+
+
+def _warn_tool_skipped(
+    title: str,
+    *,
+    model_setting: str = "GFLOW_CLI_LLM_MODEL",
+    quiet: bool,
+    not_configured: bool,
+    was_truncated: bool = False,
+) -> None:
     """Tell the user a tool fell back, on stderr, at least once.
 
     The expander never raises, so a misconfigured endpoint is otherwise
@@ -841,6 +960,15 @@ def _warn_tool_skipped(title: str, *, quiet: bool, not_configured: bool) -> None
     if quiet and _tool_skip_notified:
         return
     _tool_skip_notified = True
+    if was_truncated:
+        click.secho(
+            f"{title} skipped — reply was cut off at the token limit (finish_reason=length); "
+            f"the prompt was sent unchanged. Use a non-reasoning model in {model_setting}, lower "
+            'its reasoning effort, or run `gflow tools run <tool> "test" --json` to see why.',
+            err=True,
+            fg="yellow",
+        )
+        return
     reason = (
         "the prompt-tool LLM is not configured" if not_configured else "prompt expansion failed"
     )
@@ -927,6 +1055,13 @@ def upscale_route(scale: str, catalog_row: object | None, *, transport: str | No
     return direct_route.upscale_route(scale, catalog_row)
 
 
+def image_upscale_route(scale: str, *, transport: str | None = None) -> Route:
+    """The route an image upscale takes (``SPrCad`` over direct HTTP, #1592)."""
+    if not _direct_transport(transport):
+        return Route.UI
+    return direct_route.image_upscale_route(scale.strip().lower())
+
+
 def upscale_visibility(
     settings: Settings,
     profile_dir: Path,
@@ -939,10 +1074,11 @@ def upscale_visibility(
 ) -> BrowserVisibility:
     """An upscale's launch visibility (#1554).
 
-    A video upscale routes on its local catalog row (no network read; a caller that already
-    planned the route passes it). The download-menu path (an image upscale, or a video one
-    routed to the UI) launches headless for a scale in :data:`HEADLESS_UI_SURFACES`, except
-    with an explicit labs.google host: only flow.google.com was measured.
+    A video upscale routes on its local catalog row and an image upscale on the settings (no
+    network read; a caller that already planned the route passes it). The download-menu path
+    (an upscale routed to the UI) launches headless for a scale in
+    :data:`HEADLESS_UI_SURFACES`, except with an explicit labs.google host: only
+    flow.google.com was measured.
     """
     scale = scale.strip().lower()
     if kind == "video" and route is None:
@@ -950,6 +1086,8 @@ def upscale_visibility(
 
         row = upscale_catalog_row(settings, profile_dir, media_id)
         route = upscale_route(scale, row, transport=transport)
+    elif route is None:
+        route = image_upscale_route(scale, transport=transport)
     if route is Route.DIRECT or settings.flow_host == "labs.google":
         return client_visibility(settings, (route or Route.UI,))
     return ui_surface_visibility(settings, f"{kind} upscale {scale}", transport=transport)

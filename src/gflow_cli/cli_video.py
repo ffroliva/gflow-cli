@@ -195,7 +195,7 @@ def _shared_gen_tail_options(f: Any) -> Any:
             click.option("--profile", default=None, help="Profile name (overrides default)."),
             _max_credits_option,
             no_max_credits_option,
-            tool_option,
+            tool_option("video"),
             _project_option,
             _project_name_option,
             click.option(
@@ -1691,7 +1691,7 @@ def i2v(  # NOSONAR
     help="How many videos to generate (1-4).",
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("video")
 @_project_option
 @_project_name_option
 @_reference_entity_option
@@ -1874,7 +1874,7 @@ def r2v(
     help="Uniform aspect ratio for every link (continuity requirement).",
 )
 @click.option("--profile", default=None, help="Profile name (overrides default).")
-@tool_option
+@tool_option("video")
 @out_file_option(
     help="Write link i's clip to FILE's stem plus _i (clip.mp4 -> clip_1.mp4, clip_2.mp4)."
 )

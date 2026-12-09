@@ -52,8 +52,9 @@ async def mcp_guide() -> str:
 
 This server runs in NO-SPEND mode: the credit-spending tools
 (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`,
-`gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`) are NOT registered and any
-call to them fails as an unknown tool. Do not attempt generation or paid upscaling; tell the
+`gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are NOT
+registered and any call to them fails as an unknown tool. Do not attempt generation (including
+provider-billed sound generation) or paid upscaling; tell the
 user to restart the server without --no-spend / GFLOW_MCP_NO_SPEND to enable
 it.
 
@@ -66,7 +67,8 @@ Credit-free, non-interactive Flow session probe.
 Browse the local project catalog.
 
 ### gflow_list_tools
-List available gflow prompt tools (name, title, description, category).
+List available gflow prompt tools (name, title, description, category, option keys,
+styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
@@ -91,8 +93,8 @@ You have access to the following tools for generating media via Google Flow:
 ### gflow_generate_image
 Generate images using Google Flow's image models.
 - **Models:** nano2 (Nano Banana 2.1, fastest; `nano2.1` also accepted), nano2-lite
-  (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), image4 (Imagen 4, no longer in
-  Flow's menu)
+  (Nano Banana 2 Lite), nano-pro (Nano Banana Pro), nano3 (Nano Banana 3), image4
+  (Imagen 4, no longer in Flow's menu)
 - **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4
 - **Count:** 1-4 images per call
 
@@ -132,7 +134,8 @@ work without a browser (`accepted`) or why not. Login itself is CLI-only.
 Browse the local project catalog.
 
 ### gflow_list_tools
-List available gflow prompt tools (name, title, description, category).
+List available gflow prompt tools (name, title, description, category, option keys,
+styles and `requires_env`).
 
 ### gflow_list_models
 List the models `model` accepts, with aliases, reference caps, durations, `retires_on`
@@ -344,6 +347,7 @@ MCP_DOC_SLUGS: frozenset[str] = frozenset(
         "account-safety",
         "architecture",
         "authentication",
+        "avatar-video-recipe",
         "browser-modes",
         "capabilities",
         "character",

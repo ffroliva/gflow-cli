@@ -44,6 +44,7 @@ _COST_SUB_MARKERS: frozenset[str] = frozenset(
         "e2e_update",
         "e2e_media",
         "e2e_tts",
+        "e2e_audio",
         "e2e_config",
     }
 )

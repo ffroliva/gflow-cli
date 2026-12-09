@@ -70,7 +70,8 @@ async def _collect_audio(communicator: Any) -> bytes:
 def _retryable_errors(edge_tts: Any) -> tuple[type[BaseException], ...]:
     """Connection-class failures; anything else is a bug and must reach the unexpected funnel."""
     errors: list[type[BaseException]] = [OSError]  # includes TimeoutError and ConnectionError
-    for name in ("NoAudioReceived", "WebSocketError"):
+    # IncompleteAudio (edge-tts >= 7.4) is a mid-stream drop; older releases lack it.
+    for name in ("NoAudioReceived", "IncompleteAudio", "WebSocketError"):
         found = getattr(edge_tts.exceptions, name, None)
         if isinstance(found, type) and issubclass(found, BaseException):
             errors.append(found)

@@ -245,16 +245,17 @@ def test_image_visibility(
     assert image_visibility(settings, request, project_id=project_id) is launch
 
 
-# --- #1554: image upscale at 2K (measured headless) ------------------------------------------
+# --- #1592: image upscale over direct HTTP (SPrCad); the menu stays headed -------------------
 
 
 @pytest.mark.parametrize(
     ("scale", "env", "launch"),
     [
-        # Refused headless on one account while headed passed: stays headed (#1554).
-        ("2k", {}, BrowserVisibility.HEADED),
-        ("4k", {}, BrowserVisibility.HEADED),
+        # Direct: only the reCAPTCHA token is minted, in a headless browser (#1592).
+        ("2k", {}, BrowserVisibility.HEADLESS),
+        ("4k", {}, BrowserVisibility.HEADLESS),  # direct by decision, unmeasured
         ("2k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headless"}, BrowserVisibility.HEADLESS),
+        # The download menu: refused headless on one account while headed passed (#1554).
         ("2k", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
         ("2k", {"GFLOW_CLI_BROWSER_VISIBILITY": "headed"}, BrowserVisibility.HEADED),
         ("2k", {"GFLOW_CLI_FLOW_HOST": "labs.google"}, BrowserVisibility.HEADED),  # unmeasured
@@ -270,6 +271,7 @@ def test_image_upscale_visibility(
     from gflow_cli._cli_helpers import upscale_visibility
 
     settings = _image_settings(monkeypatch, **env)
+    monkeypatch.setattr("gflow_cli.api.flow_wire.proxy_configured", lambda: False)
     assert upscale_visibility(settings, tmp_path, "m-1", scale, kind="image") is launch
 
 
@@ -296,8 +298,8 @@ def test_image_upscale_transport_argument_keeps_it_headed(
         ("video", "270p", {}, BrowserVisibility.HEADLESS),
         # 4K video: Ultra only; follows the measured menu path by decision (unmeasured).
         ("video", "4k", {}, BrowserVisibility.HEADLESS),
-        # The image upscale stays headed, 4K included.
-        ("image", "4k", {}, BrowserVisibility.HEADED),
+        # The image download menu stays headed, 4K included.
+        ("image", "4k", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),
         # 1080p through the menu (no catalogued direct source) is unmeasured.
         ("video", "1080p", {}, BrowserVisibility.HEADED),
         ("video", "720p", {"GFLOW_CLI_TRANSPORT": "ui_automation"}, BrowserVisibility.HEADED),

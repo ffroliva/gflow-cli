@@ -61,7 +61,10 @@ def _catalogued(
     with sqlite3.connect(get_settings().resolved_db_path()) as conn:
         rows = conn.execute(
             "SELECT flow_media_id, flow_project_id FROM assets WHERE kind = ? "
-            f"AND profile_name = ? AND flow_project_id IS NOT NULL {where or _CASES[kind][1]} "
+            "AND profile_name = ? AND flow_project_id IS NOT NULL "
+            # A failed generation has no media for Flow's editor to load (#1868).
+            "AND status IN ('ready', 'MEDIA_GENERATION_STATUS_SUCCESSFUL') "
+            f"{where or _CASES[kind][1]} "
             "ORDER BY created_at DESC LIMIT ?",
             (kind, profile, _TRIES),
         ).fetchall()

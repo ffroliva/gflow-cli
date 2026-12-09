@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
@@ -96,20 +96,23 @@ class ToolInvocation(BaseModel):
             raise PydanticCustomError("invalid_panels", "{reason}", {"reason": str(exc)}) from exc
         return {**options, "panels": str(panels)}
 
+    @field_validator("options")
+    @classmethod
+    def _fits_the_spec(cls, options: dict[str, str]) -> dict[str, str]:
+        """Refuse what ``name:k=v,...`` cannot carry, so the worker gets what was sent (#1841)."""
+        for key, value in options.items():
+            # The spec parser splits on ',' and the first '=', and strips spaces.
+            padded = key != key.strip() or value != value.strip()
+            if not key or "," in key + value or "=" in key or padded:
+                raise PydanticCustomError(
+                    "invalid_option",
+                    "option names must be non-empty without ',' or '=', option values cannot "
+                    "contain ',', and neither can start or end with a space.",
+                )
+        return options
+
     def to_spec(self) -> str:
         if not self.options:
             return self.name
         opts = ",".join(f"{k}={v}" for k, v in self.options.items())
         return f"{self.name}:{opts}"
-
-
-def tool_specs_from_invocations(items: list[dict[str, Any]] | None) -> tuple[str, ...]:
-    """Adapt an MCP ``tools`` array (``list[dict]``) to CLI ``--tool`` specs.
-
-    Returns a tuple of ``name[:k=v,...]`` strings consumable by
-    ``_cli_helpers.apply_tool_option``. Raises ``pydantic.ValidationError`` on a
-    malformed item. Empty / ``None`` input → ``()``.
-    """
-    if not items:
-        return ()
-    return tuple(ToolInvocation.model_validate(item).to_spec() for item in items)

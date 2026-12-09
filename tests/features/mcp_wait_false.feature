@@ -5,10 +5,15 @@ Feature: An MCP wait=false generation runs in the background of the server
   process that accepted it, and tasks/get carries what wait=true would have returned
   (SEP-2663, #1102).
 
+  Scenario: tools/list tells the agent what wait does
+    Given a gflow mcp run server over stdio on the e2e profile
+    Then tools/list describes wait on both generation tools
+
   Scenario: a queued image job completes and its result is readable
     Given a gflow mcp run server over stdio on the e2e profile
-    When the agent calls gflow_generate_image with wait false
+    When the agent calls gflow_generate_image with wait false in the e2e project
     Then the reply is pending with a task id
+    And the reply arrived within 10 seconds
     And tasks/get eventually reports the task completed
     And the completed task carries an image file that exists on disk
 

@@ -1,5 +1,7 @@
 # gflow-cli — Implementation Plan
 
+The development plan behind gflow-cli, the MCP server and CLI for Google Flow: its goals, phases and design decisions since v0.1. To use gflow-cli, start at the [README](README.md) or the [documentation](https://ffroliva.github.io/gflow-cli/docs/).
+
 > **Status:** Living document. Updated as phases complete.
 > **Owner:** [@ffroliva](https://github.com/ffroliva)
 > **Last revised:** 2026-06-03 (v0.12.0 release — `gflow character` reusable Flow Character entities (#145), `gflow scene` Add Clip + credit-free server-side extended video, `gflow video chain` last-frame I2V chaining, create-project fix under Flow's Agent chat panel)

@@ -98,6 +98,8 @@ ALLOWED_MODELS: tuple[str, ...] = (
     "nano-2.1",
     "nano-pro",
     "nano2-lite",
+    "nano3",
+    "nano-3",
     "image4",
     "imagen4",
 )

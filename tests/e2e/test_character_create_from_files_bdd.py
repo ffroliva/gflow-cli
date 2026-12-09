@@ -208,6 +208,7 @@ async def _verify_archive_and_restore(world: dict[str, Any], e2e_profile_dir: Pa
     from gflow_cli.api.client import FlowApiClient
     from gflow_cli.api.image import GenerateImageRequest
     from gflow_cli.api.transports import migrated_character, migrated_composer
+    from gflow_cli.api.transports._mc_common import guard_promo
     from gflow_cli.errors import ReferenceNotFoundError
     from gflow_cli.services.mentions import resolve_and_apply
 
@@ -243,6 +244,8 @@ async def _verify_archive_and_restore(world: dict[str, Any], e2e_profile_dir: Pa
                 # the `undo` icon, so the step does not depend on the UI language.
                 page = await client._checkout_page()  # noqa: SLF001
                 try:
+                    # #1898: the bonus-credit promo's backdrop otherwise takes the hover.
+                    await guard_promo(page)
                     url = migrated_composer.MIGRATED_PROJECT_URL.format(project_id=project)
                     await page.goto(url + "/trash", wait_until="domcontentloaded", timeout=45_000)
                     name = page.get_by_text("ArchiveProbe", exact=True)

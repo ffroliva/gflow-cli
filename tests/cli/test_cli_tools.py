@@ -200,3 +200,87 @@ def test_tools_run_unreachable_endpoint_remediation_names_the_base_url(
     assert result.exit_code == 6
     error = json.loads(result.output)["error"]
     assert ("GFLOW_CLI_LLM_BASE_URL" in error["remediation_hint"]) is names_endpoint
+
+
+def test_tools_run_truncated_reply_fails_with_fix_input_and_non_unreachable_hint(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(prompt, prompt, False, TRUNCATED_OUTPUT),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(
+        main, ["tools", "run", "storyboard", "chase", "--panels", "6", "-o", "json"]
+    )
+
+    assert result.exit_code == 6
+    error = json.loads(result.output)["error"]
+    assert error["class"] == "NetworkError"
+    assert error["charged"] == "no"
+    assert error["next_action"] == "fix_input"
+    assert error["retryable"] is False
+    assert "finish_reason=length" in error["detail"]
+    assert "GFLOW_CLI_LLM_MODEL" in error["remediation_hint"]
+    assert "reachable OpenAI-compatible endpoint" not in error["remediation_hint"]
+
+
+@pytest.mark.parametrize(
+    ("args", "suggests_panels"),
+    [
+        (["storyboard", "chase", "--panels", "6"], True),
+        (["creative-director", "a fox"], False),
+    ],
+)
+def test_tools_run_truncated_hint_suggests_fewer_panels_only_for_tools_with_panels(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+    args: list[str],
+    suggests_panels: bool,
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(prompt, prompt, False, TRUNCATED_OUTPUT),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(main, ["tools", "run", *args, "-o", "json"])
+
+    assert result.exit_code == 6
+    hint = json.loads(result.output)["error"]["remediation_hint"]
+    assert ("fewer panels" in hint) is suggests_panels
+
+
+def test_tools_run_truncated_hint_names_the_tools_own_model_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    install_log_capture: object,  # noqa: ARG001 — captures structured events away from stdout
+) -> None:
+    import json
+
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+    from gflow_cli.tools.registry import get_tool
+
+    spec = get_tool("creative-director")
+    pinned = spec.model_copy(
+        update={"config": spec.config.model_copy(update={"model": "pinned-reasoner"})}
+    )
+    monkeypatch.setattr("gflow_cli.cli_tools.get_tool", lambda _name: pinned)
+    monkeypatch.setattr(
+        "gflow_cli.cli_tools.apply_tool",
+        lambda spec, prompt, options: ExpansionResult(prompt, prompt, False, TRUNCATED_OUTPUT),
+    )
+    monkeypatch.setattr("gflow_cli.cli.configure_logging", lambda *_a, **_kw: None)
+    result = CliRunner().invoke(main, ["tools", "run", "creative-director", "a fox", "-o", "json"])
+
+    assert result.exit_code == 6
+    hint = json.loads(result.output)["error"]["remediation_hint"]
+    assert "pinned-reasoner" in hint
+    assert "GFLOW_CLI_LLM_MODEL" not in hint

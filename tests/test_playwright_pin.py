@@ -59,6 +59,26 @@ def test_locked_playwright_satisfies_the_declared_range() -> None:
     )
 
 
+def test_pinned_and_locked_playwright_stay_in_the_supported_range() -> None:
+    """The reinstall command and uv.lock both name a version inside the supported range.
+
+    Exact equality would fail every Dependabot patch bump, which rewrites only uv.lock.
+    """
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = next((p["version"] for p in lock["package"] if p["name"] == "playwright"), None)
+    assert locked is not None, "uv.lock no longer resolves playwright"
+    supported = SpecifierSet(SUPPORTED_PLAYWRIGHT_RANGE)
+    assert supported.contains(Version(locked)), (
+        f"uv.lock resolves playwright {locked}, outside {SUPPORTED_PLAYWRIGHT_RANGE}"
+    )
+    assert supported.contains(Version(PINNED_PLAYWRIGHT)), (
+        f"PINNED_PLAYWRIGHT {PINNED_PLAYWRIGHT} is outside {SUPPORTED_PLAYWRIGHT_RANGE}"
+    )
+    assert Version(PINNED_PLAYWRIGHT) <= Version(locked), (
+        f"PINNED_PLAYWRIGHT {PINNED_PLAYWRIGHT} is newer than the locked {locked}"
+    )
+
+
 def test_known_bad_playwright_is_excluded() -> None:
     """1.62.0 is the version observed wedging i2v — it must not resolve."""
     req = _playwright_requirement()

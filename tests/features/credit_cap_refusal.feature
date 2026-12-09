@@ -22,6 +22,15 @@ Feature: Pre-submit credit cap enforcement against Flow's live quote
     And no video generation submission was attempted
     And the profile credit balance is unchanged
 
+  Scenario: The short MCP alias omni is quoted as Omni 1.2 Flash (#1379)
+    Given a live classic Flow project served by flow.google.com
+    And a Playwright route backstop that aborts video generation submissions
+    When MCP requests an omni 4-second x1 360p video with max_credits 3
+    Then the MCP tool returns CreditCapExceededError with exit code 45 and charged no
+    And the quote is 4 and the max_credits value is 3
+    And no video generation submission was attempted
+    And the profile credit balance is unchanged
+
   @e2e_video
   Scenario: Migrated composer completes when the quote equals max_credits
     Given a live classic Flow project served by flow.google.com with paid video E2E enabled

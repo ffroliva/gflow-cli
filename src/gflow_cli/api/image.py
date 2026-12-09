@@ -235,7 +235,7 @@ def describe_result_warning(warning: Mapping[str, Any]) -> str:
         return f"Warning: {media} is {got}, not the requested {warning['requested']}."
     if kind == "echoed_reference":
         return f"Warning: {media} is byte-identical to a reference image."
-    if kind == "project_title_unconfirmed":
+    if kind in ("project_title_unconfirmed", "character_media_unread"):
         return f"Warning: {warning['message']}"
     return f"Warning: {media} is only {warning.get('bytes')} bytes; it may be a placeholder."
 
@@ -285,6 +285,7 @@ class Model(StrEnum):
     GEM_PIX_2 = "GEM_PIX_2"
     IMAGEN_3_5 = "IMAGEN_3_5"
     HARBOR_SEAL = "HARBOR_SEAL"
+    BELUGA_THINKING_MED = "BELUGA_THINKING_MED"
 
     @classmethod
     def from_cli(cls, cli: str | None) -> Model:
@@ -392,6 +393,14 @@ _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
         "nanobanana2lite": Model.HARBOR_SEAL,
         "nano-lite": Model.HARBOR_SEAL,
         "nano_lite": Model.HARBOR_SEAL,
+        # BELUGA_THINKING_MED — Nano Banana 3 (catalog family: paper_volcano)
+        "beluga_thinking_med": Model.BELUGA_THINKING_MED,
+        "beluga-thinking-med": Model.BELUGA_THINKING_MED,
+        "nano3": Model.BELUGA_THINKING_MED,
+        "nano-3": Model.BELUGA_THINKING_MED,
+        "nano-banana-3": Model.BELUGA_THINKING_MED,
+        "nano_banana_3": Model.BELUGA_THINKING_MED,
+        "nanobanana3": Model.BELUGA_THINKING_MED,
         # IMAGEN_3_5 — Imagen 4 (no longer in Flow's menu since 2026-08-26)
         "imagen_3_5": Model.IMAGEN_3_5,
         "imagen-3-5": Model.IMAGEN_3_5,
@@ -407,16 +416,19 @@ MODEL_LABELS: Mapping[Model, str] = MappingProxyType(
         Model.NARWHAL: "Nano Banana 2.1 (labs last showed Nano Banana 2)",
         Model.GEM_PIX_2: "Nano Banana Pro",
         Model.HARBOR_SEAL: "Nano Banana 2 Lite",
+        Model.BELUGA_THINKING_MED: "Nano Banana 3",
         Model.IMAGEN_3_5: "Imagen 4 (not in Flow's menu)",
     },
 )
 
 # Per-model I2I reference-image cap (live-observed). Flow silently keeps only
 # the first N references when more are attached, so the request is rejected up
-# front rather than letting the caller believe every ref was used. NARWHAL
-# (Nano Banana 2) and GEM_PIX_2 (Nano Pro) accept 10; IMAGEN_3_5 (Imagen 4)
-# accepts 3. MAX_IMAGE_REFERENCES is the ceiling for any (incl. future) model.
-MAX_IMAGE_REFERENCES = 10
+# front rather than letting the caller believe every ref was used.
+# BELUGA_THINKING_MED (Nano Banana 3) accepts 14; NARWHAL (Nano Banana 2.1) and
+# GEM_PIX_2 (Nano Pro) accept 10; IMAGEN_3_5 (Imagen 4) accepts 3.
+# MAX_IMAGE_REFERENCES is the ceiling for any (incl. future) model.
+MAX_IMAGE_REFERENCES = 14
+_DEFAULT_IMAGE_REFERENCE_CAP = 10
 _IMAGE_REFERENCE_CAP: Mapping[Model, int] = MappingProxyType(
     {
         Model.NARWHAL: 10,
@@ -426,6 +438,9 @@ _IMAGE_REFERENCE_CAP: Mapping[Model, int] = MappingProxyType(
         # A too-low cap refuses up front; a too-high one silently drops billed refs.
         # Raise it to what a live i2i with 4+ references actually keeps.
         Model.HARBOR_SEAL: 3,
+        # Live-measured on flow.google.com (#1922, matching HTrJv slot 14): 14 refs
+        # complete end-to-end; attaching 15 chips still serializes only 14 on ogiZ0b.
+        Model.BELUGA_THINKING_MED: 14,
         Model.IMAGEN_3_5: 3,
     },
 )
@@ -434,11 +449,11 @@ _IMAGE_REFERENCE_CAP: Mapping[Model, int] = MappingProxyType(
 def reference_cap_for(model: Model) -> int:
     """Maximum number of I2I reference images *model* accepts.
 
-    Unknown/future models fall back to :data:`MAX_IMAGE_REFERENCES` rather than
-    raising, so adding a `Model` member without a cap entry degrades to the
-    ceiling instead of a `KeyError` at request-build time.
+    Unknown/future models fall back to :data:`_DEFAULT_IMAGE_REFERENCE_CAP` (10)
+    rather than raising, avoiding silently allowing uncapped truncation while
+    keeping :data:`MAX_IMAGE_REFERENCES` as the highest cap across mapped models.
     """
-    return _IMAGE_REFERENCE_CAP.get(model, MAX_IMAGE_REFERENCES)
+    return _IMAGE_REFERENCE_CAP.get(model, _DEFAULT_IMAGE_REFERENCE_CAP)
 
 
 def model_aliases(model: Model) -> list[str]:
@@ -489,9 +504,10 @@ class ImageRef:
     local_sha256: str = ""
     #: True only for an image already in the project being driven: one this run
     #: generated (``"ref": "batch:N"``) or uploaded (a local-file ref), #913. On
-    #: flow.google.com only such a ref is referenced in place; a UUID ref from anywhere
-    #: else stays unported (exit 36). A catalogued image recorded in the target project
-    #: counts too (#995, :func:`recorded_in_project`).
+    #: flow.google.com only such a ref is referenced in place by the composer. A catalogued
+    #: image recorded in the target project counts too (#995, :func:`recorded_in_project`).
+    #: Any other UUID ref goes by id over direct HTTP where its shape is measured (#933),
+    #: and is otherwise unported (exit 36).
     in_project: bool = False
 
     def __post_init__(self) -> None:

@@ -121,6 +121,7 @@ async def run_with_retry(
     setting: VisibilitySetting,
     on_checkpoint: GenerationCheckpointObserver | None = None,
     observe: Callable[[_T, bool], _T] | None = None,
+    no_ui_fallback: Callable[[str], GFlowError | None] | None = None,
 ) -> _T:
     """Run ``direct`` and apply ``next_step`` until it is done, falls back, or stops.
 
@@ -128,6 +129,8 @@ async def run_with_retry(
     read the client's transport when called: a relaunch replaces it. An exception the hook
     raises (a cancel from the submit gate) propagates unchanged. ``observe`` receives the
     result and whether a refusal was retried before it (``--json`` and the recorder say so).
+    ``no_ui_fallback``, for a request the UI path cannot serve, receives the reason nothing
+    was sent and returns the error to raise instead of falling back (``None`` falls back).
     """
 
     emit = _Checkpoints(on_checkpoint)
@@ -151,6 +154,9 @@ async def run_with_retry(
             refused = _reason(ended)
             continue
         if isinstance(step, FallbackUi):
+            refusal = None if no_ui_fallback is None else no_ui_fallback(_reason(ended))
+            if refusal is not None:
+                raise refusal from ended
             await _prepare_ui_fallback(host, step, ended, emit, refused)
             return done(await ui())
         raise _stop_error(step, ended, emit) from ended

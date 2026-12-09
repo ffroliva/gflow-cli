@@ -1,3 +1,7 @@
+---
+description: "The creative-director tool in gflow-cli rewrites a terse prompt into a vivid one with Google's five-component formula, through any OpenAI-compatible model."
+---
+
 # Prompt Expansion — the Creative Director Tool
 
 `creative-director` is the first built-in [tool](TOOLS.md). It rewrites a terse prompt into a
@@ -151,6 +155,8 @@ stdlib-only (`urllib`) and bounded. `expand()` returns the original prompt with
 - `GFLOW_CLI_LLM_BASE_URL` is wrong (bad host, missing `/v1`).
 - `GFLOW_CLI_LLM_MODEL` names a model the endpoint does not serve.
 - Any HTTP error, network failure, timeout, or malformed JSON.
+- A reply cut off at the model's output token limit (`finish_reason: length` or `max_tokens`, e.g.
+  when a reasoning model spends `max_tokens` on thinking tokens).
 - An empty, whitespace-only, or quote-only model response.
 
 Retryable statuses (`429, 500, 502, 503, 504`) are retried with exponential backoff (default 3

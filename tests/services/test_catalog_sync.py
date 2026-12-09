@@ -39,6 +39,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     TransportTimeoutError,
     WafRejectionError,
+    WireFormatError,
 )
 from gflow_cli.services.catalog_sync import (
     ListingParse,
@@ -510,6 +511,19 @@ def test_run_sync_all_projects_failed_reraises_first_typed_error() -> None:
     assert "first failure" in str(excinfo.value)
 
 
+def test_run_sync_listing_failure_is_an_uncharged_retry_1810() -> None:
+    """The listing read writes nothing in Flow: its failure is not a charge to reconcile."""
+    project = new_id()
+    client = FakeClient({project: WireFormatError(detail="listing is not a dict")})
+    repo = FakeRepo([_work(project, new_id())])
+
+    with pytest.raises(WireFormatError) as excinfo:
+        _run(client, repo)
+
+    problem = excinfo.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+
+
 def test_run_sync_dry_run_fetches_but_never_writes() -> None:
     id_a, media_a, wf_a = named_pair("Would set")
     project = new_id()
@@ -570,3 +584,196 @@ def test_run_sync_progress_callback_receives_per_project_events() -> None:
     _run(client, repo, on_progress=events.append)
 
     assert len(events) >= 1
+
+
+# ---------------------------------------------------------------------------
+# flow.google.com: the project page's own listing, Zzl0ze (#1815)
+# ---------------------------------------------------------------------------
+
+
+def _zz_workflow(
+    item_id: str, caption: Any, primary_media_id: str, *, archived: Any = None
+) -> list[Any]:
+    """``[item_id, None, None, [caption, ts, archived, None, primary_media_id, …], project]``.
+
+    For an image ``item_id`` is the id gflow records as its workflow id and the primary media
+    id its media id; for a video the two are the other way round (2026-12-08 spike).
+    """
+    return [item_id, None, None, [caption, [1, 0], archived, None, primary_media_id, None, [1, 0]],
+            "proj"]  # fmt: skip
+
+
+def _zz_media(media_id: str, workflow_id: str) -> list[Any]:
+    return [media_id, "proj", workflow_id, None, None, [[1, 0], "caption"], None]
+
+
+def _zz(workflows: list[Any], media: list[Any], *, tail: Any = None) -> list[Any]:
+    return [None, workflows, media, None, None, None, None, tail or [None, None, None, None, 1]]
+
+
+def test_zzl0ze_names_both_ids_of_a_record_and_lists_them_present() -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    image_wf, image_media = new_id(), new_id()
+    video_media, video_wf = new_id(), new_id()
+    other = new_id()
+    parsed = parse_project_contents(
+        _zz(
+            [
+                _zz_workflow(image_wf, "Quiet lakeside at dawn", image_media),
+                _zz_workflow(video_media, "Captain on ship", video_wf),
+            ],
+            [_zz_media(other, image_wf)],
+        )
+    )
+
+    assert parsed.names[image_media] == "Quiet lakeside at dawn"
+    assert parsed.names[video_media] == "Captain on ship"
+    assert {image_wf, image_media, video_media, video_wf, other} <= parsed.present
+    assert parsed.complete is True
+    assert parsed.dropped == 0
+
+
+def test_zzl0ze_blank_or_missing_caption_names_nothing_and_strips_controls() -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    blank, missing, dirty = new_id(), new_id(), new_id()
+    parsed = parse_project_contents(
+        _zz(
+            [
+                _zz_workflow(new_id(), "   ", blank),
+                _zz_workflow(new_id(), None, missing),
+                _zz_workflow(new_id(), "Red\x1b[31m block\x07", dirty),
+            ],
+            [],
+        )
+    )
+
+    assert blank not in parsed.names and missing not in parsed.names
+    assert parsed.names[dirty] == "Red[31m block"
+    assert {blank, missing, dirty} <= parsed.present
+
+
+def test_zzl0ze_ids_that_are_not_uuids_are_dropped_and_counted() -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    good = new_id()
+    parsed = parse_project_contents(
+        _zz([_zz_workflow("not-a-uuid", "Caption", good)], [_zz_media("x'); drop", good)])
+    )
+
+    assert "not-a-uuid" not in parsed.present and "not-a-uuid" not in parsed.names
+    assert parsed.names[good] == "Caption"
+    assert parsed.dropped == 2
+
+
+def test_zzl0ze_string_at_the_top_level_reads_as_a_page_token_so_incomplete() -> None:
+    """No page token has been observed (377 records came in one reply); a top-level string
+    is where one would be, and absence proves nothing on a partial listing."""
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    frame = _zz([_zz_workflow(new_id(), "C", new_id())], [])
+    frame[0] = "next-page-token"
+
+    assert parse_project_contents(frame).complete is False
+
+
+def test_zzl0ze_empty_project_has_nothing_present() -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    parsed = parse_project_contents([None, None, None, None, None, None, None, None])
+
+    assert parsed.present == frozenset() and parsed.names == {}
+
+
+@pytest.mark.parametrize("frame", [None, {}, "x", [None], [None, "rows", []]])
+def test_zzl0ze_unrecognised_shape_raises_value_error(frame: Any) -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    with pytest.raises(ValueError, match="Zzl0ze"):
+        parse_project_contents(frame)
+
+
+def test_run_sync_uses_the_parser_it_is_given() -> None:
+    """flow.google.com passes Zzl0ze frames and their parser; names and ghosts follow."""
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    wf, named, gone = new_id(), new_id(), new_id()
+    p1 = new_id()
+    client = FakeClient({p1: _zz([_zz_workflow(wf, "Quiet lakeside", named)], [])})
+    repo = FakeRepo([_work(p1, named, gone)])
+
+    summary = _run(client, repo, parse_listing=parse_project_contents)
+
+    assert repo.names == [(named, "Quiet lakeside")]
+    assert repo.ghosts == [gone]
+    assert (summary.names_written, summary.ghosts_marked) == (1, 1)
+
+
+def test_zzl0ze_unhashable_item_id_is_dropped_and_counted() -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    good = new_id()
+    frame = _zz([_zz_workflow(good, "Caption", new_id())], [])
+    frame[1][0][0] = ["not", "an", "id"]  # an item id Flow sends as a list
+
+    parsed = parse_project_contents(frame)
+
+    assert parsed.dropped == 1
+    assert good not in parsed.present
+
+
+def test_zzl0ze_reply_as_large_as_the_largest_measured_is_not_known_complete() -> None:
+    """377 records is the largest reply measured complete; one that size or larger may be a
+    first page, so absence in it proves nothing."""
+    from gflow_cli.services.catalog_sync import ZZL0ZE_LARGEST_MEASURED, parse_project_contents
+
+    items = [_zz_workflow(new_id(), "C", new_id()) for _ in range(ZZL0ZE_LARGEST_MEASURED)]
+
+    assert parse_project_contents(_zz(items, [])).complete is False
+    assert parse_project_contents(_zz(items[:-1], [])).complete is True
+
+
+def test_zzl0ze_dict_with_a_page_marker_anywhere_is_incomplete() -> None:
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    frame = _zz([_zz_workflow(new_id(), "C", new_id())], [])
+    frame[7] = [None, {"nextPageToken": "abc"}]
+
+    assert parse_project_contents(frame).complete is False
+
+
+def test_run_sync_counts_projects_whose_listing_was_not_known_complete() -> None:
+    """Captions are written; absent rows are not ghost-marked, and the run says so."""
+    from gflow_cli.services.catalog_sync import parse_project_contents
+
+    wf, named, absent = new_id(), new_id(), new_id()
+    p1 = new_id()
+    frame = _zz([_zz_workflow(wf, "Kept", named)], [])
+    frame[0] = "page-token"
+    repo = FakeRepo([_work(p1, named, absent)])
+
+    summary = _run(FakeClient({p1: frame}), repo, parse_listing=parse_project_contents)
+
+    assert repo.names == [(named, "Kept")]
+    assert repo.ghosts == []
+    assert summary.incomplete_projects == 1
+
+
+def test_run_sync_skips_a_project_gone_in_flow_without_failing_or_ghosting() -> None:
+    from gflow_cli.services.catalog_sync import ProjectGone
+
+    gone, live = new_id(), new_id()
+    id_a, media_a, wf_a = named_pair("Name A")
+    lost = new_id()
+    client = FakeClient(
+        {gone: ProjectGone(gone), live: listing_payload(media=[media_a], workflows=[wf_a])}
+    )
+    repo = FakeRepo([_work(gone, lost), _work(live, id_a)])
+
+    summary = _run(client, repo)
+
+    assert summary.projects_gone == 1
+    assert summary.failures == ()
+    assert lost not in repo.ghosts
+    assert repo.names == [(id_a, "Name A")]

@@ -30,6 +30,7 @@ from gflow_cli._cli_helpers import (
     wants_json_output,
 )
 from gflow_cli.cli_audio import audio as _audio_group
+from gflow_cli.cli_auth_upload_terms import accept_upload_terms as _accept_upload_terms
 from gflow_cli.cli_cancel import cancel as _cancel_command
 from gflow_cli.cli_capabilities import capabilities as _capabilities_command
 from gflow_cli.cli_character import character as _character_group
@@ -54,6 +55,7 @@ from gflow_cli.cli_telemetry import telemetry as _telemetry_group
 from gflow_cli.cli_tools import tools as _tools_group
 from gflow_cli.cli_update import update as _update_command
 from gflow_cli.cli_video import video as _video_group
+from gflow_cli.cli_voice import voice as _voice_group
 from gflow_cli.config import get_settings, warn_if_removed_gemini_key_set
 from gflow_cli.observability import DEBUG_LEVEL, configure_logging
 from gflow_cli.update_check import UpdateNotice, maybe_notify_update
@@ -341,11 +343,13 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
 
     try:
         pdir = asyncio.run(auth_mod.login(name, browser=selected_browser))
-        if account:
+        # #773: an --account assertion, else the account a marked profile still requires.
+        required = account.strip() if account else profile_store.read_account_mismatch(pdir)
+        if required is not None:
             from gflow_cli.errors import FlowAccountChooserError
 
             actual_account = profile_store.read_account_file(pdir)
-            if actual_account is None or actual_account.lower() != account.strip().lower():
+            if actual_account is None or actual_account.lower() != required.lower():
                 held = actual_account or "nothing recorded"
                 logger.warning(
                     "auth.account_assert_failed",
@@ -355,14 +359,19 @@ def auth_login(profile: str | None, browser: str | None, account: str | None = N
                     # the event can carry is the distinction it exists to make.
                     held_recorded=actual_account is not None,
                 )
+                try:  # the next run refuses this profile until a login signs in as `required`
+                    profile_store.mark_account_mismatch(pdir, required)
+                except OSError as exc:  # the refusal below still stands
+                    logger.warning("auth.account_mismatch_mark_failed", error=type(exc).__name__)
                 raise FlowAccountChooserError(
                     detail=(
                         f"Login completed but the profile now holds '{held}', which does not "
-                        f"match required --account '{account}'. Re-run "
-                        f"`gflow auth login --profile {name} --account {account.strip()}` "
+                        f"match the required account '{required}'. Re-run "
+                        f"`gflow auth login --profile {name} --account {required}` "
                         f"while signed in as the required account."
                     )
                 )
+            profile_store.clear_account_mismatch(pdir)
     except GFlowError as e:
         # Escape: Rich silently drops an unrecognised `[...]` tag, which would
         # eat the extra out of any "install gflow-cli[extra]" hint (#813).
@@ -397,7 +406,8 @@ def auth_status(profile: str | None) -> None:
     """Show whether a profile has a saved session and verify it against Flow.
 
     Probes the Flow session endpoint with the profile's cookies (no browser,
-    no credits). Exits 0 when the session is verified, 1 otherwise.
+    no credits). Exits 0 when the session is verified, 1 otherwise, and 38 when
+    a failed `gflow auth login --account` marked the profile.
     """
     name = profile or _resolve_or_exit()
     s = auth_mod.status(name)
@@ -414,6 +424,12 @@ def auth_status(profile: str | None) -> None:
             f"Run [bold]gflow auth login --profile {name}[/bold].",
         )
         sys.exit(1)
+    from gflow_cli.errors import FlowAccountChooserError
+
+    try:  # #773: a marked profile holds the wrong account, whatever Flow says of the session
+        profile_store.refuse_if_account_mismatch(auth_mod.profile_dir(name))
+    except FlowAccountChooserError as exc:
+        sys.exit(_handle_gflow_error(exc, cli_command="auth status"))
 
     # Files on disk say nothing about whether the session still works — prove
     # it (issue #471). Fail-closed: only a verified session exits 0.
@@ -513,6 +529,9 @@ def _render_renew_row(
             f"[yellow]{name}: not renewed — {reason}.[/yellow] Retry later; if it "
             f"persists, run [bold]gflow auth login --profile {name}[/bold].",
         )
+    elif r["result"] == "account_mismatch":
+        console.print(f"[red]{name}: not renewed — signed in as the wrong account.[/red]")
+        console.print(f"[dim]{escape(r['hint'] or '')}[/dim]")
     elif r["result"] == FlowSessionOutcome.PROFILE_UNAVAILABLE.value:
         console.print(
             f"[yellow]{name}: the session check could not run on this machine.[/yellow] "
@@ -534,22 +553,22 @@ def _render_renew_results(
     results: list[dict[str, Any]],
     output_format: str,
     authenticated: str,
-    failed: bool,
+    exit_code: int,
     console: Console,
 ) -> None:
     if output_format == "json":
         click.echo(json.dumps(results))
-        sys.exit(1 if failed else 0)
+        sys.exit(exit_code)
     elif output_format == "id":
         for r in results:
             if r["result"] == authenticated:
                 click.echo(r["profile"])
-        sys.exit(1 if failed else 0)
+        sys.exit(exit_code)
 
     about = "see KNOWN_ISSUES.md, 'Every command lands on flow.google.com/about'"
     for r in results:
         _render_renew_row(r, authenticated, about, console)
-    sys.exit(1 if failed else 0)
+    sys.exit(exit_code)
 
 
 @spends_credits(False)
@@ -566,7 +585,8 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
     an account Flow holds at its public /about page, still needs `gflow auth login`.
 
     Exits 0 when every renewed profile verifies, 1 otherwise. A profile that
-    another gflow process is using is skipped, not failed.
+    another gflow process is using is skipped, not failed. A profile a failed
+    `gflow auth login --account` marked is not renewed, and the exit is 38.
     """
     import json
 
@@ -603,10 +623,15 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         if not (s["exists"] and s["cookies_present"]):
             row["result"] = FlowSessionOutcome.NO_SESSION.value
             continue
+        pdir = auth_mod.profile_dir(name)
+        if (required := profile_store.read_account_mismatch(pdir)) is not None:  # #773
+            row["result"] = "account_mismatch"
+            row["hint"] = profile_store.account_mismatch_error(pdir, required).remediation_hint
+            continue
         if not (as_json or output_format == OutputFormat.ID.value):
             console.print(f"[dim]Renewing {escape(name)}...[/dim]")
         try:
-            renewal = asyncio.run(renew.renew_profile(auth_mod.profile_dir(name)))
+            renewal = asyncio.run(renew.renew_profile(pdir))
         except ProfileLockedError:
             row["result"] = "in_use"
             continue
@@ -628,7 +653,9 @@ def auth_renew(profile: str | None, renew_all: bool, output_format: str, as_json
         row["result"] = renewal.result
 
     failed = any(r["result"] not in (authenticated, "in_use") for r in results)
-    _render_renew_results(results, output_format, authenticated, failed, console)
+    mismatched = any(r["result"] == "account_mismatch" for r in results)
+    exit_code = 38 if mismatched else int(failed)
+    _render_renew_results(results, output_format, authenticated, exit_code, console)
 
 
 @spends_credits(False)
@@ -723,8 +750,10 @@ def _resolve_or_prompt(default_for_first_run: str) -> str:
         )
 
 
+auth.add_command(_accept_upload_terms)
 main.add_command(_cancel_command)
 main.add_command(_audio_group)
+main.add_command(_voice_group)
 main.add_command(_capabilities_command)
 main.add_command(_character_group)
 main.add_command(_config_group)

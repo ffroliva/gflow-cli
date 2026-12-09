@@ -13,6 +13,7 @@ from gflow_cli.api import flow_wire
 from gflow_cli.api.generation_route import (
     Route,
     choose_image_route,
+    choose_image_upscale_route,
     choose_upscale_route,
     choose_video_route,
     direct_can_serve,
@@ -21,6 +22,7 @@ from gflow_cli.api.generation_route import (
 from gflow_cli.api.image import ImageRef
 from gflow_cli.api.video import Mode
 from gflow_cli.config import UiMode, get_settings, resolve_ui_mode
+from gflow_cli.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from gflow_cli.api.image import GenerateImageRequest
@@ -51,6 +53,38 @@ def image_route(request: GenerateImageRequest) -> Route:
     )
 
 
+def direct_only(request: GenerateImageRequest) -> bool:
+    """True when only the direct route can send ``request``: a measured shape with an image
+    reference outside the project, which the composer's project-scoped picker cannot select
+    (#933), or one with no caption, which the composer refuses (#1906)."""
+    return image_shape_direct(request) and any(
+        not r.in_project or not r.display_name for r in request.refs
+    )
+
+
+def direct_only_refusal(reason: str) -> ConfigurationError | None:
+    """The error for a :func:`direct_only` request the direct route did not send, in place
+    of a UI fallback that would exit 36 and hide ``reason``. ``None`` under
+    ``GFLOW_CLI_FLOW_HOST=labs.google`` or when Flow served labs, where the labs driver
+    references any media id."""
+    if reason in {"flow_host_labs", "served_labs"}:
+        return None
+    return ConfigurationError(
+        detail=(
+            "An image from another project, or one with no caption, is referenced only over "
+            "direct HTTP, which "
+            f"could not start ({reason}); nothing was sent."
+        ),
+        remediation_hint=(
+            "Fix the cause named above (for example unset the proxy, or renew the session "
+            "with `gflow auth renew`); an image from another project, or an uncaptioned one from "
+            "this --project, can also be passed as its local file with --ref."
+        ),
+        charged="no",
+        retryable=False,
+    )
+
+
 # Stands in for a not-yet-uploaded file when the request is routed as if it were uploaded.
 _UPLOADED_STAND_IN = "00000000-0000-4000-8000-000000000000"
 
@@ -62,10 +96,12 @@ def local_file_refs_only(request: GenerateImageRequest) -> bool:
     catalog holds in this project, resolved to an in-project ref that keeps its
     ``local_path``. Each is replaced by the shape an upload produces (an in-project,
     captioned ref with no file) and that request must route direct, so the direct rules for
-    references (one reference, a measured model) still apply. No character. Measured
-    headless (#1554).
+    references still apply. No character. Measured headless with exactly one local file and
+    nano2 (#1554); several files, or another model, keep the headed UI.
     """
-    if not (request.ref_paths or request.refs) or request.reference_entity_names:
+    # The uploaded shape (in-project) routes direct with nano2 only, so the model is checked
+    # by the route below.
+    if len(request.refs) + len(request.ref_paths) != 1 or request.reference_entity_names:
         return False
     if request.reference_entities or not all(r.local_path and r.in_project for r in request.refs):
         return False
@@ -130,10 +166,20 @@ def headless_video_surface(request: GenerateVideoRequest) -> str | None:
 
 
 def upscale_route(scale: str, catalog_row: object | None) -> Route:
-    """The route a video upscale takes, from the local catalog row alone."""
+    """The route a video upscale takes, from the local catalog row and the settings."""
+    settings = get_settings()
     return choose_upscale_route(
         scale,
         catalog_row,
-        flow_host=get_settings().flow_host,
+        flow_host=settings.flow_host,
         proxy_configured=flow_wire.proxy_configured(),
+        credit_capped=settings.max_credits is not None,
+    )
+
+
+def image_upscale_route(scale: str) -> Route:
+    """The route an image upscale takes, from the settings alone (no catalog read)."""
+    settings = get_settings()
+    return choose_image_upscale_route(
+        scale, flow_host=settings.flow_host, proxy_configured=flow_wire.proxy_configured()
     )

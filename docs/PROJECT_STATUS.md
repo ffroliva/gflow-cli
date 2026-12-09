@@ -6,6 +6,32 @@
 
 ## Current release
 
+**v0.116.0 — beta.** Nano Banana 3 joins the image models, more image references and both upscales go over direct HTTP, and the account owner can record Flow's video upload terms once per profile.
+
+**Added.**
+- **Nano Banana 3 (`nano3`, #1922)** for text-to-image and image-to-image, with its catalog family mapped for retirement dates.
+- **More image references by id over direct HTTP (#933, #1906, #1922).** An image UUID from the same or another project goes direct with the default `nano2` (one reference, or 2 to 4 captioned ones at 9:16, count 1), and with `nano2-lite`, `nano-pro` or `nano3` at 9:16, count 1; an unknown id exits 32.
+- **`gflow auth accept-upload-terms` (#1496)** records Flow's one-time video upload terms in a profile, from a terminal only; an upload stopped by that confirmation exits 46.
+- **`gflow voice tts` and `gflow_voice_tts`** synthesise speech with no Flow credits; `gflow audio narrate` is deprecated.
+- **`character create --face-prompt` on flow.google.com**, with `--format-prompt` and `--locale` (#1587, #1908).
+- **`data sync --names` backfills captions and presence on flow.google.com.**
+- **`gflow audio generate PLAN` and `gflow_generate_audio` (#1797)** generate sound effects from a TOML plan through ElevenLabs (`ELEVENLABS_API_KEY`), capped by `--max-credits`; they spend ElevenLabs credits, not Flow's.
+- **The weekly telemetry upload carries four coarse buckets** (`gen_bucket`, `active_days`, `surface`, `media_mix`); no prompt, id or exact count (#1860).
+
+**Changed.**
+- **`gflow image upscale` and `gflow video upscale` go over direct HTTP** for the measured shapes; token-free video reads run with no browser while the direct read is on, and a twice-refused default video upscale continues in the download menu (#1911).
+- **The short video aliases `omni` and `flash` select Omni 1.2 Flash.**
+- **`data sync --names --json` on flow.google.com reports `mode: "titles_and_media"`.**
+
+**Fixed.**
+- **Every command that takes `--tool` refuses an unknown tool, option or style while it parses (#1846),** exit 2, before a browser starts.
+- **A project rename no longer waits 120 s when Flow drops the typed title**, a blank body prompt no longer spends image quota, and Flow's changelog dialog and bonus-credit promo no longer block clicks.
+- **`gflow voice tts` retries an Edge stream that drops mid-way** (edge-tts 7.4), and the pinned Playwright reinstall command names 1.65.3 (#1871).
+
+Full ledger: [LIVE_VERIFICATION_v0.116.0](LIVE_VERIFICATION_v0.116.0.md).
+
+<details><summary>v0.115.0 — name rule, unkept titles reported, direct project create</summary>
+
 **v0.115.0 — beta.** Names are checked before anything reaches Flow, every command that creates or renames a project reports a title Flow did not keep, and a standalone project create can skip the browser.
 
 **Added.**
@@ -25,6 +51,8 @@
 - **`video extend` saves the extension when Flow lists its version late (#1769);** the storyboard tool sends the requested panel count (#1754).
 
 Full ledger: [LIVE_VERIFICATION_v0.115.0](LIVE_VERIFICATION_v0.115.0.md).
+
+</details>
 
 <details><summary>v0.114.0 — image model picker on every pane variant, accepted videos reconciled, credit price drift</summary>
 
@@ -1293,6 +1321,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Nano Banana 3; image references by id over direct HTTP; direct image and video upscale; `auth accept-upload-terms`; `voice tts`; face-prompt characters on flow.google.com; `--tool` refused while parsing | ✅ done (v0.116.0) |
 | Name rule before anything reaches Flow; unkept project titles reported on every create and rename; direct project create (off by default, reconcile never twice); `data sync --names` from Flow's project list; `gflow feedback` issue drafts; OpenAI-compatible `/v1/models` and `/v1/images/edits`; changelog watch | ✅ done (v0.115.0) |
 | Image model picker on the dropdown aspect variant; accepted videos reconciled, not retried (incl. a page closed after the click); credit price drift in `gflow doctor`; retirement date 2026-12-07 and the running profile's date in the refusal | ✅ done (v0.114.0) |
 | `gflow config` (list/get/set/unset/path, validated, masked, origins; doctor unknown-key check); `data media --check` and `gflow_check_media`; model retirement dates from Flow's catalog; extended clips download their current version; accepted direct videos named on failure; missing `@mention` refused on the direct route; prompt-tool failures reported | ✅ done (v0.113.0) |

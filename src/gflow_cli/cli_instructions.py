@@ -34,10 +34,12 @@ from gflow_cli._cli_helpers import (
     run_with_handlers,
     spends_credits,
 )
+from gflow_cli.api._flow_workspace import require_labs_instructions
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import AgentInstruction
 from gflow_cli.api.transports import transport_choices
 from gflow_cli.api.video import is_media_uuid
+from gflow_cli.errors import free_read
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -352,7 +354,8 @@ async def _run_list(
     output_format: str = "table",
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir, transport=transport) as client:
-        brief = await client.get_agent_info(project_id)
+        with free_read():
+            brief = await client.get_agent_info(project_id)
     if output_format == OutputFormat.ID.value:
         for c in brief.cards:
             click.echo(c.id)
@@ -639,6 +642,8 @@ async def _run_apply(
     entries: list[dict[str, Any]],
 ) -> None:
     async with FlowApiClient(profile_dir=profile_dir, transport=transport) as client:
+        # Before the uploads below; the other commands refuse inside the API call (#1812).
+        require_labs_instructions(client, route="agentInfo")
         cards = await _cards_from_entries(client, project_id, entries)
         # Full replace: the file is the declarative source of truth for the brief.
         await client.patch_agent_info(project_id, enabled=True, cards=cards)

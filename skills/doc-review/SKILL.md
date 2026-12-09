@@ -21,7 +21,7 @@ Every item reports **PASS / UPDATED / WARN / FAIL**. Any **FAIL** or any **RED**
 ## 0 · Pre-flight
 
 - Confirm you are on the release branch (`release/vX.Y.Z` or `hotfix/...`), not on `develop` or `main`.
-- If a release spec exists at `docs/superpowers/specs/YYYY-MM-DD-*-design.md`, identify it now — the council auditors will use it as the ground truth for "what was supposed to ship."
+- If a release spec exists (`.local/plans/<date>-<slug>/` in the main checkout, or for older releases `docs/superpowers/specs/YYYY-MM-DD-*-design.md`), identify it now — the council auditors will use it as the ground truth for "what was supposed to ship."
 - If there is no spec, that is also fine — the council will work from the docs alone, but flag the absence as a process risk.
 
 ---
@@ -126,7 +126,7 @@ $env:PYTHONUTF8=1
 uv run python scripts/ci/generate_website_docs.py --check
 ```
 
-Expected: `website/docs mirror in sync (N files), nav complete, relative links resolved.`
+Expected: `website/docs mirror in sync (N files), nav complete, relative links resolved, descriptions present.`
 
 - Any `DRIFT:` line is a **FAIL** — a canonical doc changed and the mirror was
   not regenerated. Fix it:
@@ -146,10 +146,16 @@ Expected: `website/docs mirror in sync (N files), nav complete, relative links r
   page (`index.md`, `agents.md`, `installation.md`, `onboarding.md`) has no
   canonical source: fix it in `website/docs/` and re-run.
 
+- Any `MISSING-DESCRIPTION:`, `DESCRIPTION-LENGTH:` or `DUPLICATE-DESCRIPTION:` line
+  is a **FAIL**. Every published page needs its own meta description of 120 to 160
+  characters. A mirrored page gets it from `DESCRIPTIONS` in
+  `scripts/ci/generate_website_docs.py`, then you regenerate. A site-only page carries
+  one `description: "..."` line in its front matter.
+
 **3. New canonical doc → decide explicitly whether it is published.** Not every
 doc belongs on the site (release evidence, recon specs, and plans generally do
 not). If it should be published: create the file under `website/docs/`, add its
-`nav:` entry in `website/mkdocs.yml`, and the generator maintains the content
+`nav:` entry in `website/mkdocs.yml` and its `DESCRIPTIONS` entry, and the generator maintains the content
 thereafter. If it should not, say so in the review so the omission is a
 decision rather than an oversight.
 
@@ -277,8 +283,7 @@ Audit:
 - `docs/LIVE_VERIFICATION_v*.md` (latest)
 - `CHANGELOG.md` (just the new entry)
 - `pyproject.toml`
-- The release spec at `docs/superpowers/specs/` (if present)
-- The implementation plan at `docs/superpowers/plans/` (if present)
+- The release spec and implementation plan in `.local/plans/` (older ones: `docs/superpowers/{specs,plans}/`), if present
 
 Output to `tmp/council/01-completeness.md` with verdict GREEN / YELLOW / RED and four sections:
 1. Critical gaps (block release)
@@ -339,7 +344,7 @@ If any auditor returns RED, **stop and escalate to the user**. Do not apply fixe
 After each section write one line:
 
 ```
-[0] Pre-flight        — PASS (release spec at docs/superpowers/specs/YYYY-MM-DD-*.md)
+[0] Pre-flight        — PASS (release spec at .local/plans/YYYY-MM-DD-<slug>/)
 [1] Version refs      — PASS
 [2] INDEX completeness — UPDATED (added AGENTS.md row)
 [3] Evidence file     — PASS
@@ -364,6 +369,6 @@ All discovered fixes are folded into the release prep commit unless genuinely un
 
 ## Post-release: memory consolidation
 
-After the release ships and the back-merge completes, the **release spec** and **implementation plan** under `docs/superpowers/{specs,plans}/` are project-management artifacts, not user-facing docs. The durable knowledge they contain (patterns learned, governance rules, architecture decisions) should be extracted into project memory at `~/.claude/projects/<...>/memory/`, then the spec/plan files **deleted from the repo** in a final cleanup commit.
+After the release ships and the back-merge completes, the **release spec** and **implementation plan** (in `.local/plans/`; older ones under `docs/superpowers/{specs,plans}/`) are project-management artifacts, not user-facing docs. The durable knowledge they contain (patterns learned, governance rules, architecture decisions) should be extracted into project memory at `~/.claude/projects/<...>/memory/`, then the local spec/plan files are deleted. The older tracked ones under `docs/superpowers/` stay: some are linked from `docs/INDEX.md`.
 
 This keeps the public-facing `docs/` tree focused on what users and contributors need, while the planning artifacts live on as memory entries usable by future Claude Code sessions. See the `release-back-merge-gap-recovery` memory and the v0.8.1 release commit history for an example.

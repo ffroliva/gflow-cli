@@ -68,6 +68,7 @@ from gflow_cli.api.transports._mc_common import (
     NAVIGATION_GRACE_S,
     SubmitWatch,
     _as_list_any,
+    _close_promo,
     _write_outcome_unknown,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -841,6 +842,32 @@ async def _recover_created_project(
     return [project_id, [persisted_title]]
 
 
+async def _open_projects_page(page: Page) -> None:
+    """Load the projects page; a load that times out is a typed, retryable timeout (#1892).
+
+    Only the navigation: the new-project anchor wait reports its own miss. A known landing
+    (sign-in, no Flow access) is named first, so it never reads as a slow page to retry."""
+    try:
+        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+    except retryable_engine_errors() as exc:
+        # By name: playwright's and patchright's TimeoutError are distinct classes.
+        if _is_target_closed(exc) or type(exc).__name__ != "TimeoutError":
+            raise
+        await raise_if_known_landing(
+            page, requested=MIGRATED_ROOT_URL, at="migrated.create_project"
+        )
+        raise TransportTimeoutError(
+            detail=(
+                f"flow.google.com's projects page did not load in time "
+                f"({safe_page_url(page.url)}); Create was not clicked, so no project was created."
+            ),
+            route="migrated.create_project",
+            remediation_hint="Re-run the command; nothing was created or charged.",
+            charged="no",
+            retryable=True,
+        ) from exc
+
+
 async def create_project(
     page: Page, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
 ) -> ProjectInfo:
@@ -852,7 +879,7 @@ async def create_project(
     If only the rename was unconfirmed, a verified new project can keep its saved title.
     Leaves ``page`` on the new project, which is where every caller goes next."""
     try:
-        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+        await _open_projects_page(page)
         await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         button = await _wait_anchor(
             page,
@@ -956,7 +983,7 @@ async def _recover_rename(
     unknown = _write_outcome_unknown(
         original_error,
         RENAME_PROJECT_RPC,
-        f"The rename was sent but not confirmed. Check the title at {target} "
+        f"The rename was not confirmed. Check the title at {target} "
         f"and reuse the project with --project {project_id}.",
     )
     try:
@@ -1008,6 +1035,67 @@ async def _confirmed_echo(page: Page, project_id: str, echoed: object, title: st
     return echoed
 
 
+#: Fill + Enter attempts when Flow discards the typed title before the Enter (#1867).
+RENAME_ATTEMPTS = 3
+#: How long an Enter may take to send o8DA4 before the edit counts as discarded (#1867).
+RENAME_SEND_WINDOW_S = 2.0
+
+
+async def _request_left(sent: SubmitWatch) -> bool:
+    """Did the watched request leave the page within :data:`RENAME_SEND_WINDOW_S`?"""
+    deadline = time.monotonic() + RENAME_SEND_WINDOW_S
+    while not sent.seen() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    return sent.seen()
+
+
+async def _type_title(page: Page, field: Any, title: str, project_id: str) -> None:
+    """Fill and Enter the title until an o8DA4 request leaves the page (#1867).
+
+    A reverted edit sends nothing, so it is typed again; once a request has left it never
+    is. No request after every attempt raises, so the caller reads the outcome back."""
+    target = MIGRATED_PROJECT_URL.format(project_id=project_id)
+    try:
+        with SubmitWatch(page, frozenset((RENAME_PROJECT_RPC,))) as sent:
+            for attempt in range(1, RENAME_ATTEMPTS + 1):
+                if attempt > 1:  # the promo that took focus may still be up
+                    if sent.seen():  # a late send: never write twice
+                        return
+                    promo = page.locator(PROMO_DIALOG_CLOSE).first
+                    if await promo.count():
+                        await _close_promo(promo)
+                _require_rename_page(page, target, project_id)
+                await field.fill(title, timeout=15_000)
+                _require_rename_page(page, target, project_id)
+                await field.press("Enter", timeout=15_000)
+                if await _request_left(sent):
+                    return  # the reply, or its loss, settles the rename from here
+                # #1867: focus left the field between fill and Enter (the promo or its
+                # close), Flow reverted the edit and Enter sent no o8DA4.
+                log.info(
+                    "migrated.project_title_edit_discarded",
+                    project_id=project_id,
+                    attempt=attempt,
+                )
+        # Nothing was sent, so no reply can come: settle by readback now, not in 120 s.
+        raise RpcResponseUnavailableError(
+            detail=(
+                f"{RENAME_PROJECT_RPC} request sent: no after {RENAME_ATTEMPTS} attempts; "
+                f"Flow reverted the typed title each time on {safe_page_url(page.url)}"
+            ),
+            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+            charged="no",
+        )
+    except PlaywrightTimeoutError as e:
+        raise UiSelectorDriftError(
+            detail=(
+                f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
+                f"visible but did not accept the new title on {safe_page_url(page.url)} "
+                "(host=migrated)"
+            ),
+        ) from e
+
+
 async def rename_project(
     page: Page,
     project_id: str,
@@ -1046,23 +1134,14 @@ async def rename_project(
         log.info("migrated.project_title_unchanged", project_id=project_id)
         return title
 
-    async def submit() -> None:
-        try:
-            _require_rename_page(page, target, project_id)
-            await field.fill(title, timeout=15_000)
-            _require_rename_page(page, target, project_id)
-            await field.press("Enter", timeout=15_000)
-        except PlaywrightTimeoutError as e:
-            raise UiSelectorDriftError(
-                detail=(
-                    f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
-                    f"visible but did not accept the new title on {safe_page_url(page.url)} "
-                    "(host=migrated)"
-                ),
-            ) from e
-
     try:
-        payload = await rpc_reply(page, RENAME_PROJECT_RPC, submit, timeout_s=timeout_s, write=True)
+        payload = await rpc_reply(
+            page,
+            RENAME_PROJECT_RPC,
+            lambda: _type_title(page, field, title, project_id),
+            timeout_s=timeout_s,
+            write=True,
+        )
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
         saved = await _recover_rename(
             page, project_id, title, original_error, allow_saved_title=allow_saved_title
@@ -1126,9 +1205,11 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                     "--browser chrome --profile <name>`. If it reports you are signed in, "
                     "Google may want the account to confirm its identity, which `gflow auth "
                     "login` cannot clear: open Chrome by hand on the profile directory "
-                    '(chrome --user-data-dir="<profile dir>" https://flow.google.com/), click '
-                    "through, finish Google's \"Confirm it's you\", wait for the app, close "
-                    "Chrome and re-run. See KNOWN_ISSUES."
+                    '(chrome --user-data-dir="<profile dir>" --password-store=basic '
+                    "https://flow.google.com/ on Linux, adding --use-mock-keychain on macOS "
+                    "so Chrome reads gflow's saved sign-in, #222, #1787; Chrome ignores both "
+                    "on Windows), click through, finish Google's \"Confirm it's you\", wait "
+                    "for the app, close Chrome and re-run. See KNOWN_ISSUES."
                 ),
                 retryable=False,
                 charged="no",  # a balance read spends nothing

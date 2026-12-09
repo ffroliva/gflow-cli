@@ -56,11 +56,13 @@ from tests.mcp._cli_tree import cli_leaves
 # parameter selects the behaviour (e.g. gflow_generate_video's ``mode``).
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
+    "voice tts": "gflow_voice_tts",
+    "audio generate": "gflow_generate_audio",
     "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
     "character voices": "gflow_character_voices",
     "character show": "gflow_character_show",
-    "character create": "gflow_character_create",  # the file-built (--image) path
+    "character create": "gflow_character_create",
     "credits user": "gflow_get_credits",
     "credits list": "gflow_get_credits",
     "image t2i": "gflow_generate_image",
@@ -136,6 +138,11 @@ _MCP_EXEMPT: dict[str, str] = {
     "auth list": "interactive session management",
     "auth login": "interactive session management",
     "auth logout": "interactive session management",
+    # #1496: the rights affirmation is the account owner's and needs a terminal; an MCP
+    # client (or an elicitation it answers) cannot prove the owner gave it.
+    "auth accept-upload-terms": (
+        "the rights affirmation is the account owner's and needs a terminal (#1496)"
+    ),
     # Not interactive, but an agent reaches the renewal where it pays off: an expired
     # session surfaces as a credits failure, and gflow_get_credits(refresh=true) renews
     # it with the same `auth/renew.py`. Revisit if an agent needs to renew without a
@@ -173,8 +180,8 @@ _MCP_EXEMPT: dict[str, str] = {
     "data prune": "destructive local cleanup — deliberately CLI-only",
     "data sync": (
         "local catalog reconciliation, not yet ported like the other data commands: on "
-        "flow.google.com a direct paged UpteDb title read (#1799), on labs a browser-driving "
-        "listing read (#543)"
+        "flow.google.com direct paged UpteDb title reads (#1799) and one Zzl0ze read per "
+        "nameless project (#1815), on labs a browser-driving listing read (#543)"
     ),
     "telemetry status": "same state and report returned by gflow_usage_stats",
     "telemetry show": "same state and report returned by gflow_usage_stats",
@@ -221,8 +228,8 @@ def _command(path: str) -> click.Command:
 #: and the tool does not. The --no-spend gate must keep the tool.
 _FREE_TWIN_OF_A_SPENDING_LEAF: dict[str, str] = {
     "character create": (
-        "the tool mirrors only --image, which generates nothing; --face-prompt generation "
-        "stays CLI-only (GAP #691)"
+        "--image generates nothing; face_prompt spends image quota, never credits, and the "
+        "tool refuses it itself under --no-spend, so the gate keeps the free file path (#1587)"
     ),
 }
 
@@ -362,6 +369,7 @@ _LEAF_PARAM_ALIASES: dict[str, str] = {
 _OPTION_EXEMPT: dict[str, str] = {
     "data media:check": "gflow_check_media always performs the check, so it needs no flag",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
+    "voice tts:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
     "image t2i:continue_on_error": "batch-only semantics — see `image t2i:prompts`",
     "image generate:prompts": "resolves to `image t2i`; same reason as `image t2i:prompts`",
@@ -386,11 +394,10 @@ _OPTION_EXEMPT: dict[str, str] = {
     "video extend:seed": "a fixed seed is not ported to flow.google.com yet",
     "video extend:yes": "CLI interactive cost-confirmation bypass; MCP tools are non-interactive",
     "video extend:dry_run": "CLI plan-preview flag; MCP tools execute or return validation errors",
-    "character create:face_prompt": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:body_prompt": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:model": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:format_prompt": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:locale": "GAP #691 — prompt-generated create not ported over MCP",
+    # Nano Banana Pro is not offered by the live migrated character editor, so the CLI
+    # refuses the option before generation; an MCP parameter would repeat that refusal.
+    "character create:model": "Nano Banana Pro is not offered by the measured migrated "
+    "character editor; the CLI refuses nanopro before generation (#1908)",
     "movie run:dry_run": "prints a plan to the terminal; an MCP caller reads the manifest itself",
     "movie run:stitch": "a local ffmpeg preview, not a deliverable; join clips with video assemble",
     "movie run:no_max_credits": "gflow_movie_run requires a cap for the whole run (#1459)",

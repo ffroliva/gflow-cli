@@ -7,7 +7,9 @@ asserts:
    observed host is flow.google.com runs the title sync. Nothing in the test process reads
    Flow before that run, because a direct read records the host itself.
 2. A dry run over the whole listing reads ``ceil(listed / 100)`` pages (more than one when the
-   account lists more than 100 projects), writes nothing and is not truncated.
+   account lists more than 100 projects), writes nothing, is not truncated and warns of
+   nothing; the caption sweep that follows runs too (#1815) and, on an empty catalog,
+   visits no project.
 3. Seeded with one project Flow lists, under a stale title, and with the host now pinned to
    flow.google.com, a ``--project`` run reads one page (the project is on page 1), takes
    Flow's title, and keeps ``source`` and ``created_at`` (#1022); no other listed project is
@@ -119,9 +121,11 @@ def test_e2e_title_sync_takes_flows_title_and_says_so_when_unavailable(
     dry = _run(["data", "sync", "--names", "--json", "--dry-run"], env)
     assert dry.returncode == 0, f"exit {dry.returncode}; stderr tail: {dry.stderr[-300:]!r}"
     listing = json.loads(dry.stdout)
-    assert (listing["mode"], listing["route"]) == ("titles", "project_titles_wire")
+    assert (listing["mode"], listing["route"]) == ("titles_and_media", "project_titles_wire")
     listed = listing["projects_listed"]
     assert listing["truncated"] is False
+    assert listing["warnings"] == [], listing["warnings"]  # #1815: no "not synced" notice
+    assert (listing["media_route"], listing["projects_visited"]) == ("project_contents_wire", 0)
     assert listing["pages"] == max(1, math.ceil(listed / 100)), listing
     if listed > 100:
         assert listing["pages"] > 1

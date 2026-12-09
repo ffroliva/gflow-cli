@@ -174,14 +174,27 @@ def test_missing_image_is_400(client: TestClient, fake_tool: FakeTool) -> None:
     assert fake_tool.calls == []
 
 
-def test_more_images_than_the_model_takes_is_400(client: TestClient, fake_tool: FakeTool) -> None:
-    files = [("image[]", (f"{i}.png", _png(8, 8), "image/png")) for i in range(4)]
+@pytest.mark.parametrize(("model", "count"), [("nano2-lite", 4), ("nano3", 15)])
+def test_more_images_than_the_model_takes_is_400(
+    client: TestClient, fake_tool: FakeTool, model: str, count: int
+) -> None:
+    files = [("image[]", (f"{i}.png", _png(8, 8), "image/png")) for i in range(count)]
 
-    resp = _edit(client, files, model="nano2-lite")  # takes at most 3 references
+    resp = _edit(client, files, model=model)  # takes at most 3 (nano2-lite) / 14 (nano3)
 
     assert resp.status_code == 400, resp.text
     assert resp.json()["error"]["param"] == "image"
     assert fake_tool.calls == []
+
+
+def test_nano3_accepts_fourteen_images(client: TestClient, fake_tool: FakeTool) -> None:
+    files = [("image[]", (f"{i}.png", _png(8, 8), "image/png")) for i in range(14)]
+
+    resp = _edit(client, files, model="nano3")
+
+    assert resp.status_code == 200, resp.text
+    assert len(fake_tool.calls) == 1
+    assert len(fake_tool.calls[0]["reference_images"]) == 14
 
 
 def test_file_that_is_not_an_image_is_400(client: TestClient, fake_tool: FakeTool) -> None:
