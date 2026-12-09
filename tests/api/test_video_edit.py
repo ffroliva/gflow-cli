@@ -17,6 +17,7 @@ from gflow_cli.api._flow_workspace import (
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.transports import _mc_upload_video as upload_mod
+from gflow_cli.api.transports import batchexecute as bx_mod
 from gflow_cli.api.transports import migrated_video_edit as edit_mod
 from gflow_cli.api.transports.base import VideoEditCapableTransport
 from gflow_cli.api.transports.ui_automation import UiAutomationTransport
@@ -583,3 +584,131 @@ async def test_an_interrupted_copy_leaves_no_staging_folder(
         async with upload_mod._run_unique_name(clip):
             pass
     assert [p.name for p in tmp_path.iterdir()] == ["source.mp4"]
+
+
+def test_edit_video_request_count_validation(tmp_path: Path) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    assert EditVideoRequest(prompt="ok", source_video=clip).count == 1
+    assert EditVideoRequest(prompt="ok", source_video=clip, count=4).count == 4
+    for bad in (0, 5, True):
+        with pytest.raises(ValueError, match="count"):
+            EditVideoRequest(prompt="ok", source_video=clip, count=bad)  # type: ignore[arg-type]
+
+
+def test_generation_records_decodes_multiple_and_deduplicates() -> None:
+    rec1 = [
+        "10000000-0000-0000-0000-000000000001",
+        _PID,
+        "20000000-0000-0000-0000-000000000001",
+        None,
+        None,
+        [None, None, None, None, None, None, None, None, [3]],
+        None,
+        [[None, None, None, None, None, None, None, None, "https://cdn.example/1.mp4"]],
+    ]
+    rec2 = [
+        "10000000-0000-0000-0000-000000000002",
+        _PID,
+        "20000000-0000-0000-0000-000000000002",
+        None,
+        None,
+        [None, None, None, None, None, None, None, None, [4, [13, "SAFETY"]]],
+    ]
+    recs = bx_mod.generation_records("jwpduf", [rec1, rec1, rec2])
+    assert len(recs) == 2
+    assert recs[0].is_done and recs[0].video_url == "https://cdn.example/1.mp4"
+    assert recs[1].is_failed
+    assert recs[1].failure_message == "Flow failed the generation (code 13): SAFETY"
+    with pytest.raises(WireFormatError):
+        bx_mod.generation_records("jwpduf", [[]])
+
+
+def test_edit_request_problem_multi_count_frames_and_bounds() -> None:
+    entry = [
+        [None, _WF],
+        None,
+        "macaron_cookie_edit",
+        2,
+        None,
+        None,
+        None,
+        None,
+        [[None, _REF1]],
+    ]
+    bad_entry = [
+        [None, _WF],
+        None,
+        "wrong_model_key",
+        2,
+        None,
+        None,
+        None,
+        None,
+        [[None, _REF1]],
+    ]
+    single_frame_four = _make_freq("jIps6", [[entry, entry, entry, entry]])
+    assert (
+        edit_mod.edit_request_problem(
+            "jIps6",
+            single_frame_four,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        )
+        is None
+    )
+    assert isinstance(
+        edit_mod.edit_request_problem(
+            "jIps6",
+            single_frame_four,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=1,
+        ),
+        WireFormatError,
+    )
+    single_post_one = _make_freq("jIps6", [[entry]])
+    assert (
+        edit_mod.edit_request_problem(
+            "jIps6",
+            single_post_one,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        )
+        is None
+    )
+    five_entries = _make_freq("jIps6", [[entry] * 5])
+    assert isinstance(
+        edit_mod.edit_request_problem(
+            "jIps6",
+            five_entries,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        ),
+        WireFormatError,
+    )
+    second_bad = _make_freq("jIps6", [[entry, bad_entry]])
+    assert isinstance(
+        edit_mod.edit_request_problem(
+            "jIps6",
+            second_bad,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        ),
+        WireFormatError,
+    )
+    multi_frame_outer = [[["jIps6", json.dumps([[entry]]), None, "generic"] for _ in range(4)]]
+    assert (
+        edit_mod.batch_edit_request_problem(
+            ["jIps6"],
+            f"f.req={json.dumps(multi_frame_outer)}",
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        )
+        is None
+    )

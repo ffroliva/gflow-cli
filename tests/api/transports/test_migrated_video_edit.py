@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
@@ -10,16 +11,23 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from gflow_cli.api.transports import _mc_multi_submit as multi_mod
 from gflow_cli.api.transports import migrated_video_edit as edit_mod
 from gflow_cli.api.transports._mc_upload_video import UploadedVideo
 from gflow_cli.api.transports.batchexecute import GenerationRecord
 from gflow_cli.api.transports.migrated_extend import SourceClip
-from gflow_cli.api.video import Aspect, EditVideoRequest, VideoModel, VideoStarted
+from gflow_cli.api.video import (
+    Aspect,
+    EditVideoRequest,
+    VideoModel,
+    VideoStarted,
+)
 from gflow_cli.errors import (
     ConfigurationError,
     CreditCapExceededError,
     FlowHostMigratedError,
     ReferenceNotFoundError,
+    TransportTimeoutError,
     UiSelectorDriftError,
     WireFormatError,
 )
@@ -53,6 +61,9 @@ class _Loc:
         return self
 
     def locator(self, _sel: str) -> _Loc:
+        return self
+
+    def filter(self, **_kw: Any) -> _Loc:
         return self
 
     async def count(self) -> int:
@@ -705,3 +716,385 @@ async def test_a_missed_query_left_as_text_is_removed(clock: _Clock) -> None:
     page.evaluate = AsyncMock(return_value={"found": True, "text": "nothing typed"})
     await edit_mod._remove_typed_query(page, "box", "@ref-d56d9d65.png")
     page.keyboard.press.assert_not_called()
+
+
+def _wire_record(
+    idx: int,
+    *,
+    status: int,
+    url: str | None = None,
+    error_pair: list[Any] | None = None,
+    carry_ref: str | None = None,
+) -> list[Any]:
+    wf = f"{idx}" * 8 + "-6666-6666-6666-666666666666"
+    mid = f"{idx}" * 8 + "-7777-7777-7777-777777777777"
+    status_cell: list[Any] = [status] if error_pair is None else [status, error_pair]
+    details: list[Any] = [None] * 14
+    details[6] = [None, [[None, carry_ref]]] if carry_ref else None
+    details[8] = status_cell
+    details[13] = len(_MP4_BYTES) if status == 3 else None
+    tail = [[None] * 8 + [url]] if url is not None else None
+    return [wf, _PID, mid, None, None, details, None, tail]
+
+
+def _reply(rpcid: str, inner: Any) -> str:
+    row = ["wrb.fr", rpcid, json.dumps(inner), None, None, None, "generic"]
+    return ")]}'\n" + json.dumps([row])
+
+
+class _FakeRoute:
+    def __init__(self) -> None:
+        self.fell_back = False
+        self.aborted = False
+
+    async def fallback(self) -> None:
+        self.fell_back = True
+
+    async def abort(self, *_args: Any) -> None:
+        self.aborted = True
+
+
+class _FakeReq:
+    def __init__(self, rpcid: str, body: str) -> None:
+        self.url = f"https://flow.google.com/u/0/_/LabsUi/data/batchexecute?rpcids={rpcid}"
+        self.post_data = body
+
+
+class _FakeResp:
+    def __init__(self, rpcid: str, body: str | None = None, *, req: Any = None) -> None:
+        self.url = f"https://flow.google.com/u/0/_/LabsUi/data/batchexecute?rpcids={rpcid}"
+        self._body = body
+        self.request = req
+
+    async def text(self) -> str:
+        if self._body is None:
+            raise RuntimeError("response body evicted")
+        return self._body
+
+
+class _SubmitPage:
+    url = f"https://flow.google.com/project/{_PID}"
+
+    def __init__(self) -> None:
+        self._listeners: dict[str, list[Any]] = {}
+        self.routes: list[Any] = []
+
+    def on(self, event: str, cb: Any) -> None:
+        self._listeners.setdefault(event, []).append(cb)
+
+    def remove_listener(self, event: str, cb: Any) -> None:
+        cbs = self._listeners.get(event, [])
+        if cb in cbs:
+            cbs.remove(cb)
+
+    def locator(self, _sel: str) -> _Loc:
+        return _Loc(1)
+
+    async def route(self, _glob: str, handler: Any) -> None:
+        self.routes.append(handler)
+
+    async def unroute(self, _glob: str, handler: Any) -> None:
+        if handler in self.routes:
+            self.routes.remove(handler)
+
+    async def emit_request(self, req: _FakeReq) -> _FakeRoute:
+        route = _FakeRoute()
+        for handler in list(self.routes):
+            await handler(route, req)
+        for cb in list(self._listeners.get("request", [])):
+            cb(req)
+        return route
+
+    async def emit_response(self, resp: _FakeResp) -> None:
+        for cb in list(self._listeners.get("response", [])):
+            await cb(resp)
+
+
+@pytest.mark.asyncio
+async def test_count_on_an_existing_clip_is_refused_before_any_click(
+    composer: MagicMock,
+) -> None:
+    with pytest.raises(FlowHostMigratedError, match="count 2") as info:
+        await _run(EditVideoRequest(prompt="g", source_media_id=_MID, count=2))
+    assert info.value.charged == "no"
+    edit_mod._source_clip.assert_not_called()  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+async def test_apply_main_edit_settings_selects_x4_count(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    composer_mock = MagicMock()
+    pane = MagicMock()
+    composer_mock._open_pane = AsyncMock(return_value=pane)
+    composer_mock._select = AsyncMock()
+    composer_mock._select_model = AsyncMock()
+    composer_mock._close_pane = AsyncMock()
+    page_arg = _Page()
+    req = EditVideoRequest(prompt="glow", source_video=clip, count=4)
+    quoted = await edit_mod._apply_main_edit_settings(
+        composer_mock,
+        page_arg,  # type: ignore[arg-type]
+        req,
+        quote=False,
+    )
+    assert quoted is None
+    composer_mock._select.assert_any_await(page_arg, pane, axis="count", text="x4")
+
+
+@pytest.mark.asyncio
+async def test_local_edit_with_count_partial_failure_returns_four_variants(
+    files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recs = [
+        GenerationRecord("1" * 8 + "-wf", _PID, "1" * 8 + "-md", 4, error_message="unsafe"),
+        GenerationRecord(
+            "2" * 8 + "-wf", _PID, "2" * 8 + "-md", 3, video_url="https://flow-content.google/2.mp4"
+        ),
+        GenerationRecord("3" * 8 + "-wf", _PID, "3" * 8 + "-md", 4, error_message="dropped"),
+        GenerationRecord(
+            "4" * 8 + "-wf", _PID, "4" * 8 + "-md", 3, video_url="https://flow-content.google/4.mp4"
+        ),
+    ]
+    observe_many = AsyncMock(return_value=recs)
+    monkeypatch.setattr(edit_mod, "submit_and_observe_many", observe_many)
+    res = await _run(
+        EditVideoRequest(
+            prompt="glow",
+            source_video=files["clip"],
+            reference_images=(files["ref"],),
+            count=4,
+        )
+    )
+    assert res.status.succeeded is True
+    assert len(res.variants) == 4
+    assert [v.status.succeeded for v in res.variants] == [False, True, False, True]
+    assert composer.download.await_count == 2
+    assert observe_many.await_args is not None
+    assert observe_many.await_args.kwargs["expected_count"] == 4
+
+
+@pytest.mark.asyncio
+async def test_local_edit_with_count_all_failed_returns_failed_result(
+    files: dict[str, Path], composer: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recs = [
+        GenerationRecord(f"{i}" * 8 + "-wf", _PID, f"{i}" * 8 + "-md", 4, error_message=f"err {i}")
+        for i in range(1, 5)
+    ]
+    monkeypatch.setattr(edit_mod, "submit_and_observe_many", AsyncMock(return_value=recs))
+    res = await _run(
+        EditVideoRequest(
+            prompt="glow",
+            source_video=files["clip"],
+            reference_images=(files["ref"],),
+            count=4,
+        )
+    )
+    assert res.status.succeeded is False
+    assert len(res.variants) == 4
+    composer.download.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_finish_video_results_tolerates_partial_download_error_and_raises_on_total_loss(
+    files: dict[str, Path],
+) -> None:
+    r1 = GenerationRecord("1" * 8 + "-wf", _PID, "1" * 8 + "-md", 3, video_url="https://x/1.mp4")
+    r2 = GenerationRecord("2" * 8 + "-wf", _PID, "2" * 8 + "-md", 3, video_url="https://x/2.mp4")
+    fake_composer = MagicMock()
+    fake_composer.download = AsyncMock(side_effect=[RuntimeError("network blip"), files["out"]])
+    res = await multi_mod.finish_video_results(
+        fake_composer,
+        _Page(),  # type: ignore[arg-type]
+        [r1, r2],
+        project_id=_PID,
+        quoted_credits=20,
+        save=AsyncMock(),
+        download=True,
+    )
+    assert res.status.succeeded is True
+    assert [v.status.succeeded for v in res.variants] == [False, True]
+    assert res.variants[0].status.error_message == "network blip"
+
+    fake_composer.download = AsyncMock(side_effect=RuntimeError("down"))
+    with pytest.raises(RuntimeError, match="down") as info:
+        await multi_mod.finish_video_results(
+            fake_composer,
+            _Page(),  # type: ignore[arg-type]
+            [r1, r2],
+            project_id=_PID,
+            quoted_credits=20,
+            save=AsyncMock(),
+            download=True,
+        )
+    assert getattr(info.value, "completed_media_ids", None) == [r1.media_id, r2.media_id]
+
+
+@pytest.mark.asyncio
+async def test_multi_submit_four_records_and_partial_failure_settles() -> None:
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    composer_mock._read_listing = AsyncMock(return_value=None)
+    started: list[str] = []
+
+    entry = [[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]
+    req_body = _freq("jIps6", [[entry] * 4])
+    submit_reply = _reply("jIps6", [_wire_record(i, status=6) for i in range(1, 5)])
+    poll_reply = _reply(
+        "jwpduf",
+        [
+            _wire_record(1, status=4, error_pair=[13, "SAFETY"]),
+            _wire_record(2, status=3, url="https://flow-content.google/2.mp4"),
+            _wire_record(3, status=4, error_pair=[13, "BUSY"]),
+            _wire_record(4, status=3, url="https://flow-content.google/4.mp4"),
+        ],
+    )
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            req = _FakeReq("jIps6", req_body)
+            route = await page.emit_request(req)
+            assert route.fell_back is True
+            await page.emit_response(_FakeResp("jIps6", submit_reply, req=req))
+            await asyncio.sleep(0)
+            await page.emit_response(_FakeResp("jwpduf", poll_reply))
+
+        asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    recs = await multi_mod.submit_and_observe_many(
+        composer_mock,
+        page,  # type: ignore[arg-type]
+        expected_count=4,
+        poll_timeout_s=5.0,
+        on_started=lambda s: started.append(s.media_id),
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+        request_check=lambda rpcid, body: edit_mod.edit_request_problem(
+            rpcid,
+            body,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        ),
+        adopt_ids=(_REF1,),
+    )
+    assert len(started) == 4
+    assert [r.status for r in recs] == [4, 3, 4, 3]
+    assert recs[0].failure_message == "Flow failed the generation (code 13): SAFETY"
+    assert recs[1].video_url == "https://flow-content.google/2.mp4"
+    assert recs[3].video_url == "https://flow-content.google/4.mp4"
+
+
+@pytest.mark.asyncio
+async def test_multi_submit_staggered_posts_and_listing_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.05)
+    monkeypatch.setattr(multi_mod, "RESULT_URL_GRACE_S", 0.02)
+    monkeypatch.setattr(multi_mod, "LISTING_REREAD_INTERVAL_S", 0.02)
+
+    page = _SubmitPage()
+    composer_mock = MagicMock()
+    composer_mock._await_submit_enabled = AsyncMock()
+    composer_mock._read_listing = AsyncMock(
+        return_value=[
+            _wire_record(1, status=3, url="https://flow-content.google/1.mp4"),
+            _wire_record(2, status=4, error_pair=[13, "MODERATION"]),
+        ]
+    )
+
+    body1 = _freq(
+        "jIps6",
+        [[[[None, _WF], None, "macaron_cookie_edit", 2, None, None, None, None, [[None, _REF1]]]]],
+    )
+    reply1 = _reply("jIps6", [_wire_record(1, status=6)])
+    reply2 = _reply("jIps6", [_wire_record(2, status=6)])
+
+    async def fake_click(*_a: Any, **_kw: Any) -> None:
+        async def drive() -> None:
+            for rep in (reply1, reply2):
+                req = _FakeReq("jIps6", body1)
+                route = await page.emit_request(req)
+                assert route.fell_back is True
+                await page.emit_response(_FakeResp("jIps6", rep, req=req))
+            await asyncio.sleep(0)
+            await page.emit_response(_FakeResp("jwpduf", None))  # evicted body -> Zzl0ze recovery
+
+        asyncio.create_task(drive())
+
+    composer_mock._click = AsyncMock(side_effect=fake_click)
+    recs = await multi_mod.submit_and_observe_many(
+        composer_mock,
+        page,  # type: ignore[arg-type]
+        expected_count=4,
+        poll_timeout_s=5.0,
+        on_started=None,
+        project_id=_PID,
+        submit_rpcs=("jIps6",),
+        request_check=lambda rpcid, body: edit_mod.edit_request_problem(
+            rpcid,
+            body,
+            workflow_id=_WF,
+            expected_reference_ids=(_REF1,),
+            expected_count=4,
+        ),
+    )
+    assert len(recs) == 2
+    assert recs[0].is_done and recs[0].video_url is None  # listing URL stripped cleanly
+    assert recs[1].is_failed
+    assert recs[1].failure_message == "Flow failed the generation (code 13): MODERATION"
+
+
+@pytest.mark.asyncio
+async def test_multi_submit_partial_timeout_preserves_settled_and_zero_settled_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(multi_mod, "_PARTIAL_SUBMIT_GRACE_S", 0.02)
+    monkeypatch.setattr(multi_mod, "LISTING_READ_BUDGET_S", 0.01)
+
+    async def run_case(settle_first: bool) -> list[GenerationRecord]:
+        page = _SubmitPage()
+        composer_mock = MagicMock()
+        composer_mock._await_submit_enabled = AsyncMock()
+        composer_mock._read_listing = AsyncMock(return_value=None)
+        body = _freq("jIps6", [[[[None, _WF], None, "macaron_cookie_edit", 2]]])
+        submit_reply = _reply("jIps6", [_wire_record(1, status=6), _wire_record(2, status=6)])
+
+        async def fake_click(*_a: Any, **_kw: Any) -> None:
+            async def drive() -> None:
+                req = _FakeReq("jIps6", body)
+                await page.emit_request(req)
+                await page.emit_response(_FakeResp("jIps6", submit_reply, req=req))
+                if settle_first:
+                    await page.emit_response(
+                        _FakeResp(
+                            "jwpduf",
+                            _reply("jwpduf", [_wire_record(1, status=3, url="https://x/1.mp4")]),
+                        )
+                    )
+
+            asyncio.create_task(drive())
+
+        composer_mock._click = AsyncMock(side_effect=fake_click)
+        return await multi_mod.submit_and_observe_many(
+            composer_mock,
+            page,  # type: ignore[arg-type]
+            expected_count=2,
+            poll_timeout_s=0.05,
+            on_started=None,
+            project_id=_PID,
+            submit_rpcs=("jIps6",),
+        )
+
+    partial = await run_case(settle_first=True)
+    assert [r.status for r in partial] == [3, 4]
+    assert (
+        partial[1].failure_message
+        == "Flow failed the generation (code 0): poll timeout before terminal status"
+    )
+
+    with pytest.raises(TransportTimeoutError):
+        await run_case(settle_first=False)
