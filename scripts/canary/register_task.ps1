@@ -19,7 +19,7 @@
 .EXAMPLE
     # one-time, from an ordinary PowerShell prompt
     .\scripts\canary\register_task.ps1 -CanaryProfile denon82 -Issue 600 `
-        -RepoRoot C:\development\canary\gflow-cli
+        -RepoRoot C:\development\canary\gflow-cli -Project <project-id>
 
 .EXAMPLE
     # verify it end to end without waiting for 03:00
@@ -34,7 +34,7 @@ param(
     [string]$Time = '03:00',
     [string]$TaskName = 'gflow-canary',
     [string]$Markers = 'e2e_auth or canary',
-    # A project the profile owns: the migrated selector-drift e2e skips without it (#1083).
+    # -Project runs the pinned project tests in a separate short run; the main tier never gets it.
     [string]$Project = ''
 )
 
@@ -58,7 +58,7 @@ $arguments = @(
     '--profile', "`"$CanaryProfile`""
     '--issue', "$Issue"
     '--markers', "`"$Markers`""
-    $(if ($Project) { '--project', "`"$Project`"" })
+    $(if (-not [string]::IsNullOrWhiteSpace($Project)) { '--project', "`"$Project`"" })
     '--pull'
 ) -join ' '
 
@@ -69,6 +69,8 @@ $trigger   = New-ScheduledTaskTrigger -Daily -At $Time
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -Priority 5 `
     -DontStopIfGoingOnBatteries -AllowStartIfOnBatteries `
     -ExecutionTimeLimit (New-TimeSpan -Hours 2)
+
+Write-Host '-Project runs the pinned project tests in a separate short run; the main tier never gets it.'
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
     -Settings $settings -Description 'Nightly gflow live-e2e canary (#502)' -Force | Out-Null

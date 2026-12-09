@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from gflow_cli.data.store import DataStore
-from gflow_cli.services.catalog_sync import parse_project_contents
+from gflow_cli.services.catalog_sync import ListingParse, parse_project_contents
 from tests.e2e._redacted_env import RedactedEnv
 
 pytestmark = pytest.mark.e2e
@@ -47,6 +47,16 @@ def _run(args: list[str], env: RedactedEnv) -> subprocess.CompletedProcess[str]:
         check=False,
         env=env,
     )
+
+
+def _require_usable_listing(parsed: ListingParse) -> None:
+    # A configured project that cannot exercise the sweep is a failure, not a skip: the
+    # nightly canary shows a skip only as a count, so it hid the lost coverage (#1904).
+    if not parsed.names or not parsed.complete:
+        pytest.fail(
+            f"{_SYNC_PROJECT_ENV} names a project that lists no named media, or whose listing "
+            "Flow returned incomplete; point it at a project of the e2e profile with named media"
+        )
 
 
 def _metas(db: Path, ids: list[str]) -> dict[str, str | None]:
@@ -85,8 +95,7 @@ def test_e2e_served_host_sync_restores_captions_marks_ghosts_idempotent(
         pytest.skip("e2e profile dir not found")
 
     parsed = parse_project_contents(asyncio.run(flow_wire.read_project_contents(pdir, project_id)))
-    if not parsed.names or not parsed.complete:
-        pytest.skip("the project lists no named media, or its listing is not complete")
+    _require_usable_listing(parsed)
     named = dict(list(parsed.names.items())[:3])
     ghost = str(uuid.uuid4())
     assert ghost not in parsed.present

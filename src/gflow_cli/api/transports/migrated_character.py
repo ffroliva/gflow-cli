@@ -33,6 +33,7 @@ import asyncio
 import contextlib
 import re
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -52,14 +53,14 @@ from gflow_cli.api.transports._mc_common import (
     _submit_refusal,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
-from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG
-from gflow_cli.api.transports._mc_upload_frame import UPLOAD_TERMS_REMEDIATION
+from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG, blocked_upload
 from gflow_cli.api.transports.batchexecute import (
     RpcError,
     discovery_head,
     parse_frames,
     rpc_errors,
 )
+from gflow_cli.api.video import is_media_uuid
 from gflow_cli.data.redaction import scrub_secrets
 from gflow_cli.errors import (
     BrowserSessionClosedError,
@@ -71,13 +72,12 @@ from gflow_cli.errors import (
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
-    UploadConsentRequiredError,
     WireFormatError,
 )
 from gflow_cli.redaction import redact_sensitive_text
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
     from pathlib import Path
 
     from playwright.async_api import Page
@@ -122,7 +122,7 @@ VOICE_SHOWN_WAIT_S = 5.0
 _POLL_S = 0.25
 _REREAD_S = 8.0
 
-_CHARACTERS, _VOICES = 5, 3
+_ITEMS, _CHARACTERS, _VOICES = 1, 5, 3
 _CHARACTER_AT = "migrated.character"
 _CREATE_REPLY_LOST = "migrated.character_create_reply_lost"
 _CHARACTER_ROUTE = re.compile(
@@ -130,10 +130,15 @@ _CHARACTER_ROUTE = re.compile(
 )
 
 
-@dataclass(frozen=True)
+# eq=False: compared and hashed by identity; a generated hash would fail on the mapping.
+@dataclass(frozen=True, eq=False)
 class ProjectRead:
     characters: tuple[Character, ...]
     voices: tuple[Voice, ...]
+    #: Workflow (an image item's id) -> its primary media id, from slot 1 (#1811).
+    primary_media_ids: Mapping[str, str] = dc_field(default_factory=dict[str, str])
+    #: How many items slot 1 held: a reply at the measured page size may be capped.
+    item_count: int = 0
 
 
 def _drift(payload: object, what: str, rpcid: str = PROJECT_READ_RPC) -> WireFormatError:
@@ -266,6 +271,24 @@ def _matches_project(payload: object, project_id: str) -> bool:
     return not projects or project_id in projects
 
 
+def _primary_media_ids(items: object) -> dict[str, str]:
+    """Slot 1 items ``[item id, _, _, [caption, ts, archived, _, primary media id, ...], ..]``.
+
+    Best-effort: an item of another shape is skipped, since a miss is reported upstream."""
+    out: dict[str, str] = {}
+    for raw in _list(items) or []:
+        item = _list(raw) or []
+        meta = (_list(item[3]) if len(item) > 3 else None) or []
+        item_id, media_id = (
+            _str(item[0]) if item else None,
+            _str(meta[4]) if len(meta) > 4 else None,
+        )
+        # A media id is later fetched with the session's cookies: keep only UUID-shaped ones.
+        if item_id and media_id and is_media_uuid(media_id):
+            out[item_id] = media_id
+    return out
+
+
 def parse_project_read(payload: object, *, project_id: str | None = None) -> ProjectRead:
     """Parse a decoded ``Zzl0ze`` reply into characters and live voices.
 
@@ -285,7 +308,12 @@ def parse_project_read(payload: object, *, project_id: str | None = None) -> Pro
         and (project_id is None or char.project_id == project_id)
     )
     voices = tuple(v for e in _list(top[_VOICES]) or [] if (v := _voice(e)) is not None)
-    return ProjectRead(characters=characters, voices=voices)
+    return ProjectRead(
+        characters=characters,
+        voices=voices,
+        primary_media_ids=_primary_media_ids(top[_ITEMS]),
+        item_count=len(_list(top[_ITEMS]) or []),
+    )
 
 
 async def read_project(
@@ -1023,15 +1051,12 @@ async def _create_attempt(
             and consent_after is not None
             and consent_after > consent_before
         )
-        # Exit 46 only on Flow's own consent element; any other dialog stays 27 (#1496).
-        raise (UploadConsentRequiredError if consent else MediaUploadRejectedError)(
-            detail=(
-                f"a dialog opened after the portrait was chosen and no {UPLOAD_RPC} request "
-                f"left the page: most likely Flow's one-time upload-terms confirmation "
-                f"(host=migrated)"
-            ),
+        raise blocked_upload(
+            consent,
+            f"a dialog opened after the portrait was chosen and no {UPLOAD_RPC} request "
+            "left the page",
             route=f"batchexecute:{UPLOAD_RPC}",
-            remediation_hint=UPLOAD_TERMS_REMEDIATION,
+            noun="image",
         )
     return got, sent
 

@@ -673,6 +673,24 @@ async def test_not_sent_falls_back_to_menu_once(tmp_path: Path) -> None:
     assert client.upscale_route is Route.UI  # the route taken, not the one planned
 
 
+@pytest.mark.asyncio
+async def test_video_upscale_mint_failure_falls_back_to_menu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.api.recaptcha.TokenMinter.mint", AsyncMock(side_effect=RuntimeError("no page"))
+    )
+    _catalog()
+    flow = _happy()
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path)
+
+    assert flow.count("p0UkFb") == 0
+    menu.assert_awaited_once()
+    assert target.read_bytes() == b"menu-bytes"
+
+
 def _menu_exporting(scale: str) -> AsyncMock:
     """The download menu's default resolution (#1344): reports ``scale`` and returns bytes."""
 

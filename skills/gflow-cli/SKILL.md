@@ -101,8 +101,9 @@ gflow run --config <batch.json> --project ID --resume     # skip rows already on
 # created when --project is omitted, #864): i2i accepts local --ref files, or a captioned
 # image UUID catalogued in the same --project (referenced in place, #995), all five
 # aspects. Images take a character by name (@Name, or --reference-entity with
-# --reference-entity-name; #723). One cross-project or uncatalogued --ref UUID goes by id
-# over direct HTTP with nano2 (#933); other cross-project/uncaptioned UUIDs, an entity id without
+# --reference-entity-name; #723). Cross-project or uncatalogued --ref UUIDs go by id over
+# direct HTTP (#933/#1906: up to 4 with nano2, captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro at
+# 9:16 count 1); other cross-project UUID shapes, an entity id without
 # a name, Imagen 4 (image4), image batch, and characters on t2v/i2v are refused there
 # (exit 36); video r2v takes local --ref files and/or --reference-entity with
 # --reference-entity-name, and a character alone is enough (#723, #1213).

@@ -206,17 +206,10 @@ class DirectHttpTransport(UiAutomationTransport):
         raises ``DirectAttemptEnded(NotSent)``; the retry loop then calls
         :meth:`upload_reference_ui` on a fresh page.
         """
-        if not self._setup_done or self._page is None:
-            msg = "DirectHttpTransport.setup() must be called before upload_reference()"
-            raise RuntimeError(msg)
-        page, profile_dir = self._page, self._profile_dir
-        reason = self._why_not_direct_upload()
-        if reason is not None or profile_dir is None:
-            raise not_sent(reason or "no_profile_dir")
-        tokens = self._source_for(page).for_project(project_id)
-        return await self._run_direct(
-            tokens,
-            lambda: run_direct_upload(
+        return await self._direct_for_project(
+            project_id,
+            "upload_reference",
+            lambda tokens, page, profile_dir: run_direct_upload(
                 tokens=tokens,
                 page=page,
                 profile_dir=profile_dir,
@@ -225,6 +218,23 @@ class DirectHttpTransport(UiAutomationTransport):
                 http_transport=self._http_transport,
             ),
         )
+
+    async def _direct_for_project(
+        self,
+        project_id: str,
+        name: str,
+        run: Callable[[ProjectTokens, Page, Path], Awaitable[_T]],
+    ) -> _T:
+        """Run one project-scoped direct request after its shared transport guards."""
+        if not self._setup_done or self._page is None:
+            msg = f"DirectHttpTransport.setup() must be called before {name}()"
+            raise RuntimeError(msg)
+        page, profile_dir = self._page, self._profile_dir
+        reason = self._why_not_direct_upload()
+        if reason or profile_dir is None:
+            raise not_sent(reason or "no_profile_dir")
+        tokens = self._source_for(page).for_project(project_id)
+        return await self._run_direct(tokens, lambda: run(tokens, page, profile_dir))
 
     async def upload_reference_ui(self, *, project_id: str, path: Path) -> ImageRef | None:
         """The inherited UI upload, for the retry loop's fallback when nothing was sent."""
@@ -331,17 +341,10 @@ class DirectHttpTransport(UiAutomationTransport):
         download menu. 1080p, 720p and the GIF cost 0 credits, so no balance is read; 4K
         (direct by decision, unmeasured) reads no quote: a credit cap routes it to the menu.
         """
-        if not self._setup_done or self._page is None:
-            msg = "DirectHttpTransport.setup() must be called before upscale_video_direct()"
-            raise RuntimeError(msg)
-        page, profile_dir = self._page, self._profile_dir
-        reason = self._why_not_direct_upload()
-        if reason or profile_dir is None:
-            raise not_sent(reason or "no_profile_dir")
-        tokens = self._source_for(page).for_project(project_id)
-        return await self._run_direct(
-            tokens,
-            lambda: run_direct_upscale(
+        return await self._direct_for_project(
+            project_id,
+            "upscale_video_direct",
+            lambda tokens, page, profile_dir: run_direct_upscale(
                 tokens=tokens,
                 page=page,
                 profile_dir=profile_dir,
@@ -366,17 +369,10 @@ class DirectHttpTransport(UiAutomationTransport):
         As :meth:`upscale_video_direct`, every other outcome raises ``DirectAttemptEnded`` for
         the retry loop, whose UI step is the image's download menu.
         """
-        if not self._setup_done or self._page is None:
-            msg = "DirectHttpTransport.setup() must be called before upscale_image_direct()"
-            raise RuntimeError(msg)
-        page, profile_dir = self._page, self._profile_dir
-        reason = self._why_not_direct_upload()
-        if reason or profile_dir is None:
-            raise not_sent(reason or "no_profile_dir")
-        tokens = self._source_for(page).for_project(project_id)
-        return await self._run_direct(
-            tokens,
-            lambda: run_direct_image_upscale(
+        return await self._direct_for_project(
+            project_id,
+            "upscale_image_direct",
+            lambda tokens, page, profile_dir: run_direct_image_upscale(
                 tokens=tokens,
                 page=page,
                 profile_dir=profile_dir,

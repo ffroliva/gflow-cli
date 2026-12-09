@@ -1027,14 +1027,14 @@ def _build_video_media_inputs(
         "docs/REFERENCE_STRATEGIES.md. "
         "On accounts served from flow.google.com, use an existing project and local "
         "reference files. The picker uses @Name or reference_entity_names to find characters. "
-        "A UUID media reference the local catalog records in that same project is referenced in "
-        "place (#995), one from another project or uncatalogued by id with nano2 (#933; an "
-        "unknown id is exit 32). Any other UUID, an entity id with no name (neither in "
-        "reference_entity_names nor from an @Name in the prompt), and image4 "
-        "are not ported to that composer yet and fail before submit; retrying will not "
-        "clear it. On an agent-only "
-        "composer (#799) only text-to-image runs, so reference_images and character "
-        "references fail there too. "
+        "A UUID media reference the local catalog records in that same project is used in place "
+        "(#995; an uncaptioned one only with nano2, alone); others go by id over direct HTTP: up "
+        "to 4 with nano2 (if several: captioned, in-project ones with no local file kept, 9:16, "
+        "count 1), or one with nano2-lite/nano-pro at 9:16, count 1 (#933, #1906; an unknown id is "
+        "exit 32). Any other UUID, an entity id with no name (not in reference_entity_names nor an "
+        "@Name in the prompt), and image4 are not ported to it yet and fail before submit; "
+        "retrying will not clear it. On an agent-only composer (#799) only text-to-image runs, so "
+        "reference_images and character references fail there too. "
         "Measured shapes are sent over direct HTTP with a headless browser that only mints "
         "the reCAPTCHA token; other shapes open a visible browser (browser_visibility "
         "overrides). The result names route, visibility and retried. "
@@ -1066,8 +1066,8 @@ async def gflow_generate_image(
 ) -> dict[str, Any]:
     """Generate an image via Google Flow's Imagen.
 
-    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
-    local image upload: ask the account owner to accept it once in Flow.
+    ``next_action: "consent"`` on a local image upload (exit 46): ask the account owner to accept
+    Flow's upload-rights confirmation. Another dialog: 27, ``none``; already open, ``fix_input``.
 
     Args:
         prompt: The text prompt describing the desired image. Supports ``@AssetName``
@@ -1307,8 +1307,8 @@ async def gflow_generate_video(  # NOSONAR
 ) -> dict[str, Any]:
     """Generate a video via Google Flow's Veo.
 
-    Exit 46 (``next_action: "consent"``) is Flow's one-time upload-rights confirmation on a
-    local image upload: ask the account owner to accept it once in Flow.
+    ``next_action: "consent"`` on a local image upload (exit 46): ask the account owner to accept
+    Flow's upload-rights confirmation. Another dialog: 27, ``none``; already open, ``fix_input``.
 
     Args:
         prompt: The text prompt describing the desired video. Supports ``@CharacterName``

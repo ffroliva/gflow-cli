@@ -1221,12 +1221,15 @@ Options:
 > `--reference-entity` paired with `--reference-entity-name` (#723). `image t2i` and local-file `image i2i` also run on a moved
 > account, and on images a character can be tagged with `@Name` or `--reference-entity`
 > (see [REFERENCE_STRATEGIES § flow.google.com](REFERENCE_STRATEGIES.md#on-flowgooglecom-images-and-video-r2v-723)). An image `--ref <uuid>` is referenced in place, with no upload, when the
-> local catalog records that image in the same `--project` and keeps its Flow caption
-> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)). One image UUID from another project,
-> or one gflow never catalogued, is sent by its media id over direct HTTP with the default
-> `nano2` model and no other reference ([#933](https://github.com/ffroliva/gflow-cli/issues/933));
-> an id Flow does not find on the account exits 32 (`next_action: fix_input`). Any other UUID
-> request, and instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
+> local catalog records that image in the same `--project`
+> ([#995](https://github.com/ffroliva/gflow-cli/issues/995)); one with no stored caption is sent
+> over direct HTTP with the stand-in caption `image`. Image UUIDs from another project, or ones
+> gflow never catalogued, are sent by media id over direct HTTP
+> ([#933](https://github.com/ffroliva/gflow-cli/issues/933)): up to 4 references with the default
+> `nano2` model (captioned, 9:16 and count 1 when there are several), or one with `nano2-lite` or `nano-pro` at 9:16
+> and count 1 ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); an id Flow does not
+> find on the account exits 32 (`next_action: fix_input`). Any other UUID request, and
+> instruction/Imagen-4 image forms, still exit 36. `flow.google.com` forces the migrated composer,
 > `labs.google` switches it off — see [CONFIGURATION § GFLOW_CLI_FLOW_HOST](CONFIGURATION.md#gflow_cli_flow_host).
 
 ```bash
@@ -1318,15 +1321,31 @@ Local frame files follow the [`gflow image upload`](#gflow-image-upload) rules (
 20 MB cap), and a UUID must be catalogued in the same `--project` (exit 36 otherwise, see
 [exit codes](#exit-codes)). Start+end submits were measured with Veo 3.1 Fast and Lite, and with
 Omni 1.2 (which accepts at most 10 s with an end frame); Veo 3.1 Quality uses the same key family
-as Fast but was not run live (#1594). Whether the two frames must share an aspect ratio has not
-been measured (#1603).
+as Fast but was not run live (#1594). On an account Flow served `flow.google.com`, the composer
+accepted a 768×1376 portrait start with a 1376×768 landscape end at `--aspect 9:16`, and two
+768×1376 portrait frames at the same aspect; it showed no warning in either case. A pair of
+portrait frames was also accepted at `--aspect 16:9`, with no warning. On 2026-12-08, the aborted
+`nprQif` bodies carried both media UUIDs, the selected aspect code (1 for portrait, 2 for
+landscape), and a crop tuple for each frame: the mixed-ratio request kept the portrait start at
+`[null, null, 1, 1]` and cropped the landscape end to `[null, 0.341796875, 1, 0.658203125]`; the
+portrait pair at `16:9` used `[0.341796875, null, 0.658203125, 1]` for both frames. Both same-ratio
+portrait frames used `[null, null, 1, 1]`. The bodies were aborted before leaving the browser, so
+Flow's server-side acceptance is unmeasured. Text-to-image has no size option and returned 768×1376 for every portrait it produced. The comparison was completed with two locally
+created and uploaded solid-colour PNGs: a 720×1280 start and a 1080×1920 end. Both bound in
+the project at `--aspect 9:16`; the aborted `nprQif` body carried portrait aspect code `1`
+and `[null, null, 1, 1]` crops for both frames. No warning element was present. The body was
+aborted before leaving the browser, so server-side acceptance remains unmeasured.
 
 Exit codes specific to this surface: **7** — Chrome lost the upload's reply and the
 readback could not prove the upload saved (`RpcResponseUnavailableError`; check the
-project before re-running); **27** — Flow's upload endpoint rejected a
-local frame file (`MediaUploadRejectedError`; try re-encoding, e.g.
-`ffmpeg -i in.jpg -q:v 2 -map_metadata -1 out.jpg`, or reference the asset by
-UUID instead); **9** — on `labs.google`, a frame UUID could not be located in the
+project before re-running); **27** — the upload of a local frame file failed
+(`MediaUploadRejectedError`; follow its `next_action`: `fix_input` means Flow refused the
+file, so try re-encoding, e.g. `ffmpeg -i in.jpg -q:v 2 -map_metadata -1 out.jpg`, or
+reference the asset by UUID, or, when the message says a dialog was already open, close that
+dialog by hand; `reconcile` means Flow may already hold it, so look in the project for the
+`upload="<name>"` the message gives (a copy there is not in the local catalog, so re-running
+is the simple path); `retry` means nothing reached Flow, so re-run; `retry_after` means wait
+out Flow's upload quota or rate limit; `none` means read the dialog Flow opened, #1914); **9** — on `labs.google`, a frame UUID could not be located in the
 project's media picker **and** had no integrity-verified local fallback to upload
 (`TransportTimeoutError`; wrong `--project`, foreign UUID, or the recorded
 local file is missing/changed — since v0.58.0 a reachable verified local file
@@ -2159,7 +2178,14 @@ gflow character create --project <id> --name "Nora" --face-prompt "a calm studio
 There is **no aspect-ratio control** for characters. On the labs path, generated images are
 **downloaded** to local (or cloud) storage; the signed `fifeUrl` is used only at
 download time and never persisted. The result reports the entity id, the bound
-workflow ids, and each saved slot's local path (face, body).
+workflow ids, and each saved slot's local path (face, body). On the labs path (and in
+`gflow movie run`, which creates `identity = "entity"` characters the same way on either host),
+each slot's media id is read from Flow, from flow.google.com's project read when the labs listing
+refuses (#1811). When gflow cannot read a generated slot's media id, the slot shows
+`(not saved)` and the command prints a yellow warning (on stderr with `-o id`); `--json` carries
+it in `warnings` as `{"type": "character_media_unread", "slot", "workflow_id", "message"}`, and
+`movie run` prints it under the character. The image is still bound to the character in Flow;
+only gflow's copy of its media id and the local file are missing.
 
 **Running it twice with the same `--name` creates two characters, not one.** The
 command is not idempotent on name: each successful run mints a fresh entity and spends
@@ -3336,7 +3362,11 @@ that row's position in `prompts` (0-based).
 - **`batch:N` or a local file.** A media id or `reference_entity` in a row is refused
   (exit 11); for those use `gflow image i2i --ref` or `--reference-entity`.
 - **A parent Flow returned without a caption** cannot be found in the composer's `@`
-  picker, so its child is refused (exit 36, "an image Flow returned without a caption").
+  picker. With `nano2`, its child references it over direct HTTP with the stand-in caption
+  `image` ([#1906](https://github.com/ffroliva/gflow-cli/issues/1906)); direct is then its only
+  route, so when direct HTTP cannot start (for example a configured proxy) the row stops with
+  exit 11 naming the cause. With another model the child is refused (exit 36, "an uncaptioned
+  image reference").
 - **Measured on flow.google.com** (2026-10-01). An account served labs takes a different
   driver, which references the image by its media id; that arm has not been observed.
 
@@ -3542,7 +3572,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `24` | `BrowserEngineUnavailableError` | `GFLOW_CLI_BROWSER_ENGINE=patchright` but the engine is not installed | `pip install 'gflow-cli[patchright]'`, or unset `GFLOW_CLI_BROWSER_ENGINE` |
 | `25` | `FlowAgentUiError`    | The profile is on Flow's Agentic UI cohort and the classic media panel is unrecoverable for this operation — **or**, on `flow.google.com`'s agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), the agent did something other than what was asked: a second credit confirmation, more results than requested, or an image turn that made nothing (a video turn that makes nothing ends in exit 9, `TransportTimeoutError`, instead) | On labs this is rare since v0.38.0 (#332): the mode controller reliably recovers agentic→classic, so first retry with `--ui-mode classic`. On the agent-only composer it is `retryable: false` — read `detail` (it may include the agent's last reply), rephrase the prompt, and check the project before re-running a video. See KNOWN_ISSUES |
 | `26` | `MediaAttributionError` | Generated media could not be reliably attributed to this request (issue #281) | Re-run; a dedicated project with fewer pre-existing assets avoids the ambiguity |
-| `27` | `MediaUploadRejectedError` | Flow's upload endpoint refused the input file (`uploadImage` 4xx, issue #287) | Re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`), or reference the asset by its media UUID |
+| `27` | `MediaUploadRejectedError` | An upload of a local file failed: Flow refused the file (`uploadImage` 4xx, issue #287), or on flow.google.com the reply was lost, carried no id gflow can bind, or nothing left the page (#1914) | Follow `next_action`: `fix_input` — re-encode the image (`ffmpeg -q:v 2 -map_metadata -1`) or reference the asset by its media UUID; `reconcile` — look in the project for the `upload="<name>"` the message gives (a copy there is not in the local catalog, so re-running is the simple path); `fix_input` with a dialog named as already open — close it by hand; `retry` — re-run; `retry_after` — wait out Flow's upload quota or rate limit; `none` — a dialog other than Flow's consent element held the upload: read it in Flow and act on it |
 | `46` | `UploadConsentRequiredError` | The upload met Flow's one-time upload-rights confirmation (#1496) | Ask the account owner: for video, `gflow auth accept-upload-terms --profile NAME` in a terminal; for an image, accept it once in Flow |
 | `28` | `UiModeUnavailableError` | The Flow UI arm this command required (`--ui-mode`/`GFLOW_CLI_UI_MODE`; `-i` forces agentic for images; **labs video always requires classic** — no agentic labs video driver exists; an agent-only `flow.google.com` composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)) is routed before this policy and never exits 28) couldn't be reached after a switch attempt; aborted before submitting — no credits spent (issue #299) | Retry (the cohort flaps per load); try another `--profile`; for images you can also relax `GFLOW_CLI_UI_MODE` — for video there is nothing to relax |
 | `29` | `MentionIndexUnavailableError` | An `@mention` was present but the catalog source needed to resolve it (character entities or media assets) failed to load — distinct from an empty index, which is not an error. Also raised on a page served labs for an image character known only by name (#723), since that picker attaches by entity id | Check network connectivity (character source) or `GFLOW_CLI_DB_PATH` / filesystem permissions (media source), then retry. For the by-name character on labs, pass `--reference-entity <id>` |
