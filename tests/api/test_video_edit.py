@@ -712,3 +712,61 @@ def test_edit_request_problem_multi_count_frames_and_bounds() -> None:
         )
         is None
     )
+
+
+def test_json_output_edit_video_result_multi_variant_partial(tmp_path: Path) -> None:
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    out2 = tmp_path / "out_2.mp4"
+    out4 = tmp_path / "out_4.mp4"
+    out2.write_bytes(_MP4_BYTES)
+    out4.write_bytes(_MP4_BYTES)
+    req = EditVideoRequest(prompt="glow", source_video=clip, count=4)
+    v1 = VideoResult(
+        status=VideoStatus(
+            media_id=_MID, status="MEDIA_GENERATION_STATUS_FAILED", error_message="e"
+        ),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    v2 = VideoResult(
+        status=VideoStatus(media_id=_REF1, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=out2,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    v3 = VideoResult(
+        status=VideoStatus(
+            media_id=_PID, status="MEDIA_GENERATION_STATUS_FAILED", error_message="x"
+        ),
+        local_path=None,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    v4 = VideoResult(
+        status=VideoStatus(media_id=_REF2, status="MEDIA_GENERATION_STATUS_SUCCESSFUL"),
+        local_path=out4,
+        project_id=_PID,
+        workflow_id=_WF,
+    )
+    payload = json_output.edit_video_result(
+        command="video edit",
+        request=req,
+        result=VideoResult(
+            status=v2.status,
+            local_path=out2,
+            project_id=_PID,
+            workflow_id=_WF,
+            quoted_credits=20,
+            variants=(v1, v2, v3, v4),
+        ),
+    )
+    assert payload["request"]["count"] == 4
+    assert payload["status"] == "ok"
+    assert payload["requested_count"] == 4
+    assert payload["succeeded_count"] == 2
+    assert payload["failed_count"] == 2
+    assert payload["local_paths"] == [str(out2), str(out4)]
+    assert payload["media_ids"] == [_REF1, _REF2]
+    assert [item["succeeded"] for item in payload["results"]] == [False, True, False, True]
