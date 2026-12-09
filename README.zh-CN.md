@@ -275,7 +275,7 @@ gflow auth login --browser chrome
 | 图片 | Nano Banana 2.1 | `nano2` | 10 张参考图 |
 | 图片 | Nano Banana Pro | `nano-pro` | 10 张参考图 |
 | 图片 | Nano Banana 2 Lite | `nano2-lite` | 3 张参考图 |
-| 图片 | Nano Banana 3 | `nano3` | 3 张参考图 |
+| 图片 | Nano Banana 3 | `nano3` | 14 张参考图 |
 | 图片 | Imagen 4（不在 Flow 自己的菜单中） | `imagen4` | 3 张参考图 |
 
 对于 Flow 将于 2026-12-07 停用的三个模型，请改用 `veo-lite` 或 `omni-1.2`（[已知问题](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)）。

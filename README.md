@@ -236,7 +236,7 @@ For the full 10-minute walkthrough with troubleshooting and multi-account setup,
 | Image | Nano Banana 2.1 | `nano2` | 10 reference images |
 | Image | Nano Banana Pro | `nano-pro` | 10 reference images |
 | Image | Nano Banana 2 Lite | `nano2-lite` | 3 reference images |
-| Image | Nano Banana 3 | `nano3` | 3 reference images |
+| Image | Nano Banana 3 | `nano3` | 14 reference images |
 | Image | Imagen 4 (not in Flow's own menu) | `imagen4` | 3 reference images |
 
 For the three models Flow retires on 2026-12-07, use `veo-lite` or `omni-1.2` instead ([known issue](KNOWN_ISSUES.md#flow-retires-omni-11-flash-veo-31-fast-and-veo-31-quality-on-2026-12-07)).

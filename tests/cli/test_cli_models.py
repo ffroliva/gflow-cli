@@ -28,6 +28,7 @@ def test_models_json_lists_image_and_video() -> None:
     # Caps must agree with the i2i ref-cap feature.
     assert by_img["IMAGEN_3_5"]["ref_cap"] == 3
     assert by_img["NARWHAL"]["ref_cap"] == 10
+    assert by_img["BELUGA_THINKING_MED"]["ref_cap"] == 14
     assert by_img["NARWHAL"]["default"] is True
 
     by_vid = {m["name"]: m for m in data["video"]["models"]}

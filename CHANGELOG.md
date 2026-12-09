@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   image model support ([#1922](https://github.com/ffroliva/gflow-cli/issues/1922)).**
   Adds `Model.BELUGA_THINKING_MED`, the `paper_volcano` `HTrJv` catalog mapping, UI picker
   matchers/selectors (`Nano Banana 3`), `ALLOWED_MODELS` (`nano3`, `nano-3`), `gflow models`,
-  MCP `gflow_generate_image`, and OpenAI `GET /v1/models` (`nano3`, provisional 3-reference
-  cap on `POST /v1/images/edits`). Measured live on `flow.google.com`: 9:16 count-1
+  MCP `gflow_generate_image`, and OpenAI `GET /v1/models` (`nano3`, live-measured
+  14-reference cap on `flow.google.com` where Flow's composer silently drops a 15th on
+  `ogiZ0b` and `gflow` refuses >14 pre-submit, plus 14-image `POST /v1/images/edits`). Measured live on `flow.google.com`: 9:16 count-1
   text-to-image (returned 1530x2720) and one cross-project `--ref` (9:16, count 1) route over
   direct HTTP (`ogiZ0b`), while other aspects, counts above 1, local references, thinking
   levels, and character references route through Flow's UI.

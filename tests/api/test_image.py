@@ -207,7 +207,7 @@ class TestReferenceCap:
         assert reference_cap_for(Model.NARWHAL) == 10
         assert reference_cap_for(Model.GEM_PIX_2) == 10
         assert reference_cap_for(Model.HARBOR_SEAL) == 3
-        assert reference_cap_for(Model.BELUGA_THINKING_MED) == 3
+        assert reference_cap_for(Model.BELUGA_THINKING_MED) == 14
         assert reference_cap_for(Model.IMAGEN_3_5) == 3
 
     def test_at_cap_is_allowed(self) -> None:
@@ -241,9 +241,23 @@ class TestReferenceCap:
         req = GenerateImageRequest(
             prompt="ten refs",
             model=Model.NARWHAL,
+            refs=tuple(ImageRef(f"ref-{i}") for i in range(10)),
+        )
+        assert len(req.refs) == 10
+
+    def test_nano3_allows_fourteen_and_rejects_fifteen(self) -> None:
+        req = GenerateImageRequest(
+            prompt="fourteen refs",
+            model=Model.BELUGA_THINKING_MED,
             refs=tuple(ImageRef(f"ref-{i}") for i in range(MAX_IMAGE_REFERENCES)),
         )
-        assert len(req.refs) == MAX_IMAGE_REFERENCES
+        assert len(req.refs) == 14
+        with pytest.raises(ValueError, match="at most 14"):
+            GenerateImageRequest(
+                prompt="fifteen refs",
+                model=Model.BELUGA_THINKING_MED,
+                refs=tuple(ImageRef(f"ref-{i}") for i in range(15)),
+            )
 
     def test_cap_counts_entities_with_image_refs(self) -> None:
         # Character entities count toward the SAME per-model cap as image refs.

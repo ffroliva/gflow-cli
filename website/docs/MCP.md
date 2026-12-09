@@ -686,7 +686,7 @@ into the project like `gflow image i2i --ref`. `prompt`, `model`, `n`, `size`,
 
 | Field | Accepted |
 |---|---|
-| `image` / `image[]` | required: 1 or more PNG, JPEG, WebP or GIF files, up to the model's reference cap (10 for `nano2` and `nano-pro`, 3 for `nano2-lite`, `nano3` and `image4`), 50 MiB for the whole body (413 above it) |
+| `image` / `image[]` | required: 1 or more PNG, JPEG, WebP or GIF files, up to the model's reference cap (14 for `nano3`, 10 for `nano2` and `nano-pro`, 3 for `nano2-lite` and `image4`), 50 MiB for the whole body (413 above it) |
 | `mask` | 400 `param: "mask"`: Flow redraws the whole image from the prompt and has no inpainting |
 | `size` | absent or `auto` → the aspect nearest the first image's own shape; otherwise as above |
 
