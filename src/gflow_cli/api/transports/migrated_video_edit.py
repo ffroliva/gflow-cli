@@ -42,6 +42,7 @@ from gflow_cli.api.transports._mc_common import (
     SUBMIT_RPCS,
     VIDEO_MODEL_MENU_MATCHERS,
     SubmitWatch,
+    _model_picker_absent,
     _select_resolution,
 )
 from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
@@ -566,14 +567,39 @@ async def _read_label(page: Page, selector: str) -> int | None:
 
 
 async def _apply_main_edit_settings(
-    composer: MigratedComposer, page: Page, request: EditVideoRequest, *, quote: bool
+    composer: MigratedComposer,
+    page: Page,
+    request: EditVideoRequest,
+    *,
+    quote: bool,
+    after_attach: bool = False,
 ) -> int | None:
-    """Apply Main Composer video Ingredients settings; with *quote*, read the settled quote."""
+    """Apply Main Composer video Ingredients settings; with *quote*, read the settled quote.
+
+    *after_attach* is the second pass, run once the source clip and references are attached.
+    On some accounts Flow renders no model picker at that point (nothing matches
+    ``arrow_drop_down`` in the pane), so the model cannot be re-checked there. The first pass
+    has already chosen the model (it reads the picker back only when Flow already had it
+    bound), and the ``jIps6`` request is still checked on the wire for its model family,
+    resolution, aspect and references (:func:`batch_edit_request_problem`): that check is the
+    guard that holds on this path. So a pane with NO picker after attaching is logged and the
+    pass goes on. Every other failure still stops the run: the same drift before attaching, a
+    picker that is present but hidden or misbehaving, and any other refusal.
+    """
     pane = await composer._open_pane(page)
     try:
         await composer._select(page, pane, axis="mode", lig="videocam")
         await composer._select(page, pane, axis="submode", lig=INGREDIENTS_LIGATURE)
-        await composer._select_model(page, pane, request.model)
+        try:
+            await composer._select_model(page, pane, request.model)
+        except UiSelectorDriftError:
+            if not after_attach or not await _model_picker_absent(page, pane):
+                raise
+            log.warning(
+                "migrated_video_edit.model_picker_absent_after_attach",
+                model=request.model.value,
+                note="relying on the pre-attach bind and the jIps6 wire check",
+            )
         if request.aspect is not None:
             await composer._select(page, pane, axis="aspect", lig=ASPECT_LIGATURE[request.aspect])
         if request.resolution is not None:
@@ -739,7 +765,7 @@ async def _prepare_local_edit(
     await _require_prompt(page, MAIN_COMPOSER_SELECTOR, request.prompt)
     # Flow locks the duration to the attached clip: price the request as it will be sent.
     quoted = await _apply_main_edit_settings(
-        composer, page, request, quote=request.max_credits is not None
+        composer, page, request, quote=request.max_credits is not None, after_attach=True
     )
     quoted = enforce_credit_cap(quoted=quoted, max_credits=request.max_credits, route=_CAP_ROUTE)
     await _require_chips(page, selector=VIDEO_CHIP_SELECTOR, count=1, what="source video")
