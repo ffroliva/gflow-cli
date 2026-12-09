@@ -254,6 +254,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`video upscale` with no `--scale` continues in the download menu when Flow refuses both
+  direct 1080p attempts as unusual activity
+  ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).** The run used to stop at
+  exit 10, although on the account measured in #1573 the menu did not list 1080p and a
+  smaller scale was available. The menu now exports 720p, else the 270p GIF, and never sends
+  1080p again; a menu offering neither, or a browser that cannot start for the menu (exit 28
+  or 15), keeps the exit-10 refusal and its cooldown hint, with the menu or launch error as
+  its cause. Nothing is charged by the refused attempts. Errors from the menu after a refused
+  default 1080p (#1344) are now chained to that refusal. An explicit `--scale` keeps the exit-10 refusal and its hint. The MCP
+  tool `gflow_upscale_video` without `scale` behaves the same.
+
 - **The nightly canary names the tests it skipped for want of a project
   ([#1904](https://github.com/ffroliva/gflow-cli/issues/1904)).** A canary scheduled without
   `register_task.ps1 -Project` skipped every project-gated test in its tier each night,
@@ -298,6 +309,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one chip per reference with a two-space text run between them, as Flow's own two-reference
   submit does; a single chip holding every reference was refused by Flow (rpc error 3). No
   release sent such a request, because the route allowed one reference only.
+
 - **`video upscale` no longer exports the pre-extension version of a clip whose catalog row
   predates an extension in Flow, while the project listing is readable, and never spends 4K
   credits on a workflow the listing did not confirm

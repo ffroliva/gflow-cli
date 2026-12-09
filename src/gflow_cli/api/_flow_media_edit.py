@@ -38,6 +38,8 @@ from gflow_cli.errors import (
     ConfigurationError,
     DataStoreError,
     FlowHostMigratedError,
+    GFlowError,
+    UiModeUnavailableError,
     UpscaleUnavailableError,
     WafRejectionError,
     WireFormatError,
@@ -56,7 +58,7 @@ if TYPE_CHECKING:
     from gflow_cli.api.transports.migrated_extend import ExtendOutcome, ExtendStartedCallback
     from gflow_cli.config import Settings
 from gflow_cli.api._flow_generation import GenerationSurface, _dc_replace  # pyright: ignore[reportPrivateUsage]
-from gflow_cli.api._flow_session import JsonObject, _make_instance  # pyright: ignore[reportPrivateUsage]
+from gflow_cli.api._flow_session import JsonObject, RelaunchFailed, _make_instance  # pyright: ignore[reportPrivateUsage]
 
 logger = structlog.get_logger(__name__)
 
@@ -176,6 +178,8 @@ def _is_png_or_jpeg(data: bytes) -> bool:
 
 #: Video download-menu scales measured headless (``_cli_helpers.HEADLESS_UI_SURFACES``).
 _HEADLESS_MENU_SCALES = frozenset({"720p", "270p", "4k"})
+#: The menu's default order after two refused direct 1080p attempts: 1080p is not sent again.
+_AFTER_REFUSAL_SCALES = ("720p", "270p")
 
 
 def _image_refusal_hint(setting: VisibilitySetting) -> str:
@@ -190,7 +194,7 @@ def _image_refusal_hint(setting: VisibilitySetting) -> str:
     return f"{hint}; the second attempt already ran in a headed browser."
 
 
-def _video_refusal_hint(setting: VisibilitySetting, scale: str | None, exported: str) -> str:
+def _video_refusal_hint(setting: VisibilitySetting, exported: str) -> str:
     """Both direct video upscale attempts refused (#1573).
 
     On one account whose download menu did not offer the scale, every ``p0UkFb`` (about 40,
@@ -199,11 +203,10 @@ def _video_refusal_hint(setting: VisibilitySetting, scale: str | None, exported:
     stays ``wait``: on an account that is offered the scale, the cooldown, or a headed retry
     when the retry ran headless, is still what can help.
     """
-    named = f"{exported}, the default scale," if scale is None else exported
     hint = (
         "Both attempts were refused and nothing was charged. On one account whose download "
         "menu did not offer the scale, Flow refused every upscale request this way. Check that "
-        f"the clip's download options in Google Flow offer {named}; if they do, wait for the "
+        f"the clip's download options in Google Flow offer {exported}; if they do, wait for the "
         "30-60 minute cooldown described in docs/ACCOUNT_SAFETY.md before trying again"
     )
     if setting is VisibilitySetting.HEADED:
@@ -620,7 +623,13 @@ class MediaEditSurface(GenerationSurface):
         except Exception as exc:
             await self._raise_with_incident(exc, phase="video_upscale")
 
-    async def _upscale_via_menu(self, project_id: str, media_id: str, scale: str | None) -> bytes:
+    async def _upscale_via_menu(
+        self,
+        project_id: str,
+        media_id: str,
+        scale: str | None,
+        default_scales: tuple[str, ...] | None = None,
+    ) -> bytes:
         """The clip's download menu on a checked-out page (every scale; #1338's exit 22)."""
         from gflow_cli.api.transports.migrated_video_upscale import upscale_video_migrated
 
@@ -630,7 +639,12 @@ class MediaEditSurface(GenerationSurface):
         page = await self._checkout_page()
         try:
             return await upscale_video_migrated(
-                page, project_id=project_id, media_id=media_id, scale=scale, on_scale=exported
+                page,
+                project_id=project_id,
+                media_id=media_id,
+                scale=scale,
+                on_scale=exported,
+                default_scales=default_scales,
             )
         finally:
             self._checkin_page(page)
@@ -644,11 +658,15 @@ class MediaEditSurface(GenerationSurface):
         accepted or rendered, and the menu offers the clip's other scales (with no scale),
         picks the clip's own 720p item, or reads 4K's quote and availability (4K direct is
         unmeasured). An explicit 1080p refusal is final (exit 22, the menu would not list
-        it either). A render that failed after Flow accepted it and an error from the retry
-        loop's own menu step propagate unchanged.
+        it either). With no scale, two refused attempts (exit 10, not charged) also go to the
+        menu (#1911): the account measured in #1573 was refused every ``p0UkFb`` while its
+        menu did not list 1080p, so that menu may pick only 720p or the 270p GIF. A render
+        that failed after Flow accepted it and an error from the retry loop's own menu step
+        propagate unchanged.
         """
         from gflow_cli.api.transports.direct_http._upscale import REFUSED_BEFORE_RENDER
 
+        refusal: GFlowError
         try:
             return await self._upscale_through_retry(project_id, source, scale)
         except UpscaleUnavailableError as exc:
@@ -656,14 +674,47 @@ class MediaEditSurface(GenerationSurface):
                 raise
             if exc.route != REFUSED_BEFORE_RENDER:
                 raise
-            logger.info(
-                "video.upscale_default_falls_back_to_menu",
-                media_id=source.media_id,
-                scale=scale or "default",
-            )
+            refusal = exc
+        except WafRejectionError as exc:
+            refused_twice = exc.charged == "no" and exc.next_action == "wait"
+            if scale is not None or self.upscale_route is Route.UI or not refused_twice:
+                raise
+            refusal = exc
+        return await self._menu_after_refusal(project_id, source.media_id, scale, refusal)
+
+    async def _menu_after_refusal(
+        self, project_id: str, media_id: str, scale: str | None, refusal: GFlowError
+    ) -> bytes:
+        """The download menu after a refused direct upscale; its errors are chained to it.
+
+        After two unusual-activity refusals (#1911) the menu is a best effort for a smaller
+        scale: a UI that cannot start, or a menu with no 720p or 270p, re-raises the refusal
+        with its cooldown hint rather than exit 28 or exit 22.
+        """
+        twice_refused = isinstance(refusal, WafRejectionError)
+        logger.info(
+            "video.upscale_default_falls_back_to_menu",
+            media_id=media_id,
+            scale=scale or "default",
+            reason=refusal.detail,
+        )
+        try:
             await self._relaunch_for_ui(self._menu_setting(scale))
-            self.upscale_route = Route.UI
-            return await self._upscale_via_menu(project_id, source.media_id, scale)
+        except (RelaunchFailed, UiModeUnavailableError) as launch_err:
+            if twice_refused:
+                raise refusal from launch_err
+            raise
+        self.upscale_route = Route.UI
+        try:
+            return await self._upscale_via_menu(
+                project_id, media_id, scale, _AFTER_REFUSAL_SCALES if twice_refused else None
+            )
+        except UpscaleUnavailableError as menu_err:
+            if twice_refused:
+                raise refusal from menu_err
+            raise menu_err from refusal
+        except GFlowError as menu_err:
+            raise menu_err from refusal
 
     def _direct_upscale_source(self, media_id: str, scale: str) -> UpscaleSource | None:
         """The catalogued source for a direct upscale, or ``None`` for the menu.
@@ -705,7 +756,7 @@ class MediaEditSurface(GenerationSurface):
         except WafRejectionError as exc:
             # A post-accept refusal reads reconcile; a refused menu keeps its own hint.
             if exc.next_action == "wait" and self.upscale_route is Route.DIRECT:
-                exc.remediation_hint = _video_refusal_hint(setting, scale, source.scale)
+                exc.remediation_hint = _video_refusal_hint(setting, source.scale)
             raise
 
     def _menu_setting(self, scale: str | None) -> VisibilitySetting:

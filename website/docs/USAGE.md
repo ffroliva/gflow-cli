@@ -626,8 +626,10 @@ Notes:
   menu offering none of the three exits 22, and 4K needs an explicit `--scale 4k`. It is
   planned like 1080p: a catalogued clip tries the direct 1080p first, and if Flow
   refuses that submit (nothing accepted, 0 credits), the download menu continues in the
-  UI's visibility (headed under `auto`). A 1080p render that fails after Flow accepted it is
-  not continued.
+  UI's visibility (headed under `auto`). Two refusals of the direct 1080p as unusual activity
+  (exit 10, not charged) continue in the menu at 720p or the 270p GIF only, never 1080p again;
+  a menu offering neither, or a browser that cannot start for it, keeps the exit-10 refusal (#1911). A 1080p render that fails
+  after Flow accepted it is not continued.
   The file name and `--json` `scale` name the scale exported. An explicit `--scale` is never
   substituted.
 - **No browser for the token-free reads** (#1554): with `GFLOW_CLI_WIRE_READS` on (the default
