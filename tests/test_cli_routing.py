@@ -340,7 +340,6 @@ async def test_movie_run_visibility(
     and the client keeps a UI fallback in that browser (#1554)."""
     from dataclasses import replace
 
-    from gflow_cli import cli_movie
     from gflow_cli.composition import (
         Character,
         ManifestCard,
@@ -349,6 +348,7 @@ async def test_movie_run_visibility(
         StyleSpec,
     )
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -369,11 +369,11 @@ async def test_movie_run_visibility(
         manifest = replace(manifest, scenes=(replace(scene, instructions=scene_cards),))
     factory = _recording_client()
     with (
-        patch.object(cli_movie, "FlowApiClient", factory),
-        patch.object(cli_movie, "OperationRecorder"),
+        patch.object(movie_run, "FlowApiClient", factory),
+        patch.object(movie_run, "OperationRecorder"),
         pytest.raises(_StopError),
     ):
-        await cli_movie._run_movie(  # pyright: ignore[reportPrivateUsage]
+        await movie_run.run_movie(  # pyright: ignore[reportPrivateUsage]
             manifest=manifest,
             state=MovieState(title="T", project="p"),
             state_path=tmp_path / "state.json",
@@ -512,44 +512,46 @@ def test_dotenv_kill_switch_forces_ui_route(
 
 
 def test_t2i_harbor_seal_count4_plans_headed(tmp_path: Path) -> None:
-    """HARBOR_SEAL was measured with count 1 only: ``-n 4`` plans the UI, launched headed."""
+    """HARBOR_SEAL and BELUGA_THINKING_MED were measured with count 1 only: ``-n 4`` plans UI."""
     from gflow_cli.cli import main
 
-    factory = _recording_client()
-    with (
-        patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
-        patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
-        patch("gflow_cli.cli_image.FlowApiClient", factory),
-        patch("gflow_cli.cli_image.OperationRecorder"),
-    ):
-        CliRunner().invoke(
-            main,
-            [
-                *("image", "t2i", "a lighthouse"),
-                *("--model", "nano2-lite", "--aspect", "9:16", "-n", "4"),
-            ],
-        )
-    factory.assert_called_once()
-    assert factory.call_args.kwargs["visibility"] is BrowserVisibility.HEADED
+    for alias in ("nano2-lite", "nano3"):
+        factory = _recording_client()
+        with (
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image.FlowApiClient", factory),
+            patch("gflow_cli.cli_image.OperationRecorder"),
+        ):
+            CliRunner().invoke(
+                main,
+                [
+                    *("image", "t2i", "a lighthouse"),
+                    *("--model", alias, "--aspect", "9:16", "-n", "4"),
+                ],
+            )
+        factory.assert_called_once()
+        assert factory.call_args.kwargs["visibility"] is BrowserVisibility.HEADED
 
 
 def test_batch_row_count4_harbor_seal_plans_ui() -> None:
     """The planned row is the request the batch sends, count included."""
     from gflow_cli.image_batch import BatchPromptItem, planned_row_route
 
-    one = BatchPromptItem(text="a lighthouse", aspect_ratio="9:16", model="nano2-lite")
-    assert planned_row_route(one, None) is Route.DIRECT
-    four = BatchPromptItem(text="a lighthouse", aspect_ratio="9:16", model="nano2-lite", count=4)
-    assert planned_row_route(four, None) is Route.UI
+    for alias in ("nano2-lite", "nano3"):
+        one = BatchPromptItem(text="a lighthouse", aspect_ratio="9:16", model=alias)
+        assert planned_row_route(one, None) is Route.DIRECT
+        four = BatchPromptItem(text="a lighthouse", aspect_ratio="9:16", model=alias, count=4)
+        assert planned_row_route(four, None) is Route.UI
 
 
 @pytest.mark.usefixtures("positive_balance")
 async def test_movie_run_all_direct_clips_launches_headless(tmp_path: Path) -> None:
     """No movie scene reaches a measured key today (a scene carries no resolution), so the
     planner is pinned to direct: the run must launch headless from the planned routes."""
-    from gflow_cli import cli_movie
     from gflow_cli.composition import Scene, StyleSpec
     from gflow_cli.movie_manifest import MovieManifest, MovieState
+    from gflow_cli.services import movie_run
 
     manifest = MovieManifest(
         title="T",
@@ -560,12 +562,12 @@ async def test_movie_run_all_direct_clips_launches_headless(tmp_path: Path) -> N
     )
     factory = _recording_client()
     with (
-        patch.object(cli_movie, "FlowApiClient", factory),
-        patch.object(cli_movie, "OperationRecorder"),
-        patch.object(cli_movie, "_planned_scene_route", return_value=Route.DIRECT),
+        patch.object(movie_run, "FlowApiClient", factory),
+        patch.object(movie_run, "OperationRecorder"),
+        patch.object(movie_run, "_planned_scene_route", return_value=Route.DIRECT),
         pytest.raises(_StopError),
     ):
-        await cli_movie._run_movie(  # pyright: ignore[reportPrivateUsage]
+        await movie_run.run_movie(  # pyright: ignore[reportPrivateUsage]
             manifest=manifest,
             state=MovieState(title="T", project="p"),
             state_path=tmp_path / "state.json",

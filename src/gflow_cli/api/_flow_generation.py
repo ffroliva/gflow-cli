@@ -52,6 +52,7 @@ from gflow_cli.errors import (
     WireFormatError,
 )
 from gflow_cli.paths import adjust_key_extension, looks_like_video
+from gflow_cli.services.model_catalog import resolve_local_catalog
 from gflow_cli.storage import AnyPath, storage_path, write_asset_async
 
 if TYPE_CHECKING:
@@ -296,10 +297,13 @@ class GenerationSurface(WorkspaceSurface):
         2026-10-22, and the app on flow.google.com sends no Bearer to aisandbox-pa.
         """
         from gflow_cli.api.transports import migrated_composer  # noqa: PLC0415
+        from gflow_cli.api.transports._common import record_observed_host  # noqa: PLC0415
 
         page = await self._checkout_page()
         try:
-            return await migrated_composer.read_credits(page)
+            info = await migrated_composer.read_credits(page)
+            record_observed_host(self.profile_dir, getattr(page, "url", None))
+            return info
         finally:
             self._checkin_page(page)
 
@@ -711,6 +715,8 @@ class GenerationSurface(WorkspaceSurface):
     ) -> list[GeneratedImage]:
         """A direct-capable transport, through the refusal retry loop (Task 13)."""
 
+        from gflow_cli.api.transports.direct_http import _route as direct_route  # noqa: PLC0415
+
         def transport() -> DirectImages:
             return cast("DirectImages", self.transport)  # re-read: a relaunch replaces it
 
@@ -730,6 +736,9 @@ class GenerationSurface(WorkspaceSurface):
             ),
             on_checkpoint=on_checkpoint,
             observe=lambda images, retried: [self._observed(i, retried) for i in images],
+            no_ui_fallback=(
+                direct_route.direct_only_refusal if direct_route.direct_only(request) else None
+            ),
         )
 
     async def _drive_image_generation(
@@ -910,7 +919,9 @@ class GenerationSurface(WorkspaceSurface):
         if req.model is not None:
             # #1375: every video route passes here, so this is the one place a model Flow is
             # retiring gets its warning. It never refuses: Flow's menu decides (exit 11).
-            warn_if_retiring(req.model, today=_today())
+            warn_if_retiring(
+                req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
+            )
 
         if project_id is None:
             # #864: as generate_image does. Leaving it to the transport meant the labs
@@ -1055,7 +1066,9 @@ class GenerationSurface(WorkspaceSurface):
             msg = f"transport {type(self.transport).__name__} does not support video editing"
             raise RuntimeError(msg)
         await validate_edit_inputs(req)
-        warn_if_retiring(req.model, today=_today())
+        warn_if_retiring(
+            req.model, today=_today(), resolution=resolve_local_catalog(self.profile_dir)
+        )
         try:
             return await self.transport.edit_video(
                 request=req,

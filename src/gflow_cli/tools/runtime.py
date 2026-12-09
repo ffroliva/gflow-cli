@@ -13,7 +13,12 @@ import structlog
 
 from gflow_cli.config import get_settings
 from gflow_cli.tools.banned import strip_banned_keywords
-from gflow_cli.tools.expander import ExpansionResult, PromptExpander, resolve_model
+from gflow_cli.tools.expander import (
+    FRAME_FAILURE,
+    ExpansionResult,
+    PromptExpander,
+    resolve_model,
+)
 
 if TYPE_CHECKING:
     from gflow_cli.tools.spec import DomainCategory, ToolConfig, ToolSpec
@@ -23,6 +28,20 @@ log = structlog.get_logger(__name__)
 VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".flv", ".wmv"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 DEFAULT_CLAUDE_VIDEO_DIR = "C:/development/github/claude-video"
+MIN_PANELS = 1
+MAX_PANELS = 20
+
+
+def parse_panels_option(value: object) -> int:
+    """Read a whole panel count from a CLI option or a JSON value."""
+    if isinstance(value, str) and "_" not in value:
+        try:
+            value = int(value)
+        except ValueError:
+            pass
+    if isinstance(value, int) and not isinstance(value, bool) and MIN_PANELS <= value <= MAX_PANELS:
+        return value
+    raise ValueError(f"panels must be an integer from {MIN_PANELS} to {MAX_PANELS}.")
 
 
 def _is_url(s: str) -> bool:
@@ -60,21 +79,35 @@ def _get_clean_name(prompt: str) -> str:
         return Path(prompt).stem
 
 
+# Names the medium the rewritten prompt feeds, as a bare label: a tool's own template decides
+# what to do with it (the camera tools key on it). No category (`gflow tools run`) adds nothing.
+_TARGET_LINES: dict[str, str] = {
+    "video": "Target medium: video.",
+    "image": "Target medium: image.",
+}
+
+
 def build_instruction(
     config: ToolConfig,
     style: str | None,
     category: DomainCategory | None = None,
+    *,
+    panels: int | None = None,
 ) -> str:
     # The TOML system_template carries ONLY the formula (no trailing marker);
     # build_instruction appends the user-prompt marker EXACTLY ONCE, after any
     # domain vocabulary — so the domain and no-domain branches never duplicate it.
     # ``category`` gates which same-named domain (image vs video) is selected.
     parts = [config.system_template.rstrip()]
+    if category in _TARGET_LINES:
+        parts.append(_TARGET_LINES[category])
     domain = config.domain(style, category)
     if style is not None and domain is None:
         log.warning("tool_unknown_style", style=style, category=category)
     if domain is not None:
         parts.append(f"Apply this {domain.name} style vocabulary: {domain.vocabulary}")
+    if panels is not None:
+        parts.append(f"Produce exactly {parse_panels_option(panels)} panels.")
     return "\n\n".join(parts) + "\n\nUser prompt: "
 
 
@@ -122,6 +155,9 @@ def _apply_multimodal_reverse_engineering(
     """Attempt multimodal reverse engineering; return result or None to fall through."""
     log.info("multimodal_reverse_engineering_detected", prompt=prompt)
     log.info("engine_inspired_by_claude_video_watch_skill")
+    if not expander.is_configured:
+        # Report it before spending time on frame extraction.
+        return expander.expand_multimodal(prompt, [])
     try:
         if _is_image_file(prompt):
             image_paths: list[str] = [str(Path(prompt).resolve())]
@@ -133,7 +169,7 @@ def _apply_multimodal_reverse_engineering(
 
         result = expander.expand_multimodal(prompt, image_paths)
         if not result.was_expanded:
-            return None
+            return result  # carries why, so an unconfigured LLM stays distinguishable
 
         cleaned, removed = strip_banned_keywords(result.expanded, spec.config.banned_keywords)
         if removed:
@@ -153,7 +189,8 @@ def _apply_tool(
     expander: PromptExpander | None = None,
 ) -> ExpansionResult:
     style = options.get("style")
-    instruction = build_instruction(spec.config, style, category)
+    panels = parse_panels_option(options.get("panels")) if "panels" in options else None
+    instruction = build_instruction(spec.config, style, category, panels=panels)
     if expander is None:
         settings = get_settings()
         api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else None
@@ -168,6 +205,8 @@ def _apply_tool(
             # is what stopped a non-Google gateway from working at all.
             model=resolve_model(spec.config.model, settings.llm_model, settings.llm_base_url),
             system_instruction=instruction,
+            timeout=spec.config.timeout or settings.llm_timeout,
+            max_total_seconds=settings.llm_max_total_seconds,
             max_input_chars=spec.config.max_input_chars,
             max_output_chars=spec.config.max_output_chars,
         )
@@ -184,7 +223,9 @@ def _apply_tool(
         # string and return a confident, useless prompt that still bills a
         # full generation. Degrade to the original instead.
         log.warning("multimodal_reverse_engineering_unavailable", prompt=prompt)
-        return ExpansionResult(original=prompt, expanded=prompt, was_expanded=False)
+        return ExpansionResult(
+            original=prompt, expanded=prompt, was_expanded=False, failure_reason=FRAME_FAILURE
+        )
 
     # 2. Fall back to standard text-only expansion
     result = expander.expand(prompt)

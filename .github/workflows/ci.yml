@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Audit locked dependencies for known CVEs
         # Fails the build on any known advisory. Accept later via: pip-audit --ignore-vuln <GHSA-id>
         #
@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Audit workflows (zizmor)
         # --offline: the online audits need a GH token and reach the network, so
@@ -151,25 +151,41 @@ jobs:
   # first. It is what turns "a dependency published a major bump" from a user
   # bug report into a CI failure.
   resolve-drift:
-    name: Dependency resolution drift (no lockfile)
+    # Two ends of the declared ranges, both without the lockfile. `highest` catches a
+    # newly published major the upper bounds do not exclude; `lowest-direct` installs
+    # every direct dependency at its declared floor, on the oldest supported Python, so
+    # a floor the code no longer runs on fails here. Every other job installs from
+    # uv.lock and cannot see a wrong floor: `click>=8.1.0` stayed declared while the
+    # package needed 8.2 (`click.Choice[str]`), and Dependabot, which only raises
+    # locked versions, never tests a floor either.
+    name: Dependency resolution drift (${{ matrix.resolution }}, no lockfile)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - resolution: highest
+            python: "3.13"
+          - resolution: lowest-direct
+            python: "3.11"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
-        run: uv python install 3.13
+        run: uv python install ${{ matrix.python }}
 
       - name: Install from pyproject ranges (ignore uv.lock)
-        # --upgrade resolves to the newest versions the ranges allow, so a newly
-        # published major that our bounds do not exclude is caught here.
+        env:
+          PYTHON_VERSION: ${{ matrix.python }}
+          RESOLUTION: ${{ matrix.resolution }}
         run: |
-          uv venv
-          uv pip install --upgrade .
+          uv venv --python "$PYTHON_VERSION"
+          uv pip install --upgrade --resolution "$RESOLUTION" .
 
       - name: Smoke-import the MCP surface
         # Import-time failures (deleted modules, moved symbols) surface here.
@@ -218,7 +234,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install ${{ matrix.python-version }}
@@ -308,7 +324,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -338,16 +354,29 @@ jobs:
       # absent, which would make them silently decorative in CI, so every 3.13 shard
       # installs it. No account, no network, no credits.
       # The browser download varied 18-362 s per run uncached (#1335); the cache keys on
-      # uv.lock, so a Playwright bump fetches a fresh browser. `--with-deps` still installs
-      # the system libraries, which the cache does not hold.
+      # uv.lock, so a Playwright bump fetches a fresh browser.
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
 
+      # `--with-deps` fetches ~35 MB of .deb files from the Ubuntu mirror on every job.
+      # That fetch ran at 68-98 kB/s in 11 of 94 jobs (6-9 min instead of ~1 s) and was
+      # the whole CI long tail, so the .deb files are cached too. apt checks each cached
+      # file against the package index and downloads any that no longer match.
+      - name: Cache Chromium system packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-archives
+          key: apt-chromium-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
       - name: Install Chromium (real-DOM fixture tests)
-        run: uv run playwright install chromium --with-deps
+        run: |
+          mkdir -p ~/.cache/apt-archives
+          sudo cp ~/.cache/apt-archives/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          uv run playwright install chromium --with-deps
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/.cache/apt-archives/ {} +
 
       - name: Test shard + coverage
         if: matrix.shard != 'e2e'
@@ -362,6 +391,32 @@ jobs:
       # excluded by pyproject's addopts and no job overrode it, they ran nowhere:
       # a regression of any of those fixes would have gone green. They are the
       # only e2e tests that CAN run here; the other 42 need a logged-in profile.
+      # A sixth, test_no_spend_e2e.py, starts `gflow mcp run` over stdio in no-spend
+      # mode (by --no-spend, #1688, and by a .env file, #1700) with an empty
+      # GFLOW_CLI_HOME: no browser, no profile, no network.
+      # A seventh, test_config_e2e.py, builds the wheel with uv, installs it in a fresh venv and
+      # drives `gflow config` and its MCP resource there (#1726): the package index, no Flow.
+      # An eighth, test_catalog_aliases_e2e.py, runs the `gflow download` and `gflow generations`
+      # aliases through the console script against a seeded catalog in the per-test home (#1195).
+      # A ninth, test_image_aspect_dropdown_bdd.py, serves the image settings pane's aspect dropdown
+      # from a local page and drives the model and aspect pickers against it (#1772).
+      # A tenth, test_closed_page_after_click_bdd.py, serves a composer whose submit button closes
+      # the page, and checks a page closed after the click is not a retryable closed browser (#1761).
+      # The project title readback test intercepts creation and drops the rename reply (#1784).
+      # test_feedback_e2e.py stages an incident bundle with the installed wheel's recorder and drafts
+      # an issue from it through `gflow feedback` and `gflow_feedback` (#1803): no browser, no Flow.
+      # test_name_rule_e2e.py runs the installed wheel with a refused project title and checks it
+      # exits 2 before any Flow request, writing nothing to the gflow home (#1808).
+      # test_tools_truncation_e2e.py runs `gflow tools run` against a loopback OpenAI-compatible stub
+      # whose reply stops at the token limit, and checks it is refused (#1793): no browser, no Flow.
+      # test_mcp_tool_refusal_e2e.py starts a stdio server and checks an unknown prompt tool (or an
+      # option value with a comma, #1841) is
+      # refused with bad-parameter before anything is queued (#1831).
+      # test_promo_dialog_new_project_bdd.py serves a gallery whose bonus-credit promo covers the
+      # New project button, and checks the browser transport closes it and opens the editor (#1866).
+      # test_malformed_tool_file_e2e.py runs the installed wheel with a malformed user tool file and
+      # checks --tool exits 11 with the configuration error, in text and --json (#1844).
+      # It also checks a bad --tool spec exits 2 while parsing, home unchanged (#1846).
       - name: E2E (hermetic subset — route-intercepted, $0, no profile)
         if: matrix.shard == 'e2e'
         run: >
@@ -369,13 +424,25 @@ jobs:
           tests/e2e/test_account_chooser_e2e.py
           tests/e2e/test_blocking_dialog_dismissal_bdd.py
           tests/e2e/test_click_attribution_bdd.py
+          tests/e2e/test_closed_page_after_click_bdd.py
           tests/e2e/test_frame_picker_binding_bdd.py
+          tests/e2e/test_image_aspect_dropdown_bdd.py
           tests/e2e/test_landing_state_diagnosis_bdd.py
+          tests/e2e/test_no_spend_e2e.py
+          tests/e2e/test_config_e2e.py
+          tests/e2e/test_feedback_e2e.py
+          tests/e2e/test_catalog_aliases_e2e.py
+          tests/e2e/test_unconfirmed_project_title_bdd.py
+          tests/e2e/test_name_rule_e2e.py
+          tests/e2e/test_tools_truncation_e2e.py
+          tests/e2e/test_mcp_tool_refusal_e2e.py
+          tests/e2e/test_malformed_tool_file_e2e.py
+          tests/e2e/test_promo_dialog_new_project_bdd.py
           --junitxml=pytest-e2e-hermetic.xml
 
       - name: E2E-count guard (an empty e2e run is not a passing e2e run)
         if: matrix.shard == 'e2e'
-        run: uv run python scripts/ci/check_test_count.py pytest-e2e-hermetic.xml 10
+        run: uv run python scripts/ci/check_test_count.py pytest-e2e-hermetic.xml 20
 
       # `.coverage` is a dotfile, which upload-artifact skips unless told otherwise.
       - name: Upload shard report + coverage data
@@ -414,7 +481,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -440,7 +507,7 @@ jobs:
         run: |
           uv run --no-sync coverage combine shard-0/.coverage shard-1/.coverage shard-2/.coverage
           uv run --no-sync coverage xml -o coverage.xml
-          uv run --no-sync coverage report --format=total
+          uv run --no-sync coverage report --format=total --fail-under=90
 
       # Upload coverage XML so the sonar job can consume it. It must come from the
       # Chromium-installing 3.13 shards: the real-DOM fixture tests skip everywhere
@@ -469,7 +536,8 @@ jobs:
   # OS-specific (msvcrt.locking on Windows vs. fcntl.flock on POSIX) and D1's
   # local Windows-only run left the POSIX fcntl branch reasoned-but-unexecuted
   # (see .superpowers/sdd/task-D1-report.md). Runs the lease unit +
-  # subprocess tests and the OS-specific database permission tests, not the full suite.
+  # subprocess tests, the OS-specific database permission tests and, on macOS, the
+  # #1787 cookie keychain parity test; not the full suite.
   profile-lease-matrix:
     name: ProfileLease (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -488,7 +556,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -510,6 +578,16 @@ jobs:
         # routine test consolidation.
         run: uv run python scripts/ci/check_test_count.py pytest-lease.xml 10
 
+      # #1787: Playwright seals a profile's cookies with the mock keychain on macOS;
+      # gflow's bare Chrome launch must read them back. Hermetic: local server, no account.
+      - name: macOS cookie keychain parity (#1787)
+        if: runner.os == 'macOS'
+        run: uv run python -m pytest tests/auth/test_real_chrome_macos_keychain.py -q -rA --junitxml=pytest-keychain.xml
+
+      - name: Test-count guard (keychain parity ran, not skipped)
+        if: runner.os == 'macOS'
+        run: uv run python scripts/ci/check_test_count.py pytest-keychain.xml 1
+
   # ── Browser-engine contract (#1319) ────────────────────────────────────────
   # patchright 1.61.2 counted 0 for `.last` on a single match, and no job saw it:
   # every other job installs only `--extra dev`, so the patchright case skipped.
@@ -529,7 +607,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -562,7 +640,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.13
@@ -659,7 +737,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         run: uv python install 3.12

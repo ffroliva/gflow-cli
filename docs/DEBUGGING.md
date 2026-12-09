@@ -10,10 +10,11 @@
 | Symptom | First thing to try | Read |
 |---|---|---|
 | Any operational failure (crash, drift, timeout, WAF, lock) | Open the incident bundle path printed with the error | [Automatic incident bundles](#automatic-incident-bundles) |
+| Filing a bug after a failure | `gflow feedback` prints an issue draft and a URL to the prefilled Bug report form, and sends no incident data | [Filing an issue from a bundle](#filing-an-issue-from-a-bundle-gflow-feedback) |
 | `gflow image t2i` hangs ≥ 3 min then fails with `TimeoutError` | Re-run with `--verbose` and grep for `batch_response_seen` | [Listener log keys](#listener--http-layer-debugging) |
 | `aspect_ratio_set_failed` warning then wrong-aspect output | The aspect-tab selector cascade missed; capture a DOM snapshot of the gen-settings panel | [Inspecting Flow's live UI](#inspecting-flows-live-ui) |
 | `UnicodeEncodeError: 'charmap' codec can't encode` on Windows | Set `PYTHONUTF8=1` (PowerShell: `$env:PYTHONUTF8="1"`) before any `gflow` invocation | [Windows console](#windows-console-encoding) |
-| `AuthBrowserRejectedError` / exit 14 | Re-run `gflow auth login` (the `chrome` strategy retries automatically) | [`AUTHENTICATION.md`](AUTHENTICATION.md), `/gflow:known-issues` |
+| `AuthBrowserRejectedError` / exit 14 | Raised only from the internal browser (used when Google Chrome is not installed, or with `--browser internal`): install Chrome, then `gflow auth login --browser chrome` with the same `--profile` | [`AUTHENTICATION.md`](AUTHENTICATION.md), `/gflow:known-issues` |
 | `BrowserSessionClosedError` / exit 15 in a long-lived worker | Recreate the `FlowApiClient` via its async context manager | [Lifecycle errors](#lifecycle--browser-state) |
 | Test suite OOMs / sandbox crashes | Run dirs separately (`tests/api`, `tests/auth tests/cli`, `tests/features`, then the rest with `--ignore`) | [Test suite memory](#test-suite-memory) |
 | New Flow UI label breaks a selector | Add a candidate to `_ASPECT_TAB_CANDIDATES` (or the relevant cascade) and live-verify | [Selector cascades](#selector-cascades) |
@@ -45,7 +46,7 @@ Confirm by checking for `ui_automation.image_mode_entered` in the log; if it
 is missing, the mode switch did not run.  If `image_mode_entered` is present
 but `batch_response_seen` is still missing, the remaining hypothesis is the
 historical UI-flake noted in
-[`LIVE_VERIFICATION_v0.7.0.md`](LIVE_VERIFICATION_v0.7.0.md#open-follow-ups)
+[`LIVE_VERIFICATION_v0.7.0.md`](LIVE_VERIFICATION_v0.7.0.md#open-follow-ups-not-blocking-v070)
 (transient overlay swallowed the arrow-forward click).
 
 **Two extra artifact file names worth searching for in the out dir** when the
@@ -80,6 +81,11 @@ incident bundle** (`GFLOW_CLI_INCIDENT_CAPTURE`, default `true` — see
 The human error output prints the bundle path; `--json` carries it as the
 `error.incident` object; remote surfaces (MCP/HTTP/worker) receive only an
 opaque `{id, capture_status}`.
+
+An error of type `https://gflow-cli.dev/errors/unknown` means gflow could not
+classify the exception. If the error includes an incident ID, use it to find
+the matching local bundle. Check the project in Flow before repeating a generation
+whose billing status is uncertain.
 
 ### Layout
 
@@ -119,7 +125,8 @@ Captured: `FlowAppError` (31), `FlowAgentUiError` (25),
 `UiSelectorDriftError` (23), `FlowAccountChooserError` (38),
 `TransportTimeoutError` (9), `BrowserSessionClosedError` (15),
 `WireFormatError` (7), `WafRejectionError` (10), `NetworkError` (6),
-`MediaUploadRejectedError` (27, [#770](https://github.com/ffroliva/gflow-cli/issues/770)),
+`MediaUploadRejectedError` (27, [#770](https://github.com/ffroliva/gflow-cli/issues/770)) and its
+`UploadConsentRequiredError` (46, [#1496](https://github.com/ffroliva/gflow-cli/issues/1496)),
 unexpected exceptions while a page is alive, and `ProfileLockedError` (11)
 as a **metadata-only** bundle (no Chrome is launched; the local human output
 also shows the recorded lock owner's PID/start-time evidence — advisory
@@ -130,7 +137,8 @@ Never captured: expected `ContentPolicyError`, ordinary `AuthExpiredError`,
 `FlowAccessUnavailableError` is excluded **by falling through** rather than by a named
 exclusion: it is a direct `GFlowError` subclass and is not in `_capture_triggers()`, so
 `should_capture()` returns `False` on its generic-`GFlowError` arm. That is the wanted
-answer — the account has no Flow entitlement, the remediation is a subscription, and a
+answer — the account cannot open Flow (age, country, or a plan some features need), the
+remediation is Google's eligibility page, and a
 DOM dump of Flow's unavailable screen tells nobody anything. If Flow ever renames
 `<flow-pinhole-unavailable-screen>` the class stops firing entirely and the failure
 reverts to `UiSelectorDriftError` (23), which *is* captured — so the evidence path for
@@ -150,6 +158,47 @@ Capture is **observation-only** (it never retries, navigates, or submits)
 and best-effort: the original error, exit code, and traceback always win,
 and a capture problem surfaces only as an `incident.capture_failed` log
 event.
+
+### Filing an issue from a bundle: `gflow feedback`
+
+`gflow feedback` drafts a GitHub issue from the newest complete bundle, or from
+`gflow feedback <incident-id>`. It prints a title, a Markdown body for copy-paste and a URL
+that opens the repository's **Bug report** form, prefilled
+(`https://github.com/ffroliva/gflow-cli/issues/new?template=bug_report.yml&title=...`, one
+query parameter per text field: version, OS, command, expected vs actual, problem
+details; GitHub does not prefill the form's dropdowns, so the Flow host is in the problem
+details and the install method, surface and host are chosen in the form). It sends no incident data, starts no process for the draft and does not open a browser (as with any command, the weekly usage upload may run when telemetry is on and one is due): opening the URL
+shows the form, where everything is reviewed and edited before anything is filed. `--json`
+returns `{status, title, body, url}`; the MCP tool `gflow_feedback` returns the same draft
+and has no parameter that files it. Both spend 0 credits and need no Flow account.
+
+The draft carries allow-listed manifest fields only, and each value is checked against what
+gflow itself writes, not only its shape: a closed enum (OS, provider, host, transport,
+phase), an error class and problem type gflow defines (or a builtin exception class), a
+command path from gflow's own command tree, the incident id format, a PEP 440 version. A
+flag renders only if it is an option of that command; any other flag is dropped. A crash
+fingerprint renders only if every frame names a gflow module and a function or class that
+module defines, or an installed package. A value that fails its check renders `unknown`, so
+a hand-edited manifest cannot carry a prompt, a path, an id or a name into the draft.
+
+| Section | Fields |
+|---|---|
+| Environment | gflow-cli and Python versions, OS family, headless or headed, provider, the Flow host served (`labs`, `flow` or `unknown`) |
+| Failure | the command path and its flag **names** (never values), transport, error class, problem type, exit code, retryable, phase, crash fingerprint, incident id and time |
+
+The exception text never reaches the draft, redacted or not: it can hold a prompt, a local
+path, a project or media id or a character name. Nor do artifacts: attach `ui.json`,
+`network.json` or a screenshot only after reviewing them. The incident id is shown: it is a
+local correlation id that names the bundle on this machine, not a project or media id.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Draft printed |
+| 2 | The incident id is not 1-80 letters, digits, `_` or `-`; nothing was read |
+| 11 | No complete bundle (or none with that id), or `<GFLOW_CLI_HOME>/incidents` is a link, which is not followed. The message names `GFLOW_CLI_INCIDENT_CAPTURE` |
+
+Bundles written before `gflow feedback` existed have no `host` or `flags` field; they render the
+host as `unknown` and say no flags were recorded.
 
 ### Escalation path
 
@@ -258,7 +307,7 @@ First visible-and-clickable wins. Log:
 | `BrowserSessionClosedError` | 15 | Playwright page/context/browser was closed mid-call (translated from `TargetClosedError`) | Recreate `FlowApiClient` via `async with` |
 | `RelaunchFailed` | 15 | The browser could not be relaunched for the refusal retry or a UI fallback; nothing was charged (`charged: "no"`) | Re-run; check that Chrome can start (see [BROWSER_MODES.md](BROWSER_MODES.md)) |
 | `AuthExpiredError` | 3 | Session cookies no longer valid | `gflow auth login --profile <name>` |
-| `AuthBrowserRejectedError` | 14 | Google's sign-in rejected the browser for advertising automation; only the `internal` strategy surfaces it | Re-run `gflow auth login` (default `auto` picks the `chrome` strategy, which retries on a no-automation path) |
+| `AuthBrowserRejectedError` | 14 | Google's sign-in rejected the browser for advertising automation; only the `internal` strategy surfaces it | Install Google Chrome, then `gflow auth login --browser chrome` with the same `--profile`: the `chrome` strategy signs in again on a no-automation path |
 | `AuthLoginTimeoutError` | 12 | User did not finish the OAuth flow in time | Run `gflow auth login` again; raise `GFLOW_CLI_AUTH_LOGIN_TIMEOUT` |
 | `IdentityRecheckPendingError` | 12 | Login ended while Flow was still sending the account to `/about` because Google wants it to "Confirm it's you" (#902) | Run `gflow auth login` again, press the page's main button, and finish Google's check until the Flow app loads |
 | `TransportTimeoutError` | 9 | A single API call exceeded its timeout | Retry; check Flow status. When `retryable` is `false` the submit was already clicked (#1010): check the project in Flow before re-running |

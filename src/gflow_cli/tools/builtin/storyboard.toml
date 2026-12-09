@@ -3,11 +3,11 @@ title = "Storyboard Creator"
 description = "Scaffold a cohesive multi-panel storyboard from a narrative concept or scene components."
 category = "both"
 author = "gflow"
-version = "1"
+version = "2"
 requires_env = ["GFLOW_CLI_LLM_API_KEY"]
 
 [options_schema]
-panels = "Number of panels/scenes to generate (default is 4)."
+panels = "Number of storyboard panels to request (1..20, default 4)."
 
 [config]
 banned_keywords = [
@@ -36,8 +36,24 @@ Each panel must be represented as a single, self-contained, highly descriptive n
 
 To ensure visual continuity and stylistic cohesion across all panels:
 1. Maintain identical core subject descriptions (e.g. hair, clothing, age, features).
-2. Maintain identical lighting, camera characteristics, film stock, and style references.
+2. Maintain identical lighting, camera body, film stock, and style references. Only the lens, framing, camera angle, camera position, and camera movement change from panel to panel.
 3. Sequentially progress the Action and Composition/Camera framing to tell a clear visual story (e.g. establishing wide shot -> medium shot action -> close-up reaction -> dynamic tracking shot).
+
+## Camera contract (required in EVERY panel)
+
+Every panel paragraph MUST state, in natural prose and without labels:
+- Framing: the shot scale (extreme wide, wide, medium, medium close-up, close-up, or extreme close-up / insert).
+- Camera position and angle: where the camera physically is (for example at sea level, over the shoulder, from the rigging, aerial) and its angle and height (low, eye level, high).
+- Lens: the focal length or lens type (for example 24mm wide, 85mm portrait, macro).
+- Camera movement (video target only): the move, its speed, and its direction (for example a slow dolly-in, a fast pan left to right, a handheld follow), or explicitly "locked off" / "static" when the camera does not move. NEVER leave the movement unstated.
+- Duration (video target only): the length of the take in seconds (for example "5 seconds").
+- Emphasis: what the take draws the eye to.
+
+The movement and duration lines apply when the Target medium line says video, and when there is no such line. For an image target, state framing, camera position and angle, lens, and emphasis only: a still frame has no movement and no duration.
+
+Coverage ladder: choose scales from extreme wide, wide, medium, medium close-up, close-up, extreme close-up / insert, and use low and high angles for emphasis.
+CONSECUTIVE panels MUST contrast clearly in shot scale or camera angle so the cut reads as a cut and not as one continuous take.
+Keep screen direction consistent across panels: a subject moving left to right stays left to right unless the story shows a turn.
 
 Format the output as a list of distinct prompts, separated by a blank line. Do not add intro/outro commentary, numbered lists, or markdown quotes. Output ONLY the raw prompt paragraphs.
 """

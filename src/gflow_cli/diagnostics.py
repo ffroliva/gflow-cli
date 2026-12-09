@@ -26,6 +26,8 @@ import sys
 import time
 import uuid
 from collections import deque
+from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -491,7 +493,7 @@ class ListenerBookkeeping:
 _PENDING_MARKER_SCHEMA = "gflow-incident-pending-v1"
 _PENDING_MARKER_CAP_BYTES = 4096
 _CREATE_RETRIES = 3
-_SAFE_INCIDENT_ID_RE = re.compile(r"[\w\-]{1,80}")
+_SAFE_INCIDENT_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}")  # ASCII: \w admits any letter
 _SAFE_ARTIFACT_RE = re.compile(r"[\w\-.]{1,64}(?:/[\w\-.]{1,64})?")
 
 
@@ -692,6 +694,11 @@ class BundleDir:
 # --- correlation, stable events, manifest (design §5.1, §9) ----------------
 
 
+#: The running CLI command's flag names, no values (#1803). ``run_with_handlers`` sets it
+#: beside ``cli_command``; the manifest records it so ``gflow feedback`` can name them.
+CLI_FLAGS: ContextVar[tuple[str, ...] | None] = ContextVar("gflow_cli_flags", default=None)
+
+
 def resolve_correlation_id() -> str:
     """The command's bound correlation id, or a fresh short id when absent.
 
@@ -777,6 +784,8 @@ def build_manifest(
     har_state: str,
     suppressed_count: int,
     fingerprint: str | None = None,
+    host: str | None = None,
+    flags: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """Assemble ``manifest.json`` from an explicit allowlist (§5.1).
 
@@ -814,6 +823,10 @@ def build_manifest(
     }
     if fingerprint is not None:
         manifest["fingerprint"] = fingerprint
+    if host is not None:  # telemetry's closed enum, ``labs`` or ``flow``
+        manifest["host"] = host
+    if flags is not None:
+        manifest["flags"] = list(flags)
     return manifest
 
 
@@ -908,6 +921,7 @@ class _StagedBundle:
     artifact_status: dict[str, str]
     created_utc: str
     fingerprint: str | None = None
+    host: str | None = None  # noted at staging: finalize can run after the run's scope ends
     suppressed: int = 0
     finalized: bool = False
 
@@ -1010,6 +1024,7 @@ class IncidentRecorder:
         # the daemon's per-task rebind); absent → the manifest field stays null.
         bound_command = structlog.contextvars.get_contextvars().get("cli_command")
         self.command: str | None = str(bound_command) if bound_command else None
+        self.flags: tuple[str, ...] | None = CLI_FLAGS.get()
         self.transport: str | None = None
         self._staged: dict[str, _StagedBundle] = {}
         self._lock = asyncio.Lock()
@@ -1337,6 +1352,7 @@ class IncidentRecorder:
 
         from gflow_cli.errors import GFlowError, is_retryable
         from gflow_cli.json_output import exit_code_for
+        from gflow_cli.telemetry import served_host
 
         exc_class = type(exc).__name__
         problem_type = str(getattr(exc, "problem_type", "unexpected"))
@@ -1410,6 +1426,7 @@ class IncidentRecorder:
             artifact_status=status,
             created_utc=created_utc,
             fingerprint=fingerprint,
+            host=served_host(),
         )
 
     @staticmethod
@@ -1535,6 +1552,8 @@ class IncidentRecorder:
             har_state=har_state,
             suppressed_count=staged.suppressed,
             fingerprint=staged.fingerprint,
+            host=staged.host,
+            flags=self.flags,
         )
 
     # Structural validation is module-level (validate_structural_dom) so the
@@ -1733,38 +1752,36 @@ def _candidate(bundle: Path, *, marker_mtime: float = 0.0) -> _RetentionCandidat
     )
 
 
-def _valid_manifest(bundle: Path) -> bool:
-    """Bounded parse + exact schema/artifact-set validation (S37)."""
+def _valid_manifest(bundle: Path) -> dict[str, object] | None:
+    """Bounded parse + exact schema/artifact-set validation (S37); the parsed manifest, or None."""
     manifest = bundle / "manifest.json"
     try:
         st = os.lstat(manifest)
     except OSError:
-        return False
+        return None
     if stat_module.S_ISLNK(st.st_mode) or st.st_size > _MANIFEST_PARSE_CAP_BYTES:
-        return False
+        return None
     try:
         parsed: object = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
-    if (
-        not isinstance(parsed, dict)
-        or cast("dict[str, object]", parsed).get("schema") != "gflow-incident-v1"
-    ):
-        return False
+        return None
+    document = cast("dict[str, object]", parsed) if isinstance(parsed, dict) else {}
+    if document.get("schema") != "gflow-incident-v1":
+        return None
     # Exact artifact universe: any unknown entry → not ours → untouched.
     try:
         for entry in bundle.iterdir():
             if entry.is_dir():
                 if entry.name != "sensitive" or _is_reparse_point(entry):
-                    return False
+                    return None
                 for sub in entry.iterdir():
                     if not sub.is_file() or sub.name not in _ALLOWED_SENSITIVE_FILES:
-                        return False
+                        return None
             elif entry.name not in _ALLOWED_TOP_FILES:
-                return False
+                return None
     except OSError:
-        return False
-    return True
+        return None
+    return document
 
 
 def _safe_delete_bundle(bundle: Path, root_resolved: Path) -> int:

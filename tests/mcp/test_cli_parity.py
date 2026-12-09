@@ -56,10 +56,13 @@ from tests.mcp._cli_tree import cli_leaves
 # parameter selects the behaviour (e.g. gflow_generate_video's ``mode``).
 CLI_TO_MCP: dict[str, str] = {
     "audio narrate": "gflow_narrate",
+    "voice tts": "gflow_voice_tts",
+    "audio generate": "gflow_generate_audio",
+    "movie run": "gflow_movie_run",
     "character list": "gflow_character_list",
     "character voices": "gflow_character_voices",
     "character show": "gflow_character_show",
-    "character create": "gflow_character_create",  # the file-built (--image) path
+    "character create": "gflow_character_create",
     "credits user": "gflow_get_credits",
     "credits list": "gflow_get_credits",
     "image t2i": "gflow_generate_image",
@@ -85,6 +88,7 @@ CLI_TO_MCP: dict[str, str] = {
     # recover an asset the user already paid for. An agent whose generation died at the
     # download is stranded exactly as a CLI user is, so this one is NOT exempt (#865).
     "data download": "gflow_download_media",
+    "data media": "gflow_check_media",
     "data stats": "gflow_usage_stats",
     "image upscale": "gflow_upscale_image",
     "video upscale": "gflow_upscale_video",
@@ -98,6 +102,7 @@ CLI_TO_MCP: dict[str, str] = {
     "instructions toggle-mode": "gflow_instructions_toggle_mode",
     "media trash": "gflow_media_trash",
     "media restore": "gflow_media_restore",
+    "feedback": "gflow_feedback",  # draft only; neither surface can file the issue (#1803)
 }
 
 # CLI leaf → reason it deliberately has NO MCP surface. "not yet ported"
@@ -114,11 +119,30 @@ _MCP_EXEMPT: dict[str, str] = {
     # Not a gap: the twin is a resource, not a tool (a document an agent reads before
     # planning, like gflow://docs/*). tests/mcp/test_capabilities.py holds the two
     # surfaces to the same JSON document (#1197).
-    "capabilities": "twin is the MCP resource capabilities://self (same document, #1197)",
+    "capabilities": (
+        "twin is the MCP resources capabilities://self and capabilities://self/{profile} "
+        "(same document, #1197, #1212)"
+    ),
+    "config list": "twin is the MCP resource gflow://config",
+    "config get": "twin is the MCP resource gflow://config",
+    "config path": "twin is the MCP resource gflow://config",
+    "config set": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config set` (#1726)"
+    ),
+    "config unset": (
+        "an agent must not change the operator's spending caps, credentials or browser "
+        "visibility; the operator runs `gflow config unset` (#1726)"
+    ),
     "auth": "interactive session management — needs a human browser login flow",
     "auth list": "interactive session management",
     "auth login": "interactive session management",
     "auth logout": "interactive session management",
+    # #1496: the rights affirmation is the account owner's and needs a terminal; an MCP
+    # client (or an elicitation it answers) cannot prove the owner gave it.
+    "auth accept-upload-terms": (
+        "the rights affirmation is the account owner's and needs a terminal (#1496)"
+    ),
     # Not interactive, but an agent reaches the renewal where it pays off: an expired
     # session surfaces as a credits failure, and gflow_get_credits(refresh=true) renews
     # it with the same `auth/renew.py`. Revisit if an agent needs to renew without a
@@ -136,22 +160,16 @@ _MCP_EXEMPT: dict[str, str] = {
     ),
     "run": "image-batch config runner (rows, batch:N and local-file refs) — not yet ported",
     "character rm": (
-        "irreversible deletion of a user-owned Flow entity — deliberately CLI-only, "
-        "same rule as `data prune`/`data errors prune`. The CLI gates it behind a "
-        "confirmation prompt that has no MCP equivalent, so an agent cannot take "
-        "informed consent on the user's behalf (the #481 shape). Note it is FREE, "
-        "so cost is NOT the reason — irreversibility is"
+        "project character removal is CLI-only. The labs route is irreversible, "
+        "and the interactive CLI confirmation has no MCP equivalent"
     ),
-    # Deferred with a named shape, not a policy exclusion (#861). The consumer that
-    # filed #861 IS an agent, so "agents do not need it" would be false. What is true is
-    # that documentation is not a tool call: MCP models documents as *resources*, and
-    # wrapping `docs --search` as a tool would hand an agent a second, worse way to read
-    # the same prose its tool descriptions already carry. The upgrade path is a resources
-    # provider over `gflow_cli.docs_catalog` — which is why every decision in that module
-    # is Click-free and returns data.
+    # Not a gap: MCP models documentation as resources rather than a tool (#861, #1604, #1685).
+    # `gflow://docs` lists the topic index, `gflow://docs/{topic}` serves each page, and
+    # `gflow://docs/{topic}/{section}` serves one `##` section (split in `gflow_cli.mcp.resources`);
+    # `gflow docs --search` stays CLI-only.
     "docs": (
-        "read-only local documentation; the MCP shape for prose is a resources "
-        "provider over docs_catalog, not a tool — deferred, not excluded (#861)"
+        "twin is the MCP resources gflow://docs, gflow://docs/{topic}, and "
+        "gflow://docs/{topic}/{section} (--search stays CLI-only, #1604, #1685)"
     ),
     "data errors export": "local catalog maintenance — deliberately CLI-only (#345)",
     "data errors prune": "destructive local retention — deliberately CLI-only (#345)",
@@ -159,9 +177,12 @@ _MCP_EXEMPT: dict[str, str] = {
     "data list images": "local catalog maintenance — not yet ported",
     "data list profiles": "local catalog maintenance — not yet ported",
     "data list videos": "local catalog maintenance — not yet ported",
-    "data media": "local catalog maintenance — not yet ported",
     "data prune": "destructive local cleanup — deliberately CLI-only",
-    "data sync": "browser-driving reconciliation; MCP exposure deferred (#543)",
+    "data sync": (
+        "local catalog reconciliation, not yet ported like the other data commands: on "
+        "flow.google.com direct paged UpteDb title reads (#1799) and one Zzl0ze read per "
+        "nameless project (#1815), on labs a browser-driving listing read (#543)"
+    ),
     "telemetry status": "same state and report returned by gflow_usage_stats",
     "telemetry show": "same state and report returned by gflow_usage_stats",
     "telemetry on": "a person's choice about their own machine; an agent should not change it",
@@ -178,8 +199,10 @@ _MCP_EXEMPT: dict[str, str] = {
         "a second door to the same maseQ write (#1200)"
     ),
     "video chain": "chain pipeline — not yet ported",
-    "movie run": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
-    "movie template": "movie pipeline — not yet ported (skills-audit Task 7 backlog)",
+    "movie template": (
+        "writes a starter movie.toml locally; an MCP caller reads the manifest format at "
+        "gflow://docs/movie and passes the manifest to gflow_movie_run"
+    ),
     "project create": "project management — not yet ported",
     "project rename": "project management — not yet ported",
     "project show": "project management — not yet ported",
@@ -205,8 +228,8 @@ def _command(path: str) -> click.Command:
 #: and the tool does not. The --no-spend gate must keep the tool.
 _FREE_TWIN_OF_A_SPENDING_LEAF: dict[str, str] = {
     "character create": (
-        "the tool mirrors only --image, which generates nothing; --face-prompt generation "
-        "stays CLI-only (GAP #691)"
+        "--image generates nothing; face_prompt spends image quota, never credits, and the "
+        "tool refuses it itself under --no-spend, so the gate keeps the free file path (#1587)"
     ),
 }
 
@@ -338,10 +361,15 @@ _PARAM_ALIASES: dict[str, str] = {
 _LEAF_PARAM_ALIASES: dict[str, str] = {
     # The CLI takes N prompts for a chained run; the tool drives one segment, one prompt.
     "video extend:prompts": "prompt",
+    # --continue-on-error/--fail-fast is one switch; the tool names its fail-fast side.
+    "movie run:continue_on_error": "fail_fast",
+    "movie run:out_dir_override": "out_dir",
 }
 
 _OPTION_EXEMPT: dict[str, str] = {
+    "data media:check": "gflow_check_media always performs the check, so it needs no flag",
     "audio narrate:text_file": "reads a local file; the tool takes the text directly",
+    "voice tts:text_file": "reads a local file; the tool takes the text directly",
     "image t2i:prompts": "multi-prompt fan-out is a batch concern; `image batch` is exempt too",
     "image t2i:continue_on_error": "batch-only semantics — see `image t2i:prompts`",
     "image generate:prompts": "resolves to `image t2i`; same reason as `image t2i:prompts`",
@@ -366,11 +394,13 @@ _OPTION_EXEMPT: dict[str, str] = {
     "video extend:seed": "a fixed seed is not ported to flow.google.com yet",
     "video extend:yes": "CLI interactive cost-confirmation bypass; MCP tools are non-interactive",
     "video extend:dry_run": "CLI plan-preview flag; MCP tools execute or return validation errors",
-    "character create:face_prompt": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:body_prompt": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:model": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:format_prompt": "GAP #691 — prompt-generated create not ported over MCP",
-    "character create:locale": "GAP #691 — prompt-generated create not ported over MCP",
+    # Nano Banana Pro is not offered by the live migrated character editor, so the CLI
+    # refuses the option before generation; an MCP parameter would repeat that refusal.
+    "character create:model": "Nano Banana Pro is not offered by the measured migrated "
+    "character editor; the CLI refuses nanopro before generation (#1908)",
+    "movie run:dry_run": "prints a plan to the terminal; an MCP caller reads the manifest itself",
+    "movie run:stitch": "a local ffmpeg preview, not a deliverable; join clips with video assemble",
+    "movie run:no_max_credits": "gflow_movie_run requires a cap for the whole run (#1459)",
 }
 
 
@@ -436,3 +466,32 @@ def test_every_recorded_gap_carries_an_issue() -> None:
         k for k, why in _OPTION_EXEMPT.items() if "GAP" in why and not re.search(r"#\d+", why)
     ]
     assert not untracked, f"GAP exemptions with no tracking issue: {untracked}"
+
+
+#: #1808: entry points that create or rename a project or character through a parameter
+#: other than ``project_name`` (every ``project_name`` is found by name).
+_NAME_RULE_LEAVES = {"project create", "project rename", "character create", "movie run"}
+_NAME_RULE_TOOLS = {"gflow_character_create", "gflow_movie_run"}
+
+
+def test_every_value_that_names_a_new_project_or_character_obeys_the_name_rule(
+    mcp_server: Any,
+) -> None:
+    """Each such CLI leaf and MCP tool is exercised with a refused value, through its surface.
+
+    The surface tests assert exit 2 and ``bad-parameter`` (CLI) and the MCP envelope, so a
+    leaf or tool listed here is proven to call the rule; one missing here is unchecked.
+    """
+    from tests.cli.test_name_rule_surfaces import _SURFACES as CLI_CHECKED
+    from tests.mcp.test_name_rule_tools import SURFACES as MCP_CHECKED
+
+    leaves = {
+        leaf for leaf in _cli_leaves() if "project_name" in _leaf_params(leaf)
+    } | _NAME_RULE_LEAVES
+    tools = {
+        name
+        for name, registered in mcp_server._tool_manager._tools.items()
+        if "project_name" in _tool_params(registered.fn)
+    } | _NAME_RULE_TOOLS
+    assert sorted(leaves - set(CLI_CHECKED)) == [], "add these to test_name_rule_surfaces.py"
+    assert sorted(tools - set(MCP_CHECKED)) == [], "add these to test_name_rule_tools.py"

@@ -15,6 +15,8 @@ from gflow_cli._cli_helpers import (
     _resolve_profile,
     _validate_project_id,
     apply_tool_option,
+    attach_result_warnings,
+    ensure_project,
     no_max_credits_option,
     out_file_option,
     output_format_option,
@@ -90,13 +92,12 @@ async def _edit_and_report(
         console.print("[dim]Editing video — this takes ~2 minutes…[/dim]")
     recorder = OperationRecorder.open(settings)
     started_media_ids: list[str] = []
+    title_warnings: list[dict[str, str]] = []  # #1804
     try:
         async with FlowApiClient(profile_dir=profile_dir, out_dir=out_dir) as client:
-            if project_id is None:
-                created = await client.create_project(
-                    title=project_name or slugify_project_name(request.prompt)
-                )
-                project_id = created.project_id
+            project_id, title_warnings = await ensure_project(
+                client, project_id, project_name or slugify_project_name(request.prompt)
+            )
 
             def on_started(started: VideoStarted) -> None:
                 started_media_ids.append(started.media_id)
@@ -130,6 +131,7 @@ async def _edit_and_report(
             ),
         )
     except Exception as exc:
+        attach_result_warnings(exc, title_warnings)  # #1804: the error output reports it
         record_failed_operation_safe(
             recorder,
             logger=logger,
@@ -155,6 +157,7 @@ async def _edit_and_report(
         console,
         noun="Video edit",
         build=json_output.edit_video_result,
+        warnings=title_warnings,
     )
 
 
@@ -196,7 +199,7 @@ async def _edit_and_report(
     help="Refuse before submit if Flow's quote exceeds this cap (default: GFLOW_CLI_MAX_CREDITS).",
 )
 @no_max_credits_option
-@tool_option
+@tool_option("video")
 @click.option(
     "--project",
     "project_id",

@@ -184,7 +184,7 @@ def _preflight_extend_inputs(
         "Drives Flow's Extend control in a headless browser by default; browser_visibility "
         "'headed' shows the window (so does the server's GFLOW_CLI_TRANSPORT=ui_automation). "
         "Spends video credits; returns the local file path to the extended clip, with route "
-        "('ui'), visibility and retried."
+        "('ui'), visibility and retried; warnings may carry project_title_unconfirmed."
     ),
 )
 @common._guarded  # pyright: ignore[reportPrivateUsage]
@@ -202,7 +202,14 @@ async def gflow_extend_video(  # noqa: PLR0913
     wait: common._WaitParam = True,  # pyright: ignore[reportPrivateUsage]
     browser_visibility: common.BrowserVisibilityParam = None,
 ) -> dict[str, Any]:
-    """Continue a local video file or Flow clip UUID by one segment on flow.google.com."""
+    """Continue a local video file or Flow clip UUID by one segment on flow.google.com.
+
+    Flow's upload-rights confirmation (exit 46) returns ``next_action: "consent"`` (another
+    dialog is 27, ``none``; one already open, ``fix_input``): for the source video, ask the
+    account owner to run ``gflow auth accept-upload-terms`` in a terminal (never run it
+    yourself); for a reference image, ask them to accept it once in Flow. The error's
+    ``remediation_hint`` names which.
+    """
     checked, pre_err = _preflight_extend_inputs(
         source=source,
         prompt=prompt,

@@ -12,6 +12,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import PurePath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
@@ -103,6 +104,14 @@ EDIT_SUPPORTED_MODELS: frozenset[VideoModel] = frozenset(
 #: Measured live at $0 (2026-11-24): the UI allows attaching >5 images with no warning,
 #: but Flow's ``jIps6`` request silently truncates ``entry[8]`` to 5 images.
 MAX_EDIT_REFERENCE_IMAGES = 5
+#: Video containers Flow's uploader accepts (its file input ``accept`` list). r2v refuses
+#: a ``--ref`` with one of these suffixes and names ``gflow video edit`` instead (#1540).
+VIDEO_FILE_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".3gp", ".avi"})
+
+
+def is_video_file(path: str | Path) -> bool:
+    """True when ``path`` names a video container Flow's uploader accepts."""
+    return PurePath(path).suffix.lower() in VIDEO_FILE_EXTENSIONS
 
 
 # Module-level alias map — friendly CLI strings -> VideoModel. Hoisted out of
@@ -113,8 +122,9 @@ _VIDEO_MODEL_FROM_CLI: dict[str, VideoModel] = {
     "omni_1.2_flash": VideoModel.OMNI_1_2_FLASH,
     "omni_1_2_flash": VideoModel.OMNI_1_2_FLASH,
     "omni_1.2": VideoModel.OMNI_1_2_FLASH,
-    "omni": VideoModel.OMNI_FLASH,
-    "flash": VideoModel.OMNI_FLASH,
+    # Short aliases follow the current Omni: Flow retires Omni 1.1 Flash on 2026-12-07 (#1379).
+    "omni": VideoModel.OMNI_1_2_FLASH,
+    "flash": VideoModel.OMNI_1_2_FLASH,
     "veo_3_1_lite": VideoModel.VEO_3_1_LITE,
     "veo_lite": VideoModel.VEO_3_1_LITE,
     "lite": VideoModel.VEO_3_1_LITE,
@@ -679,6 +689,31 @@ class VideoResult:
     def route(self) -> str:
         """``"direct"`` when the clip was submitted over direct HTTP, else ``"ui"``."""
         return "direct" if self.transport == "direct_http" else "ui"
+
+
+def raise_if_video_failed(result: VideoResult, flow_media_id: str | None) -> None:
+    """Raise a reconcile-marked FlowApiError when Flow accepted then failed the job."""
+    if result.status.succeeded:
+        return
+    from gflow_cli.errors import FlowApiError  # noqa: PLC0415 - keep the api layer light
+
+    reasons = (
+        ", ".join(result.status.failure_reasons)
+        if result.status.failure_reasons
+        else result.status.error_message or "Unknown reason"
+    )
+    raise FlowApiError(
+        f"Video generation failed: {reasons}",
+        # #1201: Flow took the submit; same answer as CLI video_result.
+        next_action="reconcile",
+        operation_id=flow_media_id or None,
+        # Not the class's "retry the API call": Flow may have billed it.
+        remediation_hint=(
+            "Flow took this job and then reported it failed, so it may "
+            "have charged for it. Check the project on Flow before "
+            "running it again."
+        ),
+    )
 
 
 # Callback type: invoked by the transport the moment a media_id becomes known,

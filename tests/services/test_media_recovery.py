@@ -16,9 +16,16 @@ import pytest
 
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
-from gflow_cli.errors import ConfigurationError, DataStoreError
+from gflow_cli.errors import (
+    AuthExpiredError,
+    AuthMissingError,
+    ConfigurationError,
+    DataStoreError,
+    WireFormatError,
+)
 from gflow_cli.services.media_recovery import (
     DownloadedMedia,
+    check_media,
     download_media,
     record_local_file,
     resolve_asset,
@@ -131,7 +138,7 @@ class TestDownloadMedia:
         def _boom(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
             raise AssertionError("a browser was launched for an unroutable row")
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", _boom)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", _boom)
 
         with pytest.raises(DataStoreError, match="no project id"):
             await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
@@ -151,7 +158,7 @@ class TestDownloadMedia:
         def _boom(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
             raise AssertionError("a browser was launched for an image media id")
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", _boom)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", _boom)
 
         with pytest.raises(ConfigurationError, match="video") as excinfo:
             await download_media(media_id="img-media-alice-0-0", profile="alice", out_dir=None)
@@ -188,7 +195,7 @@ class TestDownloadMedia:
         def _boom(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
             raise AssertionError("the MCP twin launched a browser for an image")
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", _boom)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", _boom)
 
         result = await mcp_tools.gflow_download_media(
             media_id="img-media-alice-0-0", profile="alice"
@@ -231,7 +238,7 @@ class TestDownloadMedia:
                 bytes=len(MP4),
             )
 
-        monkeypatch.setattr("gflow_cli._cli_helpers._make_provider_dir", lambda _n: tmp_path)
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
         monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", lambda **_k: _Client())
         monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _fake_recover)
 
@@ -250,3 +257,330 @@ class TestDownloadMedia:
             after = DataRepository(store).get_asset_by_flow_media_id("alice", "vid-media-alice-0")
         assert after is not None
         assert written in [f.path for f in after.local_files]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_download_is_an_uncharged_retry_1810(
+        self, catalog: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The byte check shared with billed fetches says ``maybe`` / ``reconcile``; here it
+        fails a free recovery of a clip already billed, so nothing new is charged."""
+        from gflow_cli.api.transports.migrated_recover import (
+            _verify,  # pyright: ignore[reportPrivateUsage]
+        )
+
+        async def _not_an_mp4(_page: Any, **kwargs: Any) -> None:
+            _verify(b"<!DOCTYPE html>", expected=None, media_id=kwargs["media_id"])
+
+        monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
+        monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
+        monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _not_an_mp4)
+
+        with pytest.raises(WireFormatError) as exc:
+            await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
+
+        problem = exc.value.to_problem_details()
+        assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+        assert "simpler prompt" not in problem.get("remediation_hint", "")
+
+
+class _Client:
+    """Stands in for ``FlowApiClient``: the page is never touched by the stubs."""
+
+    page = object()
+    opened = 0
+
+    def __init__(self, **_kw: Any) -> None:
+        _Client.opened += 1
+
+    async def __aenter__(self) -> _Client:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+def _flow_record(status: int, *, error: tuple[int, str] | None = None) -> Any:
+    from gflow_cli.api.transports.batchexecute import GenerationRecord
+
+    return GenerationRecord(
+        workflow_id="wf-1",
+        project_id="flow-proj-alice-000",
+        media_id="vid-media-alice-0",
+        status=status,
+        error_code=error[0] if error else None,
+        error_message=error[1] if error else None,
+    )
+
+
+@pytest.fixture
+def flow_answers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Any]:
+    """Stub the browser half: ``read_clip_record`` answers with the first queued value."""
+    answers: list[Any] = []
+
+    async def _read(_page: Any, **kwargs: Any) -> Any:
+        assert kwargs["project_id"] == "flow-proj-alice-000"
+        answer = answers.pop(0)
+        if callable(answer):
+            answer = answer()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def _never(*_a: Any, **_k: Any) -> None:  # pragma: no cover - must not run
+        raise AssertionError("the check downloaded the clip")
+
+    _Client.opened = 0
+    monkeypatch.setattr("gflow_cli.services.media_recovery._session_dir", lambda _n: tmp_path)
+    monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
+    monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.read_clip_record", _read)
+    monkeypatch.setattr("gflow_cli.api.transports.migrated_recover.recover_clip", _never)
+    monkeypatch.setattr("gflow_cli.api.transports.migrated_recover._fetch_verified", _never)
+    return answers
+
+
+def _set_asset_status(catalog: Path, status: str, media_id: str = "vid-media-alice-0") -> None:
+    with DataStore.open(catalog) as store:
+        store.conn.execute(
+            "UPDATE assets SET status = ? WHERE flow_media_id = ?", (status, media_id)
+        )
+        store.conn.commit()
+
+
+def _set_operation_status(catalog: Path, status: str) -> None:
+    with DataStore.open(catalog) as store:
+        store.conn.execute(
+            "UPDATE operations SET status = ? WHERE id IN ("
+            " SELECT oa.operation_id FROM operation_assets oa"
+            " JOIN assets a ON a.id = oa.asset_id WHERE a.flow_media_id = ?)",
+            (status, "vid-media-alice-0"),
+        )
+        store.conn.commit()
+
+
+class TestCheckMedia:
+    """#897: `--check` answers from Flow's own `as29s` record, the download's oracle."""
+
+    @pytest.mark.parametrize(
+        ("record", "state"),
+        [
+            (3, "generated"),
+            (2, "still_running"),
+            (6, "still_running"),
+            (None, "not_found_on_flow"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_the_state_is_flows_record_not_the_catalog_897(
+        self, catalog: Path, flow_answers: list[Any], record: int | None, state: str
+    ) -> None:
+        """Finding 1: the catalog row says `ready`; only Flow's record decides the state."""
+        flow_answers.append(None if record is None else _flow_record(record))
+
+        result = await check_media(media_id="vid-media-alice-0", profile=None)
+
+        assert result.state == state
+        assert result.flow_status == record
+        assert result.profile_name == "alice"
+        assert result.project_id == "flow-proj-alice-000"
+        assert _Client.opened == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failed_record_reports_flows_failure_message_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(_flow_record(4, error=(13, "Generation job failed")))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.state == "failed"
+        assert result.failure_message == (
+            "Flow failed the generation (code 13): Generation job failed"
+        )
+        assert result.as_dict()["failure_message"] == result.failure_message
+
+    @pytest.mark.asyncio
+    async def test_a_pending_row_whose_operation_failed_is_not_still_running_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        """Finding 2: a failure marks the OPERATION failed and leaves the asset pending."""
+        _set_asset_status(catalog, "pending")
+        _set_operation_status(catalog, "failed")
+        flow_answers.append(None)
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == "failed"
+        assert result.catalog_status == "pending"
+
+    @pytest.mark.parametrize("has_local_file", [False, True])
+    @pytest.mark.asyncio
+    async def test_successful_clip_wins_over_failed_download_operation_896(
+        self,
+        catalog: Path,
+        flow_answers: list[Any],
+        tmp_path: Path,
+        has_local_file: bool,
+    ) -> None:
+        _set_asset_status(catalog, "MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        _set_operation_status(catalog, "failed")
+        if has_local_file:
+            asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+            written = tmp_path / "recovered.mp4"
+            written.write_bytes(MP4)
+            record_local_file(asset, written, len(MP4))
+        flow_answers.append(_flow_record(3))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == ("stored" if has_local_file else "generated_not_stored")
+
+    @pytest.mark.asyncio
+    async def test_a_file_recorded_during_the_flow_read_is_reported_897(
+        self, catalog: Path, flow_answers: list[Any], tmp_path: Path
+    ) -> None:
+        def _recovered_meanwhile() -> Any:
+            asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+            written = tmp_path / "meanwhile.mp4"
+            written.write_bytes(MP4)
+            record_local_file(asset, written, len(MP4))
+            return _flow_record(3)
+
+        flow_answers.append(_recovered_meanwhile)
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == "stored"
+        assert str(tmp_path / "meanwhile.mp4") in result.local_files
+
+    @pytest.mark.parametrize("call", ["check", "download"])
+    @pytest.mark.asyncio
+    async def test_a_profile_without_a_session_is_a_typed_error_not_an_exit_897(
+        self, catalog: Path, monkeypatch: pytest.MonkeyPatch, call: str
+    ) -> None:
+        """`sys.exit` is not an `Exception`: under MCP it escapes the error funnel."""
+        monkeypatch.setattr("gflow_cli.api.client.FlowApiClient", _Client)
+        _Client.opened = 0
+
+        with pytest.raises(AuthMissingError, match="No session for profile 'alice'"):
+            if call == "check":
+                await check_media(media_id="vid-media-alice-0", profile="alice")
+            else:
+                await download_media(media_id="vid-media-alice-0", profile="alice", out_dir=None)
+
+        assert _Client.opened == 0
+
+    @pytest.mark.asyncio
+    async def test_unknown_flow_status_is_not_reported_as_failed_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(_flow_record(None))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.state == "unknown"
+        assert result.failure_message is None
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_flow_reply_is_not_reported_as_not_found_1484(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(
+            WireFormatError(
+                detail="unreadable status reply after 3 loads",
+                remediation_hint="If playable, re-run once.",
+                route="batchexecute:as29s",
+            )
+        )
+
+        with pytest.raises(WireFormatError, match="unreadable status reply") as exc:
+            await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert "re-run once" in (exc.value.remediation_hint or "")
+        # #1810: the check is a free read, so its failure is an uncharged retry.
+        problem = exc.value.to_problem_details()
+        assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+
+    @pytest.mark.asyncio
+    async def test_a_signed_out_check_keeps_reauth_and_reads_uncharged_1810(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        flow_answers.append(AuthExpiredError(detail="signed out"))
+
+        with pytest.raises(AuthExpiredError) as exc:
+            await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        problem = exc.value.to_problem_details()
+        assert (problem["charged"], problem["next_action"]) == ("no", "reauth")
+
+    @pytest.mark.parametrize("raw", ["pending", "MEDIA_GENERATION_STATUS_ACTIVE"])
+    @pytest.mark.asyncio
+    async def test_an_unfinished_row_is_pending_locally_not_running_897(
+        self, catalog: Path, flow_answers: list[Any], raw: str
+    ) -> None:
+        """The catalog saw the start and never the end; that is all it can say."""
+        _set_asset_status(catalog, raw)
+        _set_operation_status(catalog, "started")
+        flow_answers.append(_flow_record(2))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == "pending"
+        assert result.state == "still_running"
+
+    @pytest.mark.asyncio
+    async def test_stored_requires_the_file_to_exist_on_disk_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        """Finding 3: the #896 orphan has a successful row and no file on disk."""
+        _set_asset_status(catalog, "MEDIA_GENERATION_STATUS_SUCCESSFUL")
+        flow_answers.append(_flow_record(3))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        # The seeded row names /tmp/gflow/.../video_0.mp4, which does not exist.
+        assert result.local_state == "generated_not_stored"
+        assert result.local_files == ()
+
+    @pytest.mark.asyncio
+    async def test_an_existing_local_file_is_stored_and_listed_897(
+        self, catalog: Path, flow_answers: list[Any], tmp_path: Path
+    ) -> None:
+        asset = resolve_asset("vid-media-alice-0", profile="alice", route=_ROUTE)
+        written = tmp_path / "clip.mp4"
+        written.write_bytes(MP4)
+        record_local_file(asset, written, len(MP4))
+        flow_answers.append(_flow_record(3))
+
+        result = await check_media(media_id="vid-media-alice-0", profile="alice")
+
+        assert result.local_state == "stored"
+        assert result.local_files == (str(written),)
+
+    @pytest.mark.asyncio
+    async def test_an_image_is_refused_before_a_browser_opens_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        """Same rule as the download: `as29s` is a clip-route record (#877)."""
+        with pytest.raises(ConfigurationError, match="877"):
+            await check_media(media_id="img-media-alice-0-0", profile="alice")
+        assert _Client.opened == 0
+
+    @pytest.mark.asyncio
+    async def test_an_id_under_two_profiles_is_the_shared_ambiguity_error_897(
+        self, catalog: Path, flow_answers: list[Any]
+    ) -> None:
+        """Finding 6/7: the same error `data media` and `data download` raise, tagged
+        with the `data media` route, and no browser."""
+        with DataStore.open(catalog) as store:
+            store.conn.execute(
+                "INSERT INTO assets (id, profile_name, flow_project_id, flow_media_id, kind,"
+                " status, created_at)"
+                " VALUES ('dup', 'bob', 'flow-proj-bob-000', 'vid-media-alice-0', 'video',"
+                " 'ready', '2026-09-17T00:00:00Z')"
+            )
+            store.conn.commit()
+
+        with pytest.raises(DataStoreError, match="multiple profiles") as exc:
+            await check_media(media_id="vid-media-alice-0", profile=None)
+        assert exc.value.route == "data.media"
+        assert _Client.opened == 0

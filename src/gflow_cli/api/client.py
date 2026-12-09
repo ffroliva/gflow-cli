@@ -89,6 +89,7 @@ from gflow_cli.browser_manager import (
     browser_proxy_kwargs,
     channel_for_profile,
     disable_features_args,
+    disable_translate_offer,
     profile_in_use_error,
     window_position_args,
 )
@@ -105,6 +106,7 @@ from gflow_cli.errors import (
     WafRejectionError as WafRejectionError,  # read here by scripts/dev/spike_patchright.py
 )
 from gflow_cli.profile_lease import ProfileLease
+from gflow_cli.profile_store import refuse_if_account_mismatch
 from gflow_cli.winsec import ensure_profile_hardened
 
 
@@ -163,6 +165,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
     # --- lifecycle --------------------------------------------------------
 
     async def __aenter__(self) -> Self:
+        refuse_if_account_mismatch(self.profile_dir)  # #773: before anything opens the profile
         _check_display_server(self.visibility)
         # --- Step 1: Launch Playwright FIRST so self._page is ready before
         # transport.setup() is called.  This order is load-bearing for S1
@@ -492,6 +495,7 @@ class FlowApiClient(CharacterSurface, AccountBootstrap):
         # We own the profile now — one-time Windows DACL sweep for profiles
         # created before #472 (marker-gated stat afterwards; no-op off Windows).
         ensure_profile_hardened(self.profile_dir)
+        disable_translate_offer(self.profile_dir)
         self._context = await self._launch_persistent_context(kwargs)
         # Attach journal listeners BEFORE any navigation/submission that can
         # produce relevant traffic (design §6.2 step 2, S30).

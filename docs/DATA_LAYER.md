@@ -50,7 +50,7 @@ neither a tool nor an entity leaves the column `NULL`:
 |---|---|---|
 | `tool` | `{name, version, model, params, config_hash}` (redacted mode: `{name, version, params_hash, config_hash}`) | `--tool` rewrote the prompt |
 | `entity_ids` | `["entity-abc", …]` — Flow CHARACTER entity ids, in attach order | `--reference-entity` was used |
-| `entity_names` | `["Ana", …]` — display names paired with `--reference-entity-name` | `--reference-entity-name` was used |
+| `entity_names` | `["Ana", …]` — character display names from prompt mentions or `--reference-entity-name` | For generation operations when names are supplied and prompt history is set to `store` |
 | `entity_id` / `name` | scalar id + display name of the entity being created | `character create` only |
 
 Entity keys cover `image t2i`, `image i2i`, and movie R2V — the surfaces that
@@ -62,12 +62,11 @@ entity keys were absent on every generation operation, so character provenance
 could not be reconstructed for those runs — the gap is forward-only, not
 backfillable (issue [#402](https://github.com/ffroliva/gflow-cli/issues/402)).
 
-Unlike `assets.metadata_json`, this column is **not** passed through
-`redact_metadata`. Entity ids and names are Flow-side handles the user picked
-rather than prompt text, so they stay readable in `redacted` prompt mode — the
-same treatment `character create` already gave them. Keep that in mind before
-adding a key here: anything prompt-derived must be hashed by its own builder
-(as `tool` does) rather than relying on column-level redaction.
+Generation operations keep `entity_ids` and omit `entity_names` in `redacted`
+prompt mode. Character creation still records the created entity's id and name.
+Each builder is responsible for redacting its own prompt-derived fields
+(for example, `tool` hashes its parameters), since this column bypasses
+`redact_metadata`.
 
 ### Asset `metadata_json.sync.*` provenance (#543)
 
@@ -86,6 +85,9 @@ its own audit trail:
 All four are written via single-statement atomic `json_set` updates that
 preserve unrelated metadata keys. See
 [USAGE § `gflow data sync`](USAGE.md#gflow-data-sync).
+
+If `gflow data sync --names` reports `SyncPartialError` (exit 34), it has already
+saved the successful projects. Rerun the command to sync the remaining names.
 
 Two caveats: an in-flight generation's recorder completion can overwrite
 `metadata_json` written concurrently by a sync sweep — self-healing, since the
@@ -225,7 +227,8 @@ async worker (which mirrors its `generation_queue.error_json` failure into
   `MediaDownloadError` and marks it the same way (#941; it was exit 7 and stayed `pending`).
 - A poll that COMPLETES with a Flow-reported failure (`succeeded=false`) is
   recorded as `failed` with `error_type=generation-failed` and the
-  `failure_reasons` as detail — not as a success.
+  `failure_reasons` enum codes as detail (the free-text `error_message`
+  fallback is hashed in `redacted` mode) — not as a success.
 - The write itself is best-effort: `record_failed_operation_safe` wraps it in
   a broad warn-only guard (`failure_record_skipped` structlog event) so a
   data-layer fault can never mask the generation error or change the exit code.
@@ -287,8 +290,21 @@ This means the recorder OWNS redaction — call sites cannot leak signed URLs in
 
 ### `error_detail` redaction (#341)
 
-Failure rows persist the exception's Problem-Details `detail` string through
-[`redact_error_detail`](../src/gflow_cli/data/redaction.py): free-text
+With `GFLOW_CLI_HISTORY_PROMPTS=redacted`, a new failure row in operation history
+stores a nonempty free-text error detail as `sha256:<digest>` of the entire
+detail. Identical details have the same digest. This covers prompt-derived names
+and candidate listings from the catalog, as well as the free-text
+`error_message` fallback; Flow enum `failure_reasons` (`PUBLIC_ERROR_*`) and
+the error type remain readable for filtering (`gflow data list errors`). Live CLI
+and MCP error replies remain readable so callers can still act on remediation
+advice; in the local database, `generation_queue.error_json` also stores
+secret-scrubbed `GFlowError` details (which may quote lookup names or catalog
+listings) while non-`GFlowError` queue failures store a SHA-256 hash, so avoid
+sharing the raw SQLite file if failed queue payloads must stay confidential.
+
+In the default `store` mode, failure rows persist a scrubbed, readable copy of the
+exception's Problem Details `detail` through
+[`redact_error_detail`](../src/gflow_cli/data/redaction.py). Free-text
 `Bearer …` / `SAPISIDHASH …` tokens and auth-cookie pairs become
 `<redacted:secret>`, flow.google.com's bare `at` XSRF value and `0cAF…` reCAPTCHA
 tokens become `<redacted:token>`, URLs carrying signed-query markers and
@@ -498,7 +514,7 @@ The public read API is `DataRepository` ([`src/gflow_cli/data/repository.py`](..
 | Env var | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_DB_PATH` | `<GFLOW_CLI_HOME>/gflow.db` | Override the SQLite file location. Useful for tests or per-account isolation. Use a local disk: SQLite's WAL mode does not work over a network filesystem. |
-| `GFLOW_CLI_HISTORY_PROMPTS` | `store` | `store` keeps prompt text, `redacted` keeps only the SHA-256 hash. |
+| `GFLOW_CLI_HISTORY_PROMPTS` | `store` | `store` keeps prompt text and scrubbed diagnostics; `redacted` hashes prompts and persisted free-text failure `error_detail` (preserving `PUBLIC_ERROR_*` enum codes) with SHA-256. |
 | `GFLOW_CLI_STORAGE_URI` | unset | Optional S3/GCS output prefix; cloud-backed rows store `storage_provider` and `cloud_uri`. |
 
 The DB file is created on first run. A missing parent directory is created too. The file is owner-only; see [SECURITY.md](SECURITY.md#database-file-permissions).

@@ -72,13 +72,13 @@ def _file_bytes(path: Path) -> int | None:
         return None
 
 
-def _classify_failure(exc: BaseException) -> tuple[str, str | None]:
+def _classify_failure(exc: BaseException, *, mode: PromptMode) -> tuple[str, str | None]:
     """Map an exception to the persisted ``(error_type, error_detail)`` pair (#341).
 
     :class:`GFlowError`: ``error_type`` is the last segment of the per-class
     RFC 9457 ``problem_type`` URI (falling back to the class name for the base
     ``about:blank`` or a malformed URI); ``error_detail`` is the
-    problem-details detail passed through :func:`redact_error_detail`.
+    problem-details detail passed through :func:`redact_error_detail` in the recorder's mode.
     Anything else: class name plus ``sha256:<digest>`` of the message — never
     the message text (privacy rule shared with
     ``observability.emit_unhandled_event``, same digest for correlation).
@@ -88,7 +88,7 @@ def _classify_failure(exc: BaseException) -> tuple[str, str | None]:
         if exc.problem_type.startswith("http"):
             error_type = exc.problem_type.rsplit("/", 1)[-1] or error_type
         detail = exc.to_problem_details().get("detail", "")
-        return error_type, redact_error_detail(detail) if detail else None
+        return error_type, redact_error_detail(detail, mode=mode) if detail else None
     return type(exc).__name__, f"sha256:{exception_message_hash(exc)}"
 
 
@@ -253,9 +253,10 @@ class RecorderCore:
         (issue #402) — without them a `--reference-entity` generation left no
         trace of the entity anywhere in the catalog, while `--ref` media were
         recorded in full. Order is preserved: it mirrors the attach order the
-        transport sent. Both keys are stored verbatim even in ``redacted`` mode —
-        they are Flow-side handles the user picked, not prompt text, and
-        ``record_character_started`` already stores the same pair unredacted.
+        transport sent. In ``redacted`` mode only ``entity_ids`` is stored: a name
+        can come straight from the prompt (an ``@Name`` mention, or the by-name
+        image fallback, which has no id at all), so it follows the prompt's
+        privacy rule (#1661). The ids are opaque Flow handles and keep provenance.
         """
         metadata: dict[str, object] = {}
         tool_meta = self._tool_metadata(request.tool)
@@ -265,7 +266,7 @@ class RecorderCore:
         if entity_ids:
             metadata["entity_ids"] = list(entity_ids)
         entity_names = getattr(request, "reference_entity_names", ())
-        if entity_names:
+        if entity_names and self.prompt_mode != "redacted":
             metadata["entity_names"] = list(entity_names)
         source_media_id = getattr(request, "source_media_id", None)
         if source_media_id:

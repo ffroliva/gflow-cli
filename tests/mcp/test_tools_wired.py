@@ -101,6 +101,54 @@ class _FakeFlowApiClient:
 
 class TestGenerateImageWired:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("panels", ["6", 6])
+    async def test_storyboard_panels_reach_the_worker(
+        self, panels: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from gflow_cli.mcp.tools import gflow_generate_image
+        from gflow_cli.tools.expander import ExpansionResult
+
+        monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(tmp_path / "out"))
+        client = _FakeFlowApiClient()
+        with (
+            patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
+            patch("gflow_cli.worker.daemon.FlowApiClient", return_value=client),
+            patch(
+                "gflow_cli._cli_helpers.apply_tool",
+                return_value=ExpansionResult("chase", "expanded chase", True),
+            ) as apply,
+        ):
+            result = await gflow_generate_image(
+                prompt="chase", tools=[{"name": "storyboard", "options": {"panels": panels}}]
+            )
+
+        assert result["status"] == "completed", result
+        spec, prompt, options = apply.call_args.args
+        assert (spec.name, prompt, options) == ("storyboard", "chase", {"panels": "6"})
+        assert client.generate_image.call_args.kwargs["req"].prompt == "expanded chase"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("panels", [True, False, "0", "-1", "21", "abc"])
+    async def test_invalid_storyboard_panels_are_refused_before_queueing(
+        self, panels: object
+    ) -> None:
+        from gflow_cli.mcp.tools import gflow_generate_image
+
+        with (
+            patch("gflow_cli.mcp.tools._resolve_and_validate_profile", return_value="default"),
+            patch("gflow_cli.mcp.tools._run_generation_task") as submit,
+        ):
+            result = await gflow_generate_image(
+                prompt="chase", tools=[{"name": "storyboard", "options": {"panels": panels}}]
+            )
+
+        submit.assert_not_called()
+        assert result["status"] == "invalid_tools"
+        assert result["error"]["charged"] == "no"
+        assert "panels" in result["error"]["detail"]
+        assert "1" in result["error"]["detail"] and "20" in result["error"]["detail"]
+
+    @pytest.mark.asyncio
     async def test_image_t2i_returns_completed(self, temp_db: DataStore, tmp_path: Path) -> None:
         """gflow_generate_image should return status='completed' with the wired path."""
         from gflow_cli.mcp.tools import gflow_generate_image

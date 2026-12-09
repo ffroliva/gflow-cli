@@ -760,11 +760,11 @@ def test_record_generated_images_without_entities_writes_no_entity_metadata(
         assert "entity_names" not in meta
 
 
-def test_record_generated_images_persists_entity_provenance_in_redacted_mode(
+def test_record_generated_images_keeps_entity_ids_but_not_names_in_redacted_mode(
     tmp_path: Path,
 ) -> None:
-    """Entity ids/names are Flow-side handles the user chose, not prompt text —
-    they stay readable in redacted mode, matching ``record_character_started``."""
+    """Entity ids are opaque Flow handles and stay; a name can come from the prompt
+    (``@Name``), so redacted mode does not store it (#1661)."""
     saved = tmp_path / "image.png"
     saved.write_bytes(b"image-bytes")
     with DataStore.open(tmp_path / "gflow.db") as store:
@@ -788,7 +788,7 @@ def test_record_generated_images_persists_entity_provenance_in_redacted_mode(
         )
         meta = _op_meta(store, "i2i")
         assert meta["entity_ids"] == ["entity-abc"]
-        assert meta["entity_names"] == ["Ana"]
+        assert "entity_names" not in meta
 
 
 def test_record_started_video_persists_entity_provenance(tmp_path: Path) -> None:

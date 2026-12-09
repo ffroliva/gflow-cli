@@ -8,15 +8,16 @@ resource ``capabilities://self`` both serialize :func:`build_capabilities` throu
 :func:`gflow_cli.json_output.dumps`. The one difference is the MCP server's no-spend
 mode, which registers no generate tool, so the resource reports generation as ``no``.
 
-No call to Flow. The only input is ``Settings.flow_host`` (``GFLOW_CLI_FLOW_HOST``):
-nothing on disk records which host Flow served a profile, and under ``auto`` that is
-decided per request at run time. The document reports what gflow can *drive* on each
-host, never what a host can do (AGENTS.md, Host-Membership Discipline). Key meanings:
-docs/CAPABILITIES.md.
+No call to Flow. Inputs are ``Settings.flow_host`` (``GFLOW_CLI_FLOW_HOST``) and, when a
+previous command observed Flow serving the profile, the recorded observation on disk
+(``host_observed``, #1212). ``host`` always reports the setting; ``host_observed`` is a
+dated observation, never a guarantee or a basis for inferring capabilities (AGENTS.md,
+Host-Membership Discipline). Key meanings: docs/CAPABILITIES.md.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 import click
@@ -24,8 +25,13 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from gflow_cli import json_output
-from gflow_cli._cli_helpers import OutputFormat, output_format_option, spends_credits
+from gflow_cli import json_output, profile_store
+from gflow_cli._cli_helpers import (
+    OutputFormat,
+    _make_provider_dir,
+    output_format_option,
+    spends_credits,
+)
 from gflow_cli.config import get_settings
 
 console = Console()
@@ -43,13 +49,18 @@ UPLOAD = "upload"
 # What gflow cannot drive on flow.google.com yet: migrated_composer._unported_image_form,
 # _unported_form, and ui_automation's image-batch refusal, each exit 36.
 _MIGRATED_IMAGE = (
-    "flow.google.com: gflow drives text-to-image and image-to-image from local files "
-    "(with @Character mentions), and references to images the catalog records in this "
-    "--project (#913/#995). Not driven there yet (exit 36): Agent instructions, the "
-    "image4 (Imagen 4) model, `image batch`, a Flow media UUID the catalog does not "
-    "record in this --project, existing-image references mixed with local files, and a "
-    "character given by id without a name. The agent-only composer (#799) takes "
-    "text-to-image only."
+    "flow.google.com: gflow drives text-to-image and image-to-image from local files (with "
+    "@Character mentions), and references to images the catalog records in this --project "
+    "(#913/#995; an uncaptioned one only with nano2 and one reference, #1906), Flow media UUIDs "
+    "from another project or not catalogued, by id over direct HTTP (#933: up to 4 with nano2, "
+    "captioned, 9:16 and count 1 when several, or one with nano2-lite/nano-pro/nano3 at 9:16, "
+    "count 1, and no `--thinking-level`, #1906/#1922), and `character create --face-prompt` in the "
+    "character editor with "
+    "Flow's default "
+    "model (#1587). Not driven there yet (exit 36): Agent instructions, the image4 (Imagen 4) "
+    "model, `image batch`, any other request with a Flow media UUID the catalog does not record in "
+    "this --project, existing-image references mixed with local files, and a character given by id "
+    "without a name. The agent-only composer (#799) takes text-to-image only."
 )
 _MIGRATED_VIDEO = (
     "flow.google.com: gflow drives text-to-video, image-to-video from local "
@@ -58,9 +69,10 @@ _MIGRATED_VIDEO = (
     "video-to-video edit (`video edit` from a local video file with 0-5 local --ref "
     "files, or an existing clip UUID without --ref), and single-segment "
     "extend from a Flow media UUID or local video file (with optional --duration "
-    "3-10 and up to 3 local --ref images). Not driven there yet (exit 36): a video "
+    "3-10 and up to 3 local --ref images). MCP resolves catalogued r2v image UUIDs "
+    "to verified local files before dispatch. Not driven there yet (exit 36): a video "
     "frame UUID the catalog does not record in this --project (or without a caption), "
-    "an r2v reference by Flow media UUID or @Name, character "
+    "an r2v reference by Flow media UUID passed to the composer, character "
     "references on t2v/i2v, a character given by id without a name, and extend "
     "chains, --scene and --seed. The agent-only composer (#799) takes text-to-video "
     "only."
@@ -86,9 +98,10 @@ _UPLOAD_BASE = (
     "and the MCP generate tools upload local reference paths themselves."
 )
 _UPLOAD_MIGRATED = (
-    " flow.google.com: an uploaded id is not taken as a video r2v reference (exit 36), "
-    "and as an image reference or video i2v frame only when the catalog records it in "
-    "the same --project (#995/#1542)."
+    " flow.google.com: the migrated r2v composer refuses media UUIDs (exit 36). MCP can "
+    "use a catalogued r2v image UUID when it can verify a local file for upload. "
+    "An uploaded id works as an image reference or video i2v frame when the catalog "
+    "records it in the same --project (#995/#1542)."
 )
 _NO_SPEND = (
     "This MCP server runs no-spend (GFLOW_MCP_NO_SPEND / --no-spend): the generate "
@@ -135,8 +148,10 @@ _FIXED: dict[str, Entry] = {
     ),
     "reconcile": (
         "partial",
-        "`gflow data sync --names` refreshes catalog names and presence from Flow "
-        "(CLI only, #543). No `reconcile <id>` yet (#1199).",
+        "`gflow data sync --names` refreshes catalog names and presence from Flow on "
+        "labs.google (#543), and project titles, names and presence on flow.google.com "
+        "(#1799, #1815); CLI only. "
+        "No `reconcile <id>` yet (#1199).",
     ),
     "credits.balance": (
         "partial",
@@ -163,11 +178,52 @@ def _host_entries(flow_host: str) -> dict[str, Entry]:
     }
 
 
-def build_capabilities(flow_host: str, *, no_spend: bool = False) -> dict[str, Any]:
+def _utc_now() -> datetime:
+    """Current UTC time (a seam tests can freeze to verify CLI/MCP byte identity)."""
+    return datetime.now(UTC)
+
+
+def _format_observed_host(
+    observed: profile_store.ObservedHost | None,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any] | None:
+    if observed is None:
+        return None
+    ref = (now or _utc_now()).astimezone(UTC)
+    age_seconds = max(0, int((ref - observed.observed_at).total_seconds()))
+    return {
+        "host": observed.host,
+        "observed_at": observed.observed_at.astimezone(UTC)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z"),
+        "age_seconds": age_seconds,
+    }
+
+
+def _resolve_profile_for_observation(profile: str | None) -> str | None:
+    if profile is not None:
+        return profile
+    try:
+        return profile_store.resolve_profile(None)
+    except (profile_store.NoProfilesError, profile_store.NoDefaultProfileError):
+        return None
+
+
+def build_capabilities(
+    flow_host: str,
+    *,
+    no_spend: bool = False,
+    host_observed: profile_store.ObservedHost | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
     """The capability document for one ``flow_host`` setting (pure, no I/O).
 
     ``no_spend`` is the MCP server's mode: its generate tools are not registered, so
     nothing can be generated or submitted through it (#495: name only what exists).
+    ``host_observed`` adds a recorded observation (``{host, observed_at, age_seconds}``)
+    without altering ``host``, ``capabilities``, or ``notes`` (AGENTS.md, Host-Membership
+    Discipline).
     """
     host = _host_entries(flow_host)
     entries: dict[str, Entry] = {
@@ -185,31 +241,71 @@ def build_capabilities(flow_host: str, *, no_spend: bool = False) -> dict[str, A
         "schema": SCHEMA_VERSION,
         "adapter": "flow-browser",
         "host": flow_host,
+        "host_observed": _format_observed_host(host_observed, now=now),
         "capabilities": {key: entries[key][0] for key in keys},
         "notes": {key: entries[key][1] for key in keys},
     }
 
 
-def current_capabilities(*, no_spend: bool = False) -> dict[str, Any]:
-    """The document for this process's settings."""
-    return build_capabilities(get_settings().flow_host, no_spend=no_spend)
+def current_capabilities(
+    *,
+    no_spend: bool = False,
+    profile: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """The document for this process's settings and the profile's last observed host."""
+    resolved = _resolve_profile_for_observation(profile)
+    observed = profile_store.observed_host_for(resolved) if resolved is not None else None
+    return build_capabilities(
+        get_settings().flow_host,
+        no_spend=no_spend,
+        host_observed=observed,
+        now=now,
+    )
 
 
 @spends_credits(False)
 @click.command("capabilities")
+@click.option(
+    "--profile",
+    default=None,
+    help="Profile whose last observed Flow host to include (overrides default).",
+)
 @output_format_option(allow_id=False, help="Output format (json|table).")
-def capabilities(as_json: bool, output_format: str = "table") -> None:
+def capabilities(
+    as_json: bool,
+    output_format: str = "table",
+    profile: str | None = None,
+) -> None:
     """Show what gflow can drive: yes / no / partial / unknown per capability.
 
-    Makes no call to Flow: reads only GFLOW_CLI_FLOW_HOST. Key meanings:
-    docs/CAPABILITIES.md. The MCP resource capabilities://self returns the same
-    document (except on a no-spend server, where generation is "no").
+    Makes no call to Flow: reads GFLOW_CLI_FLOW_HOST and any recorded host observation
+    on disk for the profile (never inferred or probed here). Key meanings:
+    docs/CAPABILITIES.md. The MCP resources capabilities://self and
+    capabilities://self/{profile} return the same document (except on a no-spend
+    server, where generation is "no").
     """
-    doc = current_capabilities()
+    if profile is not None and not profile_store.is_valid_profile_name(profile):
+        msg = (
+            f"Invalid profile name {profile!r}. "
+            "Use only letters, digits, hyphens, and underscores (max 128 chars)."
+        )
+        raise click.BadParameter(msg, param_hint="'--profile'")
+    if profile is not None:
+        _make_provider_dir(profile)  # exit 2 when the profile has no directory
+    doc = current_capabilities(profile=profile)
     if as_json or output_format == OutputFormat.JSON.value:
         json_output.emit(doc)
         return
-    table = Table(title=f"gflow capabilities (host setting: {doc['host']})")
+    observed = doc["host_observed"]
+    if observed is not None:
+        obs_str = (
+            f"last observed: {observed['host']} "
+            f"({observed['observed_at']}, {observed['age_seconds']}s ago)"
+        )
+    else:
+        obs_str = "last observed: none"
+    table = Table(title=f"gflow capabilities (host setting: {doc['host']}; {obs_str})")
     table.add_column("capability", style="bold")
     table.add_column("value")
     table.add_column("notes", overflow="fold")

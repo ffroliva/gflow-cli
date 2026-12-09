@@ -9,6 +9,7 @@ by token, never by caption or position.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -237,10 +238,25 @@ def test_only_an_in_project_captioned_reference_is_ported(tmp_path: Any) -> None
     catalog = ImageRef(name=PARENT, display_name="a single red apple")
     assert (
         _unported_image_form(_req(refs=(catalog,)))
-        == "a Flow media UUID the catalog does not record in this --project"
+        == "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+    )
+    # Several references from another project at 16:9: the limit broken is named (#1906).
+    two = (catalog, ImageRef(name=PARENT + "x", display_name="b"))
+    reason = _unported_image_form(replace(_req(refs=two), aspect=Aspect.LANDSCAPE)) or ""
+    assert "9:16" in reason
+    # A local --ref, uploaded and kept as its file, beside a UUID from another project.
+    uploaded = ImageRef(
+        name=PARENT + "u",
+        display_name="f",
+        in_project=True,
+        local_path="f.png",
+        local_sha256="0" * 64,
+    )
+    assert _unported_image_form(_req(refs=(uploaded, catalog))) == (
+        "existing-image references mixed with local files"
     )
     no_caption = ImageRef(name=PARENT, in_project=True)
-    assert "without a caption" in (_unported_image_form(_req(refs=(no_caption,))) or "")
+    assert "uncaptioned" in (_unported_image_form(_req(refs=(no_caption,))) or "")
     local = tmp_path / "x.png"
     local.write_bytes(b"\x89PNG")
     assert _unported_image_form(_req(refs=(_ref(),), ref_paths=(local,))) is not None

@@ -20,13 +20,15 @@ def test_models_json_lists_image_and_video() -> None:
 
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
-    assert set(data) == {"image", "video"}
+    assert set(data) == {"image", "video", "provenance"}
+    assert data["provenance"] == {"source": "static", "observed_at": None}
 
     by_img = {m["name"]: m for m in data["image"]["models"]}
     assert {"NARWHAL", "GEM_PIX_2", "IMAGEN_3_5"} <= set(by_img)
     # Caps must agree with the i2i ref-cap feature.
     assert by_img["IMAGEN_3_5"]["ref_cap"] == 3
     assert by_img["NARWHAL"]["ref_cap"] == 10
+    assert by_img["BELUGA_THINKING_MED"]["ref_cap"] == 14
     assert by_img["NARWHAL"]["default"] is True
 
     by_vid = {m["name"]: m for m in data["video"]["models"]}
@@ -42,9 +44,9 @@ def test_models_json_lists_image_and_video() -> None:
 def test_catalog_video_entries_carry_retires_on() -> None:
     """#1375: each video model says when Flow retires it (ISO date) or null; existing keys stay."""
     by_name = {m["name"]: m for m in build_catalog()["video"]["models"]}
-    assert by_name["veo_3_1_fast"]["retires_on"] == "2026-12-05"
-    assert by_name["veo_3_1_quality"]["retires_on"] == "2026-12-05"
-    assert by_name["omni_flash"]["retires_on"] == "2026-12-05"
+    assert by_name["veo_3_1_fast"]["retires_on"] == "2026-12-07"
+    assert by_name["veo_3_1_quality"]["retires_on"] == "2026-12-07"
+    assert by_name["omni_flash"]["retires_on"] == "2026-12-07"
     assert by_name["veo_3_1_lite"]["retires_on"] is None
     assert by_name["omni_1_2_flash"]["retires_on"] is None
     for entry in by_name.values():
@@ -119,6 +121,7 @@ def test_image_models_carry_flow_product_label() -> None:
     assert by_img["NARWHAL"]["label"] == "Nano Banana 2.1 (labs last showed Nano Banana 2)"
     assert by_img["GEM_PIX_2"]["label"] == "Nano Banana Pro"
     assert by_img["HARBOR_SEAL"]["label"] == "Nano Banana 2 Lite"
+    assert by_img["BELUGA_THINKING_MED"]["label"] == "Nano Banana 3"
     # Imagen 4 left Flow's menu (2026-08-26); never present it as a live name.
     assert by_img["IMAGEN_3_5"]["label"] == "Imagen 4 (not in Flow's menu)"
 
@@ -141,6 +144,15 @@ def test_nano_2_1_spellings_select_the_nano2_tier() -> None:
         assert Model.from_cli(alias) is Model.NARWHAL
 
 
+def test_nano3_spellings_select_nano_banana_3_tier() -> None:
+    from gflow_cli.api.image import Model
+    from gflow_cli.image_batch import ALLOWED_MODELS
+
+    for alias in ("nano3", "nano-3"):
+        assert alias in ALLOWED_MODELS
+        assert Model.from_cli(alias) is Model.BELUGA_THINKING_MED
+
+
 # --- #1196: `models list` / `models show <id>` --------------------------------
 
 
@@ -159,20 +171,29 @@ def test_bare_models_is_an_alias_of_models_list(extra: list[str]) -> None:
     assert bare.output == listed.output
 
 
-def _mcp_entries() -> list[dict[str, Any]]:
-    from gflow_cli.mcp.tools import gflow_list_models
-
-    catalog = asyncio.run(gflow_list_models())
+def _entries(catalog: dict[str, Any]) -> list[dict[str, Any]]:
     return [m for kind in ("image", "video") for m in catalog[kind]["models"]]
 
 
-def test_models_show_json_is_the_mcp_entry_for_that_model() -> None:
+def _mcp_entries() -> list[dict[str, Any]]:
+    from gflow_cli.mcp.tools import gflow_list_models
+
+    return _entries(asyncio.run(gflow_list_models()))
+
+
+# Ids come from the pure catalog: the MCP tool records telemetry, so it runs only inside a
+# test, after the autouse fixtures have isolated the home and switched telemetry off.
+@pytest.mark.parametrize(
+    ("model_id", "name"),
+    [(i, e["name"]) for e in _entries(build_catalog()) for i in (e["name"], *e["aliases"])],
+    ids=lambda v: str(v),
+)
+def test_models_show_json_is_the_mcp_entry_for_that_model(model_id: str, name: str) -> None:
     """One serializer: `show --json` emits exactly what gflow_list_models carries."""
-    for entry in _mcp_entries():
-        for model_id in (entry["name"], *entry["aliases"]):
-            result = _invoke("show", model_id, "--json")
-            assert result.exit_code == 0, result.output
-            assert json.loads(result.output) == entry, model_id
+    [entry] = [e for e in _mcp_entries() if e["name"] == name]
+    result = _invoke("show", model_id, "--json")
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == entry, model_id
 
 
 def test_models_show_matches_case_insensitively() -> None:
@@ -302,12 +323,111 @@ def test_list_table_shows_when_flow_retires_each_video_model() -> None:
     assert "retires on" in video
     fast = next(line for line in video.splitlines() if "veo_3_1_fast" in line)
     lite = next(line for line in video.splitlines() if "veo_3_1_lite" in line)
-    assert "2026-12-05" in fast
-    assert "2026-12-05" not in lite
+    assert "2026-12-07" in fast
+    assert "2026-12-07" not in lite
 
 
 def test_show_table_says_retires_on_without_python_none() -> None:
-    assert "2026-12-05" in _invoke("show", "veo-fast").output
+    assert "2026-12-07" in _invoke("show", "veo-fast").output
     lite = _invoke("show", "veo-lite").output
     assert "retires on" in lite
     assert "None" not in lite
+
+
+# --- #1375 slice 2: live catalog read, --profile, --refresh, provenance ------
+
+
+def test_models_list_and_show_prefer_live_catalog_and_record_provenance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import UTC, date, datetime
+    from pathlib import Path
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings
+    from gflow_cli.services import model_catalog as svc
+
+    fixture = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
+    families = json.loads(fixture.read_text(encoding="utf-8"))["families"]
+    moved = []
+    for raw in families:
+        entry = list(raw)
+        if entry[3] == "veo_3_1_fast":
+            entry[6] = [2026, 12, 19]
+        elif entry[3] == "veo_3_1_quality":
+            entry[6] = None
+        moved.append(entry)
+
+    pdir = get_settings().profile_subdir("denon")
+    pdir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+
+    seen: list[Path] = []
+
+    async def fake_read(profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        seen.append(profile_dir)
+        return [moved]
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+    observed = datetime(2026, 12, 3, 21, 30, 0, tzinfo=UTC)
+    monkeypatch.setattr(svc, "_utc_now", lambda: observed)
+
+    listed = _invoke("list", "-o", "json", "--profile", "denon")
+    assert listed.exit_code == 0, listed.output
+    data = json.loads(listed.output)
+    assert data["provenance"] == {"source": "live", "observed_at": "2026-12-03T21:30:00Z"}
+    by_vid = {m["name"]: m for m in data["video"]["models"]}
+    assert by_vid["veo_3_1_fast"]["retires_on"] == "2026-12-19"
+    assert by_vid["veo_3_1_fast"]["retires_on_source"] == "live"
+    assert by_vid["veo_3_1_fast"]["retires_on_observed_at"] == "2026-12-03T21:30:00Z"
+    assert by_vid["veo_3_1_quality"]["retires_on"] is None
+    assert by_vid["omni_flash"]["retires_on"] == "2026-12-07"
+    assert seen == [pdir]
+
+    # `show --json` matches `list --json` and reuses the fresh snapshot (no second wire call).
+    shown = _invoke("show", "veo-fast", "-o", "json", "--profile", "denon")
+    assert shown.exit_code == 0, shown.output
+    assert json.loads(shown.output) == by_vid["veo_3_1_fast"]
+    assert seen == [pdir]
+
+    # `--refresh` bypasses the snapshot and hits the wire again.
+    refreshed = _invoke("--profile", "denon", "--refresh", "list", "-o", "json")
+    assert refreshed.exit_code == 0, refreshed.output
+    assert seen == [pdir, pdir]
+    refreshed_data = json.loads(refreshed.output)
+    assert refreshed_data["provenance"] == {"source": "live", "observed_at": "2026-12-03T21:30:00Z"}
+    refreshed_vid = {m["name"]: m for m in refreshed_data["video"]["models"]}
+    assert date.fromisoformat(refreshed_vid["veo_3_1_fast"]["retires_on"]) == date(2026, 12, 19)
+
+
+def test_show_validates_the_id_before_any_catalog_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    from gflow_cli.api import flow_wire
+    from gflow_cli.config import get_settings, reset_settings
+
+    get_settings().profile_subdir("denon").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("GFLOW_CLI_WIRE_READS", "1")
+    reset_settings()
+    seen: list[Path] = []
+
+    async def fake_read(profile_dir: Path, *, settings: Any = None) -> object:
+        del settings
+        seen.append(profile_dir)
+        return []
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake_read)
+
+    result = _invoke("show", "nosuch", "--profile", "denon")
+
+    assert result.exit_code == 2, result.output
+    assert seen == []
+
+
+def test_models_table_shows_retirement_provenance() -> None:
+    out = _invoke("list").output
+    assert "retirement dates: static" in out

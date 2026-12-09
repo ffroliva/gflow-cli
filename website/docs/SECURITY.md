@@ -1,3 +1,7 @@
+---
+description: "gflow-cli security: the threat model for a local CLI that holds Google session cookies, how secrets are stored and redacted, and how to report a vulnerability."
+---
+
 # Security
 
 ## Threat model
@@ -125,7 +129,7 @@ Not used by v0.4.0a2's reverse-engineered Flow provider. Documented here in adva
 
 ### Privacy controls
 
-- **`GFLOW_CLI_HISTORY_PROMPTS=redacted`** — store only the SHA-256 hash of the prompt, never the plain text. Useful when prompts contain sensitive or confidential content.
+- **`GFLOW_CLI_HISTORY_PROMPTS=redacted`** — operation history keeps SHA-256 hashes of prompts and free-text failure details; Flow `PUBLIC_ERROR_*` codes and the job queue's own `error_json` copy stay readable (see [DATA_LAYER.md](DATA_LAYER.md)). A failed lookup can list an entire catalog. Hashing its detail keeps those names out of failure history.
 - Usage counters are stored locally and weekly totals with no identifier can be uploaded after the notice and, in the EU/EEA, explicit consent. Turn uploads off with `gflow telemetry off`, `GFLOW_CLI_TELEMETRY=0`, or `DO_NOT_TRACK=1`; see the [full notice](TELEMETRY.md). The daily PyPI update check is separate and can be disabled with `GFLOW_CLI_UPDATE_CHECK=0`.
 - `GFLOW_CLI_DB_PATH` lets you redirect the database to any path (e.g. an encrypted volume). A fresh path creates an empty database automatically.
 
@@ -259,7 +263,7 @@ If a profile dir or `.env` containing real secrets ever lands in a Git repo:
 
 ## `.gitignore` rules in this repo
 
-The repository's [`.gitignore`](../.gitignore) excludes:
+The repository's [`.gitignore`](https://github.com/ffroliva/gflow-cli/blob/develop/.gitignore) excludes:
 
 ```
 auth/                    # any project-local auth dir
@@ -270,7 +274,7 @@ secrets.json             # generic secrets file (commonly used by other tools)
 *.env                    # any .env file (the .env.template is committed; .env is not)
 ```
 
-These are belt-and-braces protection for the case where a user puts profiles inside the repo dir. **Default profile location is outside the repo** (`$LOCALAPPDATA/gflow-cli/...`, `~/.local/share/gflow-cli/...`). The `.gitignore` is the second line of defence.
+These are belt-and-braces protection for the case where a user puts profiles inside the repo dir. **Default profile location is outside the repo** (`$LOCALAPPDATA/ffroliva/gflow-cli/...`, `~/.local/share/gflow-cli/...`). The `.gitignore` is the second line of defence.
 
 ## TLS / network
 
@@ -343,6 +347,6 @@ None to date. This section will list public CVEs, advisories, and patched versio
 
 ## See also
 
-- [DISCLAIMER](../DISCLAIMER.md) — legal scope & takedown policy
+- [DISCLAIMER](https://github.com/ffroliva/gflow-cli/blob/develop/DISCLAIMER.md) — legal scope & takedown policy
 - [AUTHENTICATION](AUTHENTICATION.md) — full auth lifecycle
 - [CONFIGURATION](CONFIGURATION.md) — secret-bearing env vars

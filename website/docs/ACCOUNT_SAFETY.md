@@ -1,16 +1,20 @@
-# Account safety — what this tool does, what it doesn't, and what it can't promise
+---
+description: "How gflow-cli limits account risk when it automates Google Flow: human-like pacing, loud failures instead of retries, and honest reports when Google blocks."
+---
 
-> **The short answer.** Automating a Google product that has no public API carries
-> real account risk, and nothing on this page removes it. What gflow-cli does is
-> avoid looking like a bot *by not behaving like one*, fail loudly instead of
-> hammering a surface that pushed back, and tell you the truth when Google blocks
-> it. What it does **not** do is hide from Google.
+# Account safety: gflow-cli and your Google account
+
+> **The short answer.** gflow-cli automates Google Flow on your own Google
+> account, and that carries real account risk that nothing on this page removes.
+> What gflow-cli does is avoid looking like a bot *by not behaving like one*, fail
+> loudly instead of hammering a surface that pushed back, and tell you the truth
+> when Google blocks it. What it does **not** do is hide from Google.
 >
 > This page exists because everything below was already true and scattered across
 > five files, so a reasonable person could not find it before deciding to install
 > ([#602](https://github.com/ffroliva/gflow-cli/issues/602)).
 
-Read [DISCLAIMER.md](../DISCLAIMER.md) first — it is the legal statement. This
+Read [DISCLAIMER.md](https://github.com/ffroliva/gflow-cli/blob/develop/DISCLAIMER.md) first — it is the legal statement. This
 page is the operational one.
 
 ## Two different things people mean by "will I get banned?"
@@ -19,7 +23,7 @@ They have different answers, so separate them:
 
 | | What it is | What it costs | How it shows up |
 |---|---|---|---|
-| **Rate limiting / quota** | Ordinary usage limits on your own account | Nothing — you wait | Exit **21**, "Daily or per-minute model quota reached" (the message names the model) |
+| **Rate limiting / quota** | Daily/per-minute model quota reached, or HTTP 429 throttling (including speech/transcription endpoints) | Nothing — you wait for the quota or throttle to reset (or switch models when a generation quota is hit) | Exit **4** (**40** with `GFLOW_CLI_EXIT_CODES=2`), `RateLimitError` |
 | **A WAF / reCAPTCHA block** | Google's bot-scoring decided a *profile* looks automated | Nothing directly, but that profile is unusable until the score decays | Exit **10**, `WafRejectionError`, `PUBLIC_ERROR_UNUSUAL_ACTIVITY` |
 
 Neither is an account ban. **We have never observed an account ban**, on any of
@@ -30,7 +34,7 @@ evidence of absence, and Google's terms are Google's to enforce.
 The cost model matters too: **credits are only spent on Veo video.** Images and
 composition operations bill against a per-model daily quota rather than credits,
 so most failure modes cost you nothing but time — see the cost note in the
-[README](../README.md#why-gflow-cli).
+[README](https://github.com/ffroliva/gflow-cli/blob/develop/README.md#why-gflow-cli).
 
 ## What gflow-cli does to stay unremarkable
 
@@ -46,7 +50,7 @@ headed, except `video extend` on flow.google.com, the page fallback of `media tr
 `media restore`, the video download-menu upscales (4K unmeasured), image-to-image from one local `--ref` file in an existing project on an otherwise direct request, a credit-capped text-to-video of an explicit measured key, reference-to-video from one local image, and a `movie run` with no characters and no instruction cards, which run headless under `auto` (`GFLOW_CLI_TRANSPORT=ui_automation` keeps them headed); `GFLOW_CLI_BROWSER_VISIBILITY=headed` shows the window for every command. The
 per-command list is in [BROWSER_MODES](BROWSER_MODES.md). The headless mint was
 measured as accepted on two accounts on Windows
-([spike](superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)); macOS,
+([spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-27-direct-video-and-headless-mint.md)); macOS,
 Linux and accounts Flow serves on labs.google are unmeasured.
 
 **Except credit reads.** On Windows and Linux, `gflow credits` and `gflow_get_credits` send
@@ -135,7 +139,13 @@ profile of the same account has succeeded the same day.
 gflow retries a refused submit **once**, from a new headless browser process: a page
 Flow has refused stayed refused for about 20 minutes in measurement, while a fresh
 browser process was accepted. A second refusal is final and not charged; its message
-points here.
+points here. A `video upscale` with no scale given then tries the download menu at 720p or the
+270p GIF, never 1080p again, and keeps the refusal if neither is offered ([#1911](https://github.com/ffroliva/gflow-cli/issues/1911)).
+
+A refused **video upscale** may not be a bot check at all: on one account whose download menu
+did not offer the scale, Flow refused every upscale request the same way, and waits of up to an
+hour did not clear it. Check the clip's download options in Flow before waiting
+([DIRECT_TRANSPORT § Refusals observed](https://github.com/ffroliva/gflow-cli/blob/develop/docs/DIRECT_TRANSPORT.md#refusals-observed)).
 
 1. **Stop.** Each rejected request can raise the score further.
 2. **Cool down** 30–60 min, then probe with a single small generation before

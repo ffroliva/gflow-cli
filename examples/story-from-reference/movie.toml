@@ -1,0 +1,38 @@
+schema_version = 1
+title = "Keep the cable on the desk"
+project = "story-example-preview"
+
+[style]
+look = "Natural tabletop photography, warm desk light, plain background, the same white cable and black binder clip."
+
+[[scenes]]
+id = "drop"
+action = "A disconnected white charging cable slides over the front edge of a wooden desk and disappears below it. Hold on the empty edge."
+framing = "close-up"
+aspect = "16:9"
+model = "omni-1.2-flash"
+duration = 4
+
+[[scenes]]
+id = "attach"
+action = "A hand clamps a small black binder clip to the edge of the same desk, with its metal handle pointing up."
+framing = "close-up"
+aspect = "16:9"
+model = "omni-1.2-flash"
+duration = 6
+
+[[scenes]]
+id = "thread"
+action = "From directly above the desk, show the hand open one metal loop, slip the charging cable through it, and close it. Pull the connector toward the desk and then let go."
+framing = "medium-close"
+aspect = "16:9"
+model = "omni-1.2-flash"
+duration = 8
+
+[[scenes]]
+id = "result"
+action = "Match the first shot. The connector stops at the binder clip and stays above the desk. The hand reaches in and picks it up again."
+framing = "close-up"
+aspect = "16:9"
+model = "omni-1.2-flash"
+duration = 6

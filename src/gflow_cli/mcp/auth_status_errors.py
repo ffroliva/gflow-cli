@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from gflow_cli.auth.verification import FlowSessionOutcome
+from gflow_cli.error_docs import mcp_docs_pointer
 from gflow_cli.errors import NextAction, outcome_members
 
 if TYPE_CHECKING:
@@ -68,12 +69,14 @@ def auth_status_error(status: FlowSessionStatus) -> dict[str, Any] | None:
     if spec is None:
         return None
     slug, title, http_status, next_action, hint = spec
+    problem_type = f"https://gflow-cli.dev/errors/{slug}"
     return {
-        "type": f"https://gflow-cli.dev/errors/{slug}",
+        "type": problem_type,
         "title": title,
         "status": http_status,
         "detail": status.detail,
         "message": status.detail,
+        "docs": mcp_docs_pointer(problem_type),
         **outcome_members("no", next_action),
         "remediation_hint": hint,
     }

@@ -295,7 +295,12 @@ class VideoGenerationMixin(FrameAttachMixin):
         async with self._generate_lock:
             page: Page = self._page
             await self.park_deferred_page()
-            route = migrated_route(page.url, get_settings().flow_host, prefer_migrated=True)
+            route = migrated_route(
+                page.url,
+                get_settings().flow_host,
+                prefer_migrated=True,
+                profile_dir=self._profile_dir,
+            )
             if route == "blocked":
                 raise_if_migrated(page, at="flow_host_kill_switch")
             require_migrated_host(route, feature="video edit")
@@ -309,6 +314,7 @@ class VideoGenerationMixin(FrameAttachMixin):
                     download=download,
                     on_started=on_started,
                     on_checkpoint=on_checkpoint,
+                    profile_dir=self._profile_dir,
                 )
             except Exception:
                 self._deferred_park_pending = True
@@ -719,26 +725,35 @@ class VideoGenerationMixin(FrameAttachMixin):
                 VideoGenerationMixin._parse_generate_response(generate_resp)
             )
 
-            if on_started is not None:
-                started = VideoStarted(
-                    media_id=media_name,
-                    project_id=project_id,
-                    flow_operation_id=flow_operation_id,
-                    workflow_id=workflow_id,
-                )
-                await VideoGenerationMixin._fire_on_started(on_started, started)
+            try:
+                if on_started is not None:
+                    started = VideoStarted(
+                        media_id=media_name,
+                        project_id=project_id,
+                        flow_operation_id=flow_operation_id,
+                        workflow_id=workflow_id,
+                    )
+                    await VideoGenerationMixin._fire_on_started(on_started, started)
 
-            status = await VideoGenerationMixin._poll_video_status(
-                page,
-                status_captured,
-                media_name,
-                timeout_s=poll_timeout_s,
-            )
-            local_path = (
-                await self._download_video(status.media_id, out_dir, page)
-                if download and status.succeeded
-                else None
-            )
+                status = await VideoGenerationMixin._poll_video_status(
+                    page,
+                    status_captured,
+                    media_name,
+                    timeout_s=poll_timeout_s,
+                )
+                local_path = (
+                    await self._download_video(status.media_id, out_dir, page)
+                    if download and status.succeeded
+                    else None
+                )
+            except Exception as exc:
+                # Flow accepted the submit: name the media so nothing resubmits it (#1761).
+                from gflow_cli.api.transports.migrated_composer import (  # noqa: PLC0415
+                    attach_submit_evidence,
+                )
+
+                attach_submit_evidence(exc, quoted_credits=None, started_ids=[media_name])
+                raise
             return VideoResult(
                 status=status,
                 local_path=local_path,
@@ -803,14 +818,18 @@ class VideoGenerationMixin(FrameAttachMixin):
         await self.park_deferred_page()
         flow_host = get_settings().flow_host
         prefer = migrated_can_serve(request, project_id)
-        route = migrated_route(page.url, flow_host, prefer_migrated=prefer)
+        route = migrated_route(
+            page.url, flow_host, prefer_migrated=prefer, profile_dir=self._profile_dir
+        )
         if route == "labs":
             await self._enter_editor(page, out_dir, project_id=project_id)
             await VideoGenerationMixin._wait_video_editor_ready(page)
             # Dismiss any Flow changelog / "What's new" overlay that may be on top
             # of the editor before we click into mode-switch / settings / submit (#26).
             await self._dismiss_blocking_overlays(page, out_dir)
-            route = migrated_route(page.url, flow_host, prefer_migrated=prefer)
+            route = migrated_route(
+                page.url, flow_host, prefer_migrated=prefer, profile_dir=self._profile_dir
+            )
         if route == "labs" and request.max_credits is not None:
             from gflow_cli.api.credit_cap import enforce_credit_cap  # noqa: PLC0415
 
@@ -827,6 +846,7 @@ class VideoGenerationMixin(FrameAttachMixin):
                     poll_timeout_s=poll_timeout_s,
                     download=download,
                     on_started=on_started,
+                    profile_dir=self._profile_dir,
                 )
             except Exception:
                 # #792: do NOT park here. The bundle is staged from THIS page by

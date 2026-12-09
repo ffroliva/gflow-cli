@@ -151,8 +151,9 @@ async def find_download_menu_item(
     it is a format name, not a translated label. A present-but-disabled item is the
     caller's tier gate (exit 22).
 
-    Flow decides the offered scales per media (#1338, measured 2026-11-18): a Veo 3.1
-    Lite clip lists only 270p and 720p, an Omni 1.2 Flash clip 270p, 360p and 720p. So
+    Flow decides the offered scales per media, and the offer changes (#1338, measured
+    2026-11-18; #559, 2026-11-30): an Omni 1.2 Flash clip lists 270p, 360p and 720p, and a
+    Veo 3.1 Lite clip went from 270p and 720p to also listing 1080p. So
     a token missing from a menu whose other items carry scale tokens is Flow not
     offering it (exit 22, naming what it does offer and which of those ``accepted``
     holds); a menu with no scale token at all, or one whose text does carry ``token``,
@@ -203,6 +204,31 @@ async def wait_for_or_none(page: Page, selector: str, timeout_ms: int) -> Locato
     return target
 
 
+#: A visible control that has not taken a click in this long will not (#1868).
+CLICK_TIMEOUT_MS = 10_000
+_UNRESPONSIVE_HINT = (
+    "Flow showed the control but it did not respond, which happens when the page has not "
+    "finished loading the media. Re-run the command; nothing was submitted, so no credits "
+    "were spent. If it keeps failing, file a bug at https://github.com/ffroliva/gflow-cli/issues."
+)
+
+
+async def click_or_drift(target: Locator, *, what: str, page: Page, route: str) -> None:
+    """Click ``target`` within ``CLICK_TIMEOUT_MS``; a click that never lands is exit 23.
+
+    Pre-submit clicks only: the remediation says nothing was submitted."""
+    try:
+        await target.click(timeout=CLICK_TIMEOUT_MS)
+    except PlaywrightTimeoutError as exc:
+        raise UiSelectorDriftError(
+            detail=f"{what} did not respond to a click within {CLICK_TIMEOUT_MS // 1000} s "
+            f"on {page.url}",
+            route=route,
+            remediation_hint=_UNRESPONSIVE_HINT,
+            next_action="retry",
+        ) from exc
+
+
 async def click_download_button(page: Page, *, media_id: str, prefix: str, route: str) -> None:
     """Open the download menu of the media shown in the detail view."""
     download_btn = await wait_for_or_none(page, DOWNLOAD_BUTTON_SELECTOR, 15_000)
@@ -211,7 +237,12 @@ async def click_download_button(page: Page, *, media_id: str, prefix: str, route
             detail=f"{prefix}: download button not found for media_id {media_id} on {page.url}",
             route=route,
         )
-    await download_btn.click()
+    await click_or_drift(
+        download_btn,
+        what=f"{prefix}: download button for media_id {media_id}",
+        page=page,
+        route=route,
+    )
     await page.wait_for_timeout(500)
 
 
@@ -252,7 +283,9 @@ async def open_tile_download_menu(
             route=route,
             remediation_hint=missing_tile_hint(media_id, project_id),
         )
-    await tile.click()
+    await click_or_drift(
+        tile, what=f"{prefix}: {kind} tile for media_id {media_id}", page=page, route=route
+    )
     await page.wait_for_timeout(1000)
     await click_download_button(page, media_id=media_id, prefix=prefix, route=route)
 
@@ -288,6 +321,11 @@ def _sprcad_b64(text: str, scale: str) -> str | None:
                 detail=f"SPrCad RPC refused: code={err.code} reasons={err.reasons}",
                 route="image_upscale",
             )
+    return sprcad_image_b64(text)
+
+
+def sprcad_image_b64(text: str) -> str | None:
+    """The base64 image at ``payload[1]`` of an ``SPrCad`` reply, if it carries one."""
     for rpcid, payload in parse_frames(text):
         if rpcid != UPSCALE_RPCID or not isinstance(payload, list):
             continue
@@ -295,6 +333,25 @@ def _sprcad_b64(text: str, scale: str) -> str | None:
         if len(items) >= 2 and isinstance(items[1], str) and items[1]:
             return items[1]
     return None
+
+
+def decode_upscaled_image(b64_data: str, scale_label: str) -> bytes:
+    """The image in an ``SPrCad`` reply's base64 string, checked to be a JPEG or PNG."""
+    try:
+        image_bytes = base64.b64decode(b64_data)
+    except ValueError as exc:
+        raise WireFormatError(
+            detail="upsampleImage returned undecodable image data",
+            route="upsampleImage",
+            **upscale_failure_outcome(scale_label),
+        ) from exc
+    if extension_from_magic(image_bytes) not in (".jpg", ".png"):
+        raise WireFormatError(
+            detail="upscaled output is not a valid PNG/JPEG",
+            route="upsampleImage",
+            **upscale_failure_outcome(scale_label),
+        )
+    return image_bytes
 
 
 def _sprcad_listener(
@@ -458,22 +515,7 @@ async def upscale_image_migrated(
                 found_b64.exception()  # mark retrieved: a late refusal after a capture is moot
             await restore_capture_hooks(page)
 
-    try:
-        image_bytes = base64.b64decode(b64_data)
-    except ValueError as exc:
-        raise WireFormatError(
-            detail="upsampleImage returned undecodable image data",
-            route="upsampleImage",
-            **upscale_failure_outcome(scale_label),
-        ) from exc
-
-    if extension_from_magic(image_bytes) not in (".jpg", ".png"):
-        raise WireFormatError(
-            detail="upscaled output is not a valid PNG/JPEG",
-            route="upsampleImage",
-            **upscale_failure_outcome(scale_label),
-        )
-
+    image_bytes = decode_upscaled_image(b64_data, scale_label)
     log.info(
         "migrated_upscale.completed",
         media_id=media_id,

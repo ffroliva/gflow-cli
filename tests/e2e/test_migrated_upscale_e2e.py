@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import structlog
@@ -39,8 +40,11 @@ def _events(capture: structlog.testing.LogCapture) -> list[str]:
     return [str(e["event"]) for e in capture.entries]
 
 
-#: Clips tried before a capability refusal becomes a skip (#967); a refusal clicks nothing.
+#: Clips tried before a capability refusal (#967) or a run of stored exports (#1891) becomes
+#: a skip; a refusal clicks nothing.
 _CLIP_TRIES = 5
+#: The only catalog status of a clip Flow finished rendering.
+_SUCCESSFUL = "MEDIA_GENERATION_STATUS_SUCCESSFUL"
 
 
 async def _export_first_offered(
@@ -99,8 +103,16 @@ def real_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _image_upscale_visibility() -> str:
-    """An image upscale is headed under ``auto`` (#1554); an explicit setting wins."""
+    """The image download menu is headed under ``auto`` (#1554); an explicit setting wins."""
     return "headed" if OUTER_VISIBILITY == "auto" else OUTER_VISIBILITY
+
+
+@pytest.fixture()
+def menu_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2K and 4K go over direct HTTP by default (#1592); the kill switch keeps these tests on
+    the download menu they exist to cover (the direct route has its own e2e)."""
+    monkeypatch.setenv("GFLOW_CLI_TRANSPORT", "ui_automation")
+    reset_settings()
 
 
 @pytest.mark.e2e_image
@@ -108,6 +120,7 @@ def _image_upscale_visibility() -> str:
 async def test_migrated_image_upscale_2k_e2e(
     e2e_profile_dir: Path,
     real_catalog: None,
+    menu_path: None,
     tmp_path: Path,
     install_log_capture: structlog.testing.LogCapture,
 ) -> None:
@@ -170,6 +183,7 @@ async def test_migrated_image_upscale_2k_e2e(
 async def test_mcp_upscale_image_2k_e2e(
     e2e_profile_dir: Path,
     real_catalog: None,
+    menu_path: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -339,38 +353,88 @@ async def test_mcp_video_upscale_720p_runs_headless_e2e(
     assert Path(result["path"]).stat().st_size > 10_000
 
 
-@pytest.mark.e2e_auth  # zero credits: nothing is clicked
+@pytest.mark.e2e_auth  # zero credits: at most one 1080p export runs, and the balance is checked
 @pytest.mark.asyncio
 async def test_migrated_video_upscale_unlisted_scale_is_unavailable_e2e(
     e2e_profile_dir: Path,
     real_catalog: None,
     tmp_path: Path,
 ) -> None:
-    """Live proof (#1338): 1080p on a Veo 3.1 Lite clip is exit 22, not selector drift.
+    """Live proof (#1338): a scale the clip's menu does not list is exit 22, not drift.
 
-    Measured 2026-11-18, that clip's download menu lists 270p and 720p only, so nothing is
-    clicked and this spends nothing. Should Flow start listing 1080p for it, the export
-    runs (measured free, 2026-10-07) and the test fails, which is the signal wanted.
+    The clip is an Omni 1.2 Flash one, whose menu listed 270p, 360p and 720p but no 1080p
+    (measured 2026-11-18, 2026-11-30 and 2026-12-08), so nothing is clicked. A Veo 3.1 Lite
+    clip served this proof until Flow began listing 1080p for it (measured 2026-11-30, #559).
+    The client is pinned to ``ui_automation`` because the contract under test is the menu's:
+    the direct 1080p route never reads it.
+
+    A clip Flow already holds a 1080p export for lists 1080p (measured 2026-12-08, #1891),
+    and the direct 1080p e2e tests leave such exports on the newest Omni clips. So clips are
+    tried oldest first, and a clip whose menu served a stored export (no ``p0UkFb``) is
+    passed over; every candidate stored is a skip. A fresh render (``p0UkFb`` sent) means
+    Flow lists 1080p for an Omni clip it holds no export for: the test fails, which is the
+    signal wanted. That render is free (measured), and the balance is read either side.
     """
+    from gflow_cli.api.transports import migrated_composer as mc
+    from gflow_cli.mcp import tools
+
     profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
     if not profile:
         pytest.skip("GFLOW_CLI_E2E_PROFILE required")
     rows = list_videos(
-        db_path=get_settings().resolved_db_path(), profile=profile, limit=100, offset=0
+        db_path=get_settings().resolved_db_path(), profile=profile, limit=200, offset=0
     )
-    lite = [r for r in rows if r.project_id and r.model == "veo_3_1_lite"]
-    if not lite:
-        pytest.skip(f"no catalogued Veo 3.1 Lite clip for profile {profile!r}")
+    omni = [
+        r
+        for r in reversed(rows)  # oldest first: the newest carry the direct tests' exports
+        if r.project_id and r.model == "omni_1_2_flash" and r.status == _SUCCESSFUL
+    ]
+    if not omni:
+        pytest.skip(f"no successful catalogued Omni 1.2 Flash clip for profile {profile!r}")
 
-    async with FlowApiClient(profile_dir=e2e_profile_dir) as client:
-        with pytest.raises(UpscaleUnavailableError, match="Flow does not offer 1080p") as exc:
-            await client.upsample_video(
-                media_id=lite[0].media_id,
-                project_id=lite[0].project_id,
-                scale="1080p",
-                out_path=tmp_path / "unlisted_1080p.mp4",
-            )
-    assert "720p" in exc.value.detail, exc.value.detail
+    before = await tools.gflow_get_credits(profile=profile)
+    assert before.get("status") == "ok", before
+    passed: list[str] = []
+    rendered: str | None = None
+    seen: set[str] = set()
+
+    def on_request(req: Any) -> None:
+        query = parse_qs(urlsplit(req.url).query).get("rpcids", [""])[0]
+        seen.update(i for i in query.split(",") if i)
+        if body := mc.body_rpcid(req.post_data or ""):
+            seen.add(body)
+
+    async with FlowApiClient(profile_dir=e2e_profile_dir, transport="ui_automation") as client:
+        assert client._context is not None  # noqa: SLF001
+        client._context.on("request", on_request)  # noqa: SLF001
+        for row in omni[:_CLIP_TRIES]:
+            seen.clear()
+            try:
+                await client.upsample_video(
+                    media_id=row.media_id,
+                    project_id=row.project_id,
+                    scale="1080p",
+                    out_path=tmp_path / f"{row.media_id}_1080p.mp4",
+                )
+            except UpscaleUnavailableError as exc:
+                if "disabled on this account" in exc.detail:  # listed but disabled: next clip
+                    passed.append(f"{row.media_id}: {exc.detail}")
+                    continue
+                assert "Flow does not offer 1080p" in exc.detail, exc.detail
+                assert "720p" in exc.detail, exc.detail
+                break
+            if "p0UkFb" in seen:
+                rendered = row.media_id
+                break
+            passed.append(f"{row.media_id}: stored 1080p export (no p0UkFb)")
+        else:
+            pytest.skip(f"no candidate without a 1080p export among {len(passed)}: {passed}")
+    after = await tools.gflow_get_credits(profile=profile)
+    assert after.get("status") == "ok", after
+    assert after["credits"] == before["credits"], (before["credits"], after["credits"])
+    assert rendered is None, (
+        f"Flow listed and rendered 1080p for Omni clip {rendered}, which held no export"
+    )
 
 
 @pytest.mark.e2e_auth  # zero credits: the default never picks 4K; 1080p and 720p measured free

@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from gflow_cli.api.character import Character
+from gflow_cli.mcp import character_tools
 from gflow_cli.mcp import tools as mcp_tools
 
 _PROJECT = "proj-1234"
@@ -94,6 +95,21 @@ async def test_character_list_reports_empty_as_empty_not_as_absence() -> None:
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+async def test_a_failed_character_list_read_is_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import WireFormatError
+
+    ctx, client = _client_returning()
+    client.list_characters = AsyncMock(
+        side_effect=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list")
+    )
+    with patch.object(mcp_tools, "FlowApiClient", return_value=ctx):
+        result = await mcp_tools.gflow_character_list(project=_PROJECT)
+
+    assert result["status"] == "error"
+    assert (result["error"]["charged"], result["error"]["next_action"]) == ("no", "retry")
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_character_list_never_leaks_a_signed_url() -> None:
     """Character deliberately excludes credential-bearing CDN URLs; keep it that way."""
     ctx, _ = _client_returning(list_characters=[_ALDOUS])
@@ -118,6 +134,21 @@ async def test_character_show_by_id() -> None:
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+async def test_a_failed_character_show_read_is_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import WireFormatError
+
+    ctx, client = _client_returning()
+    client.get_character = AsyncMock(
+        side_effect=WireFormatError(detail="batchexecute Zzl0ze: slot 5 is not a list")
+    )
+    with patch.object(mcp_tools, "FlowApiClient", return_value=ctx):
+        result = await mcp_tools.gflow_character_show(project=_PROJECT, entity_id=_ALDOUS.entity_id)
+
+    assert result["status"] == "error"
+    assert (result["error"]["charged"], result["error"]["next_action"]) == ("no", "retry")
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_character_show_requires_exactly_one_selector() -> None:
     """Mirrors the CLI's UsageError: neither, or both, is a caller bug."""
     for kwargs in ({}, {"entity_id": "x", "name": "y"}):
@@ -135,7 +166,7 @@ async def test_character_voices_lists_the_preset_voices() -> None:
     """
     from gflow_cli.api.character import VOICES
 
-    result: dict[str, Any] = await mcp_tools.gflow_character_voices()
+    result: dict[str, Any] = await character_tools.gflow_character_voices()
 
     assert result["status"] == "ok"
     assert result["count"] == len(VOICES)
@@ -151,8 +182,8 @@ async def test_character_voices_needs_no_browser_or_profile() -> None:
     def explode(*_a: Any, **_k: Any) -> Any:
         raise AssertionError("gflow_character_voices must not construct a FlowApiClient")
 
-    with patch.object(mcp_tools, "FlowApiClient", explode):
-        result = await mcp_tools.gflow_character_voices()
+    with patch.object(character_tools, "FlowApiClient", explode):
+        result = await character_tools.gflow_character_voices()
 
     assert result["status"] == "ok"
     assert result["count"] > 0
@@ -233,8 +264,9 @@ async def test_character_show_on_flow_google_com_reads_zzl0ze_and_reports_missin
     assert ok_res["status"] == "ok"
     assert ok_res["character"]["entity_id"] == _ALDOUS.entity_id
     assert missing_res["status"] == "error"
-    assert missing_res["error"]["type"].endswith("/configuration")
-    assert "character not found" in missing_res["error"]["detail"]
+    assert missing_res["error"]["type"].endswith("/character-not-found")
+    assert "No active character matches" in missing_res["error"]["detail"]
+    assert "may be in the project's Trash" in str(missing_res["error"])
 
 
 def _assert_changelog_has_character_read_entry(changelog: str) -> None:
@@ -288,7 +320,7 @@ def test_character_list_tool_description_states_flow_google_com_mention_limits()
     desc = mcp_tools.server._tool_manager._tools["gflow_character_list"].description  # noqa: SLF001
     assert "works as @Name in a prompt" not in desc
     for phrase in (
-        "first word",
+        "Trashed characters",
         "@ picker",
         "exit 29",
         "mention index unavailable",
@@ -310,8 +342,7 @@ def test_mcp_doc_character_list_states_flow_google_com_mention_limits() -> None:
         )
         assert "can be used as an `@Name` mention" not in line, rel
         for phrase in (
-            "migrated_read=False",
-            "first whitespace-delimited word",
+            "Trashed characters",
             "exit 29",
             "mention index unavailable",
             "video r2v",

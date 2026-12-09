@@ -1,14 +1,19 @@
 """Model retirement and Flow's model catalog (#1375).
 
-Flow marks the model families it is retiring: the model menu captions them "Leaving 5 Dec",
-and its model catalog — the ``HTrJv`` batchexecute reply sent on every project load — carries
-the date. Each family there is ``[display_name, usages, enabled, family_key, alias, _,
-[year, month, day]]`` (measured 2026-11-19; the date slot is present on exactly the families the
-menu captions as leaving). Usage entries carry more (cost per tier, duration, limits), but only
-the family fields are relied on: the usage slots were read from one capture.
+Flow marks the model families it is retiring: the model menu captions them as leaving
+("Leaving 5 Dec" on 2026-11-19), and its model catalog — the ``HTrJv`` batchexecute reply sent
+on every project load — carries the date. Each family there is ``[display_name, usages,
+enabled, family_key, alias, _, [year, month, day]]`` (measured 2026-11-19; the date slot is
+present on exactly the families the menu captions as leaving; on 2026-12-04 the catalog moved
+the date to 2026-12-07, #1775). Usage entries carry more (cost per tier, duration, limits); of
+those only the cost slot is read: its tier 1 and 2 credits per output equal Flow's pre-submit
+quote for every setting measured on 2026-12-04; tier 3 is unmeasured (:data:`CREDIT_COSTS`,
+#1555).
 
-gflow carries the dates statically (:data:`RETIRES_ON`) and checks them, offline, against a
-recorded catalog (``tests/fixtures/flow_htrjv_model_families.json``). Nothing here reads the
+gflow carries the static fallback dates (:data:`RETIRES_ON`), parses live ``HTrJv`` payloads
+(:func:`parse_htrjv_families`), and represents parsed per-profile snapshots and resolution
+provenance (:class:`CatalogSnapshot`, :class:`CatalogResolution`) with zero I/O here; the
+read-and-fallback service lives in ``services/model_catalog.py``. Nothing here reads the
 network, and nothing here refuses a request: a retiring model is warned about, and Flow's live
 menu decides whether it is still offered (the pre-submit "not offered" refusal, exit 11).
 
@@ -17,12 +22,13 @@ the test suite, Flow's live reply in ``gflow doctor`` (check ``models.catalog_dr
 family is either mapped (:data:`FAMILY_KEY`, :data:`IMAGE_FAMILY`) or listed in
 :data:`IGNORED_FAMILIES` with its reason. Video usage keys are not mapped one by one: gflow
 selects a video model by family, so only the image keys gflow sends on the wire are checked.
+A tracked key whose credit cost moved is reported as :attr:`Drift.PRICE`, never as a break.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
@@ -37,12 +43,16 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger(__name__)
 
-#: When Flow retires a video model family, as its catalog and menu said on 2026-11-19.
+SNAPSHOT_SCHEMA = 1
+SNAPSHOT_TTL = timedelta(hours=24)
+_FUTURE_SKEW = timedelta(minutes=5)
+
+#: When Flow retires a video model family, as its catalog said on 2026-12-04 (#1775).
 RETIRES_ON: Mapping[VideoModel, date] = MappingProxyType(
     {
-        VideoModel.OMNI_FLASH: date(2026, 12, 5),
-        VideoModel.VEO_3_1_FAST: date(2026, 12, 5),
-        VideoModel.VEO_3_1_QUALITY: date(2026, 12, 5),
+        VideoModel.OMNI_FLASH: date(2026, 12, 7),
+        VideoModel.VEO_3_1_FAST: date(2026, 12, 7),
+        VideoModel.VEO_3_1_QUALITY: date(2026, 12, 7),
     }
 )
 
@@ -66,6 +76,7 @@ IMAGE_FAMILY: Mapping[ImageModel, tuple[str, str]] = MappingProxyType(
         ImageModel.NARWHAL: ("beluga_display", "BELUGA"),
         ImageModel.GEM_PIX_2: ("nano_banana_pro", "GEM_PIX_2"),
         ImageModel.HARBOR_SEAL: ("harbor_seal", "HARBOR_SEAL"),
+        ImageModel.BELUGA_THINKING_MED: ("paper_volcano", "BELUGA_THINKING_MED"),
     }
 )
 
@@ -85,11 +96,42 @@ IGNORED_FAMILIES: Mapping[str, str] = MappingProxyType(
         "omni_upsampler_360p": "video upscale: chosen in Flow's download menu, not by key",
         "upsample_2k": "image upscale: chosen in Flow's download menu, not by key",
         "upsample_4k": "image upscale: chosen in Flow's download menu, not by key",
-        "gemini_tts": "Flow's speech model: gflow audio narrate calls a TTS service directly",
+        "gemini_tts": "Flow's speech model: gflow voice tts calls a TTS service directly",
+    }
+)
+
+#: Credits per output by Flow's tier id for the tracked usage keys. Tiers 1 and 2 were measured
+#: equal to Flow's pre-submit quote (23 settings x 2 accounts, 2026-12-04; #1555,
+#: ``tests/fixtures/flow_credit_quotes.json``); tier 3 is copied from the
+#: catalog, unmeasured. ``None``: the tier is not offered that key.
+CREDIT_COSTS: Mapping[str, Mapping[int, int | None]] = MappingProxyType(
+    {
+        "macaron_cookie_t2v_3s_360p": {1: 3, 2: 3, 3: 3},
+        "macaron_cookie_t2v_4s_360p": {1: 4, 2: 4, 3: 4},
+        "macaron_cookie_t2v_6s_360p": {1: 6, 2: 6, 3: 6},
+        "macaron_cookie_t2v_8s_360p": {1: 8, 2: 8, 3: 8},
+        "macaron_cookie_t2v_10s_360p": {1: 10, 2: 10, 3: 10},
+        "macaron_cookie_t2v_3s": {1: 9, 2: 9, 3: 9},
+        "macaron_cookie_t2v_4s": {1: 12, 2: 12, 3: 12},
+        "macaron_cookie_t2v_6s": {1: 18, 2: 18, 3: 18},
+        "macaron_cookie_t2v_8s": {1: 24, 2: 24, 3: 24},
+        "macaron_cookie_t2v_10s": {1: 30, 2: 30, 3: 30},
+        "abra_t2v_4s_360p": {1: 4, 2: 4, 3: 4},
+        "abra_t2v_6s_360p": {1: 5, 2: 5, 3: 5},
+        "abra_t2v_8s_360p": {1: 6, 2: 6, 3: 6},
+        "abra_t2v_10s_360p": {1: 7, 2: 7, 3: 7},
+        "abra_t2v_4s": {1: 7, 2: 7, 3: 7},
+        "abra_t2v_6s": {1: 10, 2: 10, 3: 10},
+        "abra_t2v_8s": {1: 12, 2: 12, 3: 12},
+        "abra_t2v_10s": {1: 15, 2: 15, 3: 15},
+        "veo_3_1_t2v_lite": {1: 10, 2: 10, 3: 5},
+        "veo_3_1_t2v_fast": {1: 20, 2: 20, 3: None},
+        "veo_3_1_t2v": {1: 100, 2: 100, 3: 100},
     }
 )
 
 _DATE_SLOT = 6
+_COST_SLOT = 4  # in a usage entry: [[tier, [[null, credits]]], ...]
 
 
 def retires_on(model: VideoModel) -> date | None:
@@ -106,6 +148,165 @@ class ModelFamily:
     enabled: bool
     retires_on: date | None
     usages: tuple[str, ...] = ()
+    #: ``False`` when the date slot is missing or unparseable, so ``retires_on=None`` there
+    #: means "unknown", not "Flow withdrew the date" (only a present, literally null slot does).
+    date_readable: bool = True
+    #: ``(usage_key, tier, credits)`` per readable cost slot; ``credits`` is ``None`` where the
+    #: tier is not offered that key (#1555).
+    costs: tuple[tuple[str, int, int | None], ...] = ()
+
+
+class CatalogSource(StrEnum):
+    """Where a model's retirement date came from (#1375 slice 2)."""
+
+    LIVE = "live"
+    STATIC = "static"
+
+
+def format_utc(moment: datetime) -> str:
+    """UTC ISO-8601 timestamp with ``Z`` suffix and whole-second precision."""
+    return moment.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_utc(raw: object) -> datetime | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    text = f"{raw[:-1]}+00:00" if raw.endswith("Z") else raw
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    try:
+        return parsed.astimezone(UTC)
+    except OverflowError:  # e.g. 0001-01-01T00:00:00+01:00 falls before year 1 in UTC
+        return None
+
+
+@dataclass(frozen=True)
+class FamilySnapshot:
+    """Parsed family-level fields stored in a local snapshot (never display names or usages)."""
+
+    key: str
+    retires_on: date | None
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "key": self.key,
+            "retires_on": self.retires_on.isoformat() if self.retires_on else None,
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> FamilySnapshot | None:
+        if not isinstance(data, dict):
+            return None
+        row = cast("dict[str, object]", data)
+        key, raw_date = row.get("key"), row.get("retires_on")
+        if not isinstance(key, str) or not key or "retires_on" not in row:
+            return None  # an absent key is unknown, not a withdrawn date; null is explicit
+        parsed_date: date | None = None
+        if raw_date is not None:
+            if not isinstance(raw_date, str):
+                return None
+            try:
+                parsed_date = date.fromisoformat(raw_date)
+            except ValueError:
+                return None
+        return cls(key=key, retires_on=parsed_date)
+
+
+@dataclass(frozen=True)
+class CatalogSnapshot:
+    """One parsed ``HTrJv`` observation for a profile (parsed family fields only)."""
+
+    observed_at: datetime
+    families: tuple[FamilySnapshot, ...]
+
+    def is_fresh(self, *, now: datetime, ttl: timedelta = SNAPSHOT_TTL) -> bool:
+        age = now.astimezone(UTC) - self.observed_at.astimezone(UTC)
+        return -_FUTURE_SKEW <= age <= ttl
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema": SNAPSHOT_SCHEMA,
+            "observed_at": format_utc(self.observed_at),
+            "families": [family.to_dict() for family in self.families],
+        }
+
+    @classmethod
+    def from_families(
+        cls, families: Sequence[ModelFamily], *, observed_at: datetime
+    ) -> CatalogSnapshot:
+        """Keep the families whose date slot was readable; the rest fall back to static."""
+        return cls(
+            observed_at=observed_at.astimezone(UTC).replace(microsecond=0),
+            families=tuple(
+                FamilySnapshot(key=f.key, retires_on=f.retires_on)
+                for f in families
+                if f.date_readable
+            ),
+        )
+
+    @classmethod
+    def from_dict(cls, data: object) -> CatalogSnapshot | None:
+        if not isinstance(data, dict):
+            return None
+        doc = cast("dict[str, object]", data)
+        if doc.get("schema") != SNAPSHOT_SCHEMA:
+            return None
+        observed = _parse_utc(doc.get("observed_at"))
+        raw_families = doc.get("families")
+        if observed is None or not isinstance(raw_families, list) or not raw_families:
+            return None
+        parsed: list[FamilySnapshot] = []
+        for item in cast("list[object]", raw_families):
+            family = FamilySnapshot.from_dict(item)
+            if family is None:
+                return None
+            parsed.append(family)
+        return cls(observed_at=observed, families=tuple(parsed))
+
+
+@dataclass(frozen=True)
+class CatalogResolution:
+    """Resolved retirement dates plus their provenance (live/snapshot vs static)."""
+
+    source: CatalogSource
+    observed_at: datetime | None
+    snapshot: CatalogSnapshot | None = None
+
+    @classmethod
+    def static(cls) -> CatalogResolution:
+        return cls(source=CatalogSource.STATIC, observed_at=None, snapshot=None)
+
+    def _family_for(self, model: VideoModel) -> FamilySnapshot | None:
+        if self.snapshot is None:
+            return None
+        family_key = FAMILY_KEY.get(model)
+        if family_key is None:
+            return None
+        for family in self.snapshot.families:
+            if family.key == family_key:
+                return family
+        return None
+
+    def retires_on(self, model: VideoModel) -> date | None:
+        family = self._family_for(model)
+        if family is not None:
+            return family.retires_on
+        return RETIRES_ON.get(model)
+
+    def model_provenance(self, model: VideoModel) -> tuple[CatalogSource, str | None]:
+        if self._family_for(model) is not None and self.observed_at is not None:
+            return (self.source, format_utc(self.observed_at))
+        return (CatalogSource.STATIC, None)
+
+    def provenance_dict(self) -> dict[str, str | None]:
+        return {
+            "source": self.source.value,
+            "observed_at": format_utc(self.observed_at) if self.observed_at else None,
+        }
 
 
 @dataclass(frozen=True)
@@ -117,13 +318,18 @@ class RetirementNotice:
     past: bool
 
 
-def warn_if_retiring(model: VideoModel, *, today: date) -> RetirementNotice | None:
+def warn_if_retiring(
+    model: VideoModel,
+    *,
+    today: date,
+    resolution: CatalogResolution | None = None,
+) -> RetirementNotice | None:
     """Log ``model.retiring`` for a retiring model and return the notice. Never raises.
 
     The date only warns. It carries no time zone and Flow may move it, so whether the model
     still runs is left to Flow's menu, read before submit.
     """
-    when = retires_on(model)
+    when = resolution.retires_on(model) if resolution is not None else retires_on(model)
     if when is None:
         return None
     notice = RetirementNotice(model=model, retires_on=when, past=today >= when)
@@ -148,22 +354,57 @@ def _is_family(node: list[object]) -> bool:
     return bool(first) and isinstance(first[0], str) if first else False
 
 
-def _family_date(node: list[object]) -> date | None:
-    slot = _as_list(node[_DATE_SLOT]) if len(node) > _DATE_SLOT else None
+def _family_date(node: list[object]) -> tuple[date | None, bool]:
+    """The family's retirement date and whether its slot was readable.
+
+    A present, literally null slot is readable (no date). A missing or malformed slot is
+    not: the date is unknown, which must not read as a withdrawn one.
+    """
+    if len(node) <= _DATE_SLOT:
+        return None, False
+    if node[_DATE_SLOT] is None:
+        return None, True
+    slot = _as_list(node[_DATE_SLOT])
     if slot is None or len(slot) != 3:
-        return None
+        return None, False
     parts = [part for part in slot if type(part) is int]  # bool is an int subclass: excluded
     if len(parts) != 3:
-        return None
+        return None, False
     try:
-        return date(*parts)
+        return date(*parts), True
     except ValueError:
-        return None
+        return None, False
 
 
 def _usage_keys(node: list[object]) -> tuple[str, ...]:
     entries = [_as_list(usage) for usage in _as_list(node[1]) or []]
     return tuple(str(usage[0]) for usage in entries if usage and isinstance(usage[0], str))
+
+
+def _tier_cost(slot: object) -> tuple[int, int | None] | None:
+    """One ``[tier, [[null, credits]]]`` slot; ``[tier, [null, []]]`` is a tier not offered."""
+    pair = _as_list(slot)
+    if pair is None or len(pair) != 2 or type(pair[0]) is not int:
+        return None
+    body = _as_list(pair[1]) or []
+    first = _as_list(body[0]) if body else None
+    if len(body) == 1 and first is not None and len(first) == 2 and first[0] is None:
+        if type(first[1]) is int:
+            return pair[0], first[1]
+    if body == [None, []]:
+        return pair[0], None
+    return None
+
+
+def _usage_costs(node: list[object]) -> tuple[tuple[str, int, int | None], ...]:
+    costs: list[tuple[str, int, int | None]] = []
+    for usage in (_as_list(u) for u in _as_list(node[1]) or []):
+        if not usage or not isinstance(usage[0], str) or len(usage) <= _COST_SLOT:
+            continue
+        for slot in _as_list(usage[_COST_SLOT]) or []:
+            if (cost := _tier_cost(slot)) is not None:
+                costs.append((usage[0], *cost))
+    return tuple(costs)
 
 
 def parse_htrjv_families(payload: object) -> list[ModelFamily]:
@@ -179,13 +420,16 @@ def parse_htrjv_families(payload: object) -> list[ModelFamily]:
         if node is None:
             return
         if _is_family(node):
+            when, readable = _family_date(node)
             found.append(
                 ModelFamily(
                     key=str(node[3]),
                     display_name=str(node[0]),
                     enabled=node[2] is True,
-                    retires_on=_family_date(node),
+                    retires_on=when,
                     usages=_usage_keys(node),
+                    date_readable=readable,
+                    costs=_usage_costs(node),
                 )
             )
             return
@@ -219,6 +463,7 @@ class Drift(StrEnum):
     ADDED = "added"  # news with no mapping: a new family or key, a video date new/later/withdrawn
     RETIRED = "retired"  # a mapped video family gone from one day before its retirement date
     IGNORED = "ignored"  # a family gflow deliberately does not use changed
+    PRICE = "price"  # a tracked key's credit cost changed (#1555): Flow's own quote still caps
     BREAK = "break"  # a mapped family, key or date changed before it was due to
 
 
@@ -246,7 +491,7 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
     date has no zone and ``today`` is local), or a mapped video family's retirement date
     moved earlier. Everything else is information: an added family or key, a video date
     that is new, later or withdrawn, a scheduled retirement, a change to an
-    :data:`IGNORED_FAMILIES` entry.
+    :data:`IGNORED_FAMILIES` entry, a changed or unreadable credit price line (``PRICE``).
     """
     if not families:
         line = "Flow's catalog reply held no model families (its format changed)"
@@ -295,4 +540,32 @@ def classify_catalog(families: Sequence[ModelFamily], *, today: date) -> list[Di
         else:
             kind = Drift.IGNORED if family.key in IGNORED_FAMILIES else Drift.ADDED
         diffs.append(Difference(kind, _date_change(family.key, was, family.retires_on)))
+    return diffs + _price_changes(families)
+
+
+def _credits(value: int | None) -> str:
+    return "not offered" if value is None else str(value)
+
+
+def _price_changes(families: Sequence[ModelFamily]) -> list[Difference]:
+    """Each tracked key's cost per tier against :data:`CREDIT_COSTS`.
+
+    A key absent from the catalog is skipped. A listed key with no parsed cost for a tier is
+    unreadable, whatever shape hid it: a parsed ``None`` (not offered) is a reading, a missing
+    pair is not.
+    """
+    listed = {key for f in families for key in f.usages}
+    live = {(key, tier): credits for f in families for key, tier, credits in f.costs}
+    diffs: list[Difference] = []
+    for key, tiers in CREDIT_COSTS.items():
+        for tier, was in tiers.items() if key in listed else ():
+            if (key, tier) not in live:
+                diffs.append(
+                    Difference(Drift.PRICE, f"credit cost of {key} (tier {tier}) unreadable")
+                )
+            elif (now := live[key, tier]) != was:
+                change = f"changed {_credits(was)} -> {_credits(now)}"
+                diffs.append(
+                    Difference(Drift.PRICE, f"credit cost of {key} (tier {tier}) {change}")
+                )
     return diffs

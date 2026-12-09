@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from gflow_cli.services.sound_plan import Provenance, Sound
+
 
 @dataclass(frozen=True)
 class TranscriptionRequest:
@@ -43,3 +45,23 @@ class SynthesisResult:
 
 class SpeechSynthesizer(Protocol):
     def synthesize(self, request: SynthesisRequest) -> SynthesisResult: ...
+
+
+@dataclass(frozen=True)
+class GeneratedSound:
+    audio_bytes: bytes
+    provenance: Provenance
+
+
+class SoundGenerator(Protocol):
+    """A sound-generation provider; its own limits and prices live behind this port."""
+
+    def check(self, sound: Sound) -> None:
+        """Refuse a sound the provider cannot make, before any request is sent."""
+        ...
+
+    def expected_cost(self, sound: Sound) -> int:
+        """The cost the provider is expected to charge, in its own unit."""
+        ...
+
+    def generate(self, sound: Sound) -> GeneratedSound: ...

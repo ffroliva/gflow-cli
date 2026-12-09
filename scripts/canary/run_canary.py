@@ -28,11 +28,13 @@ the run's state or title. A ``MODEL-DRIFT`` section follows (#1550): ``gflow doc
 ``models.catalog_drift`` check for the canary's profile, which compares Flow's model catalog
 with gflow's model list. It gates nothing either.
 
-Scope: ``-m e2e_auth`` only ($0, no reCAPTCHA). Generation tiers are refused outright
-(see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring is not enforcement.
+Scope: ``-m "e2e_auth or canary"`` ($0). ``e2e_auth`` mints no reCAPTCHA token; ``canary``
+is a pinned three-image probe that does (see ``DEFAULT_MARKERS``). Whole generation tiers
+are refused outright (see ``_MANUAL_ONLY_MARKERS``) — a promise in a docstring is not
+enforcement.
 
 Publishing is sanitized for a public repo: SHA, counts, duration, failure class,
-and failing test *base* names. Never raw logs, profile paths, prompts, signed
+and failing (or project-skipped) test *base* names. Never raw logs, profile paths, prompts, signed
 URLs, or parametrize ids.
 
 Usage:
@@ -65,29 +67,63 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_ISSUE_REPO = "ffroliva/gflow-cli"  # the rolling issue lives here, whatever the checkout says
 JUNIT_PATH = REPO_ROOT / "tmp" / "canary-junit.xml"
+PROJECT_JUNIT_PATH = REPO_ROOT / "tmp" / "canary-project-junit.xml"
+PROJECT_TESTS = ("tests/e2e/test_data_sync_captions_e2e.py",)
+#: The canary's history (streak state, RED evidence, rpc_drift's archive) lives OUTSIDE the
+#: checkout: the remedy for a broken clone is a re-clone (#1747), and on 2026-12-03 the
+#: re-clone deleted all three because they sat in ``tmp/``.
+CANARY_HOME = Path.home() / ".gflow-canary"
 #: Last run's failure fingerprint, so a report can say whether today's red is the same
-#: red. Local-only and disposable (``tmp/`` is gitignored): losing it costs one run's
-#: worth of continuity, which is why nothing here fails when it cannot be read.
-STATE_PATH = REPO_ROOT / "tmp" / "canary-state.json"
+#: red. Local-only and disposable: losing it costs one run's worth of continuity, which is
+#: why nothing here fails when it cannot be read.
+STATE_PATH = CANARY_HOME / "canary-state.json"
 
 GREEN, RED, AUTH_EXPIRED, DEFERRED = "GREEN", "RED", "AUTH-EXPIRED", "DEFERRED"
 #: Joining test ids on a character no test id can contain keeps the fingerprint
 #: honest — a separator that could appear in a name would collide sets.
 NUL_SEP = chr(0)
 
-# Wall-clock cap on the tier. Task Scheduler's own limit is an hour, but hitting
-# THAT kills the process before it can publish — a hung browser would produce
-# silence, which reads identically to "the machine was off". Cap here instead so
-# a hang still reports.
-_TIER_TIMEOUT_S = 45 * 60
+# Wall-clock cap on the tier. Task Scheduler's own limit (register_task.ps1, two hours)
+# kills the process before it can publish — a hung browser would produce silence, which
+# reads identically to "the machine was off". Cap here instead so a hang still reports.
+# Measured 2026-12-03: the 205-test e2e_auth tier was still moving at the old 45-minute
+# cap (single 1080p-export tests take 5-7 minutes), so the cap is sized for the tier.
+_TIER_TIMEOUT_S = 100 * 60
+_PROJECT_TIMEOUT_S = 15 * 60
+_TIMEOUT_MARK = "CanaryTimeout"
+#: `gflow auth status` exit code for a ConfigurationError (ProfileLockedError included).
+_NO_AUTH_VERDICT_RC = 11
+_LOCKED_NOTE = (
+    "`gflow auth status` exited 11: the profile is locked by another process or "
+    "misconfigured, so the session was never read and no test ran"
+)
 
 # Tiers that drive a REAL generation against the live account. #502 is explicit that
 # they stay manual; relying on the default value of --markers is not enforcement.
 # Note the reason is not uniformly "credits": e2e_video spends Veo credits, while the
 # image tiers cost nothing and instead draw on the daily image cap and exercise
-# reCAPTCHA. Either way they are not safe to run unattended.
+# reCAPTCHA. Either way the WHOLE tier is not safe to run unattended.
 _MANUAL_ONLY_MARKERS = ("e2e_image", "e2e_video", "e2e_batch", "e2e_character", "smoke")
+
+# The one exception is the `canary` marker: three named $0 image tests (one plain t2i, one
+# i2i from a local reference, one MCP generation), so the nightly exercises the headless
+# reCAPTCHA mint, which no e2e_auth test reaches. Three images a night against the daily
+# cap, zero credits. tests/scripts/test_canary_selection.py pins the list.
+DEFAULT_MARKERS = "e2e_auth or canary"
+
+# Deselected from every run whatever --markers says. A test can carry e2e_auth (or canary)
+# beside a credit tier: credit_cap_refusal.feature tags billed scenarios @e2e_auth, so only
+# a test-side opt-in check stood between the nightly and a spend. e2e_image is absent on
+# purpose: the probe itself carries it.
+_NEVER_SELECTED = tuple(m for m in _MANUAL_ONLY_MARKERS if m != "e2e_image")
+
+
+def tier_expression(markers: str) -> str:
+    """The -m expression actually run; the caller's is parenthesized so `a or b` stays guarded."""
+    return f"({markers}) and not ({' or '.join(_NEVER_SELECTED)})"
+
 
 # Profile-state preconditions: they fail closed BEFORE any browser starts, so
 # nothing was exercised and the run says nothing about Flow.
@@ -113,6 +149,11 @@ class Result:
     duration_s: float = 0.0
     failing: tuple[str, ...] = ()
     note: str = ""
+    #: Failing tests that never reached Flow (a profile precondition), listed apart.
+    precondition: tuple[str, ...] = ()
+    #: Tests skipped because no GFLOW_CLI_E2E_PROJECT was given (#1904), listed apart.
+    unconfigured: tuple[str, ...] = ()
+    project_run: str = ""
 
 
 def is_precondition_failure(text: str) -> bool:
@@ -126,6 +167,8 @@ def classify(
     failure_text: str,
     auth_ok_after: bool | None = None,
     passed: int = 1,
+    real_failures: tuple[str, ...] = (),
+    precondition_failures: tuple[str, ...] = (),
 ) -> str:
     """Pure verdict function — the only place a state is decided.
 
@@ -133,6 +176,10 @@ def classify(
     ``auth_ok_after`` is None when no post-probe was needed (nothing failed).
     ``passed`` defaults to 1 so callers testing only the failure arms need not
     supply it; the zero case is what the green arm guards against.
+    ``real_failures`` / ``precondition_failures`` split the failing tests by whether they
+    stopped at a profile precondition (``parse_junit``). Any real one makes the run a verdict
+    about Flow: on 2026-12-08 six lock failures demoted nine real ones to DEFERRED (#559).
+    With no JUnit both are empty and the output decides.
 
     Session rot is distinguished from drift by **re-probing after the run**, not
     by pattern-matching error names. An ``AuthExpiredError`` from the aisandbox
@@ -148,7 +195,7 @@ def classify(
         return AUTH_EXPIRED
     if pytest_rc == 0:
         return GREEN if passed > 0 else DEFERRED
-    if is_precondition_failure(failure_text):
+    if not real_failures and (precondition_failures or is_precondition_failure(failure_text)):
         return DEFERRED
     if auth_ok_after is False:
         # Healthy at the start and not now: genuine rot.
@@ -225,7 +272,14 @@ def _run(
     cmd: list[str], env: dict[str, str] | None = None, timeout: float | None = None
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed argv, no shell
-        cmd, cwd=REPO_ROOT, env=env, capture_output=True, text=True, check=False, timeout=timeout
+        cmd,
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=False,
+        timeout=timeout,
     )
 
 
@@ -233,34 +287,49 @@ def _child_env(profile: str, project: str = "") -> dict[str, str]:
     env = dict(os.environ)
     env["GFLOW_CLI_E2E_PROFILE"] = profile
     if project:
-        # The migrated selector-drift e2e reads it; without it that test skips (#1083).
         env["GFLOW_CLI_E2E_PROJECT"] = project
+    else:
+        env.pop("GFLOW_CLI_E2E_PROJECT", None)
     # FORCE_COLOR leaks ANSI into plain-text assertions and reds ~26 CLI tests.
     env.pop("FORCE_COLOR", None)
+    # The opt-in that lets a billed test spend; the nightly never spends.
+    env.pop("GFLOW_CLI_E2E_RUN_VIDEO", None)
     return env
 
 
-def probe_auth(profile: str) -> bool:
+def probe_auth(profile: str) -> bool | None:
     """`gflow auth status` probes the Flow session endpoint — no credits.
 
     A failed probe gets one headless `gflow auth renew` and a second probe before it counts
     as expired: on 2026-10-22..24 a stale-but-renewable denon82 session read AUTH-EXPIRED
     three nights running, and nothing short of a human re-login would have cleared it.
+
+    None means no verdict: exit 11 is a ConfigurationError (a held profile lock among them),
+    raised before the session is read, and a renew would stop at the same place.
     """
 
-    def status() -> bool:
+    def status() -> int:
         cmd = [sys.executable, "-m", "gflow_cli", "auth", "status", "--profile", profile]
-        return _run(cmd).returncode == 0
+        return _run(cmd).returncode
 
-    if status():
+    rc = status()
+    if rc == 0:
         return True
+    if rc == _NO_AUTH_VERDICT_RC:
+        return None
     _run([sys.executable, "-m", "gflow_cli", "auth", "renew", "--profile", profile])
-    return status()
+    rc = status()
+    if rc == _NO_AUTH_VERDICT_RC:
+        return None
+    return rc == 0
 
 
 def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, float]:
     """Run the selected $0 tiers. Returns (returncode, combined_output, seconds)."""
     JUNIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    # pytest writes the JUnit only when the session finishes; a run killed at the cap would
+    # otherwise be reported with the previous night's counts.
+    JUNIT_PATH.unlink(missing_ok=True)
     started = time.monotonic()
     # junit_logging=all folds pytest's captured stdout/log into the JUnit, so a
     # preserved RED carries the run's structlog output and not just a traceback.
@@ -272,58 +341,150 @@ def run_tiers(profile: str, markers: str, project: str = "") -> tuple[int, str, 
     # tracebacks — so this exposes nothing the sanitization contract covers.
     argv = [
         sys.executable, "-m", "pytest",
-        "-m", markers,
+        "-m", tier_expression(markers),
         "--junitxml", str(JUNIT_PATH),
         "-o", "junit_logging=all",
         "-q", "--no-header",
     ]  # fmt: skip
     try:
-        proc = _run(argv, env=_child_env(profile, project), timeout=_TIER_TIMEOUT_S)
+        proc = _run(argv, env=_child_env(profile), timeout=_TIER_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         # Report the hang rather than letting Task Scheduler kill us silently.
-        return 1, "E   CanaryTimeout: tier exceeded the wall-clock cap", time.monotonic() - started
+        return (
+            1,
+            f"E   {_TIMEOUT_MARK}: tier exceeded the wall-clock cap",
+            time.monotonic() - started,
+        )
     return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
 
 
-def parse_junit(path: Path) -> tuple[int, int, int, tuple[str, ...]]:
-    """Return (passed, failed, skipped, failing_test_names) from the JUnit XML."""
-    if not path.exists():
-        return 0, 0, 0, ()
-    root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
+def run_project_tests(profile: str, project: str) -> tuple[int, str, float]:
+    """Run the pinned, short project-backed coverage after the main canary tier."""
+    PROJECT_JUNIT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PROJECT_JUNIT_PATH.unlink(missing_ok=True)
+    started = time.monotonic()
+    argv = [
+        sys.executable, "-m", "pytest", *PROJECT_TESTS,
+        "-m", "e2e",
+        "--junitxml", str(PROJECT_JUNIT_PATH), "-o", "junit_logging=all",
+        "-v", "--no-header",
+    ]  # fmt: skip
+    try:
+        proc = _run(argv, env=_child_env(profile, project), timeout=_PROJECT_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return (
+            1,
+            f"E   {_TIMEOUT_MARK}: project run exceeded the wall-clock cap",
+            time.monotonic() - started,
+        )
+    return proc.returncode, f"{proc.stdout}\n{proc.stderr}", time.monotonic() - started
+
+
+def run_note(state: str, rc: int, output: str, failed: int = 1) -> str:
+    """The **Reason:** line for a run whose counts alone would mislead."""
+    if state == DEFERRED and rc == 0:
+        return "every selected test skipped — nothing exercised Flow"
+    if _TIMEOUT_MARK in output:
+        return (
+            f"the tier ran past its {_TIER_TIMEOUT_S // 60}-minute cap and was stopped, so no "
+            "test result was recorded; the zero counts are not zero failures"
+        )
+    if rc != 0 and failed == 0:
+        # No failing test explains the exit: pytest itself crashed, before or after writing
+        # its JUnit. 0xC0000005 is a Windows access violation (#559, 2026-12-07); a negative
+        # code is the POSIX signal that killed it.
+        exit_text = f"on signal {-rc}" if rc < 0 else f"with 0x{rc & 0xFFFFFFFF:08X}"
+        return (
+            f"pytest exited {exit_text} with no failing test recorded, so the counts "
+            "are not the whole result"
+        )
+    return ""
+
+
+def _case_name(case: ET.Element) -> str:
+    # Test NAMES are publishable; the parametrize id is NOT a name.
+    # pytest embeds raw param values in `name`, so a case id built
+    # from a profile directory would carry an absolute filesystem
+    # path — or an email, or a prompt — straight into a public issue.
+    # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
+    # test findable and closes the channel entirely.
+    return f"{case.get('classname', '')}::{case.get('name', '').split('[', 1)[0]}"
+
+
+def missing_project_skips(path: Path) -> tuple[str, ...]:
+    """Names of the tests that skipped because ``GFLOW_CLI_E2E_PROJECT`` was not set (#1904).
+
+    Only the name is published, never the skip message. A missing or truncated JUnit is none.
+    """
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
+    except (OSError, ET.ParseError):
+        return ()
+    names: dict[str, None] = {}
+    for case in root.iter("testcase"):
+        for skip in case.findall("skipped"):
+            if "GFLOW_CLI_E2E_PROJECT" in f"{skip.get('message', '')} {skip.text or ''}":
+                names[_case_name(case)] = None
+    return tuple(names)
+
+
+def parse_junit(
+    path: Path,
+) -> tuple[int, int, int, tuple[str, ...], tuple[str, ...]]:
+    """Return (passed, failed, skipped, real_failing, precondition_failing) from the JUnit.
+
+    Failing tests are judged per test case: a name is real if ANY of its cases failed for a
+    reason other than a raised profile precondition, so one locked parametrization cannot
+    hide its sibling's regression. A missing or truncated JUnit is no result.
+    """
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output
+    except (OSError, ET.ParseError):  # absent, or truncated by a crash mid-write
+        return 0, 0, 0, (), ()
     total = failures = errors = skipped = 0
-    failing: list[str] = []
+    real: dict[str, None] = {}
+    precondition: dict[str, None] = {}
     for suite in root.iter("testsuite"):
         total += int(suite.get("tests", 0))
         failures += int(suite.get("failures", 0))
         errors += int(suite.get("errors", 0))
         skipped += int(suite.get("skipped", 0))
         for case in suite.iter("testcase"):
-            if case.find("failure") is not None or case.find("error") is not None:
-                # Test NAMES are publishable; the parametrize id is NOT a name.
-                # pytest embeds raw param values in `name`, so a case id built
-                # from a profile directory would carry an absolute filesystem
-                # path — or an email, or a prompt — straight into a public issue.
-                # Reproduced, not theorised. Dropping the `[...]` suffix keeps the
-                # test findable and closes the channel entirely.
-                base = case.get("name", "").split("[", 1)[0]
-                failing.append(f"{case.get('classname', '')}::{base}")
+            name = _case_name(case)
+            for problem in (*case.findall("failure"), *case.findall("error")):
+                if is_precondition_failure(problem.text or ""):
+                    precondition[name] = None
+                else:
+                    real[name] = None
     failed = failures + errors
-    return total - failed - skipped, failed, skipped, tuple(dict.fromkeys(failing))
+    pre_only = tuple(n for n in precondition if n not in real)
+    return total - failed - skipped, failed, skipped, tuple(real), pre_only
 
 
-def preserve_evidence(stamp: str) -> Path | None:
+def preserve_evidence(stamp: str, output: str = "") -> Path | None:
     """Keep the failing JUnit so a RED stays triageable days later.
 
     ``JUNIT_PATH`` is overwritten every run, so without this a Monday red is gone
     by Wednesday. Stays LOCAL and out of the issue — it carries raw tracebacks,
-    which the sanitization contract keeps off a public repo. ``tmp/`` is
-    gitignored.
+    which the sanitization contract keeps off a public repo. Kept in ``CANARY_HOME``,
+    so re-cloning the checkout does not delete it. A pytest that crashed writes no
+    JUnit; then its output, which holds the faulthandler traceback, is the evidence.
     """
-    if not JUNIT_PATH.exists():
+    if not JUNIT_PATH.exists() and not output:
         return None
     slug = stamp.replace(":", "").replace(" ", "-")
-    kept = JUNIT_PATH.with_name(f"canary-red-{slug}.xml")
-    shutil.copyfile(JUNIT_PATH, kept)
+    log = CANARY_HOME / f"canary-red-{slug}.log"
+    kept = CANARY_HOME / f"canary-red-{slug}.xml" if JUNIT_PATH.exists() else log
+    try:
+        CANARY_HOME.mkdir(parents=True, exist_ok=True)
+        if JUNIT_PATH.exists():
+            shutil.copyfile(JUNIT_PATH, kept)
+        if output:
+            log.write_text(output, encoding="utf-8")
+    except OSError as exc:
+        # Best-effort, like save_state: an unwritable home must not stop the publish.
+        print(f"evidence not preserved: {type(exc).__name__}")
+        return None
     print(f"evidence preserved: {kept}")
     return kept
 
@@ -351,9 +512,17 @@ def render(result: Result, sha: str, markers: str, stamp: str, streak_note: str 
     ]
     if result.note:
         lines += ["", f"**Reason:** {result.note}"]
+    if result.project_run:
+        lines += ["", f"**Project run:** {result.project_run}"]
     if result.failing:
         lines += ["", "**Failing:**", ""]
         lines += [f"- `{name}`" for name in result.failing]
+    if result.precondition:
+        lines += ["", "**Not run (profile precondition):**", ""]
+        lines += [f"- `{name}`" for name in result.precondition]
+    if result.unconfigured:
+        lines += ["", "**Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**", ""]
+        lines += [f"- `{name}`" for name in result.unconfigured]
     if result.state == RED:
         # The streak note REPLACES the flat line rather than sitting beside it:
         # "triage at your convenience" next to "this has been red for four nights"
@@ -414,10 +583,13 @@ def publish(issue: int, state: str, body: str, stamp: str, dry_run: bool) -> Non
         print(f"--- DRY RUN: would set title ---\n{title}\n--- would comment ---\n{body}\n")
         return
     # Never `gh issue create`: issue spam trains red-blindness (#502).
-    edit = _run(["gh", "issue", "edit", str(issue), "--title", title])
+    # --repo: gh must not resolve the repository from the checkout, or a broken
+    # checkout silences the very report that would say it is broken.
+    repo = ["--repo", _ISSUE_REPO]
+    edit = _run(["gh", "issue", "edit", str(issue), *repo, "--title", title])
     if edit.returncode != 0:
         raise SystemExit(f"gh issue edit failed: {edit.stderr.strip()}")
-    comment = _run(["gh", "issue", "comment", str(issue), "--body", body])
+    comment = _run(["gh", "issue", "comment", str(issue), *repo, "--body", body])
     if comment.returncode != 0:
         raise SystemExit(f"gh issue comment failed: {comment.stderr.strip()}")
     print(f"published {state} to issue #{issue}")
@@ -489,7 +661,11 @@ def sync_to_develop() -> str | None:
     Deps are re-synced too — pulling source without the lockfile's dependency
     tree turns a routine bump on develop into an import error, i.e. a false RED.
     """
-    if _run(["git", "status", "--porcelain"]).stdout.strip():
+    status = _run(["git", "status", "--porcelain"])
+    if status.returncode != 0:
+        # Empty stdout here is not "clean": a lost .git reads exactly like one.
+        return "not a git checkout (git status failed); re-clone the canary's RepoRoot"
+    if status.stdout.strip():
         return "checkout has local modifications; point the task at a dedicated clone"
     if _run(["git", "fetch", "origin", "develop"]).returncode != 0:
         return "git fetch origin develop failed"
@@ -506,11 +682,14 @@ def main() -> int:
     )
     p.add_argument("--profile", default=os.environ.get("GFLOW_CLI_E2E_PROFILE", ""))
     p.add_argument("--issue", type=int, default=int(os.environ.get("GFLOW_CANARY_ISSUE", 0)))
-    p.add_argument("--markers", default="e2e_auth", help="pytest -m expression ($0 tiers only)")
+    p.add_argument(
+        "--markers", default=DEFAULT_MARKERS, help="pytest -m expression ($0 tiers only)"
+    )
     p.add_argument(
         "--project",
         default=os.environ.get("GFLOW_CLI_E2E_PROJECT", ""),
-        help="a project the profile owns, for the selector-drift e2e (#1083)",
+        help="-Project runs the pinned project tests in a separate short run; "
+        "the main tier never gets it",
     )
     p.add_argument("--dry-run", action="store_true", help="execute, print payload, skip GitHub")
     p.add_argument(
@@ -540,38 +719,87 @@ def main() -> int:
         _maybe_rerun_after_pull(digest_before)
     sha = _run(["git", "rev-parse", "--short", "HEAD"]).stdout.strip() or "unknown"
 
+    output = ""
     if refused:
         result = Result(state=DEFERRED, note=refused)
-    elif probe_auth(args.profile):
-        rc, output, secs = run_tiers(args.profile, args.markers, args.project)
-        passed, failed, skipped, failing = parse_junit(JUNIT_PATH)
-        # Re-probe only when something failed and it was not a profile
+    elif (auth_ok := probe_auth(args.profile)) is None:
+        result = Result(state=DEFERRED, note=_LOCKED_NOTE)
+    elif auth_ok:
+        rc, output, secs = run_tiers(args.profile, args.markers)
+        # The Failing list and the streak fingerprint are the tests that reached Flow.
+        passed, failed, skipped, real, precondition = parse_junit(JUNIT_PATH)
+        skips = missing_project_skips(JUNIT_PATH)
+        project_summary = ""
+        if args.project:
+            project_rc, project_output, project_secs = run_project_tests(args.profile, args.project)
+            pp, pf, ps, project_failing, project_precondition = parse_junit(PROJECT_JUNIT_PATH)
+            try:
+                project_root = ET.parse(PROJECT_JUNIT_PATH).getroot()  # noqa: S314 - pytest output
+            except (OSError, ET.ParseError):
+                project_names: set[str] = set()
+            else:
+                project_names = {_case_name(case) for case in project_root.iter("testcase")}
+            covered_skips = tuple(name for name in skips if name in project_names)
+            skipped -= len(covered_skips)
+            skips = tuple(name for name in skips if name not in project_names)
+            passed += pp
+            failed += pf
+            skipped += ps
+            real = tuple(dict.fromkeys((*real, *project_failing)))
+            precondition = tuple(dict.fromkeys((*precondition, *project_precondition)))
+            secs += project_secs
+            rc = rc or project_rc
+            output += "\n" + project_output
+            state_label = (
+                "timed out"
+                if _TIMEOUT_MARK in project_output
+                else ("passed" if project_rc == 0 else "failed")
+            )
+            project_summary = (
+                f"{state_label} ({pp} passed, {pf} failed, {ps} skipped; {project_secs:.1f}s)"
+            )
+        # Re-probe only when something failed and it was not ONLY a profile
         # precondition: the post-probe separates session rot from real
         # divergence, and it costs ~45s we should not spend on a green.
         after: bool | None = None
-        if rc != 0 and not is_precondition_failure(output):
+        if rc != 0 and (real or not (precondition or is_precondition_failure(output))):
             after = probe_auth(args.profile)
-        state = classify(True, rc, output, after, passed)
-        note = (
-            "every selected test skipped — nothing exercised Flow"
-            if state == DEFERRED and rc == 0
-            else ""
+        state = classify(True, rc, output, after, passed, real, precondition)
+        note = run_note(state, rc, output, failed)
+        result = Result(
+            state,
+            passed,
+            failed,
+            skipped,
+            secs,
+            real,
+            note,
+            precondition=precondition,
+            unconfigured=skips,
+            project_run=project_summary,
         )
-        result = Result(state, passed, failed, skipped, secs, failing, note)
     else:
         result = Result(state=classify(False, None, ""))
 
-    if result.state == RED:
-        preserve_evidence(stamp)
+    # A dry run writes nothing to CANARY_HOME: it is shared by every checkout on the
+    # machine, so a developer's dry run would overwrite the nightly's streak and evidence.
+    if result.state == RED and not args.dry_run:
+        preserve_evidence(stamp, output)
 
     # Continuity is only meaningful for runs that actually reached a verdict about
     # Flow. AUTH-EXPIRED and DEFERRED learned nothing, so they must leave the streak
     # untouched rather than reset it — otherwise one night with Chrome open erases
-    # the fact that a red has been standing for a week.
+    # the fact that a red has been standing for a week. A RED with no failing test is a
+    # crashed tier (#559, 2026-12-07): it recorded no result, so it learned nothing either.
+    # A RED with a locked test cannot say whether the set changed: the locked test is
+    # missing from the fingerprint, so comparing would reset the count and call it new.
     streak_note = ""
-    if result.state in (RED, GREEN):
+    if result.state == GREEN or (
+        result.state == RED and result.failing and not result.precondition
+    ):
         state, streak_note = continuity(load_state(), result.failing)
-        save_state(state)
+        if not args.dry_run:
+            save_state(state)
 
     report = render(result, sha, args.markers, stamp, streak_note)
     publish(

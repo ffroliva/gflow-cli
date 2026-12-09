@@ -97,8 +97,9 @@ class CharacterRecordingMixin(RecorderCore):
         )
         # Write entity_id + name into metadata_json immediately so a crash
         # before record_character_completed still leaves a recoverable row.
-        # ``source="files"`` marks a create that generates nothing and never resumes: the
-        # prompt saga's resume lookup skips such a row even if it is left STARTED.
+        # A ``source`` ("files", "prompts") marks a create the flow.google.com editor made,
+        # which never resumes: the labs saga's resume lookup skips such a row even if it is
+        # left STARTED.
         meta: dict[str, object] = {"entity_id": entity_id, "name": name}
         if source is not None:
             meta["source"] = source
@@ -208,7 +209,7 @@ class CharacterRecordingMixin(RecorderCore):
         through the same ``_classify_failure`` taxonomy as every other FAILED
         row, so nothing parallel can drift.
         """
-        error_type, error_detail = _classify_failure(exc)
+        error_type, error_detail = _classify_failure(exc, mode=self.prompt_mode)
         self.repository.update_operation_status(
             row_id, OperationStatus.FAILED, _now_utc_iso(), error_type, error_detail
         )

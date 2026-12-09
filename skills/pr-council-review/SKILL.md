@@ -30,12 +30,18 @@ with a logged justification (§ 5 step 8).
    - **Empty** → jump to **Phase 1 (Prioritize)**.
    - **PR number** → validate with `gh pr view <N> --json number`. If error → stop with the error verbatim.
 4. **Draft check** (PR# mode only) — if `gh pr view <N> --json isDraft` returns `true`, surface a banner citing memory `[[draft-pr-merge-trap]]`: *"PR #N is DRAFT. Reviewing is fine, but do NOT merge a draft (the merge API can close it + delete the head ref). Run `gh pr ready N` first if you intend to merge. Continue review? (yes/no)"*. Ask the user before dispatching.
-5. **Capture PR head ref + SHA (pin the review)** — `head_branch=$(gh pr view <N> --json headRefName --jq '.headRefName')` and `head_sha=$(gh pr view <N> --json headRefOid --jq '.headRefOid')`. **Pin both to a `REVIEWED_SHA` variable** and pass to every dispatched agent so the council's verdict is anchored to one commit. The local working tree is NOT on the PR head; all file reads must go through `git show $REVIEWED_SHA:<path>` (or `git show origin/$head_branch:<path>` if you fetched first). If the author pushes new commits during the review, the council still reports against `REVIEWED_SHA`; the synthesizer notes any divergence in Phase 5 step 5.
-6. **Mechanical CI gate (D0 — non-LLM, runs BEFORE dispatch).** The LLM dimensions reason about the diff; none of them run the repo's actual lint/format/link gates, so a whole-tree failure sails past the council (this happened on PR #269 — a latent `ruff format` failure in a file the diff only *touched* went green through 8 agents, then reddened CI and dragged SonarCloud `new_coverage` to 0). Run the **exact CI gate commands** (`.github/workflows/ci.yml` → Lint / Format check / Documentation links / Repo hygiene) against the reviewed tree:
+5. **Capture PR head ref + SHA (pin the review)** — `head_branch=$(gh pr view <N> --json headRefName --jq '.headRefName')` and `head_sha=$(gh pr view <N> --json headRefOid --jq '.headRefOid')`, `base_branch=$(gh pr view <N> --json baseRefName --jq '.baseRefName')` and `IS_FORK=$(gh pr view <N> --json isCrossRepository --jq 'if .isCrossRepository then 1 else 0 end')` (branch mode: `IS_FORK=0`); then `git fetch origin <base_branch> pull/<N>/head` so `origin/<base_branch>` is current, then pin it: `BASE_SHA=$(git rev-parse origin/<base_branch>)`. Every diff is `git diff <BASE_SHA>...<REVIEWED_SHA>`, so it holds only the PR's own commits and a later fetch cannot move its base. Then `git cat-file -e <REVIEWED_SHA>^{commit}`; if it fails, a force-push replaced the head between the two reads, so capture and fetch again. **Pin both to a `REVIEWED_SHA` variable** and pass to every dispatched agent so the council's verdict is anchored to one commit. The local working tree is NOT on the PR head; all file reads must go through `git show $REVIEWED_SHA:<path>`, after that fetch (a fork's branch is not on `origin`). If the author pushes new commits during the review, the council still reports against `REVIEWED_SHA`; the synthesizer notes any divergence in Phase 5 step 5.
+6. **Mechanical CI gate (D0 — non-LLM).** On a same-repo PR it runs BEFORE dispatch. **On a fork PR, only `scripts/ci/check_fork_pr_ci.py` and `gh pr checks`, both from the base checkout, run before dispatch; the tree gates below run after the reviewers report**, because `uv run` in the PR tree builds the contributor's `pyproject.toml` and runs their scripts. They then run in a separate worktree with the isolation [workflow § Standing rules](../workflow/SKILL.md#standing-rules--every-phase-every-lane) sets, and only if no reviewer found code that runs at import, collection or build time without being fully understood. The LLM dimensions reason about the diff; none of them run the repo's actual lint/format/link gates, so a whole-tree failure sails past the council (this happened on PR #269 — a latent `ruff format` failure in a file the diff only *touched* went green through 8 agents, then reddened CI and dragged SonarCloud `new_coverage` to 0). Run the **exact CI gate commands** (`.github/workflows/ci.yml` → Lint / Format check / Documentation links / Repo hygiene) against the reviewed tree, plus `ruff check` and `ruff format --check` on every changed `.py` outside `src/` and `tests/`:
    ```bash
-   # Prefer running at REVIEWED_SHA. If HEAD is already there (reviewing your own
-   # just-pushed PR, or branch-review mode), run in place:
-   if [ "$(git rev-parse HEAD)" = "$REVIEWED_SHA" ]; then dir=.; else \
+   # Fork PR: only after the reviewers report, with GFLOW_CLI_HOME and GFLOW_CLI_OUTPUT_DIR
+   # set to empty temporary directories and no secrets in the environment.
+   # Run at REVIEWED_SHA. A same-repo PR whose HEAD is already there (your own
+   # just-pushed PR, or branch-review mode) runs in place; anything else, a fork PR
+   # or an unset IS_FORK, gets a separate worktree, so its scripts do not run in this checkout's
+   # working tree. A worktree is not a sandbox: read the code first, per workflow § Standing rules.
+   # A tree with uncommitted or untracked files does too, so D0 gates REVIEWED_SHA, not the edits:
+   if [ "$(git rev-parse HEAD)" = "$REVIEWED_SHA" ] && [ "$IS_FORK" = 0 ] \
+      && [ -z "$(git status --porcelain)" ]; then dir=.; else \
      dir=$(mktemp -d); git worktree add --detach "$dir" "$REVIEWED_SHA"; fi
    ( cd "$dir" && uv run ruff check src tests \
        && uv run ruff format --check src tests \
@@ -55,7 +61,7 @@ with a logged justification (§ 5 step 8).
      uv run python scripts/ci/check_fork_pr_ci.py --pr <N>
      ```
      Non-zero → D0 is `RED — CI never ran`. Approve the workflow run, or gate the head
-     locally, before trusting any green on that PR.
+     locally after the reviewers report (above), before trusting any green on that PR.
    - Unlike steps 1–5, a D0 failure does **not** halt — dispatch the LLM council anyway so its findings are gathered in one pass, then fold D0 into the Phase 5 verdict.
 
 ---
@@ -90,18 +96,18 @@ Present a numbered table, then **stop and ask** the user to pick a PR number. Do
 
 Pull in parallel via `ctx_batch_execute`:
 - `PR_META` → `gh pr view <N> --json title,body,author,baseRefName,headRefName,headRefOid,state,isDraft,additions,deletions,changedFiles,labels,files,statusCheckRollup`
-- `PR_DIFF` → `gh pr diff <N>`
+- `PR_DIFF` → `git diff <BASE_SHA>...<REVIEWED_SHA>`
 - `PR_CHECKS` → `gh pr checks <N>`
 - `CODERABBIT_CHECK` → `gh api "repos/{owner}/{repo}/commits/$REVIEWED_SHA/check-runs?check_name=CodeRabbit" --jq '.check_runs[] | {status, conclusion}'`
-- `TOUCHED_PATHS` → `gh pr view <N> --json files --jq '.files[].path' | sort -u`
+- `TOUCHED_PATHS` → `git diff --name-only <BASE_SHA>...<REVIEWED_SHA> | sort -u`
 - `RECENT_COMMITS` → `gh pr view <N> --json commits --jq '.commits[-5:] | .[] | "\(.oid[:7]) \(.messageHeadline)"'`
 - `PR_COMMENTS` → `gh pr view <N> --json comments --jq '.comments[] | "\(.createdAt) \(.author.login): \(.body)"'`
-- `BOT_REVIEWS` → `gh api repos/{owner}/{repo}/pulls/<N>/comments --paginate --jq '.[] | "\(.id) \(.in_reply_to_id // "-") \(.commit_id[:8]) \(.user.login) \(.path):\(.line // .original_line) \(.body)"'`
+- `BOT_REVIEWS` → `gh api repos/{owner}/{repo}/pulls/<N>/comments --paginate --jq '.[] | "\(.id) \(.in_reply_to_id // "-") \(.original_commit_id[:8]) \(.user.login) \(.path):\(.line // .original_line) \(.body)"'`
   plus `gh api repos/{owner}/{repo}/pulls/<N>/reviews --paginate --jq '.[] | select(.user.type=="Bot") | "\(.commit_id[:8]) \(.user.login) \(.state): \(.body)"'`.
   Read the bot findings together with their replies. A reply has the bot comment's id in
   `in_reply_to_id`, and a maintainer reply may already carry the decision and its evidence.
   Strip HTML **tags** but keep the text inside `<details>`, because CodeRabbit puts its
-  nitpicks there. Keep each finding's `commit_id`: a finding made on a commit older than
+  nitpicks there. Keep each inline finding's `original_commit_id` (GitHub moves `commit_id` forward to the newest commit where the line still exists; a review summary has only `commit_id`): a finding made on a commit older than
   `REVIEWED_SHA` may already be fixed, so check it against `REVIEWED_SHA` before carrying it.
   A finding on a commit newer than `REVIEWED_SHA` stays out of this verdict. List it
   separately and re-run the council on the new head (§ 5 step 5).
@@ -131,20 +137,24 @@ Pull in parallel via `ctx_batch_execute`:
 > matrix with a SHA-256 and a screenshot in that same thread. Truncate long bodies if you
 > must, but never review a contested PR without reading what has already been said on it.
 
-**Reference files** (read via `git show origin/$head_branch:<path>` — NOT local `Read`, because the working tree is on `develop`):
+**Reference files** (read via `git show $REVIEWED_SHA:<path>` — NOT local `Read`, because the working tree is on `develop`):
 - `CLAUDE.md`, `AGENTS.md`, `docs/INDEX.md`
 
 **Spike traversal (NEW v2.2) — do this BEFORE dispatch, and hand the result to the
 reviewers.** The council reasons about the *diff*. A measurement that refutes the diff's
 premise does not appear in the diff, so no dimension can find it by reading well. Sweep
-`docs/superpowers/spikes/` for the surface the PR touches and pass every match into the
+the spike records (the older ones in `docs/superpowers/spikes/`, the newer ones in the main
+checkout's untracked `.local/plans/*/SPIKE.md`) for the surface the PR touches and pass every match into the
 prompts of the dimensions that own that surface, as **required reading**:
 
 ```bash
-total=$(ls docs/superpowers/spikes/*.md | wc -l)
-gh pr diff <N> | grep -ohiE '/about|batchexecute|recaptcha|networkidle|SNlM0e|aisandbox[a-z-]*|agent-mode|referenceEntit[a-z]*|SignOutOptions|flow-[a-z-]+|ya29|SAPISID' \
+LOCAL="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.local/plans"
+spikes=$(ls docs/superpowers/spikes/*.md "$LOCAL"/*/SPIKE.md 2>/dev/null)
+total=$(printf '%s\n' "$spikes" | grep -c .)
+git diff <BASE_SHA>...<REVIEWED_SHA> | grep -ohiE '/about|batchexecute|recaptcha|networkidle|SNlM0e|aisandbox[a-z-]*|agent-mode|referenceEntit[a-z]*|SignOutOptions|\bflow-[a-z-]+|ya29|SAPISID' \
 | tr 'A-Z' 'a-z' | sort -u | while read -r t; do
-    hits=$(grep -rli -- "$t" docs/superpowers/spikes/ 2>/dev/null)
+    # Only spike records: the same files the total counts, never local plans or scenarios.
+    hits=$(printf '%s\n' "$spikes" | tr '\n' '\0' | xargs -0 grep -li -- "$t" 2>/dev/null)
     n=$(printf '%s\n' "$hits" | grep -c . )
     # A term matching most of the corpus is a topic, not a lead. Skip it.
     [ "$n" -gt 0 ] && [ "$n" -le $(( total / 3 )) ] && printf '## %s (%s)\n%s\n' "$t" "$n" "$hits"
@@ -201,14 +211,14 @@ is cheaper than every dimension that would have failed to notice.
 | **D5 — Memory hygiene & consolidation** | ✅ baseline (NEW v2) | always |
 | **D6 — UI / live-verification** | adaptive | any path under `src/gflow_cli/api/transports/` or `tests/e2e/` |
 | **D7 — Data-migration safety** | adaptive | any path under `src/gflow_cli/data/` or `*.sql` |
-| **D8 — CLI UX & help-text consistency** | adaptive | any path matching `src/gflow_cli/cli*.py` or `src/gflow_cli/commands/` |
-| **D9 — Docs cross-reference & drift** | adaptive | ≥2 of: `README.md`, `docs/**`, `CHANGELOG.md`, `AGENTS.md`, `CLAUDE.md`, `PLAN.md` |
+| **D8 — CLI UX & help-text consistency** | adaptive | any path matching `src/gflow_cli/cli*.py`, `src/gflow_cli/_cli_helpers.py` or `src/gflow_cli/commands/` |
+| **D9 — Docs cross-reference & drift** | adaptive | ≥2 of: `README.md` at any depth, `docs/**`, `CHANGELOG.md`, `AGENTS.md`, `CLAUDE.md`, `PLAN.md` |
 | **D10 — Auth / reCAPTCHA / Chrome-profile** | adaptive | any path under `src/gflow_cli/auth/` or label `security` |
 | **D11 — Release-gate compliance** | adaptive | `pyproject.toml`, `src/gflow_cli/__init__.py`, `.github/workflows/`, `release/*` branch |
 | **D12 — BDD step-stub signatures** | adaptive | any path under `tests/features/` |
-| **D13 — Dev / release scripts** | adaptive | any path under `scripts/` |
+| **D13 — Dev / release scripts** | adaptive | any path under `scripts/`, or code under `examples/` |
 | **D14 — Over-engineering / YAGNI** | ✅ baseline (NEW v3) | always |
-| **D15 — Surface parity (CLI ↔ MCP ↔ docs)** | adaptive (NEW v4) | any path matching `src/gflow_cli/cli*.py`, `src/gflow_cli/mcp/**`, `src/gflow_cli/worker/**`, or a changed `--help`/remediation string |
+| **D15 — Surface parity (CLI ↔ MCP ↔ docs)** | adaptive (NEW v4) | any path matching `src/gflow_cli/cli*.py`, `src/gflow_cli/_cli_helpers.py`, `src/gflow_cli/mcp/**`, `src/gflow_cli/worker/**`, or a changed `--help`/remediation string |
 
 **D15 specifics.** gflow ships every capability twice, and no automated gate can see the two
 copies drift: `tests/mcp/test_cli_parity.py` is command-level (a new *leaf* needs a mapping),
@@ -220,13 +230,13 @@ param the PR touches, confirm the key `mcp/tools.py` writes into the queue paylo
 no-ops. This dimension exists because #626 unlocked a CLI combination while `mcp/tools.py`
 and `docs/MCP.md` went on telling agents it was rejected, through a fully green pipeline.
 
-**Baseline floor is non-negotiable.** D1–D5 and D14 ALWAYS run. **Docs-only PRs** (100% paths under `*.md`, `docs/**`, `CHANGELOG.md`, `README.md`, `LICENSE`, `AUTHORS`) → D4 reframes from "test code coverage" to "docs-verification"; D5 still runs unchanged.
+**Baseline floor is non-negotiable.** D1–D5 and D14 ALWAYS run. **Docs-only PRs** (100% paths under `*.md`, `docs/**`, `CHANGELOG.md`, `README.md` at any depth, `LICENSE`, `AUTHORS`; code under `examples/` is not docs-only) → D4 reframes from "test code coverage" to "docs-verification"; D5 still runs unchanged.
 
 ---
 
 ## 4 · Dispatch the council
 
-Use the `superpowers:dispatching-parallel-agents` skill. Send **all** agents in one message — they must run concurrently.
+Use the `superpowers:dispatching-parallel-agents` skill. Send **all** agents in one message — they must run concurrently. Under an agent cap, dimensions may be grouped per agent, never dropped. A mapped skill below is invoked only if the harness lists it, and never one that dispatches agents of its own under a cap.
 
 ### Per-dimension specialized-skill mapping (NEW v2)
 
@@ -259,7 +269,7 @@ You are one of <N> parallel reviewers on a council reviewing PR #<N> of `gflow-c
 Your dimension is **<DIMENSION NAME>**. Other agents handle <other dimensions> — do NOT duplicate their work.
 
 **PR head branch:** `<head_branch>` (head SHA: `<head_sha>`).
-**Base branch:** `<base_branch>`.
+**Base branch:** `<base_branch>` (base SHA: `<BASE_SHA>`).
 
 **🚨 CRITICAL — file reading + verification rules (v2 stale-tree-reads fix + v2.1 verify-before-claim):**
 
@@ -267,11 +277,11 @@ The orchestrator's working tree is on `<base_branch>` (typically `develop`), NOT
 
 **Mandatory rules:**
 
-1. **For file inspection** — ALWAYS use `ctx_execute(language="shell", code="git show <REVIEWED_SHA>:<path>")` (or `git show origin/<head_branch>:<path>`). For the diff itself, `gh pr diff <N>`. For metadata, `gh pr view <N> --json ...`. NEVER use `Read` on a repo file unless you have verified `git branch --show-current` returns `<head_branch>`.
+1. **For file inspection** — ALWAYS use `ctx_execute(language="shell", code="git show <REVIEWED_SHA>:<path>")`; the orchestrator has already fetched `pull/<N>/head`. For the diff itself, the translation table's Diff row for this mode: in PR mode `git diff <BASE_SHA>...<REVIEWED_SHA>` (never `gh pr diff`, which reads the live head), in branch mode `git diff <BASE_SHA>...<REVIEWED_SHA>`. For metadata, `gh pr view <N> --json ...`. NEVER use `Read` on a repo file: a checkout on the right branch can still hold uncommitted or newer edits.
 
 2. **Verify-before-claim — applies to BEHAVIOR claims, not just file existence (v2.1 NEW):** any "feature/setting/marker/env-var is NOT present" or "is missing" or "is wrong" claim MUST be backed by an explicit `git show <REVIEWED_SHA>:<path> | grep <expected>` (or equivalent) that you ran. Quote the exact command + its output in your report. Do NOT rely on memory or summary; the v2 council had a real false-negative where D5 claimed "PR doesn't add addopts filter" because the agent assumed-not-verified — the addopts WAS added but the agent never ran `git show <SHA>:pyproject.toml`. Treat your own claims like a code reviewer: would this assertion survive a hostile re-review? If yes, ship it; if uncertain, re-verify.
 
-3. **SHA pinning verification (v2.1 NEW):** before reporting findings, run `git rev-parse $REVIEWED_SHA` (or `git ls-remote origin <head_branch>`) and confirm your reads were against `<REVIEWED_SHA>`. If the author has pushed new commits during your dispatch, your findings still apply to `<REVIEWED_SHA>` — the synthesizer will note any divergence at Phase 5 step 5.
+3. **SHA pinning verification (v2.1 NEW):** before reporting findings, run `git rev-parse $REVIEWED_SHA` and confirm your reads were against `<REVIEWED_SHA>`. If the author has pushed new commits during your dispatch, your findings still apply to `<REVIEWED_SHA>` — the synthesizer will note any divergence at Phase 5 step 5.
 
 4. **Say how you know (v2.3 NEW).** Tag every must-fix `evidence: read | ran | spiked`. `read` = you inferred it from code or docs; `ran` = you executed something offline (a test, `--help`, a script) and quote its output; `spiked` = you observed it on a live Flow surface or a real profile. A must-fix about what Flow, Google, or a command on a real profile *does* that is tagged `read` is a hypothesis — say what run would settle it. Do not launch browsers or touch profiles yourself; the synthesizer owns the § 5 Spike gate.
 
@@ -291,7 +301,7 @@ Output a structured report under 500 words:
 
 If you have nothing to flag, say so explicitly and state GREEN with a one-line justification — do NOT manufacture findings.
 
-If you are NOT sure a finding is real because it depends on file content, VERIFY via `git show origin/<head_branch>:<path>` before reporting it. Stale-tree false positives are a documented v1 council bug.
+If you are NOT sure a finding is real because it depends on file content, VERIFY via `git show <REVIEWED_SHA>:<path>` before reporting it. Stale-tree false positives are a documented v1 council bug.
 ```
 
 ### Dimension → mandatory memory slugs table
@@ -348,7 +358,7 @@ If you are NOT sure a finding is real because it depends on file content, VERIFY
     - **PRs opened before #675 merged** (`e7a09d8`, 2026-09-05 19:15Z) predate the rule — flag it forward-looking, do not hold it against them. Anchor on the merge, not the calendar day: #669 (11:28Z) and #671 (13:38Z) were both opened that same day, hours before the rule existed, and are exactly the PRs this clause protects.
   - Test pyramid placement? Behavior vs shape? Coverage delta meaningful vs dead?
 - **D5 Memory hygiene & consolidation (NEW v2, refined v2.1):**
-  - Inspect `~/.claude/projects/C--development-github-gflow-cli/memory/` (file-based memory — primary source).
+  - Inspect the active harness's memory directory for this working directory (for Claude Code, `<config dir>/projects/<working-dir key>/memory/`; file-based memory — primary source).
   - **Concrete MCP memory-server probe (v2.1):** in the current session, look at the tool list for any tool whose name matches `mcp__*memory*`, `mcp__*mempalace*`, `mcp__*mem0*`, `mcp__*context-mode*` (for indexed KB), or any tool the user explicitly mentioned. If found, invoke its "list" / "search" / "stats" tool to enumerate stored items. If no such tool is loaded in-session, state explicitly "no MCP memory server loaded; D5 scope = file-based memory only".
   - **An empty or absent memory directory is `UNAVAILABLE`, never GREEN.** Verify you can
     actually read it (`ls` the path, quote the file count) before any verdict. Memory is keyed
@@ -384,7 +394,7 @@ If you are NOT sure a finding is real because it depends on file content, VERIFY
 ## 5 · Synthesize the verdict
 
 1. **Tally verdicts** per dimension — *after* step 5b's Spike gate has labelled the live-behaviour findings, since its outcome feeds step 3.
-2. **Handle missing agents:** any dimension that failed → mark `UNKNOWN`, downgrade consensus by one step (GREEN→YELLOW, YELLOW→YELLOW, RED→RED). Never wait indefinitely.
+2. **Handle missing agents:** any dimension that failed, or whose report you cannot read, → mark `UNKNOWN` (a report you cannot read counts as failed, unless a run re-establishes its must-fix items), downgrade consensus by one step (GREEN→YELLOW, YELLOW→YELLOW, RED→RED). Never wait indefinitely.
 3. **Consensus rule:**
    - **`D0` (mechanical CI gate, Pre-flight step 6) RED or UNVERIFIED → the overall verdict cannot be GREEN.** A D0 RED forces **RED** even if every LLM dimension is GREEN — CI will reject the tree. A D0 UNVERIFIED caps the verdict at **YELLOW** with an explicit "confirm CI green before merge" action.
    - **A RED held up only by PLAUSIBLE — unmeasured live-behaviour findings (§ Spike gate) caps at YELLOW**, with the settling run as the action. A REFUTED finding counts for nothing.
@@ -393,7 +403,7 @@ If you are NOT sure a finding is real because it depends on file content, VERIFY
    - All GREEN (including D0) → **GREEN** (mergeable).
 4. **Deduplicate must-fix AND confirmed-good** — same finding from two dimensions = list once + credit both.
 5. **False-positive filter + SHA divergence check (NEW v2, refined v2.1):**
-   - **Spot-check 2-3 file-state claims** via `git show <REVIEWED_SHA>:<path>` (NOT `git show origin/<head>:<path>` — the remote may have moved since dispatch). If any agent claim contradicts `<REVIEWED_SHA>`, mark it FALSE POSITIVE in the report — do not silently drop, so accuracy is auditable.
+   - **Spot-check 2-3 file-state claims** via `git show <REVIEWED_SHA>:<path>` (NOT a branch ref — the branch may have moved since dispatch). If any agent claim contradicts `<REVIEWED_SHA>`, mark it FALSE POSITIVE in the report — do not silently drop, so accuracy is auditable.
    - **Also spot-check 1-2 BEHAVIOR/content claims** (v2.1) — e.g. "marker X isn't registered", "addopts doesn't have Y". Same `git show` verification. The v2 council had a real false-claim here from D5 (assumed-not-verified).
    - **SHA divergence note:** check `gh pr view <N> --json headRefOid --jq '.headRefOid'`. If the current head differs from `<REVIEWED_SHA>`, note this prominently in the report: *"Author pushed N new commits during the review. This verdict reports against `<REVIEWED_SHA>`; the new commits may have resolved findings (re-run the council to confirm)."* Do NOT try to re-review the new commits silently.
 5b. **Spike gate** — run it on every must-fix that makes a live-behaviour claim before the report is written or posted. See § Spike gate below.
@@ -415,7 +425,8 @@ If you are NOT sure a finding is real because it depends on file content, VERIFY
    it. On #1174, "test the Omni 1.2 agent-only refusal" looked redundant. It was not: the menu
    matchers already contained the new model, so its own branch was the only guard.
 
-   An accepted bot must-fix counts in step 3's consensus like a RED dimension. Re-run the
+   An accepted bot must-fix, like a must-fix the synthesizer derives itself, counts in step
+   3's consensus like the dimension that owns it, and always blocks GREEN. Re-run the
    tally after this step, so a must-fix found only by the bot still blocks GREEN. The council
    run itself is read-only: it reports the decisions. The agent or maintainer driving the PR
    posts them on each bot thread, with the fixing SHA when accepted, and findings that
@@ -493,7 +504,7 @@ contributor, not a finding to report.
 1. …
 
 ## False positives (filtered out — agents misread stale tree)
-- D<n> claim about <…>: verified absent on PR HEAD via `git show origin/<head>:<path>` — dropping.
+- D<n> claim about <…>: verified absent at `REVIEWED_SHA` via `git show $REVIEWED_SHA:<path>` — dropping.
 
 ## Confirmed-good (high-confidence positives)
 - …
@@ -558,10 +569,10 @@ All other sections (§ 3 Detect adaptive dimensions, § 4 Dispatch, § 5 Synthes
 |---|---|---|
 | Reviewed SHA | `gh pr view <N> --json headRefOid --jq '.headRefOid'` | `git rev-parse HEAD` |
 | Head branch name | `gh pr view <N> --json headRefName --jq '.headRefName'` | `git branch --show-current` |
-| Diff | `gh pr diff <N>` | `git diff <base>..HEAD` |
-| Changed files | `gh pr view <N> --json files --jq '.files[].path'` | `git diff --name-only <base>..HEAD` |
-| Recent commits | `gh pr view <N> --json commits …` | `git log --oneline <base>..HEAD` |
-| PR metadata (title, body, labels, CI checks) | `gh pr view <N> --json …` | N/A — skip; use `git log <base>..HEAD` for narrative |
+| Diff | `git diff <BASE_SHA>...<REVIEWED_SHA>` | `git diff <BASE_SHA>...<REVIEWED_SHA>` |
+| Changed files | `git diff --name-only <BASE_SHA>...<REVIEWED_SHA>` | `git diff --name-only <BASE_SHA>...<REVIEWED_SHA>` |
+| Recent commits | `gh pr view <N> --json commits …` | `git log --oneline <BASE_SHA>..<REVIEWED_SHA>` |
+| PR metadata (title, body, labels, CI checks) | `gh pr view <N> --json …` | N/A — skip; use `git log <BASE_SHA>..<REVIEWED_SHA>` for narrative |
 | Output channel | terminal | terminal + optional `.planning/branch-review-<branch>-<ts>.md` (gitignored). **Never** posts to a PR. |
 
 ### Pre-flight (replaces § 0 steps 1, 3, 4)
@@ -570,8 +581,8 @@ Steps that stay: § 0 step 2 (`AGENTS.md` AND `CLAUDE.md` exist). Step 5 (REVIEW
 
 1. `git rev-parse --is-inside-work-tree` returns true. Otherwise: *"Not in a git repo."*
 2. `current_branch = git branch --show-current`. Must be non-empty AND not `main` AND not `develop`. If empty (detached HEAD) or matches a protected branch, refuse with: *"Branch-review is for feature branches. For a PR, run `/gflow:pr-council-review <N>`. For ad-hoc audit, check out a feature branch first."*
-3. `git diff --quiet <base>..HEAD` — exit code MUST be non-zero (there must be a diff). If exit code is zero (no diff), exit with: *"No commits ahead of `<base>` — nothing to review."*
-4. `REVIEWED_SHA = git rev-parse HEAD` — pin up front and pass to every dispatched agent.
+3. `git rev-list --count <base>..HEAD` MUST be greater than zero (the branch has commits of its own). If it is zero, exit with: *"No commits ahead of `<base>` — nothing to review."*
+4. `REVIEWED_SHA = git rev-parse HEAD` — pin up front and pass to every dispatched agent. Set `IS_FORK=0`: the branch is your own, so the D0 gate runs in place. Pin the base too, `BASE_SHA=$(git rev-parse <base>)`, so every diff and log uses one change set.
 5. PR-draft check (§ 0 step 4) is skipped — there is no PR yet.
 
 ### Sub-agent file reads

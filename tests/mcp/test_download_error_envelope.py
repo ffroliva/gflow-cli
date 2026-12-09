@@ -114,6 +114,34 @@ class TestQueuedTaskEnvelope:
         assert "remediation_hint" not in payload
         assert "retryable" not in payload
 
+    def test_redacted_mode_keeps_daemon_queue_and_mcp_reply_readable(
+        self, monkeypatch: Any, tmp_path: Any
+    ) -> None:
+        from gflow_cli.config import reset_settings
+        from gflow_cli.data.repository import DataRepository
+        from gflow_cli.data.store import DataStore
+        from gflow_cli.errors import ReferenceNotFoundError
+        from gflow_cli.mcp.tools import task_payload
+        from gflow_cli.worker.daemon import _error_payload_for
+        from gflow_cli.worker.queue import QueueRepository
+
+        monkeypatch.setenv("GFLOW_CLI_HISTORY_PROMPTS", "redacted")
+        reset_settings()
+        detail = "Character mention '@Missing' was not found. Available characters: Zephyrine"
+        daemon_err = _error_payload_for(ReferenceNotFoundError(detail))
+        assert daemon_err["detail"] == detail
+
+        db_path = tmp_path / "queue.db"
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("default", tmp_path / "profile")
+            repo = QueueRepository(store)
+            repo.enqueue_task("t-redact", "default", "t2i", {"prompt": "@Missing"})
+            repo.update_task_status("t-redact", status="failed", error=daemon_err)
+
+        mcp_reply = task_payload("default", "t-redact", db_path)
+        assert mcp_reply["status"] == "failed"
+        assert mcp_reply["error"]["detail"] == detail
+
 
 class TestToolDocstringIsTrue:
     def test_it_warns_against_an_agent_stacking_its_own_retry_loop(self, mcp_server: Any) -> None:

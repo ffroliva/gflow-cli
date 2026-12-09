@@ -1,0 +1,49 @@
+name: Flow changelog watch
+
+# Flow announces product changes (models added or retired, composer and settings changes)
+# on flow.google.com/changelogs. gflow drives Flow's private surfaces, so an entry there is
+# often the first warning of a change that will break a command. The entries ship in the
+# public shell bundle, so this job reads them with no account and no browser and opens one
+# issue per new entry (label `flow-changelog`). A bundle that stops parsing fails the run.
+# Spike: docs/superpowers/spikes/2026-12-05-changelog-bundle-discovery.md
+
+on:
+  schedule:
+    - cron: "30 6 * * *" # daily, 06:30 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "print the issue plan without opening issues"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A manual run overlapping the schedule could open the same issue twice.
+concurrency:
+  group: flow-changelog-watch
+  cancel-in-progress: false
+
+jobs:
+  flow-changelog:
+    name: Open an issue per new Flow changelog entry
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Read the changelog entries and open issues for new ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        # Standard library only, so no project install is needed.
+        run: uv run --no-project --python 3.13 python scripts/ci/flow_changelog_watch.py $DRY_RUN

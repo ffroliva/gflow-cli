@@ -1,3 +1,7 @@
+---
+description: "How gflow-cli tests against the live Google Flow API: the layered strategy, the cost of each end-to-end marker, how to run each layer and how to add tests."
+---
+
 # E2E Testing Strategy
 
 `gflow-cli` tests the real Google Flow API by necessity — the project drives a
@@ -64,15 +68,20 @@ exactly the cost tier you can afford:
 | `e2e_auth` | 0 | < 30 s | auth/session/health-check — always safe to run |
 | `e2e_telemetry` | 0 | < 60 s | usage telemetry against an installed wheel — zero credits, no browser, no Flow account |
 | `e2e_update` | 0 | < 120 s | `gflow update` through real installers in tmp venvs (needs the network for index dependencies, keeps pip and uv caches under tmp) — zero credits, no browser, no Flow account |
+| `e2e_config` | 0 | < 60 s | `gflow config` against an installed wheel — zero credits, no browser, no Flow account |
 | `e2e_media` | 0 | < 120 s | Local media commands (`video assemble`, `video captions`) against an installed wheel on generated H264/AAC clips — zero credits, no browser, no Flow account |
 | `e2e_tts` | 0 Flow credits; provider network use may apply | 1–5 min | Edge or Gemini narration through installed CLI/MCP, followed by local voiceover assembly — no browser or Flow account |
+| `e2e_audio` | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min | `gflow audio generate` of one 2 s sound through installed CLI/MCP, checked with ffprobe and the manifest — opt in with `GFLOW_CLI_E2E_RUN_AUDIO=1` and `ELEVENLABS_API_KEY`; needs `ffprobe` on `PATH`, which the test checks before its paid request; no browser or Flow account |
 | `e2e_image` | **0** (daily cap) | 30–120 s | text-to-image or image-to-image golden path |
 | `e2e_batch` | **0** (daily cap) | 2–10 min | batch image generation |
 | `e2e_video` | ~1 Veo | 1–10 min | text-to-video or image-to-video |
-| `e2e_data` | (same as above) | +0 s | DB persistence check — combined with image/video |
+| `e2e_data` | (same as above); 0 for `test_catalog_aliases_e2e.py` | +0 s | DB persistence check — combined with image/video, or against a seeded catalog |
 
-`e2e_data` is always combined with `e2e_image` or `e2e_video` because
-data-layer assertions depend on a real generation having run first.
+`e2e_data` is combined with `e2e_image` or `e2e_video` when its
+data-layer assertions depend on a real generation having run first. It also marks
+`test_catalog_aliases_e2e.py`, a $0 test that seeds the catalog itself. The marker
+does not mean $0: `-m e2e_data` also selects tests that generate or download billed
+media, so run the $0 test by its path (`pytest tests/e2e/test_catalog_aliases_e2e.py -m e2e`).
 
 ### Marker inheritance diagram
 
@@ -80,8 +89,11 @@ data-layer assertions depend on a real generation having run first.
 e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
      ├─ e2e_telemetry (usage telemetry against an installed wheel — zero credits)
      ├─ e2e_update    (gflow update in tmp venvs — zero credits)
+     ├─ e2e_config    (gflow config in an installed wheel — zero credits)
      ├─ e2e_media     (local media commands — zero credits)
      ├─ e2e_tts       (network TTS providers; zero Flow credits)
+     ├─ e2e_audio     (ElevenLabs sound generation; provider credits, zero Flow credits)
+     ├─ e2e_data      (DB assertions without a generation marker; see above for which cost credits)
      ├─ e2e_image     (t2i, i2i — ZERO credits, daily cap only)
      │   └─ e2e_data  (+ DB assertions)
      ├─ e2e_batch     (batch t2i — ZERO credits, daily cap only)
@@ -95,7 +107,7 @@ e2e ─┬─ e2e_auth      (auth/session, health check — zero credits)
 
 A live test can be written as Gherkin. This is the required form for a bug whose
 scenario can only happen in a browser — see
-[`skills/issue-resolve/SKILL.md`](../skills/issue-resolve/SKILL.md) § The Bug Lane,
+[`skills/issue-resolve/SKILL.md`](https://github.com/ffroliva/gflow-cli/blob/develop/skills/issue-resolve/SKILL.md) § The Bug Lane,
 step 5. It needs **no new machinery**: pytest-bdd (already a dependency) converts every
 Gherkin tag into a pytest marker, so a tagged scenario is filtered by the same
 `addopts` and selected by the same `-m <tier>` as a hand-written e2e test.
@@ -165,12 +177,15 @@ test, not a mocked proxy — the Bug Lane's step 5.
 | Variable | Default | Purpose |
 |---|---|---|
 | `GFLOW_CLI_E2E_PROFILE` | *(unset)* | Master gate: name of a logged-in Chromium profile. **Required for Layers 3–4.** |
-| `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID` and `npx wrangler`). |
+| `GFLOW_CLI_E2E_PROJECT` | *(unset)* | An existing Flow project id on that profile. Tests that need a project read it; several skip without it. In `tests/e2e/test_mcp_wait_false_bdd.py` it is optional: set, the completing `wait=false` job generates into it instead of creating a project (the run prints which, with `-s`); the mid-job close scenario always creates one. The same file's zero-cost scenario checks the `wait` description in `tools/list` against `tests/mcp/_wait_contract.py` (#481). |
+| `GFLOW_CLI_E2E_RUN_TELEMETRY_UPLOAD` | `"0"` | Set to `"1"` to run the usage telemetry upload e2e against the live Cloudflare endpoint (requires `CLOUDFLARE_ACCOUNT_ID`, an endpoint checkout, and `npx wrangler`). |
+| `GFLOW_CLI_E2E_TELEMETRY_ENDPOINT_DIR` | `C:\development\github\gflow-telemetry-endpoint` | Path to a local `gflow-telemetry-endpoint` checkout for `tests/e2e/test_telemetry_upload_e2e.py` (used by `test_410_stops_the_client_for_good` and live D1 queries). If the directory or `npx wrangler` is absent, `test_410_stops_the_client_for_good` skips. |
 | `GFLOW_CLI_E2E_RUN_VIDEO` | `"0"` | Set to `"1"` to include video generation in the data-layer e2e run. Video is opt-in because Veo credits are the most expensive. |
 | `GFLOW_CLI_E2E_VIDEO_ASPECT` | `"landscape"` | Aspect ratio for video e2e: `landscape` or `portrait`. |
 | `GFLOW_CLI_E2E_VIDEO_MODEL` | `"veo-lite"` | Video model for the chain and transport i2v tests: a Veo 3.1 alias such as `veo-lite` (chains refuse Omni models). |
 | `GFLOW_CLI_E2E_VIDEO_DURATION` | `"4"` | Seconds of video to generate in i2v tests (minimum credit unit). |
 | `GFLOW_CLI_E2E_RUN_REFUSAL` | `"0"` | Set to `"1"` to run the migrated refusal e2e (`e2e_image`): one image submit goes out with its reCAPTCHA token corrupted so Flow refuses it, proving the refusal is reported as `WafRejectionError`. Zero credits, but a refused token can raise the profile's WAF score for hours, so run it **alone** and on a probe profile, never before other image tests in the same session. |
+| `GFLOW_CLI_E2E_RUN_CONSENT` | `"0"` | Set to `"1"` to run the upload consent e2e (#1496, `e2e_auth`, `tests/e2e/test_upload_consent_e2e.py`): with Flow's video consent key set to `"false"` an upload exits 46, then `gflow auth accept-upload-terms` records it and a second upload leaves the page. Zero credits (every upload request is aborted); needs `GFLOW_CLI_E2E_PROJECT` and `ffmpeg`. Opt-in because it changes the profile's consent; it restores the original value. |
 | `GFLOW_CLI_E2E_RUN_SLOW_LINK` | `"0"` | Set to `"1"` to run the slow-link project-create e2e (#1037, `e2e_auth`, `tests/e2e/test_project_create_slow_link_e2e.py`): it holds back Flow's create reply and checks that gflow returns the project it made, or exits 7 (not retryable) when it cannot tell. Zero credits; opt-in because each test leaves one empty project (`e2e-1037-*`, one untitled) and there is no delete route. |
 | `GFLOW_CLI_E2E_ZERO_BALANCE` | `"0"` | Set to `"1"` only on a profile whose Veo balance is exactly 0 to run the zero-balance credits e2e (#1632, `e2e_auth`, `tests/e2e/test_credits_mcp_e2e.py`): `gflow_get_credits` must report `credits: 0` on the direct and browser reads, and the pre-submit balance check must refuse with exit 37 before sending. Reads only, zero credits; opt-in because it fails on any funded profile. |
 | `GFLOW_CLI_E2E_RUN_ENTITY_PROV` | `"0"` | Set to `"1"` to run the entity-provenance e2e (#402) — asserts a generation Flow actually accepted records its `entity_ids` / `entity_names` in `operations.metadata_json`. Opt-in because it drives a real browser generation (no credit cost — images are free). |
@@ -275,7 +290,9 @@ a pure function with all four states covered in
 **Rot vs. drift is decided by a second probe, not by error names.** When a tier
 fails for a reason other than a profile precondition, the canary re-runs
 `gflow auth status`. Session still valid ⇒ the failure is
-drift (`RED`); session now dead ⇒ genuine rot (`AUTH-EXPIRED`). The first live run
+drift (`RED`); session now dead ⇒ genuine rot (`AUTH-EXPIRED`). An exit 11 from
+`gflow auth status` (a held profile lock or another configuration error) is no verdict
+either way: before the run it makes the run `DEFERRED`, after it the run stays `RED`. The first live run
 proved why this matters: an `AuthExpiredError` on `project.createProject`
 *looked* exactly like session rot, but the session verified clean seconds later —
 so it was a real divergence between two auth surfaces, and a name-matching
@@ -291,7 +308,12 @@ failure.
 `DEFERRED` covers every run that **exercised nothing**: a held `ProfileLease`, a
 `ProfileEngineDowngradeError` (profile written by a newer Chromium than the bundled
 engine), a refused `--pull`, or a run where every selected test skipped. All fail
-before reaching Flow, so none can evidence drift.
+before reaching Flow, so none can evidence drift. Failures are judged per test from the
+JUnit: a run is `DEFERRED` only when every failing test stopped at a precondition, and any
+other failure makes it a verdict about Flow, with the precondition tests listed apart under
+**Not run (profile precondition)**. Only a `GREEN`, or a `RED` with no precondition test,
+updates the failure streak; a locked test is missing from the fingerprint, so comparing would
+reset the count and call an unchanged red new.
 
 Two subtleties, both found by council review and both regression-tested:
 
@@ -305,10 +327,19 @@ Two subtleties, both found by council review and both regression-tested:
   requires `passed > 0`.
 
 Because the issue carries a last-updated timestamp, a machine that was off is
-*visibly stale* — unlike a lingering green commit status, which lies.
+*visibly stale* — unlike a lingering green commit status, which lies. A stale title
+while `Get-ScheduledTaskInfo gflow-canary` shows recent runs with a non-zero
+`LastTaskResult` means the canary itself broke before publishing. A clone that lost
+its `.git` reports `DEFERRED` ("not a git checkout"), and the `gh` calls name the
+repository, so a broken checkout cannot silence the report. Re-cloning (then `uv sync`,
+since the task runs the clone's `.venv`) is the remedy, and it is safe: the canary's history
+(streak state, RED evidence, RPC archive) lives in `~/.gflow-canary/`, outside the checkout.
+A clone set up before this location existed keeps that history in its `tmp/`
+(`canary-state.json`, `canary-red-*.xml`, `rpc-inventory/`); move those into
+`~/.gflow-canary/` once, before re-cloning. A `--dry-run` writes nothing there.
 
 **A RED preserves its own evidence, logs included.** The run's JUnit is copied to
-`tmp/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
+`~/.gflow-canary/canary-red-<stamp>.xml` (the live one is overwritten nightly), and pytest runs
 with `-o junit_logging=all` so that copy carries the captured structlog output, not
 just a traceback. This is not optional detail: the canary's failures reproduce only
 unattended, so whatever the run does not record cannot be recovered afterwards. For
@@ -319,11 +350,32 @@ cookie" from "the session was genuinely refused"; without it a 401 traceback is 
 same shape either way. The copy stays **local** — it carries raw tracebacks and
 profile paths, which the sanitization contract keeps off the public issue.
 
+**A pytest that crashes may write no JUnit.** A native crash of the test process (on
+Windows, exit `0xC0000005`, an access violation) can end the session before pytest writes its
+result, so the run has no counts. When pytest exits non-zero with no failing test recorded, the
+**Reason:** names the exit code, and a RED keeps the run's output, which holds pytest's
+faulthandler traceback, as `~/.gflow-canary/canary-red-<stamp>.log` (beside the `.xml` when
+one was written). Such a RED records no failing test, so like AUTH-EXPIRED and DEFERRED it
+leaves the streak state untouched: the next run still compares its failing set with the last
+run that recorded one.
+
 ### Scope
 
-`-m e2e_auth` only ($0, no reCAPTCHA); fast-follow adds `e2e_scene` ($0). Credit
-tiers (`e2e_image` / `e2e_video` / `smoke`) stay **strictly manual** via
-`/gflow:live-verify` — no unattended credit spend on a personal account.
+`-m "e2e_auth or canary"`, $0. `e2e_auth` never mints a reCAPTCHA token, so the
+`canary` marker adds a pinned **image probe**: one plain `image t2i`, one
+`image generate --ref <local file>` (image-to-image), and one MCP
+`gflow_generate_image`. That is three images a night against the account's daily image
+cap and zero credits, and it exercises the headless reCAPTCHA mint and the direct
+request that every generation depends on. A probe failure is a `RED` like any other.
+`tests/scripts/test_canary_selection.py` pins the list, so adding a test to it is a
+deliberate edit. Whatever `--markers` says, the runner appends
+`and not (e2e_video or e2e_batch or e2e_character or smoke)`, so a test tagged `e2e_auth`
+beside a credit tier is never selected, and it drops `GFLOW_CLI_E2E_RUN_VIDEO` from the
+run's environment. The tier is capped at 100 minutes (the scheduled task's limit is two
+hours, so a capped run still publishes). A run that reaches the cap reports no counts, and
+its **Reason:** says it was stopped. Every other generation test (`e2e_image`,
+`e2e_video`, `smoke`) stays **strictly manual** via `/gflow:live-verify`: no unattended
+credit spend on a personal account.
 
 ### Run it
 
@@ -333,17 +385,30 @@ uv run python scripts/canary/run_canary.py --profile <name> --dry-run
 ```
 
 Generation markers (`e2e_image`, `e2e_video`, `e2e_batch`, `e2e_character`,
-`smoke`) are **refused outright** — the canary never drives a real generation
-unattended. (Only `e2e_video` spends credits; the image tiers are refused because
-they drive a live browser and draw on the daily image cap, not because they bill.)
-Run those manually via `/gflow:live-verify`.
+`smoke`) are **refused outright** in `--markers` — the canary never runs a whole
+generation tier unattended. (Only `e2e_video` spends credits; the image tiers are
+refused because 100+ tests would exhaust the daily image cap, not because they bill.)
+The three-image `canary` probe above is the only generation it runs. Run the rest
+manually via `/gflow:live-verify`.
 
 ### Schedule it
 
 ```powershell
-.\scripts\canary\register_task.ps1 -Profile <name> -Issue <n> `
-    -RepoRoot C:\path\to\dedicated\clone
+.\scripts\canary\register_task.ps1 -CanaryProfile <name> -Issue <n> `
+    -RepoRoot C:\path\to\dedicated\clone -Project <project-id>
 ```
+
+`-Project` runs the pinned project tests in a separate short run; the main tier never gets it.
+The pinned list currently contains `tests/e2e/test_data_sync_captions_e2e.py` and runs with
+`GFLOW_CLI_E2E_PROJECT` set. The main tier continues to report project-gated tests as skipped
+when they need a project. The id is machine-local configuration, held only in the scheduled task's
+arguments (`(Get-ScheduledTask gflow-canary).Actions.Arguments`), because project ids are
+account data and are not committed. When no project is given, each canary comment lists
+the tests that skipped for want of one under
+**Skipped (no `GFLOW_CLI_E2E_PROJECT`; register with `-Project`):**, so a task registered
+without it is visible rather than a bare skip count (#1904). The captions test fails, rather
+than skips, when the project it is given lists no named media or Flow returns its listing
+incomplete.
 
 Point `-RepoRoot` at a **dedicated clone**, never your working tree: the runner's
 `--pull` refuses a dirty checkout rather than resetting over uncommitted work, and
@@ -360,7 +425,7 @@ prompts, URLs, or anything else from the served JavaScript.
 ## RPC drift check (#1218)
 
 Every canary comment ends with an `RPC-DRIFT` section. It checks that each id in
-[FLOW_WIRE_RPCS.md](https://github.com/ffroliva/gflow-cli/blob/main/docs/FLOW_WIRE_RPCS.md) is still in the JavaScript flow.google.com serves.
+[FLOW_WIRE_RPCS.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/FLOW_WIRE_RPCS.md) is still in the JavaScript flow.google.com serves.
 It fetches the public shell with **no cookies and no browser**, swaps the shell's
 `/_/js/` module list for the four feature modules, and looks for each id as a quoted
 literal. No RPC is sent, so billed submits are covered at $0. It needs no profile, so it
@@ -372,7 +437,7 @@ title.
 | `OK` | every catalogued id is present. An id found only in the shell's base bundle is listed as "not in the feature modules", never as gone | none |
 | `ID-GONE` | the bundle parsed (it holds descriptors) and catalogued ids are missing from it, even if all of them are | the named ids are missing from the four modules. First load a project page (the spike's `--page` arm) to rule out an id that moved to another module; if it is still absent, it was renamed or removed: update its row |
 | `MODULES-CHANGED` | the feature-module bundle answered 404 | the feature module names moved; relearn them from a project page (the spike's `--page` arm). Says nothing about any single id |
-| `PARSE-CHANGED` | the bundle answered 200 with no `{<key>:"<id>",…}` descriptor. The key is a minified name the check learns from where the catalogued ids sit (build `20261110.00_p0` renamed it `Xa` to `Wa`), so only a change of shape reads here: the 20260929 build held its ids in a constructor, `new _.Gx("<id>",…)`, which this check does not parse | the bundle format changed; the descriptor pattern needs re-deriving ([#1223 spike](https://github.com/ffroliva/gflow-cli/blob/main/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md)). Never reads as `OK` |
+| `PARSE-CHANGED` | the bundle answered 200 with no `{<key>:"<id>",…}` descriptor. The key is a minified name the check learns from where the catalogued ids sit (build `20261110.00_p0` renamed it `Xa` to `Wa`), so only a change of shape reads here: the 20260929 build held its ids in a constructor, `new _.Gx("<id>",…)`, which this check does not parse | the bundle format changed; the descriptor pattern needs re-deriving ([#1223 spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-11-10-rpc-descriptor-churn.md)). Never reads as `OK` |
 | `INCONCLUSIVE` | nothing was measured: offline, a shell or bundle HTTP error other than a bundle 404 (429, 5xx), a redirect to a page without the app, no build label, a catalog that lost rows or has no `live` row, or the 120 s budget ran out | none; says nothing about Flow |
 
 One renamed module cannot pass for a missing id. On 2026-11-10 the server answered the
@@ -380,9 +445,10 @@ four modules plus one unknown name with HTTP 404 for the whole bundle, not a bun
 with that module left out, so any module rename reads `MODULES-CHANGED`.
 
 **Per-build archive (S3, #1223).** On the first real nightly run that sees a build label,
-the check writes `tmp/rpc-inventory/<build>.json`: the build's full
+the check writes `~/.gflow-canary/rpc-inventory/<build>.json`: the build's full
 descriptor id list, the modules used, and the ids added and removed since the previous
-first-seen build. The comment carries the same diff. The archive is local and gitignored.
+first-seen build. The comment carries the same diff. The archive is local and lives
+outside the checkout, so re-cloning the canary never deletes it.
 Only `OK` and `ID-GONE` runs are archived and an existing build's file is never
 overwritten, so a module-rename night leaves no file and its date is in the canary
 comments. A failed write is named in the section's reason. A `--dry-run` and a standalone
@@ -626,6 +692,18 @@ This work is tracked in the project backlog.
 
 ---
 
+## Catalog sync on `flow.google.com` — `tests/e2e/test_data_sync_captions_e2e.py`
+
+`gflow data sync --names` syncs captions and presence from each project's `Zzl0ze` listing
+(#1815). The test reads one project's real listing, seeds an isolated catalog with nameless
+rows plus one id Flow cannot list, and checks the captions, the ghost mark and a no-op second
+run. Zero credits, no browser. It uses the same project variable as the migrated-host tests
+and skips without it:
+
+```bash
+GFLOW_CLI_E2E_PROFILE=<profile> GFLOW_CLI_E2E_PROJECT=<project-uuid>     uv run pytest -m e2e_auth tests/e2e/test_data_sync_captions_e2e.py -v
+```
+
 ## Migrated host (`flow.google.com`) — `tests/e2e/test_migrated_host_e2e.py`
 
 Google is moving accounts onto `flow.google.com` (#639). Under the default
@@ -659,7 +737,7 @@ flow.google.com clip lands in that bucket (#1003).
 
 ## See also
 
-- [CONTRIBUTING.md § Test categories](../CONTRIBUTING.md#test-categories)
+- [CONTRIBUTING.md § Test categories](https://github.com/ffroliva/gflow-cli/blob/develop/CONTRIBUTING.md#test-categories)
 - [DEVELOPMENT.md § E2e gate](DEVELOPMENT.md#e2e-gate-before-merging-develop-main)
 - [docs/DATA_LAYER.md](DATA_LAYER.md)
 - [docs/ARCHITECTURE.md § Testing topology](ARCHITECTURE.md#testing-topology)

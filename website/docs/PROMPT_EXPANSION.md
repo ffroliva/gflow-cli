@@ -1,3 +1,7 @@
+---
+description: "The creative-director tool in gflow-cli rewrites a terse prompt into a vivid one with Google's five-component formula, through any OpenAI-compatible model."
+---
+
 # Prompt Expansion — the Creative Director Tool
 
 `creative-director` is the first built-in [tool](TOOLS.md). It rewrites a terse prompt into a
@@ -40,7 +44,7 @@ Without `GFLOW_CLI_LLM_API_KEY` (or `GFLOW_CLI_LLM_BASE_URL`) the tool leaves yo
 | **Expansion** | `ExpansionResult(original, expanded, was_expanded)` | The result; `expanded == original` when nothing changed. |
 | **Provenance** | `AppliedTool(name, version, model, config_hash, params)` | Recorded in history when a tool rewrote a prompt. |
 
-The tool itself lives in [`src/gflow_cli/tools/`](../src/gflow_cli/tools/): `spec.py` (schema),
+The tool itself lives in [`src/gflow_cli/tools/`](https://github.com/ffroliva/gflow-cli/tree/develop/src/gflow_cli/tools): `spec.py` (schema),
 `runtime.py` (`apply_tool`), `expander.py` (the provider-agnostic `PromptExpander`), `banned.py`
 (keyword stripping), `invocation.py` (provenance + MCP adapter).
 
@@ -59,6 +63,13 @@ user's original intent and named subjects intact:
 3. **Location / Context** — environment, time of day, atmospheric conditions.
 4. **Composition** — camera perspective, framing, spatial relationship (e.g. "intimate close-up
    from slightly below eye level, shallow depth of field").
+   **4b. Camera (video targets only)** — a separate contract that must be stated in the prose:
+   camera position (where it stands or flies), angle, framing, lens, movement with its speed
+   and direction (or "locked off"), and focus. Generation commands name the target medium to
+   the model, and an image target states no movement; `gflow tools run` has no target, so the
+   contract applies when the prompt itself is for a video clip or shot. A video prompt never
+   leaves the camera position or movement unstated; Composition keeps the arrangement inside the frame. Camera is a
+   sub-section of component 4, so the formula stays five components.
 5. **Style (lighting included)** — visual register, medium, and lighting **combined**; references
    real cameras, film stock, photographers, publications, or art movements. Lighting is a
    sub-element of Style, **not** a sixth component.
@@ -67,7 +78,7 @@ The instruction also carries "Critical Rules": name real cameras/brands, include
 use prestigious context anchors ("Vanity Fair editorial", "National Geographic cover"), use ALL
 CAPS for hard constraints, "prominently displayed" for products, and **never** emit banned
 keywords. The full text is the `system_template` in
-[`creative-director.toml`](../src/gflow_cli/tools/builtin/creative-director.toml).
+[`creative-director.toml`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/builtin/creative-director.toml).
 
 ---
 
@@ -105,7 +116,7 @@ with different vocabularies.
 | `abstract` | Particle/fluid sims, smoke/ink textures, gradient-shift color, VJ aesthetic. |
 
 An **unknown** style is ignored with a `tool_unknown_style` warning — never an error. Full
-vocabularies live in [`creative-director.toml`](../src/gflow_cli/tools/builtin/creative-director.toml);
+vocabularies live in [`creative-director.toml`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/builtin/creative-director.toml);
 `gflow tools show creative-director` lists the current set.
 
 ---
@@ -135,14 +146,17 @@ prompt the tool left unchanged is never altered.
 
 ## 6. Never-fatal contract
 
-The `PromptExpander` ([`expander.py`](../src/gflow_cli/tools/expander.py)) is
+The `PromptExpander` ([`expander.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/tools/expander.py)) is
 stdlib-only (`urllib`) and bounded. `expand()` returns the original prompt with
-`was_expanded=False` — never raising — in every degraded case:
+`was_expanded=False` in every degraded case. Generation `--tool` calls warn and continue;
+`gflow tools run` returns a typed error on this result:
 
 - Neither `GFLOW_CLI_LLM_API_KEY` nor `GFLOW_CLI_LLM_BASE_URL` is set.
 - `GFLOW_CLI_LLM_BASE_URL` is wrong (bad host, missing `/v1`).
 - `GFLOW_CLI_LLM_MODEL` names a model the endpoint does not serve.
 - Any HTTP error, network failure, timeout, or malformed JSON.
+- A reply cut off at the model's output token limit (`finish_reason: length` or `max_tokens`, e.g.
+  when a reasoning model spends `max_tokens` on thinking tokens).
 - An empty, whitespace-only, or quote-only model response.
 
 Retryable statuses (`429, 500, 502, 503, 504`) are retried with exponential backoff (default 3
@@ -185,7 +199,7 @@ reference and worked examples (Google, OpenRouter, a local Docker proxy, keyless
 ## 8. Provenance — what history records
 
 When a tool rewrites a prompt, the generation is recorded with full provenance
-([`data/_recorder_core.py`](../src/gflow_cli/data/_recorder_core.py), `_tool_metadata`):
+([`data/_recorder_core.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/data/_recorder_core.py), `_tool_metadata`):
 
 - **`prompt`** column = the user's **original** prompt.
 - **`expanded_prompt`** column = the **submitted** (rewritten) prompt.
@@ -211,7 +225,7 @@ a recording failure warns and returns exit 0 — never a non-zero exit after a p
 ## 9. Relationship to the `expand_prompt` MCP prompt
 
 The MCP server also exposes an older, now-**deprecated** **prompt template** named `expand_prompt`
-([`mcp/prompts.py`](../src/gflow_cli/mcp/prompts.py)). It predates the tools framework and overlaps
+([`mcp/prompts.py`](https://github.com/ffroliva/gflow-cli/blob/develop/src/gflow_cli/mcp/prompts.py)). It predates the tools framework and overlaps
 functionally with `creative-director`, but they are **different surfaces**:
 
 | | `expand_prompt` (MCP prompt) | `creative-director` (tool) |

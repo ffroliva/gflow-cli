@@ -70,13 +70,13 @@ def test_agents_doc_and_e2e_refusal_pin_credit_cap_exit_and_omni_1_2() -> None:
 
     root = Path(__file__).resolve().parents[2]
     agents_md = (root / "AGENTS.md").read_text(encoding="utf-8")
-    assert "3–45 by default" in agents_md
+    assert "3–46 by default" in agents_md
     assert "45 `CreditCapExceededError`" in agents_md
     e2e_src = (root / "tests" / "e2e" / "test_credit_cap_refusal_bdd.py").read_text(
         encoding="utf-8"
     )
     assert "omni_flash" not in e2e_src
-    assert 'model="omni-1.2"' in e2e_src
+    assert '"omni-1.2"' in e2e_src
 
 
 def test_preserve_credit_cap_partials_and_mcp_docstring_preserved() -> None:
@@ -89,6 +89,7 @@ def test_preserve_credit_cap_partials_and_mcp_docstring_preserved() -> None:
     err.charged = "maybe"
     assert preserve(err, ["m1"]) == ["m2"]
     assert err.completed_media_ids == ["m1", "m2"]
+    assert err.to_problem_details()["completed_media_ids"] == ["m1", "m2"]
     assert err.charged == "maybe"
     assert err.next_action == "reconcile"
 

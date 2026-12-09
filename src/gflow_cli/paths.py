@@ -3,7 +3,7 @@
 Single source of truth for where things live on disk:
 
   * **profiles + config** under `<user_data_dir>/gflow-cli/`
-    - Windows: `%LOCALAPPDATA%\\gflow-cli\\`
+    - Windows: `%LOCALAPPDATA%\\ffroliva\\gflow-cli\\` (platformdirs adds the author)
     - macOS:   `~/Library/Application Support/gflow-cli/`
     - Linux:   `$XDG_DATA_HOME/gflow-cli/` (typically `~/.local/share/gflow-cli/`)
 
@@ -19,6 +19,7 @@ These are the defaults — overridable per-process via env vars
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -49,6 +50,12 @@ def default_home() -> Path:
 def default_output_dir() -> Path:
     """Default `GFLOW_CLI_OUTPUT_DIR` — generated assets land here."""
     return Path(user_downloads_dir()) / APP_NAME
+
+
+def env_db_path() -> Path | None:
+    """``GFLOW_CLI_DB_PATH`` from the process environment; empty or blank means unset (#1746)."""
+    raw = os.environ.get("GFLOW_CLI_DB_PATH", "")
+    return Path(raw) if raw.strip() else None
 
 
 def profile_subdir(home: Path, name: str) -> Path:

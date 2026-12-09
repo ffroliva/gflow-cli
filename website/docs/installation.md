@@ -1,3 +1,7 @@
+---
+description: "Install gflow-cli with uv, add the Chromium it drives through Playwright, and sign in to Google Flow once. Requirements and a check that it works."
+---
+
 # Installation
 
 ## Requirements

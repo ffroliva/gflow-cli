@@ -104,6 +104,7 @@
     "problem": {
      "charged": "no",
      "detail": "character not found: 'Kael'",
+     "docs": "gflow docs configuration",
      "next_action": "fix_input",
      "remediation_hint": "Run `gflow character list` to see available characters.",
      "route": "projectInitialData",
@@ -343,6 +344,7 @@
     "problem": {
      "charged": "maybe",
      "detail": "video generation failed: no reason given",
+     "docs": "gflow docs errors",
      "next_action": "none",
      "remediation_hint": "Check request parameters and network connection, then retry the API call.",
      "route": "batchCheckAsyncVideoGenerationStatus",
@@ -854,7 +856,7 @@
    ],
    "files_written": [],
    "result": {
-    "ok": "{'result': {'data': {'json': {}}}}"
+    "ok": "ProjectInfo(project_id='0b5e0b5e-0000-4000-8000-000000000001', title='second title')"
    },
    "traffic": [
     {
@@ -1010,6 +1012,7 @@
   "commit_workflow": "async (self, workflow_id: 'str', *, project_id: 'str', primary_media_id: 'str') -> 'None'",
   "concatenate_scene": "async (self, inputs: 'list[ConcatInput]', *, out_path: 'Path', poll_interval: 'float' = 3.0, timeout_s: 'float' = 180.0) -> 'AnyPath'",
   "create_character_from_files": "async (self, project_id: 'str', *, name: 'str', portrait: 'Path', body: 'Path | None' = None, voice: 'str | None' = None, personality: 'str | None' = None) -> 'CreatedCharacter'",
+  "create_character_from_prompts": "async (self, project_id: 'str', *, name: 'str', face_prompt: 'str', body_prompt: 'str | None' = None, voice: 'str | None' = None, personality: 'str | None' = None, format_prompt: 'bool' = False, locale: 'str | None' = None) -> 'CreatedCharacter'",
   "create_entity": "async (self, project_id: 'str') -> 'str'",
   "create_project": "async (self, title: 'str | None' = None) -> 'ProjectInfo'",
   "create_scene": "async (self, *, project_id: 'str', workflow_ids: 'list[str]') -> 'Scene'",
@@ -1037,10 +1040,11 @@
   "poll_video_status": "async (self, media_id: 'str', *, project_id: 'str', initial_delay_s: 'float' = 90.0, poll_interval: 'float' = 10.0, timeout_s: 'float' = 900.0) -> 'VideoStatus'",
   "read_composer": "async (self, project_id: 'str') -> 'str'",
   "relaunch": "async (self, visibility: 'BrowserVisibility', *, unless_since: 'int | None' = None) -> 'None'",
-  "rename_project": "async (self, project_id: 'str', new_title: 'str') -> 'JsonObject'",
+  "rename_project": "async (self, project_id: 'str', new_title: 'str') -> 'ProjectInfo'",
   "restore_media": "async (self, media_id: 'str', project_id: 'str') -> 'dict[str, Any]'",
   "served_route": "sync (self, *, prefer_migrated: 'bool') -> 'str'",
   "set_archived_media": "async (self, media_id: 'str', project_id: 'str', *, archived: 'bool') -> 'dict[str, Any]'",
+  "trash_character": "async (self, project_id: 'str', entity_id: 'str') -> 'None'",
   "trash_media": "async (self, media_id: 'str', project_id: 'str') -> 'dict[str, Any]'",
   "update_scene_workflows": "async (self, *, scene_id: 'str', project_id: 'str', workflows: 'list[SceneWorkflow]') -> 'None'",
   "upload_image": "async (self, project_id: 'str', image_path: 'Path') -> 'AssetInfo'",

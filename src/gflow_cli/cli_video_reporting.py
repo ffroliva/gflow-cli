@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import click
 import structlog
@@ -15,7 +15,7 @@ from rich.console import Console
 from rich.markup import escape
 
 from gflow_cli import json_output
-from gflow_cli._cli_helpers import OutputFormat, safe_path_text
+from gflow_cli._cli_helpers import OutputFormat, print_result_warnings, safe_path_text
 from gflow_cli.api.transports import migrated_extend
 from gflow_cli.errors import DataStoreError, FlowApiError, GFlowError
 
@@ -88,11 +88,15 @@ def _emit_video_result(  # noqa: PLR0913
     *,
     noun: str = "Video generation",
     build: Callable[..., dict[str, Any]] = json_output.video_result,
+    warnings: list[dict[str, str]] | None = None,
 ) -> None:
-    """Emit a one-clip video result according to format (id, json, or human table)."""
+    """Emit a one-clip video result according to format (id, json, or human table).
+
+    ``warnings`` (#1804) ride along under ``warnings`` / as console lines; none, no key."""
     st = result.status
     reasons = ", ".join(st.failure_reasons) or st.error_message or "unknown reason"
     if output_format == OutputFormat.ID.value:
+        print_result_warnings(Console(stderr=True), warnings or [])  # stdout stays the id
         if not st.succeeded:
             Console(stderr=True).print(f"[red]{noun} failed:[/red] {escape(reasons)}")
             raise SystemExit(1)
@@ -101,19 +105,22 @@ def _emit_video_result(  # noqa: PLR0913
         return
 
     if is_json or output_format == OutputFormat.JSON.value:
-        json_output.emit(build(command=command, request=request, result=result))
+        extra = {"warnings": warnings} if warnings else {}
+        json_output.emit(build(command=command, request=request, result=result, **extra))
         if not st.succeeded:
             raise SystemExit(1)
         return
 
     if not st.succeeded:
         console.print(f"[red]{noun} failed:[/red] {escape(reasons)}")
+        print_result_warnings(console, warnings or [])
         raise SystemExit(1)
 
     local = result.local_path
     # Escaped: a path may contain Rich markup such as "[red]".
     saved = safe_path_text(local) if isinstance(local, Path) else str(local)
     console.print(f"[bold green]Saved:[/bold green] {escape(saved)}")
+    print_result_warnings(console, warnings or [])
 
 
 def _emit_chain_result(
@@ -276,8 +283,11 @@ def _migrated_extend_payload(
     project_id: str,
     aspect: str | None,
     visibility: str | None = None,
+    warnings: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """The ``--json`` result of one migrated extend (``rendered`` is the file, if any)."""
+    """The ``--json`` result of one migrated extend (``rendered`` is the file, if any).
+
+    ``warnings`` (#1804) adds the key only when it holds something."""
     record = outcome.record
     ok = rendered is not None
     effective_source_id = outcome.source_media_id or media_id
@@ -315,6 +325,7 @@ def _migrated_extend_payload(
         "visibility": visibility,
         "retried": False,
         **({} if ok else {"charged": "maybe", "next_action": "reconcile"}),
+        **({"warnings": warnings} if warnings else {}),
         "request": {
             "model": outcome.model_key,
             "mode": "extend",
@@ -366,6 +377,7 @@ def _report_migrated_extend(  # noqa: PLR0913
     output_format: str = "table",
     console: Console | None = None,
     visibility: str | None = None,
+    warnings: list[dict[str, str]] | None = None,
 ) -> None:
     """Emit the migrated extend's result, then raise if Flow did not complete it."""
     c = console or Console()
@@ -373,6 +385,7 @@ def _report_migrated_extend(  # noqa: PLR0913
     ok = target is not None
     rendered = str(target) if target is not None else None
     if output_format == OutputFormat.ID.value:
+        print_result_warnings(Console(stderr=True), warnings or [])  # stdout stays the id
         if not ok:
             raise FlowApiError("Extend failed to render")
         click.echo(record.media_id)
@@ -387,6 +400,7 @@ def _report_migrated_extend(  # noqa: PLR0913
                 project_id=project_id,
                 aspect=aspect,
                 visibility=visibility,
+                warnings=warnings,
             )
         )
     else:
@@ -394,6 +408,7 @@ def _report_migrated_extend(  # noqa: PLR0913
         c.print(f"{state} — {record.media_id}, scene {outcome.scene_id or 'unknown'}")
         if rendered:
             c.print(f"  wrote: {rendered}")
+        print_result_warnings(c, warnings or [])
     if not ok:
         err = FlowApiError(
             f"extend of {media_id} failed: {record.failure_message}; it may have been billed",
@@ -504,11 +519,15 @@ def _chain_json(
     error: GFlowError | None = None,
 ) -> dict[str, Any]:
     """Machine-readable chain result payload."""
-    members = (
-        {"charged": error.charged, "next_action": error.resolved_next_action()}
-        if error is not None
-        else {}
-    )
+    members: dict[str, Any] = {}
+    if error is not None:
+        members["charged"] = error.charged
+        members["next_action"] = error.resolved_next_action()
+        ids: object = getattr(error, "completed_media_ids", None)
+        if isinstance(ids, (list, tuple)) and ids:
+            members["completed_media_ids"] = [
+                str(media_id) for media_id in cast("list[object]", ids)
+            ]
     return {
         **members,
         "status": "fail" if partial else "ok",

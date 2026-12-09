@@ -22,6 +22,8 @@ from gflow_cli._cli_helpers import (
     client_visibility,
     default_project,
     output_format_option,
+    print_result_warnings,
+    reported_on_failure,
     run_with_handlers,
     spends_credits,
     ui_surface_visibility,
@@ -158,7 +160,8 @@ async def _run_upload(
             if not as_json:
                 console.print(f"  Project: [dim]{project.project_id}[/dim]")
                 console.print(f"  Uploading {image_path.name}...")
-            asset = await _upload(client, project.project_id, image_path, data)
+            with reported_on_failure(project.title_warnings()):  # #1820: the project exists
+                asset = await _upload(client, project.project_id, image_path, data)
             # Inside the client: a close that hangs or raises must not hide a stored upload.
             _record(recorder, profile_name, profile_dir, project, asset, image_path, as_json)
             _report(asset, project, data, as_json=as_json)
@@ -167,6 +170,7 @@ async def _run_upload(
 
 
 def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: bool) -> None:
+    title_warnings = project.title_warnings()  # #1804
     if as_json:
         ext = extension_from_magic(data[:12]) or ""  # validated: always a known image
         json_output.emit(
@@ -179,6 +183,7 @@ def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: boo
                 "display_name": asset.display_name,
                 "width": asset.width or None,  # null when the header is unreadable
                 "height": asset.height or None,
+                **({"warnings": title_warnings} if title_warnings else {}),
             }
         )
         return
@@ -188,6 +193,7 @@ def _report(asset: AssetInfo, project: ProjectInfo, data: bytes, *, as_json: boo
         f"[dim]Dimensions:[/dim] {asset.width} x {asset.height}  "
         f"[dim]Project:[/dim] {project.project_id}",
     )
+    print_result_warnings(console, title_warnings)
 
 
 async def _upload(

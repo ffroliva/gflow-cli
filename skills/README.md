@@ -12,6 +12,7 @@ This directory ships installable agent skill docs for `gflow-cli`. Each `SKILL.m
 | status | [`status/SKILL.md`](status/SKILL.md) | 1.0 |
 | issue-assessment | [`issue-assessment/SKILL.md`](issue-assessment/SKILL.md) | — |
 | issue-resolve | [`issue-resolve/SKILL.md`](issue-resolve/SKILL.md) | — |
+| workflow | [`workflow/SKILL.md`](workflow/SKILL.md) + [`tasks.json`](workflow/tasks.json) | 1.0 |
 | check | [`check/SKILL.md`](check/SKILL.md) | 1.0 |
 | changelog | [`changelog/SKILL.md`](changelog/SKILL.md) | 1.0 |
 | known-issues | [`known-issues/SKILL.md`](known-issues/SKILL.md) | 1.0 |
@@ -35,7 +36,7 @@ This directory ships installable agent skill docs for `gflow-cli`. Each `SKILL.m
 
 ## plan skill
 
-[`plan/SKILL.md`](plan/SKILL.md) — creates a structured task-by-task implementation plan for a feature and writes it to `docs/superpowers/plans/<date>-<slug>/PLAN.md`. Gathers predict/scenario context, asks ≤3 clarifying questions, decomposes into atomic committable tasks with step + test checklists. Invoke via `/gflow:plan <feature>` after a predict GO/CAUTION verdict.
+[`plan/SKILL.md`](plan/SKILL.md) — creates a structured task-by-task implementation plan for a feature and writes it to `.local/plans/<date>-<slug>/PLAN.md` (untracked). Gathers predict/scenario context, asks ≤3 clarifying questions, decomposes into atomic committable tasks with step + test checklists. Invoke via `/gflow:plan <feature>` after a predict GO/CAUTION verdict.
 
 ## status skill
 

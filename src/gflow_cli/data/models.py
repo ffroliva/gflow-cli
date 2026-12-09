@@ -227,6 +227,7 @@ class AssetLookup:
     local_files: list[LocalFileRecord]
     metadata_json: JsonObject
     seed: int | None = None
+    status: str = ""
 
 
 @dataclass(frozen=True)

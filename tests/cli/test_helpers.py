@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -217,6 +218,155 @@ def test_apply_tool_option_no_tools_is_identity() -> None:
     assert sent == "cat"
     assert original is None
     assert applied is None
+
+
+def test_apply_tool_option_forwards_storyboard_panels(monkeypatch: pytest.MonkeyPatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    apply = Mock(return_value=ExpansionResult("chase", "expanded", True))
+    monkeypatch.setattr(_cli_helpers, "apply_tool", apply)
+    _, _, applied = _cli_helpers.apply_tool_option(
+        "chase", ("storyboard:panels=6",), category="video", quiet=True
+    )
+    assert apply.call_args.args[2] == {"panels": "6"}
+    assert applied is not None and applied.params_dict() == {"panels": "6"}
+
+
+def test_apply_tool_option_validates_panels_before_expanding_chain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import click
+
+    from gflow_cli import _cli_helpers
+
+    apply = Mock()
+    monkeypatch.setattr(_cli_helpers, "apply_tool", apply)
+    with pytest.raises(click.UsageError, match="panels"):
+        _cli_helpers.apply_tool_option(
+            "chase", ("creative-director", "storyboard:panels=0"), category="video", quiet=True
+        )
+    apply.assert_not_called()
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "21", "99", "abc", "true"])
+def test_image_t2i_rejects_invalid_panels_before_generation_setup(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--tool", f"storyboard:panels={value}"]
+    )
+    assert result.exit_code == 2, result.output
+    assert "panels" in result.output
+    resolve_profile.assert_not_called()
+
+
+def test_apply_tool_option_warns_and_falls_back_when_expansion_fails(monkeypatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(prompt, prompt, False),
+    )
+    warnings: list[dict[str, str]] = []
+    sent, original, applied = _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+
+    assert sent == "story premise"
+    assert original is None
+    assert applied is None
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+    assert "expansion failed" in warnings[0]["message"]
+
+
+def test_apply_tool_option_warns_when_llm_is_not_configured(monkeypatch) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, "prompt-tool LLM is not configured"
+        ),
+    )
+    warnings: list[dict[str, str]] = []
+    _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+
+    assert "not configured" in warnings[0]["message"]
+    assert "GFLOW_CLI_LLM_API_KEY" in warnings[0]["message"]
+
+
+_TAIL = (
+    "the prompt was sent unchanged. Check GFLOW_CLI_LLM_BASE_URL / GFLOW_CLI_LLM_API_KEY, "
+    'or run `gflow tools run <tool> "test" --json` to see why.'
+)
+
+
+@pytest.mark.parametrize(
+    ("failure_reason", "reason"),
+    [
+        ("prompt-tool LLM is not configured", "the prompt-tool LLM is not configured"),
+        ("prompt-tool LLM request failed", "prompt expansion failed"),
+    ],
+)
+def test_tool_skipped_warning_text(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure_reason: str,
+    reason: str,
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, failure_reason
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+    _cli_helpers.apply_tool_option("story", ("storyboard",), category="video", quiet=False)
+
+    err = capsys.readouterr().err
+    assert f"Storyboard Creator skipped — {reason}; {_TAIL}" in " ".join(err.split())
+    assert err.count("GFLOW_CLI_LLM_API_KEY") == 1
+    assert err.count("GFLOW_CLI_LLM_BASE_URL") == 1
+
+
+def test_not_configured_does_not_depend_on_the_reason_wording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools import expander
+
+    monkeypatch.setattr(expander, "NOT_CONFIGURED", "reworded: no LLM")
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", True)
+    for name in ("GFLOW_CLI_LLM_API_KEY", "GFLOW_CLI_LLM_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("gflow_cli.config._env_files", tuple)
+    from gflow_cli.config import reset_settings
+
+    reset_settings()
+    warnings: list[dict[str, str]] = []
+    _cli_helpers.apply_tool_option(
+        "story", ("storyboard",), category="video", quiet=True, warning_sink=warnings
+    )
+    reset_settings()
+
+    assert "not configured" in warnings[0]["message"]
 
 
 def test_apply_tool_option_unknown_tool_raises_usage_error() -> None:
@@ -409,3 +559,310 @@ def test_handle_gflow_error_without_remediation_hint(capsys: pytest.CaptureFixtu
     assert "Error" in captured.out
     assert "No remediation" in captured.out
     assert "->" not in captured.out
+
+
+def test_run_with_handlers_lets_usage_errors_exit_2() -> None:
+    """An unknown ``--tool`` found inside a generation command is a usage error (exit 2),
+    not an unexpected one (exit 1)."""
+    import click
+    from click.testing import CliRunner
+
+    from gflow_cli._cli_helpers import run_with_handlers
+
+    async def _unknown_tool() -> None:
+        raise click.UsageError("tool 'nope' is not registered")
+
+    @click.command()
+    def cmd() -> None:
+        run_with_handlers(_unknown_tool, cli_command="image t2i")
+
+    result = CliRunner().invoke(cmd, [])
+    assert result.exit_code == 2, result.output
+    assert "tool 'nope' is not registered" in result.output
+
+
+def test_apply_tool_option_warns_specifically_when_reply_is_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, TRUNCATED_OUTPUT
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+    warnings: list[dict[str, str]] = []
+
+    sent, original, applied = _cli_helpers.apply_tool_option(
+        "story premise", ("storyboard",), category="video", quiet=False, warning_sink=warnings
+    )
+
+    assert sent == "story premise"
+    assert original is None
+    assert applied is None
+    assert warnings[0]["type"] == "prompt_tool_fallback"
+    assert "token limit" in warnings[0]["message"]
+    assert "finish_reason=length" in warnings[0]["message"]
+    err = " ".join(capsys.readouterr().err.split())
+    assert "cut off at the token limit" in err
+    assert "finish_reason=length" in err
+
+
+def test_truncation_warning_names_the_tools_own_model_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A tool's pin wins over GFLOW_CLI_LLM_MODEL, so the advice names the pin."""
+    from gflow_cli import _cli_helpers
+    from gflow_cli.tools.expander import TRUNCATED_OUTPUT, ExpansionResult
+    from gflow_cli.tools.registry import get_tool
+
+    base = get_tool("storyboard")
+    pinned = base.model_copy(
+        update={"config": base.config.model_copy(update={"model": "pinned-reasoner"})}
+    )
+    monkeypatch.setattr(_cli_helpers, "resolve_tool_specs", lambda specs, category: [(pinned, {})])
+    monkeypatch.setattr(
+        _cli_helpers,
+        "apply_tool",
+        lambda spec, prompt, options, **kwargs: ExpansionResult(
+            prompt, prompt, False, TRUNCATED_OUTPUT
+        ),
+    )
+    monkeypatch.setattr(_cli_helpers, "_tool_skip_notified", False)
+
+    _cli_helpers.apply_tool_option("story", ("storyboard",), category="video", quiet=False)
+
+    err = " ".join(capsys.readouterr().err.split())
+    assert "pinned-reasoner" in err
+    assert "GFLOW_CLI_LLM_MODEL" not in err
+
+
+@pytest.fixture
+def broken_user_tool_file():
+    """A malformed ``<home>/tools/*.toml``; the registry is reset around the test."""
+    from gflow_cli.config import get_settings
+    from gflow_cli.tools.registry import reset_registry
+
+    tools_dir = get_settings().user_tools_dir()
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    (tools_dir / "broken.toml").write_text("this is = not valid = toml", encoding="utf-8")
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_a_malformed_user_tool_file_is_a_configuration_error_not_a_usage_error() -> None:
+    """The tool name is valid; the fault is the user's tool file, so exit 11 (#1844)."""
+    from gflow_cli._cli_helpers import apply_tool_option
+    from gflow_cli.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError):
+        apply_tool_option("cat", ("creative-director",), category="image", quiet=True)
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_image_t2i_exits_11_on_a_malformed_user_tool_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``--tool`` callback finds it while Click parses, before any command body can catch
+    it, and exits 11 (#1844)."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(main, ["image", "t2i", "chase", "--tool", "storyboard:panels=4"])
+    resolve_profile.assert_not_called()
+    assert result.exit_code == 11, result.output
+    assert "malformed TOML" in result.output
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["video", "i2v", "{frame}", "a tram", "--tool", "creative-director"],
+        ["image", "t2i", "one", "two", "--tool", "creative-director"],
+        ["video", "t2v", "a tram", "--tool", "creative-director"],
+    ],
+    ids=["video-i2v", "image-t2i-multi", "video-t2v"],
+)
+def test_any_tool_spec_exits_11_on_a_malformed_user_tool_file(
+    tmp_path: Path, args: list[str]
+) -> None:
+    """Without ``panels`` too: the file is checked while the options are parsed, before a body
+    that applies tools outside ``run_with_handlers`` can let the error escape as exit 1."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    frame = tmp_path / "f.png"
+    frame.write_bytes(b"PNG")  # existence is all click.Path checks
+    argv = [a.replace("{frame}", str(frame)) for a in args]
+    result = CliRunner().invoke(main, argv)
+    assert result.exit_code == 11, result.output
+    assert "malformed TOML" in result.output
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_image_t2i_json_reports_a_malformed_user_tool_file_as_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    resolve_profile = Mock(side_effect=AssertionError("generation setup started"))
+    monkeypatch.setattr("gflow_cli.cli_image._resolve_profile", resolve_profile)
+    result = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--json", "--tool", "storyboard:panels=4"]
+    )
+    assert result.exit_code == 11, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    assert payload["error"]["type"] == "https://gflow-cli.dev/errors/configuration"
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_tab_completion_skips_the_tool_file_check() -> None:
+    """Click runs option callbacks while completing; a check there would print into the
+    shell's completion output."""
+    import click
+
+    from gflow_cli._cli_helpers import _preflight_tool_specs
+    from gflow_cli.cli import main
+
+    ctx = click.Context(main, resilient_parsing=True)
+    param = click.Option(["--tool"], multiple=True)
+    specs = ("creative-director",)
+    assert _preflight_tool_specs(ctx, param, specs, category="image") == specs
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["image", "t2i", "chase", "--tool", "nosuch"], "unknown tool 'nosuch'"),
+        (["image", "t2i", "chase", "--tool", "storyboard:nope=1"], "unknown option(s)"),
+        (
+            ["video", "t2v", "a tram", "--tool", "creative-director:style=cinema"],
+            "unknown video style 'cinema'",
+        ),
+    ],
+    ids=["unknown-tool", "unknown-option", "image-style-on-video"],
+)
+def test_a_bad_tool_spec_is_refused_while_parsing(
+    monkeypatch: pytest.MonkeyPatch, args: list[str], message: str
+) -> None:
+    """#1846: refused before the command body resolves a profile or starts a browser."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    for module in ("gflow_cli.cli_image", "gflow_cli.cli_video"):
+        monkeypatch.setattr(
+            f"{module}._resolve_profile", Mock(side_effect=AssertionError("setup started"))
+        )
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 2, result.output
+    assert message in result.output
+    assert "Configuration error:" not in result.output
+
+
+def test_a_valid_tool_spec_passes_the_parse_time_check() -> None:
+    import click
+
+    from gflow_cli._cli_helpers import tool_option
+
+    @click.command()
+    @tool_option("image")
+    def cmd(tool_specs: tuple[str, ...]) -> None:
+        click.echo(",".join(tool_specs))
+
+    from click.testing import CliRunner
+
+    result = CliRunner().invoke(cmd, ["--tool", "creative-director:style=cinema"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "creative-director:style=cinema"
+
+
+@pytest.mark.parametrize("fmt", [["--json"], ["-o", "json"]], ids=["json", "output-json"])
+def test_a_bad_tool_spec_is_a_json_bad_parameter_under_json(
+    monkeypatch: pytest.MonkeyPatch, fmt: list[str]
+) -> None:
+    """The body used to refuse it inside ``json_usage_errors``; the parse-time check keeps that."""
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    monkeypatch.setattr(
+        "gflow_cli.cli_video._resolve_profile", Mock(side_effect=AssertionError("setup started"))
+    )
+    result = CliRunner().invoke(main, ["video", "t2v", "a tram", *fmt, "--tool", "nosuch"])
+    assert result.exit_code == 2, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "fail"
+    assert payload["error"]["type"].endswith("/bad-parameter")
+    assert "unknown tool 'nosuch'" in payload["error"]["detail"]
+    assert "Configuration error:" not in payload["error"]["detail"]
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_malformed_tool_file_remediation_names_tool_file_not_config_list() -> None:
+    """#1850: exit-11 hint points at the tool file, not `.env` settings."""
+    import json
+
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    res = CliRunner().invoke(
+        main, ["image", "t2i", "chase", "--json", "--tool", "storyboard:panels=4"]
+    )
+    assert res.exit_code == 11, res.output
+    payload = json.loads(res.stdout)
+    hint = payload["error"]["remediation_hint"]
+    assert "broken.toml" in hint
+    assert "gflow config list --show-origin" not in hint
+
+
+@pytest.mark.usefixtures("broken_user_tool_file")
+def test_a_broken_tool_file_wins_over_an_unknown_tool_name() -> None:
+    """#1850: the registry check runs before any spec is looked up, so a broken user tool
+    file is a ConfigurationError (exit 11), never a usage error about the name."""
+    from gflow_cli._cli_helpers import resolve_tool_specs
+    from gflow_cli.errors import ConfigurationError
+
+    with pytest.raises(ConfigurationError, match="broken"):
+        resolve_tool_specs(("nosuch",), category="video")
+
+
+def test_video_chain_dry_run_refuses_bad_tool_while_parsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1850: `video chain --dry-run` checks `--tool` during Click option parsing (exit 2)."""
+    from click.testing import CliRunner
+
+    from gflow_cli.cli import main
+
+    manifest = tmp_path / "chain.toml"
+    manifest.write_text('title = "c"\n[[links]]\nprompt = "a tram"\n', encoding="utf-8")
+    monkeypatch.setattr(
+        "gflow_cli.cli_video._resolve_profile",
+        Mock(side_effect=AssertionError("setup started")),
+    )
+    res = CliRunner().invoke(
+        main, ["video", "chain", str(manifest), "--dry-run", "--tool", "nosuch"]
+    )
+    assert res.exit_code == 2, res.output
+    assert "unknown tool 'nosuch'" in res.output
+    assert "Configuration error:" not in res.output

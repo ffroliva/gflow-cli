@@ -1,10 +1,21 @@
+---
+description: "Persistent Agent-Mode instruction cards in gflow-cli: the --instruction flag, the gflow instructions commands, movie.toml blocks and the matching MCP tools."
+---
+
 # Agent Instructions — project brief cards for Google Flow's Agent Mode
 
 > **Status.** The ephemeral `-i / --instruction` flag on `gflow image t2i` / `i2i`
 > shipped in **v0.28.0** (live-verified). The persistent `gflow instructions`
 > command group, the `movie.toml` instructions blocks, and the matching
 > `gflow_instructions_*` MCP tools described here shipped in **v0.29.0**
-> (live-verified, credit-free) — this doc now doubles as their spec and reference.
+> (live-verified, credit-free on `labs.google`) — this doc now doubles as their spec and reference.
+> On accounts Flow serves `flow.google.com`, instruction-card commands, their MCP twins, and
+> `movie run` runs whose remaining work requires instruction sync (including runs whose earlier
+> pending scenes would switch `auto` to `flow.google.com`) fail fast with exit 36
+> (`FlowHostMigratedError`, `charged: no`, `next_action: none`) before any read, upload,
+> character creation, or scene submission, while still attempting recovery for eligible
+> manifest clips missing on disk (`submitted` or unchanged `completed` scenes still in the
+> manifest, [#1812](https://github.com/ffroliva/gflow-cli/issues/1812)).
 
 ## What an instruction card is
 
@@ -164,6 +175,6 @@ title is ambiguous.
 - [USAGE.md](USAGE.md) — full command reference.
 - [MOVIE.md](MOVIE.md) — multi-scene movies (`[[…instructions.card]]` blocks).
 - [MCP.md](MCP.md) — the six `gflow_instructions_*` MCP tools mirroring this command group.
-- [LIVE_VERIFICATION_v0.29.0.md](LIVE_VERIFICATION_v0.29.0.md) — live e2e evidence for the
+- [LIVE_VERIFICATION_v0.29.0.md](https://github.com/ffroliva/gflow-cli/blob/develop/docs/LIVE_VERIFICATION_v0.29.0.md) — live e2e evidence for the
   CRUD surface (mechanism, H4 image-reference confirmation). The original plan + spike
   findings were consolidated and removed when the feature shipped (v0.29.0 release prep).

@@ -247,8 +247,8 @@ def _says_no_access(world: dict[str, Any]) -> None:
     )
     text = f"{error} {error.remediation_hint or ''}".casefold()
     assert "subscription" in text or "google ai" in text, (
-        "must name the requirement the user can act on; Flow needs Google AI "
-        f"Plus/Pro/Ultra (or a qualifying Workspace plan): {text}"
+        "must name the requirements the user can act on (age, country, and a Google "
+        f"AI plan for some features): {text}"
     )
 
 

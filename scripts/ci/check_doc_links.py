@@ -20,6 +20,7 @@ FILES: tuple[str, ...] = (
     "README.md",
     "README.tr.md",
     "README.zh-CN.md",
+    "README.pt-BR.md",
     "AGENTS.md",
     "llms.txt",
     "CLAUDE.md",

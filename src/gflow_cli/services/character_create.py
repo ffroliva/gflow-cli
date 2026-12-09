@@ -35,15 +35,54 @@ from typing import TYPE_CHECKING, cast
 import structlog
 
 from gflow_cli.api.character import CharacterCreateResult, CharacterImageRequest
+from gflow_cli.display_names import check_name
 from gflow_cli.errors import DataStoreError
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from gflow_cli.api.client import FlowApiClient
+    from gflow_cli.api.transports.migrated_character import CreatedCharacter
     from gflow_cli.data.recorder import OperationRecorder
 
 log = structlog.get_logger(__name__)
+
+
+async def _commit_slot(
+    client: FlowApiClient,
+    *,
+    project_id: str,
+    slot: str,
+    workflow_id: str,
+    media_id: str,
+    warnings: list[dict[str, str]],
+) -> None:
+    """Commit a slot's media id, or report it unread (#1811).
+
+    An empty id is never PATCHed: it would clear the ``primaryMediaId`` Flow
+    already gave the workflow. The workflow stays bound to the character; only
+    gflow's copy of its media id (and the local file) is missing.
+    """
+    if media_id:
+        await client.commit_workflow(workflow_id, project_id=project_id, primary_media_id=media_id)  # type: ignore[attr-defined]
+        return
+    log.warning("character_create.media_id_unread", slot=slot, workflow_id=workflow_id)
+    warnings.append(_media_unread(slot, workflow_id))
+
+
+_SLOTS = ("face", "body")
+
+
+def _media_unread(slot: str, workflow_id: str) -> dict[str, str]:
+    return {
+        "type": "character_media_unread",
+        "slot": slot,
+        "workflow_id": workflow_id,
+        "message": (
+            f"the {slot} image was generated and bound to the character in Flow, but "
+            "gflow could not read its media id, so it was not saved locally."
+        ),
+    }
 
 
 def _log_character_create_failure(exc: Exception, entity_id: str) -> None:
@@ -160,6 +199,7 @@ async def character_create(
     -------
     CharacterCreateResult
     """
+    name = check_name(name, field="name")
     repo = recorder.repository
 
     # ------------------------------------------------------------------
@@ -221,6 +261,12 @@ async def character_create(
     # be on disk from the prior run; we do NOT re-generate/re-download it).
     image_paths: list[str | None] = [None for _ in prior_wf_ids]
     generated_new = False
+    # A slot recorded by an earlier run without a media id is still unread (#1811).
+    warnings: list[dict[str, str]] = [
+        _media_unread(slot, wf)
+        for slot, wf, media in zip(_SLOTS, prior_wf_ids, prior_media_ids, strict=False)
+        if not media
+    ]
 
     try:
         # ------------------------------------------------------------------
@@ -243,7 +289,14 @@ async def character_create(
             wf0: str = _face_result[0]
             m0: str = _face_result[1]
             p0 = _face_result[2]
-            await client.commit_workflow(wf0, project_id=project_id, primary_media_id=m0)  # type: ignore[attr-defined]
+            await _commit_slot(
+                client,
+                project_id=project_id,
+                slot="face",
+                workflow_id=wf0,
+                media_id=m0,
+                warnings=warnings,
+            )
             workflow_ids.append(wf0)
             media_ids.append(m0)
             image_paths.append(str(p0) if p0 is not None else None)
@@ -292,7 +345,14 @@ async def character_create(
                 wf1: str = _body_result[0]
                 m1: str = _body_result[1]
                 p1 = _body_result[2]
-                await client.commit_workflow(wf1, project_id=project_id, primary_media_id=m1)  # type: ignore[attr-defined]
+                await _commit_slot(
+                    client,
+                    project_id=project_id,
+                    slot="body",
+                    workflow_id=wf1,
+                    media_id=m1,
+                    warnings=warnings,
+                )
                 workflow_ids.append(wf1)
                 media_ids.append(m1)
                 image_paths.append(str(p1) if p1 is not None else None)
@@ -382,6 +442,7 @@ async def character_create(
         voice=voice,
         image_paths=tuple(image_paths),
         generated_new=generated_new,
+        warnings=tuple(warnings),
     )
 
 
@@ -406,6 +467,7 @@ async def character_create_from_files(
     entity only exists once its first image does, so the operation is recorded
     after the transport returns, with its id and name in one row. A failure after the
     create names the leftover entity in the error's remediation hint."""
+    name = check_name(name, field="name")
     created = await client.create_character_from_files(
         project_id,
         name=name,
@@ -414,6 +476,78 @@ async def character_create_from_files(
         voice=voice,
         personality=personality,
     )
+    return _record_editor_create(
+        recorder,
+        created,
+        source="files",
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project_id=project_id,
+        name=name,
+        voice=voice,
+        personality=personality,
+    )
+
+
+async def character_create_from_prompts(
+    client: FlowApiClient,
+    recorder: OperationRecorder,
+    *,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    face_prompt: str,
+    body_prompt: str | None = None,
+    voice: str | None = None,
+    personality: str | None = None,
+    format_prompt: bool = False,
+    locale: str | None = None,
+) -> CharacterCreateResult:
+    """Generate a character from prompts on flow.google.com (#1587, #1908).
+
+    Optional editor formatting and locale are forwarded unchanged to the migrated path.
+
+    The character editor creates the entity with its portrait, so there is no resume saga:
+    as with :func:`character_create_from_files`, a failure after the create names the
+    entity and is not retryable, and the operation is recorded once the transport returns."""
+    name = check_name(name, field="name")
+    created = await client.create_character_from_prompts(
+        project_id,
+        name=name,
+        face_prompt=face_prompt,
+        body_prompt=body_prompt,
+        voice=voice,
+        personality=personality,
+        format_prompt=format_prompt,
+        locale=locale,
+    )
+    return _record_editor_create(
+        recorder,
+        created,
+        source="prompts",
+        profile_name=profile_name,
+        profile_dir=profile_dir,
+        project_id=project_id,
+        name=name,
+        voice=voice,
+        personality=personality,
+    )
+
+
+def _record_editor_create(
+    recorder: OperationRecorder,
+    created: CreatedCharacter,
+    *,
+    source: str,
+    profile_name: str,
+    profile_dir: Path,
+    project_id: str,
+    name: str,
+    voice: str | None,
+    personality: str | None,
+) -> CharacterCreateResult:
+    """Record a character the editor already created, in one STARTED-then-COMPLETED pair."""
     row_id: str | None = None
     try:
         row_id = recorder.record_character_started(
@@ -422,7 +556,7 @@ async def character_create_from_files(
             project_id=project_id,
             entity_id=created.entity_id,
             name=name,
-            source="files",
+            source=source,
         )
         recorder.record_character_completed(
             row_id=row_id,
@@ -440,13 +574,14 @@ async def character_create_from_files(
             detail=exc.detail,
             entity_id=created.entity_id,
         )
-        # A row left STARTED would be resumed by the next prompt-generated create of the
-        # same name, which spends credits on an entity this run already finished.
+        # Abandon a row left STARTED: only a labs-saga row (no source) is ever resumed, but
+        # a finished character must not read as in progress.
         if row_id is not None:
             with contextlib.suppress(DataStoreError):
                 recorder.record_character_abandoned(row_id=row_id, exc=exc)
     log.info(
-        "character_create.from_files_completed",
+        "character_create.editor_completed",
+        source=source,
         entity_id=created.entity_id,
         workflow_count=len(created.workflow_ids),
     )

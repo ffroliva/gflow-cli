@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -144,6 +145,52 @@ class TestImageUploadMigrated:
         client.upload_reference_in_place.assert_awaited_once_with(_PROJECT, png)
         client.upload_image.assert_not_called()  # the labs REST route is never tried
 
+    @pytest.mark.parametrize("unconfirmed", [True, False])
+    def test_a_new_project_titled_by_flow_is_reported(
+        self, runner: CliRunner, tmp_path: Path, unconfirmed: bool
+    ) -> None:
+        """#1804: ``--project`` omitted creates one; a title Flow did not keep is a warning."""
+        import json
+
+        from gflow_cli.api.dto import ProjectInfo
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        made = ProjectInfo(_PROJECT, "Flow default", title_unconfirmed=unconfirmed)
+        client.create_project = AsyncMock(return_value=made)
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--json")
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert payload.get("warnings", []) == made.title_warnings()
+
+    @pytest.mark.parametrize("as_json", [True, False])
+    def test_an_upload_failing_after_the_create_still_reports_the_title(
+        self, runner: CliRunner, tmp_path: Path, as_json: bool
+    ) -> None:
+        """#1820: the project exists even though the upload failed, so its title is reported."""
+        from gflow_cli.api.dto import ProjectInfo
+        from gflow_cli.api.image import describe_result_warning
+        from gflow_cli.errors import MediaUploadRejectedError
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        made = ProjectInfo(_PROJECT, "Flow default", title_unconfirmed=True)
+        client.create_project = AsyncMock(return_value=made)
+        client.upload_reference_in_place = AsyncMock(
+            side_effect=MediaUploadRejectedError("upload refused")
+        )
+        args = [str(png), *(["--json"] if as_json else [])]
+        result = _invoke_upload(runner, tmp_path, client, *args)
+        assert result.exit_code != 0, result.output
+        if as_json:
+            payload = json.loads(result.stdout)
+            assert payload["error"]["warnings"] == made.title_warnings()
+        else:
+            line = describe_result_warning(made.title_warnings()[0])
+            assert line in " ".join(result.output.split())
+
     def test_the_uploaded_id_round_trips_into_ref_in_the_same_project(
         self, runner: CliRunner, tmp_path: Path
     ) -> None:
@@ -221,6 +268,28 @@ class TestImageUploadMigrated:
         )
         result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT)
         assert result.exit_code == 27, result.output
+
+    @pytest.mark.parametrize("next_action", ["reconcile", "retry"])
+    def test_json_keeps_the_raise_sites_next_action(
+        self, runner: CliRunner, tmp_path: Path, next_action: str
+    ) -> None:
+        """#1914: a lost or unsent upload is not the file's fault; --json must not reset it."""
+        from gflow_cli.errors import MediaUploadRejectedError
+
+        png = tmp_path / "hero.png"
+        png.write_bytes(_PNG)
+        client = _migrated_client()
+        client.upload_reference_in_place = AsyncMock(
+            side_effect=MediaUploadRejectedError(detail="no reply", next_action=next_action)
+        )
+        result = _invoke_upload(runner, tmp_path, client, str(png), "--project", _PROJECT, "--json")
+        assert result.exit_code == 27, result.output
+        error = json.loads(result.stdout)["error"]
+        assert (error["next_action"], error["retryable"], error["charged"]) == (
+            next_action,
+            next_action == "retry",
+            "no",
+        )
 
 
 class TestImageUpload:
@@ -321,6 +390,47 @@ class TestI2iRefCap:
 
 
 class TestImageT2I:
+    def test_unknown_migrated_character_returns_reference_not_found(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        from gflow_cli.cli import main
+
+        client = _make_t2i_client()
+        characters = [{"entityId": "another", "entityInfo": {"displayName": "CatalogOnly"}}]
+        client.list_characters = AsyncMock(return_value=characters)
+        client._list_characters = AsyncMock(return_value=(characters, "batchexecute:Zzl0ze"))
+        out_dir = tmp_path / "out"
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            result = runner.invoke(
+                main,
+                [
+                    "image",
+                    "t2i",
+                    "@Missing cooks",
+                    "--project",
+                    "proj-1",
+                    "--out",
+                    str(out_dir),
+                    "--json",
+                ],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 32, result.output
+        error = json.loads(result.stdout)["error"]
+        assert error["type"].endswith("/reference-not-found")
+        assert error["exit_code"] == 32
+        assert error["charged"] == "no" and error["retryable"] is False
+        assert error["next_action"] == "fix_input"
+        assert "@Missing" in error["detail"] and "CatalogOnly" not in error["detail"]
+        assert "gflow character list --project <id>" in error["remediation_hint"]
+        client.generate_image.assert_not_called()
+        client.generate_images_batch.assert_not_called()
+
     def test_t2i_single_image_writes_one_file(self, runner: CliRunner, tmp_path: Path) -> None:
         images = [_make_generated_image(media_name="m1")]
         client = _make_t2i_client(images=images)
@@ -577,6 +687,42 @@ class TestImageJsonOutput:
             {"type": "images_missing", "requested": 2, "returned": 1}
         ]
 
+    @pytest.mark.parametrize(
+        "args",
+        [["t2i", "a cat"], ["i2i", "a cat", "--ref", "11111111-1111-1111-1111-111111111111"]],
+    )
+    def test_json_warns_when_flow_kept_another_project_title(
+        self, runner: CliRunner, tmp_path: Path, args: list[str]
+    ) -> None:
+        """#1784: the requested title did not stick; the run succeeds and says so."""
+        import json as _json
+
+        from gflow_cli.api.dto import ProjectInfo
+
+        client = _make_t2i_client(images=[_make_generated_image(media_name="m1")])
+        client.create_project.return_value = ProjectInfo(
+            "proj-x", "Flow default", title_unconfirmed=True
+        )
+        with (
+            patch("gflow_cli.cli_image.FlowApiClient", return_value=client),
+            patch("gflow_cli.cli_image._make_provider_dir", return_value=tmp_path / "prof"),
+            patch("gflow_cli.cli_image._resolve_profile", return_value="default"),
+        ):
+            from gflow_cli.cli import main
+
+            result = runner.invoke(
+                main,
+                ["image", *args, "--json", "--out", str(tmp_path / "out")],
+                catch_exceptions=False,
+            )
+
+        assert result.exit_code == 0, result.output
+        warnings = _json.loads(result.stdout)["warnings"]
+        unconfirmed = [w for w in warnings if w["type"] == "project_title_unconfirmed"]
+        assert [(w["project_id"], w["saved_title"]) for w in unconfirmed] == [
+            ("proj-x", "Flow default")
+        ]
+
 
 class TestImageI2I:
     def test_i2i_attaches_local_ref_paths(self, runner: CliRunner, tmp_path: Path) -> None:
@@ -625,7 +771,7 @@ class TestImageI2I:
             name="creative-director", version="1", model="gemini-2.5-flash", config_hash="z" * 64
         )
 
-        def fake_apply(text, tool_specs, *, category, quiet):  # noqa: ANN001, ANN202
+        def fake_apply(text, tool_specs, *, category, quiet, **_):  # noqa: ANN001, ANN003, ANN202
             assert category == "image"
             return "EXPANDED CINEMATIC", text, sentinel
 

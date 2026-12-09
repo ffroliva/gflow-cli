@@ -4,6 +4,7 @@ Feature: An @mention of a character the project lacks is refused before submit (
   attached by name through the composer's `@` picker. When no picker option is titled
   that name, the run ends in a typed refusal naming the character, with nothing sent to
   Flow: `ReferenceNotFoundError` (exit 32, `charged: no`), never a raw browser timeout.
+  On the direct route the project read refuses the name the same way, before any click (#1682).
   Needs a project on flow.google.com: GFLOW_CLI_E2E_PROJECT. Costs nothing, since no
   generation is submitted.
 

@@ -82,6 +82,11 @@ async def test_a_retired_labs_route_does_not_blame_the_payload_or_a_prompt(
             assert "GFLOW_CLI_FLOW_HOST" not in hint, (
                 f"suggests a setting measured not to help: {hint}"
             )
+            assert exc.charged == "no"
+            assert exc.resolved_next_action() == "none"
+            problem = exc.to_problem_details()
+            assert problem["charged"] == "no"
+            assert problem["next_action"] == "none"
         else:
             # A served route is a correct outcome, but it exercised none of #875.
             # Skip rather than pass: the canary runs -m e2e_auth nightly, and a

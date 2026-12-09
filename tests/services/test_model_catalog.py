@@ -1,0 +1,421 @@
+"""Runtime model-catalog service: live HTrJv read, 24 h snapshot, static fallback (#1375)."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import sys
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from gflow_cli import profile_store, winsec
+from gflow_cli.api import flow_wire
+from gflow_cli.api.flow_wire import WireFallbackReason, WireReadUnavailable
+from gflow_cli.api.model_catalog import (
+    CatalogSnapshot,
+    CatalogSource,
+    FamilySnapshot,
+    parse_htrjv_families,
+)
+from gflow_cli.api.video import VideoModel
+from gflow_cli.config import Settings, get_settings
+from gflow_cli.errors import RateLimitError, SecurityError
+from gflow_cli.services import model_catalog as svc
+
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "flow_htrjv_model_families.json"
+_T0 = datetime(2026, 12, 3, 21, 0, 0, tzinfo=UTC)
+
+
+def _recorded() -> list[Any]:
+    families: list[Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))["families"]
+    return families
+
+
+def _variant_moved_dates() -> list[Any]:
+    """Recorded fixture with moved, new and withdrawn index-6 retirement dates."""
+    out: list[Any] = []
+    for raw in _recorded():
+        entry = list(raw)
+        key = entry[3]
+        if key == "veo_3_1_fast":
+            entry[6] = [2026, 12, 19]  # moved later
+        elif key == "veo_3_1_quality":
+            entry[6] = None  # withdrawn
+        elif key == "veo_3_1_lite":
+            # pad indices 4, 5, 6 to carry a new retirement date
+            while len(entry) < 7:
+                entry.append(None)
+            entry[6] = [2027, 2, 1]
+        out.append(entry)
+    return out
+
+
+def _settings_on() -> Settings:
+    return get_settings().model_copy(update={"wire_reads": True, "browser_proxy": None})
+
+
+def _make_profile(name: str = "denon") -> Path:
+    pdir = get_settings().profile_subdir(name)
+    pdir.mkdir(parents=True, exist_ok=True)
+    return pdir
+
+
+class _FakeRead:
+    def __init__(self, payload: object | None = None) -> None:
+        self.payload: object = [_recorded()] if payload is None else payload
+        self.calls: list[Path] = []
+
+    async def __call__(self, profile_dir: Path, *, settings: Settings | None = None) -> object:
+        del settings
+        self.calls.append(profile_dir)
+        return self.payload
+
+
+# --- snapshot persistence & security -----------------------------------------
+
+
+def test_save_and_load_snapshot_keeps_only_parsed_family_fields() -> None:
+    pdir = _make_profile("denon")
+    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=_T0)
+
+    assert svc.save_snapshot(pdir, snap) is True
+
+    path = pdir / svc.SNAPSHOT_FILENAME
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["schema"] == 1
+    assert raw["observed_at"] == "2026-12-03T21:00:00Z"
+    # Parsed family fields only: never display_name, usages, or raw wire lists.
+    for fam in raw["families"]:
+        assert set(fam) == {"key", "retires_on"}
+    assert "Omni 1.1 Flash" not in path.read_text(encoding="utf-8")
+    assert "abra_t2v_4s" not in path.read_text(encoding="utf-8")
+
+    loaded = svc.load_snapshot(pdir, now=_T0 + timedelta(hours=1))
+    assert loaded == snap
+
+
+def test_save_snapshot_applies_owner_only_permissions(monkeypatch: pytest.MonkeyPatch) -> None:
+    pdir = _make_profile("denon")
+    snap = CatalogSnapshot(
+        observed_at=_T0,
+        families=(FamilySnapshot(key="abra", retires_on=date(2026, 12, 5)),),
+    )
+
+    if sys.platform == "win32":
+        hardened: list[str] = []
+        orig = winsec.create_owner_only_file
+
+        def spy(path: str) -> None:
+            hardened.append(path)
+            orig(path)
+
+        monkeypatch.setattr(winsec, "create_owner_only_file", spy)
+        assert svc.save_snapshot(pdir, snap) is True
+        assert len(hardened) == 1
+        assert hardened[0].startswith(str(pdir))
+    else:
+        assert svc.save_snapshot(pdir, snap) is True
+        mode = stat.S_IMODE((pdir / svc.SNAPSHOT_FILENAME).stat().st_mode)
+        assert mode == 0o600
+
+
+def test_snapshot_expires_after_24_hours() -> None:
+    pdir = _make_profile("denon")
+    snap = CatalogSnapshot.from_families(parse_htrjv_families(_recorded()), observed_at=_T0)
+    assert svc.save_snapshot(pdir, snap) is True
+
+    assert svc.load_snapshot(pdir, now=_T0 + timedelta(hours=23, minutes=59)) == snap
+    assert svc.load_snapshot(pdir, now=_T0 + timedelta(hours=24, seconds=1)) is None
+
+
+def test_load_snapshot_rejects_corrupt_oversized_or_outside_home(tmp_path: Path) -> None:
+    pdir = _make_profile("denon")
+    target = pdir / svc.SNAPSHOT_FILENAME
+
+    target.write_text("{not-json", encoding="utf-8")
+    assert svc.load_snapshot(pdir, now=_T0) is None
+
+    target.write_text(
+        json.dumps({"schema": 99, "observed_at": "2026-12-03T21:00:00Z", "families": []}),
+        encoding="utf-8",
+    )
+    assert svc.load_snapshot(pdir, now=_T0) is None
+
+    target.write_bytes(b"x" * (svc._MAX_SNAPSHOT_BYTES + 1))  # noqa: SLF001
+    assert svc.load_snapshot(pdir, now=_T0) is None
+
+    outside = tmp_path / "outside_profile"
+    outside.mkdir()
+    assert svc.load_snapshot(outside, now=_T0) is None
+    with pytest.raises(SecurityError):
+        svc.save_snapshot(
+            outside,
+            CatalogSnapshot(
+                observed_at=_T0,
+                families=(FamilySnapshot("abra", date(2026, 12, 5)),),
+            ),
+        )
+
+
+def test_save_snapshot_does_not_create_missing_profile_dir() -> None:
+    missing = get_settings().profile_subdir("ghost")
+    snap = CatalogSnapshot(
+        observed_at=_T0,
+        families=(FamilySnapshot("abra", date(2026, 12, 5)),),
+    )
+    assert svc.save_snapshot(missing, snap) is False
+    assert not missing.exists()
+
+
+# --- resolve_catalog (live -> snapshot -> static) ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_resolve_catalog_reads_live_maps_index_6_and_caches_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    fake = _FakeRead([_variant_moved_dates()])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+
+    first = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+
+    assert first.source is CatalogSource.LIVE
+    assert first.observed_at == _T0
+    assert first.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 7)
+    assert first.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert first.retires_on(VideoModel.VEO_3_1_QUALITY) is None
+    assert first.retires_on(VideoModel.VEO_3_1_LITE) == date(2027, 2, 1)
+    assert fake.calls == [pdir]
+    assert (pdir / svc.SNAPSHOT_FILENAME).is_file()
+
+    # Second call within 24 h uses the local snapshot without touching the wire.
+    second = await svc.resolve_catalog(
+        profile="denon", settings=_settings_on(), now=_T0 + timedelta(hours=2)
+    )
+    assert second.source is CatalogSource.LIVE
+    assert second.observed_at == _T0
+    assert second.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert fake.calls == [pdir]
+
+
+def _leaving_rows(*tails: list[object]) -> list[Any]:
+    """The three families Flow lists as leaving, each with the given row tail from index 4."""
+    keys = ("abra", "veo_3_1_fast", "veo_3_1_quality")
+    return [["Name", [["usage"]], True, key, *tail] for key, tail in zip(keys, tails, strict=True)]
+
+
+@pytest.mark.asyncio
+async def test_only_a_null_date_slot_withdraws_a_date_unreadable_ones_keep_the_static_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _make_profile("denon")
+    # string date, a short row (no slot 6), and an explicit null
+    rows = _leaving_rows([None, None, "2026-12-05"], [None], [None, None, None])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", _FakeRead([rows]))
+
+    for now in (_T0, _T0 + timedelta(hours=1)):  # the live read, then the snapshot
+        res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=now)
+        assert res.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 7)  # "abra": string
+        assert res.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 7)  # short row
+        assert res.retires_on(VideoModel.VEO_3_1_QUALITY) is None  # withdrawn
+        assert res.model_provenance(VideoModel.OMNI_FLASH) == (CatalogSource.STATIC, None)
+
+
+@pytest.mark.asyncio
+async def test_a_payload_with_no_readable_date_slot_is_not_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    rows = _leaving_rows([None, None, "2026-12-05"], [None, None, [1]], [None])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", _FakeRead([rows]))
+
+    res = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+
+    assert res.source is CatalogSource.STATIC
+    assert res.retires_on(VideoModel.VEO_3_1_QUALITY) == date(2026, 12, 7)
+    assert not (pdir / svc.SNAPSHOT_FILENAME).exists()
+
+
+@pytest.mark.asyncio
+async def test_refresh_bypasses_fresh_snapshot_and_updates_observed_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    fake = _FakeRead([_recorded()])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+
+    await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+    t1 = _T0 + timedelta(minutes=10)
+    fake.payload = [_variant_moved_dates()]
+
+    refreshed = await svc.resolve_catalog(
+        profile="denon", refresh=True, settings=_settings_on(), now=t1
+    )
+    assert refreshed.source is CatalogSource.LIVE
+    assert refreshed.observed_at == t1
+    assert refreshed.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+    assert fake.calls == [pdir, pdir]
+
+
+@pytest.mark.asyncio
+async def test_refresh_failure_falls_back_to_fresh_snapshot_then_static(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+    )
+    svc.save_snapshot(pdir, snap)
+
+    async def fail(_profile_dir: Path, *, settings: Settings | None = None) -> object:
+        del settings
+        raise WireReadUnavailable(WireFallbackReason.SIGNED_OUT_SHELL)
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fail)
+
+    still_fresh = await svc.resolve_catalog(
+        profile="denon", refresh=True, settings=_settings_on(), now=_T0 + timedelta(hours=1)
+    )
+    assert still_fresh.source is CatalogSource.LIVE
+    assert still_fresh.observed_at == _T0
+    assert still_fresh.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 19)
+
+    expired = await svc.resolve_catalog(
+        profile="denon", refresh=True, settings=_settings_on(), now=_T0 + timedelta(hours=25)
+    )
+    assert expired.source is CatalogSource.STATIC
+    assert expired.observed_at is None
+    assert expired.retires_on(VideoModel.VEO_3_1_FAST) == date(2026, 12, 7)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        WireReadUnavailable(WireFallbackReason.NETWORK),
+        RateLimitError("HTTP 429", status=429, route="credits_wire", retry_after=60.0),
+    ],
+)
+async def test_wire_errors_fall_back_to_static_without_browser(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception
+) -> None:
+    _make_profile("denon")
+
+    async def fail(_profile_dir: Path, *, settings: Settings | None = None) -> object:
+        del settings
+        raise exc
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fail)
+
+    resolved = await svc.resolve_catalog(profile="denon", settings=_settings_on(), now=_T0)
+    assert resolved.source is CatalogSource.STATIC
+    assert resolved.observed_at is None
+    assert resolved.retires_on(VideoModel.OMNI_FLASH) == date(2026, 12, 7)
+
+
+@pytest.mark.asyncio
+async def test_empty_htrjv_payload_falls_back_to_static_without_clobbering_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+    )
+    svc.save_snapshot(pdir, snap)
+    fake = _FakeRead([[1, 2, 3]])
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+
+    res = await svc.resolve_catalog(
+        profile="denon", refresh=True, settings=_settings_on(), now=_T0 + timedelta(minutes=5)
+    )
+    assert res.source is CatalogSource.LIVE
+    assert res.observed_at == _T0
+    assert svc.load_snapshot(pdir, now=_T0 + timedelta(minutes=6)) == snap
+
+
+@pytest.mark.asyncio
+async def test_wire_reads_off_uses_snapshot_or_static_with_no_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+    fake = _FakeRead()
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+    off = get_settings().model_copy(update={"wire_reads": False})
+
+    static = await svc.resolve_catalog(profile="denon", settings=off, now=_T0)
+    assert static.source is CatalogSource.STATIC
+    assert fake.calls == []
+
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+    )
+    svc.save_snapshot(pdir, snap)
+    cached = await svc.resolve_catalog(
+        profile="denon", settings=off, now=_T0 + timedelta(minutes=5)
+    )
+    assert cached.source is CatalogSource.LIVE
+    assert cached.observed_at == _T0
+    assert fake.calls == []
+
+
+@pytest.mark.asyncio
+async def test_no_profiles_falls_back_to_static(monkeypatch: pytest.MonkeyPatch) -> None:
+    def none(_flag: str | None) -> str:
+        raise profile_store.NoProfilesError
+
+    monkeypatch.setattr(profile_store, "resolve_profile", none)
+    fake = _FakeRead()
+    monkeypatch.setattr(flow_wire, "read_model_catalog", fake)
+
+    resolved = await svc.resolve_catalog(settings=_settings_on(), now=_T0)
+    assert resolved.source is CatalogSource.STATIC
+    assert resolved.observed_at is None
+    assert fake.calls == []
+
+
+# --- generation-path local lookup (NEVER network, NEVER browser) -------------
+
+
+def test_local_lookup_never_calls_wire_and_reads_fresh_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdir = _make_profile("denon")
+
+    async def boom(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("generation path must never make a network catalog read")
+
+    monkeypatch.setattr(flow_wire, "read_model_catalog", boom)
+
+    # Without snapshot -> static.
+    assert svc.retires_on_local(VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0) == date(
+        2026, 12, 7
+    )
+
+    # With fresh snapshot -> snapshot value.
+    snap = CatalogSnapshot.from_families(
+        parse_htrjv_families(_variant_moved_dates()), observed_at=_T0
+    )
+    svc.save_snapshot(pdir, snap)
+    assert svc.retires_on_local(
+        VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0 + timedelta(hours=1)
+    ) == date(2026, 12, 19)
+    assert (
+        svc.retires_on_local(
+            VideoModel.VEO_3_1_QUALITY, profile_dir=pdir, now=_T0 + timedelta(hours=1)
+        )
+        is None
+    )
+    assert svc.retires_on_local(
+        VideoModel.VEO_3_1_LITE, profile_dir=pdir, now=_T0 + timedelta(hours=1)
+    ) == date(2027, 2, 1)
+
+    # Expired snapshot -> static fallback.
+    assert svc.retires_on_local(
+        VideoModel.VEO_3_1_FAST, profile_dir=pdir, now=_T0 + timedelta(hours=25)
+    ) == date(2026, 12, 7)
+    assert os.environ.get("GFLOW_CLI_WIRE_READS") == "0"

@@ -8,15 +8,28 @@ CLI flag (highest)  >  environment variable  >  .env file  >  built-in default (
 
 Every setting validates at startup via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/). Bad values fail loudly with the offending key + the rule it violated, never silently.
 
+## Changing settings with `gflow config`
+
+`gflow config` edits the two [`.env` files](#env-loading); see [USAGE § `gflow config`](USAGE.md#gflow-config-list--get--set--unset--path).
+
+```bash
+gflow config set GFLOW_CLI_MAX_CREDITS 50        # --local writes ./.env
+gflow config set GFLOW_CLI_LLM_API_KEY           # secret: hidden prompt or --stdin
+```
+
+- Precedence is unchanged; `set` validates and warns when a higher source overrides the value. Each `.env` it writes is owner-only. `GFLOW_CLI_PROFILE` and `GFLOW_CLI_TELEMETRY` go through `gflow auth use` and `gflow telemetry`.
+- `set` refuses *environment-only* keys: `GFLOW_CLI_PROJECT_NAME`, `GFLOW_CLI_AUTH_BROWSER`, `GFLOW_CLI_LOG_REQUEST_HEADERS`, `GFLOW_CLI_EXPERIMENTAL_TRANSPORTS`, and deprecated keys.
+- `gflow doctor` flags an unknown `GFLOW_*` or `FLOW_CLI_*` key in a `.env` and a `GFLOW_CLI_HOME` line in `<home>/.env` (`env.unknown_keys`, exit `33`).
+
 ## Reference
 
-Each variable in `.env.template` documented here:
+Each variable in `.env.template` documented here.
 
 ### `GFLOW_CLI_HOME`
 
 **What:** Root directory for Playwright persistent contexts (signed-in Google sessions).
 **Default:** Per-OS user-data-dir via [`platformdirs`](https://github.com/platformdirs/platformdirs):
-- Windows: `%LOCALAPPDATA%\gflow-cli` (e.g. `C:\Users\<you>\AppData\Local\gflow-cli`)
+- Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli` (e.g. `C:\Users\<you>\AppData\Local\ffroliva\gflow-cli`)
 - macOS: `~/Library/Application Support/gflow-cli`
 - Linux (XDG): `$XDG_DATA_HOME/gflow-cli` (typically `~/.local/share/gflow-cli`)
 
@@ -166,6 +179,8 @@ Use `--no-max-credits` on one CLI command to ignore this default.
 When set, gflow compares the cap with Flow's own pre-submit credit quote. A missing or
 over-limit quote refuses before submit with exit 45. Chain, extend, and movie commands
 deduct earlier quoted spend from the same command budget. Images do not use this setting.
+The MCP tool `gflow_movie_run` requires a cap: it uses this value when the call passes no
+`max_credits`, and refuses the call when neither is set.
 
 ### `GFLOW_CLI_PROVIDER`
 
@@ -184,9 +199,7 @@ self-hosted proxy, a local Ollama/LM Studio, or Google's own compatibility endpo
 > **Removed in v0.46.0:** `GFLOW_CLI_GEMINI_API_KEY` and `GFLOW_CLI_GEMINI_MODEL` are no
 > longer read and are **not** forwarded. Set `GFLOW_CLI_LLM_API_KEY` instead — an existing
 > Google `AIza…` key keeps working unchanged, because the default endpoint is Google's
-> OpenAI-compatible surface. gflow prints a one-time warning if it sees the old variable,
-> because the prompt tools never fail a run: without the warning your prompts would quietly
-> stop being rewritten while generations still billed in full.
+> OpenAI-compatible surface. gflow prints a one-time warning if it sees the old variable.
 
 #### `GFLOW_CLI_LLM_BASE_URL`
 
@@ -215,7 +228,7 @@ what a keyless local gateway expects.
 
 #### `GFLOW_CLI_GEMINI_TTS_API_KEY`
 
-**What:** Dedicated Google Gemini credential for `gflow audio narrate --provider gemini`.
+**What:** Dedicated Google Gemini credential for `gflow voice tts --provider gemini`.
 **Default:** unset. Gemini narration fails before sending a request when this key is absent.
 **Security:** this key is separate from `GFLOW_CLI_LLM_API_KEY`; neither setting is used as a
 fallback for the other. Narration text is sent to Google's Gemini TTS endpoint.
@@ -236,6 +249,14 @@ nothing on purpose: a hardcoded vendor model name is rejected by any gateway tha
 serve it. Note Google's compat endpoint has **no** server-side default and answers
 `400 "model is not specified"`, so the default endpoint ships a matching default model.
 
+#### `GFLOW_CLI_LLM_TIMEOUT` and `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`
+
+**What:** Per-request timeout and total retry budget for prompt-tool LLM calls, in seconds.
+**Defaults:** `20` and `60` seconds respectively. Both must be greater than zero.
+**Per-tool override:** a tool definition may set `config.timeout` in seconds; this overrides
+`GFLOW_CLI_LLM_TIMEOUT` for that tool. The total retry budget remains global.
+Set either value with `gflow config set` or in a loaded `.env` file.
+
 #### `GFLOW_CLI_TRANSCRIBE_MODEL`
 
 **What:** Audio transcription model requested by `gflow video transcribe` and
@@ -245,12 +266,16 @@ serve it. Note Google's compat endpoint has **no** server-side default and answe
 
 #### When is the tool active?
 
-Set **either** a key or a base URL and the tools run. Set neither and they are a silent
+Set **either** a key or a base URL and the tools run. Set neither and they are a
 no-op: gflow logs an `INFO` notice, makes no network call, and generates from your original
-prompt. It never fails the run — API errors (rate limit, network, a model the gateway does
-not serve) fall back the same way after a short exponential-backoff retry bounded by an
-overall ~60 s wall-clock budget per call. A fallback prints one line to stderr so a
-misconfiguration is not invisible.
+prompt. Generation commands using `--tool` fall back with a stderr warning so the render can
+continue, and its warning distinguishes an unconfigured LLM from a failed request.
+`gflow tools run` returns `ConfigurationError` (exit 11) when no key or non-default endpoint is
+configured, and `NetworkError` (exit 6) for network, HTTP or timeout failures because expansion
+is its only job. The configuration error names `GFLOW_CLI_LLM_API_KEY` and
+`GFLOW_CLI_LLM_BASE_URL` and can be resolved with `gflow config set`.
+API errors (rate limit, network, a model the gateway does not serve) fall back after retries
+bounded by `GFLOW_CLI_LLM_MAX_TOTAL_SECONDS`.
 
 #### Examples
 
@@ -299,14 +324,15 @@ gflow tools run creative-director "cat in space" --json   # check "was_expanded"
 
 ### `GFLOW_MCP_NO_SPEND`
 
-**What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video` and `gflow_edit_video`, so a connected agent cannot even see them in `tools/list` — invisible beats refused (no wasted calls, no refusal path for prompt injection to probe, no reliance on the model honoring an error). Every read-only tool stays available.
+**What:** Registration-time gating of the credit-spending MCP tools (#496). When set, `gflow mcp run` and `gflow serve` never register `gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run` and `gflow_generate_audio`, so a connected agent cannot even see them in `tools/list`. `gflow_upscale_image` remains available for `2k`. Requesting `4k` returns a configuration error before profile lookup (`charged: no`, `next_action: fix_input`).
 **Default:** unset (every credit-spending tool registered).
 **Accepted:** the value is lower-cased and stripped before comparison, so the falsy set `0`/`false`/`off`/`no`/`n`/`f`/empty is matched **case-insensitively** — `FALSE`, `Off` and `NO` all leave no-spend **disabled**, exactly like their lowercase forms. Any other value enables it. The falsy vocabulary deliberately matches Click's, so a value cannot mean "off" to the `--no-spend` flag and "on" to the server-side policy.
-**⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the five credit-spending tools are absent from `tools/list`.
-**Equivalent flag:** `gflow mcp run --no-spend` (and `gflow serve --no-spend`), which sets this variable for you. The env var is the only route that covers a server you did not start yourself — e.g. one launched from an MCP client config. See [MCP § Option A2](MCP.md#option-a2-read-only-server).
+**⚠️ Fails toward spending:** an unrecognised *falsy-looking* value is not a safety net — if you want the guarantee, set `GFLOW_MCP_NO_SPEND=1` (or pass `--no-spend`) and confirm the seven credit-spending tools are absent from `tools/list`.
+**Equivalent flag:** `gflow mcp run --no-spend` (and `gflow serve --no-spend`), which sets this variable for you. The variable is the route that covers a server you did not start yourself — e.g. one launched from an MCP client config.
+**Where:** the process environment or a `.env` file, like every setting (#1700). A variable set in the environment wins over `.env`, even when it is empty. An MCP client starts the server from a working directory it chooses, so for such a server put the line in `$GFLOW_CLI_HOME/.env`, which is read from any directory. A `.env` in the working directory still wins over it: one that sets `GFLOW_MCP_NO_SPEND=0` (or empty) turns no-spend off. The server prints `[gflow] no-spend mode: generate tools not registered` to stderr at startup whenever the mode is on, so its absence is the signal. See [MCP § Option A2](MCP.md#option-a2-read-only-server).
 **Note:** this is the one variable that does not carry the `GFLOW_CLI_` prefix — it is scoped to the MCP server, not the CLI.
 
-Every credit-spending tool is gated (`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`, `gflow_extend_video`, `gflow_edit_video`), not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
+Every credit-spending tool listed above is gated, not just video: image generation is only *empirically* free ("~0 credits observed"), and no-spend is meant to be a hard guarantee.
 
 ### `GFLOW_CLI_AUTH_LOGIN_TIMEOUT`
 
@@ -381,7 +407,7 @@ Until the #1041 fix this setting was ignored and every command logged at `INFO` 
 ### `GFLOW_CLI_DB_PATH`
 
 **What:** Override the path to the local SQLite operations database.
-**Default:** `<GFLOW_CLI_HOME>/gflow.db`
+**Default:** `<GFLOW_CLI_HOME>/gflow.db` (an empty value, `GFLOW_CLI_DB_PATH=`, means unset and uses this default, never the working directory; the same rule applies to `GFLOW_CLI_HOME`, `GFLOW_CLI_OUTPUT_DIR`, and `GFLOW_CLI_HAR_PATH`).
 **Override examples:**
 ```bash
 export GFLOW_CLI_DB_PATH=/secure-volume/gflow.db       # POSIX
@@ -394,10 +420,10 @@ gflow restricts the database file to your user, so do not share one database bet
 
 ### `GFLOW_CLI_HISTORY_PROMPTS`
 
-**What:** Controls how prompt text is persisted in the local database.
+**What:** Controls how prompt text and failure details are persisted in the local database.
 **Values:**
 - `store` (default) — the full prompt text is saved to the database alongside the operation record.
-- `redacted` — only the SHA-256 hash of the prompt is stored; the prompt text itself is never written to disk. Use this when prompts may contain sensitive content.
+- `redacted` — stores SHA-256 hashes of prompts and persisted free-text failure details in operation history (Flow `PUBLIC_ERROR_*` codes stay readable). See [DATA_LAYER.md](DATA_LAYER.md).
 
 **Default:** `store`
 
@@ -414,6 +440,11 @@ path and fall back to the integrity-verified local-file upload — or a typed
 failure when no verified file exists. This is deliberate: the privacy boundary
 outranks picker convenience.
 
+**Character names (#1661):** `redacted` keeps the `entity_ids` of the characters a
+generation attached and drops their `entity_names`, since a name can come straight from
+the prompt (`@Name`). If the catalog is unavailable, an image mention falls back to its name alone.
+Flow receives that name for the picker, but redacted history has neither a name nor an id for that character.
+
 ```bash
 GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 ```
@@ -426,7 +457,7 @@ GFLOW_CLI_HISTORY_PROMPTS=redacted gflow image t2i "confidential brief"
 **Default:** `auto`. A request the direct transport can send (a measured shape) launches Chrome
 **headless**, and that browser only mints the reCAPTCHA token; a surface that still needs Flow's
 UI launches **headed**, except the surfaces that launch headless (`video extend` on flow.google.com,
-the page fallback of `media trash` / `media restore`, the video download-menu upscales (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
+the page fallback of `media trash` / `media restore`, the video download-menu upscales of a clip the direct route does not cover (720p, 270p, and 4K, whose headless run is unmeasured), and image-to-image from one local `--ref`
 file in an existing project on an otherwise direct request, a credit-capped text-to-video of an
 explicit measured key, reference-to-video from one local image, and a `movie run` with no
 characters and no instruction cards), which launch headless. A run that holds any UI item launches headed for the whole run. A
@@ -476,6 +507,15 @@ window, so this setting does not apply to it.
 
 **Login is not affected.** `gflow auth login` always opens at `0,0`, whatever this is set
 to and whatever position the profile saved from an earlier off-screen run.
+
+**Chrome's offer to translate is turned off in the generation profile.** That offer is
+a separate bubble window, and with the main window off-screen Windows draws it at `0,0`
+over the desktop, on any machine whose Chrome language differs from the page (for
+example a Chinese Windows reading Flow in English, #1695). Before each generation launch
+gflow sets the profile's `translate.enabled` preference to `false`; the
+`--disable-features=Translate` switch does not stop the bubble on Chrome 158. The setting
+stays in the profile, so `gflow auth login` on that profile does not offer translation
+either. Measurement script: `scripts/dev/spike_translate_bubble.py`.
 
 **When to bring it back on-screen:** to watch a run, debug a step, or record a demo.
 
@@ -590,17 +630,21 @@ per-command `--proxy` flags (the setting covers one-off runs:
 - `flow.google.com` — force the migrated composer for everything, including what it cannot serve yet (those requests then exit 36/11 instead of falling back).
 - `labs.google` — never use the migrated composer; where Flow serves `flow.google.com`, requests fail with exit 36 (kill switch).
 **Default:** `auto`
-**Scope today:** the migrated composer covers `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, and `gflow image i2i` (local files or same-`--project` catalogued UUIDs, #995). Images support Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro, all five aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16 — `3:4` was added to that host's radiogroup by 2026-09-17, #864) and count 1–4; the page owns the `ogiZ0b` reCAPTCHA + submit and the response already contains completed signed image URLs. Start+end frames (`--initial-frame` + `--end-frame`) are ported for local files, in-project image UUIDs, and mixed pairs (#639, #1542). Image prompts may tag a character with `@Name` (or `--reference-entity` paired with `--reference-entity-name`; an id alone exits 36), attached through the composer's `@` picker (#723). `video extend` is ported for a single segment from a clip (one PROMPT; `-n` > 1, `--scene`/`--resume-from`, `--seed` and an `--aspect` other than the source's exit 36, and `--out-file` saves the clip Flow returns, #882; with the Omni key, measured 2026-11-08, Flow grows the source clip in place by ~4s, so that is the whole extended clip, #1184). Cross-project or un-captioned UUID frames/references, `@Name` video frames, r2v UUID/`@Name` references, character entities on text-to-video and image-to-video, Agent instructions, Imagen 4, scenes, instructions and tools are not ported yet and fail before submit where Flow serves flow.google.com. MCP uses the same image service and queue payload, and inherits this setting from the server/daemon environment rather than per call. Local-file `video r2v` takes a character with `--reference-entity` paired with `--reference-entity-name` (#723); an id alone exits 36. `gflow character create --image` (and MCP `gflow_character_create`) builds a character from local files on this host (#639); `--face-prompt` generation is not ported to it. See [USAGE § `gflow character create`](USAGE.md#gflow-character-create).
+**Scope today:** the migrated composer covers `gflow video t2v`, `video i2v` (local start/end frames and captioned image UUIDs the catalog records in the same `--project`, #1542), local-file `video r2v`, `gflow image t2i`, and `gflow image i2i` (local files or same-`--project` catalogued UUIDs, #995). Images support Nano Banana 2.1 (`nano2`, #958) / 2 Lite / Pro / 3 (`nano3`, #1922), all five aspect ratios (16:9, 4:3, 1:1, 3:4, 9:16 — `3:4` was added to that host's radiogroup by 2026-09-17, #864) and count 1–4; the page owns the `ogiZ0b` reCAPTCHA + submit and the response already contains completed signed image URLs. Start+end frames (`--initial-frame` + `--end-frame`) are ported for local files, in-project image UUIDs, and mixed pairs (#639, #1542). Image prompts may tag a character with `@Name` (or `--reference-entity` paired with `--reference-entity-name`; an id alone exits 36), attached through the composer's `@` picker (#723). `video extend` is ported for a single segment from a clip (one PROMPT; `-n` > 1, `--scene`/`--resume-from`, `--seed` and an `--aspect` other than the source's exit 36, and `--out-file` saves the clip Flow returns, #882; with the Omni key, measured 2026-11-08, Flow grows the source clip in place by ~4s, so that is the whole extended clip, #1184). Cross-project or un-captioned UUID frames/references (except image references sent by id: [DIRECT_TRANSPORT](DIRECT_TRANSPORT.md)), `@Name` video frames, r2v media UUIDs or media mentions, character entities on text-to-video and image-to-video, Agent instructions, Imagen 4, scenes, instructions and tools are not ported yet and fail before submit where Flow serves flow.google.com. MCP uses the same image service and queue payload, and inherits this setting from the server/daemon environment rather than per call. Local-file `video r2v` takes a character with `--reference-entity` paired with `--reference-entity-name` (#723); an id alone exits 36. `gflow character create --image` (and MCP `gflow_character_create`) builds a character from local files on this host (#639); `--face-prompt` generation is not ported to it. See [USAGE § `gflow character create`](USAGE.md#gflow-character-create).
 
 ### `GFLOW_CLI_WIRE_READS`
 
-**What:** Whether `gflow credits user`, `gflow credits list` and the MCP `gflow_get_credits` tool first read the balance **directly** from flow.google.com, with no browser ([#1229](https://github.com/ffroliva/gflow-cli/issues/1229)). `gflow media trash` and `gflow media restore` (and the MCP `gflow_media_trash` / `gflow_media_restore` tools) honour the same setting: with it off they send the request from a flow.google.com page in the browser instead. The direct read takes the profile's saved cookies from its own cookie file, loads the app page once and asks for the balance once. If it fails (Flow does not accept the cookies, Chrome is open on the profile and holds the cookie file, a network error, an unexpected reply), gflow reads the balance in the profile's browser instead, as before. One exception: when Flow throttles the account (HTTP 429 or 503), the command reports that error (exit code as for any rate limit or network failure) rather than loading the page, because the page would send the same requests to the throttled account; further reads of that profile report it again, sending nothing, until the `Retry-After` window has passed (capped at 60 s; 60 s when Flow names none).
-**Values:** `1` / `true` — try the direct read first. `0` / `false` — always use the browser.
+**What:** Whether `gflow credits user`, `gflow credits list` and the MCP `gflow_get_credits` tool first read the balance **directly** from flow.google.com, with no browser ([#1229](https://github.com/ffroliva/gflow-cli/issues/1229)). `gflow media trash` and `gflow media restore` (and the MCP `gflow_media_trash` / `gflow_media_restore` tools) honour the same setting: with it off they send the request from a flow.google.com page in the browser instead. `gflow data sync --names` reads titles and captions only this way on its flow.google.com route (an explicit or observed flow.google.com host): with the setting off it refuses (exit 11) and changes nothing (#1799, #1815). The direct read takes the profile's saved cookies from its own cookie file, loads the app page once and asks for the balance once. If it fails (Flow does not accept the cookies, Chrome is open on the profile and holds the cookie file, a network error, an unexpected reply), gflow reads the balance in the profile's browser instead, as before. One exception: when Flow throttles the account (HTTP 429 or 503), the command reports that error (exit code as for any rate limit or network failure) rather than loading the page, because the page would send the same requests to the throttled account; further reads of that profile report it again, sending nothing, until the `Retry-After` window has passed (capped at 60 s; 60 s when Flow names none).
+**Values:** `1` / `true` — try the direct read first. `0` / `false` — use the browser (the title sync refuses instead).
 **Default:** `true` on Windows and Linux; `false` on macOS, where reading Chrome's cookies can raise a Keychain prompt.
 **Safety:** the direct read never writes to the profile's cookies, ignores any cookie Flow sends back, and follows no redirect. A profile Flow answers "signed out" (or HTTP 401) is suppressed for 5 minutes (300 s) in that process (a browser read succeeding does not change the saved cookies), or lifted earlier by a Flow-authenticated `--refresh` renewal (including `labs_stale` / `labs_unverified` for non-`/about` accounts) or, in a running MCP server, when `gflow_auth_status` reaches Flow and is accepted (`gflow doctor` runs in its own process, so it cannot lift the mark); other profiles are unaffected.
 **Risk:** the direct read sends the profile's saved Google session from gflow's own HTTP client, outside Chrome; see [KNOWN_ISSUES](../KNOWN_ISSUES.md#the-direct-credits-read-uses-the-profiles-saved-google-session-outside-chrome).
 **Proxy:** while any proxy is configured — `GFLOW_CLI_BROWSER_PROXY`, an `HTTPS_PROXY`/`ALL_PROXY`-style environment variable, or the operating system's proxy setting — the direct read is skipped (reason `proxy_configured`) and the browser reads the balance, so the profile's cookies never leave by a different route than its browser's. The direct read never takes a proxy from the environment.
 **Health:** `gflow doctor` (check `auth.wire_read`, the default profile) and the MCP `gflow_auth_status` tool (its `wire` field) report whether the direct read works: `status=accepted` with Flow's build label, or the reason it falls back (`signed_out_shell`, `store_unreadable`, `disabled`, `proxy_configured`, `throttled`, …). Each sends one GET and one POST to flow.google.com, under every rule above, asking afresh even for a profile already marked signed out while preserving any prior signed-out mark if the probe fails before Flow answers (`store_unreadable`, `network`, proxy, throttle, or unexpected); with the setting off, any proxy configured, or inside a throttle window, neither sends anything. `gflow doctor` also reads Flow's model catalog (`HTrJv`) the same way, under the same rules (at most one more GET and one more POST: the GET only when the credits read left no cached tokens), for its `models.catalog_drift` check ([#1550](https://github.com/ffroliva/gflow-cli/issues/1550)).
+
+### `GFLOW_CLI_WIRE_WRITES`
+
+`1`: `project create` skips the browser; [fallbacks](USAGE.md#sharing-one-project-across-calls) (#1798). **Default:** `0`; macOS may prompt for Keychain. **MCP:** no effect; MCP keeps the browser path.
 
 ### `GFLOW_CLI_AGENT_CONFIRM`
 
@@ -626,7 +670,7 @@ per-command `--proxy` flags (the setting covers one-off runs:
 **What:** BCP-47 locale tag passed to Playwright's `launch_persistent_context(locale=...)` — controls the `Accept-Language` HTTP header only.
 **Values:** any BCP-47 tag (e.g. `en-US`, `pt-BR`, `es-ES`, `ja-JP`)
 **Default:** `en-US`
-**Shipped in:** post-v0.8.1 develop (PR #51).
+**Read from:** environment and `.env` files.
 **When to set it:** capturing locale-invariant DOM via `scripts/dev/capture_locale_invariants.py`, or live-verifying a generation under a non-EN account language.
 **Important:** Chrome's *UI* language is independently forced to `en-US` via the `--lang=en-US` launch arg (so Flow keeps serving `/fx/tools/flow/` and the editor's localized text selectors keep working). This env var only affects request headers — not the editor UI you see. See [KNOWN_ISSUES § issue #24](../KNOWN_ISSUES.md) for the path to dropping `--lang=en-US`.
 
@@ -700,48 +744,19 @@ For images, `--out DIR` writes flat as `<DIR>/<media_name>_<n>.png` — file pat
 
 ## `gflow video chain` flags
 
-`gflow video chain` (last-frame I2V chaining — see
-[USAGE § gflow video chain](USAGE.md#gflow-video-chain)) is configured entirely
-by command-line flags; it adds **no new environment variables**. It reuses
-`GFLOW_CLI_OUTPUT_DIR` (default output root), `GFLOW_CLI_PROFILE`
-and `GFLOW_CLI_DB_PATH` (chain links are recorded for `--resume-from`). The chain
-waits for each link in turn, so total wallclock is the sum of all link waits.
-
-| Flag | Default | Notes |
-|---|---|---|
-| `--model` | `veo-lite` | `veo-lite` / `veo-fast` / `veo-quality` / `veo-lite-lp`. `omni-flash` and `omni-1.2-flash` are rejected — Omni's single-clip start-frame i2v is verified, chain-scale seeding is not (issue #125). |
-| `--max-links N` | unset | Cap link count; exit 11 (`ConfigurationError`) if the manifest has more. A spend guardrail. |
-| `--max-credits N` | `GFLOW_CLI_MAX_CREDITS` | Refuse before submit (exit 45) if Flow's quote exceeds `N`; `--no-max-credits` ignores the environment default for the command. |
-| `-y` / `--yes` | off | Skip the pending video operation confirmation prompt. |
-| `--dry-run` | off | Print the pending video operation plan and submit nothing. |
-| `--resume-from CHAIN_ID` | unset | Resume a prior chain by its id; already-completed links are skipped (not regenerated), and the next link is an i2v seeded from the last completed clip, which must still be at its recorded path (exit 20 otherwise, before anything is billed; [#1300](https://github.com/ffroliva/gflow-cli/issues/1300)). |
-| `--jitter F` | `0.0` | Random `0..F` second pause **between** links (anti-bot cadence; never before link 0). |
-| `--seed-offset MS` | `0` | Extract the seed frame this many ms before EOF (fade-to-black guard). |
-| `--aspect` | `9:16` | `9:16` / `16:9`. Applied uniformly to every link (continuity requirement). |
-| `--out-file FILE` | unset | Link i's clip goes to `<stem>_<i><suffix>` next to FILE (`clip.mp4` gives `clip_1.mp4`, `clip_2.mp4`), numbered over the whole manifest so `--resume-from` keeps each name; seed frames stay under `--out-dir`. An existing file or folder there is never replaced: that clip, like one whose move fails, stays where it downloaded, recorded there, with a warning. A FILE under an existing file is a usage error (exit 2) before anything runs. |
-| `--out-dir DIR` | output root | Directory for the `linkN_lastframe.jpg` seed frames, and for the link mp4s unless `--out-file` is given. |
-| `--profile NAME` | default profile | Per-subcommand profile override. |
-| `--json` | off | Emit a machine-readable JSON result. |
-
-The last-frame extractor needs the **`chain` optional extra** (PyAV for decoding —
-no system ffmpeg required — plus Pillow to write the seed JPEG):
-
-```bash
-pip install 'gflow-cli[chain]'
-# or:  uv tool install 'gflow-cli[chain]'
-```
-
-Per-call local output flags are not intended as bucket-prefix controls. For
-predictable external storage keys, set the bucket prefix in
-`GFLOW_CLI_STORAGE_URI` and leave per-command output flags unset.
+`gflow video chain` adds **no environment variables**: it is configured by its flags ([USAGE § gflow video chain](USAGE.md#gflow-video-chain)). It reuses `GFLOW_CLI_OUTPUT_DIR` (default output root), `GFLOW_CLI_PROFILE`, `GFLOW_CLI_MAX_CREDITS` (the `--max-credits` default) and `GFLOW_CLI_DB_PATH` (chain links are recorded for `--resume-from`).
 
 ## .env loading
 
-`gflow-cli` (via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)) loads **two** `.env` files at startup: `$GFLOW_CLI_HOME/.env` (machine-wide defaults — useful for processes whose working directory is arbitrary, like the MCP server or a worker service) and a `.env` in the **current working directory** (project-local overrides). On conflicting keys the CWD file wins.
+`gflow-cli` (via [`pydantic-settings`](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)) loads **two** `.env` files at startup: `$GFLOW_CLI_HOME/.env` (machine-wide defaults — useful for processes whose working directory is arbitrary, like the MCP server or a worker service) and a `.env` in the **current working directory** (project-local overrides). On conflicting keys the CWD file wins, for the same spelling of a key; where a key has an alias, the canonical spelling wins over the alias in either file.
 
-The home used for the first file is resolved from the `GFLOW_CLI_HOME` env var, else a `GFLOW_CLI_HOME` entry in the CWD `.env`, else the platform default — the same home `Settings.home` reports. (By construction the home `.env` cannot relocate home itself; set the env var or the CWD `.env` instead.)
+The home used for the first file is resolved from the `GFLOW_CLI_HOME` env var, else a `GFLOW_CLI_HOME` entry in the CWD `.env`, else the platform default — the same home `Settings.home` reports for profiles, `config.toml`, the database, locks, incidents, and telemetry. A `GFLOW_CLI_HOME` line inside `<home>/.env` is ignored by every component and reported as having no effect by `gflow config get GFLOW_CLI_HOME` and `gflow doctor` (`env.unknown_keys`, exit 33); set the env var or the CWD `.env` (`--local`) instead. `gflow config list` (with or without `--all`) and the MCP resource `gflow://config` show the note. When upgrading an installation whose `<home>/.env` set `GFLOW_CLI_HOME=B` and whose profiles were logged in under `B`, move that setting to the environment or `./.env`, or move the contents of `B` (profiles, `config.toml`, `gflow.db`) into the home.
+
+An empty or blank path setting (`GFLOW_CLI_HOME=`, `GFLOW_CLI_OUTPUT_DIR=`, `GFLOW_CLI_DB_PATH=`, `GFLOW_CLI_HAR_PATH=`) means unset (its built-in default, or none for `GFLOW_CLI_HAR_PATH`), never the current working directory.
 
 Variables already set in the actual environment always beat both `.env` files. Anything explicitly passed on the CLI beats everything else.
+
+An invalid value stops every command except `gflow config` with exit 11 (`ConfigurationError`), on stderr, naming the key as written, its value (masked for a secret), the file or the environment that holds it, and the command that repairs it; `--json` prints one Problem Details object with `key` and `origin`. `gflow config` still runs so the value can be repaired. See [Troubleshooting](#troubleshooting).
 
 Use [`.env.template`](../.env.template) as your starting point:
 
@@ -752,56 +767,17 @@ $EDITOR .env
 
 ## Worked examples
 
-### "I want all output on a different drive"
-
-```bash
-# .env in CWD or $GFLOW_CLI_HOME
-GFLOW_CLI_OUTPUT_DIR=/mnt/big-disk/flow-output
-```
-
-### "I want generated assets in S3 or GCS"
-
-```bash
-GFLOW_CLI_STORAGE_URI=s3://my-bucket/gflow/ \
-AWS_ACCESS_KEY_ID=... \
-AWS_SECRET_ACCESS_KEY=... \
-AWS_DEFAULT_REGION=us-east-1 \
-gflow image t2i "product photo on a white sweep"
-```
-
-See [EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md) for MinIO and GCS examples.
-
-### "I'm running in CI — I want JSON logs"
-
-```bash
-GFLOW_CLI_LOG_FORMAT=json gflow image batch ./manifest.tsv
-```
-
-### "I want to test against the official Veo SDK"
-
-```bash
-GFLOW_CLI_PROVIDER=official gflow video t2v "test"
-```
-
-(planned v0.5+ — the current scaffold accepts but ignores `GFLOW_CLI_PROVIDER=official`. It will
-need its own Google credential when implemented; `GFLOW_CLI_LLM_API_KEY` is for the prompt tools
-only and is not used for generation.)
-
-### "I want a sandbox profile that doesn't pollute my main one"
-
-```bash
-gflow auth login --profile experiments
-gflow image t2i "test idea" --profile experiments
-# sandbox dir lives at $GFLOW_CLI_HOME/profile_experiments/
-```
+Recipes for common setups (another output drive, cloud storage, JSON logs in CI, a sandbox profile) are in [USER_GUIDE § Configuration recipes](USER_GUIDE.md#configuration-recipes).
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| `Configuration error: KEY=VALUE in ./.env (PATH):` (exit 11) on every command but `gflow config` | A value in a `.env` file or the environment fails validation | Run the `-> Fix it:` line: `gflow config set KEY <value>` (`--local` for `./.env`), `gflow config unset KEY` for the default, or `unset KEY` in the shell for the environment |
+| `gflow config get KEY` prints nothing and exits 1 | No value applies: the key is unset and has no default, or a stored value is refused (the key's own, or a deprecated key's that sets it, such as `GFLOW_CLI_FORCE_AGENT_UI` for `GFLOW_CLI_UI_MODE`), which also stops other commands with exit 11 | `gflow config get KEY --show-origin` prints the note that names the case; `--json` reports `state`, `value`, `effective`, `origin` and `note` |
 | `FileNotFoundError: $GFLOW_CLI_HOME/profile_default not found` | First run, no auth yet | `gflow auth login` |
 | `AuthExpiredError` | Cookies expired or revoked | `gflow auth login --profile <name>` |
-| A run stops on an account chooser, consent or verification screen (`FlowAccountChooserError`, exit 38) | Google wants a person to answer that screen | `gflow auth login --profile <name>` and clear it there; the login window is always visible. Making the generation window visible does not help: the run gives up within 30 s. See [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](#gflow_cli_browser_window_position) |
+| A run stops on an account chooser, consent or verification screen (`FlowAccountChooserError`, exit 38) | Google wants a person to answer that screen | `gflow auth login --profile <name> --account <email>` as the intended account, and clear it there; the login window is always visible. Making the generation window visible does not help: the run gives up within 30 s. See [`GFLOW_CLI_BROWSER_WINDOW_POSITION`](#gflow_cli_browser_window_position) |
 | Every browser step times out, while `curl` and `HTTPS_PROXY` work | Google is reachable only through a proxy, and the browser ignores `HTTPS_PROXY` | Set [`GFLOW_CLI_BROWSER_PROXY`](#gflow_cli_browser_proxy) to the same proxy, then `gflow auth renew` |
 | `ProfileAccessError` (exit code 11) | Chrome cannot write the profile directory (Windows access denied) | Grant write access to the whole profile directory, or use a writable profile. See [Profile-directory permissions](#profile-directory-permissions-at-browser-launch) |
 | Output files don't appear where I expect | Flag > env > .env > default — check actual resolved path | `gflow image t2i ... --verbose` shows the resolved output path |

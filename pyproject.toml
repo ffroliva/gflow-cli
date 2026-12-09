@@ -1,6 +1,6 @@
 [project]
 name = "gflow-cli"
-version = "0.110.0"
+version = "0.116.0"
 description = "MCP server and CLI for Google Flow: generate Veo 3.1 and Omni video and Nano Banana and Imagen images from Claude, Cursor, Codex or the terminal."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -50,6 +50,7 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Natural Language :: Chinese (Simplified)",
     "Natural Language :: English",
+    "Natural Language :: Portuguese (Brazilian)",
     "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: OS Independent",
@@ -66,7 +67,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "click>=8.1.0",
+    "click>=8.2.0",
     "httpx>=0.27.0",
     # Upper bound is mandatory, not cosmetic. playwright is not an ordinary
     # library here: it ships the browser driver, and 100% of gflow's product
@@ -118,6 +119,8 @@ dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.34.0",
     "sse-starlette>=2.0.0",
+    # /v1/images/edits parses multipart uploads (Starlette needs it; mcp only pulls it in).
+    "python-multipart>=0.0.18",
 ]
 
 [project.optional-dependencies]
@@ -183,6 +186,7 @@ Documentation = "https://ffroliva.github.io/gflow-cli/"
 Repository = "https://github.com/ffroliva/gflow-cli"
 Changelog = "https://github.com/ffroliva/gflow-cli/blob/main/CHANGELOG.md"
 "Documentation (简体中文)" = "https://github.com/ffroliva/gflow-cli/blob/main/README.zh-CN.md"
+"Documentation (pt-BR)" = "https://github.com/ffroliva/gflow-cli/blob/develop/README.pt-BR.md"
 Issues = "https://github.com/ffroliva/gflow-cli/issues"
 Funding = "https://github.com/sponsors/ffroliva"
 "LobeHub Market" = "https://lobechat.com/discover/plugin/gflow-cli"
@@ -231,6 +235,7 @@ ignore = ["S101", "S110", "S112"]
 "eval/**" = ["T20"]
 # skills/ ships runnable helper tools alongside each SKILL.md; a CLI helper prints.
 "skills/**" = ["T20"]
+"plugins/gflow/skills/**" = ["T20"]  # the plugin's byte copy of skills/
 
 # Size/complexity thresholds read by scripts/ci/check_size.py, which runs C901, PLR0915 and
 # PLR0904 on src/ against a shrink-only baseline (#1249). They are not in `select` above:
@@ -272,16 +277,19 @@ markers = [
     "e2e: real Flow API tests; require GFLOW_CLI_E2E_PROFILE env var; opt-in via -m e2e",
     # Cost sub-markers (each test carries 'e2e' PLUS one or more of these):
     "e2e_auth: auth/session/health tests — zero credits, needs browser only",
+    "canary: the $0 image probe the unattended nightly canary runs; pinned by tests/scripts/test_canary_selection.py",
     "e2e_image: image generation (Imagen) — ZERO credits; subject to a daily cap",
     "e2e_video: spends Veo credits (text-to-video or image-to-video) — slowest",
     "e2e_batch: batch image generation — ZERO credits; consumes more of the daily image cap",
-    "e2e_data: verifies data-layer (SQLite) persistence — combines with e2e_image or e2e_video",
+    "e2e_data: verifies data-layer (SQLite) persistence — with e2e_image or e2e_video, or on a seeded catalog; not by itself a $0 marker",
     "e2e_scene: scene/timeline compose (Add Clip) — zero credits, no reCAPTCHA",
     "e2e_character: Character entity create (face/body image-gen + entity patch, and the file-built --image scenarios) — ZERO credits; opt-in via GFLOW_CLI_E2E_RUN_CHARACTER",
     "e2e_telemetry: usage telemetry against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_update: gflow update through real installers in tmp venvs — zero credits, no browser, no Flow account",
     "e2e_media: local media commands (video assemble, captions) against an installed wheel — zero credits, no browser, no Flow account",
+    "e2e_config: gflow config against an installed wheel — zero credits, no browser, no Flow account",
     "e2e_tts: network TTS providers with installed CLI and MCP — zero Flow credits, no browser or Flow account",
+    "e2e_audio: sound generation through ElevenLabs with installed CLI and MCP — spends provider credits, zero Flow credits; opt-in via GFLOW_CLI_E2E_RUN_AUDIO and ELEVENLABS_API_KEY",
     "sharpit(allow_n_plus_one=False, allow_swallowed=False): per-test sharpit gate settings; inert without --sharpit",
     "smoke: golden-path live test (image gen — ZERO credits); opt-in via GFLOW_CLI_E2E_PROFILE",
     "needs_network: may reach the package index (builds, installs); exempt from the no-outbound-network test guard",

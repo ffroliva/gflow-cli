@@ -1,3 +1,7 @@
+---
+description: "Task-oriented gflow-cli walkthroughs: sign in, then generate Veo video and Nano Banana images on Google Flow from the terminal, in batches or with characters."
+---
+
 # gflow-cli User Guide
 
 > **Goal:** task-oriented walkthroughs for the most common workflows. Reference material (every flag, every env var, every error class) lives in [USAGE.md](USAGE.md), [CONFIGURATION.md](CONFIGURATION.md), [AUTHENTICATION.md](AUTHENTICATION.md), and [ARCHITECTURE.md](ARCHITECTURE.md). This guide tells you *what to do* in concrete situations.
@@ -80,7 +84,7 @@ strategy — and generation then fails fast on that profile. See
 A browser window opens (real Chrome where it's installed). Sign in to the Google account you use for Flow. **Solve any captchas Google shows you** — `gflow-cli` cannot solve them; that's intentional (anti-bot detection). Keep going until the Flow dashboard loads; **gflow detects the completed sign-in and closes the window for you**, then prints the verified account in your terminal. Closing the window yourself works too.
 
 Your session is saved under (one of):
-- Windows: `%LOCALAPPDATA%\gflow-cli\profile_default\`
+- Windows: `%LOCALAPPDATA%\ffroliva\gflow-cli\profile_default\`
 - macOS: `~/Library/Application Support/gflow-cli/profile_default/`
 - Linux: `~/.local/share/gflow-cli/profile_default/` (XDG)
 
@@ -114,10 +118,12 @@ gflow video t2v "a hot air balloon over Tokyo at sunrise"
 
 What happens:
 
-1. `gflow-cli` reuses the saved Playwright session — no browser opens (headless).
-2. It creates an ephemeral Flow project, mints a reCAPTCHA Enterprise token via the live page, POSTs to `aisandbox-pa.googleapis.com/v1/video:batchAsyncGenerateVideoText` (see [`samples/README.md`](../samples/README.md) for the captured request/response shapes).
-3. Polls the operation every ~5 seconds via `POST /v1/video:batchCheckAsyncVideoGenerationStatus` until a terminal status.
+1. `gflow-cli` reuses the saved Chrome profile. For a measured request shape (text-to-video at measured settings is one), Chrome starts headless only to mint the reCAPTCHA token, and the request goes to Flow over direct HTTP. Other shapes drive Flow's UI, headless where that was measured and headed otherwise; [BROWSER_MODES](BROWSER_MODES.md) lists every command, and `--browser-visibility headed` (or `GFLOW_CLI_BROWSER_VISIBILITY=headed`) shows the window.
+2. Without `--project` it creates a scratch Flow project and submits the generation.
+3. It polls the operation until a terminal status.
 4. Downloads the resulting `.mp4` to a date-partitioned path under `$GFLOW_CLI_OUTPUT_DIR/videos/<YYYY-MM-DD>/`.
+
+With `--json`, the result reports the path taken: `route` (`direct` or `ui`), `visibility` (`headless` or `headed`) and `retried`.
 
 **Typical wall-clock:** 60–180 seconds for an 8-second Veo clip. Imagen image jobs (`gflow image t2i` / `i2i`) finish in 10–30 seconds — closer to a single shot.
 
@@ -214,7 +220,7 @@ gflow image t2i "a peaceful mountain lake at dawn" -n 4 --model nano-pro
 What happens:
 
 1. One shared `batch_id` is minted.
-2. Four parallel POSTs to `batchGenerateImages`, each with its own random seed and a freshly-minted reCAPTCHA token (the tokens are single-use — minting per-shot is required).
+2. Each image gets its own random seed, and each submit carries a freshly minted reCAPTCHA token (tokens are single-use). `nano-pro` at count 4 is not a measured shape, so this run drives Flow's UI; with `nano2` (any aspect, count 1-4) Chrome runs headless only for the mint and one direct HTTP request carries all four seeds ([BROWSER_MODES](BROWSER_MODES.md)).
 3. Four signed `fifeUrl` responses arrive (each is a CDN URL on `flow-content.google` valid for ~5 minutes).
 4. Four files land at `$GFLOW_CLI_OUTPUT_DIR/images/<YYYY-MM-DD>/<media_name>_1.png` through `_4.png`.
 
@@ -1053,6 +1059,51 @@ gflow video t2v "@Zoro alone on the cliff at night, rain" --project "$PROJECT"
 > Media mentions on the video path are not supported yet (Phase 3).
 
 ---
+
+## Configuration recipes
+
+### "I want all output on a different drive"
+
+```bash
+# .env in CWD or $GFLOW_CLI_HOME
+GFLOW_CLI_OUTPUT_DIR=/mnt/big-disk/flow-output
+```
+
+### "I want generated assets in S3 or GCS"
+
+```bash
+GFLOW_CLI_STORAGE_URI=s3://my-bucket/gflow/ \
+AWS_ACCESS_KEY_ID=... \
+AWS_SECRET_ACCESS_KEY=... \
+AWS_DEFAULT_REGION=us-east-1 \
+gflow image t2i "product photo on a white sweep"
+```
+
+See [EXTERNAL_STORAGE.md](EXTERNAL_STORAGE.md) for MinIO and GCS examples.
+
+### "I'm running in CI — I want JSON logs"
+
+```bash
+GFLOW_CLI_LOG_FORMAT=json gflow image batch ./manifest.tsv
+```
+
+### "I want to test against the official Veo SDK"
+
+```bash
+GFLOW_CLI_PROVIDER=official gflow video t2v "test"
+```
+
+(planned v0.5+ — the current scaffold accepts but ignores `GFLOW_CLI_PROVIDER=official`. It will
+need its own Google credential when implemented; `GFLOW_CLI_LLM_API_KEY` is for the prompt tools
+only and is not used for generation.)
+
+### "I want a sandbox profile that doesn't pollute my main one"
+
+```bash
+gflow auth login --profile experiments
+gflow image t2i "test idea" --profile experiments
+# sandbox dir lives at $GFLOW_CLI_HOME/profile_experiments/
+```
 
 ## See also
 

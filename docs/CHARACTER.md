@@ -3,7 +3,7 @@
 > **Status:** SHIPPED (live-verified 2026-06-02) · **Issue:** [#145](https://github.com/ffroliva/gflow-cli/issues/145) · **Branch:** `feature/character-creation`
 > **Living document.** Evolve this as the feature and Flow's API evolve. Raw capture provenance lives in
 > [`CHARACTER_RECON.md`](CHARACTER_RECON.md); the cross-feature decision lens is
-> [the REST-path capability matrix](#capability--cost).
+> [the REST-path capability matrix](#3-capability--cost).
 > **Credit:** pattern-references @kittinan's avatar PR #123 (attach-flow idiom + CLI scaffolding shape) — but
 > built **greenfield off `develop`, NOT stacked on #123** (that branch is CONFLICTING and likeness-specific;
 > see [Design decisions](#11-design-decisions-post-predict)).
@@ -302,20 +302,25 @@ is **shipped** (see the table below).
 
 | Command | Maps to |
 |---|---|
-| `gflow character create --project <id> --name <name> --face-prompt … [--body-prompt …] [--voice <Name>] [--personality …] [--model nano2\|nanopro] [--profile …] [--locale en-US] [--json]` *(SHIPPED v0.12.0 — shipped option names; characters have NO aspect-ratio control)* | createEntity → gen face (slot 0) → commit_workflow → optional gen body (slot 1) → commit_workflow → patch_entity, via the persist-before-spend saga (§4). `--body-prompt` is a **body/outfit DESCRIPTION** — gflow wraps it in a self-contained **front/side/back triptych** instruction and seeds it with the generated face (auto-attached as the body-mode reference), so one body generation yields all three angles. Generated images are **downloaded** to storage; the result reports each slot's local path. |
+| `gflow character create --project <id> --name <name> --face-prompt … [--body-prompt …] [--voice <Name>] [--personality …] [--model nano2\|nanopro] [--format-prompt] [--profile …] [--locale en-US] [--json]` *(SHIPPED v0.12.0 — shipped option names; characters have NO aspect-ratio control)* | On flow.google.com ([#1587](https://github.com/ffroliva/gflow-cli/issues/1587)): the character editor's draft page — the typed prompt and the generate click create the entity (`C4BZMd`) and generate the face (`ogiZ0b`, Flow's default model) → name and personality (`rzMKMb`) → optional body generation into slot 1 (`ogiZ0b`) → voice picker; image quota, no credits, no resume saga; `--format-prompt` and `--locale` are driven ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)), and `--model nanopro` exits 36 before anything is created. MCP: `gflow_character_create` with `face_prompt`, `format_prompt` and `locale`. With `GFLOW_CLI_FLOW_HOST=labs.google`: createEntity → gen face (slot 0) → commit_workflow → optional gen body (slot 1) → commit_workflow → patch_entity, via the persist-before-spend saga (§4). `--body-prompt` is a **body/outfit DESCRIPTION** — gflow wraps it in a self-contained **front/side/back triptych** instruction and seeds it with the generated face (auto-attached as the body-mode reference), so one body generation yields all three angles. Generated images are **downloaded** to storage; the result reports each slot's local path. |
 | `gflow character create --project <id> --name <name> --image FILE [--body-image FILE] [--voice <Name>] [--personality …] [--profile …] [--json]` *(flow.google.com, #639, #987)* | the character editor, no generation: the portrait upload from the draft page creates the entity (`batchexecute` `C4BZMd`, upload `maseQ` bound to slot 0) → name and personality (`rzMKMb`, each confirmed from its echo) → optional body upload into slot 1 → voice picker. A lost reply is settled by a project re-read (`Zzl0ze`), never by a blind retry that could make a second character; a failure after the portrait upload names the entity id when it is known, otherwise says a character may exist, is marked not retryable, and deletes nothing. `--face-prompt` and `--image` are mutually exclusive; generation-only flags are refused with `--image`. MCP: `gflow_character_create`. |
 | `gflow character list --project <id> [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` on `labs.google`, or `batchexecute` `Zzl0ze` on `flow.google.com` (#875, #987) → `entities[CHARACTER]` |
 | `gflow character show --project <id> (--id <entityId> \| --name <displayName>) [--json]` *(SHIPPED v0.12.0)* | `projectInitialData` or `Zzl0ze` (single); name collision → exit 11 with disambiguation hint |
 | `gflow character voices [--json]` *(SHIPPED v0.12.0)* | list the 30 preset voices (name / description / sample-url); language-agnostic discovery, mirrors `gflow models --json` |
 | `gflow video … --character <id>` *(repeatable → multi-ref, explicit flag)* | **not yet implemented** (Phase 3) — `referenceEntities` on `video:batchAsyncGenerateVideoReferenceImages` |
-| `gflow character rm` (`--id`/`--name`) | **Shipped v0.13.0 (#150)** — `POST flow:batchDeleteAssets` (Bearer; FREE — no reCAPTCHA/credit) |
+| `gflow character rm` (`--id`/`--name`) | On `flow.google.com`, moves the character to the project's Trash. Restore it from Trash in Flow. On `labs.google`, deletes the character through `flow:batchDeleteAssets`. Neither action spends credits. |
 | `gflow image … --character <id>` *(explicit flag)* | id-based reuse **shipped** as `gflow image t2i/i2i --reference-entity <id>` (wire captured 2026-06-08, `api/image.py`) |
-| `@Name` in a t2i/i2i/video prompt | name-based mention resolution **shipped v0.40.0 (#344)** — resolves to the staged character entity, works on both image and video paths (on flow.google.com, video `@Name` is not ported yet and exits 29 before submit); see [REFERENCE_STRATEGIES](REFERENCE_STRATEGIES.md) |
+| `@Name` in a t2i/i2i/video prompt | name-based mention resolution **shipped v0.40.0 (#344)** — resolves to the staged character entity, works on both image and video paths (on flow.google.com, video `@Name` works on `r2v` alongside a `--ref` or `--reference-entity`; other video modes on that host refuse character references before submit, exit 36); see [REFERENCE_STRATEGIES](REFERENCE_STRATEGIES.md) |
 
 All commands take **`--project <id>` (required)** — every endpoint (`createEntity`, `projectInitialData`,
 reuse) is project-scoped; mirrors `gflow scene` / `gflow data` ergonomics. Use `--id`/`--name` flags, never a
 positional `<id|name>`. Exit codes are **reused** (not-found → 11 `ConfigurationError`; reuse poll-timeout →
 9 `TransportTimeoutError`, with the `entityId` surfaced in the hint so the paid image isn't re-spent).
+
+On an account served flow.google.com, `CharacterNotFoundError` (exit 11) means
+the project has no active character matching the supplied ID or name. Run
+`gflow character list --project <id>` to check the available characters. If
+you removed the character, look in the project's Trash.
 
 Model aliases resolve via the existing picker (`nano-banana-2 → NARWHAL`, `omni-flash/r2v → abra_r2v_10s`);
 never hard-code wire names in user-facing help — see [[cli-model-aliases-verify-in-docs]].
@@ -515,8 +520,7 @@ the verification ledger (file count + dims + structlog invariants + read-back), 
 
 ### Phase-2 coverage status (2026-06-02)
 
-Now covered by shipped unit/BDD tests (see `docs/superpowers/character-scenario.md` for the full scenario
-table → test mapping):
+Now covered by shipped unit/BDD tests:
 
 - #1 — char-gen never direct-POSTs: `tests/services/test_character_gen_no_direct_post.py`
 - #3/#4 — persist-before-spend recovery: saga recovery tests + BDD resume

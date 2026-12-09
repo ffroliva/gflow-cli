@@ -103,20 +103,28 @@ class MediaMixin:
         )
 
     @staticmethod
-    async def clip_bytes(page: Page, record: GenerationRecord) -> bytes:
+    async def clip_bytes(
+        page: Page, record: GenerationRecord, *, wait_s: float | None = None
+    ) -> bytes:
         """The bytes of a finished, billed clip, from whichever source it has.
 
         A failed route read ends in the free recovery: this clip is billed, so advice to
         re-run would bill it again (#941). The clip's route replaces the page, so only a
-        caller that has finished with the page may reach this."""
+        caller that has finished with the page may reach this. ``wait_s`` bounds the route
+        read (default :data:`~migrated_recover.SIGNED_URL_WAIT_S`)."""
         if record.video_url:
             return await MigratedComposer.fetch_mp4(page, record)
         from gflow_cli.api._engine import retryable_engine_errors  # noqa: PLC0415 - cycle
         from gflow_cli.api.transports import migrated_recover  # noqa: PLC0415 - cycle
 
         try:
+            # The run's own workflow: an extended clip also lists its older versions (#1352).
             _, body = await migrated_recover.read_clip(
-                page, project_id=record.project_id, media_id=record.media_id
+                page,
+                project_id=record.project_id,
+                media_id=record.media_id,
+                workflow_id=record.workflow_id,
+                wait_s=migrated_recover.SIGNED_URL_WAIT_S if wait_s is None else wait_s,
             )
         except (GFlowError, TimeoutError, *retryable_engine_errors()) as exc:
             raise MediaDownloadError(

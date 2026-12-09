@@ -121,6 +121,7 @@ class TestExpanderNotConfigured:
             original="cat in space",
             expanded="cat in space",
             was_expanded=False,
+            failure_reason="prompt-tool LLM is not configured",
         )
         # No network call attempted when nothing is configured.
         assert transport.calls == []
@@ -320,6 +321,23 @@ class TestExpanderTimeBudget:
         expander.expand("cat")
 
         assert transport.calls[0]["timeout"] == 20.0
+
+    def test_configured_per_attempt_timeout_is_passed_to_transport(self) -> None:
+        transport = _RecordingTransport(returns=_choices("ok"))
+        expander = PromptExpander("key", transport=transport, timeout=45.0)
+
+        expander.expand("cat")
+
+        assert transport.calls[0]["timeout"] == 45.0
+
+    def test_timeout_failure_is_reported_in_expansion_result(self) -> None:
+        transport = _RecordingTransport(raises=TimeoutError("request timed out"))
+        expander = PromptExpander("key", transport=transport, timeout=0.01)
+
+        result = expander.expand("cat")
+
+        assert result.was_expanded is False
+        assert result.failure_reason == "prompt-tool LLM request failed"
 
     def test_attempt_timeout_clamped_to_remaining_budget(self) -> None:
         # When the total budget is smaller than the per-attempt timeout, the
@@ -683,3 +701,121 @@ class TestDefaultTransportRequest:
             assert decision is None, (
                 "redirect must be declined — urllib would re-send Authorization cross-host"
             )
+
+
+def test_expansion_failure_carries_the_gateway_status() -> None:
+    transport = _RecordingTransport(raises=LlmHttpError(401, "bad key"))
+    result = PromptExpander("key", transport=transport, sleep=lambda _: None).expand("cat")
+
+    assert result.was_expanded is False
+    assert result.failure_status == 401
+    assert result.not_configured is False
+
+
+def test_network_failure_carries_no_status() -> None:
+    transport = _RecordingTransport(raises=TimeoutError("slow"))
+    result = PromptExpander("key", transport=transport, sleep=lambda _: None).expand("cat")
+
+    assert result.failure_status is None
+    assert result.failure_reason == "prompt-tool LLM request failed"
+
+
+class TestExpanderFinishReasonTruncation:
+    def test_finish_reason_length_with_partial_text_fails_fast(
+        self, install_log_capture: structlog.testing.LogCapture
+    ) -> None:
+        from gflow_cli.tools.expander import TRUNCATED_OUTPUT
+
+        transport = _RecordingTransport(
+            returns={
+                "choices": [{"message": {"content": "Panel 1: cut mid"}, "finish_reason": "length"}]
+            }
+        )
+        expander = PromptExpander("key", transport=transport, sleep=lambda _: None)
+
+        result = expander.expand("chase")
+
+        assert result.was_expanded is False
+        assert result.was_truncated is True
+        assert result.expanded == "chase"
+        assert result.failure_reason == TRUNCATED_OUTPUT
+        assert result.failure_status is None
+        assert len(transport.calls) == 1
+        assert any(e["event"] == "prompt_expander_truncated" for e in install_log_capture.entries)
+
+    def test_finish_reason_length_with_empty_content_reports_truncation(
+        self, install_log_capture: structlog.testing.LogCapture
+    ) -> None:
+        from gflow_cli.tools.expander import TRUNCATED_OUTPUT
+
+        transport = _RecordingTransport(
+            returns={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        )
+        expander = PromptExpander("key", transport=transport)
+
+        result = expander.expand("chase")
+
+        assert result.was_expanded is False
+        assert result.was_truncated is True
+        assert result.failure_reason == TRUNCATED_OUTPUT
+        assert any(e["event"] == "prompt_expander_truncated" for e in install_log_capture.entries)
+
+    def test_finish_reason_max_tokens_case_insensitive_is_truncated(self) -> None:
+        transport = _RecordingTransport(
+            returns={"choices": [{"message": {"content": "cut"}, "finish_reason": "MAX_TOKENS"}]}
+        )
+        result = PromptExpander("key", transport=transport).expand("chase")
+
+        assert result.was_expanded is False
+        assert result.was_truncated is True
+
+    def test_finish_reason_stop_still_succeeds(self) -> None:
+        transport = _RecordingTransport(
+            returns={
+                "choices": [{"message": {"content": "complete prompt"}, "finish_reason": "stop"}]
+            }
+        )
+        result = PromptExpander("key", transport=transport).expand("chase")
+
+        assert result.was_expanded is True
+        assert result.was_truncated is False
+        assert result.expanded == "complete prompt"
+
+    def test_multimodal_finish_reason_length_reports_truncation(self, tmp_path: Any) -> None:
+        img = tmp_path / "frame.jpg"
+        img.write_bytes(b"JPEG")
+        transport = _RecordingTransport(
+            returns={"choices": [{"message": {"content": "partial"}, "finish_reason": "length"}]}
+        )
+        result = PromptExpander("key", transport=transport).expand_multimodal("chase", [str(img)])
+
+        assert result.was_expanded is False
+        assert result.was_truncated is True
+        assert result.expanded == "chase"
+
+    def test_reused_expander_clears_previous_truncation_state(self) -> None:
+        replies: list[dict[str, object] | BaseException] = [
+            {"choices": [{"message": {"content": "cut"}, "finish_reason": "length"}]},
+            {"choices": [{"message": {"content": "complete"}, "finish_reason": "stop"}]},
+            LlmHttpError(500, "boom"),
+        ]
+
+        def transport(url: str, payload: dict[str, object], timeout: float) -> dict[str, object]:
+            nxt = replies.pop(0)
+            if isinstance(nxt, BaseException):
+                raise nxt
+            return nxt
+
+        expander = PromptExpander("key", max_retries=0, transport=transport, sleep=lambda _: None)
+
+        first = expander.expand("chase")
+        second = expander.expand("chase")
+        third = expander.expand("chase")
+
+        assert first.was_truncated is True
+        assert second.was_expanded is True
+        assert second.was_truncated is False
+        assert third.was_expanded is False
+        assert third.was_truncated is False
+        assert third.failure_status == 500
+        assert third.failure_reason == "prompt-tool LLM request failed"

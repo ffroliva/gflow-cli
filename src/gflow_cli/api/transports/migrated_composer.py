@@ -45,6 +45,8 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
+from gflow_cli.api._engine import retryable_engine_errors
+from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import (
     CreditsInfo,
     GeneratedImage,
@@ -53,6 +55,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.image import (
     Model as ImageModel,  # noqa: F401 # pyright: ignore[reportUnusedImport]
 )
+from gflow_cli.api.submit_policy import mark_possibly_billed
 from gflow_cli.api.transports import _mc_media, migrated_existing_frames
 from gflow_cli.api.transports._common import (
     extract_project_id,
@@ -65,6 +68,7 @@ from gflow_cli.api.transports._mc_common import (
     NAVIGATION_GRACE_S,
     SubmitWatch,
     _as_list_any,
+    _close_promo,
     _write_outcome_unknown,
 )
 from gflow_cli.api.transports._mc_common import (
@@ -337,6 +341,7 @@ from gflow_cli.api.video import (
     VideoStatus,
 )
 from gflow_cli.errors import (
+    BrowserSessionClosedError,
     ConfigurationError,
     FlowAppError,
     FlowHostMigratedError,
@@ -370,6 +375,10 @@ log = structlog.get_logger(__name__)
 class MigratedComposer(SubmitObserveMixin):
     """Settings → prompt → submit → observe, against the migrated editor."""
 
+    def __init__(self, profile_dir: Path | None = None) -> None:
+        # #1767: the running profile, whose catalog snapshot dates a model refusal.
+        self._profile_dir = profile_dir
+
 
 # Moved bodies call MigratedComposer.fetch_mp4(...) and tests patch the class.
 _mc_media.MigratedComposer = MigratedComposer
@@ -392,7 +401,7 @@ async def _prepare_video_composer(
     request: GenerateVideoRequest,
     project_id: str | None,
     unported: str | None,
-    composer: MigratedComposer | None = None,
+    composer: MigratedComposer,
 ) -> tuple[str, MigratedComposer, str]:
     from gflow_cli.api.transports import agent_only_composer as agent
 
@@ -407,7 +416,6 @@ async def _prepare_video_composer(
                 "--project <id> (see `gflow project list` / `gflow project create`)"
             ),
         )
-    composer = composer or MigratedComposer()
     with nothing_submitted():
         surface = await composer.ensure_editor_for(page, pid, needs_classic=needs_classic)
     if surface != "agent_only" and unported is not None:
@@ -503,13 +511,18 @@ async def _submit_video_with_evidence(
 def attach_submit_evidence(
     exc: Exception, *, quoted_credits: int | None, started_ids: list[str]
 ) -> None:
-    """Mark a failed submit with its quote and the media ids Flow accepted (it may bill)."""
+    """Mark a failed submit with its quote and the media ids Flow accepted (it may bill).
+
+    Once Flow accepted the submit, a retry submits again and may bill again, so the
+    error stops being retryable whatever its class says, as ``submit_policy.note_finished`` does; an
+    action only the user can take (``reauth``, ``fix_input``) is kept (#1416).
+    """
     if quoted_credits is not None:
         setattr(exc, "quoted_credits", quoted_credits)  # noqa: B010
     if started_ids:
-        setattr(exc, "completed_media_ids", started_ids)  # noqa: B010
+        setattr(exc, "completed_media_ids", list(started_ids))  # noqa: B010
         if isinstance(exc, GFlowError):
-            exc.charged, exc.next_action = "maybe", "reconcile"
+            mark_possibly_billed(exc)
 
 
 async def run_video(
@@ -521,6 +534,7 @@ async def run_video(
     poll_timeout_s: float,
     download: bool,
     on_started: VideoStartedCallback | None,
+    profile_dir: Path | None = None,
 ) -> VideoResult:
     """The migrated-host twin of the labs ``_generate_video_locked`` tail: same
     inputs, same ``VideoResult``, so recorder, CLI, MCP and worker are untouched.
@@ -536,7 +550,7 @@ async def run_video(
     """
     unported = _unported_form(request)
     pid, composer, surface = await _prepare_video_composer(
-        page, request, project_id, unported, MigratedComposer()
+        page, request, project_id, unported, MigratedComposer(profile_dir=profile_dir)
     )
     log.info("migrated.dispatch", project_id=pid, mode=request.mode.value)
     if surface == "agent_only":
@@ -754,6 +768,12 @@ async def run_images(
 
 #: How long a timed-out Create click waits for a late ``jHPbke`` before calling it unsent.
 CREATE_LATE_REQUEST_GRACE_S = 1.0
+_CREATE_RECOVERY_HINT = (
+    "Create was attempted, so Flow may have made this project. Open https://flow.google.com/ "
+    "and look for the newest project (it may still carry Flow's default name) before "
+    "re-running, since a re-run can create a duplicate. If it is there, pass its id with "
+    "--project <id>."
+)
 
 
 async def _click_create(page: Page, button: Locator) -> None:
@@ -792,6 +812,62 @@ async def _click_create_once(page: Page, button: Locator) -> None:
             ) from e
 
 
+async def _recover_created_project(
+    page: Page,
+    before: str,
+    deadline: float,
+    original_error: RpcResponseUnavailableError | TransportTimeoutError,
+) -> list[object]:
+    """Read back a possible create from navigation, without another click."""
+    unknown = _write_outcome_unknown(original_error, CREATE_PROJECT_RPC, _CREATE_RECOVERY_HINT)
+    try:
+        await page.wait_for_url(
+            lambda url: _navigated_project_id(str(url), before) is not None,
+            timeout=int(max(deadline - time.monotonic(), NAVIGATION_GRACE_S) * 1000),
+        )
+    except Exception:  # noqa: BLE001 - no verified project means uncertain outcome
+        raise unknown from original_error
+    project_id = _navigated_project_id(str(page.url), before)
+    if project_id is None:
+        raise unknown from original_error
+    try:
+        persisted_title, _ = await _project_snapshot(page, project_id)
+    except Exception:  # noqa: BLE001 - no verified project means no recovery
+        raise unknown from original_error
+    log.info(
+        "migrated.project_create_recovered",
+        project_id=project_id,
+        after=type(original_error).__name__,
+    )
+    return [project_id, [persisted_title]]
+
+
+async def _open_projects_page(page: Page) -> None:
+    """Load the projects page; a load that times out is a typed, retryable timeout (#1892).
+
+    Only the navigation: the new-project anchor wait reports its own miss. A known landing
+    (sign-in, no Flow access) is named first, so it never reads as a slow page to retry."""
+    try:
+        await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
+    except retryable_engine_errors() as exc:
+        # By name: playwright's and patchright's TimeoutError are distinct classes.
+        if _is_target_closed(exc) or type(exc).__name__ != "TimeoutError":
+            raise
+        await raise_if_known_landing(
+            page, requested=MIGRATED_ROOT_URL, at="migrated.create_project"
+        )
+        raise TransportTimeoutError(
+            detail=(
+                f"flow.google.com's projects page did not load in time "
+                f"({safe_page_url(page.url)}); Create was not clicked, so no project was created."
+            ),
+            route="migrated.create_project",
+            remediation_hint="Re-run the command; nothing was created or charged.",
+            charged="no",
+            retryable=True,
+        ) from exc
+
+
 async def create_project(
     page: Page, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
 ) -> ProjectInfo:
@@ -800,17 +876,29 @@ async def create_project(
     ``timeout_s`` bounds the create reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
     Once Create is clicked, a failure never reads as retryable: a lost or late reply is
     recovered from Flow's navigation to the new project, or is "outcome unknown" (#1037).
+    If only the rename was unconfirmed, a verified new project can keep its saved title.
     Leaves ``page`` on the new project, which is where every caller goes next."""
-    await page.goto(MIGRATED_ROOT_URL, wait_until="domcontentloaded", timeout=45_000)
-    await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    button = await _wait_anchor(
-        page,
-        NEW_PROJECT_BUTTON,
-        named="new-project button",
-        requested=MIGRATED_ROOT_URL,
-        at="migrated.create_project",
-        timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
-    )
+    try:
+        await _open_projects_page(page)
+        await MigratedComposer._dismiss_dialog(page)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        button = await _wait_anchor(
+            page,
+            NEW_PROJECT_BUTTON,
+            named="new-project button",
+            requested=MIGRATED_ROOT_URL,
+            at="migrated.create_project",
+            timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
+        )
+    except retryable_engine_errors() as exc:
+        if _is_target_closed(exc):
+            # Create has not been clicked, so there is no write to reconcile.
+            raise BrowserSessionClosedError(
+                "The browser closed before Flow's Create was clicked; no project was created.",
+                remediation_hint="Re-run the command.",
+                charged="no",
+                retryable=True,
+            ) from exc
+        raise
     before = str(page.url)
     deadline = time.monotonic() + timeout_s
     try:
@@ -822,37 +910,17 @@ async def create_project(
             write=True,
         )
     except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
-        # Create was clicked, so Flow may have made the project. The response event
-        # precedes Angular's navigation on a successful create: observe that navigation,
-        # never click Create a second time.
-        unknown = _write_outcome_unknown(
-            original_error,
-            CREATE_PROJECT_RPC,
-            "Create was already clicked, so Flow may have made this project. Open "
-            "https://flow.google.com/ and look for the newest project (it may still carry "
-            "Flow's default name) before re-running: a re-run makes a second project. "
-            "If it is there, pass its id with --project <id>.",
-        )
-        try:
-            await page.wait_for_url(
-                lambda url: _navigated_project_id(str(url), before) is not None,
-                timeout=int(max(deadline - time.monotonic(), NAVIGATION_GRACE_S) * 1000),
-            )
-        except Exception:  # noqa: BLE001 - no verified project means uncertain outcome
-            raise unknown from original_error
-        created_id = _navigated_project_id(str(page.url), before)
-        if created_id is None:
-            raise unknown from original_error
-        try:
-            persisted_title, _ = await _project_snapshot(page, created_id)
-        except Exception:  # noqa: BLE001 - no verified project means no recovery
-            raise unknown from original_error
-        payload = [created_id, [persisted_title]]
-        log.info(
-            "migrated.project_create_recovered",
-            project_id=created_id,
-            after=type(original_error).__name__,
-        )
+        payload = await _recover_created_project(page, before, deadline, original_error)
+    except retryable_engine_errors() as exc:
+        if not _is_target_closed(exc):
+            raise
+        # The click may have reached Flow before Playwright lost the target.
+        raise RpcResponseUnavailableError(
+            detail="The browser closed during the project create attempt.",
+            route=f"batchexecute:{CREATE_PROJECT_RPC}",
+            remediation_hint=_CREATE_RECOVERY_HINT,
+            charged="no",
+        ) from exc
     reply = _as_list_any(payload)
     project_id: object = reply[0] if reply else None
     if not isinstance(project_id, str) or not UUID_RE.fullmatch(project_id):
@@ -864,18 +932,186 @@ async def create_project(
     names = _as_list_any(reply[1]) if len(reply) > 1 else []
     created: object = names[0] if names else None
     if title and created != title:
-        await rename_project(page, project_id, title, timeout_s=timeout_s)
-        created = title
-    return ProjectInfo(project_id=project_id, title=str(created or ""))
+        try:
+            created = await rename_project(
+                page, project_id, title, timeout_s=timeout_s, allow_saved_title=True
+            )
+        except retryable_engine_errors() as exc:
+            # The project exists: a retry would create a second one, so always reconcile.
+            closed = _is_target_closed(exc)
+            raise RpcResponseUnavailableError(
+                detail=(
+                    "Flow created the project before the browser closed during rename."
+                    if closed
+                    else "Flow created the project, then the browser failed during rename "
+                    f"({type(exc).__name__})."
+                ),
+                route=f"batchexecute:{RENAME_PROJECT_RPC}",
+                remediation_hint=f"Reuse the existing project with --project {project_id}.",
+                charged="no",
+            ) from exc
+    return ProjectInfo(
+        project_id=project_id,
+        title=str(created or ""),
+        title_unconfirmed=bool(title and created != title),
+    )
+
+
+def _require_rename_page(page: Page, target: str, project_id: str) -> None:
+    if not is_at(page.url, target):
+        raise WireFormatError(
+            detail="Flow left the requested project before its title could be saved.",
+            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+            charged="no",
+            remediation_hint=f"Check the title at {target} and reuse --project {project_id}.",
+        )
+
+
+async def _recover_rename(
+    page: Page,
+    project_id: str,
+    title: str,
+    original_error: RpcResponseUnavailableError | TransportTimeoutError,
+    *,
+    allow_saved_title: bool,
+) -> str:
+    """Settle a lost rename reply by reading the saved title back (#992, #1037, #1784).
+
+    Returns the saved title: the requested one, or, when ``allow_saved_title``, the one Flow
+    kept. Anything unproven raises the outcome-unknown error."""
+    target = MIGRATED_PROJECT_URL.format(project_id=project_id)
+    unknown = _write_outcome_unknown(
+        original_error,
+        RENAME_PROJECT_RPC,
+        f"The rename was not confirmed. Check the title at {target} "
+        f"and reuse the project with --project {project_id}.",
+    )
+    try:
+        persisted_title, _ = await _project_snapshot(page, project_id)
+    except Exception:  # noqa: BLE001 - no readback means the outcome stays unknown
+        raise unknown from original_error
+    project_page_unavailable = allow_saved_title and (
+        page.is_closed() or not is_at(page.url, target)
+    )
+    title_unconfirmed = persisted_title != title
+    if project_page_unavailable or (
+        title_unconfirmed and (not allow_saved_title or not persisted_title.strip())
+    ):
+        raise unknown from original_error
+    if title_unconfirmed:
+        log.warning(
+            "migrated.project_title_unconfirmed",
+            project_id=project_id,
+            message="The new project is available under its saved title.",
+        )
+    else:
+        log.info(
+            "migrated.project_rename_recovered",
+            project_id=project_id,
+            after=type(original_error).__name__,
+        )
+    return persisted_title
+
+
+async def _confirmed_echo(page: Page, project_id: str, echoed: object, title: str) -> str:
+    """The title a rename reply names; another than ``title`` only once a readback agrees (#1804).
+
+    An empty or non-string echo, or another title the saved one does not confirm, is a
+    wire-format error."""
+    mismatch = WireFormatError(
+        detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
+        route=f"batchexecute:{RENAME_PROJECT_RPC}",
+    )
+    if not isinstance(echoed, str) or not echoed.strip():
+        raise mismatch
+    if echoed == title:
+        return title
+    try:
+        saved_title, _ = await _project_snapshot(page, project_id)
+    except Exception as exc:  # noqa: BLE001 - an unconfirmed echo stays a wire-format error
+        raise mismatch from exc
+    if saved_title != echoed:
+        raise mismatch
+    return echoed
+
+
+#: Fill + Enter attempts when Flow discards the typed title before the Enter (#1867).
+RENAME_ATTEMPTS = 3
+#: How long an Enter may take to send o8DA4 before the edit counts as discarded (#1867).
+RENAME_SEND_WINDOW_S = 2.0
+
+
+async def _request_left(sent: SubmitWatch) -> bool:
+    """Did the watched request leave the page within :data:`RENAME_SEND_WINDOW_S`?"""
+    deadline = time.monotonic() + RENAME_SEND_WINDOW_S
+    while not sent.seen() and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
+    return sent.seen()
+
+
+async def _type_title(page: Page, field: Any, title: str, project_id: str) -> None:
+    """Fill and Enter the title until an o8DA4 request leaves the page (#1867).
+
+    A reverted edit sends nothing, so it is typed again; once a request has left it never
+    is. No request after every attempt raises, so the caller reads the outcome back."""
+    target = MIGRATED_PROJECT_URL.format(project_id=project_id)
+    try:
+        with SubmitWatch(page, frozenset((RENAME_PROJECT_RPC,))) as sent:
+            for attempt in range(1, RENAME_ATTEMPTS + 1):
+                if attempt > 1:  # the promo that took focus may still be up
+                    if sent.seen():  # a late send: never write twice
+                        return
+                    promo = page.locator(PROMO_DIALOG_CLOSE).first
+                    if await promo.count():
+                        await _close_promo(promo)
+                _require_rename_page(page, target, project_id)
+                await field.fill(title, timeout=15_000)
+                _require_rename_page(page, target, project_id)
+                await field.press("Enter", timeout=15_000)
+                if await _request_left(sent):
+                    return  # the reply, or its loss, settles the rename from here
+                # #1867: focus left the field between fill and Enter (the promo or its
+                # close), Flow reverted the edit and Enter sent no o8DA4.
+                log.info(
+                    "migrated.project_title_edit_discarded",
+                    project_id=project_id,
+                    attempt=attempt,
+                )
+        # Nothing was sent, so no reply can come: settle by readback now, not in 120 s.
+        raise RpcResponseUnavailableError(
+            detail=(
+                f"{RENAME_PROJECT_RPC} request sent: no after {RENAME_ATTEMPTS} attempts; "
+                f"Flow reverted the typed title each time on {safe_page_url(page.url)}"
+            ),
+            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+            charged="no",
+        )
+    except PlaywrightTimeoutError as e:
+        raise UiSelectorDriftError(
+            detail=(
+                f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
+                f"visible but did not accept the new title on {safe_page_url(page.url)} "
+                "(host=migrated)"
+            ),
+        ) from e
 
 
 async def rename_project(
-    page: Page, project_id: str, title: str, *, timeout_s: float = PAGE_RPC_TIMEOUT_S
-) -> None:
+    page: Page,
+    project_id: str,
+    title: str,
+    *,
+    timeout_s: float = PAGE_RPC_TIMEOUT_S,
+    allow_saved_title: bool = False,
+) -> str:
     """Rename a project through its header title on flow.google.com.
 
     ``timeout_s`` bounds the rename reply; the selector wait stays at ``ANCHOR_TIMEOUT_S``.
-    A lost or late reply is settled by reading the saved title back (#992, #1037)."""
+    A lost or late reply is settled by reading the saved title back (#992, #1037).
+    Only creation may keep the saved title instead of confirming the requested name after a
+    lost reply. Returns the title Flow's reply names, which is ``title`` unless Flow kept
+    another and the saved title reads back the same (#1804); an empty or missing echo, or one
+    the readback does not confirm, is a wire-format error."""
     target = MIGRATED_PROJECT_URL.format(project_id=project_id)
     if not is_at(getattr(page, "url", ""), target):
         await page.goto(target, wait_until="domcontentloaded", timeout=45_000)
@@ -888,56 +1124,42 @@ async def rename_project(
         at="migrated.rename_project",
         timeout_s=min(timeout_s, ANCHOR_TIMEOUT_S),
     )
+    _require_rename_page(page, target, project_id)
 
-    if await field.input_value() == title:
-        persisted_title, _ = await _project_snapshot(page, project_id)
-        if persisted_title == title:
-            log.info("migrated.project_title_unchanged", project_id=project_id)
-            return
-
-    async def submit() -> None:
-        try:
-            await field.fill(title, timeout=15_000)
-            await field.press("Enter", timeout=15_000)
-        except PlaywrightTimeoutError as e:
-            raise UiSelectorDriftError(
-                detail=(
-                    f"migrated host: the project title input ({PROJECT_TITLE_INPUT}) was "
-                    f"visible but did not accept the new title on {safe_page_url(page.url)} "
-                    "(host=migrated)"
-                ),
-            ) from e
+    if (
+        await field.input_value() == title
+        and (await _project_snapshot(page, project_id))[0] == title
+    ):
+        _require_rename_page(page, target, project_id)
+        log.info("migrated.project_title_unchanged", project_id=project_id)
+        return title
 
     try:
-        payload = await rpc_reply(page, RENAME_PROJECT_RPC, submit, timeout_s=timeout_s, write=True)
-    except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
-        unknown = _write_outcome_unknown(
-            original_error,
+        payload = await rpc_reply(
+            page,
             RENAME_PROJECT_RPC,
-            f"The rename was sent but not confirmed. Project {project_id} exists; open it "
-            "on https://flow.google.com/ to check its title, and reuse it with "
-            f"--project {project_id} rather than creating another.",
+            lambda: _type_title(page, field, title, project_id),
+            timeout_s=timeout_s,
+            write=True,
         )
-        try:
-            persisted_title, _ = await _project_snapshot(page, project_id)
-        except Exception:  # noqa: BLE001 - no readback means the outcome stays unknown
-            raise unknown from original_error
-        if persisted_title != title:
-            raise unknown from original_error
-        payload = [persisted_title]
-        log.info(
-            "migrated.project_rename_recovered",
-            project_id=project_id,
-            after=type(original_error).__name__,
+    except (RpcResponseUnavailableError, TransportTimeoutError) as original_error:
+        saved = await _recover_rename(
+            page, project_id, title, original_error, allow_saved_title=allow_saved_title
         )
+        if saved != title:
+            return saved
+        payload = [saved]
     echo = _as_list_any(payload)
-    echoed: object = echo[0] if echo else None
-    if echoed != title:
-        raise WireFormatError(
-            detail=f"{RENAME_PROJECT_RPC} echoed title {echoed!r}, expected {title!r}",
-            route=f"batchexecute:{RENAME_PROJECT_RPC}",
+    echoed = await _confirmed_echo(page, project_id, echo[0] if echo else None, title)
+    if echoed != title:  # #1804: the caller reports the title Flow kept
+        log.warning(
+            "migrated.project_title_unconfirmed",
+            project_id=project_id,
+            message="Flow echoed another title for the rename.",
         )
+        return echoed
     log.info("migrated.project_renamed", project_id=project_id)
+    return title
 
 
 #: The app's own balance read: no arguments, fired on every load of the app (#795).
@@ -983,9 +1205,11 @@ async def read_credits(page: Page, *, timeout_s: float = 30.0) -> CreditsInfo:
                     "--browser chrome --profile <name>`. If it reports you are signed in, "
                     "Google may want the account to confirm its identity, which `gflow auth "
                     "login` cannot clear: open Chrome by hand on the profile directory "
-                    '(chrome --user-data-dir="<profile dir>" https://flow.google.com/), click '
-                    "through, finish Google's \"Confirm it's you\", wait for the app, close "
-                    "Chrome and re-run. See KNOWN_ISSUES."
+                    '(chrome --user-data-dir="<profile dir>" --password-store=basic '
+                    "https://flow.google.com/ on Linux, adding --use-mock-keychain on macOS "
+                    "so Chrome reads gflow's saved sign-in, #222, #1787; Chrome ignores both "
+                    "on Windows), click through, finish Google's \"Confirm it's you\", wait "
+                    "for the app, close Chrome and re-run. See KNOWN_ISSUES."
                 ),
                 retryable=False,
                 charged="no",  # a balance read spends nothing

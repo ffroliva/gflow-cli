@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
+from gflow_cli.errors import ReferenceNotFoundError
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -241,3 +244,32 @@ def test_abandoned_row_is_not_returned(tmp_path: Path) -> None:
         assert repo.find_incomplete_character("P1", "Ana") is None
         row = store.conn.execute("SELECT status FROM operations WHERE id = ?", (row_id,)).fetchone()
         assert row["status"] == "failed"
+
+
+def test_abandon_redacts_reference_error_detail(tmp_path: Path) -> None:
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        recorder = OperationRecorder(DataRepository(store), prompt_mode="redacted")
+        row_id = _start(recorder, tmp_path, project_id="P1", entity_id="ent-001", name="Ana")
+        recorder.record_character_abandoned(row_id=row_id, exc=ReferenceNotFoundError("Silver Fox"))
+        (row,) = store.conn.execute("SELECT error_detail FROM operations WHERE status='failed'")
+        assert row["error_detail"].startswith("sha256:")
+        assert "Silver Fox" not in "\n".join(store.conn.iterdump())
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [" Ana\t", " Ana ", "　Ana\x0b", "\x0cAna "],
+    ids=["space-tab", "nbsp", "ideographic-vt", "ff-space"],
+)
+def test_finds_a_row_stored_with_the_name_unstripped(tmp_path: Path, stored: str) -> None:
+    """A row started before #1808 kept the name as typed; the saga now looks it up with
+    str.strip(), and must still resume it rather than create and generate a second one."""
+    with DataStore.open(tmp_path / "gflow.db") as store:
+        repo = DataRepository(store)
+        recorder = OperationRecorder(repo, prompt_mode="store")
+
+        _start(recorder, tmp_path, project_id="P1", entity_id="ent-pad", name=stored)
+
+        result = repo.find_incomplete_character("P1", "Ana")
+        assert result is not None
+        assert result["entity_id"] == "ent-pad"

@@ -323,7 +323,7 @@ STAGE_TIMEOUT_SHOT_S = 15.0
 # `playwright` constraint in pyproject.toml (asserted by
 # tests/test_playwright_pin.py). Surfaced in the stall error because an
 # out-of-range playwright is the known cause of that stall.
-PINNED_PLAYWRIGHT = "1.65.2"
+PINNED_PLAYWRIGHT = "1.65.3"
 SUPPORTED_PLAYWRIGHT_RANGE = ">=1.65.2,<1.66.0"
 
 
@@ -632,12 +632,12 @@ def zip_entity_refs(
     """Pair character entity ids with display names for the Personagens picker.
 
     Tiles are addressed by id (``data-tile-id="fe_id_<id>"``); the name is only a
-    human label for logs/error screenshots. When fewer names than ids are given,
-    the id stands in as its own name so the pairing never drops an entity. Shared
+    human label for logs/error screenshots. For a missing or empty name, the id
+    stands in as its own name so the pairing never drops an entity. Shared
     by the image (`ui_automation`) and video (R2V) entity-attach paths.
     """
     names = list(entity_names)
-    return [(eid, names[i] if i < len(names) else eid) for i, eid in enumerate(entity_ids)]
+    return [(eid, (names[i] or eid) if i < len(names) else eid) for i, eid in enumerate(entity_ids)]
 
 
 # The editor SPA's ready anchor — the Slate prompt textbox. The /project/ URL

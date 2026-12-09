@@ -20,8 +20,8 @@ A tool is invoked uniformly in two ways:
 - **Standalone** — `gflow tools run <name> "<input>"` runs the transform and prints the result
   (pipeable). No generation, no credits.
 - **Inline on a generation command** — `--tool/-t <name>[:k=v]` (repeatable) on `image t2i` /
-  `i2i` / `batch`, `video t2v` / `i2v` / `r2v` / `chain`. The tool is applied as
-  **pre-processing**, before the prompt reaches the transport.
+  `i2i` / `generate` / `batch`, `video t2v` / `i2v` / `r2v` / `generate` / `chain` / `edit`. The
+  tool is applied as **pre-processing**, before the prompt reaches the transport.
 
 Tools are **pure prompt transforms** today: they read a prompt and return a (possibly rewritten)
 prompt. The richer `Tool.apply(ctx) → outcome` dispatch framework (workflow tools beyond prompt
@@ -70,7 +70,7 @@ Styles: cinema (image), product (image), portrait (image), editorial (image), ui
 
 `--json` emits the full spec.
 
-### `gflow tools run <name> "<input>" [--style <mode>] [--json]`
+### `gflow tools run <name> "<input>" [--style <mode>] [--panels N] [--json]`
 
 Run a tool standalone. Useful for previewing an expansion, scripting, or piping into another
 command:
@@ -87,9 +87,46 @@ $ gflow tools run creative-director "a cat" --json
 any style. (Gating happens only on the real generation commands, where the command knows whether
 it is producing an image or a video — see §4.)
 
-The JSON shape is `{name, original, expanded, was_expanded}`. `was_expanded` is `false` when the
-tool left the prompt unchanged (e.g. no endpoint configured, network fault — tools are **never fatal**,
-see §6).
+The JSON shape is `{name, original, expanded, was_expanded}`. A successful `tools run` always
+reports `was_expanded: true`: when the tool cannot expand the prompt, standalone `tools run` fails
+instead of printing the original text. An inline `--tool` on a generation command is different —
+there the prompt is sent unchanged with a warning, because tools are **never fatal** (see §6).
+
+Standalone `tools run` reports an unconfigured LLM as `ConfigurationError` (exit 11) with the
+settings to configure. Network, HTTP and timeout failures are `NetworkError` (exit 6). The call
+never reaches Flow, so the error always carries `charged: no`. Its `next_action` is `fix_input`
+when the LLM endpoint refuses the request (a bad key, an unserved model: HTTP 4xx other than 408
+and 429) or cuts off the reply at its output token limit (`finish_reason: length` or
+`max_tokens`), and `retry` for a timeout, a connection fault, HTTP 408, 429 or 5xx. A reply
+cut off at the token limit never reports partial text as `was_expanded: true`.
+
+### Camera position and movement per shot
+
+Two built-in tools instruct the model to state the camera explicitly, so the result can be
+blocked in a previs tool or handed to a video model as a shot contract:
+
+- **`creative-director`** — for a video target the rewrite names the camera position, angle,
+  framing, lens, movement with its speed and direction (or "locked off"), and focus. See
+  [PROMPT_EXPANSION.md §3](PROMPT_EXPANSION.md#3-the-five-component-formula).
+- **`storyboard`** — every panel names its framing, camera position and angle, lens, and what
+  the take emphasizes; for a video target it also names the movement and speed (or "locked
+  off") and the duration in seconds, and for an image target it leaves movement and duration
+  out. Consecutive panels differ in shot scale or angle so the cut reads as a cut, and screen
+  direction is kept across panels. The output is plain paragraphs separated by a blank line,
+  with no labels. The template asks for 4 panels by default. To request an exact count from
+  1 to 20, use `--tool storyboard:panels=N` during generation or
+  `gflow tools run storyboard "chase" --panels N` for a standalone rewrite. In an MCP
+  generation request, pass `{"name": "storyboard", "options": {"panels": "6"}}` in the
+  `tools` array to ask the model for six panels.
+
+The target comes from the command: `gflow video …` sends `Target medium: video` and
+`gflow image …` sends `Target medium: image`. `gflow tools run` has no target, so the model
+applies a video camera contract only when the prompt itself is for a video clip or shot.
+
+The target line is a bare label added to every tool's instruction when the command has a target;
+it asks for nothing by itself. The camera rules, and what each target changes, are the
+`system_template` of each tool's TOML under `src/gflow_cli/tools/builtin/`;
+`tests/tools/test_builtin_camera_contract.py` pins them.
 
 ---
 
@@ -120,11 +157,16 @@ Where it is wired:
 |---|---|---|
 | `image t2i` | image | Single prompt **and** multi-prompt (`--prompts-file` / `--stdin`) batch; applied per item on batch. |
 | `image i2i` | image | Applied to the resolved prompt. |
+| `image generate` (`gen`) | image | Resolves to `image t2i` or `image i2i` and forwards `--tool`. |
 | `image batch` | image | Manifest rows expanded per row; unknown tool/style fails fast pre-network. |
 | `video t2v` | video | |
 | `video i2v` | video | Applied to the resolved prompt. |
 | `video r2v` | video | |
-| `video chain` | video | Applied **per link**, *after* the dry-run / cost-confirmation gate — a rejected or `--dry-run` chain spends nothing and makes no LLM calls. |
+| `video generate` (`gen`) | video | Resolves to `video t2v`, `video i2v` or `video r2v` and forwards `--tool`. |
+| `video edit` | video | Applied to the edit prompt before submitting. |
+| `video chain` | video | `--tool` specs are validated while options are parsed (including `--dry-run`); LLM calls happen **per link** *after* the dry-run / cost-confirmation gate — a rejected or `--dry-run` chain spends nothing and makes no LLM calls. |
+
+On every generation command above, `--tool` specs are validated **while Click parses options** — before any profile, project, or browser is opened (exit 2 for an unknown tool, option, style, or incompatible category; exit 11 for a malformed user tool file), including under `video chain --dry-run`.
 
 On multi-item paths (batch, chain), the tool runs **once per prompt/link, sequentially** — so a
 50-prompt batch with `--tool creative-director` is up to 50 sequential LLM calls. Each call is
@@ -202,9 +244,11 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 
 [`src/gflow_cli/tools/runtime.py`](../src/gflow_cli/tools/runtime.py):
 
-1. **`build_instruction(config, style, category)`** — starts from `config.system_template`,
-   appends the selected domain's `vocabulary` (if any, gated by `category`), then appends the
-   `"\n\nUser prompt: "` marker **exactly once**. An unknown style is ignored with a
+1. **`build_instruction(config, style, category, *, panels=None)`** — starts from `config.system_template`,
+   appends the bare label `Target medium: image.` or `Target medium: video.` when a category is
+   given, then appends the selected domain's `vocabulary` (if any, gated by `category`).
+   An explicit panel count adds an exact-count instruction before the final
+   `"\n\nUser prompt: "` marker. An unknown style is ignored with a
    `tool_unknown_style` warning (never fatal).
 2. **`apply_tool(spec, prompt, options, *, category, expander)`** — builds the instruction, calls
    the prompt rewriter (the Gemini-backed `PromptExpander`), and returns a frozen
@@ -212,10 +256,11 @@ A tool is a single TOML file validated into a Pydantic `ToolSpec`
 3. If the prompt was rewritten, **`strip_banned_keywords`** removes any banned terms (using the
    tool's own `banned_keywords` list) and logs `tool_banned_keywords_stripped`.
 
-**Never fatal.** Missing API key, a rate limit, a network error, an empty or quote-only response —
-any of these degrades gracefully to the original prompt (`was_expanded=False`). A tool can never
-abort a generation. See [PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract) for the
-Creative Director specifics.
+**Generation fallback.** Missing API key, a rate limit, a network error, a reply cut off at the
+output token limit, an empty or quote-only response degrades to the original prompt
+(`was_expanded=False`) and emits a stderr warning; an MCP generation reply includes a `prompt_tool_fallback` warning. A tool failure does not abort a
+generation. `gflow tools run` reports a typed error because expansion is its only job. See
+[PROMPT_EXPANSION.md §6](PROMPT_EXPANSION.md#6-never-fatal-contract).
 
 ---
 
@@ -260,23 +305,36 @@ analogue of Flow's Tools menu.)
 Per AGENTS.md §61 (CLI ↔ MCP parity), the tools surface is mirrored on the MCP server
 ([`src/gflow_cli/mcp/`](../src/gflow_cli/mcp/)):
 
-- **`gflow_list_tools`** — mirrors `gflow tools list`; returns `[{name, title, description,
-  category}, …]`.
-- **`tools` array parameter** on `gflow_generate_image` and `gflow_generate_video` — a list of
+- **`gflow_list_tools`** — mirrors `gflow tools list`, and carries the styles `gflow tools show`
+  prints; returns
+  `[{name, title, description, category, options, styles, requires_env}, …]`, where `options`
+  lists the option keys, each style is `{name, category}`, and `requires_env` lists the
+  settings the tool names, as `gflow tools list --json` does. An LLM endpoint is configured by
+  `GFLOW_CLI_LLM_API_KEY` or by a non-default `GFLOW_CLI_LLM_BASE_URL` alone (a keyless local gateway); a tool
+  that needs one hands back the original prompt unchanged when neither is set.
+- **`tools` array parameter** on `gflow_generate_image`, `gflow_generate_video` and
+  `gflow_edit_video` — a list of
   `{"name": str, "options": dict}` objects, e.g.
   `[{"name": "creative-director", "options": {"style": "cinema"}}]`. The §61 parity test asserts
   the **container** `tools` param exists on both surfaces, so symmetry stays fixed as tools accrue
   (no per-tool flag sprawl).
 
-The MCP `list[dict]` form is validated and adapted to the CLI `--tool name[:k=v]` form by
-`tool_specs_from_invocations` ([`invocation.py`](../src/gflow_cli/tools/invocation.py)) — e.g.
-`{"name": "creative-director", "options": {"style": "cinema"}}` → `"creative-director:style=cinema"`.
-Malformed entries return a structured `{"status": "invalid_tools", ...}` error to the agent rather
-than raising.
+MCP validates each entry before queuing the job. For example, a `storyboard` entry with
+`"options": {"panels": "6"}` becomes `storyboard:panels=6`. The worker applies it through
+the same prompt-rewrite path as the CLI. An invalid panel count, or a tool, option or
+style that does not exist for the generation category, returns
+`{"status": "invalid_tools", ...}` (`bad-parameter`, `charged: no`, `next_action: fix_input`)
+before the task is queued, as the CLI refuses it with exit 2. So does an option value that
+contains `,`, an option name that is empty or contains `,` or `=`, or a name or value that
+starts or ends with a space: the `name:key=value,...` spec could not carry it unchanged (#1841). The reply names the item's
+index, never the agent's own text. See [MCP.md](MCP.md).
 
-> **Note:** MCP generation tools are currently scaffolding (`status: pending`) — tool validation
-> and adaptation work end-to-end, but the generation call itself is wired through the forthcoming
-> daemon, not yet executed in-process. See [MCP.md](MCP.md).
+The worker checks a task's specs again when it claims it, before any browser or project, so a
+task queued before these checks cannot run with a spec that does not resolve: it fails as
+`bad-parameter` with `charged: no` and `next_action: fix_input`, and a malformed tool file fails
+it as a configuration error, exit 11 (#1840). Once user tool files have loaded, a server
+process keeps them, so a later change to `<home>/tools/` takes effect when `gflow mcp run` or
+`gflow serve` restarts.
 
 ### Relationship to the `expand_prompt` MCP *prompt*
 

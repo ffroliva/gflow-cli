@@ -33,7 +33,14 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit
 
 from dotenv import dotenv_values
-from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from gflow_cli import paths
@@ -81,8 +88,8 @@ def warn_if_removed_gemini_key_set(env: Mapping[str, str] | None = None) -> bool
         "The prompt tools now use any OpenAI-compatible endpoint: set "
         "GFLOW_CLI_LLM_API_KEY (your existing Google key still works against the "
         "default endpoint), and optionally GFLOW_CLI_LLM_BASE_URL / "
-        "GFLOW_CLI_LLM_MODEL. Until you do, --tool silently leaves prompts "
-        "unchanged. See docs/CONFIGURATION.md.",
+        "GFLOW_CLI_LLM_MODEL. Until you do, generation --tool calls use the original "
+        "prompt with a warning. See docs/CONFIGURATION.md.",
         DeprecationWarning,
         stacklevel=2,
     )
@@ -93,6 +100,11 @@ def reset_removed_gemini_key_notice() -> None:
     """Test seam — clears the warn-once latch (mirrors :func:`reset_settings`)."""
     global _removed_gemini_key_notified
     _removed_gemini_key_notified = False
+
+
+#: ``GFLOW_CLI_*`` name -> the legacy ``FLOW_CLI_*`` variable it was copied from, so a
+#: message can name the variable the shell actually holds.
+PROMOTED_LEGACY: dict[str, str] = {}
 
 
 def _migrate_legacy_env() -> None:
@@ -106,6 +118,7 @@ def _migrate_legacy_env() -> None:
         new_key = _NEW_ENV_PREFIX + key[len(_LEGACY_ENV_PREFIX) :]
         if new_key not in os.environ:
             os.environ[new_key] = os.environ[key]
+            PROMOTED_LEGACY[new_key] = key
             promoted.append(key)
     if promoted:
         warnings.warn(
@@ -123,13 +136,21 @@ _HOME_KEY = (_NEW_ENV_PREFIX + "HOME").lower()  # matched case-insensitively
 
 
 def _home_key_value(mapping: Mapping[str, str | None]) -> Path | None:
-    """Non-empty ``GFLOW_CLI_HOME`` from ``mapping``, matched case-insensitively
-    (mirrors the env source's ``case_sensitive=False``); empty string = unset.
+    """Resolved home if ``GFLOW_CLI_HOME`` appears in ``mapping``, matched
+    case-insensitively (mirrors the env source's ``case_sensitive=False``).
+
+    An empty or blank value resolves to the platform default home and still
+    beats lower-precedence sources; ``None`` means the key is absent.
     """
+    found = False
+    raw = ""
     for key, value in mapping.items():
-        if key.lower() == _HOME_KEY and value and value.strip():
-            return Path(value)
-    return None
+        if key.lower() == _HOME_KEY and value is not None:
+            found = True
+            raw = value
+    if not found:
+        return None
+    return Path(raw) if raw.strip() else paths.default_home()
 
 
 def _resolve_home() -> Path:
@@ -144,12 +165,27 @@ def _resolve_home() -> Path:
     if from_env is not None:
         return from_env
     try:
-        from_cwd_env = _home_key_value(dotenv_values(".env"))
+        from_cwd_env = _home_key_value(dotenv_values(".env", encoding="utf-8"))
     except OSError:
         from_cwd_env = None
     if from_cwd_env is not None:
         return from_cwd_env
     return paths.default_home()
+
+
+def resolve_browser_visibility_alias(data: dict[str, object]) -> dict[str, object]:
+    """Settings' raw values with the deprecated ``headless`` read as ``browser_visibility``.
+
+    Runs before field validation, so ``headless`` reaches its field as a boolean whatever
+    text it held; ``gflow config`` applies the same rewrite when it checks one value.
+    """
+    raw = dict(data)
+    if "browser_visibility" not in raw and "headless" in raw:
+        # false was the old .env.template default, so it keeps the auto default (#1371)
+        raw["browser_visibility"] = "headless" if _truthy(raw["headless"]) else "auto"
+    if "browser_visibility" in raw:
+        raw["headless"] = raw["browser_visibility"] == "headless"
+    return raw
 
 
 def _truthy(value: object) -> bool:
@@ -330,7 +366,9 @@ class Settings(BaseSettings):
         extra="ignore",
         # Applies to EVERY setting: no rejected value is echoed in ValidationError
         # text, because one can carry a secret (GFLOW_CLI_BROWSER_PROXY's password).
-        # The field name and message still say what is wrong.
+        # The field name and message still say what is wrong. gflow's own start-up
+        # error (config_store.describe_invalid) names the value from its source:
+        # masked for a secret, a URL's credentials hidden, other keys as written.
         hide_input_in_errors=True,
     )
 
@@ -340,27 +378,34 @@ class Settings(BaseSettings):
         # stock pydantic-settings. Hidden from type checkers so pyright keeps
         # the synthesized field-typed constructor.
         def __init__(self, **values: Any) -> None:
-            values.setdefault("_env_file", _env_files())
+            if "_env_file" not in values:
+                files = _env_files()
+                values["_env_file"] = files
+                if files:  # empty when a caller replaces `_env_files` to load no file
+                    # `<home>/.env` cannot relocate home (#1746): pin `home` to
+                    # the directory `_env_files()` resolved so Settings, profiles,
+                    # config.toml, the database, the .env files and telemetry agree.
+                    values.setdefault("home", Path(files[0]).parent)
             super().__init__(**values)
 
     # --- paths ------------------------------------------------------------
     home: Path = Field(
-        default_factory=paths.default_home,
+        default_factory=lambda: paths.default_home(),
         description="Root for profiles, config.toml, etc.",
     )
 
-    @field_validator("home", mode="before")
+    @field_validator("home", "output_dir", "db_path", "har_path", mode="before")
     @classmethod
-    def _empty_home_means_unset(cls, value: object) -> object:
-        """`GFLOW_CLI_HOME=` (set-but-empty, common in CI templates) means
-        "unset", not `Path('.')` — keeping the field coherent with
-        `_resolve_home()`, which treats empty the same way."""
-        if isinstance(value, str) and not value.strip():
-            return paths.default_home()
+    def _empty_path_means_unset(cls, value: object, info: ValidationInfo) -> object:
+        """An empty or blank path setting (e.g. ``GFLOW_CLI_DB_PATH=``, common
+        in CI templates) means "unset", never ``Path('.')`` (the working
+        directory) (#1746)."""
+        if isinstance(value, str) and not value.strip() and info.field_name:
+            return cls.model_fields[info.field_name].get_default(call_default_factory=True)
         return value
 
     output_dir: Path = Field(
-        default_factory=paths.default_output_dir,
+        default_factory=lambda: paths.default_output_dir(),
         description="Where generated assets land (local storage).",
     )
 
@@ -421,8 +466,9 @@ class Settings(BaseSettings):
     history_prompts: Literal["store", "redacted"] = Field(
         default="store",
         description=(
-            "Controls prompt persistence in the local DB. 'store' stores prompt text; "
-            "'redacted' stores only prompt_hash and prompt_redacted=1."
+            "Controls prompt and failure-detail persistence in the local DB. 'store' saves "
+            "prompt text and scrubbed diagnostics; 'redacted' stores prompt_hash, "
+            "prompt_redacted=1, and SHA-256 digests of persisted free-text error_detail."
         ),
     )
 
@@ -464,6 +510,14 @@ class Settings(BaseSettings):
             "prompt-tools LLM key. Override via GFLOW_CLI_GEMINI_TTS_API_KEY."
         ),
     )
+    elevenlabs_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias="ELEVENLABS_API_KEY",
+        description=(
+            "ElevenLabs API key for `gflow audio generate` sound generation. Read from "
+            "ELEVENLABS_API_KEY under that exact name; never logged or printed."
+        ),
+    )
     llm_model: str | None = Field(
         default=None,
         description=(
@@ -472,6 +526,12 @@ class Settings(BaseSettings):
             "A tool's TOML config.model pin takes precedence. "
             "Override via GFLOW_CLI_LLM_MODEL."
         ),
+    )
+    llm_timeout: float = Field(
+        default=20.0, gt=0, description="Per-attempt prompt-tool LLM timeout in seconds."
+    )
+    llm_max_total_seconds: float = Field(
+        default=60.0, gt=0, description="Total prompt-tool LLM retry budget in seconds."
     )
     transcribe_model: str = Field(
         default="whisper-1",
@@ -594,6 +654,13 @@ class Settings(BaseSettings):
             "Override via GFLOW_CLI_BROWSER_WINDOW_POSITION."
         ),
     )
+    locale: str = Field(
+        default="en-US",
+        description=(
+            "Locale of the generation browser (a BCP 47 tag such as 'pt-BR'). "
+            "Override via GFLOW_CLI_LOCALE."
+        ),
+    )
     browser_proxy: str | None = Field(
         default=None,
         description=(
@@ -669,13 +736,7 @@ class Settings(BaseSettings):
     def _resolve_browser_visibility_alias(cls, data: object) -> object:
         if not isinstance(data, dict):
             return data
-        raw = dict(cast("dict[str, object]", data))
-        if "browser_visibility" not in raw and "headless" in raw:
-            # false was the old .env.template default, so it keeps the auto default (#1371)
-            raw["browser_visibility"] = "headless" if _truthy(raw["headless"]) else "auto"
-        if "browser_visibility" in raw:
-            raw["headless"] = raw["browser_visibility"] == "headless"
-        return raw
+        return resolve_browser_visibility_alias(cast("dict[str, object]", data))
 
     browser_engine: BrowserEngine = Field(
         default=BrowserEngine.PLAYWRIGHT,
@@ -705,13 +766,33 @@ class Settings(BaseSettings):
     wire_reads: bool = Field(
         default_factory=lambda: sys.platform != "darwin",
         description=(
-            "Read the credit balance (nzlxg) and execute media trash/restore mutations (pGCYOe) "
+            "Read the credit balance (nzlxg), execute media trash/restore mutations (pGCYOe) "
+            "and run video upscale's token-free reads (as29s, QZasKb, jwpduf, Zzl0ze) "
             "directly from flow.google.com with the profile's saved cookies, without starting "
             "Chrome; a failure falls back to the browser execution, except Flow throttling "
-            "(HTTP 429/503) or RPC refusal, which is reported as an error. Skipped while "
+            "(HTTP 429/503) or RPC refusal, which is reported as an error; video upscale's "
+            "reads fall back on any failure, a throttle included. Skipped while "
             "any proxy is configured (GFLOW_CLI_BROWSER_PROXY, the environment, the OS). "
             "Default on, except on macOS (reading the cookies there can raise a Keychain "
             "prompt). Set GFLOW_CLI_WIRE_READS=0 to always use the browser."
+        ),
+    )
+    wire_writes: bool = Field(
+        default=False,
+        description=(
+            "Let a standalone `gflow project create` create the project directly on "
+            "flow.google.com (RPC jHPbke) with the profile's saved cookies, before any "
+            "browser starts (#1798). A stop before the request is sent (signed-out session, "
+            "unreadable cookie store, a configured proxy, a network error) or a definite "
+            "refusal (an HTTP 4xx other than 429, an RPC error whose codes are all 3, 7 or 16) "
+            "falls back to the browser create; a throttle (HTTP 429, RPC code 8) is reported "
+            "with no fallback; a reply lost after the send is reported for reconciliation and "
+            "never retried through the browser. Used only with the default direct_http "
+            "transport (not under GFLOW_CLI_TRANSPORT=ui_automation or an experimental "
+            "transport) and skipped under GFLOW_CLI_FLOW_HOST=labs.google. Other commands that "
+            "create a project keep the browser path. Default off on every platform: "
+            "GFLOW_CLI_WIRE_WRITES=1 turns it on. On macOS reading the cookies can raise a "
+            "Keychain prompt, as for GFLOW_CLI_WIRE_READS."
         ),
     )
     agent_confirm: Literal["account", "always", "never"] = Field(
@@ -831,6 +912,16 @@ class Settings(BaseSettings):
         le=65535,
         validation_alias=AliasChoices("GFLOW_CLI_DAEMON_PORT", "GFLOW_DAEMON_PORT"),
         description="Port for the FastAPI daemon server. Default is 8000.",
+    )
+
+    # --- MCP --------------------------------------------------------------
+    mcp_no_spend: str = Field(
+        default="",
+        validation_alias="GFLOW_MCP_NO_SPEND",
+        description=(
+            "No-spend MCP server (#496). Read through mcp.server.no_spend_active(), so a "
+            ".env file enables it like the process environment (#1700)."
+        ),
     )
 
     # --- derived path helpers --------------------------------------------

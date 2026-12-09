@@ -245,6 +245,33 @@ class TestSetup:
                 await t.teardown()
 
     @pytest.mark.asyncio
+    async def test_locale_set_in_a_dotenv_file_reaches_the_launch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1726: GFLOW_CLI_LOCALE in ./.env (not the environment) sets the browser locale."""
+        from gflow_cli.config import reset_settings
+
+        monkeypatch.delenv("GFLOW_CLI_LOCALE", raising=False)
+        cwd = tmp_path / "cwd"
+        cwd.mkdir()
+        (cwd / ".env").write_text("GFLOW_CLI_LOCALE=pt-BR\n", encoding="utf-8")
+        monkeypatch.chdir(cwd)
+        reset_settings()
+        t = UiAutomationTransport()
+        pw_cm, fake_pw = _make_fake_playwright(_make_fake_context(pages=[]))
+        with patch(
+            "gflow_cli.api.transports.ui_automation.async_playwright",
+            return_value=pw_cm,
+        ):
+            try:
+                await t.setup(tmp_path / "profile")
+                call_kwargs = fake_pw.chromium.launch_persistent_context.call_args.kwargs
+                assert call_kwargs.get("locale") == "pt-BR"
+            finally:
+                await t.teardown()
+                reset_settings()
+
+    @pytest.mark.asyncio
     async def test_own_context_acquires_and_releases_profile_lease(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2448,7 +2475,13 @@ class TestSelectorLocaleInvariance:
         """Every model entry in IMAGE_MODEL_OPTION_SELECTORS must be a non-empty tuple."""
         from gflow_cli.api.image import Model
 
-        for model in (Model.NARWHAL, Model.GEM_PIX_2, Model.HARBOR_SEAL, Model.IMAGEN_3_5):
+        for model in (
+            Model.NARWHAL,
+            Model.GEM_PIX_2,
+            Model.HARBOR_SEAL,
+            Model.BELUGA_THINKING_MED,
+            Model.IMAGEN_3_5,
+        ):
             sels = IMAGE_MODEL_OPTION_SELECTORS.get(model)
             assert sels is not None, f"Missing entry for {model!r}"
             assert isinstance(sels, tuple), f"Entry for {model!r} must be a tuple, got {type(sels)}"
@@ -2465,7 +2498,13 @@ class TestSelectorLocaleInvariance:
         """All image models must have selector entries."""
         from gflow_cli.api.image import Model
 
-        for model in (Model.NARWHAL, Model.GEM_PIX_2, Model.HARBOR_SEAL, Model.IMAGEN_3_5):
+        for model in (
+            Model.NARWHAL,
+            Model.GEM_PIX_2,
+            Model.HARBOR_SEAL,
+            Model.BELUGA_THINKING_MED,
+            Model.IMAGEN_3_5,
+        ):
             assert model in IMAGE_MODEL_OPTION_SELECTORS, (
                 f"{model!r} missing from IMAGE_MODEL_OPTION_SELECTORS"
             )

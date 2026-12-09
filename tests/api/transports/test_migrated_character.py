@@ -12,12 +12,19 @@ import copy
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from gflow_cli.api.character import VOICE_NAMES, voice_from_wire
+from gflow_cli.api.transports import migrated_character, migrated_composer
 from gflow_cli.api.transports.migrated_character import ProjectRead, parse_project_read
-from gflow_cli.errors import WireFormatError
+from gflow_cli.errors import (
+    RpcResponseUnavailableError,
+    TransportTimeoutError,
+    WireFormatError,
+    is_retryable,
+)
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "zzl0ze_reply.json"
 _PROJECT = "00000000-0000-4000-8000-000000000003"
@@ -34,6 +41,89 @@ def _read() -> ProjectRead:
     return parse_project_read(_payload())
 
 
+@pytest.mark.parametrize("error", [TransportTimeoutError, RpcResponseUnavailableError])
+async def test_trash_character_with_no_reply_requires_reconciliation(
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[TransportTimeoutError] | type[RpcResponseUnavailableError],
+) -> None:
+    page = Mock()
+    click = AsyncMock()
+    page.locator.return_value.click = click
+    monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
+
+    async def no_reply(_page, rpcid, action, *, timeout_s, write, accept):
+        assert rpcid == migrated_character.PATCH_RPC
+        assert write is True
+        await action()
+        raise error("missing reply")
+
+    monkeypatch.setattr(migrated_composer, "rpc_reply", no_reply)
+    with pytest.raises(RpcResponseUnavailableError) as exc:
+        await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+
+    click.assert_awaited_once_with()
+    assert not is_retryable(exc.value)
+    assert exc.value.to_problem_details()["next_action"] == "reconcile"
+    assert exc.value.to_problem_details()["charged"] == "no"
+    assert "Trash" in str(exc.value.remediation_hint)
+
+
+def _trash_with_reply(monkeypatch: pytest.MonkeyPatch, reply: object) -> Mock:
+    page = Mock()
+    page.locator.return_value.click = AsyncMock()
+    monkeypatch.setattr(migrated_character, "_open_editor", AsyncMock())
+    monkeypatch.setattr(migrated_composer, "rpc_reply", AsyncMock(return_value=reply))
+    return page
+
+
+async def test_trash_character_accepts_its_archive_echo_and_filters_other_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _trash_with_reply(monkeypatch, [[_PROJECT, _ENTITY, None, [1, "Zoro", [], None, True]]])
+    await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    accept = migrated_composer.rpc_reply.await_args.kwargs["accept"]  # type: ignore[attr-defined]
+    archived = [1, "Zoro", [], None, True]
+    assert accept([[_PROJECT, _ENTITY, None, archived]])
+    assert not accept([[_PROJECT, _PORTRAIT_WF, None, archived]])
+    assert not accept([[_BODY_WF, _ENTITY, None, archived]])
+    assert accept(["unparseable"])  # left to the drift check
+    assert accept([[_PROJECT, 7, None, archived]])  # a changed id shape is drift, not a wait
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        [_PROJECT, _ENTITY, None, [1, "Zoro", [], None, False]],
+        [_PROJECT, _ENTITY, None, [1, "Zoro"]],
+        [_PROJECT, _PORTRAIT_WF, None, [1, "Zoro", [], None, True]],
+        [_BODY_WF, _ENTITY, None, [1, "Zoro", [], None, True]],
+        [_PROJECT, _ENTITY, None, [2, "Zoro", [], None, True]],
+    ],
+    ids=["not-archived", "no-archive-slot", "other-entity", "other-project", "not-a-character"],
+)
+async def test_trash_character_refuses_an_echo_that_does_not_confirm_the_archive(
+    monkeypatch: pytest.MonkeyPatch, row: list[Any]
+) -> None:
+    page = _trash_with_reply(monkeypatch, [row])
+    with pytest.raises(WireFormatError, match="archived") as exc:
+        await migrated_character.trash_character(page, _PROJECT, _ENTITY)
+    assert not is_retryable(exc.value)
+    assert exc.value.to_problem_details()["next_action"] == "reconcile"
+    assert "Trash" in str(exc.value.remediation_hint)
+
+
+async def test_trash_character_types_a_browser_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+    from gflow_cli.errors import UiSelectorDriftError
+
+    monkeypatch.setattr(
+        migrated_character, "_open_editor", AsyncMock(side_effect=PlaywrightTimeoutError("x"))
+    )
+    with pytest.raises(UiSelectorDriftError, match="Trash"):
+        await migrated_character.trash_character(Mock(), _PROJECT, _ENTITY)
+
+
 class TestCharacters:
     def test_the_character_row_becomes_a_character(self) -> None:
         (char,) = _read().characters
@@ -42,6 +132,37 @@ class TestCharacters:
         assert char.display_name == "Personnage sans titre"
         assert char.workflow_ids == (_PORTRAIT_WF, _BODY_WF)
         assert char.personality == "soft"
+
+    @pytest.mark.parametrize(("flag", "listed"), [(True, False), (False, True)])
+    def test_project_read_uses_the_archived_flag(self, flag: bool, listed: bool) -> None:
+        payload = _payload()
+        info = payload[5][0][3]
+        info[3:] = [None, flag]
+        assert bool(parse_project_read(payload, project_id=_PROJECT).characters) is listed
+
+    def test_each_workflow_maps_to_its_own_primary_media_id(self) -> None:
+        """#1811: slot 1 items are ``[workflow id, _, _, [.., primary media id at 4], ..]``."""
+        media = _read().primary_media_ids
+        assert media[_PORTRAIT_WF] == "00000000-0000-4000-8000-000000000006"
+        assert media[_BODY_WF] == "00000000-0000-4000-8000-000000000002"
+
+    def test_a_media_id_that_is_not_a_uuid_is_left_out(self) -> None:
+        """A URL here would be fetched by ``download`` with the session's cookies."""
+        payload = _payload()
+        payload[1][0][3][4] = "https://example.invalid/x"
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
+    def test_an_item_without_a_media_id_is_left_out(self) -> None:
+        payload = _payload()
+        payload[1][0][3][4] = None
+        payload[1].append("not an item")
+        assert _BODY_WF not in parse_project_read(payload).primary_media_ids
+
+    def test_the_read_counts_every_slot_1_item(self) -> None:
+        """#1811: a listing at the measured page size may be capped; the count says so."""
+        payload = _payload()
+        payload[1].append("not an item")
+        assert parse_project_read(payload).item_count == len(payload[1])
 
     def test_the_voice_is_canonical_not_wire_case(self) -> None:
         (char,) = _read().characters
@@ -213,3 +334,32 @@ def test_character_doc_matches_zzl0ze_row_and_voice_layout() -> None:
     assert '[[null, "<wire id>"]]' in doc
     assert "voiceRefs[0][0]" not in doc
     assert "[entityId, projectId," not in doc
+
+
+async def test_a_reread_that_drifts_after_the_upload_still_warns_a_character_may_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1810: the project read is a free read only on its own. After the portrait upload
+    left the page with no reply, a drifting re-read must keep the reconcile warning."""
+
+    async def _sent_without_reply(
+        _page: object, _project: str, _portrait: Path, sent: set[str]
+    ) -> tuple[dict[str, Any], set[str]]:
+        sent.add(migrated_character.CREATE_RPC)
+        return {}, sent
+
+    async def _drifting_read(_page: object, _project: str) -> ProjectRead:
+        return parse_project_read(["bad"])
+
+    monkeypatch.setattr(migrated_character, "_create_attempt", _sent_without_reply)
+    monkeypatch.setattr(migrated_character, "read_project", _drifting_read)
+
+    with pytest.raises(WireFormatError) as exc:
+        await migrated_character._attempt_once(  # pyright: ignore[reportPrivateUsage]
+            Mock(url=""), "proj-1", Path("portrait.png"), set()
+        )
+
+    problem = exc.value.to_problem_details()
+    assert problem["charged"] == "maybe"
+    assert problem["next_action"] == "reconcile"
+    assert "may have created a character" in problem.get("remediation_hint", "")

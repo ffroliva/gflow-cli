@@ -368,6 +368,14 @@ def test_configuration_error_exit_code():
     assert _exit_code_for(err) == 11
 
 
+def test_configuration_error_default_remediation_names_a_real_command() -> None:
+    """#1726: the default hint named `gflow config list-transports`, which never existed."""
+    hint = ConfigurationError("bad").remediation_hint
+    assert "list-transports" not in hint, hint
+    assert "make_transport" not in hint, hint
+    assert "gflow config list --show-origin" in hint, hint
+
+
 def test_auth_missing_error_exit_code():
     err = AuthMissingError("SAPISID cookie missing in profile")
     assert _exit_code_for(err) == 8
@@ -602,6 +610,26 @@ def test_media_upload_rejected_error_exit_code_27():
     assert next(code for cls, code in EXIT_CODE_MAP.items() if isinstance(err, cls)) == 27
 
 
+def test_upload_consent_required_error_is_exit_46_and_asks_for_consent():
+    """#1496: the consent dialog is not a bad file. The subclass must resolve to 46
+    before its parent's 27 in the isinstance walk, and tell an agent to ask the owner."""
+    from gflow_cli.errors import (
+        MediaUploadRejectedError,
+        UploadConsentRequiredError,
+        is_retryable,
+        legacy_exit_code_for,
+    )
+
+    err = UploadConsentRequiredError(detail="consent dialog")
+    assert isinstance(err, MediaUploadRejectedError)
+    assert legacy_exit_code_for(err) == 46
+    problem = err.to_problem_details()
+    assert problem["next_action"] == "consent"
+    assert is_retryable(err) is False
+    assert problem["charged"] == "no"
+    assert problem["type"].endswith("/upload-consent-required")
+
+
 def test_mention_index_unavailable_error_exit_code_29():
     """Task B1: an @mention was present but its catalog source (character or
     media) failed to load. Distinct exit code 29 lets callers branch on 'the
@@ -804,6 +832,64 @@ def test_nothing_submitted_withholds_the_claim_once_a_submit_left() -> None:
     assert info.value.charged == "maybe"
 
 
+def test_free_read_turns_a_reconcile_into_an_uncharged_retry_1810() -> None:
+    from gflow_cli.errors import free_read
+    from gflow_cli.json_output import error_payload
+
+    with pytest.raises(WireFormatError) as info, free_read():
+        raise WireFormatError(detail="not an MP4")
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    assert error_payload(info.value)["error"]["retryable"] is True
+    # The class default speaks of payloads and prompts; a free read re-runs.
+    assert "simpler prompt" not in info.value.remediation_hint
+    assert "Re-run" in info.value.remediation_hint
+
+
+def test_free_read_retries_an_error_a_site_turned_non_retryable_1810() -> None:
+    """``reconcile`` there comes from the flag, not the class: still a charge-free retry."""
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(TransportTimeoutError) as info, free_read():
+        raise TransportTimeoutError(detail="read timed out", retryable=False)
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", "retry")
+    # A timeout carries no discovery payload, so the hint must not point at one.
+    assert "discovery payload" not in info.value.remediation_hint
+
+
+def test_free_read_keeps_a_site_specific_hint_1810() -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(WireFormatError) as info, free_read():
+        raise WireFormatError(detail="unreadable", remediation_hint="Re-run once.")
+    assert info.value.remediation_hint == "Re-run once."
+
+
+@pytest.mark.parametrize(
+    ("raised", "action"),
+    [
+        (AuthExpiredError(detail="signed out"), "reauth"),
+        (ConfigurationError(detail="bad id"), "fix_input"),
+        (RateLimitError(detail="429"), "retry_after"),
+    ],
+)
+def test_free_read_keeps_every_action_but_reconcile_1810(raised: GFlowError, action: str) -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(type(raised)) as info, free_read():
+        raise raised
+    problem = info.value.to_problem_details()
+    assert (problem["charged"], problem["next_action"]) == ("no", action)
+
+
+def test_free_read_leaves_a_non_gflow_error_alone_1810() -> None:
+    from gflow_cli.errors import free_read
+
+    with pytest.raises(ValueError, match="plain"), free_read():
+        raise ValueError("plain")
+
+
 def test_batch_partial_error_keeps_free_image_partials_uncharged() -> None:
     from gflow_cli.errors import BatchPartialError, GFlowError
 
@@ -987,3 +1073,71 @@ def test_waf_refusal_final_remediation_names_headed_and_cooldown() -> None:
     assert "60" in err.remediation_hint
     assert "minute" in err.remediation_hint.lower()
     assert "nothing" in err.remediation_hint.lower() and "charged" in err.remediation_hint.lower()
+
+
+# --- #1702: each remediation names the step that works on the path that raises it ---
+
+
+def test_auth_browser_rejected_remediation_names_the_chrome_login() -> None:
+    """Exit 14 surfaces only from the internal browser (internal_chromium.py), which
+    `auto` picks when Chrome is absent; the chrome strategy absorbs the rejection."""
+    hint = AuthBrowserRejectedError().remediation_hint or ""
+    assert "Install Google Chrome" in hint
+    assert "gflow auth login --browser chrome" in hint
+    assert "--profile" in hint
+    assert "--browser internal" in hint
+    assert "retries automatically" not in hint
+
+
+def test_video_model_selection_remediation_agrees_with_fix_input() -> None:
+    from gflow_cli.errors import VideoModelSelectionError
+
+    err = VideoModelSelectionError()
+    hint = err.remediation_hint or ""
+    assert err.next_action == "fix_input"
+    assert "transient" not in hint
+    assert "retry the command" not in hint
+    assert "Flow offered" in hint
+    assert "--model" in hint
+    assert "menu did not open" in hint  # the one case a re-run fixes
+    assert "#125" in hint
+
+
+def test_flow_access_unavailable_remediation_matches_googles_eligibility() -> None:
+    """support.google.com/flow/answer/16353333: 18 or older, a supported country, a
+    Google AI plan only for some features."""
+    from gflow_cli.errors import FlowAccessUnavailableError
+
+    hint = FlowAccessUnavailableError().remediation_hint or ""
+    assert "18 or older" in hint
+    assert "supported country" in hint
+    assert "only for some features" in hint
+    assert "Plus, Pro or Ultra subscription" not in hint
+    assert "https://support.google.com/flow/answer/16353333" in hint
+
+
+def test_every_split_name_is_exported_under_its_public_identity() -> None:
+    """#1715: the error classes and helpers live in ``gflow_cli._errors`` but are
+    reached, repr'd, pickled and recorded as ``gflow_cli.errors``. A name added there
+    without a re-export would silently keep its private path."""
+    import importlib
+    import pkgutil
+
+    import gflow_cli._errors as pkg
+    import gflow_cli.errors as errors
+
+    checked = 0
+    for info in pkgutil.iter_modules(pkg.__path__):
+        mod = importlib.import_module(f"{pkg.__name__}.{info.name}")
+        tree = ast.parse(Path(mod.__file__ or "").read_text(encoding="utf-8"))
+        defined = [
+            n.name
+            for n in tree.body
+            if isinstance(n, ast.ClassDef | ast.FunctionDef) and not n.name.startswith("_")
+        ]
+        for name in defined:
+            obj = getattr(mod, name)
+            assert getattr(errors, name, None) is obj, f"{info.name}.{name} is not re-exported"
+            assert obj.__module__ == "gflow_cli.errors", f"{name}: {obj.__module__}"
+            checked += 1
+    assert checked > 50, checked

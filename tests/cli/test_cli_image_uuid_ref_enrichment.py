@@ -188,20 +188,21 @@ class TestEnrichUuidRef:
 
         assert enriched == ImageRef(name=_UUID)
 
-    def test_video_asset_leaves_image_ref_untouched(
+    def test_video_asset_is_refused_before_any_submit(
         self, patch_asset: Callable[[object], None], tmp_path: Path
     ) -> None:
-        """A UUID is not intrinsically an image UUID; never feed a cataloged
-        video file into the I2I picker/upload path."""
+        """A UUID is not intrinsically an image UUID. A catalogued clip left untouched would
+        go direct as an out-of-project image reference, a billed submit (#933): refuse it."""
+        import click
+
         from gflow_cli.cli_image import _enrich_uuid_refs
 
         local = tmp_path / f"{_UUID}.mp4"
         local.write_bytes(b"video")
         patch_asset(_asset(local_path=local, kind=AssetKind.VIDEO))
 
-        enriched = _enrich_uuid_refs([ImageRef(name=_UUID)], "ffroliva")[0]
-
-        assert enriched == ImageRef(name=_UUID)
+        with pytest.raises(click.UsageError, match="video"):
+            _enrich_uuid_refs([ImageRef(name=_UUID)], "ffroliva")
 
     def test_catalog_failure_is_best_effort(self, patch_asset: Callable[[object], None]) -> None:
         """Enrichment is an optimization: a broken/locked catalog must never
@@ -509,10 +510,11 @@ class TestEnrichUuidRefTargetProject:
         assert enriched.in_project is False
 
     def test_video_asset_is_never_marked(self, patch_asset: Callable[[object], None]) -> None:
+        import click
+
         from gflow_cli.cli_image import _enrich_uuid_refs
 
         patch_asset(_asset(local_path=None, kind=AssetKind.VIDEO, flow_project_id=_PROJECT))
 
-        enriched = _enrich_uuid_refs([ImageRef(name=_UUID)], "ffroliva", project_id=_PROJECT)[0]
-
-        assert enriched == ImageRef(name=_UUID)
+        with pytest.raises(click.UsageError):
+            _enrich_uuid_refs([ImageRef(name=_UUID)], "ffroliva", project_id=_PROJECT)

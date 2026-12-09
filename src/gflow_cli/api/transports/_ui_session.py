@@ -40,6 +40,7 @@ class UiSessionMixin:
         self._pw_cm: Any | None = None
         self._ctx: Any | None = None
         self._page: Page | None = None
+        self._profile_dir: Path | None = None
         self._setup_done: bool = False
         self._owns_playwright: bool = False
         # #792: set when a migrated run FAILED, so the park that would otherwise

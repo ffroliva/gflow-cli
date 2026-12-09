@@ -93,6 +93,7 @@ _UNEXPECTED_RESULT = {
         "status": 500,
         "detail": "Unexpected RuntimeError; details were logged server-side.",
         "message": "Unexpected RuntimeError; details were logged server-side.",
+        "docs": "gflow://docs/debugging",
         "retryable": False,
         "charged": "maybe",
         "next_action": "none",

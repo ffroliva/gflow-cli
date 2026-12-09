@@ -48,10 +48,12 @@ class _Page:
         self._handlers: list[Any] = []
 
     def on(self, event: str, handler: Any) -> None:
-        self._handlers.append(handler)
+        if event == "response":  # rpc_reply also watches requests (#1867); none are sent here
+            self._handlers.append(handler)
 
     def remove_listener(self, event: str, handler: Any) -> None:
-        self._handlers.remove(handler)
+        if event == "response":
+            self._handlers.remove(handler)
 
     async def goto(self, url: str, **_: Any) -> None:
         self.gotos.append(url)
@@ -216,6 +218,8 @@ async def test_an_about_landing_from_credits_names_googles_reverification() -> N
     assert "gflow auth login --browser chrome --profile" in hint
     assert "Confirm it's you" in hint
     assert "--user-data-dir" in hint
+    assert "--password-store=basic" in hint
+    assert "--use-mock-keychain" in hint
     assert "project" not in hint
     assert "project" not in caught.value.detail
     assert caught.value.retryable is False

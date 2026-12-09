@@ -10,6 +10,8 @@ so you can run only what you can afford:
 
     pytest -m "e2e_auth"                         # zero credits
     pytest -m "e2e_tts"                          # network TTS, zero Flow credits
+    pytest -m "e2e_audio"                        # ElevenLabs credits; GFLOW_CLI_E2E_RUN_AUDIO=1
+    pytest -m "e2e_auth" tests/e2e/test_upload_consent_e2e.py  # $0; GFLOW_CLI_E2E_RUN_CONSENT=1
     pytest -m "e2e and not e2e_batch and not e2e_video"  # cheap
     pytest -m "e2e"                              # full regression
 
@@ -21,9 +23,12 @@ so you can run only what you can afford:
 | e2e_video  | 1 Veo credit     | 1–10 min          |
 | e2e_data   | same as above *  | +0 s              |
 | e2e_tts    | 0 Flow credits; provider network use may apply | 1–5 min |
+| e2e_audio  | 0 Flow credits; ~20 ElevenLabs credits per test | 1–3 min |
 
-``e2e_data`` is always combined with ``e2e_image`` or ``e2e_video`` because
-data-layer assertions depend on a real generation having run.
+``e2e_data`` is combined with ``e2e_image`` or ``e2e_video`` when its
+data-layer assertions depend on a real generation having run. It also marks
+``test_catalog_aliases_e2e.py``, a $0 test that seeds the catalog itself; the marker
+alone does not mean $0.
 
 See docs/E2E_TESTING.md for the full layer reference.
 """
@@ -33,9 +38,12 @@ from __future__ import annotations
 import functools
 import os
 import shutil
+import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import ParamSpec
@@ -61,6 +69,107 @@ def _restore_real_home(env: dict[str, str]) -> None:
         env.pop("GFLOW_CLI_HOME", None)
     else:
         env["GFLOW_CLI_HOME"] = _REAL_GFLOW_CLI_HOME
+
+
+@dataclass(frozen=True)
+class InstalledGFlow:
+    gflow: Path
+    python: Path
+    venv_dir: Path
+
+
+@pytest.fixture(scope="module")
+def installed_gflow(tmp_path_factory: pytest.TempPathFactory) -> Iterator[InstalledGFlow]:
+    """Build a wheel from this worktree root, install into a fresh venv, and yield binaries."""
+    worktree_root = Path(__file__).resolve().parent.parent.parent
+    dist_dir = tmp_path_factory.mktemp("dist")
+    venv_dir = tmp_path_factory.mktemp("venv")
+
+    # 1. Build the wheel into <tmp>/dist
+    build_res = subprocess.run(
+        ["uv", "build", "--wheel", "-o", str(dist_dir)],
+        cwd=str(worktree_root),
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert build_res.returncode == 0, f"uv build failed:\n{build_res.stderr}"
+
+    wheel_files = list(dist_dir.glob("gflow_cli-*.whl"))
+    assert len(wheel_files) == 1, f"Expected exactly 1 wheel in {dist_dir}, found: {wheel_files}"
+    wheel_path = wheel_files[0]
+
+    # 2. Create a fresh venv with the running interpreter's version
+    venv_res = subprocess.run(
+        [
+            "uv",
+            "venv",
+            str(venv_dir),
+            "--python",
+            f"{sys.version_info.major}.{sys.version_info.minor}",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert venv_res.returncode == 0, f"uv venv failed:\n{venv_res.stderr}"
+
+    if sys.platform == "win32":
+        venv_python = venv_dir / "Scripts" / "python.exe"
+        venv_gflow = venv_dir / "Scripts" / "gflow.exe"
+    else:
+        venv_python = venv_dir / "bin" / "python"
+        venv_gflow = venv_dir / "bin" / "gflow"
+
+    assert venv_python.exists(), f"Python binary not found at {venv_python}"
+
+    # Install dependencies by installing the wheel normally
+    install_res = subprocess.run(
+        ["uv", "pip", "install", "--python", str(venv_python), str(wheel_path)],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert install_res.returncode == 0, f"uv pip install wheel failed:\n{install_res.stderr}"
+
+    # Force our build using --no-index --find-links
+    force_res = subprocess.run(
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            str(venv_python),
+            "--no-index",
+            "--find-links",
+            str(dist_dir),
+            "--no-deps",
+            "--reinstall",
+            "gflow-cli",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert force_res.returncode == 0, f"uv pip reinstall failed:\n{force_res.stderr}"
+    assert venv_gflow.exists(), f"gflow binary not found at {venv_gflow}"
+
+    # 3. Assert installed package is ours
+    sysconfig_res = subprocess.run(
+        [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    site_packages = Path(sysconfig_res.stdout.strip())
+    telemetry_file = site_packages / "gflow_cli" / "telemetry.py"
+    assert telemetry_file.is_file(), f"telemetry.py missing at {telemetry_file}"
+
+    direct_urls = list(site_packages.glob("gflow_cli-*.dist-info/direct_url.json"))
+    assert not direct_urls, f"direct_url.json found (expected index-style install): {direct_urls}"
+
+    # 4. Yield installed binaries
+    yield InstalledGFlow(gflow=venv_gflow, python=venv_python, venv_dir=venv_dir)
 
 
 @pytest.fixture

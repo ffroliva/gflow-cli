@@ -1,3 +1,7 @@
+---
+description: "Write gflow-cli images and videos straight to Google Cloud Storage, Amazon S3 or an S3-compatible bucket such as MinIO by setting GFLOW_CLI_STORAGE_URI."
+---
+
 # External Storage
 
 `gflow-cli` can write generated images and videos directly to Google Cloud

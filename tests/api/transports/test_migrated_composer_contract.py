@@ -233,7 +233,7 @@ PATCHED_GLOBAL_READERS: dict[tuple[str, str], str] = {
         "SubmitObserveMixin.submit_and_observe",
         "SUBMIT_REPLY_BUDGET_S",
     ): "gflow_cli.api.transports._mc_submit_observe",
-    ("create_project", "_project_snapshot"): "gflow_cli.api.transports.migrated_composer",
+    ("_recover_created_project", "_project_snapshot"): "gflow_cli.api.transports.migrated_composer",
     ("rename_project", "_project_snapshot"): "gflow_cli.api.transports.migrated_composer",
     (
         "UploadFrameMixin._upload_via_toolbar",

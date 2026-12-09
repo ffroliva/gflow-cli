@@ -18,6 +18,10 @@ Fails (exit 1) if:
      plugin.json` is pinned by tests/test_plugin_manifests.py and `docker/Dockerfile`'s
      ARG by tests/test_dockerfile_version_pin.py. skills/release/SKILL.md step 6 carries
      the one list that spans all three gates.
+  5. A file under docs/superpowers/{plans,specs,spikes}/ is tracked but not in
+     superpowers_baseline.txt. New plans, scenarios, specs and spike records live in the
+     untracked .local/plans/<date>-<slug>/ folder (decision of 2026-12-07); the files
+     tracked before then stay, listed in the baseline.
 
 Run manually:
     uv run python scripts/ci/check_repo_hygiene.py
@@ -99,6 +103,7 @@ ROOT_DOC_ALLOWLIST: frozenset[str] = frozenset(
         "PLAN.md",
         "README.md",
         "README.tr.md",
+        "README.pt-BR.md",
         "README.zh-CN.md",
         "RELEASE.md",
         "ROADMAP.md",
@@ -110,6 +115,19 @@ ROOT_DOC_ALLOWLIST: frozenset[str] = frozenset(
         "hatch_build.py",
     }
 )
+
+# ---------------------------------------------------------------------------
+# 2c. Superpowers artifacts stay local
+#    New plans, scenarios, specs and spike records are working material, written to
+#    .local/plans/<date>-<slug>/ (untracked). The files tracked before 2026-12-07 are
+#    frozen in superpowers_baseline.txt; deleting one is fine, adding one is not.
+# ---------------------------------------------------------------------------
+LOCAL_ONLY_PREFIXES = (
+    "docs/superpowers/plans/",
+    "docs/superpowers/specs/",
+    "docs/superpowers/spikes/",
+)
+SUPERPOWERS_BASELINE = Path(__file__).with_name("superpowers_baseline.txt")
 
 # ---------------------------------------------------------------------------
 # 3. Branch-naming advisory
@@ -131,7 +149,7 @@ _PROTECTED_OR_DETACHED = frozenset({"main", "develop", "HEAD"})
 
 def _git_ls_files() -> list[str]:
     result = subprocess.run(
-        ["git", "ls-files"],
+        ["git", "ls-files"],  # noqa: S607
         capture_output=True,
         text=True,
         check=True,
@@ -169,6 +187,20 @@ def _check_root_docs(files: list[str]) -> list[str]:
     return violations
 
 
+def _baseline() -> frozenset[str]:
+    return frozenset(SUPERPOWERS_BASELINE.read_text(encoding="utf-8").splitlines())
+
+
+def _check_superpowers_additions(files: list[str], *, baseline: frozenset[str]) -> list[str]:
+    """Flag tracked plans, specs and spike records that are not in the frozen baseline."""
+    return [
+        f"  LOCALONLY {f!r:60s}  ← plans, scenarios, specs and spike records belong in "
+        ".local/plans/<date>-<slug>/ (untracked), not in the repository"
+        for f in files
+        if f.startswith(LOCAL_ONLY_PREFIXES) and f not in baseline
+    ]
+
+
 def _check_sources() -> list[str]:
     violations: list[str] = []
     for scan_dir in SCAN_DIRS:
@@ -194,7 +226,7 @@ def _check_sources() -> list[str]:
 def _current_branch() -> str | None:
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],  # noqa: S607
             capture_output=True,
             text=True,
             check=True,
@@ -289,6 +321,7 @@ def main() -> int:
     tracked = _git_ls_files()
     errors += _check_tracked(tracked)
     errors += _check_root_docs(tracked)
+    errors += _check_superpowers_additions(tracked, baseline=_baseline())
     errors += _check_sources()
     errors += _check_version_agreement()
 

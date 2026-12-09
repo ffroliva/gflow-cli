@@ -157,10 +157,10 @@ them here, scenario's job is only to name the MCP cases that need scenarios.
 
 ## Artifact location
 
-Write the analysis to **`docs/superpowers/plans/<YYYY-MM-DD>-<feature-slug>/SCENARIO.md`**
-(same directory the subsequent `/gflow:plan` writes its `PLAN.md` into) and commit it
-with the plan on the feature branch. Established by the image-upscale (#171) and
-locale-selectors (#170) cycles — do not leave the analysis only in conversation.
+Write the analysis to **`.local/plans/<YYYY-MM-DD>-<feature-slug>/SCENARIO.md`** in the main
+checkout (the directory the subsequent `/gflow:plan` writes its `PLAN.md` into). It is not
+committed: see the rule paragraph in AGENTS.md § Standard Workflow Sequence. Do not leave the analysis only in
+conversation either; the tests cite its scenario numbers in their own words, never its path.
 
 ## Output format
 

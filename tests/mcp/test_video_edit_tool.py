@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from gflow_cli.api.dto import ProjectInfo
 from gflow_cli.api.video import EditVideoRequest, VideoModel, VideoResult, VideoStatus
 from gflow_cli.config import reset_settings
 from gflow_cli.data.models import OperationKind, OperationStatus
@@ -54,6 +55,27 @@ def test_codec_decodes_edit_payload_and_warns_retiring(tmp_path: Path) -> None:
     )
     warns = codec.task_warnings(task)
     assert warns["warnings"][0]["type"] == "model_retiring"
+
+
+def test_codec_returns_prompt_tool_fallback_warning() -> None:
+    task = QueueTask(
+        task_id="t-2",
+        profile_name="p1",
+        task_type="t2v",
+        status="completed",
+        payload={"tool_specs": ["storyboard"]},
+        checkpoint={
+            "result_warnings": [
+                {
+                    "type": "prompt_tool_fallback",
+                    "tool": "storyboard",
+                    "message": "Prompt tool expansion failed; the original prompt was used.",
+                }
+            ]
+        },
+    )
+    warnings = codec.task_warnings(task)["warnings"]
+    assert warnings[0]["type"] == "prompt_tool_fallback"
 
 
 @pytest.mark.asyncio
@@ -149,8 +171,9 @@ async def test_mcp_edit_video_validation_and_confinement(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("creates_project", [False, True])
 async def test_worker_processes_edit_task_end_to_end(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, creates_project: bool
 ) -> None:
     db_path = tmp_path / "gflow.db"
     clip = tmp_path / "in.mp4"
@@ -174,6 +197,10 @@ async def test_worker_processes_edit_task_end_to_end(
         async def __aexit__(self, *_exc: Any) -> None:
             return None
 
+        async def create_project(self, *, title: str) -> ProjectInfo:
+            # #1784: Flow kept its default title; the task must say so.
+            return ProjectInfo(_PID, "Flow default", title_unconfirmed=True)
+
         async def edit_video(self, **kwargs: Any) -> VideoResult:
             if kwargs.get("on_started"):
                 from gflow_cli.api.video import VideoStarted
@@ -187,6 +214,7 @@ async def test_worker_processes_edit_task_end_to_end(
                 quoted_credits=9,
             )
 
+    project = {"project_name": "Reel"} if creates_project else {"project_id": _PID}
     try:
         with DataStore.open(db_path) as store:
             DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
@@ -198,7 +226,7 @@ async def test_worker_processes_edit_task_end_to_end(
                     "schema_version": 1,
                     "prompt": "lantern glow",
                     "source_video": str(clip),
-                    "project_id": _PID,
+                    **project,
                     "model": "omni-1.2",
                     "output_file": str(dest),
                 },
@@ -219,6 +247,12 @@ async def test_worker_processes_edit_task_end_to_end(
             )
             assert op is not None
             assert op.status == OperationStatus.SUCCEEDED
+            warned = [
+                w["project_id"]
+                for w in codec.task_warnings(done).get("warnings", [])
+                if w["type"] == "project_title_unconfirmed"
+            ]
+            assert warned == ([_PID] if creates_project else [])
         finally:
             worker.close()
     finally:
@@ -459,3 +493,90 @@ async def test_a_failed_queued_edit_records_the_prompt_its_tool_rewrote(
             worker.close()
     finally:
         reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_a_queued_edit_that_fails_before_submit_still_reports_the_tool_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gflow_cli.errors import TransportTimeoutError
+
+    db_path = tmp_path / "gflow.db"
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    monkeypatch.setenv("GFLOW_CLI_DB_PATH", str(db_path))
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(tmp_path / "home"))
+    reset_settings()
+
+    def _apply(prompt: str, _specs: Any, *, warning_sink: Any = None, **_kw: Any) -> Any:
+        if warning_sink is not None:
+            warning_sink.append(
+                {"type": "prompt_tool_fallback", "tool": "storyboard", "message": "m"}
+            )
+        return prompt, None, None
+
+    monkeypatch.setattr("gflow_cli._cli_helpers.apply_tool_option", _apply)
+
+    class _Client:
+        def __init__(self, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> _Client:
+            return self
+
+        async def __aexit__(self, *_exc: Any) -> None:
+            return None
+
+        async def edit_video(self, **_kwargs: Any) -> VideoResult:
+            raise TransportTimeoutError(detail="no reply")  # before any submit checkpoint
+
+    try:
+        with DataStore.open(db_path) as store:
+            DataRepository(store).upsert_profile("p1", tmp_path / "home" / "profile_p1")
+            QueueRepository(store).enqueue_task(
+                task_id="edit-warn",
+                profile_name="p1",
+                task_type="edit",
+                payload={
+                    "schema_version": 1,
+                    "prompt": "glow",
+                    "source_video": str(clip),
+                    "project_id": _PID,
+                    "tool_specs": ["storyboard"],
+                },
+            )
+        worker = FlowWorker("p1", str(db_path))
+        try:
+            task = worker.repo.claim_task("edit-warn", "worker:test")
+            assert task is not None
+            with patch("gflow_cli.worker.daemon.FlowApiClient", _Client):
+                await worker.process_task(task)
+            failed = worker.repo.get_task("edit-warn")
+            assert failed is not None
+            assert failed.status == "failed"
+            warnings = codec.task_warnings(failed)["warnings"]
+            assert [w["type"] for w in warnings] == ["prompt_tool_fallback"]
+        finally:
+            worker.close()
+    finally:
+        reset_settings()
+
+
+@pytest.mark.asyncio
+async def test_generate_video_refuses_a_clip_reference_naming_gflow_edit_video(
+    tmp_path: Path,
+) -> None:
+    """#1540: a clip in r2v ``reference_images`` is a 400 that routes the agent to the edit."""
+    clip = tmp_path / "in.mp4"
+    clip.write_bytes(_MP4_BYTES)
+    ref = tmp_path / "ref.png"
+    ref.write_bytes(_PNG_BYTES)
+    run_mock = AsyncMock()
+    with patch.object(common, "_run_generation_task", run_mock):
+        res = await common.gflow_generate_video(
+            prompt="glow", mode="r2v", reference_images=[str(clip), str(ref)], project=_PID
+        )
+    assert res["status"] == "error"
+    assert res["error"]["status"] == 400
+    assert "gflow_edit_video" in res["error"]["detail"]
+    run_mock.assert_not_called()

@@ -29,7 +29,12 @@ from structlog.testing import capture_logs
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import GenerateImageRequest
 from gflow_cli.api.image import Model as ImageModel
-from gflow_cli.api.transports import _mc_submit_observe, _mc_upload_frame, migrated_composer
+from gflow_cli.api.transports import (
+    _mc_common,
+    _mc_submit_observe,
+    _mc_upload_frame,
+    migrated_composer,
+)
 from gflow_cli.api.video import Aspect, GenerateVideoRequest, Mode, VideoModel
 from gflow_cli.errors import (
     EXIT_CODE_MAP,
@@ -161,6 +166,8 @@ class Dom:
     #: False = Flow accepted the upload but the library never lists it.
     picker_lists_upload: bool = True
     dialog_present: bool = False  # a `[role=dialog]` (the changelog modal) on load
+    dialog_hidden: bool = False  # ...a working surface carrying the role, not shown
+    consent_present: bool = False  # Flow's own consent element already open on load
     #: #719: the one-time upload-terms modal. It appears only once the file has been
     #: handed over, and Flow sends NOTHING until a human accepts it — so this both
     #: raises a dialog and withholds the reply, which is the whole shape of the bug.
@@ -508,14 +515,28 @@ class FakeFileChooser:
             "no_id": ["CAE", 1],
             "project_first": [PROJ_UUID, MEDIA_UP, "CAE"],
         }
-        if reply == "declined":  # Flow's own refusal, measured 2026-10-20 (#755)
-            refusal = [["wrb.fr", "maseQ", None, None, None, [3], "generic"]]
+        if str(reply).startswith("declined"):  # Flow's refusal, measured 2026-10-20 (#755)
+            refusal = [["wrb.fr", "maseQ", None, None, None, _refusal_status(reply), "generic"]]
             text = ")]}'\n\n10\n" + json.dumps(refusal) + "\n"
             self.page._fire_response(FakeResponse(_batch_url("maseQ"), text, 200))
             return
         status = 200 if reply in payloads else int(reply)
         text = _frame("maseQ", payloads[str(reply)]) if status == 200 else ""
         self.page._fire_response(FakeResponse(_batch_url("maseQ"), text, status))
+
+
+def _refusal_status(reply: object) -> list[Any]:
+    """``declined``: gRPC 3; ``declined:8``: another code; ``declined:none``: no code;
+    ``declined:unusual``: Flow's bot-check refusal, in the shape a refused submit carries;
+    ``declined:safety``: a content-safety reason on INVALID_ARGUMENT."""
+    arg = str(reply).partition(":")[2] or "3"
+    if arg == "safety":
+        info = [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNSAFE_CONTENT"]]]
+        return [3, None, info]
+    if arg.startswith("unusual"):  # "unusual3": the same reason on an INVALID_ARGUMENT code
+        info = [["type.googleapis.com/google.rpc.ErrorInfo", ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]]
+        return [int(arg[len("unusual") :] or 7), None, info]
+    return [None if arg == "none" else int(arg)]
 
 
 class FakeChooserContext:
@@ -616,7 +637,7 @@ class FakePage:
         self.keyboard = FakeKeyboard(self)
         self.gotos: list[str] = []
         self.selector_calls: list[str] = []
-        self._handlers: dict[str, list[Any]] = {"response": [], "request": []}
+        self._handlers: dict[str, list[Any]] = {"response": [], "request": [], "close": []}
         self._pending_lig: re.Pattern[str] | None = None
         # (url, text) or (url, text, http_status) — the status defaults to 200, so an
         # existing 2-tuple keeps working and a non-200 reply is expressible.
@@ -742,6 +763,9 @@ class FakePage:
             return FakeLocator(self, "picker_confirm", ["confirm"] if live else [])
         if css == "[role='dialog']":
             return FakeLocator(self, "dialog", ["dialog"] if dom.dialog_present else [])
+        if css == "[role='dialog']:visible":  # a hidden working surface is not counted
+            shown = dom.dialog_present and not dom.dialog_hidden
+            return FakeLocator(self, "dialog", ["dialog"] if shown else [])
         if css == "[role='dialog'] button:has(mat-icon:text-is('close'))":
             return FakeLocator(self, "dialog_close", ["close"] if dom.dialog_present else [])
         if css in (".cdk-overlay-pane", ".cdk-overlay-pane:visible"):
@@ -763,6 +787,8 @@ class FakePage:
             if scope is not None and scope.items and scope.items[0] != "pane":
                 return FakeLocator(self, "group", [])  # a menu pane has no option groups
             return FakeLocator(self, "group", list(dom.groups) if dom.pane_open else [])
+        if css == _mc_common.IMAGE_ASPECT_MENU_TRIGGER:
+            return FakeLocator(self, "aspect-trigger", [])  # the radio variant (#1772)
         if css == "[role='radio']":
             if scope is not None and scope.items and scope.items[0] != "pane":
                 return FakeLocator(self, "radio", [])
@@ -780,10 +806,11 @@ class FakePage:
 
             loc.filter = _filter  # type: ignore[method-assign]
             return loc
-        if css == "button":
-            # only ever narrowed by a ligature: arrow_drop_down (model) or arrow_forward (submit)
+        if css in ("button", f"button:not({_mc_common.IMAGE_ASPECT_MENU_TRIGGER})"):
+            # only ever narrowed by a ligature: arrow_drop_down (model) or arrow_forward (submit);
+            # this pane has no aspect dropdown, so the picker's exclusion changes nothing (#1772)
             return _ButtonLocator(self)
-        if css == "[role='radiogroup'], [role='menuitem']":
+        if css == "[role='radiogroup'], [role='menuitem'], [role='menuitemradio']":
             # `_close_pane` narrows to overlays that are OURS — the settings pane and the
             # model menu — so a snackbar or tooltip in the same CDK container is left
             # alone. Marker locator; the pane filter below decides per overlay.
@@ -829,6 +856,9 @@ class FakePage:
         if css == migrated_composer.AGENT_PANEL_CLOSE:
             close = [Radio("right_panel_close", "")] if dom.agent_panel_expanded else []
             return FakeLocator(self, "agent_panel_close", close)
+        if css == "flow-upload-consent-dialog":
+            # The upload-terms element opens here only when a test puts it there on load.
+            return FakeLocator(self, "consent", ["consent"] if dom.consent_present else [])
         raise AssertionError(f"composer used an unmodelled selector: {css!r}")
 
 
@@ -2578,7 +2608,7 @@ async def test_attach_is_upload_rejected_when_maseq_does_not_answer(
     assert "one-time upload-terms" not in str(ei.value)
 
 
-async def test_attach_names_the_one_time_terms_dialog_when_one_opens(
+async def test_attach_names_a_dialog_that_opens_on_upload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#719 shape A. Flow holds the first upload of an account behind a one-time
@@ -2594,14 +2624,17 @@ async def test_attach_names_the_one_time_terms_dialog_when_one_opens(
     page.dom.consent_dialog_on_upload = True
     with pytest.raises(MediaUploadRejectedError) as ei:
         await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
-    assert "one-time upload-terms" in str(ei.value)
-    assert "most likely" in str(ei.value)  # a count is evidence for a guess, not a fact
-    assert "rights" in ei.value.remediation_hint
-    # A different modal (an error, a quota notice) must leave the user somewhere to go.
-    assert "different dialog" in ei.value.remediation_hint
+    assert "a dialog opened after the file was chosen" in str(ei.value)
+    # A count is evidence for a guess, not a fact: the hint names both readings.
+    assert "read the dialog" in ei.value.remediation_hint
+    assert "rights to use this image" in ei.value.remediation_hint
     # The wrong advice this replaces must not survive on this branch.
     assert "re-encoding" not in ei.value.remediation_hint
     assert ei.value.route == "batchexecute:maseQ"
+    # Not Flow's own consent element, so exit 27 and not "consent": accept-upload-terms
+    # cannot clear an error, quota or re-login dialog (#1917).
+    assert type(ei.value) is MediaUploadRejectedError
+    assert ei.value.resolved_next_action() == "none"
 
 
 async def test_attach_does_not_blame_a_dialog_that_was_already_open(
@@ -2621,6 +2654,138 @@ async def test_attach_does_not_blame_a_dialog_that_was_already_open(
         await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
     assert "one-time upload-terms" not in str(ei.value)
     assert "no upload request ever left the page" in str(ei.value)
+    # Not a bare retry either: the open dialog may hold the next attempt too (#1917).
+    from gflow_cli.errors import is_retryable
+
+    # The hint asks the user to close it by hand, so the action says the same (#1917).
+    assert ei.value.resolved_next_action() == "fix_input"
+    assert not is_retryable(ei.value)
+    assert "already open" in str(ei.value)
+    assert "close" in ei.value.remediation_hint
+
+
+async def test_a_hidden_dialog_role_does_not_hold_the_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1917: Flow's working surfaces carry ``[role='dialog']`` while hidden, so only a shown
+    dialog counts; with none, an unsent upload is a plain re-run."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    monkeypatch.setattr(_mc_upload_frame, "FRAME_UPLOAD_S", 0.2)
+    page = FakePage()
+    page.dom.dialog_present = page.dom.dialog_hidden = True
+    page.dom.maseq_reply = "none"
+    with pytest.raises(MediaUploadRejectedError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
+    assert ei.value.resolved_next_action() == "retry"
+    assert "already open" not in str(ei.value)
+
+
+async def test_a_consent_element_already_open_is_the_upload_terms(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1917: Flow's own consent element open before the file was chosen, with nothing
+    sent, is the terms (exit 46, ``consent``), not a wait for a dialog to close."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import UploadConsentRequiredError
+
+    monkeypatch.setattr(_mc_upload_frame, "FRAME_UPLOAD_S", 0.2)
+    page = FakePage()
+    page.dom.consent_present = True
+    page.dom.maseq_reply = "none"
+    with pytest.raises(UploadConsentRequiredError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ, _png(tmp_path))
+    assert EXIT_CODE_MAP[type(ei.value)] == 46
+    assert ei.value.resolved_next_action() == "consent"
+    assert "already open" in str(ei.value)
+
+
+@pytest.mark.parametrize("reply", ["declined:unusual", "declined:unusual3"])
+async def test_a_bot_check_refusal_of_the_upload_is_the_waf_error(
+    tmp_path: Path, reply: str
+) -> None:
+    """#1917: Flow's unusual-activity refusal of ``maseQ`` is the same WAF refusal a submit
+    gets, not a fault in the file: nothing was stored, so it waits and is not billed. The
+    reason decides, whatever the code: on INVALID_ARGUMENT it is still not the file."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import WafRejectionError
+
+    page = FakePage()
+    page.dom.maseq_reply = reply
+    with pytest.raises(WafRejectionError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "wait")
+    assert "PUBLIC_ERROR_UNUSUAL_ACTIVITY" in str(ei.value)
+    assert "re-encod" not in (ei.value.remediation_hint or "").lower()
+    assert page.dom.picked == []
+
+
+async def test_a_content_safety_refusal_of_the_upload_is_a_content_policy_error(
+    tmp_path: Path,
+) -> None:
+    """#1917: a content-safety reason decides before the code, as on a refused submit."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import ContentPolicyError
+
+    page = FakePage()
+    page.dom.maseq_reply = "declined:safety"
+    with pytest.raises(ContentPolicyError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert ei.value.charged == "no"
+    assert "PUBLIC_ERROR_UNSAFE_CONTENT" in str(ei.value)
+    # The image is at fault, not a prompt (#1917).
+    assert ei.value.remediation_hint == (
+        "Flow refused this image under its content policy; use a different image. "
+        "Nothing was spent."
+    )
+    assert page.dom.picked == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "error"),
+    [
+        ("PUBLIC_ERROR_UNSAFE_CONTENT", "ContentPolicyError"),
+        ("PUBLIC_ERROR_UNUSUAL_ACTIVITY", "WafRejectionError"),
+    ],
+)
+def test_a_refusal_reason_in_a_later_frame_still_decides(reason: str, error: str) -> None:
+    """#1917: reasons are read across every ``maseQ`` frame, not only the first."""
+    from gflow_cli import errors
+    from gflow_cli.api.transports._mc_upload_frame import _upload_error_frame
+    from gflow_cli.api.transports.batchexecute import RpcError
+
+    frames = [RpcError("maseQ", 13, ()), RpcError("maseQ", 3, (reason,))]
+    got = _upload_error_frame(frames, "a.png", "batchexecute:maseQ")
+    assert type(got) is getattr(errors, error)
+    assert got.charged == "no"
+
+
+async def test_an_unauthenticated_upload_frame_is_the_signed_out_error(tmp_path: Path) -> None:
+    """#1917: gRPC 16 refused the upload before any write because the session is signed
+    out, so it reads ``reauth`` (exit of AuthExpiredError), never ``reconcile``."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import AuthExpiredError
+
+    page = FakePage()
+    page.dom.maseq_reply = "declined:16"
+    with pytest.raises(AuthExpiredError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "reauth")
+    assert "gRPC code 16" in str(ei.value)
+
+
+async def test_an_http_401_upload_reply_is_the_signed_out_error(tmp_path: Path) -> None:
+    """#1917: HTTP 401 on the upload request is a signed-out session, refused before any
+    write, so it reads ``reauth`` (exit of AuthExpiredError), never exit 27."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import AuthExpiredError
+
+    page = FakePage()
+    page.dom.maseq_reply = 401
+    with pytest.raises(AuthExpiredError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action()) == ("no", "reauth")
+    assert "answered HTTP 401" in str(ei.value)
 
 
 async def test_attach_says_the_request_left_the_page_when_flow_just_never_answers(
@@ -2714,6 +2879,75 @@ async def test_attach_refuses_when_the_first_id_in_the_reply_is_the_project(
     with pytest.raises(MediaUploadRejectedError, match="project id"):
         await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
     assert page.dom.picked == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "next_action"),
+    [
+        ("sent_no_reply", "reconcile"),  # #719 shape B: Flow may already hold the file
+        ("none", "retry"),  # nothing left the page and no dialog opened
+        ("no_id", "reconcile"),  # HTTP 200, but no id to bind
+        ("project_first", "reconcile"),
+        ("declined", "fix_input"),  # Flow refused this file
+        # Any other error frame is not the file's fault, nor an unbound 200 (#1917):
+        ("declined:8", "retry_after"),  # quota: ERRORS.md reserves retry_after for it
+        ("declined:7", "none"),  # PERMISSION_DENIED refuses before the write (flow_wire)
+        # Internal and unavailable can follow a committed write (#723), and this 200
+        # answered a request that carried the file: Flow may hold it.
+        ("declined:13", "reconcile"),
+        ("declined:14", "reconcile"),
+        ("declined:none", "reconcile"),  # unclassified: not shown to be the file
+        (400, "fix_input"),
+        (429, "retry_after"),  # Flow's rate limit
+        # A 5xx answered a request that carried the file and can follow a committed write.
+        (500, "reconcile"),
+        (503, "reconcile"),
+    ],
+)
+async def test_each_upload_failure_names_the_next_action_its_cause_needs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reply: object, next_action: str
+) -> None:
+    """#1914: only a refused file is the input's fault; a lost reply is reconciled, a
+    request that never left is re-run. An upload is never billed."""
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+    from gflow_cli.errors import is_retryable
+
+    monkeypatch.setattr(_mc_upload_frame, "FRAME_UPLOAD_S", 0.2)
+    page = FakePage()
+    page.dom.maseq_reply = reply
+    with pytest.raises(MediaUploadRejectedError) as ei:
+        await MigratedComposer().attach_start_frame(page, PROJ_UUID, _png(tmp_path))
+    assert (ei.value.charged, ei.value.resolved_next_action(), is_retryable(ei.value)) == (
+        "no",
+        next_action,
+        next_action in ("retry", "retry_after"),
+    )
+    hint = ei.value.remediation_hint
+    if str(reply).startswith("declined:"):
+        # #719 disproved re-encoding; only Flow's INVALID_ARGUMENT blames the file (#1917).
+        assert "re-encod" not in hint.lower()
+        assert "ffmpeg" not in hint
+    if next_action == "reconcile":
+        # Reconciling needs the run-unique name Flow lists the upload under, quoted so a
+        # name with brackets or spaces survives (#1917).
+        assert re.search(r'\(upload="01-pre-submit-[0-9a-f]{8}\.png"\)', str(ei.value))
+        # The refusal hint (re-encode the file) would contradict reconcile (#1917).
+        assert "check the project" in hint
+        assert "ffmpeg" not in hint
+        # An unbound upload is in no local catalog, so no flag can take its id (#1917).
+        assert "<media id>" not in hint
+        assert "re-run" in hint
+    if next_action == "retry":
+        # A retryable error must not send the caller to look for a blocker by hand (#1917).
+        assert "re-run" in hint
+        # A multi-upload run re-uploads what it already stored (#1917).
+        assert "earlier in this run are already in the project" in hint
+        assert "modal" not in hint
+        assert "dialog" not in hint
+    if str(reply).startswith("declined:") and reply != "declined:none":
+        assert f"gRPC code {str(reply).partition(':')[2]}" in str(ei.value)
+    if reply == "declined:none":
+        assert "no gRPC code" in str(ei.value)
 
 
 async def test_attach_is_reference_not_found_when_the_picker_lists_no_such_name(
@@ -4621,7 +4855,14 @@ async def test_a_finished_clip_with_no_url_is_read_from_its_own_route(
 
     asked: dict[str, str] = {}
 
-    async def read_clip(_page: Any, *, project_id: str, media_id: str) -> tuple[str, bytes]:
+    async def read_clip(
+        _page: Any,
+        *,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None = None,
+        wait_s: float = 0.0,
+    ) -> tuple[str, bytes]:
         asked.update(project_id=project_id, media_id=media_id)
         return WF_OURS, b"\0\0\0\0ftypmp42"
 
@@ -4656,7 +4897,14 @@ async def test_a_billed_clip_that_cannot_be_read_says_recover_it_never_re_run(
     from gflow_cli.api.transports.batchexecute import GenerationRecord
     from gflow_cli.api.transports.migrated_composer import MigratedComposer
 
-    async def read_clip(_page: Any, *, project_id: str, media_id: str) -> tuple[str, bytes]:
+    async def read_clip(
+        _page: Any,
+        *,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None = None,
+        wait_s: float = 0.0,
+    ) -> tuple[str, bytes]:
         raise failure
 
     monkeypatch.setattr(migrated_recover, "read_clip", read_clip)
@@ -4666,6 +4914,40 @@ async def test_a_billed_clip_that_cannot_be_read_says_recover_it_never_re_run(
     assert ei.value.retryable is False and ei.value.media_id == MEDIA_OURS
     assert f"gflow data download {MEDIA_OURS}" in ei.value.remediation_hint
     assert "Do not re-generate" in ei.value.remediation_hint
+
+
+async def test_a_billed_clip_is_read_at_the_version_the_run_made_1352(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An extended clip's route also lists its older versions; the run's own workflow is
+    the clip it paid for."""
+    from gflow_cli.api.transports import migrated_recover
+    from gflow_cli.api.transports.batchexecute import GenerationRecord
+    from gflow_cli.api.transports.migrated_composer import MigratedComposer
+
+    asked: dict[str, Any] = {}
+
+    async def read_clip(_page: Any, **kw: Any) -> tuple[str, bytes]:
+        asked.update(kw)
+        return kw["workflow_id"], b"clip"
+
+    monkeypatch.setattr(migrated_recover, "read_clip", read_clip)
+    body = await MigratedComposer.clip_bytes(
+        FakePage(), GenerationRecord(WF_OURS, PROJ_UUID, MEDIA_OURS, 3)
+    )
+    assert body == b"clip"
+    assert asked == {
+        "project_id": PROJ_UUID,
+        "media_id": MEDIA_OURS,
+        "workflow_id": WF_OURS,
+        "wait_s": migrated_recover.SIGNED_URL_WAIT_S,
+    }
+
+    # Only extend asks for the longer wait; a plain download keeps the default (#1769).
+    await MigratedComposer.clip_bytes(
+        FakePage(), GenerationRecord(WF_OURS, PROJ_UUID, MEDIA_OURS, 3), wait_s=120.0
+    )
+    assert asked["wait_s"] == 120.0
 
 
 def test_an_asb_preview_is_not_a_clip_on_any_host() -> None:
@@ -4680,7 +4962,8 @@ def test_extend_reads_its_clip_through_the_same_seam_as_download() -> None:
     from gflow_cli.api.transports import migrated_extend
 
     source = inspect.getsource(migrated_extend.run_extend)
-    assert "clip_bytes(page, record)" in source and "fetch_mp4" not in source
+    assert "clip_bytes(page, record, wait_s=NAMED_VERSION_WAIT_S)" in source
+    assert "fetch_mp4" not in source
 
 
 async def test_a_model_like_word_in_the_prompt_is_not_taken_for_the_key_1141(
@@ -5370,7 +5653,14 @@ async def test_a_billed_clip_unreadable_under_another_engine_says_recover_it_148
 
     _with_other_engine(monkeypatch)
 
-    async def read_clip(_page: Any, *, project_id: str, media_id: str) -> tuple[str, bytes]:
+    async def read_clip(
+        _page: Any,
+        *,
+        project_id: str,
+        media_id: str,
+        workflow_id: str | None = None,
+        wait_s: float = 0.0,
+    ) -> tuple[str, bytes]:
         raise _OtherEngineError("goto: Timeout 30000ms exceeded")
 
     monkeypatch.setattr(migrated_recover, "read_clip", read_clip)
@@ -6368,6 +6658,8 @@ async def test_a_terminal_timeout_after_the_submit_was_accepted_names_the_clip_1
     assert getattr(ei.value, "completed_media_ids", None) == [MEDIA]
     assert MEDIA in str(ei.value)
     assert (ei.value.charged, is_retryable(ei.value)) == ("maybe", False)
+    # The envelope names the clip too, not only the prose detail (docs/ERRORS.md).
+    assert ei.value.to_problem_details()["completed_media_ids"] == [MEDIA]
 
 
 def _hung_abort_page(request: FakeRequest, entered: asyncio.Event, release: asyncio.Event) -> Any:
@@ -6717,7 +7009,9 @@ async def test_image_upload_keeps_the_final_http_status_and_its_diagnostic(
     page.dom.maseq_reply = status
     with pytest.raises(MediaUploadRejectedError) as caught:
         await migrated_composer.MigratedComposer().upload(page, PROJ_UUID, _png(tmp_path))
-    assert caught.value.detail == f"migrated host: the upload rpc maseQ answered HTTP {status}"
+    assert caught.value.detail.startswith(
+        f"migrated host: the upload rpc maseQ answered HTTP {status} (upload="
+    )
     assert caught.value.status == status
     assert caught.value.route == "batchexecute:maseQ"
     assert page.listeners("request") == []

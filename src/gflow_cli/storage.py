@@ -96,7 +96,7 @@ def _write_local(path: Path, data: bytes) -> None:
 # ---------------------------------------------------------------------------
 
 
-def is_cloud_path(target: AnyPath) -> bool:
+def is_cloud_path(target: AnyPath | str) -> bool:
     """Return ``True`` when *target* points to cloud storage, not local disk."""
     s = str(target)
     return any(s.startswith(scheme) for scheme in _CLOUD_SCHEMES)

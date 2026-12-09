@@ -9,8 +9,6 @@ import asyncio
 import json
 import re
 import time
-import weakref
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -21,6 +19,7 @@ import structlog
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from gflow_cli.api.dto import GeneratedImage
+from gflow_cli.api.generation_route import multi_ref_limit
 from gflow_cli.api.image import Aspect as ImageAspect
 from gflow_cli.api.image import Model as ImageModel
 from gflow_cli.api.refusal import unusual_activity_refusal
@@ -29,6 +28,24 @@ from gflow_cli.api.transports._common import (
     extract_project_id,
     raise_if_known_landing,
     safe_page_url,
+    upload_marker,
+)
+from gflow_cli.api.transports._mc_page_guards import (
+    PROMO_DIALOG_CLOSE as PROMO_DIALOG_CLOSE,
+)
+from gflow_cli.api.transports._mc_page_guards import _close_promo as _close_promo
+from gflow_cli.api.transports._mc_page_guards import guard_promo as guard_promo
+from gflow_cli.api.transports._mc_page_guards import promo_dismissed as promo_dismissed
+from gflow_cli.api.transports._mc_upload_consent import (
+    UPLOAD_CONSENT_DIALOG,
+    await_reply_or_consent,
+    blocked_upload,
+    consent_count,
+    consent_opened,
+    dialog_opened,
+    http_upload_error,
+    timeout_error,
+    visible_dialogs,
 )
 from gflow_cli.api.transports.batchexecute import (
     UNUSUAL_ACTIVITY_REASON as UNUSUAL_ACTIVITY_REASON,
@@ -45,7 +62,6 @@ from gflow_cli.errors import (
     ConfigurationError,
     ContentPolicyError,
     InsufficientCreditsError,
-    MediaUploadRejectedError,
     RpcResponseUnavailableError,
     TransportTimeoutError,
     UiSelectorDriftError,
@@ -54,7 +70,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
     from playwright.async_api import Page
 
@@ -193,60 +209,6 @@ DIALOG = "[role='dialog']"
 # docs/superpowers/spikes/2026-09-07-credit-shortfall-looks-like-selector-drift.md
 CREDITS_WARNING = "button.prompt-warning-button"
 DIALOG_CLOSE = f"{DIALOG} button:has(mat-icon:text-is('close'))"
-#: The close control of Flow's bonus-credit promo, which renders over the projects page
-#: after it settles and returns on every load (#1557). Never its claim or no-thanks
-#: buttons: either answers for the account.
-#: docs/superpowers/spikes/2026-11-27-out-of-credits-state.md
-PROMO_DIALOG_CLOSE = "flow-g1-promo-dialog button.close-button"
-
-
-async def _close_promo(close: Any) -> None:
-    try:
-        await close.click(timeout=3000)
-        log.info("migrated.promo_dismissed", issue_ref="#1557")
-    except Exception as e:  # noqa: BLE001 - best-effort; the blocked click reports it
-        log.warning("migrated.promo_not_dismissed", error=str(e)[:200], issue_ref="#1557")
-
-
-#: Pages whose promo handler stays installed for the page's life (#1641).
-_PROMO_GUARDED: weakref.WeakSet[Any] = weakref.WeakSet()
-
-
-async def guard_promo(page: Page) -> None:
-    """Close the promo whenever it covers a click on this page, for the page's life (#1641).
-
-    The promo renders after the page settles and returns on every load (#1557), about a
-    second after a one-shot dismissal has already looked, so the handler stays installed
-    and Playwright runs it whenever the promo is up before (or while retrying) an action.
-    Installed once per page: a second registration of the same locator would run the
-    handler twice. Best-effort: a guard that cannot install is logged, and the blocked
-    click reports the promo.
-    """
-    if page in _PROMO_GUARDED:
-        return
-    try:
-        # no_wait_after: a close that fails must not hold every later action waiting for
-        # the promo to hide; the blocked action then reports the occluder itself.
-        await page.add_locator_handler(
-            page.locator(PROMO_DIALOG_CLOSE).first, _close_promo, no_wait_after=True
-        )
-    except Exception as e:  # noqa: BLE001 - best-effort; never the failure itself
-        log.warning("migrated.promo_guard_failed", error=str(e)[:200], issue_ref="#1641")
-        return
-    _PROMO_GUARDED.add(page)
-
-
-@asynccontextmanager
-async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
-    """The promo guard around a block that clicks (#1557); it stays for the page's life.
-
-    Removing it on exit would remove a guard the editor gate installed, and the promo
-    returns on every load anyway (#1641).
-    """
-    await guard_promo(page)
-    yield
-
-
 #: Google's `glue` consent bar — a Google-wide component, not one of Flow's. It is
 #: `position: fixed`, `z-index: 1000`, and Flow's composer is bottom-anchored in the
 #: same band, so the bar lands ON the settings trigger and on the submit button:
@@ -359,7 +321,12 @@ async def _visible_model_picker(page: Page, pane: Any, *, what: str) -> Any:
     its text read: that text "matched" the requested model, so the run went on and billed
     whatever Flow had bound (#788). A hidden control is refused, never read.
     """
-    button = pane.locator("button").filter(has=_ligature(page, "arrow_drop_down")).first
+    # Not the aspect dropdown, an `arrow_drop_down` trigger `.first` clicked (#1772, #1773).
+    button = (
+        pane.locator(f"button:not({IMAGE_ASPECT_MENU_TRIGGER})")
+        .filter(has=_ligature(page, "arrow_drop_down"))
+        .first
+    )
     try:
         await button.wait_for(state="visible", timeout=4000)
     except Exception:
@@ -586,12 +553,15 @@ IMAGE_ASPECT_LIGATURE: dict[ImageAspect, str] = {
 #: 2026-09-17, when ``crop_portrait`` (3:4) appeared between ``crop_square`` and
 #: ``crop_9_16`` (scripts/dev/spike_migrated_aspect_radios.py, #864).
 IMAGE_ASPECT_LIGATURE_MEASURED: frozenset[ImageAspect] = frozenset(IMAGE_ASPECT_LIGATURE)
+#: The image pane's aspect dropdown, rendered on some accounts before the model picker (#1772).
+IMAGE_ASPECT_MENU_TRIGGER = ".aspect-ratio-menu-trigger"
 IMAGE_MODEL_MENU_MATCHERS: dict[ImageModel, ModelMenuMatcher] = {
     # Exact enough to exclude the separate "Nano Banana 2 Lite" entry without
     # depending on the decorative banana glyph that precedes both live labels.
     ImageModel.NARWHAL: ModelMenuMatcher("Nano Banana 2", excludes=("Lite",)),
     ImageModel.GEM_PIX_2: ModelMenuMatcher("Nano Banana Pro"),
     ImageModel.HARBOR_SEAL: ModelMenuMatcher("Nano Banana 2 Lite"),
+    ImageModel.BELUGA_THINKING_MED: ModelMenuMatcher("Nano Banana 3"),
 }
 
 #: Wire tokens an ``ogiZ0b`` body may carry for a model, where not just its own name.
@@ -638,6 +608,10 @@ def _unported_i2v_form(request: GenerateVideoRequest) -> str | None:
     return None
 
 
+def _missing_character_name(ids: tuple[str, ...], names: tuple[str, ...]) -> bool:
+    return len(ids) > len(names) or not all(names[: len(ids)])
+
+
 def _unported_form(request: GenerateVideoRequest) -> str | None:
     """The noun for what this request asks of the new host that is not driven yet,
     or ``None`` when the composer takes it. i2v is ported for local start/end frames
@@ -658,7 +632,7 @@ def _unported_form(request: GenerateVideoRequest) -> str | None:
     # that need it. This one is on the path every request takes.
     if request.reference_entities and request.mode is not Mode.R2V:
         return "character references"
-    if len(request.reference_entities) > len(request.reference_entity_names):
+    if _missing_character_name(request.reference_entities, request.reference_entity_names):
         # Attached by name through the `@` picker; an id alone has nothing to type, and
         # would otherwise fail later as a confusing chip-count mismatch.
         return "a character given by entity id without a name"
@@ -718,16 +692,17 @@ def _unported_image_form(request: GenerateImageRequest) -> str | None:
     if request.refs and request.ref_paths:
         return "existing-image references mixed with local files"
     if any(not ref.in_project for ref in request.refs):
-        # Referenced in place only when this run generated it here (#913) or the
-        # catalog records it in this project (#995); any other UUID is not ported.
-        return "a Flow media UUID the catalog does not record in this --project"
+        if any(ref.in_project and ref.local_path for ref in request.refs):  # an uploaded --ref
+            return "existing-image references mixed with local files"
+        reason = "a Flow media UUID from outside this --project (not sent over direct HTTP)"
+        return multi_ref_limit(request) or reason
     if any(not ref.display_name for ref in request.refs):
         # Found by its Flow caption, then matched by thumbnail; Flow returned none.
-        return "a reference to an image Flow returned without a caption"
+        return "an uncaptioned image reference (not sent over direct HTTP)"
     # Character references are attached by name through the `@` picker and verified as
     # entity chips before submit (#723). An id with no name has nothing to type, and
     # `run_images` attaches only named characters, so it is refused rather than dropped.
-    if len(request.reference_entities) > len(request.reference_entity_names):
+    if _missing_character_name(request.reference_entities, request.reference_entity_names):
         return "a character given by entity id without a name"
     if request.instructions:
         return "Agent instructions"
@@ -1145,8 +1120,9 @@ async def _project_snapshot(
     """Read persisted project state in a fresh tab without resetting the composer."""
     probe = await page.context.new_page()
     try:
+        target = MIGRATED_PROJECT_URL.format(project_id=project_id)
         await probe.goto(
-            MIGRATED_PROJECT_URL.format(project_id=project_id),
+            target,
             wait_until="domcontentloaded",
             timeout=45_000,
         )
@@ -1181,7 +1157,11 @@ async def _project_snapshot(
             await probe.wait_for_timeout(1000)
             await probe.reload(wait_until="domcontentloaded", timeout=15_000)
             await field.wait_for(state="visible", timeout=15_000)
-        return await field.input_value(), tiles
+        title = await field.input_value()
+        if not is_at(probe.url, target):
+            msg = "Project readback did not stay on the requested project."
+            raise WireFormatError(detail=msg, charged="no")  # a readback bills nothing (#1784)
+        return title, tiles
     finally:
         await probe.close()
         await page.bring_to_front()  # the composer's typing and `@` picker need focus
@@ -1210,7 +1190,7 @@ def request_body(request: Any) -> str:
     about whether the assertion works.
     """
     try:
-        body = str(request.post_data or "")
+        body = str(getattr(request, "post_data", None) or "")
     except Exception:  # noqa: BLE001 - Playwright's post_data raises on undecodable bytes
         return ""
     return unquote_plus(body) if body else ""
@@ -1393,16 +1373,8 @@ def _r2v_body_problem(
     return None
 
 
-def _image_body_references(body: str) -> tuple[set[str], set[str]] | None:
-    """The media and character ids an ``ogiZ0b`` body carries, or ``None`` if unreadable.
-
-    Measured 2026-10-13 (``scripts/dev/spike_image_submit_references.py``, submit aborted
-    in the browser): each request entry of the decoded ``f.req`` payload carries its MEDIA
-    references at index 2 (``[[<media id>, null, null, null, 1], …]``) and its CHARACTER
-    references at index 10 (``[[<entity id>], …]``). A media chip deleted from the prompt
-    with Backspace still rode slot 2 — the prompt and the request state are not the same
-    thing — so the guard reads the slots, not the prompt.
-    """
+def _parse_image_body(body: str) -> tuple[set[str], set[str], list[str]] | None:
+    """Decode ``ogiZ0b`` ``f.req`` frames into ``(media_ids, entity_ids, models)``."""
     start = body.find("f.req=")
     if start < 0:
         return None
@@ -1416,18 +1388,53 @@ def _image_body_references(body: str) -> tuple[set[str], set[str]] | None:
         ]
         media: set[str] = set()
         entities: set[str] = set()
+        models: list[str] = []
         for frame in frames:
             inner = _as_list_any(json.loads(str(_as_list_any(frame)[1])))
             for entry in _as_list_any(inner[1]):
-                fields = _as_list_any(entry)
-                for slot, into in ((2, media), (10, entities)):
-                    for ref in _as_list_any(fields[slot] if len(fields) > slot else None):
-                        ids = _as_list_any(ref)
-                        if ids and isinstance(ids[0], str):
-                            into.add(ids[0])
+                _read_image_entry(_as_list_any(entry), media, entities, models)
     except (ValueError, IndexError, TypeError):
         return None
-    return (media, entities) if frames else None
+    return (media, entities, models) if frames else None
+
+
+def _read_image_entry(
+    fields: list[Any], media: set[str], entities: set[str], models: list[str]
+) -> None:
+    """Add one request entry's model (slot 5), media (slot 2) and character (slot 10) ids."""
+    models.append(fields[5] if len(fields) > 5 and isinstance(fields[5], str) else "")
+    for slot, into in ((2, media), (10, entities)):
+        for ref in _as_list_any(fields[slot] if len(fields) > slot else None):
+            ids = _as_list_any(ref)
+            if ids and isinstance(ids[0], str):
+                into.add(ids[0])
+
+
+def _image_body_references(body: str) -> tuple[set[str], set[str]] | None:
+    """The media and character ids an ``ogiZ0b`` body carries, or ``None`` if unreadable.
+
+    Measured 2026-10-13 (``scripts/dev/spike_image_submit_references.py``, submit aborted
+    in the browser): each request entry of the decoded ``f.req`` payload carries its MEDIA
+    references at index 2 (``[[<media id>, null, null, null, 1], …]``) and its CHARACTER
+    references at index 10 (``[[<entity id>], …]``). A media chip deleted from the prompt
+    with Backspace still rode slot 2 — the prompt and the request state are not the same
+    thing — so the guard reads the slots, not the prompt.
+    """
+    parsed = _parse_image_body(body)
+    return (parsed[0], parsed[1]) if parsed is not None else None
+
+
+def _body_carries_model(
+    body: str, parsed: tuple[set[str], set[str], list[str]] | None, model: ImageModel
+) -> bool:
+    """Every parsed entry names an accepted wire token; an unparsed body must contain one as
+    a whole token, so ``BELUGA`` (nano2) never matches ``BELUGA_THINKING_MED`` (nano3)."""
+    accepted = IMAGE_MODEL_WIRE_TOKENS.get(model, (model.value,))
+    if parsed is not None:
+        return bool(parsed[2]) and all(m in accepted for m in parsed[2])
+    return any(
+        re.search(rf"(?<![A-Z0-9_]){re.escape(token)}(?![A-Z0-9_])", body) for token in accepted
+    )
 
 
 def _image_body_problem(
@@ -1442,9 +1449,8 @@ def _image_body_problem(
             "migrated host: the image submit body could not be read, so the request "
             "could not be confirmed before Flow acted on it"
         )
-    if model is not None and not any(
-        token in body for token in IMAGE_MODEL_WIRE_TOKENS.get(model, (model.value,))
-    ):
+    parsed = _parse_image_body(body)
+    if model is not None and not _body_carries_model(body, parsed, model):
         return (
             f"migrated host: the image submit body does not carry requested model "
             f"{model.value} — refusing to report a generation made with persisted settings"
@@ -1455,15 +1461,14 @@ def _image_body_problem(
             "migrated host: the image submit body is missing uploaded reference(s) "
             f"{', '.join(missing[:4])} — refusing to report a text-only generation as i2i"
         )
-    found = _image_body_references(body)
-    if found is None:
+    if parsed is None:
         if reference_ids or entity_ids:
             return (
                 "migrated host: the image submit body's reference slots could not be read, "
                 "so it cannot be confirmed to carry exactly the requested references"
             )
         return None
-    media, entities = found
+    media, entities, _ = parsed
     extra = sorted((media - set(reference_ids)) | (entities - set(entity_ids)))
     # Judged on the parsed slots, not the substring check above: an uploaded reference is
     # also named in the prompt document, so it can be "in the body" with slot 2 empty.
@@ -1633,9 +1638,10 @@ def _write_outcome_unknown(
     error: TransportTimeoutError | RpcResponseUnavailableError, rpcid: str, hint: str
 ) -> RpcResponseUnavailableError:
     """A write whose request was sent but whose result nobody saw: exit 7, never retried
-    (the class is outside ``RETRYABLE_ERRORS``)."""
+    (the class is outside ``RETRYABLE_ERRORS``). Only project writes use it, and they bill
+    nothing (#1784)."""
     return RpcResponseUnavailableError(
-        detail=error.detail, route=f"batchexecute:{rpcid}", remediation_hint=hint
+        detail=error.detail, route=f"batchexecute:{rpcid}", remediation_hint=hint, charged="no"
     )
 
 
@@ -1746,17 +1752,16 @@ async def rpc_reply(
 ) -> Any:
     """Run ``action`` and return the payload of the first ``rpcid`` frame the page gets.
 
-    A refusal frame for ``rpcid`` raises at once instead of waiting out the timeout, and a
-    body the page could not hand over is counted, so a timeout can say "no READABLE reply"
-    rather than "Flow did not answer" (the body may have been sent and lost, #1009).
-    With ``write``, a lost body for ``rpcid`` itself raises ``RpcResponseUnavailableError``
-    at once: the write may have saved, so the caller reads the outcome back (#992).
+    A refusal frame raises at once; a timeout says if the request left the page, how many answers
+    it got and how many bodies were unreadable (#1009, #1867). With ``write``, a lost ``rpcid``
+    body raises ``RpcResponseUnavailableError`` at once: the caller reads the outcome back (#992).
     """
     reply: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-    unreadable = [0]
+    unreadable, answered = [0], [0]
 
     async def on_response(response: Any) -> None:
         url = str(getattr(response, "url", ""))
+        answered[0] += carries_rpc(getattr(response, "request", response), frozenset((rpcid,)))
         if reply.done() or "batchexecute" not in url:
             return
         try:
@@ -1770,19 +1775,26 @@ async def rpc_reply(
 
     page.on("response", on_response)
     try:
-        await action()
-        try:
-            return await asyncio.wait_for(reply, timeout=timeout_s)
-        except TimeoutError as e:
-            raise TransportTimeoutError(
-                detail=(
-                    f"no readable {rpcid} reply from flow.google.com within {timeout_s:.0f}s "
-                    f"on {safe_page_url(page.url)} (host=migrated; "
-                    f"{unreadable[0]} batchexecute bodies unreadable)"
-                ),
-            ) from e
+        with SubmitWatch(page, frozenset((rpcid,))) as sent:
+            await action()
+            try:
+                return await asyncio.wait_for(reply, timeout=timeout_s)
+            except TimeoutError as e:
+                raise TransportTimeoutError(
+                    detail=(
+                        f"no readable {rpcid} reply from flow.google.com within {timeout_s:.0f}s "
+                        f"on {safe_page_url(page.url)} (host=migrated; {rpcid} request sent: "
+                        f"{'yes' if sent.seen() else 'no'}, {answered[0]} answered; "
+                        f"{unreadable[0]} batchexecute bodies unreadable)"
+                    ),
+                ) from e
     finally:
         page.remove_listener("response", on_response)
+
+
+def carries_rpc(request: Any, rpcs: frozenset[str]) -> bool:  # in any position (#1816)
+    url, body = str(getattr(request, "url", "")), request_body(request)
+    return "batchexecute" in url and not rpcs.isdisjoint(batch_rpcids(url_rpcids(url), body))
 
 
 class SubmitWatch:
@@ -1799,12 +1811,7 @@ class SubmitWatch:
         self._seen = False
 
     def _on_request(self, request: Any) -> None:
-        url = str(getattr(request, "url", ""))
-        if (
-            "batchexecute" in url
-            and (url_rpcid(url) or body_rpcid(request_body(request))) in self._rpcs
-        ):
-            self._seen = True
+        self._seen = self._seen or carries_rpc(request, self._rpcs)
 
     def seen(self) -> bool:
         return self._seen
@@ -1815,19 +1822,6 @@ class SubmitWatch:
 
     def __exit__(self, *_exc: object) -> None:
         self._page.remove_listener("request", self._on_request)
-
-
-def upload_terms_remediation(noun: str) -> str:
-    """What to do about Flow's one-time "rights to use this <noun>" dialog (#719)."""
-    return (
-        f"Open the project on flow.google.com, upload any {noun} by hand, "
-        f"and accept the one-time 'rights to use this {noun}' dialog. gflow "
-        "does not accept it for you: it affirms that YOU hold the rights "
-        "to what you upload. It appears once per account — after that, "
-        "uploads work unattended. If you see a different dialog instead "
-        "(an error, a quota notice, a re-login), that is the one blocking "
-        "the upload. Nothing was spent; re-run when done."
-    )
 
 
 async def _open_upload_chooser(page: Page) -> Any:
@@ -1877,13 +1871,16 @@ async def toolbar_upload(  # noqa: PLR0913
     reply_from: str,
     route: str,
     timeout_hint: str,
+    found_hint: str,
+    upload_name: str | None = None,
 ) -> str | None:
     """Hand ``files`` to the toolbar uploader and return the text of the app's own reply.
 
     ``read_reply`` turns a matching response into ``(status, text)``, or ``None`` to keep
     waiting (a resumable upload answers more than once). A final status other than 200 is
-    exit 27, named after ``reply_from`` ("<reply_from> answered HTTP <status>"); the text
+    exit 27, named after ``reply_from``; a 5xx is reconciled with ``found_hint``; the text
     of a 200 may be ``None`` when it could not be read. Nothing is replayed.
+    A timeout names ``upload_name`` so the project can be checked before a resend (#1914).
     """
     reply: asyncio.Future[tuple[int, str | None]] = asyncio.get_running_loop().create_future()
     # The response listener alone cannot tell "the page never asked" from "Flow was
@@ -1908,53 +1905,52 @@ async def toolbar_upload(  # noqa: PLR0913
         chooser = await _open_upload_chooser(page)
         # Flow holds an account's FIRST upload behind a one-time "rights to use this
         # <noun>" confirmation that renders only after the chooser hands the file over,
-        # and sends nothing until a human accepts (#719). Counted, never matched: its
-        # buttons carry no anchor and its copy is translated. The baseline is taken
+        # and sends nothing until a human accepts (#719). Its buttons carry no anchor and
+        # its copy is translated, so it is found by element, never by text: Flow's own
+        # `<flow-upload-consent-dialog>` fails the wait at once (#1540), and the generic
+        # DIALOG count is the fallback when the budget runs out. Both baselines are taken
         # BEFORE `set_files` so an already-open modal is never blamed. gflow does not
         # click it: accepting affirms the account owner holds the rights to the content.
         # docs/superpowers/spikes/2026-09-08-migrated-upload-fails-two-ways.md
-        dialogs_before = await page.locator(DIALOG).count()
+        dialogs_before = await visible_dialogs(page)
+        consent_before = await consent_count(page)
         await chooser.set_files(files)
         try:
-            answer = await asyncio.wait_for(reply, timeout=timeout_s)
-        except TimeoutError:
-            try:
-                opened = await page.locator(DIALOG).count() > dialogs_before
-            except Exception:  # noqa: BLE001 - a probe is never the failure it reports
-                # A dead or navigated page raises here too; escaping would replace a
-                # mapped exit 27 with an unmapped traceback (#752).
-                opened = False
-            if opened and not sent:
-                raise MediaUploadRejectedError(
-                    detail=(
-                        f"migrated host: a dialog opened after the file was chosen and no "
-                        f"{request_name} request left the page — most likely Flow's one-time "
-                        f"upload-terms confirmation (host=migrated)"
-                    ),
-                    route=route,
-                    remediation_hint=upload_terms_remediation(noun),
-                ) from None
-            went_out = (
-                "the request left the page and Flow did not answer in time"
-                if sent
-                else "no upload request ever left the page"
+            answer = await await_reply_or_consent(
+                page, reply, timeout_s=timeout_s, consent_before=consent_before, sent=lambda: sent
             )
-            raise MediaUploadRejectedError(
-                detail=(
-                    f"migrated host: no {request_name} reply within {timeout_s:.0f}s "
-                    f"of choosing the file — {went_out}"
-                ),
-                route=route,
-                remediation_hint=timeout_hint,
-            ) from None
+            consent_seen = True  # ``None`` is returned only on the consent element
+            blocked = (
+                f"Flow's upload-terms consent dialog ({UPLOAD_CONSENT_DIALOG}) opened and "
+                f"no {request_name} request left the page"
+            )
+        except TimeoutError:
+            if sent or consent_before or not await dialog_opened(page, dialogs_before):
+                raise timeout_error(
+                    sent=sent,
+                    dialogs_before=dialogs_before,
+                    consent_before=consent_before,
+                    what=f"{request_name} reply within {timeout_s:.0f}s",
+                    named=f" {upload_marker(upload_name)}" if upload_name else "",
+                    route=route,
+                    noun=noun,
+                    timeout_hint=timeout_hint,
+                ) from None
+            answer = None
+            consent_seen = await consent_opened(page, consent_before)
+            blocked = (
+                f"a dialog opened after the file was chosen and no {request_name} request "
+                "left the page"
+            )
+        if answer is None:  # the send is held behind a dialog gflow does not accept
+            raise blocked_upload(consent_seen, blocked, route=route, noun=noun)
     finally:
         page.remove_listener("response", on_response)
         page.remove_listener("request", on_request)
     status, text = answer
     if status != 200:
-        raise MediaUploadRejectedError(
-            detail=f"migrated host: {reply_from} answered HTTP {status}",
-            status=status,
-            route=route,
+        named = f" {upload_marker(upload_name)}" if upload_name else ""
+        raise http_upload_error(
+            status, reply_from, named, route=route, noun=noun, found_hint=found_hint
         )
     return text

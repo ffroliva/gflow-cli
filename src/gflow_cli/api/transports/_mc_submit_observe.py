@@ -16,7 +16,11 @@ from urllib.parse import urlsplit
 
 import structlog
 
+from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import GeneratedImage
+from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT
+from gflow_cli.api.submit_policy import add_detail as _add_detail
+from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
     ABORTED_BEFORE_SEND,
     BATCHEXECUTE_GLOB,
@@ -72,7 +76,7 @@ from gflow_cli.errors import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from playwright.async_api import Locator, Page
 
@@ -134,33 +138,6 @@ class _VerdictTracker:
                 raise verdict
 
 
-#: How a finished clip is downloaded after a raised verdict (video only: images refuse it).
-CLIP_RECOVER_HINT = "recover with `gflow data download <media-id>`"
-
-
-#: Next actions a raised verdict keeps: a re-check in Flow does not replace them.
-USER_ACTIONS = ("reauth", "fix_input")
-
-
-def _note_finished(verdict: GFlowError, media_ids: Sequence[str], recover_hint: str) -> None:
-    """Keep media that may be billed recoverable from the raised verdict. An action only
-    the user can take (``reauth``, ``fix_input``) is kept (#1416)."""
-    verdict.charged, verdict.retryable = "maybe", False
-    if verdict.next_action not in USER_ACTIONS:
-        verdict.next_action = "reconcile"
-    if media_ids:
-        setattr(verdict, "completed_media_ids", list(media_ids))  # noqa: B010
-        hint = f" ({recover_hint})" if recover_hint else ""
-        _add_detail(verdict, f"media that may be billed: {', '.join(media_ids)}{hint}")
-
-
-def _add_detail(err: GFlowError, note: str) -> None:
-    """Append ``note`` to the detail and to the message, which is built once in __init__
-    (callers such as `video chain` copy str(exc))."""
-    err.detail = f"{err.detail}; {note}"
-    err.args = (f"{err.title}: {err.detail}",)
-
-
 #: Added to a request-check verdict only once the guard's abort is confirmed (#1529): the
 #: same verdict is raised as possibly billed when its request left unguarded.
 ABORTED_NOTE = "aborted before it left the browser, so Flow billed nothing"
@@ -197,6 +174,61 @@ async def _raise_if_refused(
     if accepted is None and not submit_left.is_set():
         raise refusal
     log.warning("migrated.stray_refused_after_submit", detail=refusal.detail)
+
+
+def _page_closed() -> TransportTimeoutError:
+    """A page closed between the submit click and the parsed reply (#1761).
+
+    No media id is known yet, but Flow may have accepted the submit: reported as the
+    retryable ``BrowserSessionClosedError`` (exit 15), it would invite a second billed
+    submit."""
+    unknown = _outcome_unknown(
+        "migrated host: the page closed after submit was clicked and before Flow's "
+        "reply was read; Flow may have accepted the generation"
+    )
+    unknown.next_action = "reconcile"
+    return unknown
+
+
+async def _raise_if_ended(
+    route_error: asyncio.Future[Any],
+    verdicts: _VerdictTracker,
+    submit_left: asyncio.Event,
+    closed: asyncio.Future[None],
+    outcomes: Sequence[asyncio.Future[Any]],
+    *,
+    accepted: Sequence[str] | None = None,
+) -> None:
+    """:func:`_raise_if_refused`, then a page that closed before any of ``outcomes``."""
+    await _raise_if_refused(route_error, verdicts, submit_left, accepted=accepted)
+    if closed.done() and not any(f.done() for f in outcomes):
+        raise _page_closed()
+
+
+def _is_image_submit(url: str) -> bool:
+    return url_rpcid(url) == IMAGE_SUBMIT_RPC
+
+
+@contextlib.contextmanager
+def _closed_after_click(page: Page) -> Generator[asyncio.Future[None]]:
+    """Report a closed page inside as :func:`_page_closed`; any other failure travels
+    unchanged. Yields a future set by the page's ``close`` event: a click that lands
+    before the page closes raises nothing, and the reply wait would sit out its budget."""
+    closed: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    def on_close(*_: Any) -> None:
+        if not closed.done():
+            closed.set_result(None)
+
+    page.on("close", on_close)
+    try:
+        yield closed
+    except Exception as exc:
+        if isinstance(exc, GFlowError) or not _is_target_closed(exc):
+            raise
+        raise _page_closed() from exc
+    finally:
+        page.remove_listener("close", on_close)
 
 
 def _refused(route_error: asyncio.Future[Any], submit_left: asyncio.Event) -> bool:
@@ -779,16 +811,17 @@ class SubmitObserveMixin(MentionMixin):
                 if submit_selector
                 else page.locator("button").filter(has=_ligature(page, "arrow_forward")).first
             )
-            submit_named = submit_selector or "arrow_forward"
             await self._await_submit_enabled(
                 page,
                 submit,
                 missing=(
-                    f"migrated host: the submit button ({submit_named}) is missing "
+                    "migrated host: the submit button "
+                    f"({submit_selector or 'arrow_forward'}) is missing "
                     "after the prompt was typed (host=migrated)"
                 ),
                 disabled=(
-                    f"migrated host: the submit button ({submit_named}) stayed disabled for "
+                    "migrated host: the submit button "
+                    f"({submit_selector or 'arrow_forward'}) stayed disabled for "
                     f"{SUBMIT_ENABLE_BUDGET_S:.0f}s after the prompt was typed (host=migrated)"
                 ),
             )
@@ -796,58 +829,66 @@ class SubmitObserveMixin(MentionMixin):
             clicked_at = time.time()
             # The credit-spending click: a bare timeout here leaves "did it submit?"
             # unanswerable, which is the worst place in this driver to lose attribution.
-            await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
-            log.info("migrated.submit_clicked")
-            budget = min(SUBMIT_REPLY_BUDGET_S, poll_timeout_s)
-            await _wait_for_outcome(
-                {submitted, candidate_seen}, route_error, submit_left, budget, submit_refused
-            )
-            if by_prompt is not None and by_prompt.candidates and not submitted.done():
+            # #1761: from here on, Flow may have accepted the submit.
+            with _closed_after_click(page) as closed:
+                await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
+                log.info("migrated.submit_clicked")
+                budget = min(SUBMIT_REPLY_BUDGET_S, poll_timeout_s)
                 await _wait_for_outcome(
-                    {submitted, candidate_seen},
+                    {submitted, candidate_seen, closed},
                     route_error,
                     submit_left,
-                    deadline - time.monotonic(),
+                    budget,
                     submit_refused,
                 )
-            refused = _refused(route_error, submit_left)
-            if lost and not submitted.done() and not refused and project_id:
-                # No poll named it (their bodies can be lost too): the project listing,
-                # read in a tab opened only now, after the upload's file chooser is done.
-                listing = await self._read_listing(
-                    page,
-                    project_id,
-                    budget_s=max(0.0, min(LISTING_READ_BUDGET_S, deadline - time.monotonic())),
-                )
-                if by_prompt is not None and not submitted.done():
-                    _decide_by_prompt(listing)
-                elif listing is not None and not submitted.done():
-                    _adopt(LISTING_RPC, listing)
-            if lost and not submitted.done() and not refused:
-                # The clip is being made; a status poll may still name it before the deadline.
-                await _wait_for_outcome(
-                    {submitted},
-                    route_error,
-                    submit_left,
-                    deadline - time.monotonic(),
-                    submit_refused,
-                )
-            # The request is inspected before its reply lands, so a wrong body is
-            # named as such and not as whatever the reply then says (#1320).
-            await _raise_if_refused(route_error, verdicts, submit_left)
-            if not submitted.done() and lost:
-                where = MIGRATED_PROJECT_URL.format(project_id=project_id) if project_id else "Flow"
-                raise _outcome_unknown(
-                    f"migrated host: the {lost['rpc']} submit reply arrived but its body was "
-                    f"unreadable, and no status reply named a clip carrying this run's upload "
-                    f"within {poll_timeout_s:.0f}s; it may still finish in {where}"
-                )
-            if not submitted.done():
-                seen = ", ".join(sorted(seen_submit_rpcs)) or "none"
-                raise _outcome_unknown(
-                    f"migrated host: no {'/'.join(submit_rpcs)} reply within "
-                    f"{budget:.0f}s of clicking submit (rpcs seen: {seen})"
-                )
+                if by_prompt is not None and by_prompt.candidates and not submitted.done():
+                    await _wait_for_outcome(
+                        {submitted, candidate_seen, closed},
+                        route_error,
+                        submit_left,
+                        deadline - time.monotonic(),
+                        submit_refused,
+                    )
+                refused = _refused(route_error, submit_left)
+                if lost and not submitted.done() and not refused and project_id:
+                    # No poll named it (their bodies can be lost too): the project listing,
+                    # read in a tab opened only now, after the upload's file chooser is done.
+                    listing = await self._read_listing(
+                        page,
+                        project_id,
+                        budget_s=max(0.0, min(LISTING_READ_BUDGET_S, deadline - time.monotonic())),
+                    )
+                    if by_prompt is not None and not submitted.done():
+                        _decide_by_prompt(listing)
+                    elif listing is not None and not submitted.done():
+                        _adopt(LISTING_RPC, listing)
+                if lost and not submitted.done() and not refused:
+                    # The clip is being made; a status poll may still name it before the deadline.
+                    await _wait_for_outcome(
+                        {submitted, closed},
+                        route_error,
+                        submit_left,
+                        deadline - time.monotonic(),
+                        submit_refused,
+                    )
+                # The request is inspected before its reply lands, so a wrong body is
+                # named as such and not as whatever the reply then says (#1320).
+                await _raise_if_ended(route_error, verdicts, submit_left, closed, (submitted,))
+                if not submitted.done() and lost:
+                    where = (
+                        MIGRATED_PROJECT_URL.format(project_id=project_id) if project_id else "Flow"
+                    )
+                    raise _outcome_unknown(
+                        f"migrated host: the {lost['rpc']} submit reply arrived but its body was "
+                        f"unreadable, and no status reply named a clip carrying this run's upload "
+                        f"within {poll_timeout_s:.0f}s; it may still finish in {where}"
+                    )
+                if not submitted.done():
+                    seen = ", ".join(sorted(seen_submit_rpcs)) or "none"
+                    raise _outcome_unknown(
+                        f"migrated host: no {'/'.join(submit_rpcs)} reply within "
+                        f"{budget:.0f}s of clicking submit (rpcs seen: {seen})"
+                    )
             try:
                 final = await _finish_submitted(
                     self,
@@ -1105,9 +1146,6 @@ class SubmitObserveMixin(MentionMixin):
                 return
             result.set_result(images)
 
-        def is_image_submit(url: str) -> bool:
-            return url_rpcid(url) == IMAGE_SUBMIT_RPC
-
         def _judge_image(raw_request: Any, problem: str | None) -> None:
             verdicts.judged(raw_request, aborted=problem is not None)
             if problem is None:
@@ -1143,33 +1181,40 @@ class SubmitObserveMixin(MentionMixin):
         page.on("response", on_response)
         try:
             if guarded:
-                await page.route(is_image_submit, guard)
+                await page.route(_is_image_submit, guard)
             await self._await_submit_enabled(
                 page, submit, disabled="migrated host: image submit stayed disabled (host=migrated)"
             )
-            await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
-            await _wait_for_outcome(
-                {result, body_lost}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
-            )
-            await _raise_if_refused(
-                route_error, verdicts, submit_left, accepted=_accepted(result, _image_ids)
-            )
-            if body_lost.done():
-                try:
-                    images = await _recover_images(page, request, baseline)
-                except Exception:
-                    await verdicts.raise_unguarded()
-                    raise
-                await _raise_if_refused(
-                    route_error, verdicts, submit_left, accepted=_image_ids(images)
+            # #1761: from here on, Flow may have accepted the submit.
+            with _closed_after_click(page) as closed:
+                await self._click(page, submit, named=SUBMIT_BUTTON, timeout=5000)
+                await _wait_for_outcome(
+                    {result, body_lost, closed}, route_error, submit_left, IMAGE_REPLY_BUDGET_S
                 )
-                return images
-            if not result.done():
-                raise _outcome_unknown(
-                    f"migrated host: no {IMAGE_SUBMIT_RPC} image result within "
-                    f"{IMAGE_REPLY_BUDGET_S:.0f}s of clicking submit"
+                await _raise_if_ended(
+                    route_error,
+                    verdicts,
+                    submit_left,
+                    closed,
+                    (result,),  # a lost body is no reply: a closed page still ends the run
+                    accepted=_accepted(result, _image_ids),
                 )
-            return result.result()
+                if body_lost.done():
+                    try:
+                        images = await _recover_images(page, request, baseline)
+                    except Exception:
+                        await verdicts.raise_unguarded()
+                        raise
+                    await _raise_if_refused(
+                        route_error, verdicts, submit_left, accepted=_image_ids(images)
+                    )
+                    return images
+                if not result.done():
+                    raise _outcome_unknown(
+                        f"migrated host: no {IMAGE_SUBMIT_RPC} image result within "
+                        f"{IMAGE_REPLY_BUDGET_S:.0f}s of clicking submit"
+                    )
+                return result.result()
         finally:
             # Consume the future's exception even on the paths that never read it
             # (a route error raised first, a timeout): otherwise asyncio logs
@@ -1181,7 +1226,7 @@ class SubmitObserveMixin(MentionMixin):
             page.remove_listener("response", on_response)
             if guarded:
                 try:
-                    await page.unroute(is_image_submit, guard)
+                    await page.unroute(_is_image_submit, guard)
                 except Exception as exc:  # noqa: BLE001 - must not mask the real outcome
                     log.debug("migrated.image_submit_unroute_failed", error=type(exc).__name__)
 
