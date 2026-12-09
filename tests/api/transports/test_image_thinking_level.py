@@ -131,6 +131,18 @@ def test_worker_codec_decodes_thinking_level() -> None:
     assert req.thinking_level is ThinkingLevel.HIGH
 
 
+def test_worker_codec_decodes_nano3() -> None:
+    req = build_image_request(
+        {
+            "prompt": "a lantern",
+            "model": "nano3",
+            "aspect": "9:16",
+            "count": 1,
+        }
+    )
+    assert req.model is Model.BELUGA_THINKING_MED
+
+
 @pytest.mark.asyncio
 async def test_classic_settings_pane_selects_thinking_level_locale_invariantly(page: Page) -> None:
     await page.set_content(
@@ -145,6 +157,23 @@ async def test_classic_settings_pane_selects_thinking_level_locale_invariantly(p
 
     await mixin._select_image_thinking_level(page, pane, ThinkingLevel.LOW)  # pyright: ignore[reportPrivateUsage]
     assert await radios.nth(0).get_attribute("aria-checked") == "true"
+
+
+@pytest.mark.asyncio
+async def test_classic_settings_pane_ignores_1k_2k_resolution_radiogroup_for_nano3(
+    page: Page,
+) -> None:
+    """Nano Banana 3 renders a 2-option ``1K``/``2K`` resolution group beside the 3-option
+    thinking-level group; ``_find_thinking_level_group`` must skip the digit-bearing group."""
+    mixin = SettingsPaneMixin()
+    resolution_group = _toggle_group(["1K", "2K"], checked=1)
+    thinking_group = _toggle_group(["低", "中", "高"], checked=1)
+    await page.set_content(_classic_html(thinking_group=resolution_group + thinking_group))
+    pane = page.locator(".cdk-overlay-pane").first
+
+    await mixin._select_image_thinking_level(page, pane, ThinkingLevel.HIGH)  # pyright: ignore[reportPrivateUsage]
+    radios = pane.locator('[role="radiogroup"]').nth(3).locator('button[role="radio"]')
+    assert await radios.nth(2).get_attribute("aria-checked") == "true"
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,7 @@ Feature: More image-reference shapes go over direct HTTP on flow.google.com
   Flow's image request (ogiZ0b) names each reference by media id with a chip caption. Three
   shapes that exited 36 or drove the composer are measured and sent direct (#1906): an
   in-project image with no stored caption (sent with the stand-in caption "image"), one
-  reference with nano2-lite or nano-pro, and several references.
+  reference with nano2-lite, nano-pro, or nano3, and several references.
 
   Scenario: an in-project image with no stored caption goes direct
     Given an image generated in the e2e project whose catalog row has no caption
@@ -14,6 +14,12 @@ Feature: More image-reference shapes go over direct HTTP on flow.google.com
   Scenario: nano2-lite references an image from another project
     Given an image generated in a fresh project
     When image i2i runs with that image's uuid as --ref and model nano2-lite in the e2e project
+    Then the invocation succeeds and saves one image
+    And the request went direct carrying 1 media ids
+
+  Scenario: nano3 references an image from another project
+    Given an image generated in a fresh project
+    When image i2i runs with that image's uuid as --ref and model nano3 in the e2e project
     Then the invocation succeeds and saves one image
     And the request went direct carrying 1 media ids
 

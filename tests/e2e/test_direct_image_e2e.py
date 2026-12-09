@@ -89,11 +89,11 @@ def test_three_landscape_images_come_from_one_direct_post(
     assert _image_transports(e2e_env) == ["direct_http"] * 3
 
 
-@pytest.mark.parametrize("model", ["nano-pro", "nano2-lite"])
+@pytest.mark.parametrize("model", ["nano-pro", "nano2-lite", "nano3"])
 def test_a_newly_measured_model_is_generated_by_the_direct_transport(
     e2e_env: RedactedEnv, tmp_path: Path, model: str
 ) -> None:
-    """#1549: GEM_PIX_2 (nano-pro) and HARBOR_SEAL (nano2-lite) go direct."""
+    """#1549 / #1922: nano-pro (GEM_PIX_2), nano2-lite (HARBOR_SEAL), and nano3 go direct."""
     proc = _t2i(e2e_env, tmp_path / "model.jpg", "--model", model)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     _saved(tmp_path / "model.jpg")

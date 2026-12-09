@@ -285,6 +285,7 @@ class Model(StrEnum):
     GEM_PIX_2 = "GEM_PIX_2"
     IMAGEN_3_5 = "IMAGEN_3_5"
     HARBOR_SEAL = "HARBOR_SEAL"
+    BELUGA_THINKING_MED = "BELUGA_THINKING_MED"
 
     @classmethod
     def from_cli(cls, cli: str | None) -> Model:
@@ -392,6 +393,14 @@ _MODEL_FROM_CLI: Mapping[str, Model] = MappingProxyType(
         "nanobanana2lite": Model.HARBOR_SEAL,
         "nano-lite": Model.HARBOR_SEAL,
         "nano_lite": Model.HARBOR_SEAL,
+        # BELUGA_THINKING_MED — Nano Banana 3 (catalog family: paper_volcano)
+        "beluga_thinking_med": Model.BELUGA_THINKING_MED,
+        "beluga-thinking-med": Model.BELUGA_THINKING_MED,
+        "nano3": Model.BELUGA_THINKING_MED,
+        "nano-3": Model.BELUGA_THINKING_MED,
+        "nano-banana-3": Model.BELUGA_THINKING_MED,
+        "nano_banana_3": Model.BELUGA_THINKING_MED,
+        "nanobanana3": Model.BELUGA_THINKING_MED,
         # IMAGEN_3_5 — Imagen 4 (no longer in Flow's menu since 2026-08-26)
         "imagen_3_5": Model.IMAGEN_3_5,
         "imagen-3-5": Model.IMAGEN_3_5,
@@ -407,6 +416,7 @@ MODEL_LABELS: Mapping[Model, str] = MappingProxyType(
         Model.NARWHAL: "Nano Banana 2.1 (labs last showed Nano Banana 2)",
         Model.GEM_PIX_2: "Nano Banana Pro",
         Model.HARBOR_SEAL: "Nano Banana 2 Lite",
+        Model.BELUGA_THINKING_MED: "Nano Banana 3",
         Model.IMAGEN_3_5: "Imagen 4 (not in Flow's menu)",
     },
 )
@@ -426,6 +436,9 @@ _IMAGE_REFERENCE_CAP: Mapping[Model, int] = MappingProxyType(
         # A too-low cap refuses up front; a too-high one silently drops billed refs.
         # Raise it to what a live i2i with 4+ references actually keeps.
         Model.HARBOR_SEAL: 3,
+        # 4+ references with Nano Banana 3 have not been live-tested yet; start at the
+        # lowest cap so callers get an up-front refusal instead of silent truncation.
+        Model.BELUGA_THINKING_MED: 3,
         Model.IMAGEN_3_5: 3,
     },
 )

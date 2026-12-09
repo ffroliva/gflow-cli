@@ -174,10 +174,13 @@ def test_missing_image_is_400(client: TestClient, fake_tool: FakeTool) -> None:
     assert fake_tool.calls == []
 
 
-def test_more_images_than_the_model_takes_is_400(client: TestClient, fake_tool: FakeTool) -> None:
+@pytest.mark.parametrize("model", ["nano2-lite", "nano3"])
+def test_more_images_than_the_model_takes_is_400(
+    client: TestClient, fake_tool: FakeTool, model: str
+) -> None:
     files = [("image[]", (f"{i}.png", _png(8, 8), "image/png")) for i in range(4)]
 
-    resp = _edit(client, files, model="nano2-lite")  # takes at most 3 references
+    resp = _edit(client, files, model=model)  # takes at most 3 references
 
     assert resp.status_code == 400, resp.text
     assert resp.json()["error"]["param"] == "image"

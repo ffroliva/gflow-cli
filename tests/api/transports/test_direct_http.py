@@ -87,7 +87,7 @@ def test_direct_can_serve_excluded_shapes(kwargs: dict[str, object]) -> None:
     assert direct_can_serve(req) is False
 
 
-@pytest.mark.parametrize("model", [Model.HARBOR_SEAL, Model.GEM_PIX_2])
+@pytest.mark.parametrize("model", [Model.HARBOR_SEAL, Model.GEM_PIX_2, Model.BELUGA_THINKING_MED])
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -851,6 +851,8 @@ async def test_direct_http_setup_stores_profile_dir(tmp_path: Path) -> None:
         # Measured live on direct ogiZ0b, 2026-11-27 (#1549).
         (Model.HARBOR_SEAL, "HARBOR_SEAL"),
         (Model.GEM_PIX_2, "GEM_PIX_2"),
+        # Measured live on direct ogiZ0b, 2026-12-09 (#1922).
+        (Model.BELUGA_THINKING_MED, "BELUGA_THINKING_MED"),
     ],
 )
 async def test_direct_http_sends_the_migrated_wire_model(
@@ -876,7 +878,7 @@ async def test_direct_http_sends_the_migrated_wire_model(
     assert builder.call_args.kwargs["model"] == wire
 
 
-_MEASURED_MODELS = (Model.NARWHAL, Model.HARBOR_SEAL, Model.GEM_PIX_2)
+_MEASURED_MODELS = (Model.NARWHAL, Model.HARBOR_SEAL, Model.GEM_PIX_2, Model.BELUGA_THINKING_MED)
 
 
 @pytest.mark.parametrize("model", _MEASURED_MODELS)
