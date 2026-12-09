@@ -27,6 +27,7 @@ from gflow_cli.api.character import (
 )
 from gflow_cli.api.client import FlowApiClient
 from gflow_cli.api.image import describe_result_warning
+from gflow_cli.api.transports.migrated_character import validate_character_locale
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_lookup_name, check_name
@@ -165,9 +166,8 @@ def _one_file(ctx: click.Context, param: click.Parameter, value: tuple[Path, ...
     "--locale",
     default=None,
     help=(
-        "BCP-47 locale for the character editor URL (?hl on flow.google.com). Defaults to "
-        "the ACCOUNT's own locale, resolved live from Flow (#580) — a hardcoded default "
-        "sends non-en accounts to the wrong route and Flow bounces them back mid-prompt."
+        "BCP-47 locale for the character editor URL (?hl on flow.google.com). When omitted, "
+        "flow.google.com receives no hl parameter; Flow uses the account's locale."
     ),
 )
 @output_format_option()
@@ -201,6 +201,10 @@ def create(
     named and given the voice and personality. Nothing is generated.
     """
     name = check_name(name, field="name")
+    try:
+        locale = validate_character_locale(locale)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint="--locale") from exc
     _check_create_sources(face_prompt, image, body_image, body_prompt, format_prompt, locale)
     voice = _normalize_voice(voice)
     profile_name = _resolve_profile(profile)

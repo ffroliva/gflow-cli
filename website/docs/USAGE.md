@@ -2133,9 +2133,9 @@ Options:
                             the prompt before submit (generated images only;
                             slower, best-effort).
   --profile NAME            Profile name (overrides default).
-  --locale TEXT             BCP-47 locale for the character editor URL. Defaults
-                            to the account's own locale, resolved live from Flow
-                            (#580).
+  --locale TEXT             BCP-47 locale for the character editor URL. When
+                            omitted, flow.google.com receives no hl parameter;
+                            Flow uses the account's locale.
   -o, --output [json|table|id]
                             Output format.                       [default: table]
   --json                    Alias for `-o json`.
@@ -2167,7 +2167,9 @@ generates its face. With `--body-prompt` it then generates the body into slot 1 
 same triptych instruction, and sets the name, personality and voice as `--image` does.
 `--format-prompt` asks Flow to rewrite each prompt before submission; if Flow does not
 apply the rewrite, gflow submits the typed prompt and logs a warning. `--locale` selects
-the editor language through its `hl` URL parameter, using the primary BCP-47 subtag.
+the editor language through its `hl` URL parameter, using the primary BCP-47 subtag;
+underscores are normalised to hyphens. When omitted, flow.google.com receives no `hl`
+parameter and uses the account's locale. Invalid locale syntax is refused with exit 2.
 These generations spend image quota, no credits. The measured editor on 2026-12-08 offered
 Nano Banana 2 Lite, 2.1 and 3, but no Nano Banana Pro; an explicit `--model nanopro` is
 therefore refused before anything is created (exit 36, `charged: no`, #1908). There is no

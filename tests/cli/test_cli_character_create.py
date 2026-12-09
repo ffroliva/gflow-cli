@@ -965,6 +965,40 @@ def test_format_prompt_and_locale_reach_the_migrated_create_saga(tmp_path: Path)
     assert prompts_saga.await_args.kwargs["locale"] == "pt-BR"
 
 
+@pytest.mark.parametrize("locale", [" ", "-", "not_a_locale!"])
+def test_invalid_locale_is_a_usage_error(locale: str) -> None:
+    with patch(_CLIENT, side_effect=AssertionError("invalid locale must be rejected first")):
+        out = CliRunner().invoke(
+            character,
+            [
+                "create",
+                "--project",
+                "proj-1",
+                "--name",
+                "Nora",
+                "--face-prompt",
+                "face",
+                "--locale",
+                locale,
+            ],
+        )
+    assert out.exit_code == 2, out.output
+    assert "--locale" in out.output
+
+
+def test_locale_help_describes_the_omitted_flow_parameter() -> None:
+    out = CliRunner().invoke(character, ["create", "--help"])
+    assert "flow.google.com receives no hl parameter" in out.output
+    assert "resolved live" not in out.output
+
+
+def test_locale_underscores_are_normalised_before_the_saga(tmp_path: Path) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, "--locale", "pt_BR")
+    assert out.exit_code == 0, out.output
+    labs_saga.assert_not_awaited()
+    assert prompts_saga.await_args.kwargs["locale"] == "pt-BR"
+
+
 @pytest.mark.parametrize("blank", ["", "   "])
 def test_a_blank_face_prompt_is_a_usage_error(blank: str) -> None:
     out = CliRunner().invoke(

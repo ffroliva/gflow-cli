@@ -45,6 +45,8 @@ class _Locator:
     async def click(self, **_: Any) -> None:
         self.page.clicks.append(self.selector)
         self.page.events.append(("click", self.selector))
+        if self.selector == mc.GENERATE_BUTTON:
+            self.page.submitted.append(self.page.typed[-1])
 
     async def wait_for(self, **_: Any) -> None:
         self.page.events.append(("wait", self.selector))
@@ -62,6 +64,7 @@ class _Page:
         self.clicks: list[str] = []
         self.typed: list[str] = []
         self.events: list[tuple[str, str]] = []
+        self.submitted: list[str] = []
         self.keyboard = self
 
     async def goto(self, url: str, **_: Any) -> None:
@@ -145,7 +148,13 @@ class TestCreateFromPrompts:
     ) -> None:
         from gflow_cli.api.transports._ui_prompt import PromptInputMixin
 
-        formatter = AsyncMock(return_value=True)
+        page = _Page()
+
+        async def rewrite(_page: Any, *, typed_text: str, **_: Any) -> bool:
+            page.typed[-1] = typed_text + " with a detailed cinematic description"
+            return True
+
+        formatter = AsyncMock(side_effect=rewrite)
         monkeypatch.setattr(PromptInputMixin, "format_character_prompt", formatter)
         monkeypatch.setattr(mc, "_open_draft", _nothing)
         monkeypatch.setattr(mc, "_prompt_created_id", AsyncMock(return_value=EID))
@@ -156,10 +165,40 @@ class TestCreateFromPrompts:
         )
         monkeypatch.setattr(mc, "_rpc_replies", _replies({"C4BZMd": _create_reply()}))
 
-        await _create(_Page(), format_prompt=True)
+        await _create(page, format_prompt=True)
 
         formatter.assert_awaited_once()
         assert formatter.await_args.kwargs["typed_text"] == "a face"
+        assert page.typed[-1] == "a face with a detailed cinematic description"
+        assert page.submitted == ["a face with a detailed cinematic description"]
+
+    async def test_editor_reopens_keep_the_requested_locale(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        opens: list[str | None] = []
+
+        async def open_editor(*_: Any, locale: str | None = None) -> None:
+            opens.append(locale)
+
+        async def settled(*_: Any, want: int) -> tuple[str, ...]:
+            assert want == 1
+            return (_WF,)
+
+        monkeypatch.setattr(mc, "_follow_to_editor", _nothing)
+        monkeypatch.setattr(mc, "_open_editor", open_editor)
+        monkeypatch.setattr(mc, "patch_character", _nothing)
+        monkeypatch.setattr(mc, "_settled_refs", settled)
+
+        await mc._fill_generated(  # noqa: SLF001
+            _Page(),
+            PID,
+            EID,
+            None,
+            mc._PromptFill("Nora", None, None, None),
+            locale="pt-BR",  # noqa: SLF001
+        )
+
+        assert opens == ["pt-BR", "pt-BR"]
 
     async def test_the_project_is_read_before_the_draft_opens(
         self, monkeypatch: pytest.MonkeyPatch

@@ -15,6 +15,7 @@ import structlog
 
 from gflow_cli.api.character import VOICES, canonical_voice
 from gflow_cli.api.client import FlowApiClient
+from gflow_cli.api.transports.migrated_character import validate_character_locale
 from gflow_cli.config import get_settings
 from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.display_names import check_name
@@ -152,13 +153,20 @@ async def gflow_character_create(
         voice: Preset voice name, case-insensitive (see gflow_character_voices).
         personality: Personality notes.
         format_prompt: Ask Flow to rewrite each generated prompt before submission.
-        locale: BCP-47 language for the character editor; uses the primary subtag.
+        locale: BCP-47 language for the character editor; omitted values send no ``hl``
+            parameter to flow.google.com.
         profile: gflow-cli profile name; resolves like the CLI when left as "default".
 
     Returns:
         ``{"status": "ok", "project": ..., "character": {entity_id, name, voice,
         workflow_ids, primary_media_ids}}``.
     """
+    try:
+        locale = validate_character_locale(locale)
+    except ValueError as exc:
+        return common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Invalid Locale", str(exc)
+        )
     if (
         refusal := _check_sources(
             image, body_image, face_prompt, body_prompt, format_prompt, locale

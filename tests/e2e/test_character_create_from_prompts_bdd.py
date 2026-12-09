@@ -97,6 +97,12 @@ def _cli_refused_by_bot_check(proc: subprocess.CompletedProcess[str]) -> bool:
     return _unbilled_bot_refusal(error)
 
 
+def _assert_prompt_formatted(logs: str) -> None:
+    assert "ui_automation.prompt_formatted" in logs, logs[-2000:]
+    assert "ui_automation.format_button_not_found" not in logs, logs[-2000:]
+    assert "ui_automation.format_not_observed" not in logs, logs[-2000:]
+
+
 def _mcp_refused_by_bot_check(result: dict[str, Any]) -> bool:
     error = result.get("error")
     return (
@@ -158,7 +164,9 @@ def _cli_create(
             "pt-BR",
         )
 
-    world["proc"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _cli_refused_by_bot_check)
+    proc = _once_more_on_bot_refusal(world, e2e_env, attempt, _cli_refused_by_bot_check)
+    _assert_prompt_formatted(proc.stderr)
+    world["proc"] = proc
 
 
 async def _call_tool(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -187,6 +195,7 @@ def _mcp_create(
     world: dict[str, Any],
     e2e_env: dict[str, str],
     e2e_profile_dir: Path,
+    capsys: pytest.CaptureFixture[str],
     name: str,
     source: str,
     voice: str,
@@ -212,6 +221,8 @@ def _mcp_create(
         return asyncio.run(_call_tool(arguments))
 
     world["mcp"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _mcp_refused_by_bot_check)
+    captured = capsys.readouterr()
+    _assert_prompt_formatted(captured.out + captured.err)
 
 
 @when(parsers.parse('the CLI generates "{name}" from a face prompt with --model nanopro'))

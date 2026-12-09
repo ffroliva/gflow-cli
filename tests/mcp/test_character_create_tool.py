@@ -106,6 +106,34 @@ async def test_refuses_an_unknown_voice_before_any_browser(tmp_path: Path) -> No
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+@pytest.mark.parametrize("locale", [" ", "-", "not_a_locale!"])
+async def test_invalid_locale_is_a_bad_parameter(locale: str) -> None:
+    result = await character_tools.gflow_character_create(
+        project=_PROJECT,
+        name="Nora",
+        face_prompt="portrait",
+        locale=locale,
+    )
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Locale"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
+async def test_locale_underscores_are_normalised_before_the_saga() -> None:
+    service = AsyncMock(return_value=_CREATED)
+    with (
+        patch.object(character_tools, "FlowApiClient", return_value=_client()),
+        patch.object(character_tools, "character_create_from_prompts", service),
+        patch.object(character_tools.OperationRecorder, "open", return_value=MagicMock()),
+    ):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", face_prompt="portrait", locale="pt_BR"
+        )
+    assert result["status"] == "ok"
+    assert service.await_args.kwargs["locale"] == "pt-BR"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_the_image_consent_dialog_reaches_the_caller_as_consent(tmp_path: Path) -> None:
     """#1496 scenario 17: an image tool hitting Flow's consent dialog returns exit 46's
     envelope, so the agent asks the account owner instead of fixing its input."""

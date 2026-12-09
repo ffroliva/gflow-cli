@@ -701,6 +701,15 @@ def _with_locale(url: str, locale: str | None) -> str:
     return f"{url}?{urlencode({'hl': primary})}" if primary else url
 
 
+def validate_character_locale(locale: str | None) -> str | None:
+    """Validate and canonicalise a character-editor locale at its input boundary."""
+    if locale is None:
+        return None
+    if re.fullmatch(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*", locale) is None:
+        raise ValueError("locale must match BCP-47 language-subtag syntax")
+    return locale.replace("_", "-")
+
+
 async def _open_editor(
     page: Page, project_id: str, entity_id: str, *, locale: str | None = None
 ) -> None:
@@ -1349,9 +1358,7 @@ async def _generate(
     await page.keyboard.insert_text(prompt)
     if format_prompt:
         await page.wait_for_timeout(500)
-        await PromptInputMixin.format_character_prompt(
-            PromptInputMixin(), page, prompt_box=box, typed_text=prompt
-        )
+        await PromptInputMixin().format_character_prompt(page, prompt_box=box, typed_text=prompt)
     click = page.locator(GENERATE_BUTTON).first.click
     return await _rpc_replies(
         page, rpcids, click, timeout_s=GENERATE_TIMEOUT_S, sent=sent, trigger=GENERATE_RPC
