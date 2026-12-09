@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`character create --face-prompt` accepts `--format-prompt` and `--locale` on
+  flow.google.com ([#1908](https://github.com/ffroliva/gflow-cli/issues/1908)).** Flow's
+  editor rewrites each prompt when formatting is requested, and the locale selects its
+  language through the `hl` URL parameter. The MCP twin `gflow_character_create` exposes
+  `format_prompt` and `locale`. Nano Banana Pro is not offered in the measured editor, so
+  `--model nanopro` remains refused before generation (exit 36).
+
 - **A re-runnable count of the requests each command sends to Flow
   ([#1801](https://github.com/ffroliva/gflow-cli/issues/1801)).** `scripts/dev/measure_flow_reads.py`
   runs commands in fresh processes and counts Flow requests by RPC id and route (gflow's direct

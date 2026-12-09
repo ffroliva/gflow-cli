@@ -1875,7 +1875,7 @@
     },
     {
       "name": "gflow_character_create",
-      "description": "Create a Flow CHARACTER, from local image files or generated from prompts. Give exactly one portrait source: `image` (a path on the machine running this MCP server; `body_image` optional; nothing generated, no credits, no image quota) or `face_prompt` (`body_prompt` optional, a body and outfit description; Flow generates the images with its default model, spending image quota, never credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait request names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. The CLI's --model nanopro, --format-prompt and --locale are not available here. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, the CLI runs its labs path for a face prompt but this tool refuses (exit 11); under the default host setting a project Flow opens on labs.google is refused too.",
+      "description": "Create a Flow CHARACTER, from local image files or generated from prompts. Give exactly one portrait source: `image` (a path on the machine running this MCP server; `body_image` optional; nothing generated, no credits, no image quota) or `face_prompt` (`body_prompt` optional, a body and outfit description; Flow generates the images with its selected model, spending image quota, never credits; refused under GFLOW_MCP_NO_SPEND). Drives the character editor on flow.google.com in a browser, then sets the name, personality and voice (see gflow_character_voices). A failure after the portrait request names the character's entity_id in remediation_hint when known, otherwise says one may exist, and is not retryable: check gflow_character_list before calling again. gflow deletes nothing. For prompts, format_prompt asks Flow to rewrite each prompt before generation and locale selects the editor language. Nano Banana Pro is not currently offered by the migrated editor. With GFLOW_CLI_FLOW_HOST=labs.google set on the server, the CLI runs its labs path for a face prompt but this tool refuses (exit 11); under the default host setting a project Flow opens on labs.google is refused too.",
       "inputSchema": {
         "properties": {
           "project": {
@@ -1957,6 +1957,23 @@
             ],
             "default": null,
             "title": "Personality"
+          },
+          "format_prompt": {
+            "default": false,
+            "title": "Format Prompt",
+            "type": "boolean"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Locale"
           },
           "profile": {
             "default": "default",

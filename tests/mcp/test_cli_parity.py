@@ -394,15 +394,10 @@ _OPTION_EXEMPT: dict[str, str] = {
     "video extend:seed": "a fixed seed is not ported to flow.google.com yet",
     "video extend:yes": "CLI interactive cost-confirmation bypass; MCP tools are non-interactive",
     "video extend:dry_run": "CLI plan-preview flag; MCP tools execute or return validation errors",
-    # #691: these work only on the labs editor path, which the MCP tool does not drive and
-    # no account here can reach (labs.google answers 308 to flow.google.com), so an MCP
-    # parameter would only repeat the CLI's exit 36 on flow.google.com.
-    "character create:model": "nanopro is driven only on the labs editor path, unreachable "
-    "here (308 to flow.google.com); not driven in flow.google.com's editor yet (#691)",
-    "character create:format_prompt": "driven only on the labs editor path, unreachable "
-    "here (308 to flow.google.com); not driven in flow.google.com's editor yet (#691)",
-    "character create:locale": "a labs editor URL parameter, unreachable here (308 to "
-    "flow.google.com); flow.google.com's editor has none (#691)",
+    # Nano Banana Pro is not offered by the live migrated character editor, so the CLI
+    # refuses the option before generation; an MCP parameter would repeat that refusal.
+    "character create:model": "Nano Banana Pro is not offered by the measured migrated "
+    "character editor; the CLI refuses nanopro before generation (#1908)",
     "movie run:dry_run": "prints a plan to the terminal; an MCP caller reads the manifest itself",
     "movie run:stitch": "a local ffmpeg preview, not a deliverable; join clips with video assemble",
     "movie run:no_max_credits": "gflow_movie_run requires a cap for the whole run (#1459)",

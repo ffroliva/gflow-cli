@@ -501,8 +501,12 @@ async def character_create_from_prompts(
     body_prompt: str | None = None,
     voice: str | None = None,
     personality: str | None = None,
+    format_prompt: bool = False,
+    locale: str | None = None,
 ) -> CharacterCreateResult:
-    """Generate a character from prompts on flow.google.com (#1587) and record it.
+    """Generate a character from prompts on flow.google.com (#1587, #1908).
+
+    Optional editor formatting and locale are forwarded unchanged to the migrated path.
 
     The character editor creates the entity with its portrait, so there is no resume saga:
     as with :func:`character_create_from_files`, a failure after the create names the
@@ -515,6 +519,8 @@ async def character_create_from_prompts(
         body_prompt=body_prompt,
         voice=voice,
         personality=personality,
+        format_prompt=format_prompt,
+        locale=locale,
     )
     return _record_editor_create(
         recorder,

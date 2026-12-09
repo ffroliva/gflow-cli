@@ -130,7 +130,7 @@ def _project(world: dict[str, Any], e2e_env: dict[str, str]) -> None:
 @when(
     parsers.parse(
         'the CLI generates "{name}" from a face prompt and a body prompt with voice "{voice}" '
-        'and personality "{pers}"'
+        'and personality "{pers}" with format_prompt and locale pt-BR'
     )
 )
 def _cli_create(
@@ -153,6 +153,9 @@ def _cli_create(
             voice,
             "--personality",
             pers,
+            "--format-prompt",
+            "--locale",
+            "pt-BR",
         )
 
     world["proc"] = _once_more_on_bot_refusal(world, e2e_env, attempt, _cli_refused_by_bot_check)
@@ -177,7 +180,7 @@ async def _call_tool(arguments: dict[str, Any]) -> dict[str, Any]:
 @when(
     parsers.parse(
         'the MCP create tool generates "{name}" from {source} with voice "{voice}" '
-        'and personality "{pers}"'
+        'and personality "{pers}" with format_prompt and locale pt-BR'
     )
 )
 def _mcp_create(
@@ -202,6 +205,8 @@ def _mcp_create(
             **prompts,
             "voice": voice,
             "personality": pers,
+            "format_prompt": True,
+            "locale": "pt-BR",
             "profile": e2e_env["GFLOW_CLI_PROFILE"],
         }
         return asyncio.run(_call_tool(arguments))

@@ -76,6 +76,21 @@ async def test_builds_from_files_with_a_canonical_voice(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("_no_rate_limit")
+@pytest.mark.parametrize("option", [{"format_prompt": True}, {"locale": "pt-BR"}])
+async def test_prompt_options_are_refused_for_file_sources(
+    tmp_path: Path, option: dict[str, Any]
+) -> None:
+    portrait = tmp_path / "face.png"
+    portrait.write_bytes(b"x")
+    with patch.object(character_tools, "FlowApiClient", side_effect=AssertionError):
+        result = await character_tools.gflow_character_create(
+            project=_PROJECT, name="Nora", image=str(portrait), **option
+        )
+    assert result["status"] == "error"
+    assert result["error"]["title"] == "Invalid Character Source"
+
+
+@pytest.mark.usefixtures("_no_rate_limit")
 async def test_refuses_an_unknown_voice_before_any_browser(tmp_path: Path) -> None:
     (tmp_path / "x.jpg").write_bytes(b"x")
 
@@ -208,6 +223,8 @@ async def test_generates_from_prompts_with_a_canonical_voice(
             face_prompt="a calm face",
             body_prompt="red coat",
             voice="aoede",
+            format_prompt=True,
+            locale="pt-BR",
         )
     assert result["status"] == "ok"
     assert result["character"]["primary_media_ids"] == ["m0", "m1"]
@@ -217,6 +234,8 @@ async def test_generates_from_prompts_with_a_canonical_voice(
         "red coat",
         "Aoede",
     )
+    assert kwargs["format_prompt"] is True
+    assert kwargs["locale"] == "pt-BR"
 
 
 @pytest.mark.usefixtures("_no_rate_limit")

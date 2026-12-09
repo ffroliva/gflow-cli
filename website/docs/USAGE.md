@@ -2145,17 +2145,19 @@ ported yet ([#639](https://github.com/ffroliva/gflow-cli/issues/639)).
 gflow character create --project <id> --name "Nora"   --image ./nora-face.png --body-image ./nora-body.png --voice Aoede
 ```
 
-**From prompts on flow.google.com (`--face-prompt`).** On an account served flow.google.com,
-gflow types `--face-prompt` into the character editor's draft page and clicks generate:
-Flow creates the character and generates its face (Flow's default model, `nano2`). With
-`--body-prompt` it then generates the body into slot 1 from the same triptych instruction,
-and sets the name, personality and voice as `--image` does. Image quota, no credits.
-`--model nanopro`, `--format-prompt` and `--locale` are not driven in that editor yet and
-are refused before anything is created (exit 36, `charged: no`,
-[#1587](https://github.com/ffroliva/gflow-cli/issues/1587)). There is no resume saga on this
-path: a failure after the character is created names its entity id when it is known, is
-marked not retryable, and gflow deletes nothing. The MCP twin is `gflow_character_create`
-with `face_prompt` / `body_prompt`.
+**From prompts on flow.google.com (`--face-prompt`).** gflow types `--face-prompt` into
+the character editor's draft page and clicks generate: Flow creates the character and
+generates its face. With `--body-prompt` it then generates the body into slot 1 from the
+same triptych instruction, and sets the name, personality and voice as `--image` does.
+`--format-prompt` asks Flow to rewrite each prompt before submission; if Flow does not
+apply the rewrite, gflow submits the typed prompt and logs a warning. `--locale` selects
+the editor language through its `hl` URL parameter, using the primary BCP-47 subtag.
+These generations spend image quota, no credits. The measured editor on 2026-12-08 offered
+Nano Banana 2 Lite, 2.1 and 3, but no Nano Banana Pro; an explicit `--model nanopro` is
+therefore refused before anything is created (exit 36, `charged: no`, #1908). There is no
+resume saga on this path: a failure after the character is created names its entity id
+when it is known, is marked not retryable, and gflow deletes nothing. The MCP twin is
+`gflow_character_create` with `face_prompt`, `body_prompt`, `format_prompt` and `locale`.
 
 ```bash
 gflow character create --project <id> --name "Nora" --face-prompt "a calm studio portrait" --body-prompt "red wool coat" --voice Aoede

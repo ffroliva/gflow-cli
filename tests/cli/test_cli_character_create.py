@@ -939,11 +939,9 @@ def test_the_default_model_named_explicitly_is_accepted(tmp_path: Path) -> None:
     ("extra", "named"),
     [
         (("--model", "nanopro"), "--model nanopro"),
-        (("--format-prompt",), "--format-prompt"),
-        (("--locale", "pt-BR"), "--locale"),
     ],
 )
-def test_unported_generation_options_exit_36_before_anything_is_created(
+def test_unavailable_model_exits_36_before_anything_is_created(
     tmp_path: Path, extra: tuple[str, ...], named: str
 ) -> None:
     out, prompts_saga, labs_saga = _invoke_prompts(tmp_path, *extra, "--json")
@@ -953,9 +951,18 @@ def test_unported_generation_options_exit_36_before_anything_is_created(
     text: str = out.stdout  # type: ignore[attr-defined]
     error = json.loads(text[text.index("{\n") :])["error"]  # a structlog line comes first
     assert named in error["detail"]
-    assert "--image" in error["remediation_hint"]
-    assert "GFLOW_CLI_FLOW_HOST=labs.google" in error["remediation_hint"]
+    assert "choose a model offered" in error["remediation_hint"]
     assert error["charged"] == "no"
+
+
+def test_format_prompt_and_locale_reach_the_migrated_create_saga(tmp_path: Path) -> None:
+    out, prompts_saga, labs_saga = _invoke_prompts(
+        tmp_path, "--format-prompt", "--locale", "pt-BR", "--json"
+    )
+    assert out.exit_code == 0, out.output  # type: ignore[attr-defined]
+    labs_saga.assert_not_awaited()
+    assert prompts_saga.await_args.kwargs["format_prompt"] is True
+    assert prompts_saga.await_args.kwargs["locale"] == "pt-BR"
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
