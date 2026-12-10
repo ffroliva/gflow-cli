@@ -26,7 +26,7 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
-from tests.e2e.conftest import skip_if_model_access_denied
+from tests.e2e.conftest import skip_if_model_access_denied, skip_if_run_refused_model
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,13 +56,16 @@ def _t2i(env: RedactedEnv, target: Path, *extra: str) -> subprocess.CompletedPro
     )
 
 
+# Flow refuses it on some accounts (plan entitlement or spent daily allowance): the
+# direct wire answers MODEL_ACCESS_DENIED and the UI picker leaves it out (exit 11).
 _NANO_PRO = "Nano Banana Pro (GEM_PIX_2)"
+_NANO_PRO_NOT_OFFERED = "image model 'GEM_PIX_2' matched 0 entries"
 
 
-def _skip_if_refused(proc: subprocess.CompletedProcess[str], what: str) -> None:
-    """Some accounts are not entitled to a model; only a failed run is checked."""
-    if proc.returncode != 0:
-        skip_if_model_access_denied(proc.stdout + proc.stderr, what)
+def _skip_if_nano_pro_unavailable(proc: subprocess.CompletedProcess[str]) -> None:
+    if proc.returncode == 11 and _NANO_PRO_NOT_OFFERED in proc.stdout + proc.stderr:
+        pytest.skip(f"Flow's model picker does not offer {_NANO_PRO} on this account")
+    skip_if_run_refused_model(proc, _NANO_PRO)
 
 
 def _image_transports(env: RedactedEnv) -> list[str | None]:
@@ -105,7 +108,8 @@ def test_a_newly_measured_model_is_generated_by_the_direct_transport(
 ) -> None:
     """#1549 / #1922: nano-pro (GEM_PIX_2), nano2-lite (HARBOR_SEAL), and nano3 go direct."""
     proc = _t2i(e2e_env, tmp_path / "model.jpg", "--model", model)
-    _skip_if_refused(proc, model)
+    if model == "nano-pro":
+        _skip_if_nano_pro_unavailable(proc)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     _saved(tmp_path / "model.jpg")
     assert _image_transports(e2e_env) == ["direct_http"]
@@ -157,7 +161,7 @@ def test_mcp_nano_pro_portrait_goes_direct(
 def test_nano_pro_landscape_takes_the_ui_path(e2e_env: RedactedEnv, tmp_path: Path) -> None:
     """#1549: 16:9 is outside the measured shape, so nano-pro still generates via the UI."""
     proc = _t2i(e2e_env, tmp_path / "land.jpg", "--model", "nano-pro", "--aspect", "16:9")
-    _skip_if_refused(proc, _NANO_PRO)
+    _skip_if_nano_pro_unavailable(proc)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     _saved(tmp_path / "land.jpg")
     assert _image_transports(e2e_env) == [None]
@@ -383,7 +387,7 @@ def test_two_images_on_the_ui_transport_raise_no_missing_warning(
 ) -> None:
     """#1489: a full reply read by the UI path has no ``warnings`` in ``--json``."""
     proc = _t2i(e2e_env, tmp_path / "ui.jpg", "--model", "nano-pro", "-n", "2", "--json")
-    _skip_if_refused(proc, _NANO_PRO)
+    _skip_if_nano_pro_unavailable(proc)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     data = json.loads(proc.stdout)
     assert data["count"] == 2

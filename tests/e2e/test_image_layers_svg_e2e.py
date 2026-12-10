@@ -55,7 +55,7 @@ def _make_subject_png(path: Path) -> None:
 
 
 # Measured on an account without a paid Google AI plan: Flow refuses b7qELb with gRPC 7.
-_LAYER_TOOLS = "the layer tools (no paid Google AI plan)"
+_LAYER_TOOLS = "the layer tools (no paid plan, or daily allowance spent)"
 
 
 def _run_cli(args: list[str], env: RedactedEnv) -> dict[str, object]:

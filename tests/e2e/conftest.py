@@ -342,6 +342,12 @@ def skip_if_model_access_denied(reply: str, what: str) -> None:
         pytest.skip(f"Flow refuses {what} on this account ({MODEL_ACCESS_DENIED})")
 
 
+def skip_if_run_refused_model(proc: subprocess.CompletedProcess[str], what: str) -> None:
+    """Apply :func:`skip_if_model_access_denied` to a failed CLI run; a success never skips."""
+    if proc.returncode != 0:
+        skip_if_model_access_denied(proc.stdout + (proc.stderr or ""), what)
+
+
 def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> None:
     """Skip a check on an event only the labs composer logs, when Flow served flow.google.com.
 

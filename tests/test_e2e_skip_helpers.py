@@ -9,10 +9,9 @@ import pytest
 from gflow_cli.errors import FlowHostMigratedError, WireFormatError
 from tests.e2e.conftest import (
     MODEL_ACCESS_DENIED,
-    skip_if_model_access_denied,
+    skip_if_run_refused_model,
     skip_on_migrated_host,
 )
-from tests.e2e.test_direct_image_e2e import _skip_if_refused
 
 
 def _raising(exc: Exception):  # noqa: ANN202 - a throwaway coroutine factory
@@ -36,7 +35,10 @@ async def test_a_retired_labs_rpc_skips() -> None:
 
 async def test_any_other_wire_error_still_fails() -> None:
     with pytest.raises(WireFormatError):
-        await _raising(WireFormatError(detail="missing key 'workflows'"))()
+        try:
+            await _raising(WireFormatError(detail="missing key 'workflows'"))()
+        except pytest.skip.Exception:
+            pytest.fail("a wire error that is not a retired RPC was skipped")
 
 
 def _proc(returncode: int, stderr: str) -> subprocess.CompletedProcess[str]:
@@ -45,12 +47,18 @@ def _proc(returncode: int, stderr: str) -> subprocess.CompletedProcess[str]:
 
 def test_a_model_access_refusal_skips_a_failed_run() -> None:
     with pytest.raises(pytest.skip.Exception, match=MODEL_ACCESS_DENIED):
-        _skip_if_refused(_proc(1, f"reason={MODEL_ACCESS_DENIED}"), "nano-pro")
+        skip_if_run_refused_model(_proc(1, f"reason={MODEL_ACCESS_DENIED}"), "nano-pro")
 
 
 def test_a_successful_run_is_never_skipped() -> None:
-    _skip_if_refused(_proc(0, MODEL_ACCESS_DENIED), "nano-pro")
+    try:
+        skip_if_run_refused_model(_proc(0, MODEL_ACCESS_DENIED), "nano-pro")
+    except pytest.skip.Exception:
+        pytest.fail("a successful run was skipped")
 
 
 def test_any_other_failure_is_not_skipped() -> None:
-    skip_if_model_access_denied("PUBLIC_ERROR_UNSAFE_GENERATION", "nano-pro")
+    try:
+        skip_if_run_refused_model(_proc(1, "PUBLIC_ERROR_UNSAFE_GENERATION"), "nano-pro")
+    except pytest.skip.Exception:
+        pytest.fail("a failure that is not a model-access refusal was skipped")
