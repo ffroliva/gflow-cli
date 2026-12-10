@@ -15,7 +15,8 @@ import structlog
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api.generation_route import Route, is_bare_t2v, video_target
-from gflow_cli.api.image import ImageRef
+from gflow_cli.api.image import Aspect, ImageRef
+from gflow_cli.api.image_layers import DecomposeLayersResult, LayeredSvgResult
 from gflow_cli.api.submit_policy import (
     DirectAttemptEnded,
     Indeterminate,
@@ -23,6 +24,10 @@ from gflow_cli.api.submit_policy import (
     not_sent,
 )
 from gflow_cli.api.transports.direct_http._gateway import InFlightGate
+from gflow_cli.api.transports.direct_http._image_layers import (
+    run_direct_image_layers,
+    run_direct_svg_layers,
+)
 from gflow_cli.api.transports.direct_http._image_upscale import run_direct_image_upscale
 from gflow_cli.api.transports.direct_http._images import run_direct_images, run_direct_upload
 from gflow_cli.api.transports.direct_http._mint import PageTokenSource, ProjectTokens, _arm_page
@@ -380,6 +385,64 @@ class DirectHttpTransport(UiAutomationTransport):
                 project_id=project_id,
                 media_id=media_id,
                 resolution=resolution,
+                http_transport=self._http_transport,
+                on_before_submit=on_before_submit,
+            ),
+        )
+
+    async def decompose_image_layers_direct(
+        self,
+        *,
+        project_id: str,
+        source_media_id: str,
+        prompt: str | None,
+        out_dir: Path,
+        on_before_submit: Callable[[], None] | None = None,
+    ) -> DecomposeLayersResult:
+        """Decompose ``source_media_id`` into layers over direct HTTP (``b7qELb``)."""
+        return await self._direct_for_project(
+            project_id,
+            "decompose_image_layers_direct",
+            lambda tokens, page, profile_dir: run_direct_image_layers(
+                tokens=tokens,
+                page=page,
+                profile_dir=profile_dir,
+                project_id=project_id,
+                source_media_id=source_media_id,
+                prompt=prompt,
+                out_dir=out_dir,
+                http_transport=self._http_transport,
+                on_before_submit=on_before_submit,
+            ),
+        )
+
+    async def generate_svg_layers_direct(  # noqa: PLR0913
+        self,
+        *,
+        project_id: str,
+        prompt: str,
+        aspect: Aspect,
+        base_media_id: str | None,
+        reference_media_ids: tuple[str, ...],
+        out_dir: Path,
+        embed: bool = False,
+        on_before_submit: Callable[[], None] | None = None,
+    ) -> LayeredSvgResult:
+        """Generate a layered SVG over direct HTTP (``NY6MHc``)."""
+        return await self._direct_for_project(
+            project_id,
+            "generate_svg_layers_direct",
+            lambda tokens, page, profile_dir: run_direct_svg_layers(
+                tokens=tokens,
+                page=page,
+                profile_dir=profile_dir,
+                project_id=project_id,
+                prompt=prompt,
+                aspect=aspect,
+                base_media_id=base_media_id,
+                reference_media_ids=reference_media_ids,
+                out_dir=out_dir,
+                embed=embed,
                 http_transport=self._http_transport,
                 on_before_submit=on_before_submit,
             ),

@@ -426,8 +426,11 @@ async def test_write_rpcid_outside_allowlist_refused_before_send(
 
 
 def test_the_write_allowlist_is_measured() -> None:
-    # SPrCad: the 2K image upscale, measured direct on two accounts (spike 2026-12-08, #1592).
-    assert frozenset({"ogiZ0b", "maseQ", "YhhmEf", "eb1hJf", "p0UkFb", "SPrCad"}) == WRITE_RPCIDS
+    # SPrCad: 2K upscale (#1592); b7qELb / NY6MHc: Nano Banana 3 layer split & SVG (0 Veo credits).
+    assert (
+        frozenset({"ogiZ0b", "maseQ", "YhhmEf", "eb1hJf", "p0UkFb", "SPrCad", "b7qELb", "NY6MHc"})
+        == WRITE_RPCIDS
+    )
 
 
 def test_post_request_carries_the_source_path() -> None:

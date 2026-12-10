@@ -51,7 +51,8 @@ async def mcp_guide() -> str:
 # gflow-cli MCP Agent Guide (no-spend mode)
 
 This server runs in NO-SPEND mode: the credit-spending tools
-(`gflow_generate_image`, `gflow_generate_video`, `gflow_upscale_video`,
+(`gflow_generate_image`, `gflow_decompose_image_layers`, `gflow_generate_svg_layers`,
+`gflow_generate_video`, `gflow_upscale_video`,
 `gflow_extend_video`, `gflow_edit_video`, `gflow_movie_run`, `gflow_generate_audio`) are NOT
 registered and any call to them fails as an unknown tool. Do not attempt generation (including
 provider-billed sound generation) or paid upscaling; tell the
@@ -97,6 +98,14 @@ Generate images using Google Flow's image models.
   (Imagen 4, no longer in Flow's menu)
 - **Aspects:** 1:1, 9:16, 16:9, 4:3, 3:4
 - **Count:** 1-4 images per call
+
+### gflow_decompose_image_layers
+Split one image into full-canvas layers (Layer 0 background + transparent RGBA PNGs)
+in a single `flow.google.com` call (`b7qELb`, paid Google AI plan, 0 Veo credits).
+
+### gflow_generate_svg_layers
+Generate a structured layered SVG (`<g>` groups, editable `<text>`, and RGBA PNG layers)
+on `flow.google.com` (`NY6MHc`, up to 14 inputs, paid Google AI plan, 0 Veo credits).
 
 ### gflow_generate_video
 Generate videos using Google's Veo model.

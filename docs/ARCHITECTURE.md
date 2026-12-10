@@ -513,7 +513,8 @@ Since [#1229](https://github.com/ffroliva/gflow-cli/issues/1229), the credit bal
 | `data sync --names` (no nameless project) | 0 | 2 | 0 | 0 | shell GET, `UpteDb` |
 | `data sync --names`, a second account (13 project pages, 50 nameless projects) | 0 | 64 | 0 | 0 | shell GET, `UpteDb` x13, `Zzl0ze` x50 |
 | `doctor` (findings present) | 33 | 3 | 0 | 0 | one shell GET, `nzlxg`, `HTrJv` |
-| `image t2i`, nano2, one image, new project (recorded before uncounted existed) | 0 | 3 | 1 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); API: the tRPC `project.createProject` write; browser: four page loads, `jHPbke`, and 43 further calls attributed to Flow's page code (gflow's own `page.evaluate` calls are in the same count; `NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
+| `image t2i`, nano2, one image, new project (measured before #1931; recorded before uncounted existed) | 0 | 3 | 1 | 48 | direct: shell GET, `ngNC2`, `ogiZ0b` (the submit); API: the tRPC `project.createProject` write; browser: four page loads, `jHPbke`, and 43 further calls attributed to Flow's page code (gflow's own `page.evaluate` calls are in the same count; `NfrxTb` x9, `nzlxg` x3, `UpteDb` x2, `HTrJv` x1 among them) |
+| `image t2i`, nano2, one image, new project (after #1931) | 0 | 2 | 1 | 48 | direct: shell GET, `ogiZ0b`; the created project is not read back. API and browser as above (the browser count's one `ngNC2` comes from Flow's page code on the project page) |
 
 The rows marked "earlier run" come from a run of the same day, before the snapshot existed and before the first sync named the project. That run predates the API counting point (which reads 0 for a command that opens no browser) and the exit-code fix, so its exit codes were recorded as 0 whatever the command returned. Neither run recorded uncounted requests. A later run on a second account, after the counter reported uncounted requests, repeated every row but `image t2i` with 0 uncounted requests and the same counts, except `data sync --names`: `UpteDb` is sent once per 100 projects and `Zzl0ze` once per nameless project, at most 50 per run (`--max-projects`), so that row scales with the account. Each of those reads is a distinct page or project, not a repeat. The `image t2i` row sends two project-create writes on two routes (the tRPC call and `jHPbke`); the count does not show whether both reach Flow, and it is a write, outside this read decision. `video upscale --scale 270p` is not in the table: the measuring profile has no catalogued clip, and the row is added when one is available.
 
@@ -526,14 +527,14 @@ The rows marked "earlier run" come from a run of the same day, before the snapsh
 | Shell tokens (`at`, `f.sid`, `bl`) in `flow_wire` | per profile, per process | any non-200 or unparseable reply; a direct-route fetch before a mint; a Flow-accepted renewal (`flow_wire.session_recovered`) |
 | Signed-out mark in `flow_wire` | per profile, per process, 300 s | a Flow-accepted renewal or health probe |
 | Model catalog snapshot (`services/model_catalog.py`) | per profile, on disk, 24 h | `--refresh`; a `gflow doctor` catalog read rewrites it |
-| Found projects in the direct route (`ngNC2`) | per profile and project, per process | never within the process |
+| Found projects in the direct route (`ngNC2`) | per profile and project, per process (seeded on create too, [#1931](https://github.com/ffroliva/gflow-cli/issues/1931)) | never within the process |
 | Extend listing (`_extend_listing_cache`) | per project, per client session | the client closes |
 
 1. Session material and anything a write can change lives for one process at most. Only values Flow publishes for every account alike and no billed decision reads (the model catalog's families and retirement dates) are kept on disk, with a TTL and a refresh flag.
 2. The credit balance is never cached between reads. `--max-credits` caps by the quote Flow gives for the request itself, never by a stored balance or a stored price.
 3. Writes are never cached. A write that changes a cached value drops it, or, where the write creates the value, may seed it.
 
-A new read cache states its row in this table. One concrete repeated read is recorded for removal: `image t2i` without `--project` reads `ngNC2` for the project the same command has just created ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).
+A new read cache states its row in this table. Projects created by the same command seed `_found_projects` (`record_found_project`) so the direct route skips the redundant `ngNC2` check ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).
 
 ## Browser use — current architecture
 

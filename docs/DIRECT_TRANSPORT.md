@@ -76,6 +76,8 @@ Flow's own submit. Everything else is routed to `ui_automation` before the brows
 | `image upscale --scale 2k` on flow.google.com | yes | the menu's captured request replayed with a freshly minted `IMAGE_GENERATION` token, 3/3 on each of two accounts, 0 credits ([spike script](../scripts/dev/spike_direct_image_upscale.py), #1592) |
 | The same request with no token (cookies and `at` only) | no | refused as `PUBLIC_ERROR_UNUSUAL_ACTIVITY` on both accounts |
 | `image upscale --scale 4k` | yes, by decision | not measured (Ultra only; may spend credits); resolution `2` is the value Flow's bundle maps to 4K. A request Flow refuses before upscaling anything falls back to the download menu |
+| `image layers` (`b7qELb`) on flow.google.com | yes | splits one image (local upload via `maseQ` or Flow media UUID) into full-canvas layers with a freshly minted `IMAGE_GENERATION` token, then fetches signed layer URLs via `as29s`; 0 Veo credits (paid Google AI plan required) |
+| `image svg` (`NY6MHc`) on flow.google.com | yes | generates a structured layered SVG (`SVG_EDITOR` applet context, `<g>` + `<text>` + aligned RGBA PNGs) from prompt + up to 14 combined images with a freshly minted `IMAGE_GENERATION` token; 0 Veo credits (paid Google AI plan required) |
 
 The reply carries the image itself (base64 JPEG), so there is no record to poll and nothing to
 reuse. One of the two accounts refuses a token minted in a headless browser for this request,
