@@ -646,7 +646,7 @@ async def test_character_slot_download_falls_back_to_migrated_url_on_labs_401(
     async def fake_download(name_or_url: str, out_path: Any) -> Any:
         if name_or_url == MEDIA0:
             raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
-        assert name_or_url == lh3_url
+        assert name_or_url == f"{lh3_url}=s0"
         return saved
 
     client.download = AsyncMock(side_effect=fake_download)
@@ -705,7 +705,7 @@ async def test_migrated_media_url_refreshes_when_cache_lacks_media_id(
     async def fake_download(name_or_url: str, out_path: Any) -> Any:
         if name_or_url == MEDIA0:
             raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
-        assert name_or_url == fresh_url
+        assert name_or_url == f"{fresh_url}=s0"
         return saved
 
     client.download = AsyncMock(side_effect=fake_download)
@@ -731,16 +731,32 @@ async def test_cached_media_url_failure_falls_through_to_media_id_route(
     client._last_project_media_urls = (PROJECT, {MEDIA0: stale_url})  # noqa: SLF001
 
     async def fake_download(name_or_url: str, out_path: Any) -> Any:
-        if name_or_url == stale_url:
-            raise RuntimeError("HTTP 403")
+        if name_or_url == f"{stale_url}=s0":
+            raise RuntimeError(f"GET {stale_url}=s0 failed: HTTP 403")
         assert name_or_url == MEDIA0
         return saved
 
     client.download = AsyncMock(side_effect=fake_download)
 
-    wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
-        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
-    )
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+        )
 
     assert (wf, media, path) == (WF0, MEDIA0, saved)
     assert client.download.await_count == 2
+    assert stale_url not in str(logs)
+
+
+def test_full_size_media_url_appends_s0_and_preserves_existing_suffix() -> None:
+    """#1940: bare /asb/ URLs get =s0; existing size suffixes and other URLs stay unchanged."""
+    from gflow_cli.api._flow_characters import _full_size_media_url
+
+    bare = "https://lh3.googleusercontent.com/asb/abc123"
+    sized = "https://lh3.googleusercontent.com/asb/abc123=s1024"
+    other = "https://example.com/image.jpg"
+    assert _full_size_media_url(bare) == f"{bare}=s0"
+    assert _full_size_media_url(sized) == sized
+    assert _full_size_media_url(other) == other

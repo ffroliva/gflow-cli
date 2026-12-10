@@ -54,6 +54,19 @@ _MEDIA_ID_SETTLE_S = READ_SETTLE_S
 _MEDIA_ID_REREAD_S = 5.0
 
 
+def _full_size_media_url(url: str) -> str:
+    """Request the original-size (``=s0``) form for a bare ``/asb/`` URL (#1940).
+
+    Preserves any existing ``=`` size suffix and leaves non-``/asb/`` or query/fragment
+    URLs unchanged."""
+    if not url.startswith("https://") or "?" in url or "#" in url:
+        return url
+    _, sep, tail = url.partition("/asb/")
+    if not sep or not tail or "=" in tail:
+        return url
+    return f"{url}=s0"
+
+
 def _labs_primary_media_id(listing: JsonObject, workflow_id: str) -> str | None:
     """*workflow_id*'s ``metadata.primaryMediaId`` in a ``projectInitialData`` listing."""
     contents = _unwrap_trpc(listing).get("projectContents")
@@ -620,14 +633,14 @@ class CharacterSurface(MediaEditSurface):
             if cached is not None and cached[0] == project_id:
                 if migrated_url := cached[1].get(media_id):
                     try:
-                        return await self.download(migrated_url, out_path)
-                    except Exception:  # noqa: BLE001 - fall through to media-ID route
+                        return await self.download(_full_size_media_url(migrated_url), out_path)
+                    except Exception as exc:  # noqa: BLE001 - fall through to media-ID route
                         cached_failed = True
                         logger.warning(
                             "character.cached_media_url_download_failed",
                             entity_id=entity_id,
                             slot=slot,
-                            exc_info=True,
+                            error_type=type(exc).__name__,
                         )
             try:
                 return await self.download(media_id, out_path)
@@ -640,7 +653,16 @@ class CharacterSurface(MediaEditSurface):
                 if migrated_url := await self._migrated_media_url(
                     project_id, media_id, refresh=cached_failed
                 ):
-                    return await self.download(migrated_url, out_path)
+                    try:
+                        return await self.download(_full_size_media_url(migrated_url), out_path)
+                    except Exception as dl_exc:  # noqa: BLE001 - never log signed URLs
+                        logger.warning(
+                            "character.result_read_back_download_failed",
+                            entity_id=entity_id,
+                            slot=slot,
+                            error_type=type(dl_exc).__name__,
+                        )
+                        return None
                 logger.warning(
                     "character.result_read_back_download_failed",
                     entity_id=entity_id,
