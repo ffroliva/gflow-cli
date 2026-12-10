@@ -21,6 +21,7 @@ from gflow_cli.api._flow_media_edit import MediaEditSurface
 from gflow_cli.api._flow_session import _APPLICATION_JSON, JsonObject  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api._flow_workspace import (
     _MIGRATED_FLOW_HOST,  # pyright: ignore[reportPrivateUsage]
+    _read_magic_header,  # pyright: ignore[reportPrivateUsage]
     _unwrap_trpc,  # pyright: ignore[reportPrivateUsage]
     validate_image_file,
 )
@@ -39,7 +40,7 @@ from gflow_cli.errors import (
     ConfigurationError,
     WireFormatError,
 )
-from gflow_cli.paths import character_output_path
+from gflow_cli.paths import character_output_path, extension_from_magic
 from gflow_cli.services.catalog_sync import ZZL0ZE_LARGEST_MEASURED
 from gflow_cli.storage import AnyPath
 
@@ -624,7 +625,13 @@ class CharacterSurface(MediaEditSurface):
         host, and the host its redirects end on, must be one of Google's download hosts.
         """
         _validate_fife_final_url(url)
-        return await self.download(_full_size_media_url(url), out_path, check_final_host=True)
+        path = await self.download(_full_size_media_url(url), out_path, check_final_host=True)
+        # A redirect can end on a 200 page that is not the image (a sign-in page).
+        if extension_from_magic(_read_magic_header(path)) is None:
+            path.unlink(missing_ok=True)
+            msg = "Zzl0ze media URL returned a body that is not an image"
+            raise ValueError(msg)
+        return path
 
     async def _download_character_slot_image(
         self,
@@ -658,7 +665,7 @@ class CharacterSurface(MediaEditSurface):
             except (AuthExpiredError, WireFormatError) as exc:
                 refused = self._labs_project_route_refused(
                     exc, event="character.media_labs_route_refused"
-                ) or (self.settings.flow_host == "flow.google.com" and exc.status in (401, 404))
+                ) or (self.settings.flow_host == _MIGRATED_FLOW_HOST and exc.status in (401, 404))
                 if not refused:
                     raise
                 if migrated_url := await self._migrated_media_url(project_id, media_id):

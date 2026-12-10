@@ -33,6 +33,7 @@ WF0 = "04654114-5889-4014-baac-8daeb406f5d3"
 MEDIA0 = "7e27413f-1841-440e-88ab-bb54e34d8e2d"
 
 REQ = CharacterImageRequest(prompt="a calm portrait", model="nano2")
+_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
 
 def _character(*, workflow_ids: tuple[str, ...], thumb: str | None) -> Character:
@@ -632,6 +633,7 @@ async def test_character_slot_download_falls_back_to_migrated_url_on_labs_401(
 
     lh3_url = "https://lh3.googleusercontent.com/asb/test-token-123"
     saved = tmp_path / "slot0.jpg"
+    saved.write_bytes(_PNG)
     client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
     client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
     client._read_migrated_project = AsyncMock(  # noqa: SLF001
@@ -696,6 +698,7 @@ async def test_migrated_media_url_refreshes_when_cache_lacks_media_id(
 
     fresh_url = "https://lh3.googleusercontent.com/asb/fresh-token"
     saved = tmp_path / "slot0.jpg"
+    saved.write_bytes(_PNG)
     client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
     client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
     client._last_project_media_urls = (PROJECT, {})  # noqa: SLF001
@@ -727,6 +730,7 @@ async def test_cached_media_url_failure_falls_through_to_media_id_route(
     """#1940: if the cached migrated URL fails (e.g. 403), fall through to the media-ID route."""
     stale_url = "https://lh3.googleusercontent.com/asb/expired-token"
     saved = tmp_path / "slot0.jpg"
+    saved.write_bytes(_PNG)
     client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
     client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
     client._last_project_media_urls = (PROJECT, {MEDIA0: stale_url})  # noqa: SLF001
@@ -749,6 +753,44 @@ async def test_cached_media_url_failure_falls_through_to_media_id_route(
     assert (wf, media, path) == (WF0, MEDIA0, saved)
     assert client.download.await_count == 2
     assert stale_url not in str(logs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "expected_calls"),
+    [
+        (_PNG, ["migrated"]),  # an image: kept, the labs route is never asked
+        (b"<!doctype html><title>Sign in</title>", ["migrated", MEDIA0]),  # not an image
+    ],
+)
+async def test_cached_media_url_is_kept_only_when_it_returns_an_image(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    body: bytes,
+    expected_calls: list[str],
+) -> None:
+    """#1940: a redirect that ends on a 200 page that is not an image is not a slot image."""
+    url = "https://lh3.googleusercontent.com/asb/token"
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client._last_project_media_urls = (PROJECT, {MEDIA0: url})  # noqa: SLF001
+    calls: list[str] = []
+
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
+        calls.append("migrated" if name_or_url == f"{url}=s0" else name_or_url)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(body if name_or_url != MEDIA0 else _PNG)
+        return out_path
+
+    client.download = AsyncMock(side_effect=fake_download)
+
+    _, _, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert calls == expected_calls
+    assert path is not None
+    assert path.read_bytes() == _PNG
 
 
 @pytest.mark.asyncio
