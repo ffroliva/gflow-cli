@@ -9,11 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Skip redundant `ngNC2` project read after creating a project in the same command
-  ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).** `create_project` and
-  `flow_wire.direct_create_project` now seed `(profile_dir, project_id)` into the direct
-  route's in-process found-projects cache, eliminating the extra `ngNC2` check when
-  commands like `gflow image t2i` create a fresh project and proceed directly to `ogiZ0b`.
+- **A command that creates its own project no longer reads it back before submitting
+  ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).** `gflow image t2i` without
+  `--project` (and any other command, CLI or MCP, that creates a project and then generates on
+  the direct route) used to send an `ngNC2` project read for the project it had just created.
+  A successful create now records the project as found for the rest of the process, so the
+  direct route sends the submit (`ogiZ0b`) without that read. Contributed by @deepslit.
 
 ### Documentation
 
