@@ -368,6 +368,7 @@ R2V_DURATION_S = 8
 #: A mention chip in the prompt document — how a reference is represented once
 #: attached. Its ``data-reference-type`` decides which wire slot carries the id.
 MENTION_CHIP = ".mention-chip"
+COMPOSER_CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
 FRAME_PICKER_OPEN_S = 8.0
 #: The picker search is server-side (``UpteDb``) and a fresh upload is not always
 #: indexed by the first query: on 2026-09-05 a project holding 30+ assets missed it

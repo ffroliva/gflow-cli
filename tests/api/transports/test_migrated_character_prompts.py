@@ -93,6 +93,9 @@ class _Page:
         self.typed.append(text)
         self.events.append(("insert", text))
 
+    async def evaluate(self, *_a: Any, **_kw: Any) -> Any:
+        return None
+
 
 def _replies(*answers: dict[str, Any], sent: tuple[str, ...] = ()) -> Any:
     """Each generate gesture gets the next reply set; ``action`` is run as the real one is."""

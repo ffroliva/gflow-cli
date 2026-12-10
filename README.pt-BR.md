@@ -37,6 +37,8 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 | `video generate` | headless | Resolve para `t2v` / `i2v` / `r2v`; valem as regras do comando resolvido |
 | `video upscale` | headless | Um clipe catalogado com ID de workflow e proporção 16:9 ou 9:16, qualquer modelo: 1080p e 720p pela requisição de exportação do Flow (token gerado no navegador), o 720p original e o GIF de 270p lidos sem token. O 4K segue o mesmo caminho por decisão, sem medição (não há conta Ultra; gasta créditos); com `GFLOW_CLI_MAX_CREDITS` definido, ele continua no menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)) |
 | `image upscale` | headless | 2K pela requisição de aumento de resolução do Flow, com token gerado no navegador, medido em duas contas, 0 créditos ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). Uma conta que recusa o token headless tenta mais uma vez com janela. O 4K segue o mesmo caminho por decisão (sem medição) |
+| `image layers` | headless | Divisão em camadas em uma única requisição (`b7qELb`) por HTTP direto no `flow.google.com` com token gerado em modo headless, 0 créditos Veo (com fallback headless na página sob proxy; criar projeto novo abre janela) |
+| `image svg` | headless | Geração de SVG em camadas (`NY6MHc`) por HTTP direto no `flow.google.com` com token gerado em modo headless, 0 créditos Veo (com fallback headless na página sob proxy; criar projeto novo abre janela) |
 | `video chain` | por clipe | Direto quando todo clipe tem um formato medido; uma sequência com qualquer clipe de interface abre com janela do começo ao fim |
 | `serve` | mesmas regras | As ferramentas MCP e o endpoint HTTP roteiam cada requisição exatamente como a CLI; `browser_visibility` é o equivalente por chamada de `--browser-visibility` |
 | `mcp run` | mesmas regras | Igual a `serve` |
@@ -111,7 +113,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 | | |
 |---|---|
 | **O que é** | Um único pacote Python que é ao mesmo tempo uma CLI (`gflow`) e um servidor MCP (`gflow mcp run`, `gflow serve`) para o Google Flow |
-| **Para agentes de IA** | **35 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
+| **Para agentes de IA** | **37 ferramentas MCP**, além de resources e prompts, via stdio e Streamable HTTP; listado no [MCP Registry oficial](https://registry.modelcontextprotocol.io/) como `io.github.ffroliva/gflow-cli` |
 | **No terminal** | Mais de 70 comandos com códigos de saída tipados, a maioria com saída `--json`; `gflow --help --json` imprime a árvore inteira para agentes |
 | **Modelos de vídeo** | Veo 3.1 Lite, Fast e Quality; Omni Flash e Omni 1.2 Flash (até 15 s, até 7 imagens de referência) |
 | **Modelos de imagem** | Nano Banana 2.1, Nano Banana Pro, Nano Banana 2 Lite, Nano Banana 3, Imagen 4 |
@@ -255,7 +257,7 @@ Comparação feita a partir do README de cada projeto em 2026-11-25. "—" signi
 
 | | gflow-cli | [GTAI-1/flow-mcp](https://github.com/GTAI-1/flow-mcp) | [ByteLandTechnology/flow-mcp](https://github.com/ByteLandTechnology/flow-mcp) | [kodelyx/flow-agent](https://github.com/kodelyx/flow-agent) | [swissmarley/gflow-cli](https://github.com/swissmarley/gflow-cli) | [crisng95/flowkit](https://github.com/crisng95/flowkit) |
 |---|---|---|---|---|---|---|
-| Interfaces | CLI e servidor MCP (35 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
+| Interfaces | CLI e servidor MCP (37 ferramentas), paridade garantida no CI | Servidor MCP, painel web local | Servidor MCP | CLI, servidor MCP (5 ferramentas), API REST compatível com OpenAI | CLI | Extensão do Chrome, API REST local, dashboards |
 | Instalação | `uv tool install gflow-cli` (PyPI) | git clone, build com npm | npm, binários | clone, `pip install -e`, extensão do Chrome descompactada, processo de ponte | npm | git clone, carregar extensão descompactada |
 | MCP Registry oficial | Sim | — | — | — | sem MCP | sem MCP |
 | MCP via HTTP | Sim (`gflow serve`) | — | — | SSE (segundo o `docs/MCP_GUIDE.md` dele) | sem MCP | sem MCP |

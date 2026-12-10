@@ -2094,6 +2094,187 @@
         "title": "gflow_movie_runArguments",
         "type": "object"
       }
+    },
+    {
+      "name": "gflow_decompose_image_layers",
+      "description": "Split one flat image (local PNG/JPEG/WebP/GIF path or existing Flow media UUID) into full-canvas layers (inpainted Layer 0 background + transparent RGBA foreground PNGs) in a single flow.google.com request (Nano Banana 3 Image Extract, 0 Veo credits, requires a paid Google AI plan). Optional prompt guides how elements are separated. out_dir, if given, must resolve inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Prompt"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Project"
+          },
+          "out_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Out Dir"
+          },
+          "profile": {
+            "default": "default",
+            "title": "Profile",
+            "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "gflow_decompose_image_layersArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "gflow_generate_svg_layers",
+      "description": "Generate a structured layered SVG on flow.google.com from a prompt and optional base image / reference images (up to 14 combined inputs; 0 Veo credits, requires a paid Google AI plan). Outputs semantic <g> layers, editable <text>, and aligned RGBA PNG layers written next to the SVG (or embedded via data: URIs when embed=True). out_dir must resolve inside the configured output directory.",
+      "inputSchema": {
+        "properties": {
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "aspect": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1:1",
+                  "9:16",
+                  "16:9",
+                  "3:4",
+                  "4:3"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Aspect"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image"
+          },
+          "reference_images": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reference Images"
+          },
+          "embed": {
+            "default": false,
+            "title": "Embed",
+            "type": "boolean"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Project"
+          },
+          "out_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Out Dir"
+          },
+          "profile": {
+            "default": "default",
+            "title": "Profile",
+            "type": "string"
+          },
+          "browser_visibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Browser window policy for this job; overrides GFLOW_CLI_BROWSER_VISIBILITY. 'auto' (the default): shapes the direct path can send run with a headless browser that only mints the reCAPTCHA token, and a refusal Flow did not charge is retried once from a new headless browser; shapes it cannot send open a visible browser, except the Flow UI shapes that run headless, listed with their conditions in gflow://docs/browser-modes. 'headed' always shows the window. 'headless' also runs other Flow UI shapes headless, which is unsupported. Case-insensitive; any other value is a 400.",
+            "title": "Browser Visibility"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "gflow_generate_svg_layersArguments",
+        "type": "object"
+      }
     }
   ]
 }

@@ -7,7 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Nano Banana 3 single-request image layer decomposition (`gflow image layers` /
+  `gflow_decompose_image_layers`, `b7qELb`) and layered SVG generation (`gflow image svg` /
+  `gflow_generate_svg_layers`, `NY6MHc`) on `flow.google.com`.** Splits a flat local image or
+  Flow media UUID into full-canvas layers (Layer 0 inpainted background plus transparent RGBA
+  foreground PNGs) in one call, and generates structured layered SVGs (`<g>` groups, editable
+  `<text>`, and aligned RGBA companion PNGs, optionally inlined as `data:` URIs with `--embed` /
+  `embed=True`, up to 14 combined `--image`/`--ref` inputs). Routes over direct HTTP with a
+  headless `IMAGE_GENERATION` reCAPTCHA mint and includes an in-page headless fallback under a
+  configured proxy or `ui_automation`. Requires a paid Google AI plan (Pro/Ultra) and spends 0
+  Veo credits; on an account without one, Flow refuses the call
+  (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits 11 with nothing charged.
+
+### Changed
+
+- **A command that creates its own project no longer reads it back before submitting
+  ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).** `gflow image t2i` without
+  `--project` (and any other command, CLI or MCP, that creates a project and then generates on
+  the direct route) used to send an `ngNC2` project read for the project it had just created.
+  A successful create now records the project as found for the rest of the process, so the
+  direct route sends the submit (`ogiZ0b`) without that read. Contributed by @deepslit.
+
 ### Fixed
+
+- **A prompt no longer goes missing when Flow's late "What's new" or promo dialog takes
+  keyboard focus ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** On
+  flow.google.com, gflow now reads the prompt box back after typing in the composer,
+  `video extend`, `video edit` and `character create`. When the prompt did not land, it
+  closes the dialog, returns to the same prompt box and types the prompt once more, keeping
+  attached references and line breaks. If the box still holds something else, the command
+  stops with exit 23 before that prompt is submitted.
 
 - **Character slot images download when the labs media route refuses ([#1940](https://github.com/ffroliva/gflow-cli/issues/1940)).** Reading back a character slot after `gflow character create` (and its MCP twin) fetched the image only through `media.getMediaUrlRedirect` on labs.google, which can answer HTTP 401 for an image generated on flow.google.com; the ids were kept but no file was written. The slot image is now fetched at original size (`=s0`) from the media URL in the project's own `Zzl0ze` read, first from the read already made and again from a new read after a labs 401 or 404. The URL is fetched only from Google's hosts. When no URL is available the character ids are still returned and the image path is empty, as before.
 
