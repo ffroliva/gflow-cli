@@ -331,6 +331,17 @@ def until_retired(model: VideoModel) -> pytest.MarkDecorator:
     )
 
 
+#: Flow's refusal when the account is not entitled to a model or tool (gRPC 7). An
+#: account limit, so the test cannot pass on this profile however healthy gflow is.
+MODEL_ACCESS_DENIED = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
+
+
+def skip_if_model_access_denied(reply: str, what: str) -> None:
+    """Skip when Flow answered ``reply`` with its model-access refusal for ``what``."""
+    if MODEL_ACCESS_DENIED in reply:
+        pytest.skip(f"Flow refuses {what} on this account ({MODEL_ACCESS_DENIED})")
+
+
 def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> None:
     """Skip a check on an event only the labs composer logs, when Flow served flow.google.com.
 

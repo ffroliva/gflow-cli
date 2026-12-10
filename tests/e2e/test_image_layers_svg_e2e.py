@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from gflow_cli.config import get_settings
+from tests.e2e.conftest import skip_if_model_access_denied
 
 if TYPE_CHECKING:
     from tests.e2e.conftest import RedactedEnv
@@ -54,12 +55,7 @@ def _make_subject_png(path: Path) -> None:
 
 
 # Measured on an account without a paid Google AI plan: Flow refuses b7qELb with gRPC 7.
-_NO_PAID_PLAN = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
-
-
-def _skip_without_paid_plan(reply: str) -> None:
-    if _NO_PAID_PLAN in reply:
-        pytest.skip("this account has no paid Google AI plan; Flow refuses the layer tools")
+_LAYER_TOOLS = "the layer tools (no paid Google AI plan)"
 
 
 def _run_cli(args: list[str], env: RedactedEnv) -> dict[str, object]:
@@ -71,7 +67,7 @@ def _run_cli(args: list[str], env: RedactedEnv) -> dict[str, object]:
         encoding="utf-8",
         timeout=300,
     )
-    _skip_without_paid_plan(proc.stdout)
+    skip_if_model_access_denied(proc.stdout, _LAYER_TOOLS)
     assert proc.returncode == 0, (
         f"exit={proc.returncode}\nstdout={proc.stdout}\nstderr={proc.stderr}"
     )
@@ -150,7 +146,7 @@ async def test_e2e_mcp_layer_tools_spend_zero_veo_credits(
     layers: dict[str, Any] = await image_layer_tools.gflow_decompose_image_layers(
         source=str(src), project=project, profile=profile
     )
-    _skip_without_paid_plan(str(layers))
+    skip_if_model_access_denied(str(layers), _LAYER_TOOLS)
     assert layers.get("status") == "ok", layers
     assert len(layers["layers"]) >= 2, layers
     assert all(Path(layer["path"]).is_file() for layer in layers["layers"])

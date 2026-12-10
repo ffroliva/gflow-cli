@@ -26,6 +26,7 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
+from tests.e2e.conftest import skip_if_model_access_denied
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,6 +54,15 @@ def _t2i(env: RedactedEnv, target: Path, *extra: str) -> subprocess.CompletedPro
         check=False,
         env=env | {"GFLOW_CLI_TRANSPORT": "direct_http"},
     )
+
+
+_NANO_PRO = "Nano Banana Pro (GEM_PIX_2)"
+
+
+def _skip_if_refused(proc: subprocess.CompletedProcess[str], what: str) -> None:
+    """Some accounts are not entitled to a model; only a failed run is checked."""
+    if proc.returncode != 0:
+        skip_if_model_access_denied(proc.stdout + proc.stderr, what)
 
 
 def _image_transports(env: RedactedEnv) -> list[str | None]:
@@ -95,6 +105,7 @@ def test_a_newly_measured_model_is_generated_by_the_direct_transport(
 ) -> None:
     """#1549 / #1922: nano-pro (GEM_PIX_2), nano2-lite (HARBOR_SEAL), and nano3 go direct."""
     proc = _t2i(e2e_env, tmp_path / "model.jpg", "--model", model)
+    _skip_if_refused(proc, model)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     _saved(tmp_path / "model.jpg")
     assert _image_transports(e2e_env) == ["direct_http"]
@@ -137,6 +148,8 @@ def test_mcp_nano_pro_portrait_goes_direct(
         )
     )
 
+    if result["status"] != "completed":
+        skip_if_model_access_denied(json.dumps(result), _NANO_PRO)
     assert result["status"] == "completed", result
     assert _image_transports(e2e_env) == ["direct_http"]
 
@@ -144,6 +157,7 @@ def test_mcp_nano_pro_portrait_goes_direct(
 def test_nano_pro_landscape_takes_the_ui_path(e2e_env: RedactedEnv, tmp_path: Path) -> None:
     """#1549: 16:9 is outside the measured shape, so nano-pro still generates via the UI."""
     proc = _t2i(e2e_env, tmp_path / "land.jpg", "--model", "nano-pro", "--aspect", "16:9")
+    _skip_if_refused(proc, _NANO_PRO)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     _saved(tmp_path / "land.jpg")
     assert _image_transports(e2e_env) == [None]
@@ -369,6 +383,7 @@ def test_two_images_on_the_ui_transport_raise_no_missing_warning(
 ) -> None:
     """#1489: a full reply read by the UI path has no ``warnings`` in ``--json``."""
     proc = _t2i(e2e_env, tmp_path / "ui.jpg", "--model", "nano-pro", "-n", "2", "--json")
+    _skip_if_refused(proc, _NANO_PRO)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     data = json.loads(proc.stdout)
     assert data["count"] == 2
