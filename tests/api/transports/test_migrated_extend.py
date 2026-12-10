@@ -355,6 +355,9 @@ class _Page:
     def locator(self, selector: str) -> _Visibility:
         return _Visibility(selector in self.visible)
 
+    async def evaluate(self, *_a: Any, **_kw: Any) -> Any:
+        return None
+
 
 class _Visibility:
     def __init__(self, visible: bool) -> None:

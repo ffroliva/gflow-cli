@@ -54,6 +54,7 @@ from gflow_cli.api.transports._mc_common import (
     _submit_refusal,  # pyright: ignore[reportPrivateUsage]
 )
 from gflow_cli.api.transports._mc_editor_gate import clear_overlays
+from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
 from gflow_cli.api.transports._mc_upload_consent import UPLOAD_CONSENT_DIALOG, blocked_upload
 from gflow_cli.api.transports._ui_prompt import PromptInputMixin
 from gflow_cli.api.transports.batchexecute import (
@@ -1355,7 +1356,7 @@ async def _generate(
     await page.keyboard.press("ControlOrMeta+a")
     await page.keyboard.press("Backspace")
     # insert_text, not type: a newline typed is an Enter, which would generate early.
-    await page.keyboard.insert_text(prompt)
+    await insert_prompt_text(page, prompt, selector=PROMPT_BOX, replace=True)
     if format_prompt:
         await page.wait_for_timeout(500)
         await PromptInputMixin().format_character_prompt(page, prompt_box=box, typed_text=prompt)
@@ -1440,6 +1441,10 @@ async def _create_from_prompt(
             ) from exc
         await raise_if_known_landing(page, requested=draft, at=_CHARACTER_AT)
         raise _charged_nothing(_browser_error(exc, "before the character was created")) from exc
+    except GFlowError as exc:
+        if not sent:
+            _charged_nothing(exc)
+        raise
     try:
         entity_id = await _prompt_created_id(page, project_id, got, sent, known)
     except PlaywrightError as exc:

@@ -55,7 +55,7 @@
     "fetch_mp4": "staticmethod (page: 'Page', record: 'GenerationRecord') -> 'bytes' sha=aa33e67d6379c295",
     "read_chips": "function (self, page: 'Page', *, chip: 'str' = '.mention-chip') -> 'list[dict[str, str]]' sha=4530247a2ccedfb3",
     "reference_existing": "function (self, page: 'Page', project_id: 'str', request: 'GenerateImageRequest', *, name_resolver: 'Callable[[str], str | None] | None' = None) -> 'tuple[str, ...]' sha=8fb9a1d97c81eba0",
-    "send_prompt": "function (self, page: 'Page', prompt: 'str', *, append: 'bool' = False) -> 'None' sha=da72d766802c433e",
+    "send_prompt": "function (self, page: 'Page', prompt: 'str', *, append: 'bool' = False, selector: 'str' = \"[contenteditable='true']\") -> 'None' sha=a1a9f249bdd3ac6c",
     "submit_and_observe": "function (self, page: 'Page', *, poll_timeout_s: 'float', on_started: 'VideoStartedCallback | None', project_id: 'str | None', expect_media_id: 'str | None' = None, expect_end_media_id: 'str | None' = None, expect_reference_ids: 'tuple[str, ...]' = (), submit_rpcs: 'tuple[str, ...]' = ('YhhmEf', 'eb1hJf', 'MZZa6b', 'nprQif'), submit_selector: 'str | None' = None, request_check: 'Callable[[str, str], GFlowError | None] | None' = None, adopt_ids: 'tuple[str, ...]' = (), adopt_prompt: 'str | None' = None, expect_prompt: 'str | None' = None) -> 'GenerationRecord' sha=786cecf8b67a0197",
     "submit_images_and_observe": "function (self, page: 'Page', request: 'GenerateImageRequest', *, reference_ids: 'tuple[str, ...]' = (), entity_ids: 'tuple[str, ...]' = ()) -> 'list[GeneratedImage]' sha=4fa76486e63b41ad",
     "upload": "function (self, page: 'Page', project_id: 'str', image_path: 'Path') -> 'tuple[str, str]' sha=f33460601b0af4b8"

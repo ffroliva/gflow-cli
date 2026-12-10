@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A prompt no longer goes missing when Flow's late "What's new" or promo dialog takes
+  keyboard focus ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** On
+  flow.google.com, gflow now reads the prompt box back after typing in the composer,
+  `video extend`, `video edit` and `character create`. When the prompt did not land, it
+  closes the dialog, returns to the same prompt box and types the prompt once more, keeping
+  attached references and line breaks. If the box still holds something else, the command
+  stops with exit 23 before that prompt is submitted.
+
 - **A video upscale that Flow refuses before rendering now reports `charged: no`.** When Flow refused a direct `p0UkFb` upscale by name (for example `PUBLIC_ERROR_MODEL_ACCESS_DENIED`), the exit-22 error reported `charged: maybe`, which suggests a reconcile. Flow accepted nothing, so the error now reports `charged: no`, as the image upscale's refusal already did. The exit code, `next_action: none` and the hint are unchanged.
 
 ### Documentation
