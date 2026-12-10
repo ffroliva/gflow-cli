@@ -97,7 +97,8 @@ def is_found_project(profile_dir: Path, project_id: str) -> bool:
 
 
 def record_found_project(profile_dir: Path, project_id: object) -> None:
-    """Seed ``_found_projects`` after the same command creates ``project_id`` (#1931)."""
+    """Seed ``_found_projects`` once this process creates ``project_id``; the entry lasts for
+    the rest of the process, as a read's does (#1931)."""
     if isinstance(project_id, str) and project_id.strip():
         _found_projects.add(_project_key(profile_dir, project_id))
 
@@ -113,8 +114,9 @@ async def _project_shell(
     leaves the request to Flow, as before this check existed.
     """
     shell = await _shell(client, page, profile_dir)
-    # shortcut: a found project is not re-read, so one deleted later in a long-lived process
-    # goes to Flow unchecked (the pre-#1864 behaviour); re-read per call if that matters.
+    # shortcut: a found or created project is not re-read, so one deleted later in a
+    # long-lived process goes to Flow unchecked (the pre-#1864 behaviour); re-read per call
+    # if that matters.
     if is_found_project(profile_dir, project_id):
         return shell
     headers = await _session_headers(page, profile_dir)  # a cookie failure is NotSent, as below
