@@ -106,8 +106,7 @@ async def _post_rpc_in_page(
         raise WireFormatError(
             detail=f"batchexecute {rpcid} answered HTTP {status}",
             route=f"batchexecute:{rpcid}",
-            charged="no",
-        )
+        )  # class default charged="maybe": the request may have reached Flow
     return text
 
 
@@ -119,8 +118,7 @@ async def _download_via_page(page: Page, url: str) -> bytes:
         raise WireFormatError(
             detail=f"layer download failed with HTTP {resp.status}",
             route="flow-content.google",
-            charged="no",
-        )
+        )  # after the billed call: charged stays "maybe"
     return await resp.body()
 
 
@@ -185,7 +183,6 @@ async def decompose_image_layers_in_page(
             raise WireFormatError(
                 detail=f"as29s returned no download URL for decomposed layer {layer.media_id}",
                 route=f"batchexecute:{MEDIA_READ_RPCID}",
-                charged="no",
             )
         return layer, await _download_via_page(page, url)
 

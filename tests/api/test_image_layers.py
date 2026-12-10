@@ -806,5 +806,83 @@ async def test_migrated_in_page_layers_and_svg_roundtrip_and_errors(
         )
 
 
+class _PostSendFailurePage:
+    """A page whose billed call or follow-up read fails after Flow received the request."""
+
+    def __init__(self, *, rpc_status: int = 200, as29s_url: bool = True, dl: int = 200) -> None:
+        self.rpc_status = rpc_status
+        self.as29s_url = as29s_url
+        outer = self
+
+        class _Resp:
+            status = dl
+            url = "https://flow-content.google/l0"
+
+            async def body(self) -> bytes:
+                return b""
+
+        class _Request:
+            async def get(self, url: str, **_kw: Any) -> _Resp:
+                return _Resp()
+
+        self.request = _Request()
+        self._outer = outer
+
+    async def evaluate(self, script: str, arg: Any = None) -> Any:
+        if not arg:
+            return {"at": "at-page", "bl": "", "fsid": ""}
+        url = str(arg[0])
+        if f"rpcids={LAYERS_RPCID}" in url:
+            if self.rpc_status != 200:
+                return {"status": self.rpc_status, "text": ""}
+            layer = [
+                "l0",
+                None,
+                "w0",
+                None,
+                None,
+                None,
+                [[None] * 18 + ["image/png"], None, [4, 4]],
+            ]
+            return {
+                "status": 200,
+                "text": _wrb_envelope(LAYERS_RPCID, [[layer], "wf-root", "col-root"]),
+            }
+        cdn = [[None] * 13 + ["https://flow-content.google/l0"]] if self.as29s_url else []
+        return {
+            "status": 200,
+            "text": _wrb_envelope(MEDIA_READ_RPCID, ["l0", None, None, None, None, None, cdn]),
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "page_kwargs",
+    [{"rpc_status": 502}, {"as29s_url": False}, {"dl": 403}],
+    ids=["billed-call-non-200", "as29s-no-url", "download-403"],
+)
+async def test_in_page_failure_after_the_billed_send_is_not_reported_as_uncharged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page_kwargs: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._arm_page",
+        lambda *_a, **_kw: _async_return(None),
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._mint",
+        lambda *_a, **_kw: _async_return("page-tok"),
+    )
+    with pytest.raises(WireFormatError) as caught:
+        await decompose_image_layers_in_page(
+            _PostSendFailurePage(**page_kwargs),  # type: ignore[arg-type]
+            project_id="proj-1",
+            source_media_id="src-1",
+            prompt=None,
+            out_dir=tmp_path / "out",
+        )
+    assert caught.value.charged == "maybe"
+    assert caught.value.resolved_next_action() == "reconcile"
+
+
 async def _async_return(value: Any) -> Any:
     return value
