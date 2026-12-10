@@ -1017,7 +1017,7 @@
   "create_project": "async (self, title: 'str | None' = None) -> 'ProjectInfo'",
   "create_scene": "async (self, *, project_id: 'str', workflow_ids: 'list[str]') -> 'Scene'",
   "delete_characters": "async (self, project_id: 'str', entity_ids: 'list[str]') -> 'None'",
-  "download": "async (self, name_or_url: 'str', out_path: 'Path') -> 'Path'",
+  "download": "async (self, name_or_url: 'str', out_path: 'Path', *, check_final_host: 'bool' = False) -> 'Path'",
   "download_image": "async (self, image: 'GeneratedImage', out_path: 'Path') -> 'AnyPath'",
   "download_video": "async (self, media_id: 'str', out_path: 'Path') -> 'Path'",
   "edit_video": "async (self, *, req: 'EditVideoRequest', project_id: 'str', out_dir: 'Path | None' = None, poll_timeout_s: 'float' = 600.0, download: 'bool' = True, on_started: 'VideoStartedCallback | None' = None, on_checkpoint: 'GenerationCheckpointObserver | None' = None) -> 'VideoResult'",
