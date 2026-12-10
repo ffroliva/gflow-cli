@@ -243,13 +243,14 @@ _OMNI = "AND model = 'omni_1_2_flash'"
 
 def _assert_refusal_hint(error: dict[str, Any]) -> None:
     hint = error["remediation_hint"]
-    assert "download options" in hint, hint
     if error["type"].endswith("/upscale-unavailable"):
         # Flow named the refusal (PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7, with a headed token
-        # too, 2026-12-10): exit 22. Whether that is a tier gate or a spent daily allowance is
-        # not settled (#559); either way nothing ran, and the hint names the download options.
-        assert error["charged"] == "no", error
+        # too), or the headed menu said the scale is "disabled on your account plan" (both
+        # 2026-12-10): exit 22, nothing accepted, so not charged and no retry offered.
+        assert (error["charged"], error["next_action"]) == ("no", "none"), error
+        assert "--browser-visibility headed" not in hint, hint
         return
+    assert "download options" in hint, hint
     assert (error["charged"], error["next_action"]) == ("no", "wait"), error
     # The headed retry is offered only when the retry ran headless (#1573 review).
     assert ("--browser-visibility headed" in hint) == (OUTER_VISIBILITY != "headed"), hint
