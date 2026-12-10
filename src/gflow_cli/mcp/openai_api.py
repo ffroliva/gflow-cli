@@ -76,7 +76,6 @@ class ImageRequest:
     model: str
     aspect: str
     count: int
-    thinking_level: str | None = None
 
 
 class _RequestError(Exception):
@@ -195,21 +194,7 @@ def parse_request(body: object) -> ImageRequest:
         aspect = aspect_for_size(_field(fields, "size", None))
     except ValueError as exc:
         raise _RequestError(str(exc), param="size") from exc
-    # Map OpenAI-style ``quality`` (our product sends low/medium/high) onto Flow's image
-    # Thinking level — the two are 1:1. Other/absent values leave it unset.
-    quality = _field(fields, "quality", None)
-    thinking_level = None
-    if isinstance(quality, str):
-        thinking_level = {"low": "low", "minimal": "low", "medium": "medium", "high": "high"}.get(
-            quality.strip().lower()
-        )
-    return ImageRequest(
-        prompt=prompt,
-        model=model,
-        aspect=aspect,
-        count=count,
-        thinking_level=thinking_level,
-    )
+    return ImageRequest(prompt=prompt, model=model, aspect=aspect, count=count)
 
 
 def _is_loopback(netloc: str) -> bool:
@@ -429,7 +414,6 @@ async def _generate(req: ImageRequest, **references: list[str]) -> JSONResponse:
             model=req.model,
             aspect=req.aspect,
             count=req.count,
-            thinking_level=req.thinking_level,
             wait=True,
             **references,
         )
