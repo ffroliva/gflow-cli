@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
 
 import structlog
+from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api.submit_policy import DirectAttemptEnded, NotSent
 from gflow_cli.api.transports.direct_http._image_layers import (
@@ -98,7 +99,14 @@ async def _post_rpc_in_page(
         "rt": "c",
     }
     url = f"/_/AiSandboxAngularFrontend/data/batchexecute?{urlencode(params)}"
-    raw: Any = await page.evaluate(_FETCH_RPC_JS, [url, body])
+    try:
+        raw: Any = await page.evaluate(_FETCH_RPC_JS, [url, body])
+    except PlaywrightError as exc:
+        # The fetch may already have reached Flow: never let this read as a safe retry.
+        raise WireFormatError(
+            detail=f"batchexecute {rpcid} did not complete in the page: {exc}",
+            route=f"batchexecute:{rpcid}",
+        ) from exc
     res = cast("dict[str, Any]", raw) if isinstance(raw, dict) else {}
     status = res.get("status")
     text = res.get("text")
@@ -130,8 +138,10 @@ async def _arm_and_mint(page: Page, project_id: str) -> tuple[str, dict[str, str
         reason = ended.outcome.reason if isinstance(ended.outcome, NotSent) else ""
         if reason in {"served_labs", "flow_host_labs"}:
             raise FlowHostMigratedError(
-                detail=f"Flow is serving labs.google ({reason}).",
-                remediation_hint="Image layers and SVG tools require flow.google.com.",
+                detail=f"gflow cannot drive image layers or SVG yet when Flow serves labs.google "
+                f"({reason}).",
+                remediation_hint="Use an account Flow serves on flow.google.com.",
+                charged="no",
             ) from ended
         if "mint_failure" in reason:
             cause = ended.__cause__

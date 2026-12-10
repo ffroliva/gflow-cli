@@ -156,7 +156,7 @@ def layers(  # noqa: PLR0913
     "--aspect",
     type=click.Choice(_ASPECT_CHOICES),
     default=None,
-    help="Target SVG aspect ratio (auto-inferred from --image when omitted, else 16:9).",
+    help="Target SVG aspect ratio (inferred from a local --image file when omitted, else 16:9).",
 )
 @click.option(
     "--image",

@@ -39,7 +39,6 @@ from gflow_cli.api.transports.frame_builder import (
 )
 from gflow_cli.errors import (
     ConfigurationError,
-    FlowAppError,
     GFlowError,
     InsufficientCreditsError,
     WireFormatError,
@@ -105,8 +104,7 @@ def _validate_cdn_url(url: str) -> str:
         raise WireFormatError(
             detail=f"Refusing non-Google layer download URL host: {host!r}",
             route=_CDN_HOST,
-            charged="no",
-        )
+        )  # charged stays "maybe": every URL checked here came back from the billed call
     return url
 
 
@@ -127,11 +125,10 @@ def _check_rpc_refusal(text: str, rpcid: str, action_label: str) -> None:
                 detail=f"{action_label} rejected by Flow (gRPC code {err.code}): {err.reasons}",
                 remediation_hint=_PAID_PLAN_HINT,
             )
-        raise FlowAppError(
-            detail=f"{action_label} failed (gRPC code {err.code})",
+        raise WireFormatError(
+            detail=f"{action_label} failed (gRPC code {err.code}): {err.reasons}",
             route=f"batchexecute:{rpcid}",
-            charged="no",
-            remediation_hint="Retry once; check `gflow auth status` if failures persist.",
+            remediation_hint="Flow may have run the request; check the project before re-running.",
         )
 
 

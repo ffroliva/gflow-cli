@@ -6,6 +6,7 @@ bodies are unchanged.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import functools
 import time
@@ -879,7 +880,7 @@ class MediaEditSurface(GenerationSurface):
             if reason not in {"flow_host_labs", "served_labs"}:
                 return None
             return FlowHostMigratedError(
-                detail=f"{feature} is unavailable because Flow served labs.google ({reason}).",
+                detail=f"gflow cannot drive {feature} yet when Flow serves labs.google ({reason}).",
                 remediation_hint="Use an account served flow.google.com without labs fallback.",
                 charged="no",
             )
@@ -892,7 +893,7 @@ class MediaEditSurface(GenerationSurface):
         ref = await self._upload_reference_in_place(project_id, item, headless_auto=True)  # type: ignore[attr-defined]
         if ref is None:
             raise FlowHostMigratedError(
-                detail="Image upload in place is unavailable on labs.google.",
+                detail="gflow cannot upload an image in place yet when Flow serves labs.google.",
                 remediation_hint="Use flow.google.com and re-run.",
                 charged="no",
             )
@@ -938,6 +939,8 @@ class MediaEditSurface(GenerationSurface):
         """Split a local image or project media ID into aligned raster layers (``b7qELb``)."""
         self._require_migrated_for_layers("image layer decomposition")
         try:
+            # Before any upload or billed call: a folder that cannot be made fails for free.
+            await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
             source_id = await self._resolve_layer_input_id(project_id, source)
             from gflow_cli.api.transports.migrated_image_layers import (
                 decompose_image_layers_in_page,
@@ -988,6 +991,7 @@ class MediaEditSurface(GenerationSurface):
                 else Aspect.LANDSCAPE
             )
         try:
+            await asyncio.to_thread(out_dir.mkdir, parents=True, exist_ok=True)
             base_id = (
                 await self._resolve_layer_input_id(project_id, base_image)
                 if base_image is not None

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from gflow_cli.api import flow_wire
 from gflow_cli.api._flow_media_edit import MediaEditSurface
@@ -809,14 +810,25 @@ async def test_migrated_in_page_layers_and_svg_roundtrip_and_errors(
 class _PostSendFailurePage:
     """A page whose billed call or follow-up read fails after Flow received the request."""
 
-    def __init__(self, *, rpc_status: int = 200, as29s_url: bool = True, dl: int = 200) -> None:
+    def __init__(  # noqa: PLR0913
+        self,
+        *,
+        rpc_status: int = 200,
+        as29s_url: bool = True,
+        dl: int = 200,
+        landed_on: str = "https://flow-content.google/l0",
+        rpc_error_code: int | None = None,
+        crash: bool = False,
+    ) -> None:
         self.rpc_status = rpc_status
         self.as29s_url = as29s_url
+        self.rpc_error_code = rpc_error_code
+        self.crash = crash
         outer = self
 
         class _Resp:
             status = dl
-            url = "https://flow-content.google/l0"
+            url = landed_on
 
             async def body(self) -> bytes:
                 return b""
@@ -833,8 +845,12 @@ class _PostSendFailurePage:
             return {"at": "at-page", "bl": "", "fsid": ""}
         url = str(arg[0])
         if f"rpcids={LAYERS_RPCID}" in url:
+            if self.crash:
+                raise PlaywrightError("Target page, context or browser has been closed")
             if self.rpc_status != 200:
                 return {"status": self.rpc_status, "text": ""}
+            if self.rpc_error_code is not None:
+                return {"status": 200, "text": _err_envelope(LAYERS_RPCID, self.rpc_error_code)}
             layer = [
                 "l0",
                 None,
@@ -858,8 +874,22 @@ class _PostSendFailurePage:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "page_kwargs",
-    [{"rpc_status": 502}, {"as29s_url": False}, {"dl": 403}],
-    ids=["billed-call-non-200", "as29s-no-url", "download-403"],
+    [
+        {"rpc_status": 502},
+        {"as29s_url": False},
+        {"dl": 403},
+        {"landed_on": "https://evil.example/l0"},
+        {"rpc_error_code": 13},
+        {"crash": True},
+    ],
+    ids=[
+        "billed-call-non-200",
+        "as29s-no-url",
+        "download-403",
+        "download-redirected-off-google",
+        "unknown-grpc-error-frame",
+        "browser-closed-during-billed-call",
+    ],
 )
 async def test_in_page_failure_after_the_billed_send_is_not_reported_as_uncharged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page_kwargs: dict[str, Any]
@@ -1067,7 +1097,7 @@ async def test_layer_ops_refuse_when_flow_host_is_switched_to_labs(tmp_path: Pat
 async def test_layer_upload_unavailable_is_refused_before_anything_is_sent(tmp_path: Path) -> None:
     src = tmp_path / "subject.png"
     src.write_bytes(_make_png(4, 4))
-    with pytest.raises(FlowHostMigratedError, match="upload in place") as caught:
+    with pytest.raises(FlowHostMigratedError, match="upload an image in place") as caught:
         await _LayerSurfaceHost(upload_name=None).decompose_image_layers(
             src, project_id="p", out_dir=tmp_path
         )
@@ -1080,3 +1110,17 @@ def test_labs_only_refusal_names_only_a_labs_reason() -> None:
     refusal = check("served_labs")
     assert isinstance(refusal, FlowHostMigratedError)
     assert refusal.charged == "no"
+
+
+@pytest.mark.asyncio
+async def test_an_unwritable_out_dir_fails_before_the_billed_call(
+    tmp_path: Path, _in_page_calls: list[dict[str, Any]]
+) -> None:
+    blocked = tmp_path / "taken"
+    blocked.write_text("a file where the output folder should go")
+    host = _LayerSurfaceHost()
+    with pytest.raises(OSError):
+        await host.decompose_image_layers("m-1", project_id="p", out_dir=blocked / "layers")
+    with pytest.raises(OSError):
+        await host.generate_svg_layers("poster", project_id="p", out_dir=blocked / "svg")
+    assert _in_page_calls == []
