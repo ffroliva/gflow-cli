@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Nano Banana 3 single-request image layer decomposition (`gflow image layers` /
+  `gflow_decompose_image_layers`, `b7qELb`) and layered SVG generation (`gflow image svg` /
+  `gflow_generate_svg_layers`, `NY6MHc`) on `flow.google.com`.** Splits a flat local image or
+  Flow media UUID into full-canvas layers (Layer 0 inpainted background plus transparent RGBA
+  foreground PNGs) in one call, and generates structured layered SVGs (`<g>` groups, editable
+  `<text>`, and aligned RGBA companion PNGs, optionally inlined as `data:` URIs with `--embed` /
+  `embed=True`, up to 14 combined `--image`/`--ref` inputs). Routes over direct HTTP with a
+  headless `IMAGE_GENERATION` reCAPTCHA mint and includes an in-page headless fallback under a
+  configured proxy or `ui_automation`. Requires a paid Google AI plan (Pro/Ultra) and spends 0
+  Veo credits; on an account without one, Flow refuses the call
+  (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits 11 with nothing charged.
+
+### Changed
+
+- **A command that creates its own project no longer reads it back before submitting
+  ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).** `gflow image t2i` without
+  `--project` (and any other command, CLI or MCP, that creates a project and then generates on
+  the direct route) used to send an `ngNC2` project read for the project it had just created.
+  A successful create now records the project as found for the rest of the process, so the
+  direct route sends the submit (`ogiZ0b`) without that read. Contributed by @deepslit.
+
 ### Fixed
 
 - **`image t2i` / `image i2i` no longer time out on accounts Flow serves its newer image
