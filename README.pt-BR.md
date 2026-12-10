@@ -26,7 +26,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headless** (HTTP direto; o navegador só gera o token do reCAPTCHA)
 
-| Comando | Modo do navegador na v0.116.0 | Motivo |
+| Comando | Modo do navegador na v0.117.0 | Motivo |
 |---|---|---|
 | `image t2i` | headless | Texto para imagem com `nano2` (qualquer proporção, quantidade de 1 a 4), ou `nano2-lite` / `nano-pro` / `nano3` em 9:16, quantidade 1, sem referência; sem `--thinking-level`: os formatos de imagem medidos |
 | `image generate` | headless | Resolve para `t2i` ou `i2i`; valem as regras do comando resolvido |
@@ -59,7 +59,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Headed** (interface do Flow)
 
-| Comando | Modo do navegador na v0.116.0 | Motivo |
+| Comando | Modo do navegador na v0.117.0 | Motivo |
 |---|---|---|
 | `auth login` | headed | Login interativo; precisa de uma tela uma única vez |
 | `auth accept-upload-terms` | headed | O dono da conta registra os termos de upload de vídeo do Flow uma vez por perfil, num terminal; a persistência do valor em modo headless não foi medida |
@@ -82,7 +82,7 @@ Quais comandos abrem um navegador com o padrão `GFLOW_CLI_BROWSER_VISIBILITY=au
 
 **Sem navegador**
 
-| Comando | Modo do navegador na v0.116.0 | Motivo |
+| Comando | Modo do navegador na v0.117.0 | Motivo |
 |---|---|---|
 | `video assemble` | nenhum | Processamento local com ffmpeg |
 | `video captions` | nenhum | Processamento local com ffmpeg |
@@ -125,7 +125,7 @@ Projeto independente, sem vínculo com o Google. Ele funciona na sua própria se
 
 - **Gera vídeos com IA**: texto para vídeo, imagem para vídeo com quadro inicial e final, e referência para vídeo, com Veo 3.1 e Omni (`gflow video t2v | i2v | r2v`, ou `gflow video generate` para escolher o modo por você).
 - **Faz vídeos longos**: `gflow video extend --segments N` continua um clipe além do limite de 8 s do Flow com uma emenda contínua, `gflow video chain` encadeia tomadas quadro a quadro, e `gflow scene create` junta clipes no servidor, de graça.
-- **Gera imagens com IA**: texto para imagem e imagem para imagem, de 1 a 4 por chamada, cinco proporções (`gflow image t2i | i2i`).
+- **Gera imagens com IA**: texto para imagem e imagem para imagem, de 1 a 4 por chamada, cinco proporções (`gflow image t2i | i2i`); com um plano pago do Google AI, separa uma imagem em camadas (`gflow image layers`) ou gera um SVG em camadas (`gflow image svg`).
 - **Mantém personagens consistentes**: `gflow character create` cria um personagem reutilizável no Flow (rosto, corpo, voz), e os prompts podem mencioná-lo como `@Name`.
 - **Aumenta a resolução**: vídeo em 4K onde o Flow oferece para o item, 1080p ou GIF; imagens em 2K, ou 4K no plano Ultra.
 - **Roda lotes e pipelines**: execuções em lote via JSON em que uma linha pode partir de uma linha anterior (`gflow run`), filmes com várias cenas a partir de um manifesto (`gflow movie run`) e briefings persistentes do Agent Mode (`gflow instructions`).

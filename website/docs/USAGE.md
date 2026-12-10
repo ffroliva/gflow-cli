@@ -389,8 +389,10 @@ gflow image layers ./eye.png --prompt "Separate background, iris, eyelashes" --j
 
 Notes:
 
-- **Paid Google AI plan required** on `flow.google.com`; accounts on `labs.google` exit `36`
-  (`FlowHostMigratedError`).
+- **Paid Google AI plan required** on `flow.google.com`. On an account without one, Flow
+  refuses the call with `PUBLIC_ERROR_MODEL_ACCESS_DENIED` and the command exits `11` with
+  `charged: no`. When Flow serves the account `labs.google`, gflow cannot drive this command yet
+  and it exits `36` (`FlowHostMigratedError`).
 - When `--out-dir` is omitted, layers are written under
   `<output_dir>/layers/<YYYYMMDD-HHMMSS>_<stem>/` as `layer_00_background.<ext>`,
   `layer_01_fg1.png`, etc.
@@ -417,6 +419,8 @@ gflow image svg "Separate iris and lashes" --image ./eye.png --embed --json
 
 Notes:
 
+- **Paid Google AI plan required**, as for `gflow image layers`: without one, Flow refuses the
+  call (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits `11` with `charged: no`.
 - When `--aspect` is omitted and `--image` is a local file, gflow infers the closest aspect
   ratio automatically (defaulting to `16:9` for text-only or UUID inputs).
 - By default, companion PNG/JPEG layers are saved beside `<id>_layered.svg`; pass `--embed`
