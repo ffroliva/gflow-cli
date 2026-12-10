@@ -125,7 +125,7 @@ VOICE_SHOWN_WAIT_S = 5.0
 _POLL_S = 0.25
 _REREAD_S = 8.0
 
-_ITEMS, _CHARACTERS, _VOICES = 1, 5, 3
+_ITEMS, _MEDIA, _CHARACTERS, _VOICES = 1, 2, 5, 3
 _CHARACTER_AT = "migrated.character"
 _CREATE_REPLY_LOST = "migrated.character_create_reply_lost"
 _CHARACTER_ROUTE = re.compile(
@@ -140,6 +140,8 @@ class ProjectRead:
     voices: tuple[Voice, ...]
     #: Workflow (an image item's id) -> its primary media id, from slot 1 (#1811).
     primary_media_ids: Mapping[str, str] = dc_field(default_factory=dict[str, str])
+    #: Media UUID -> its authorized HTTPS URL, from slot 2 (#1940).
+    media_urls: Mapping[str, str] = dc_field(default_factory=dict[str, str])
     #: How many items slot 1 held: a reply at the measured page size may be capped.
     item_count: int = 0
 
@@ -292,6 +294,22 @@ def _primary_media_ids(items: object) -> dict[str, str]:
     return out
 
 
+def _media_urls(media_items: object) -> dict[str, str]:
+    """Slot 2 media records ``[media id, project id, wf id, _, _, [ts, ..., url, ...]]`` (#1940).
+
+    Best-effort: returns ``{media_id: https_url}`` for UUID-shaped media ids with an
+    ``https://`` URL, skipping any other shape."""
+    out: dict[str, str] = {}
+    for raw in _list(media_items) or []:
+        rec = _list(raw) or []
+        media_id = _str(rec[0]) if rec else None
+        detail = (_list(rec[5]) if len(rec) > 5 else None) or []
+        url = _str(detail[5]) if len(detail) > 5 else None
+        if media_id and url and is_media_uuid(media_id) and url.startswith("https://"):
+            out[media_id] = url
+    return out
+
+
 def parse_project_read(payload: object, *, project_id: str | None = None) -> ProjectRead:
     """Parse a decoded ``Zzl0ze`` reply into characters and live voices.
 
@@ -315,6 +333,7 @@ def parse_project_read(payload: object, *, project_id: str | None = None) -> Pro
         characters=characters,
         voices=voices,
         primary_media_ids=_primary_media_ids(top[_ITEMS]),
+        media_urls=_media_urls(top[_MEDIA]),
         item_count=len(_list(top[_ITEMS]) or []),
     )
 

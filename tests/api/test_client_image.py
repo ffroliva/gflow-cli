@@ -1017,6 +1017,16 @@ class TestDownloadImageHosts:
             )
         assert not out.exists()
 
+    async def test_download_with_final_host_check_refuses_a_redirect_off_google(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        """#1940: a wire URL fetched through ``download`` can opt in to the same check."""
+        self._serve(client, final_url="https://evil.example/x.png")
+        out = tmp_path / "out.png"
+        with pytest.raises(ValueError, match="redirected"):
+            await client.download("https://flow.google.com/asb/opaque", out, check_final_host=True)
+        assert not out.exists()
+
 
 class TestImageGenerationTransportTelemetry:
     async def test_notes_direct_transport_when_image_has_direct_http(

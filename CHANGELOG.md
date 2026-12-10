@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attached references and line breaks. If the box still holds something else, the command
   stops with exit 23 before that prompt is submitted.
 
+- **Character slot images download when the labs media route refuses ([#1940](https://github.com/ffroliva/gflow-cli/issues/1940)).** Reading back a character slot after `gflow character create` (and its MCP twin) fetched the image only through `media.getMediaUrlRedirect` on labs.google, which can answer HTTP 401 for an image generated on flow.google.com; the ids were kept but no file was written. The slot image is now fetched at original size (`=s0`) from the media URL in the project's own `Zzl0ze` read, first from the read already made and again from a new read after a labs 401 or 404. The URL is fetched only from Google's hosts. When no URL is available the character ids are still returned and the image path is empty, as before.
+
 - **A video upscale that Flow refuses before rendering now reports `charged: no`.** When Flow refused a direct `p0UkFb` upscale by name (for example `PUBLIC_ERROR_MODEL_ACCESS_DENIED`), the exit-22 error reported `charged: maybe`, which suggests a reconcile. Flow accepted nothing, so the error now reports `charged: no`, as the image upscale's refusal already did. The exit code, `next_action: none` and the hint are unchanged.
 
 ### Documentation

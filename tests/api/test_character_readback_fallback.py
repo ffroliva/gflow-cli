@@ -33,6 +33,7 @@ WF0 = "04654114-5889-4014-baac-8daeb406f5d3"
 MEDIA0 = "7e27413f-1841-440e-88ab-bb54e34d8e2d"
 
 REQ = CharacterImageRequest(prompt="a calm portrait", model="nano2")
+_PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 
 
 def _character(*, workflow_ids: tuple[str, ...], thumb: str | None) -> Character:
@@ -596,3 +597,241 @@ async def test_a_migrated_project_read_is_kept_for_the_media_id_lookup(
     assert await client._read_migrated_project(PROJECT) is read  # noqa: SLF001
     assert client._take_fresh_read(PROJECT) is read  # noqa: SLF001
     assert client._take_fresh_read(PROJECT) is None  # noqa: SLF001
+
+
+def test_parse_project_read_extracts_media_urls() -> None:
+    """#1940: Zzl0ze slot 2 carries the authorized lh3 URL for each media UUID."""
+    from gflow_cli.api.transports.migrated_character import parse_project_read
+
+    lh3_url = "https://lh3.googleusercontent.com/asb/test-token-123"
+    payload: list[Any] = [
+        None,
+        [[WF0, None, None, ["Portrait", [1, 2], None, None, MEDIA0]]],
+        [
+            [MEDIA0, PROJECT, WF0, None, None, [[1, 2], None, None, None, None, lh3_url]],
+            ["not-a-uuid", PROJECT, WF0, None, None, [[1, 2], None, None, None, None, lh3_url]],
+            [WF0, PROJECT, WF0, None, None, [[1, 2], None, None, None, None, "http://insecure"]],
+        ],
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]
+    read = parse_project_read(payload)
+    assert read.media_urls == {MEDIA0: lh3_url}
+
+
+@pytest.mark.asyncio
+async def test_character_slot_download_falls_back_to_migrated_url_on_labs_401(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """#1940: HTTP 401 from labs media_download_url falls back to Zzl0ze's authorized URL."""
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+    from gflow_cli.errors import AuthExpiredError
+
+    lh3_url = "https://lh3.googleusercontent.com/asb/test-token-123"
+    saved = tmp_path / "slot0.jpg"
+    saved.write_bytes(_PNG)
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(
+            characters=(),
+            voices=(),
+            primary_media_ids={WF0: MEDIA0},
+            media_urls={MEDIA0: lh3_url},
+        )
+    )
+
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
+        if name_or_url == MEDIA0:
+            raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
+        assert name_or_url == f"{lh3_url}=s0"
+        assert kw == {"check_final_host": True}
+        return saved
+
+    client.download = AsyncMock(side_effect=fake_download)
+
+    wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert (wf, media, path) == (WF0, MEDIA0, saved)
+    assert client.download.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_character_slot_download_retains_ids_when_migrated_url_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """#1940: when neither labs nor Zzl0ze yields a URL, retain ids and return None."""
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+    from gflow_cli.errors import AuthExpiredError
+
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=(), media_urls={})
+    )
+    client.download = AsyncMock(
+        side_effect=AuthExpiredError("Authentication expired: HTTP 401", status=401)
+    )
+
+    wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert (wf, media, path) == (WF0, MEDIA0, None)
+
+
+@pytest.mark.asyncio
+async def test_migrated_media_url_refreshes_when_cache_lacks_media_id(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """#1940: a same-project cache missing media_id must still consult a fresh Zzl0ze read."""
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+    from gflow_cli.errors import AuthExpiredError
+
+    fresh_url = "https://lh3.googleusercontent.com/asb/fresh-token"
+    saved = tmp_path / "slot0.jpg"
+    saved.write_bytes(_PNG)
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client._last_project_media_urls = (PROJECT, {})  # noqa: SLF001
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=(), media_urls={MEDIA0: fresh_url})
+    )
+
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
+        if name_or_url == MEDIA0:
+            raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
+        assert name_or_url == f"{fresh_url}=s0"
+        return saved
+
+    client.download = AsyncMock(side_effect=fake_download)
+
+    wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert (wf, media, path) == (WF0, MEDIA0, saved)
+    client._read_migrated_project.assert_awaited_once()  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_cached_media_url_failure_falls_through_to_media_id_route(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    """#1940: if the cached migrated URL fails (e.g. 403), fall through to the media-ID route."""
+    stale_url = "https://lh3.googleusercontent.com/asb/expired-token"
+    saved = tmp_path / "slot0.jpg"
+    saved.write_bytes(_PNG)
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client._last_project_media_urls = (PROJECT, {MEDIA0: stale_url})  # noqa: SLF001
+
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
+        if name_or_url == f"{stale_url}=s0":
+            raise RuntimeError(f"GET {stale_url}=s0 failed: HTTP 403")
+        assert name_or_url == MEDIA0
+        return saved
+
+    client.download = AsyncMock(side_effect=fake_download)
+
+    from structlog.testing import capture_logs
+
+    with capture_logs() as logs:
+        wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+            project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+        )
+
+    assert (wf, media, path) == (WF0, MEDIA0, saved)
+    assert client.download.await_count == 2
+    assert stale_url not in str(logs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("body", "expected_calls"),
+    [
+        (_PNG, ["migrated"]),  # an image: kept, the labs route is never asked
+        (b"<!doctype html><title>Sign in</title>", ["migrated", MEDIA0]),  # not an image
+    ],
+)
+async def test_cached_media_url_is_kept_only_when_it_returns_an_image(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    body: bytes,
+    expected_calls: list[str],
+) -> None:
+    """#1940: a redirect that ends on a 200 page that is not an image is not a slot image."""
+    url = "https://lh3.googleusercontent.com/asb/token"
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    client._last_project_media_urls = (PROJECT, {MEDIA0: url})  # noqa: SLF001
+    calls: list[str] = []
+
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
+        calls.append("migrated" if name_or_url == f"{url}=s0" else name_or_url)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(body if name_or_url != MEDIA0 else _PNG)
+        return out_path
+
+    client.download = AsyncMock(side_effect=fake_download)
+
+    _, _, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert calls == expected_calls
+    assert path is not None
+    assert path.read_bytes() == _PNG
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cached", [False, True])
+async def test_off_google_migrated_url_is_never_fetched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    cached: bool,
+) -> None:
+    """#1940: a Zzl0ze URL outside Google's hosts is refused before the cookie-bearing GET."""
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+    from gflow_cli.errors import AuthExpiredError
+
+    evil = "https://169.254.169.254.example/asb/token"
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    if cached:
+        client._last_project_media_urls = (PROJECT, {MEDIA0: evil})  # noqa: SLF001
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=(), media_urls={MEDIA0: evil})
+    )
+    client.download = AsyncMock(
+        side_effect=AuthExpiredError("Authentication expired: HTTP 401", status=401)
+    )
+
+    wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert (wf, media, path) == (WF0, MEDIA0, None)
+    fetched = [call.args[0] for call in client.download.await_args_list]
+    assert fetched == [MEDIA0]
+
+
+def test_full_size_media_url_appends_s0_and_preserves_existing_suffix() -> None:
+    """#1940: a bare /asb/ URL gets =s0, a sized one has its spec replaced, others stay."""
+    from gflow_cli.api._flow_characters import _full_size_media_url
+
+    bare = "https://lh3.googleusercontent.com/asb/abc123"
+    sized = "https://lh3.googleusercontent.com/asb/abc123=s1024"
+    other = "https://example.com/image.jpg"
+    assert _full_size_media_url(bare) == f"{bare}=s0"
+    assert _full_size_media_url(sized) == f"{bare}=s0"
+    assert _full_size_media_url(other) == other
