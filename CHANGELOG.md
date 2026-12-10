@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embed=True`, up to 14 combined `--image`/`--ref` inputs). Routes over direct HTTP with a
   headless `IMAGE_GENERATION` reCAPTCHA mint and includes an in-page headless fallback under a
   configured proxy or `ui_automation`. Requires a paid Google AI plan (Pro/Ultra) and spends 0
-  Veo credits.
+  Veo credits; on an account without one, Flow refuses the call
+  (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits 11 with nothing charged.
 
 ### Documentation
 
