@@ -13,9 +13,11 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from gflow_cli.config import get_settings
 
 if TYPE_CHECKING:
     from tests.e2e.conftest import RedactedEnv
@@ -51,6 +53,15 @@ def _make_subject_png(path: Path) -> None:
     )
 
 
+# Measured on an account without a paid Google AI plan: Flow refuses b7qELb with gRPC 7.
+_NO_PAID_PLAN = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
+
+
+def _skip_without_paid_plan(reply: str) -> None:
+    if _NO_PAID_PLAN in reply:
+        pytest.skip("this account has no paid Google AI plan; Flow refuses the layer tools")
+
+
 def _run_cli(args: list[str], env: RedactedEnv) -> dict[str, object]:
     proc = subprocess.run(
         [sys.executable, "-m", "gflow_cli", *args],
@@ -60,8 +71,7 @@ def _run_cli(args: list[str], env: RedactedEnv) -> dict[str, object]:
         encoding="utf-8",
         timeout=300,
     )
-    if proc.returncode in (22, 36):
-        pytest.skip(f"Account/host does not expose paid flow.google.com layer tools: {proc.stdout}")
+    _skip_without_paid_plan(proc.stdout)
     assert proc.returncode == 0, (
         f"exit={proc.returncode}\nstdout={proc.stdout}\nstderr={proc.stderr}"
     )
@@ -119,3 +129,40 @@ def test_e2e_image_layers_and_svg_spend_zero_veo_credits(
     svg_text = svg_path.read_text(encoding="utf-8")
     assert "<svg" in svg_text.lower()
     assert "data:image/" in svg_text
+
+
+async def test_e2e_mcp_layer_tools_spend_zero_veo_credits(
+    e2e_profile_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The MCP twins run the same layer and SVG calls end to end."""
+    from gflow_cli.mcp import image_layer_tools
+
+    profile = os.environ.get("GFLOW_CLI_E2E_PROFILE", "").strip()
+    if not profile:
+        pytest.skip("GFLOW_CLI_E2E_PROFILE must name a logged-in profile")
+    out_root = tmp_path / "out"
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_root))  # never the user's real folder
+    get_settings.cache_clear()
+    src = tmp_path / "subject.png"
+    _make_subject_png(src)
+    project = os.environ.get("GFLOW_CLI_E2E_PROJECT", "").strip() or None
+
+    layers: dict[str, Any] = await image_layer_tools.gflow_decompose_image_layers(
+        source=str(src), project=project, profile=profile
+    )
+    _skip_without_paid_plan(str(layers))
+    assert layers.get("status") == "ok", layers
+    assert len(layers["layers"]) >= 2, layers
+    assert all(Path(layer["path"]).is_file() for layer in layers["layers"])
+
+    svg: dict[str, Any] = await image_layer_tools.gflow_generate_svg_layers(
+        prompt="Separate the red central rectangle from the background",
+        image=str(src),
+        embed=True,
+        project=project,
+        profile=profile,
+    )
+    assert svg.get("status") == "ok", svg
+    svg_path = Path(str(svg["svg_path"]))
+    assert svg_path.is_file() and svg_path.is_relative_to(out_root.resolve())
+    assert "data:image/" in svg_path.read_text(encoding="utf-8")
