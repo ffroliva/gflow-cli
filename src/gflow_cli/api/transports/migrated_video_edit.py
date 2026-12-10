@@ -761,6 +761,7 @@ async def _prepare_clip_editor_edit(
         request.prompt,
         selector=CLIP_EDITOR_PROMPT,
         chip_selectors=COMPOSER_CHIP_SELECTORS,
+        caret_to_end_js=_CARET_TO_END_JS,
     )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)
     # After the model is confirmed and the prompt typed, with every menu closed: the quote

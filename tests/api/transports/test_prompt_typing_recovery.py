@@ -17,6 +17,7 @@ from gflow_cli.api.transports._mc_page_guards import (
     CHANGELOG_DISMISS,
     PROMO_DIALOG_CLOSE,
     PROMPT_TEXT_JS,
+    _norm,
     _read_prompt_state,
     dismiss_late_overlays,
     insert_prompt_text,
@@ -476,3 +477,27 @@ async def test_read_prompt_state_rejects_non_dict_payloads_as_unavailable() -> N
             return "bare string"
 
     assert await _read_prompt_state(_MalformedPage(), COMPOSER) == ("unavailable", None)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_replace_mode_clears_again_when_the_dialog_took_the_clear_too() -> None:
+    # The dialog opened before the caller's Ctrl+A/Backspace, so the old text survived.
+    page = _FakePromptPage(COMPOSER, initial_text="template text", steal_immediately=True)
+
+    await insert_prompt_text(page, "new prompt", selector=COMPOSER, replace=True)
+
+    assert page.box_text == "new prompt"
+    assert page.presses == ["ControlOrMeta+a", "Backspace"]
+    assert CHANGELOG_DISMISS in page.clicks
+
+
+@pytest.mark.asyncio
+async def test_replace_mode_refuses_text_appended_to_a_kept_template() -> None:
+    page = _FakePromptPage(COMPOSER, initial_text="template ", force_box_text="template new")
+
+    with pytest.raises(UiSelectorDriftError, match="template new"):
+        await insert_prompt_text(page, "new", selector=COMPOSER, replace=True)
+
+
+def test_norm_drops_zero_width_characters() -> None:
+    assert _norm("line\u200b one\ufeff\n two ") == "line one two"

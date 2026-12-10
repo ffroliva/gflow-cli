@@ -171,7 +171,8 @@ async def read_prompt_text(page: Page, selector: str, *, chip_selectors: str = "
 
 
 def _norm(text: str | None) -> str:
-    return " ".join((text or "").split())
+    # str.split() keeps zero-width spaces, which an editor may leave in its text.
+    return " ".join((text or "").replace("\u200b", "").replace("\ufeff", "").split())
 
 
 def _drift(selector: str, state: str, held: str | None) -> UiSelectorDriftError:
@@ -192,15 +193,18 @@ async def insert_prompt_text(
     chip_selectors: str = "",
     caret_to_end_js: str | None = None,
     refocus: Callable[[], Awaitable[None]] | None = None,
+    replace: bool = False,
 ) -> None:
     """Insert *prompt* and retype it once if a late overlay stole keyboard focus (#1939).
 
     ``keyboard.insert_text`` is one ``Input.insertText`` call, so the text lands whole or not
-    at all: the retry runs only when the box still holds what it held before, and it never
-    clears the box, so attached chips and frames stay.
+    at all: the retry runs only when the box still holds what it held before. It never clears
+    the box, so attached chips and frames stay, unless *replace* says the caller has just
+    cleared it: then the box must hold the prompt alone, and the retry clears it again, since
+    a dialog that took focus before the clear kept the old text too.
     """
     before = await read_prompt_text(page, selector, chip_selectors=chip_selectors)
-    expected = _norm(f"{before or ''}{prompt}")
+    expected = _norm(prompt if replace else f"{before or ''}{prompt}")
     await page.keyboard.insert_text(prompt)
     state, after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
     if state == "unavailable" or (state == "ok" and _norm(after) == expected):
@@ -213,12 +217,15 @@ async def insert_prompt_text(
         await refocus()
     else:
         await page.locator(selector).first.click(timeout=5000)
+    if replace:
+        await page.keyboard.press("ControlOrMeta+a")
+        await page.keyboard.press("Backspace")
     if caret_to_end_js is not None:
         await page.evaluate(caret_to_end_js, selector)
     await page.keyboard.insert_text(prompt)
 
     state, after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
-    if state == "ok" and _norm(after) == expected:
+    if state == "unavailable" or (state == "ok" and _norm(after) == expected):
         log.info(
             "migrated.prompt_typing_recovered",
             selector=selector,

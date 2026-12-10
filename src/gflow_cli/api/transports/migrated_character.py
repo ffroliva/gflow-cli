@@ -1356,7 +1356,7 @@ async def _generate(
     await page.keyboard.press("ControlOrMeta+a")
     await page.keyboard.press("Backspace")
     # insert_text, not type: a newline typed is an Enter, which would generate early.
-    await insert_prompt_text(page, prompt, selector=PROMPT_BOX)
+    await insert_prompt_text(page, prompt, selector=PROMPT_BOX, replace=True)
     if format_prompt:
         await page.wait_for_timeout(500)
         await PromptInputMixin().format_character_prompt(page, prompt_box=box, typed_text=prompt)
@@ -1443,8 +1443,8 @@ async def _create_from_prompt(
         raise _charged_nothing(_browser_error(exc, "before the character was created")) from exc
     except GFlowError as exc:
         if not sent:
-            raise _charged_nothing(exc) from exc
-        if exc.retryable is not False:
+            _charged_nothing(exc)
+        elif exc.retryable is not False:
             _unsafe_to_retry(exc, after_request)
         raise
     try:
