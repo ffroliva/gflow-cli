@@ -436,8 +436,8 @@ def _status_frame_images(
     ``lh3.googleusercontent.com/asb/<token>`` URL, its ``[workflow, project, media]`` ids
     before it and its pixel size after it. The frame is read as text rather than by slot
     index: its layout was reported by one contributor's capture and is not measured here.
-    Each URL takes the id triple nearest before it and the size nearest after it, so a
-    running record or an echoed reference listed earlier cannot lend it their ids.
+    Each URL takes the last id triple between the previous URL and itself, and the first
+    size between itself and the next URL, so an earlier record cannot lend it its ids.
     """
     text = json.dumps(payload)
     triples = [(m.start(), m.groups()) for m in _ID_TRIPLE.finditer(text)]
@@ -554,7 +554,7 @@ class _StatusWire:
     submit_ids: set[str] = field(default_factory=set[str])
     projects: set[str] = field(default_factory=set[str])
     submit_reply_read: bool = False
-    seen: list[_StatusRecord] = field(default_factory=list[_StatusRecord])
+    seen: dict[str, _StatusRecord] = field(default_factory=dict[str, _StatusRecord])
     images: dict[str, GeneratedImage] = field(default_factory=dict[str, GeneratedImage])
 
     def on_request(self, raw_request: Any) -> None:
@@ -592,9 +592,9 @@ class _StatusWire:
         if submit_ids is not None:
             self.submit_reply_read = True
             self.submit_ids.update(submit_ids)
-        self.seen.extend(records)
+        self.seen.update((record.image.media_name, record) for record in records)
         self.projects.update(record.project for record in records)
-        for record in self.seen:
+        for record in self.seen.values():
             if self._is_this_runs(record):
                 self.images.setdefault(record.image.media_name, record.image)
 
@@ -614,9 +614,13 @@ class _StatusWire:
             text = await response.text()
             records = _status_records(text, self.request)
         except Exception as exc:  # noqa: BLE001 - delivered through the waiting future
-            if isinstance(exc, GFlowError) and not result.done():
+            if result.done() or self.body_lost.done():
+                return  # the other wire settled the run while this body was read
+            if isinstance(exc, GFlowError):
                 result.set_exception(exc)
-            return  # an unreadable body: a later status reply carries the image again
+            elif IMAGE_STATUS_SUBMIT_RPC in rpcids:  # #1075: read the image off the grid
+                self.body_lost.set_result(None)
+            return  # an unreadable poll: a later status reply carries the image again
         self._take(records, _UUID_RE.findall(text) if IMAGE_STATUS_SUBMIT_RPC in rpcids else None)
         if len(self.images) >= self.request.count and not result.done():
             log.info("migrated.image_from_status_reply", count=len(self.images))

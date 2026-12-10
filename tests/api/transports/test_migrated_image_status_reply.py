@@ -21,6 +21,7 @@ from gflow_cli.api.transports._mc_submit_observe import status_reply_images
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.errors import TransportTimeoutError, WafRejectionError, WireFormatError
 from tests.api.transports.test_migrated_composer import (
+    LOST_BODY,
     FakePage,
     _batch_url,
     _frame,
@@ -274,3 +275,14 @@ def test_a_record_without_a_size_does_not_take_the_next_records_size() -> None:
     images = status_reply_images(_frame("iFxMud", body), _request(count=2))
 
     assert [i.dimensions for i in images] == [(0, 0), (768, 768)]
+
+
+async def test_a_lost_status_submit_body_is_recovered_from_the_new_grid_tile() -> None:
+    """#1075 on the new wire: without the Z9cAtf reply the run reads the new grid tile."""
+    new_tile = "77777777-7777-4777-8777-777777777777"
+    page = _page((_batch_url("Z9cAtf"), LOST_BODY))
+    page.dom.grid_reads = [[], [_tile(new_tile)]]
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert [i.media_name for i in images] == [new_tile]
