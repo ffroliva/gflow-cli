@@ -45,7 +45,11 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _select_resolution,
 )
-from gflow_cli.api.transports._mc_page_guards import insert_prompt_text, read_prompt_text
+from gflow_cli.api.transports._mc_page_guards import (
+    insert_prompt_text,
+    normalize_prompt,
+    read_prompt_text,
+)
 from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
 from gflow_cli.api.transports._mc_upload_video import upload_video_for_mention
 from gflow_cli.api.transports.migrated_composer import (
@@ -644,8 +648,9 @@ async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
 
 
 async def _prompt_text(page: Page, selector: str) -> str:
-    text = await read_prompt_text(page, selector, chip_selectors=COMPOSER_CHIP_SELECTORS)
-    return " ".join((text or "").split())
+    return normalize_prompt(
+        await read_prompt_text(page, selector, chip_selectors=COMPOSER_CHIP_SELECTORS)
+    )
 
 
 async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
@@ -658,7 +663,7 @@ async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
 async def _require_prompt(page: Page, selector: str, prompt: str) -> None:
     """Refuse before the click unless the prompt box holds exactly *prompt* (chips aside)."""
     held = await _prompt_text(page, selector)
-    if held != " ".join(prompt.split()):
+    if held != normalize_prompt(prompt):
         raise UiSelectorDriftError(
             detail=(
                 f"migrated host: the prompt box holds {held[:80]!r}, not the edit prompt "
@@ -761,7 +766,7 @@ async def _prepare_clip_editor_edit(
         request.prompt,
         selector=CLIP_EDITOR_PROMPT,
         chip_selectors=COMPOSER_CHIP_SELECTORS,
-        caret_to_end_js=_CARET_TO_END_JS,
+        replace=True,
     )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)
     # After the model is confirmed and the prompt typed, with every menu closed: the quote

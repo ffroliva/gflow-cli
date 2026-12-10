@@ -17,10 +17,10 @@ from gflow_cli.api.transports._mc_page_guards import (
     CHANGELOG_DISMISS,
     PROMO_DIALOG_CLOSE,
     PROMPT_TEXT_JS,
-    _norm,
     _read_prompt_state,
     dismiss_late_overlays,
     insert_prompt_text,
+    normalize_prompt,
 )
 from gflow_cli.api.transports.migrated_composer import MigratedComposer
 from gflow_cli.api.video import EditVideoRequest
@@ -59,6 +59,12 @@ class _FakeLocator:
             self._page.focus = "none"
             return
         if self._selector == self._page.box_selector:
+            if self._page.steal_on_box_click and not self._page.stole_once:
+                # The dialog opens as the click settles, before the caller's clear.
+                self._page.stole_once = True
+                self._page.visible_overlay = self._page.steal_overlay
+                self._page.focus = "dialog"
+                return
             self._page.focus = "box"
 
 
@@ -108,6 +114,7 @@ class _FakePromptPage:
         steal_overlay: str = CHANGELOG_DISMISS,
         steal_immediately: bool = False,
         steal_on_first_insert: bool = False,
+        steal_on_box_click: bool = False,
         mangle: str | None = None,
         force_box_text: str | None = None,
         missing_dom: bool = False,
@@ -119,6 +126,7 @@ class _FakePromptPage:
         self.visible_overlay: str | None = steal_overlay if steal_immediately else None
         self.steal_overlay = steal_overlay
         self.steal_on_first_insert = steal_on_first_insert
+        self.steal_on_box_click = steal_on_box_click
         self.mangle = mangle
         self.stole_once = False
         self.force_box_text = force_box_text
@@ -499,5 +507,54 @@ async def test_replace_mode_refuses_text_appended_to_a_kept_template() -> None:
         await insert_prompt_text(page, "new", selector=COMPOSER, replace=True)
 
 
-def test_norm_drops_zero_width_characters() -> None:
-    assert _norm("line\u200b one\ufeff\n two ") == "line one two"
+def test_normalize_prompt_drops_invisible_format_characters() -> None:
+    assert normalize_prompt("line\u200b one\ufeff\n two\u2060 \u00ad") == "line one two"
+
+
+@pytest.mark.asyncio
+async def test_character_generate_recovers_when_the_dialog_takes_the_clear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _FakePromptPage(
+        migrated_character.PROMPT_BOX,
+        initial_text="body template",
+        steal_on_box_click=True,
+    )
+    captured: list[str] = []
+
+    async def fake_rpc_replies(_p: Any, _r: Any, _click: Any, **_kw: Any) -> dict[str, Any]:
+        captured.append(page.box_text)
+        return {}
+
+    monkeypatch.setattr(migrated_character, "_rpc_replies", fake_rpc_replies)
+
+    await migrated_character._generate(page, "tall courier in a red coat", ("ogiZ0b",))  # noqa: SLF001
+
+    assert captured == ["tall courier in a red coat"]
+    assert CHANGELOG_DISMISS in page.clicks
+
+
+@pytest.mark.asyncio
+async def test_clip_editor_replaces_text_left_by_a_lost_clear(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _FakePromptPage(migrated_video_edit.CLIP_EDITOR_PROMPT, initial_text="old clip prompt")
+    monkeypatch.setattr(migrated_video_edit, "_source_clip", AsyncMock(return_value={"wf": "1"}))
+    monkeypatch.setattr(migrated_video_edit, "require_video_source", lambda *_a, **_k: "wf-1")
+    monkeypatch.setattr(migrated_video_edit, "_confirm_editor", lambda *_a, **_k: None)
+    monkeypatch.setattr(migrated_video_edit, "_anchor", AsyncMock())
+    monkeypatch.setattr(migrated_video_edit, "_select_clip_editor_model", AsyncMock())
+    monkeypatch.setattr(migrated_video_edit, "_caret_to_end", AsyncMock())
+    # The clear was lost (a dialog took it and was closed again), so the prompt lands after
+    # the old text.
+    monkeypatch.setattr(migrated_video_edit, "_clear_editor_prompt", AsyncMock())
+
+    req = EditVideoRequest(
+        source_media_id="22222222-2222-2222-2222-222222222222", prompt="turn night into dawn"
+    )
+    await migrated_video_edit._prepare_clip_editor_edit(  # noqa: SLF001
+        MigratedComposer(), page, req, project_id="11111111-1111-1111-1111-111111111111"
+    )
+
+    assert page.box_text == "turn night into dawn"
+    assert page.presses == ["ControlOrMeta+a", "Backspace"]

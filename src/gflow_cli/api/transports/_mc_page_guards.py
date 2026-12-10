@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 import weakref
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
@@ -170,13 +171,17 @@ async def read_prompt_text(page: Page, selector: str, *, chip_selectors: str = "
     return text if state == "ok" else None
 
 
-def _norm(text: str | None) -> str:
-    # str.split() keeps zero-width spaces, which an editor may leave in its text.
-    return " ".join((text or "").replace("\u200b", "").replace("\ufeff", "").split())
+def normalize_prompt(text: str | None) -> str:
+    """Collapse whitespace and drop invisible format characters (zero-width spaces, joiners,
+    soft hyphens), which ``str.split`` keeps and an editor may leave in its text."""
+    visible = "".join(c for c in (text or "") if unicodedata.category(c) != "Cf")
+    return " ".join(visible.split())
 
 
 def _drift(selector: str, state: str, held: str | None) -> UiSelectorDriftError:
-    where = "was not found in DOM" if state == "missing" else f"holds {_norm(held)[:80]!r}"
+    where = (
+        "was not found in DOM" if state == "missing" else f"holds {normalize_prompt(held)[:80]!r}"
+    )
     return UiSelectorDriftError(
         detail=(
             f"migrated host: prompt box ({selector}) {where} instead of "
@@ -201,15 +206,17 @@ async def insert_prompt_text(
     at all: the retry runs only when the box still holds what it held before. It never clears
     the box, so attached chips and frames stay, unless *replace* says the caller has just
     cleared it: then the box must hold the prompt alone, and the retry clears it again, since
-    a dialog that took focus before the clear kept the old text too.
+    a dialog that took focus before the clear kept the old text too, and the prompt may have
+    landed after it.
     """
     before = await read_prompt_text(page, selector, chip_selectors=chip_selectors)
-    expected = _norm(prompt if replace else f"{before or ''}{prompt}")
+    expected = normalize_prompt(prompt if replace else f"{before or ''}{prompt}")
     await page.keyboard.insert_text(prompt)
     state, after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
-    if state == "unavailable" or (state == "ok" and _norm(after) == expected):
+    if state == "unavailable" or (state == "ok" and normalize_prompt(after) == expected):
         return
-    if state == "missing" or _norm(after) != _norm(before):
+    # Outside replace mode, text that did land must not be typed a second time.
+    if state == "missing" or (not replace and normalize_prompt(after) != normalize_prompt(before)):
         raise _drift(selector, state, after)
 
     dismissed = await dismiss_late_overlays(page)
@@ -225,7 +232,7 @@ async def insert_prompt_text(
     await page.keyboard.insert_text(prompt)
 
     state, after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
-    if state == "unavailable" or (state == "ok" and _norm(after) == expected):
+    if state == "unavailable" or (state == "ok" and normalize_prompt(after) == expected):
         log.info(
             "migrated.prompt_typing_recovered",
             selector=selector,
