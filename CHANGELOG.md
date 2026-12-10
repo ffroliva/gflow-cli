@@ -21,6 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Veo credits; on an account without one, Flow refuses the call
   (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits 11 with nothing charged.
 
+### Changed
+
+- **A command that creates its own project no longer reads it back before submitting
+  ([#1931](https://github.com/ffroliva/gflow-cli/issues/1931)).** `gflow image t2i` without
+  `--project` (and any other command, CLI or MCP, that creates a project and then generates on
+  the direct route) used to send an `ngNC2` project read for the project it had just created.
+  A successful create now records the project as found for the rest of the process, so the
+  direct route sends the submit (`ogiZ0b`) without that read. Contributed by @deepslit.
+
 ### Documentation
 
 - **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (Português do Brasil)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.

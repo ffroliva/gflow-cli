@@ -25,6 +25,7 @@ from gflow_cli.api.dto import (
 from gflow_cli.api.scene import ConcatInput, Scene, SceneWorkflow
 from gflow_cli.api.submit_policy import VisibilitySetting
 from gflow_cli.api.transports._common import flow_host_kind, migrated_route
+from gflow_cli.api.transports.direct_http._session import record_found_project
 from gflow_cli.api.video import (
     VIDEO_FILE_EXTENSIONS,
     is_media_uuid,
@@ -291,7 +292,9 @@ class WorkspaceSurface(FlowSession):
                 data = await self._post_json(
                     routes.CREATE_PROJECT, body, content_type=_APPLICATION_JSON
                 )
-                return ProjectInfo.from_create_response(data)
+                info = ProjectInfo.from_create_response(data)
+                record_found_project(self.profile_dir, info.project_id)
+                return info
             except (AuthExpiredError, WireFormatError) as exc:
                 if not self._labs_project_route_refused(exc):
                     raise
@@ -299,7 +302,9 @@ class WorkspaceSurface(FlowSession):
 
         page = await self._checkout_page()
         try:
-            return await migrated_composer.create_project(page, title)
+            info = await migrated_composer.create_project(page, title)
+            record_found_project(self.profile_dir, info.project_id)
+            return info
         except (BrowserSessionClosedError, TransportTimeoutError) as exc:
             await self._capture_incident(exc, phase="project.create")
             raise
