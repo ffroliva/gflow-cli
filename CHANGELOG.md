@@ -32,6 +32,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`image t2i` / `image i2i` no longer time out on accounts Flow serves its newer image
+  wire ([#1954](https://github.com/ffroliva/gflow-cli/issues/1954),
+  [#1955](https://github.com/ffroliva/gflow-cli/issues/1955),
+  [#1957](https://github.com/ffroliva/gflow-cli/issues/1957)).** Since about 2026-12-10
+  02:20 UTC, Flow submits images on some flow.google.com accounts with `Z9cAtf` and
+  delivers the finished image on `iFxMud` status replies instead of `ogiZ0b`. Runs through
+  Flow's UI waited for `ogiZ0b`, exited 9 after 180 s ("no ogiZ0b image result") and did not
+  download an image Flow had already made. The UI path now accepts either wire, through the
+  CLI, MCP `gflow_generate_image` and `gflow serve`. A status reply counts only after this
+  run's own `Z9cAtf` submit, only for a record that submit's reply names (or, when the reply
+  names none, for media that were not on the project grid before it), and each image keeps
+  the ids of its own record. A failed `Z9cAtf` reply or a refusal on a status reply ends
+  the run at once instead of after 180 s, and a stray `Z9cAtf` counts as a submit.
+  An image-to-image submit that does not carry every attached reference is raised, naming
+  the finished media, as on `ogiZ0b`. If fewer images arrive than were asked for, the run
+  returns the ones Flow finished. The image download accepts `lh3.googleusercontent.com`
+  only for `/asb/` paths, and an `/asb/` token no longer appears in error routes. Based on
+  a contribution in [#1956](https://github.com/ffroliva/gflow-cli/pull/1956).
+
 - **A prompt no longer goes missing when Flow's late "What's new" or promo dialog takes
   keyboard focus ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** On
   flow.google.com, gflow now reads the prompt box back after typing in the composer,

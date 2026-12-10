@@ -33,6 +33,7 @@ from gflow_cli.api.transports._mc_common import (
     ASPECT_LIGATURE,
     COMPOSER,
     COMPOSER_CHIP_SELECTORS,
+    IMAGE_STATUS_SUBMIT_RPC,
     IMAGE_SUBMIT_RPC,
     INGREDIENTS_LIGATURE,
     MENTION_CHIP,
@@ -110,7 +111,11 @@ log = structlog.get_logger(__name__)
 
 EDIT_SUBMIT_RPC = "jIps6"
 #: A billed submit that is not the edit: the source was not bound, or the wrong surface.
-_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {EXTEND_SUBMIT_RPC, IMAGE_SUBMIT_RPC}
+_WRONG_SUBMIT_RPCS = frozenset(SUBMIT_RPCS) | {
+    EXTEND_SUBMIT_RPC,
+    IMAGE_SUBMIT_RPC,
+    IMAGE_STATUS_SUBMIT_RPC,
+}
 _EDIT_SUBMIT_WATCH_RPCS = SubmitWatch._RPCS | {EDIT_SUBMIT_RPC}
 #: Every RPC that bills: none may leave the page while the edit is being prepared.
 _EDIT_HELD_RPCS = _EDIT_SUBMIT_WATCH_RPCS | _WRONG_SUBMIT_RPCS
