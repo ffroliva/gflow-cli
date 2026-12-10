@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from gflow_cli.api import flow_wire
+from gflow_cli.api._flow_media_edit import MediaEditSurface
 from gflow_cli.api.image import Aspect
 from gflow_cli.api.image_layers import (
     MAX_SVG_IMAGE_INPUTS,
@@ -23,6 +24,12 @@ from gflow_cli.api.image_layers import (
     rewrite_svg_hrefs,
     sanitize_layer_filename,
     validate_svg_image_count,
+)
+from gflow_cli.api.submit_policy import (
+    DirectAttemptEnded,
+    NotSent,
+    RefusedNotBilled,
+    VisibilitySetting,
 )
 from gflow_cli.api.transports.direct_http._image_layers import (
     LAYERS_RPCID,
@@ -39,9 +46,12 @@ from gflow_cli.api.transports.frame_builder import (
     build_ny6mhc_body,
     build_rpc_body,
 )
+from gflow_cli.api.transports.migrated_image_layers import _arm_and_mint
 from gflow_cli.errors import (
     ConfigurationError,
+    FlowHostMigratedError,
     InsufficientCreditsError,
+    RecaptchaError,
     WafRejectionError,
     WireFormatError,
 )
@@ -161,6 +171,16 @@ def test_svg_helpers_and_filename_sanitization(tmp_path: Path) -> None:
     square = tmp_path / "s.png"
     square.write_bytes(_make_png(512, 512))
     assert infer_aspect_for_image(square) is Aspect.SQUARE
+
+    rotated_jpg = tmp_path / "rotated.jpg"
+    rotated_jpg.write_bytes(b"\xff\xd8\xff\xe1EXIF_PLACEHOLDER")
+    from unittest.mock import patch
+
+    with (
+        patch("gflow_cli.api.image_layers.image_dimensions", return_value=(1600, 1200)),
+        patch("gflow_cli.api.image_layers.jpeg_exif_orientation", return_value=6),
+    ):
+        assert infer_aspect_for_image(rotated_jpg) is Aspect.PORTRAIT_THREE_FOUR
 
 
 def test_parse_b7qelb_and_as29s_replies() -> None:
@@ -407,6 +427,144 @@ async def test_run_direct_image_layers_and_svg_roundtrip(
     assert svg_res.embedded is True
     assert "data:image/png;base64," in svg_res.svg_path.read_text(encoding="utf-8")
     assert build_rpc_body(MEDIA_READ_RPCID, ["l0"], "at")
+
+    short_dims = _wrb_envelope(
+        LAYERS_RPCID,
+        [[["l-short", None, "wf-short", None, None, None, [None, None, [1080]]]]],
+    )
+    short_parsed = parse_b7qelb_reply(short_dims, source_media_id="s", project_id="p")
+    assert short_parsed.layers[0].dimensions is None
+
+
+@pytest.mark.asyncio
+async def test_run_direct_preserves_waf_and_maps_entitlement_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = flow_wire.Tokens(at="at-token", fsid="123", bl="bl-token")
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._image_layers._project_shell",
+        lambda *_a, **_kw: _async_return(shell),
+    )
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.direct_http._image_layers._session_headers",
+        lambda *_a, **_kw: _async_return({"cookie": "SID=1"}),
+    )
+
+    class _DummyTokens:
+        async def mint(self, *_a: Any, **_kw: Any) -> str:
+            return "recaptcha-tok"
+
+    def _error_transport(rpcid: str, status_cell: list[Any]) -> httpx.MockTransport:
+        body = ")]}'\n\n" + json.dumps(
+            [["wrb.fr", rpcid, None, None, None, status_cell, "generic"]]
+        )
+        return httpx.MockTransport(lambda _req: httpx.Response(200, text=body))
+
+    with pytest.raises(DirectAttemptEnded) as waf_ended:
+        await run_direct_image_layers(
+            tokens=_DummyTokens(),  # type: ignore[arg-type]
+            page=object(),  # type: ignore[arg-type]
+            profile_dir=tmp_path,
+            project_id="proj-1",
+            source_media_id="src-1",
+            prompt=None,
+            out_dir=tmp_path / "l1",
+            http_transport=_error_transport(
+                LAYERS_RPCID, [7, None, [[None, ["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]]]
+            ),
+        )
+    assert isinstance(waf_ended.value.outcome, RefusedNotBilled)
+
+    with pytest.raises(ConfigurationError) as cfg_exc:
+        await run_direct_svg_layers(
+            tokens=_DummyTokens(),  # type: ignore[arg-type]
+            page=object(),  # type: ignore[arg-type]
+            profile_dir=tmp_path,
+            project_id="proj-1",
+            prompt="Test",
+            aspect=Aspect.SQUARE,
+            base_media_id=None,
+            reference_media_ids=(),
+            out_dir=tmp_path / "s1",
+            http_transport=_error_transport(
+                SVG_LAYERS_RPCID, [7, None, [[None, ["FLOW_SDK_REQUIRED"]]]]
+            ),
+        )
+    assert "paid Google AI plan" in (cfg_exc.value.remediation_hint or "")
+
+    with pytest.raises(InsufficientCreditsError):
+        await run_direct_svg_layers(
+            tokens=_DummyTokens(),  # type: ignore[arg-type]
+            page=object(),  # type: ignore[arg-type]
+            profile_dir=tmp_path,
+            project_id="proj-1",
+            prompt="Test",
+            aspect=Aspect.SQUARE,
+            base_media_id=None,
+            reference_media_ids=(),
+            out_dir=tmp_path / "s2",
+            http_transport=_error_transport(
+                SVG_LAYERS_RPCID, [8, None, [[None, ["PUBLIC_ERROR_INSUFFICIENT_CREDITS"]]]]
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_migrated_arm_and_mint_classifies_host_vs_recaptcha(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "gflow_cli.api.transports.migrated_image_layers._arm_page",
+        lambda *_a, **_kw: _async_return(None),
+    )
+
+    async def _raise_labs(*_a: Any, **_kw: Any) -> str:
+        raise DirectAttemptEnded(NotSent("served_labs"))
+
+    monkeypatch.setattr("gflow_cli.api.transports.migrated_image_layers._mint", _raise_labs)
+    with pytest.raises(FlowHostMigratedError):
+        await _arm_and_mint(object(), "proj-1")  # type: ignore[arg-type]
+
+    async def _raise_mint(*_a: Any, **_kw: Any) -> str:
+        raise DirectAttemptEnded(NotSent("mint_failure:RecaptchaError"))
+
+    monkeypatch.setattr("gflow_cli.api.transports.migrated_image_layers._mint", _raise_mint)
+    with pytest.raises(RecaptchaError) as rc_exc:
+        await _arm_and_mint(object(), "proj-1")  # type: ignore[arg-type]
+    assert rc_exc.value.charged == "no"
+    assert rc_exc.value.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_run_layer_op_maps_auto_to_headless_and_keeps_headed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_settings: list[VisibilitySetting] = []
+
+    async def _fake_run_with_retry(_host: Any, **kwargs: Any) -> str:
+        seen_settings.append(kwargs["setting"])
+        return "ok"
+
+    monkeypatch.setattr("gflow_cli.api._flow_media_edit.run_with_retry", _fake_run_with_retry)
+
+    class _DummyHost(MediaEditSurface):
+        def __init__(self, vis: str) -> None:
+            self.settings = type("_S", (), {"browser_visibility": vis})()
+            self.transport = type("_T", (), {"decompose_image_layers_direct": lambda *_a: None})()
+
+    await _DummyHost("auto")._run_layer_op(  # pyright: ignore[reportPrivateUsage]
+        direct_attr="decompose_image_layers_direct",
+        feature="test",
+        direct_fn=lambda _b: _async_return("ok"),
+        page_fn=lambda _p: _async_return("ok"),
+    )
+    await _DummyHost("headed")._run_layer_op(  # pyright: ignore[reportPrivateUsage]
+        direct_attr="decompose_image_layers_direct",
+        feature="test",
+        direct_fn=lambda _b: _async_return("ok"),
+        page_fn=lambda _p: _async_return("ok"),
+    )
+    assert seen_settings == [VisibilitySetting.HEADLESS, VisibilitySetting.HEADED]
 
 
 async def _async_return(value: Any) -> Any:

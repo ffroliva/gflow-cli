@@ -20,7 +20,7 @@ from gflow_cli.api.image_layers import (
     rewrite_svg_hrefs,
     sanitize_layer_filename,
 )
-from gflow_cli.api.submit_policy import DirectAttemptEnded
+from gflow_cli.api.submit_policy import DirectAttemptEnded, Indeterminate
 from gflow_cli.api.transports._mc_submit_observe import _submit_refusal
 from gflow_cli.api.transports.batchexecute import (
     _as_list,
@@ -40,6 +40,7 @@ from gflow_cli.api.transports.frame_builder import (
 from gflow_cli.errors import (
     ConfigurationError,
     FlowAppError,
+    GFlowError,
     InsufficientCreditsError,
     WireFormatError,
 )
@@ -157,7 +158,12 @@ def parse_b7qelb_reply(
         dims_list = _as_list(_at(row, 6, 2))
         dims = (
             (dims_list[0], dims_list[1])
-            if dims_list and isinstance(dims_list[0], int) and isinstance(dims_list[1], int)
+            if dims_list
+            and len(dims_list) >= 2
+            and isinstance(dims_list[0], int)
+            and not isinstance(dims_list[0], bool)
+            and isinstance(dims_list[1], int)
+            and not isinstance(dims_list[1], bool)
             else None
         )
         layers.append(
@@ -337,6 +343,24 @@ async def save_svg_layers(
     )
 
 
+def _direct_ended_error(ended: DirectAttemptEnded, *, action_label: str) -> GFlowError | None:
+    """Translate known layer/SVG refusal reasons on direct HTTP; keep others untouched."""
+    outcome = ended.outcome
+    if not isinstance(outcome, Indeterminate):
+        return None
+    if "PUBLIC_ERROR_INSUFFICIENT_CREDITS" in outcome.reasons:
+        return InsufficientCreditsError(
+            detail=f"{action_label} rejected for insufficient credits or quota.",
+            remediation_hint=_PAID_PLAN_HINT,
+        )
+    if "FLOW_SDK_REQUIRED" in outcome.reasons or outcome.code in _ENTITLEMENT_CODES:
+        return ConfigurationError(
+            detail=f"{action_label} rejected by Flow (gRPC code {outcome.code}): {outcome.reasons}",
+            remediation_hint=_PAID_PLAN_HINT,
+        )
+    return None
+
+
 async def run_direct_image_layers(
     *,
     tokens: RecaptchaTokenSource,
@@ -352,37 +376,39 @@ async def run_direct_image_layers(
     """Decompose ``source_media_id`` into full-canvas raster layers over ``b7qELb``."""
     started = time.perf_counter()
     attempt = SubmitAttempt(_LAYERS_SPEC, profile_dir, tokens, on_before_submit=on_before_submit)
-    async with _client(http_transport) as client, attempt:
-        shell = await _project_shell(client, page, profile_dir, project_id)
-        token = await attempt.mint()
-        body = build_b7qelb_body(
-            media_id=source_media_id,
-            project_id=project_id,
-            recaptcha_token=token,
-            at_token=shell.at,
-            batch_id=str(uuid.uuid4()).upper(),
-            prompt=prompt,
-        )
-        headers = await _session_headers(page, profile_dir)
-        try:
+    try:
+        async with _client(http_transport) as client, attempt:
+            shell = await _project_shell(client, page, profile_dir, project_id)
+            token = await attempt.mint()
+            body = build_b7qelb_body(
+                media_id=source_media_id,
+                project_id=project_id,
+                recaptcha_token=token,
+                at_token=shell.at,
+                batch_id=str(uuid.uuid4()).upper(),
+                prompt=prompt,
+            )
+            headers = await _session_headers(page, profile_dir)
             response = await attempt.send(
-                client, _post_request(LAYERS_RPCID, f"/project/{project_id}", shell, headers, body)
+                client,
+                _post_request(LAYERS_RPCID, f"/project/{project_id}", shell, headers, body),
             )
-        except DirectAttemptEnded as ended:
-            if ended.error is not None:
-                raise ended.error from ended
-            raise
-        parsed = parse_b7qelb_reply(
-            response.text, source_media_id=source_media_id, project_id=project_id
-        )
-        fetched = await asyncio.gather(
-            *(
-                _fetch_layer_bytes(
-                    client, shell=shell, headers=headers, project_id=project_id, layer=layer
+            parsed = parse_b7qelb_reply(
+                response.text, source_media_id=source_media_id, project_id=project_id
+            )
+            fetched = await asyncio.gather(
+                *(
+                    _fetch_layer_bytes(
+                        client, shell=shell, headers=headers, project_id=project_id, layer=layer
+                    )
+                    for layer in parsed.layers
                 )
-                for layer in parsed.layers
             )
-        )
+    except DirectAttemptEnded as ended:
+        mapped = _direct_ended_error(ended, action_label="Image layer decomposition")
+        if mapped is not None:
+            raise mapped from ended
+        raise
     result = await save_decomposed_layers(parsed, list(fetched), out_dir)
     log.info(
         "direct.image_layers",
@@ -423,32 +449,33 @@ async def run_direct_svg_layers(  # noqa: PLR0913
     """Generate a layered SVG over ``NY6MHc`` and save SVG + layer assets to ``out_dir``."""
     started = time.perf_counter()
     attempt = SubmitAttempt(_SVG_SPEC, profile_dir, tokens, on_before_submit=on_before_submit)
-    async with _client(http_transport) as client, attempt:
-        shell = await _project_shell(client, page, profile_dir, project_id)
-        token = await attempt.mint()
-        body = build_ny6mhc_body(
-            prompt=prompt,
-            aspect=aspect,
-            project_id=project_id,
-            recaptcha_token=token,
-            at_token=shell.at,
-            base_media_id=base_media_id,
-            reference_media_ids=reference_media_ids,
-        )
-        headers = await _session_headers(page, profile_dir)
-        try:
+    try:
+        async with _client(http_transport) as client, attempt:
+            shell = await _project_shell(client, page, profile_dir, project_id)
+            token = await attempt.mint()
+            body = build_ny6mhc_body(
+                prompt=prompt,
+                aspect=aspect,
+                project_id=project_id,
+                recaptcha_token=token,
+                at_token=shell.at,
+                base_media_id=base_media_id,
+                reference_media_ids=reference_media_ids,
+            )
+            headers = await _session_headers(page, profile_dir)
             response = await attempt.send(
                 client,
                 _post_request(SVG_LAYERS_RPCID, f"/project/{project_id}", shell, headers, body),
             )
-        except DirectAttemptEnded as ended:
-            if ended.error is not None:
-                raise ended.error from ended
-            raise
-        parsed = parse_ny6mhc_reply(response.text, project_id=project_id)
-        downloaded = await asyncio.gather(
-            *(_download_svg_asset(client, asset) for asset in parsed.layers)
-        )
+            parsed = parse_ny6mhc_reply(response.text, project_id=project_id)
+            downloaded = await asyncio.gather(
+                *(_download_svg_asset(client, asset) for asset in parsed.layers)
+            )
+    except DirectAttemptEnded as ended:
+        mapped = _direct_ended_error(ended, action_label="Layered SVG generation")
+        if mapped is not None:
+            raise mapped from ended
+        raise
 
     result = await save_svg_layers(parsed, list(downloaded), out_dir, embed=embed)
     log.info(

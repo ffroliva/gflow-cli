@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import structlog
 
-from gflow_cli.api.submit_policy import DirectAttemptEnded
+from gflow_cli.api.submit_policy import DirectAttemptEnded, NotSent
 from gflow_cli.api.transports.direct_http._image_layers import (
     LAYERS_RPCID,
     MEDIA_READ_RPCID,
@@ -29,7 +29,7 @@ from gflow_cli.api.transports.frame_builder import (
     build_ny6mhc_body,
     build_rpc_body,
 )
-from gflow_cli.errors import FlowHostMigratedError, WireFormatError
+from gflow_cli.errors import FlowHostMigratedError, RecaptchaError, WireFormatError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -129,9 +129,21 @@ async def _arm_and_mint(page: Page, project_id: str) -> tuple[str, dict[str, str
         await _arm_page(page, project_id)
         recaptcha = await _mint(page, project_id, "IMAGE_GENERATION")
     except DirectAttemptEnded as ended:
-        raise FlowHostMigratedError(
-            detail=f"Flow is serving labs.google or could not mint token ({ended.outcome})",
-            remediation_hint="Image layers and SVG tools require flow.google.com.",
+        reason = ended.outcome.reason if isinstance(ended.outcome, NotSent) else ""
+        if reason in {"served_labs", "flow_host_labs"}:
+            raise FlowHostMigratedError(
+                detail=f"Flow is serving labs.google ({reason}).",
+                remediation_hint="Image layers and SVG tools require flow.google.com.",
+            ) from ended
+        if "mint_failure" in reason:
+            raise RecaptchaError(
+                detail=f"Could not mint IMAGE_GENERATION reCAPTCHA token ({reason}).",
+                retryable=True,
+            ) from ended
+        raise WireFormatError(
+            detail=f"Could not initialize flow.google.com page session ({reason or ended.outcome})",
+            route="batchexecute:session",
+            charged="no",
         ) from ended
     wiz = await _wiz_tokens(page)
     return recaptcha, wiz

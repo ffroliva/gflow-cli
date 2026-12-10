@@ -915,11 +915,15 @@ class MediaEditSurface(GenerationSurface):
 
         if not hasattr(type(self.transport), direct_attr):
             return await in_page()
+        setting = VisibilitySetting(self.settings.browser_visibility)
+        fallback_setting = (
+            VisibilitySetting.HEADLESS if setting is VisibilitySetting.AUTO else setting
+        )
         return await run_with_retry(
             cast("RetryHost", self),
             direct=direct_fn,
             ui=in_page,
-            setting=VisibilitySetting(self.settings.browser_visibility),
+            setting=fallback_setting,
             no_ui_fallback=self._labs_only_refusal(feature),
         )
 

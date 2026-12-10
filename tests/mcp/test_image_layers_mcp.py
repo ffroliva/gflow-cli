@@ -84,6 +84,8 @@ async def test_mcp_layer_tools_happy_path(tmp_path: Path, monkeypatch: pytest.Mo
     img.write_bytes(_png_bytes())
     proj_id = "11111111-1111-1111-1111-111111111111"
 
+    recorded_inputs: dict[str, Any] = {}
+
     class _FakeClient:
         def __init__(self, **_kwargs: Any) -> None:
             pass
@@ -102,6 +104,7 @@ async def test_mcp_layer_tools_happy_path(tmp_path: Path, monkeypatch: pytest.Mo
             prompt: str | None = None,
             out_dir: Path,
         ) -> DecomposeLayersResult:
+            recorded_inputs["layers_source"] = source
             out_dir.mkdir(parents=True, exist_ok=True)
             dest = out_dir / "layer_00_background.jpg"
             dest.write_bytes(b"bg")
@@ -133,6 +136,8 @@ async def test_mcp_layer_tools_happy_path(tmp_path: Path, monkeypatch: pytest.Mo
             out_dir: Path,
             embed: bool = False,
         ) -> LayeredSvgResult:
+            recorded_inputs["svg_base_image"] = base_image
+            recorded_inputs["svg_references"] = references
             out_dir.mkdir(parents=True, exist_ok=True)
             svg_path = out_dir / "svg_layered.svg"
             svg_path.write_text("<svg/>", encoding="utf-8")
@@ -161,10 +166,12 @@ async def test_mcp_layer_tools_happy_path(tmp_path: Path, monkeypatch: pytest.Mo
     res1 = await gflow_decompose_image_layers(source=str(img), project=proj_id, out_dir="my_layers")
     assert res1["status"] == "ok"
     assert res1["layers"][0]["media_id"] == "l0"
+    assert isinstance(recorded_inputs["layers_source"], Path)
 
     res2 = await gflow_generate_svg_layers(
         prompt="Layered SVG",
         image=str(img),
+        reference_images=["22222222-2222-2222-2222-222222222222"],
         embed=True,
         project=proj_id,
         out_dir="my_svg",
@@ -172,6 +179,41 @@ async def test_mcp_layer_tools_happy_path(tmp_path: Path, monkeypatch: pytest.Mo
     assert res2["status"] == "ok"
     assert res2["embedded"] is True
     assert res2["svg_path"].endswith("svg_layered.svg")
+    assert isinstance(recorded_inputs["svg_base_image"], Path)
+    assert recorded_inputs["svg_references"] == ("22222222-2222-2222-2222-222222222222",)
+
+
+@pytest.mark.asyncio
+async def test_mcp_layer_tools_reject_wrong_profile_pinned_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import click
+
+    home = tmp_path / "home"
+    out_dir = tmp_path / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _create_profile(home)
+    monkeypatch.setenv("GFLOW_CLI_HOME", str(home))
+    monkeypatch.setenv("GFLOW_CLI_OUTPUT_DIR", str(out_dir))
+    config.reset_settings()
+
+    img = out_dir / "src.png"
+    img.write_bytes(_png_bytes())
+
+    def _raise_usage(*_a: Any, **_kw: Any) -> str:
+        raise click.UsageError("GFLOW_CLI_PROJECT belongs to another profile")
+
+    monkeypatch.setattr("gflow_cli._cli_helpers.default_project", _raise_usage)
+
+    err1 = await gflow_decompose_image_layers(source=str(img), out_dir="ok1")
+    assert err1["status"] == "error"
+    assert err1["error"]["title"] == "Default Project Belongs To Another Profile"
+    assert err1["error"]["charged"] == "no"
+
+    err2 = await gflow_generate_svg_layers(prompt="Poster", out_dir="ok2")
+    assert err2["status"] == "error"
+    assert err2["error"]["title"] == "Default Project Belongs To Another Profile"
+    assert err2["error"]["charged"] == "no"
 
 
 def test_no_spend_removes_layer_and_svg_tools() -> None:

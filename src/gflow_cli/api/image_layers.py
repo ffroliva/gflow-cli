@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from gflow_cli.api.image import Aspect
 from gflow_cli.errors import ConfigurationError
-from gflow_cli.paths import image_dimensions
+from gflow_cli.paths import image_dimensions, jpeg_exif_orientation
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -147,5 +147,8 @@ def infer_aspect_for_image(path: Path) -> Aspect:
     dims = image_dimensions(data)
     if dims is None or dims[0] <= 0 or dims[1] <= 0:
         return Aspect.LANDSCAPE
-    ratio = dims[0] / dims[1]
+    width, height = dims
+    if jpeg_exif_orientation(data) in (5, 6, 7, 8):
+        width, height = height, width
+    ratio = width / height
     return min(_ASPECT_RATIOS, key=lambda item: abs(item[1] - ratio))[0]

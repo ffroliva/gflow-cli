@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import click
 import structlog
 
 from gflow_cli._cli_helpers import client_visibility
@@ -40,7 +41,7 @@ def _validate_image_arg(raw: str, *, title: str) -> tuple[Path | str | None, dic
     if err is not None:
         return None, err
     assert resolved is not None
-    return resolved, None
+    return Path(resolved), None
 
 
 def _confine_out_dir(
@@ -62,12 +63,19 @@ def _confine_out_dir(
     return root / kind / f"{stamp}_{safe}", None
 
 
-def _default_mcp_project(project: str | None, profile: str) -> str | None:
+def _default_mcp_project(
+    project: str | None, profile: str
+) -> tuple[str | None, dict[str, Any] | None]:
     if project is not None:
-        return project
+        return project, None
     from gflow_cli._cli_helpers import default_project  # noqa: PLC0415
 
-    return default_project(None, None, profile)
+    try:
+        return default_project(None, None, profile), None
+    except click.UsageError as exc:
+        return None, common._bad_param(  # pyright: ignore[reportPrivateUsage]
+            "Default Project Belongs To Another Profile", exc.message
+        )
 
 
 def _format_layers_envelope(result: DecomposeLayersResult, out_dir: Path) -> dict[str, Any]:
@@ -181,7 +189,9 @@ async def gflow_decompose_image_layers(  # noqa: PLR0913
     if isinstance(resolved_profile, dict):
         return resolved_profile
 
-    resolved_project = _default_mcp_project(project, resolved_profile)
+    resolved_project, proj_pin_err = _default_mcp_project(project, resolved_profile)
+    if proj_pin_err is not None:
+        return proj_pin_err
     settings = with_browser_visibility(get_settings(), common._visibility_setting(vis))  # pyright: ignore[reportPrivateUsage]
     profile_dir = settings.profile_subdir(resolved_profile)
     client_vis = (
@@ -263,7 +273,9 @@ async def gflow_generate_svg_layers(  # noqa: PLR0913
     if isinstance(resolved_profile, dict):
         return resolved_profile
 
-    resolved_project = _default_mcp_project(project, resolved_profile)
+    resolved_project, proj_pin_err = _default_mcp_project(project, resolved_profile)
+    if proj_pin_err is not None:
+        return proj_pin_err
     settings = with_browser_visibility(get_settings(), common._visibility_setting(vis))  # pyright: ignore[reportPrivateUsage]
     profile_dir = settings.profile_subdir(resolved_profile)
     client_vis = (
