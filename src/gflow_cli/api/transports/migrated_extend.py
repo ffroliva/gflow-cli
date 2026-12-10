@@ -920,7 +920,6 @@ async def _prepare_extend_prompt(
         page,
         prompt,
         selector=EXTEND_PROMPT,
-        append=bool(ref_names),
         chip_selectors=EXTEND_MENTION_CHIP,
         caret_to_end_js=_CARET_TO_END_JS,
     )

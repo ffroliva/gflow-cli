@@ -1356,7 +1356,7 @@ async def _generate(
     await page.keyboard.press("ControlOrMeta+a")
     await page.keyboard.press("Backspace")
     # insert_text, not type: a newline typed is an Enter, which would generate early.
-    await insert_prompt_text(page, prompt, selector=PROMPT_BOX, append=False)
+    await insert_prompt_text(page, prompt, selector=PROMPT_BOX)
     if format_prompt:
         await page.wait_for_timeout(500)
         await PromptInputMixin().format_character_prompt(page, prompt_box=box, typed_text=prompt)

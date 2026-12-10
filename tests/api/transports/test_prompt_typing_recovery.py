@@ -17,9 +17,7 @@ from gflow_cli.api.transports._mc_page_guards import (
     CHANGELOG_DISMISS,
     PROMO_DIALOG_CLOSE,
     PROMPT_TEXT_JS,
-    _expected_prompt,
     _read_prompt_state,
-    _remaining_append_text,
     dismiss_late_overlays,
     insert_prompt_text,
 )
@@ -71,16 +69,18 @@ class _FakeKeyboard:
         self._page.inserts.append(text)
         if self._page.force_box_text is not None:
             return
+        if self._page.mangle is not None:
+            self._page.box_text += self._page.mangle
+            return
         if self._page.focus != "box":
             self._page.dialog_text += text
             return
-        if self._page.steal_after_chars is not None and not self._page.stole_once:
-            n = self._page.steal_after_chars
-            self._page.box_text += text[:n]
+        if self._page.steal_on_first_insert and not self._page.stole_once:
+            # Input.insertText is one call: the late dialog takes all of it or none.
             self._page.visible_overlay = self._page.steal_overlay
             self._page.focus = "dialog"
             self._page.stole_once = True
-            self._page.dialog_text += text[n:]
+            self._page.dialog_text += text
             return
         self._page.box_text += text
 
@@ -106,7 +106,8 @@ class _FakePromptPage:
         initial_text: str = "",
         steal_overlay: str = CHANGELOG_DISMISS,
         steal_immediately: bool = False,
-        steal_after_chars: int | None = None,
+        steal_on_first_insert: bool = False,
+        mangle: str | None = None,
         force_box_text: str | None = None,
         missing_dom: bool = False,
         overlay_click_fails: bool = False,
@@ -116,7 +117,8 @@ class _FakePromptPage:
         self.dialog_text = ""
         self.visible_overlay: str | None = steal_overlay if steal_immediately else None
         self.steal_overlay = steal_overlay
-        self.steal_after_chars = steal_after_chars
+        self.steal_on_first_insert = steal_on_first_insert
+        self.mangle = mangle
         self.stole_once = False
         self.force_box_text = force_box_text
         self.missing_dom = missing_dom
@@ -187,8 +189,7 @@ async def test_composer_send_prompt_recovers_when_changelog_takes_focus_before_t
     assert page.box_text == "golden sunrise over misty hills"
     assert CHANGELOG_DISMISS in page.clicks
     assert page.visible_overlay is None
-    assert "ControlOrMeta+a" in page.presses
-    assert "Backspace" in page.presses
+    assert page.presses == []  # recovery never clears the box
     recovered = [
         e
         for e in install_log_capture.entries
@@ -199,12 +200,12 @@ async def test_composer_send_prompt_recovers_when_changelog_takes_focus_before_t
 
 
 @pytest.mark.asyncio
-async def test_composer_append_recovers_partial_truncation_without_clobbering_chips() -> None:
+async def test_composer_append_recovers_without_clobbering_chips() -> None:
     page = _FakePromptPage(
         COMPOSER,
         initial_text=" ",
         steal_overlay=PROMO_DIALOG_CLOSE,
-        steal_after_chars=len("slowly "),
+        steal_on_first_insert=True,
     )
     composer = MigratedComposer()
 
@@ -214,7 +215,7 @@ async def test_composer_append_recovers_partial_truncation_without_clobbering_ch
     assert PROMO_DIALOG_CLOSE in page.clicks
     assert page.presses == []  # never Ctrl+A / Backspace over existing mention chips
     assert any(expr == _CARET_TO_END_JS for expr, _ in page.evaluates)
-    assert page.inserts[-1] == "panning left"
+    assert page.inserts == ["slowly panning left", "slowly panning left"]
 
 
 @pytest.mark.asyncio
@@ -226,7 +227,7 @@ async def test_extend_prepare_prompt_recovers_with_and_without_references(
     # Without reference chips (append=False)
     page_plain = _FakePromptPage(
         migrated_extend.EXTEND_PROMPT,
-        steal_after_chars=4,
+        steal_on_first_insert=True,
     )
     await migrated_extend._prepare_extend_prompt(  # noqa: SLF001
         MigratedComposer(), page_plain, prompt="smooth dolly forward", ref_names=()
@@ -237,7 +238,7 @@ async def test_extend_prepare_prompt_recovers_with_and_without_references(
     # With reference chips (append=True): never presses Ctrl+A/Backspace
     page_refs = _FakePromptPage(
         migrated_extend.EXTEND_PROMPT,
-        steal_after_chars=0,
+        steal_on_first_insert=True,
     )
     composer = MagicMock(_mention_by_name=AsyncMock())
     await migrated_extend._prepare_extend_prompt(  # noqa: SLF001
@@ -295,7 +296,7 @@ async def test_character_generate_recovers_when_changelog_takes_focus(
     page = _FakePromptPage(
         migrated_character.PROMPT_BOX,
         initial_text="template placeholder",
-        steal_after_chars=5,
+        steal_on_first_insert=True,
     )
     captured_rpc: list[str] = []
 
@@ -317,17 +318,21 @@ async def test_unrecoverable_prompt_mismatch_raises_drift_after_single_retry() -
     page = _FakePromptPage(COMPOSER, force_box_text="corrupted prompt")
 
     with pytest.raises(UiSelectorDriftError, match="corrupted prompt"):
-        await insert_prompt_text(page, "intended prompt", selector=COMPOSER, append=False)
+        await insert_prompt_text(page, "intended prompt", selector=COMPOSER)
 
     assert len(page.inserts) == 2
 
 
-def test_remaining_append_text_preserves_original_whitespace_and_newlines() -> None:
-    prompt = "show  first\n\nnext  "
-    assert _remaining_append_text(prompt, "\u00a0", " show") == "  first\n\nnext  "
-    assert _remaining_append_text(prompt, "\u00a0", " show ") == " first\n\nnext  "
-    assert _remaining_append_text("\npan left", " ", " \n") == "pan left"
-    assert _expected_prompt("body", "intro", append=True) == "introbody"
+@pytest.mark.asyncio
+async def test_unexpected_text_raises_drift_without_retyping() -> None:
+    # Something other than the prompt landed: retyping would duplicate it, so refuse.
+    page = _FakePromptPage(COMPOSER, initial_text="intro ", mangle="garbled")
+
+    with pytest.raises(UiSelectorDriftError, match="intro garbled"):
+        await insert_prompt_text(page, "intended prompt", selector=COMPOSER)
+
+    assert page.inserts == ["intended prompt"]
+    assert CHANGELOG_DISMISS not in page.clicks
 
 
 @pytest.mark.asyncio
@@ -335,9 +340,9 @@ async def test_missing_dom_editor_raises_drift_instead_of_bypassing_verification
     page = _FakePromptPage(COMPOSER, missing_dom=True)
 
     with pytest.raises(UiSelectorDriftError, match="was not found in DOM"):
-        await insert_prompt_text(page, "intended prompt", selector=COMPOSER, append=False)
+        await insert_prompt_text(page, "intended prompt", selector=COMPOSER)
 
-    assert len(page.inserts) == 2
+    assert len(page.inserts) == 1
 
 
 @pytest.mark.asyncio
@@ -348,7 +353,7 @@ async def test_failed_overlay_dismiss_reports_false_and_logs_un_dismissed(
     assert await dismiss_late_overlays(page) is False
 
     # Force a retry that still fails to dismiss the overlay, while refocus restores typing.
-    await insert_prompt_text(page, "recovered text", selector=COMPOSER, append=False)
+    await insert_prompt_text(page, "recovered text", selector=COMPOSER)
     assert page.box_text == "recovered text"
     recovered = [
         e

@@ -9,16 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Recover prompt typing when Flow's late changelog or promo dialog steals focus
-  ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** Verified after
-  `keyboard.insert_text` across the migrated composer, `video extend`, `video edit` (both
-  scoped local composer and clip editor), and `character create` prompt boxes: reads live
-  DOM text across multiline `<p>`/`<div>`/`<br>` nodes without breaking ancestor-scoped
-  chip selectors, distinguishes missing editors from unavailable readbacks, preserves
-  mention chips and original whitespace when appending, keeps pre-submit character portrait
-  failures uncharged (`charged="no"`), dismisses any visible `#changelog-dialog` / promo
-  dialog, and re-inserts once before refusing with `UiSelectorDriftError` (covered by unit
-  and offline real-Chromium BDD tests).
+- **A prompt no longer goes missing when Flow's late "What's new" or promo dialog takes
+  keyboard focus ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** On
+  flow.google.com, gflow now reads the prompt box back after typing in the composer,
+  `video extend`, `video edit` and `character create`. When the prompt did not land, it
+  closes the dialog, returns to the same prompt box and types the prompt once more, keeping
+  attached references and line breaks. If the box still holds something else, the command
+  stops before submitting with exit 23 and nothing is charged.
 
 ### Documentation
 

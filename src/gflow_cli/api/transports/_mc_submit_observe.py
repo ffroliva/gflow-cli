@@ -480,7 +480,6 @@ class SubmitObserveMixin(MentionMixin):
             page,
             prompt,
             selector=selector,
-            append=append,
             chip_selectors=COMPOSER_CHIP_SELECTORS,
             caret_to_end_js=_CARET_TO_END_JS,
             refocus=lambda: self._click(page, composer, named=selector, timeout=5000),

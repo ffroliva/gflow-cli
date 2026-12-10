@@ -760,7 +760,6 @@ async def _prepare_clip_editor_edit(
         page,
         request.prompt,
         selector=CLIP_EDITOR_PROMPT,
-        append=False,
         chip_selectors=COMPOSER_CHIP_SELECTORS,
     )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)

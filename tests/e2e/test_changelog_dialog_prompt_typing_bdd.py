@@ -150,7 +150,6 @@ def _given_extend(world: dict[str, Any]) -> None:
             page,
             "pan left\nfade out",
             selector=EXTEND_PROMPT,
-            append=True,
             chip_selectors=EXTEND_MENTION_CHIP,
             caret_to_end_js=_CARET_TO_END_JS,
         )

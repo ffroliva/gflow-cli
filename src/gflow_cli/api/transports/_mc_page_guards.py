@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import weakref
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
@@ -70,8 +69,8 @@ async def _click_overlay(target: Any, *, ok_event: str, fail_event: str, issue_r
     return True
 
 
-async def _close_promo(close: Any) -> None:
-    await _click_overlay(
+async def _close_promo(close: Any) -> bool:
+    return await _click_overlay(
         close,
         ok_event="migrated.promo_dismissed",
         fail_event="migrated.promo_not_dismissed",
@@ -79,8 +78,8 @@ async def _close_promo(close: Any) -> None:
     )
 
 
-async def _dismiss_changelog(dismiss: Any) -> None:
-    await _click_overlay(
+async def _dismiss_changelog(dismiss: Any) -> bool:
+    return await _click_overlay(
         dismiss,
         ok_event="migrated.changelog_dismissed",
         fail_event="migrated.changelog_not_dismissed",
@@ -133,34 +132,16 @@ async def promo_dismissed(page: Page) -> AsyncGenerator[None]:
     yield
 
 
-async def _dismiss_visible(
-    page: Page, selector: str, *, ok_event: str, fail_event: str, issue_ref: str
-) -> bool:
-    loc = page.locator(selector).first
-    if await loc.count() and await loc.is_visible():
-        return await _click_overlay(
-            loc, ok_event=ok_event, fail_event=fail_event, issue_ref=issue_ref
-        )
-    return False
-
-
 async def dismiss_late_overlays(page: Page) -> bool:
     """Dismiss any visible changelog or promo dialog that stole focus (#1939)."""
     dismissed = False
-    specs = (
-        (
-            CHANGELOG_DISMISS,
-            "migrated.changelog_dismissed",
-            "migrated.changelog_not_dismissed",
-            "#1933",
-        ),
-        (PROMO_DIALOG_CLOSE, "migrated.promo_dismissed", "migrated.promo_not_dismissed", "#1557"),
-    )
-    for selector, ok_event, fail_event, issue_ref in specs:
+    for selector, dismiss in (
+        (CHANGELOG_DISMISS, _dismiss_changelog),
+        (PROMO_DIALOG_CLOSE, _close_promo),
+    ):
         try:
-            if await _dismiss_visible(
-                page, selector, ok_event=ok_event, fail_event=fail_event, issue_ref=issue_ref
-            ):
+            loc = page.locator(selector).first
+            if await loc.count() and await loc.is_visible() and await dismiss(loc):
                 dismissed = True
         except Exception as e:  # noqa: BLE001 - best-effort; final read verifies prompt
             log.warning("migrated.overlay_dismiss_failed", selector=selector, error=str(e)[:200])
@@ -189,46 +170,18 @@ async def read_prompt_text(page: Page, selector: str, *, chip_selectors: str = "
     return text if state == "ok" else None
 
 
-def _expected_prompt(prompt: str, raw_before: str | None, *, append: bool) -> str:
-    if not append or not raw_before:
-        return " ".join(prompt.split())
-    return " ".join(f"{raw_before}{prompt}".split())
+def _norm(text: str | None) -> str:
+    return " ".join((text or "").split())
 
 
-def _token_prefix_end(prompt: str, tail_norm: str) -> int | None:
-    """Index in original *prompt* right after *tail_norm*'s non-whitespace tokens, or ``None``."""
-    tail_tokens = tail_norm.split()
-    prompt_tokens = list(re.finditer(r"\S+", prompt))
-    if not tail_tokens or len(tail_tokens) > len(prompt_tokens):
-        return None
-    if any(prompt_tokens[i].group(0) != tail_tokens[i] for i in range(len(tail_tokens) - 1)):
-        return None
-    last_tok = prompt_tokens[len(tail_tokens) - 1]
-    if not last_tok.group(0).startswith(tail_tokens[-1]):
-        return None
-    return last_tok.start() + len(tail_tokens[-1])
-
-
-def _remaining_append_text(prompt: str, raw_before: str | None, raw_after: str) -> str:
-    """Return the missing suffix of *prompt* when appending after mention chips (#1939)."""
-    raw_b = raw_before or ""
-    before_norm = " ".join(raw_b.split())
-    after_norm = " ".join(raw_after.split())
-    if raw_after.startswith(raw_b) and prompt.startswith(raw_tail := raw_after[len(raw_b) :]):
-        return prompt[len(raw_tail) :]
-    if after_norm == before_norm:
-        return prompt
-    if before_norm and not after_norm.startswith(before_norm):
-        return ""
-    tail_norm = after_norm[len(before_norm) :].lstrip() if before_norm else after_norm
-    if (end_idx := _token_prefix_end(prompt, tail_norm)) is None:
-        return ""
-    trailing_ws = raw_after[len(raw_after.rstrip()) :]
-    if trailing_ws and prompt[end_idx:].startswith(trailing_ws):
-        end_idx += len(trailing_ws)
-    elif trailing_ws and prompt[end_idx : end_idx + 1].isspace():
-        end_idx += 1
-    return prompt[end_idx:]
+def _drift(selector: str, state: str, held: str | None) -> UiSelectorDriftError:
+    where = "was not found in DOM" if state == "missing" else f"holds {_norm(held)[:80]!r}"
+    return UiSelectorDriftError(
+        detail=(
+            f"migrated host: prompt box ({selector}) {where} instead of "
+            "the requested prompt (host=migrated)"
+        ),
+    )
 
 
 async def insert_prompt_text(
@@ -236,61 +189,41 @@ async def insert_prompt_text(
     prompt: str,
     *,
     selector: str,
-    append: bool = False,
     chip_selectors: str = "",
     caret_to_end_js: str | None = None,
     refocus: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
-    """Insert *prompt* and recover once if a late overlay stole keyboard focus (#1939)."""
-    raw_before = (
-        await read_prompt_text(page, selector, chip_selectors=chip_selectors) if append else None
-    )
+    """Insert *prompt* and retype it once if a late overlay stole keyboard focus (#1939).
+
+    ``keyboard.insert_text`` is one ``Input.insertText`` call, so the text lands whole or not
+    at all: the retry runs only when the box still holds what it held before, and it never
+    clears the box, so attached chips and frames stay.
+    """
+    before = await read_prompt_text(page, selector, chip_selectors=chip_selectors)
+    expected = _norm(f"{before or ''}{prompt}")
     await page.keyboard.insert_text(prompt)
-    state, raw_after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
-    if state == "unavailable":
+    state, after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
+    if state == "unavailable" or (state == "ok" and _norm(after) == expected):
         return
-    expected = _expected_prompt(prompt, raw_before, append=append)
-    if state == "ok" and " ".join((raw_after or "").split()) == expected:
-        return
+    if state == "missing" or _norm(after) != _norm(before):
+        raise _drift(selector, state, after)
 
     dismissed = await dismiss_late_overlays(page)
     if refocus is not None:
         await refocus()
     else:
         await page.locator(selector).first.click(timeout=5000)
+    if caret_to_end_js is not None:
+        await page.evaluate(caret_to_end_js, selector)
+    await page.keyboard.insert_text(prompt)
 
-    if not append:
-        await page.keyboard.press("ControlOrMeta+a")
-        await page.keyboard.press("Backspace")
-        await page.keyboard.insert_text(prompt)
-    else:
-        if caret_to_end_js is not None:
-            await page.evaluate(caret_to_end_js, selector)
-        to_type = (
-            _remaining_append_text(prompt, raw_before, raw_after)
-            if state == "ok" and raw_after is not None
-            else prompt
-        )
-        if to_type:
-            await page.keyboard.insert_text(to_type)
-
-    final_state, final_raw = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
-    final_held = " ".join((final_raw or "").split())
-    if final_state == "ok" and final_held == expected:
+    state, after = await _read_prompt_state(page, selector, chip_selectors=chip_selectors)
+    if state == "ok" and _norm(after) == expected:
         log.info(
             "migrated.prompt_typing_recovered",
             selector=selector,
             overlay_dismissed=dismissed,
-            append=append,
             issue_ref="#1939",
         )
         return
-    detail_state = (
-        "was not found in DOM" if final_state == "missing" else f"holds {final_held[:80]!r}"
-    )
-    raise UiSelectorDriftError(
-        detail=(
-            f"migrated host: prompt box ({selector}) {detail_state} instead of "
-            "the requested prompt after focus recovery (host=migrated)"
-        ),
-    )
+    raise _drift(selector, state, after)
