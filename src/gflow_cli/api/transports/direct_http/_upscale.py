@@ -16,6 +16,8 @@ Every read before the submit ends ``NotSent`` on failure, so the retry loop runs
 download menu instead. The derived record is read first and an existing one is polled, not
 resubmitted. A failure after the POST is ``Indeterminate`` and is never resent, except Flow
 refusing the item by name, which is raised as exit 22, not charged (nothing was accepted).
+As on the image upscale, a throttle (gRPC 8, HTTP 429) is a rate limit, not charged, and a
+transient gRPC 13/14 below 4K is a free retry.
 
 The token-free reads also answer with no browser at all (spike 2026-12-08): the profile's
 stored cookies and the shell's ``at`` (:func:`flow_wire.read_text`). :func:`browserless_upscale`
@@ -61,7 +63,12 @@ from gflow_cli.api.transports.migrated_video_upscale import (
     _decode_export,
     mp4_track_dimensions,
 )
-from gflow_cli.errors import UpscaleUnavailableError, WireFormatError
+from gflow_cli.errors import (
+    GFlowError,
+    RateLimitError,
+    UpscaleUnavailableError,
+    WireFormatError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -81,6 +88,11 @@ _RECONCILE_HINT = (
 )
 _P0UKFB = ("p0UkFb", "VIDEO_GENERATION", "upscale submit", _RECONCILE_HINT)
 _INVALID_ARGUMENT = 3
+_RESOURCE_EXHAUSTED = 8
+#: gRPC INTERNAL / UNAVAILABLE: transient, whatever reason they name.
+_TRANSIENT = frozenset({13, 14})
+#: Flow throttled the ``p0UkFb`` submit (gRPC 8 or HTTP 429).
+UPSCALE_THROTTLED = "batchexecute:p0UkFb:throttled"
 #: The ``route`` of Flow refusing the ``p0UkFb`` submit itself: nothing was accepted or
 #: rendered. A failed derived record (Flow accepted, then failed) names ``jwpduf``.
 REFUSED_BEFORE_RENDER = "batchexecute:p0UkFb"
@@ -187,7 +199,10 @@ async def run_direct_upscale(
         refused = ended.error
         if isinstance(refused, UpscaleUnavailableError) and refused.route == REFUSED_BEFORE_RENDER:
             raise refused from ended
-        raise
+        error = _throttled_or_transient(ended, source)
+        if error is None:
+            raise
+        raise error from ended
     log.info(
         "direct.upscale",
         media_id=source.media_id,
@@ -355,8 +370,33 @@ def _flow_refused(outcome: SubmitOutcome, *, scale: str) -> TypeGuard[Indetermin
         and outcome.status == 200
         and bool(outcome.reasons)
         and (outcome.code != _INVALID_ARGUMENT or scale == "4k")
+        and outcome.code != _RESOURCE_EXHAUSTED
+        and outcome.code not in _TRANSIENT
         and UNUSUAL_ACTIVITY_REASON not in outcome.reasons
     )
+
+
+def _throttled_or_transient(ended: DirectAttemptEnded, source: UpscaleSource) -> GFlowError | None:
+    """As the image upscale: gRPC 8 or HTTP 429 is Flow's throttle (nothing accepted, all
+    scales); gRPC 13/14 is transient, a free rerun below 4K (a rerun polls any record Flow
+    made). ``None`` leaves the rest, a transient 4K included, to the retry loop."""
+    outcome = ended.outcome
+    if not isinstance(outcome, Indeterminate):
+        return None
+    if outcome.status == 429 or (outcome.status == 200 and outcome.code == _RESOURCE_EXHAUSTED):
+        return RateLimitError(
+            detail=f"Flow throttled the {source.scale} upscale of {source.media_id} "
+            f"({outcome.cause})",
+            status=429 if outcome.status == 429 else None,
+            route=UPSCALE_THROTTLED,
+            charged="no",
+            remediation_hint="Flow is throttling this profile; wait a few minutes, then rerun it.",
+        )
+    transient = outcome.status == 200 and outcome.code in _TRANSIENT
+    if not transient or source.scale == "4k" or ended.error is None:
+        return None
+    ended.error.charged, ended.error.next_action, ended.error.retryable = "no", "retry", True
+    return ended.error
 
 
 def _unavailable(source: UpscaleSource, why: str | None, *, route: str) -> UpscaleUnavailableError:
