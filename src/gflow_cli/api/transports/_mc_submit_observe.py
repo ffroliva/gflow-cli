@@ -20,7 +20,7 @@ import structlog
 
 from gflow_cli.api._flow_session import _is_target_closed  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api.dto import GeneratedImage
-from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT
+from gflow_cli.api.submit_policy import CLIP_RECOVER_HINT, mark_possibly_billed
 from gflow_cli.api.submit_policy import add_detail as _add_detail
 from gflow_cli.api.submit_policy import note_finished as _note_finished
 from gflow_cli.api.transports._mc_common import (
@@ -447,14 +447,18 @@ def _status_frame_images(
         if _MIN_SIDE <= int(m[1]) <= _MAX_SIDE and _MIN_SIDE <= int(m[2]) <= _MAX_SIDE
     ]
     found: dict[str, tuple[GeneratedImage, str]] = {}
-    for m in _ASB_URL.finditer(text):
-        ids = [t for at, t in triples if at < m.start()]
+    urls = list(_ASB_URL.finditer(text))
+    for i, m in enumerate(urls):
+        # Only between the previous URL and this one: a triple lends its ids to one URL.
+        after = urls[i - 1].end() if i else 0
+        before = urls[i + 1].start() if i + 1 < len(urls) else len(text)
+        ids = [t for at, t in triples if after <= at < m.start()]
         if not ids:
             # The /asb/ token is the capability to fetch the image, never an id.
             log.warning("migrated.image_status_url_without_ids")
             continue
         workflow, project, media = ids[-1]
-        size = next((wh for at, wh in sizes if at > m.end()), (0, 0))
+        size = next((wh for at, wh in sizes if m.end() < at < before), (0, 0))
         found.setdefault(
             m[0],
             (
@@ -482,8 +486,12 @@ def _status_records(text: str, request: GenerateImageRequest) -> list[_StatusRec
     shortcut: an ``iFxMud`` failure is read with the ``Z9cAtf`` refusal reader; its own
     failure layout is not measured. Upgrade when a refused status reply is captured.
     """
-    refusal = _submit_refusal(text, _STATUS_IMAGE_RPCS)
+    refusal = _submit_refusal(text, (IMAGE_STATUS_SUBMIT_RPC,))
     if refusal is not None:
+        raise refusal
+    refusal = _submit_refusal(text, (IMAGE_STATUS_RPC,))
+    if refusal is not None:
+        mark_possibly_billed(refusal)  # the Z9cAtf submit was already accepted
         raise refusal
     return [
         _StatusRecord(rpcid, image, project)
@@ -530,7 +538,8 @@ class _StatusWire:
     A status reply counts only once this run's own ``Z9cAtf`` left, never for an id the
     run attached or the grid held before the click, and only for a record this run's
     ``Z9cAtf`` reply names. When that reply names no id of a record (its layout is not
-    measured), a record counts only if the grid was read before the click.
+    measured), a record counts only if the grid was read before the click. Records seen
+    before that reply are judged again once it is read.
     """
 
     request: GenerateImageRequest
@@ -544,6 +553,8 @@ class _StatusWire:
     submit_seen: asyncio.Event = field(default_factory=asyncio.Event)
     submit_ids: set[str] = field(default_factory=set[str])
     projects: set[str] = field(default_factory=set[str])
+    submit_reply_read: bool = False
+    seen: list[_StatusRecord] = field(default_factory=list[_StatusRecord])
     images: dict[str, GeneratedImage] = field(default_factory=dict[str, GeneratedImage])
 
     def on_request(self, raw_request: Any) -> None:
@@ -570,13 +581,20 @@ class _StatusWire:
             self.submit_ids
         ):
             return True
-        # The submit reply named no id of any record (only its project, or nothing).
-        return self.baseline_read and not (self.submit_ids - self.projects - self.known)
+        # shortcut: a submit reply naming only its project (or nothing) falls back to the
+        # grid baseline; any other id in it disables the fallback. Upgrade when the
+        # Z9cAtf reply layout is measured.
+        names_only_projects = not (self.submit_ids - self.projects - self.known)
+        return self.submit_reply_read and self.baseline_read and names_only_projects
 
-    def _take(self, records: list[_StatusRecord], submit_ids: list[str]) -> None:
-        self.submit_ids.update(submit_ids)
+    def _take(self, records: list[_StatusRecord], submit_ids: list[str] | None) -> None:
+        """Note a reply's records (``submit_ids`` is ``None`` unless it is the submit's)."""
+        if submit_ids is not None:
+            self.submit_reply_read = True
+            self.submit_ids.update(submit_ids)
+        self.seen.extend(records)
         self.projects.update(record.project for record in records)
-        for record in records:
+        for record in self.seen:
             if self._is_this_runs(record):
                 self.images.setdefault(record.image.media_name, record.image)
 
@@ -599,7 +617,7 @@ class _StatusWire:
             if isinstance(exc, GFlowError) and not result.done():
                 result.set_exception(exc)
             return  # an unreadable body: a later status reply carries the image again
-        self._take(records, _UUID_RE.findall(text) if IMAGE_STATUS_SUBMIT_RPC in rpcids else [])
+        self._take(records, _UUID_RE.findall(text) if IMAGE_STATUS_SUBMIT_RPC in rpcids else None)
         if len(self.images) >= self.request.count and not result.done():
             log.info("migrated.image_from_status_reply", count=len(self.images))
             result.set_result(list(self.images.values())[: self.request.count])

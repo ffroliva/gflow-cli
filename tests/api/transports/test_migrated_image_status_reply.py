@@ -105,7 +105,7 @@ async def test_the_ogiz0b_reply_still_settles_a_run_on_accounts_served_it() -> N
 
 
 async def test_a_reference_run_whose_submit_carries_the_reference_succeeds() -> None:
-    page = _page(_status("ifx_done"), submit_body=f"f.req=%5B%22{REF}%22%5D")
+    page = _page(_z9_reply(PROJECT), _status("ifx_done"), submit_body=f"f.req=%5B%22{REF}%22%5D")
 
     images = await MigratedComposer().submit_images_and_observe(
         page, _request(), reference_ids=(REF,)
@@ -116,7 +116,7 @@ async def test_a_reference_run_whose_submit_carries_the_reference_succeeds() -> 
 
 async def test_a_reference_missing_from_the_status_submit_is_raised_naming_the_image() -> None:
     """No route guard reads a Z9cAtf body, so a dropped upload must not come back as i2i."""
-    page = _page(_status("ifx_done"), submit_body="f.req=no-reference-here")
+    page = _page(_z9_reply(PROJECT), _status("ifx_done"), submit_body="f.req=no-reference-here")
 
     with pytest.raises(WireFormatError) as info:
         await MigratedComposer().submit_images_and_observe(page, _request(), reference_ids=(REF,))
@@ -143,7 +143,7 @@ async def test_a_refused_status_submit_is_the_typed_refusal() -> None:
 
 
 async def test_a_failed_status_poll_is_not_the_runs_verdict() -> None:
-    page = _page((_batch_url("iFxMud"), "", 503), _status("ifx_done"))
+    page = _page((_batch_url("iFxMud"), "", 503), _z9_reply(PROJECT), _status("ifx_done"))
 
     images = await MigratedComposer().submit_images_and_observe(page, _request())
 
@@ -227,10 +227,50 @@ async def test_a_refusal_on_a_status_reply_is_the_typed_refusal() -> None:
         (_batch_url("iFxMud"), ")]}'\n\n10\n" + json.dumps(refusal) + "\n"),
     )
 
-    with pytest.raises(WafRejectionError):
+    with pytest.raises(WafRejectionError) as info:
         await MigratedComposer().submit_images_and_observe(page, _request())
+
+    # The Z9cAtf submit was already accepted: a refused poll is no proof nothing was billed.
+    assert info.value.charged == "maybe"
 
 
 def test_a_status_submit_counts_as_a_generation_submit() -> None:
     """A stray Z9cAtf before the click withholds the region's ``charged: no`` claim."""
     assert IMAGE_STATUS_SUBMIT_RPC in SubmitWatch._RPCS  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_a_done_record_seen_before_the_submit_reply_waits_for_that_reply() -> None:
+    """Before this run's Z9cAtf reply, a done poll may be about a still-running older image."""
+    page = _page(_status("ifx_done"), _z9_reply(WORKFLOW, PROJECT))
+
+    images = await MigratedComposer().submit_images_and_observe(page, _request())
+
+    assert images[0].media_name == MEDIA
+
+
+async def test_an_older_runs_poll_before_the_submit_reply_never_settles_the_run(
+    short_budget: None,
+) -> None:
+    page = _page(_status("ifx_done"))  # no Z9cAtf reply ever read
+
+    with pytest.raises(TransportTimeoutError):
+        await MigratedComposer().submit_images_and_observe(page, _request())
+
+
+def test_an_id_triple_lends_its_ids_to_one_url_only() -> None:
+    """If a finished record carries no triple of its own, it must not borrow the previous."""
+    body = [[_record(WORKFLOW, MEDIA, ASB + "1"), [3, [[ASB + "2", [768, 768]]]]]]
+
+    images = status_reply_images(_frame("iFxMud", body), _request(count=2))
+
+    assert [i.fife_url for i in images] == [ASB + "1=s0"]
+
+
+def test_a_record_without_a_size_does_not_take_the_next_records_size() -> None:
+    body = [
+        [[[WORKFLOW, PROJECT, MEDIA], 3, [[ASB + "1"]]], _record(OTHER, SECOND, ASB + "2", 768)]
+    ]
+
+    images = status_reply_images(_frame("iFxMud", body), _request(count=2))
+
+    assert [i.dimensions for i in images] == [(0, 0), (768, 768)]
