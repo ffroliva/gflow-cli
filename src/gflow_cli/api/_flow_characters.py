@@ -584,11 +584,15 @@ class CharacterSurface(MediaEditSurface):
             )
         return workflow_id, media_id, local_path
 
-    async def _migrated_media_url(self, project_id: str, media_id: str) -> str | None:
+    async def _migrated_media_url(
+        self, project_id: str, media_id: str, *, refresh: bool = False
+    ) -> str | None:
         """Resolve *media_id*'s authorized HTTPS URL from ``Zzl0ze`` (#1940)."""
-        cached = getattr(self, "_last_project_media_urls", None)
-        if cached is not None and cached[0] == project_id:
-            return cached[1].get(media_id)
+        if not refresh:
+            cached = getattr(self, "_last_project_media_urls", None)
+            if cached is not None and cached[0] == project_id:
+                if url := cached[1].get(media_id):
+                    return url
         read = self._take_fresh_read(project_id)
         if read is None:
             read = await self._read_migrated_project(project_id)
@@ -611,10 +615,20 @@ class CharacterSurface(MediaEditSurface):
                 entity_id=entity_id,
                 slot=slot,
             )
+            cached_failed = False
             cached = getattr(self, "_last_project_media_urls", None)
             if cached is not None and cached[0] == project_id:
                 if migrated_url := cached[1].get(media_id):
-                    return await self.download(migrated_url, out_path)
+                    try:
+                        return await self.download(migrated_url, out_path)
+                    except Exception:  # noqa: BLE001 - fall through to media-ID route
+                        cached_failed = True
+                        logger.warning(
+                            "character.cached_media_url_download_failed",
+                            entity_id=entity_id,
+                            slot=slot,
+                            exc_info=True,
+                        )
             try:
                 return await self.download(media_id, out_path)
             except (AuthExpiredError, WireFormatError) as exc:
@@ -623,7 +637,9 @@ class CharacterSurface(MediaEditSurface):
                 ) or (self.settings.flow_host == "flow.google.com" and exc.status in (401, 404))
                 if not refused:
                     raise
-                if migrated_url := await self._migrated_media_url(project_id, media_id):
+                if migrated_url := await self._migrated_media_url(
+                    project_id, media_id, refresh=cached_failed
+                ):
                     return await self.download(migrated_url, out_path)
                 logger.warning(
                     "character.result_read_back_download_failed",
