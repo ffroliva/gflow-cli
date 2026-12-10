@@ -46,7 +46,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import ParamSpec
+from typing import ParamSpec, cast
 
 import pytest
 
@@ -331,6 +331,46 @@ def until_retired(model: VideoModel) -> pytest.MarkDecorator:
     )
 
 
+#: Flow's refusal of a model or tool on an account limit (gRPC 7): no plan entitlement,
+#: or a spent daily allowance (LIVE_VERIFICATION_v0.116.0). Not a gflow failure.
+MODEL_ACCESS_DENIED = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
+
+
+def skip_if_model_access_denied(reply: str, what: str) -> None:
+    """Skip when Flow answered ``reply`` with its model-access refusal for ``what``."""
+    if MODEL_ACCESS_DENIED in " ".join(reply.split()):
+        pytest.skip(f"Flow refuses {what} on this account ({MODEL_ACCESS_DENIED})")
+
+
+def skip_if_run_refused_model(proc: subprocess.CompletedProcess[str], what: str) -> None:
+    """Apply :func:`skip_if_model_access_denied` to a failed CLI run; a success never skips."""
+    if proc.returncode != 0:
+        skip_if_model_access_denied(proc.stdout + (proc.stderr or ""), what)
+
+
+NANO_PRO = "Nano Banana Pro (GEM_PIX_2)"
+#: gflow's own exit-11 wording when the migrated image picker lists no entry for a model.
+NANO_PRO_NOT_OFFERED = "image model 'GEM_PIX_2' matched 0 entries"
+
+
+def skip_if_nano_pro_unavailable(failed: bool, reply: str) -> None:
+    """Skip a failed nano-pro run that Flow refused on an account limit.
+
+    Two signals: the direct wire's MODEL_ACCESS_DENIED, and a picker that lists no "Pro"
+    entry at all. A picker that does list one but did not match is selector drift: fail.
+    """
+    if not failed:
+        return
+    text = " ".join(reply.split())  # a wrapped console line still matches
+    skip_if_model_access_denied(text, NANO_PRO)
+    _, found, rest = text.partition(NANO_PRO_NOT_OFFERED)
+    # The list ends at the JSON quote or, in the console output, at the hint's arrow.
+    offered = rest.partition("offered: ")[2].split('"')[0].split(" -> ")[0].strip()
+    entries = [entry.lower().split() for entry in offered.split(",") if entry.strip()]
+    if found and entries and not any("pro" in words for words in entries):
+        pytest.skip(f"Flow's image model picker listed no Nano Banana Pro entry: {offered[:200]}")
+
+
 def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> None:
     """Skip a check on an event only the labs composer logs, when Flow served flow.google.com.
 
@@ -340,6 +380,29 @@ def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> No
     """
     if any(str(e.get("event", "")).startswith("migrated.") for e in entries):
         pytest.skip(f"{check} is logged only by the labs composer; Flow served flow.google.com")
+
+
+#: Flow naming its refusal of 1080p video export on the account's plan (2026-12-10): the
+#: direct ``p0UkFb`` reply's gRPC 7, and the download menu's disabled 1080p item.
+_PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
+
+
+def skip_if_1080p_refused_on_plan(error: object) -> None:
+    """Skip a 1080p video upscale that Flow refused by name on the account's plan.
+
+    ``error`` is the problem a ``--json`` run or the MCP tool returned (``None`` on success).
+    Only an exit-22 refusal naming the plan skips. ``UNUSUAL_ACTIVITY`` (exit 10) is Flow's
+    generic anti-abuse answer, which a headless token also gets on such an account, so it
+    stays a failure: it is not evidence about the plan.
+    """
+    if not isinstance(error, dict):
+        return
+    problem = cast("dict[str, object]", error)
+    if not str(problem.get("type", "")).endswith("/upscale-unavailable"):
+        return
+    text = " ".join(f"{problem.get('detail', '')} {problem.get('remediation_hint', '')}".split())
+    if "1080p" in text and any(reason in text for reason in _PLAN_REFUSALS):
+        pytest.skip(f"Flow does not offer 1080p video export on this account's plan: {text}")
 
 
 # --- /about landing: a missing precondition, not a failure (#888) --------------------

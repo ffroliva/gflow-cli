@@ -1,7 +1,8 @@
 """#1053: upscale and extend into a --project Flow will not open stop with exit 11.
 
 Needs GFLOW_CLI_E2E_PROFILE on a profile Flow serves at flow.google.com. $0: Flow answers
-the project navigation with /404?reason=project, so nothing is exported or submitted.
+the project navigation with /404?reason=project (image upscale: the direct project read
+answers NOT_FOUND), so nothing is exported or submitted.
 """
 
 from __future__ import annotations
@@ -36,7 +37,9 @@ def test_e2e_missing_project_is_exit_11(e2e_env: dict[str, str], args: list[str]
     proc = _run_gflow([*args, "--project", _NO_SUCH_PROJECT], e2e_env)
 
     assert proc.returncode == 11, proc.stderr[-800:]
-    assert "reason=project" in proc.stdout + proc.stderr
+    # Flow's own answer, on either route: the project page's /404?reason=project, or (image
+    # upscale goes direct since #1888) the project read's NOT_FOUND. The console wraps lines.
+    assert "that project id is not found" in " ".join((proc.stdout + proc.stderr).split())
 
 
 @pytest.mark.e2e_auth

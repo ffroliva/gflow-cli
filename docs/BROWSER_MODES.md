@@ -13,7 +13,7 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 
 ## Headless (direct HTTP, the browser only mints the token)
 
-| Command | Browser mode in v0.116.0 | Why |
+| Command | Browser mode in v0.117.0 | Why |
 |---|---|---|
 | `image t2i` | headless | Text-to-image with `nano2` (any aspect, count 1-4), or `nano2-lite` / `nano-pro` / `nano3` at 9:16, count 1, no reference; no `--thinking-level`: the measured image shapes |
 | `image generate` | headless | Resolves to `t2i` or `i2i`; the same rules apply to the resolved command |
@@ -24,6 +24,8 @@ All rows below describe the default, `GFLOW_CLI_BROWSER_VISIBILITY=auto`.
 | `video generate` | headless | Resolves to `t2v` / `i2v` / `r2v`; the rules of the resolved command apply |
 | `video upscale` | headless | A clip in the local catalog with a workflow id and a 16:9 or 9:16 aspect, any model or duration ([spike](superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)), or a clip whose workflow id and aspect Flow's project listing (`Zzl0ze`, read with no browser while `GFLOW_CLI_WIRE_READS` is on) names when the catalog lacks them or names an older workflow (a clip extended since it was catalogued, [#1900](https://github.com/ffroliva/gflow-cli/issues/1900)). `--scale 1080p`, and `--scale 720p` of a clip below 720p, send Flow's export request (`p0UkFb`), which needs the browser's reCAPTCHA token; `--scale 720p` of a 720p clip reads the original and `--scale 270p` reads the GIF (`QZasKb`), with no token. A 1080p or 720p export Flow already holds is downloaded without a new request. `--scale 4k` goes the same way by decision, not measured (no Ultra account; it spends credits, about 50 measured through the menu): with `GFLOW_CLI_MAX_CREDITS` set it keeps the download menu, whose item carries the quote, and so does a clip whose catalogued workflow and aspect the project listing did not confirm (the listing unreadable or naming another version, or the direct read off, [#1900](https://github.com/ffroliva/gflow-cli/issues/1900)), and a 4K request Flow refuses before accepting it falls back to the menu ([#1554](https://github.com/ffroliva/gflow-cli/issues/1554)). A read that fails before any request is sent falls back to the download menu. The reads that need no token run first with no browser at all (see [No browser](#no-browser)) |
 | `image upscale` | headless | `--scale 2k` sends `SPrCad` with a token minted in a headless browser; measured three times on each of two accounts, 0 credits ([#1592](https://github.com/ffroliva/gflow-cli/issues/1592)). One account refuses a headless token for this request, in Flow's page as much as over direct HTTP, and accepts a headed one: under `auto` a refused token is retried once with a headed browser, so on that account a window opens. `--scale 4k` (Ultra) goes direct by decision, not measured; a 4K request Flow refuses before upscaling anything falls back to the download menu |
+| `image layers` | headless | Splits one flat image (local file or Flow media UUID) into full-canvas layers (`b7qELb`) over direct HTTP on `flow.google.com` with a headless `IMAGE_GENERATION` token mint (0 Veo credits, paid Google AI plan required); under a configured proxy or `GFLOW_CLI_TRANSPORT=ui_automation` runs the same RPC from a headless `flow.google.com` page context (auto-creating a missing project without `--project` opens headed) |
+| `image svg` | headless | Generates a layered SVG (`NY6MHc`) with `<g>` groups, `<text>`, and companion RGBA PNGs over direct HTTP on `flow.google.com` with a headless `IMAGE_GENERATION` token mint (0 Veo credits, paid Google AI plan required); under a configured proxy or `GFLOW_CLI_TRANSPORT=ui_automation` runs the same RPC from a headless `flow.google.com` page context (auto-creating a missing project without `--project` opens headed) |
 | `video chain` | per clip | Direct when every clip is a measured shape; a chain with any UI clip launches headed for the whole chain |
 | `serve` | same rules | The MCP tools and the HTTP endpoint route each request exactly as the CLI does; `browser_visibility` is the per-call twin of `--browser-visibility` |
 | `mcp run` | same rules | As `serve` |
@@ -49,7 +51,7 @@ browser has been measured, so `auto` runs them headless.
 
 ## Headed (Flow's UI)
 
-| Command | Browser mode in v0.116.0 | Why |
+| Command | Browser mode in v0.117.0 | Why |
 |---|---|---|
 | `auth login` | headed | Interactive sign-in; needs a display once |
 | `auth accept-upload-terms` | headed | The account owner records Flow's video upload terms once per profile, in a terminal; headless persistence of the value is unmeasured |
@@ -80,7 +82,7 @@ These conditions also send a request that would otherwise go direct to the heade
 
 ## No browser
 
-| Command | Browser mode in v0.116.0 | Why |
+| Command | Browser mode in v0.117.0 | Why |
 |---|---|---|
 | `video assemble` | none | Local ffmpeg processing |
 | `video captions` | none | Local ffmpeg processing |

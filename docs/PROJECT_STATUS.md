@@ -6,6 +6,24 @@
 
 ## Current release
 
+**v0.117.0 — beta.** Image generation accepts Flow's newer image wire, Nano Banana 3 can split an image into layers and generate layered SVG, and several flow.google.com failures recover instead of timing out.
+
+**Added.**
+- **`gflow image layers` / `gflow_decompose_image_layers` and `gflow image svg` / `gflow_generate_svg_layers`** (Nano Banana 3, `b7qELb` / `NY6MHc`) on flow.google.com; they need a paid Google AI plan, spend 0 Veo credits, and exit 11 with nothing charged when Flow refuses the model.
+
+**Changed.**
+- **A command that creates its own project no longer reads it back before submitting (#1931).**
+
+**Fixed.**
+- **`image t2i` / `image i2i` accept Flow's `Z9cAtf` submit and `iFxMud` result wire beside `ogiZ0b` (#1954, #1955, #1957).** Offline-tested from the reported traffic; not live-verified, because no account available to the maintainers is served that wire. The `ogiZ0b` path was verified live.
+- **A prompt that a late Flow dialog swallowed is typed again (#1939)**, or the command stops with exit 23 before submitting.
+- **Character slot images download from the project's `Zzl0ze` media URL when the labs media route refuses (#1940).**
+- **Video upscale:** a refusal before rendering reports `charged: no`; a throttle is a rate limit (exit 4); a transient 1080p/720p failure is `next_action: retry`.
+
+Full ledger: [LIVE_VERIFICATION_v0.117.0](LIVE_VERIFICATION_v0.117.0.md).
+
+<details><summary>v0.116.0 — Nano Banana 3, direct references and upscales, upload terms</summary>
+
 **v0.116.0 — beta.** Nano Banana 3 joins the image models, more image references and both upscales go over direct HTTP, and the account owner can record Flow's video upload terms once per profile.
 
 **Added.**
@@ -29,6 +47,7 @@
 - **`gflow voice tts` retries an Edge stream that drops mid-way** (edge-tts 7.4), and the pinned Playwright reinstall command names 1.65.3 (#1871).
 
 Full ledger: [LIVE_VERIFICATION_v0.116.0](LIVE_VERIFICATION_v0.116.0.md).
+</details>
 
 <details><summary>v0.115.0 — name rule, unkept titles reported, direct project create</summary>
 
@@ -1321,6 +1340,7 @@ migrated accounts (#795), and the agent-only composer driver (#799, #824 open).
 
 | Milestone | Status |
 |---|---|
+| Flow's `Z9cAtf`/`iFxMud` image wire accepted beside `ogiZ0b` (offline-tested, not live-verified); Nano Banana 3 image layers and layered SVG; prompt-typing recovery; character slot media fallback; upscale refusal and throttle classes | ✅ done (v0.117.0) |
 | Nano Banana 3; image references by id over direct HTTP; direct image and video upscale; `auth accept-upload-terms`; `voice tts`; face-prompt characters on flow.google.com; `--tool` refused while parsing | ✅ done (v0.116.0) |
 | Name rule before anything reaches Flow; unkept project titles reported on every create and rename; direct project create (off by default, reconcile never twice); `data sync --names` from Flow's project list; `gflow feedback` issue drafts; OpenAI-compatible `/v1/models` and `/v1/images/edits`; changelog watch | ✅ done (v0.115.0) |
 | Image model picker on the dropdown aspect variant; accepted videos reconciled, not retried (incl. a page closed after the click); credit price drift in `gflow doctor`; retirement date 2026-12-07 and the running profile's date in the refusal | ✅ done (v0.114.0) |

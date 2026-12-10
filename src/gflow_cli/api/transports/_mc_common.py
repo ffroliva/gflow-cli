@@ -241,6 +241,11 @@ SUBMIT_RPCS = ("YhhmEf", "eb1hJf", "MZZa6b", "nprQif")
 #: so status/terminal/download are shared with the other submit rpcs.
 INTERPOLATION_SUBMIT_RPC = "nprQif"
 IMAGE_SUBMIT_RPC = "ogiZ0b"
+#: Image submit and status rpcs of the flow.google.com frontend some accounts are served
+#: since about 2026-12-10 02:20 UTC (#1954): the submit is ``Z9cAtf`` and the finished
+#: image arrives on an ``iFxMud`` status reply, not on ``ogiZ0b``.
+IMAGE_STATUS_SUBMIT_RPC = "Z9cAtf"
+IMAGE_STATUS_RPC = "iFxMud"
 STATUS_RPCS = ("jwpduf", "as29s")
 UPLOAD_RPC = "maseQ"
 #: The model key Flow puts in the submit body. Two observed shapes: mode-infixed
@@ -368,6 +373,7 @@ R2V_DURATION_S = 8
 #: A mention chip in the prompt document — how a reference is represented once
 #: attached. Its ``data-reference-type`` decides which wire slot carries the id.
 MENTION_CHIP = ".mention-chip"
+COMPOSER_CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
 FRAME_PICKER_OPEN_S = 8.0
 #: The picker search is server-side (``UpteDb``) and a fresh upload is not always
 #: indexed by the first query: on 2026-09-05 a project holding 30+ assets missed it
@@ -1803,7 +1809,7 @@ class SubmitWatch:
     A pre-submit region types into the composer; a stray Enter there can submit. The
     region's ``charged: no`` claim is withheld once this has seen a submit."""
 
-    _RPCS = frozenset((*SUBMIT_RPCS, IMAGE_SUBMIT_RPC))
+    _RPCS = frozenset((*SUBMIT_RPCS, IMAGE_SUBMIT_RPC, IMAGE_STATUS_SUBMIT_RPC))
 
     def __init__(self, page: Any, rpcs: frozenset[str] = _RPCS) -> None:
         self._page = page

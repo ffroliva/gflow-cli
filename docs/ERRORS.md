@@ -231,7 +231,16 @@ place today:
   4K reads `maybe` / `reconcile` and is never retryable
   ([#1571](https://github.com/ffroliva/gflow-cli/issues/1571),
   [#1599](https://github.com/ffroliva/gflow-cli/issues/1599)). On the direct upscale route a
-  failure after the request was sent stays `maybe` / `reconcile`, like every direct request.
+  failure after the request was sent stays `maybe` / `reconcile`, like every direct request,
+  except a refusal Flow names before rendering anything (for example
+  `PUBLIC_ERROR_MODEL_ACCESS_DENIED` on a video `p0UkFb` or an image `SPrCad`): that is
+  `UpscaleUnavailableError`, exit 22, `no` / `none`. Flow's throttle on a video `p0UkFb` or an
+  image `SPrCad` (gRPC 8 `RESOURCE_EXHAUSTED`, or HTTP 429) is `RateLimitError`, exit 4,
+  `charged: no`, at every scale; a gRPC 8 naming `INSUFFICIENT_CREDITS` on a video `p0UkFb` is
+  a refusal of the item instead. A transient gRPC 13 (`INTERNAL`) or 14 (`UNAVAILABLE`) on a
+  free scale (1080p or 720p video, 2K image) reads `no` / `retry`: a rerun of a video upscale
+  reads the derived record first and polls one that exists and has not failed; it submits
+  again only when Flow holds no usable record.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path. `BrowserSessionClosedError` reads

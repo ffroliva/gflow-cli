@@ -1,0 +1,6 @@
+{
+  "_about": "Decoded wrb.fr payloads of the Z9cAtf/iFxMud image wire some flow.google.com accounts are served since 2026-12-10 (#1954, #1955, #1957). Synthetic, in the layout a contributor's capture described (#1956): ids, token and sizes are made up. The parser relies only on the signed lh3 /asb/ URL, the [workflow, project, media] id triple and the pixel size, not on slot positions.",
+  "z9_submitted": [[["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"], 1]],
+  "ifx_running": [[[["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"], 2, null]]],
+  "ifx_done": [[[["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"], 3, [["https://lh3.googleusercontent.com/asb/AF1QipTestToken_abc-123", [768, 1376]]]]]]
+}
