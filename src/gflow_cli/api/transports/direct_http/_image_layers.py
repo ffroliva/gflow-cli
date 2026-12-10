@@ -296,8 +296,7 @@ async def save_decomposed_layers(
         dest = out_dir / f"layer_{layer.index:02d}_{role}{ext}"
         await asyncio.to_thread(dest.write_bytes, raw)
         saved_layers.append(replace(layer, path=dest))
-    saved: DecomposeLayersResult = replace(parsed, layers=tuple(saved_layers))
-    return saved
+    return replace(parsed, layers=tuple(saved_layers))  # NOSONAR(S5886) - replace() keeps the type
 
 
 def _unique_layer_filename(raw_name: str, idx: int, ext: str, used: set[str]) -> str:
@@ -349,14 +348,13 @@ async def save_svg_layers(
     stem = sanitize_layer_filename(raw_stem, "layered")[:12]
     svg_path = out_dir / f"{stem}_layered.svg"
     await asyncio.to_thread(svg_path.write_text, svg_text, encoding="utf-8")
-    written: LayeredSvgResult = replace(
+    return replace(  # NOSONAR(S5886) - replace() keeps the type
         parsed,
         svg_code=svg_text,
         svg_path=svg_path,
         embedded=embed,
         layers=tuple(saved_assets),
     )
-    return written
 
 
 def _direct_ended_error(ended: DirectAttemptEnded, *, action_label: str) -> GFlowError | None:
