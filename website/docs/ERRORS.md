@@ -243,7 +243,8 @@ place today:
   `charged: no`, at every scale; a gRPC 8 naming `INSUFFICIENT_CREDITS` on a video `p0UkFb` is
   a refusal of the item instead. A transient gRPC 13 (`INTERNAL`) or 14 (`UNAVAILABLE`) on a
   free scale (1080p or 720p video, 2K image) reads `no` / `retry`: a rerun of a video upscale
-  reads the derived record first, so it never submits twice.
+  reads the derived record first and polls one that exists and has not failed; it submits
+  again only when Flow holds no usable record.
   `RelaunchFailed` (exit 15, `no` / `retry`) is raised when the browser cannot start again,
   either for the retry after a refusal (its detail names the refusal) or for a request that
   reached no Flow endpoint and falls back to the UI path. `BrowserSessionClosedError` reads

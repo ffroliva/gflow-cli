@@ -157,4 +157,7 @@ def test_a_named_1080p_plan_refusal_skips(error: UpscaleUnavailableError) -> Non
     ids=["success", "unusual_activity", "other_refusal", "other_scale"],
 )
 def test_anything_else_does_not_skip(problem: object) -> None:
-    skip_if_1080p_refused_on_plan(problem)
+    try:
+        skip_if_1080p_refused_on_plan(problem)
+    except pytest.skip.Exception:
+        pytest.fail(f"skipped a problem that is not a named 1080p plan refusal: {problem!r}")
