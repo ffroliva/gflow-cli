@@ -59,10 +59,16 @@ _MEDIA_ID_REREAD_S = 5.0
 
 
 def _full_size_media_url(url: str) -> str:
-    """Request the original-size (``=s0``) form for a bare ``/asb/`` URL (#1940).
+    """Request the original-size (``=s0``) form of an ``/asb/`` URL (#1940).
 
-    Preserves any existing ``=`` size suffix and leaves non-``/asb/`` or query/fragment
-    URLs unchanged."""
+    A sized URL has its spec replaced (the agent-only composer's rule); a bare one gets
+    ``=s0``. Non-``/asb/`` and query/fragment URLs are left unchanged."""
+    from gflow_cli.api.transports.agent_only_composer import (  # noqa: PLC0415
+        _full_size_src,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    if (sized := _full_size_src(url)) != url:
+        return sized
     if not url.startswith("https://") or "?" in url or "#" in url:
         return url
     _, sep, tail = url.partition("/asb/")
@@ -612,9 +618,13 @@ class CharacterSurface(MediaEditSurface):
         return read.media_urls.get(media_id)
 
     async def _download_migrated(self, url: str, out_path: Path) -> AnyPath:
-        """Fetch a ``Zzl0ze`` media URL at original size, only from Google's hosts (SSRF)."""
+        """Fetch a ``Zzl0ze`` media URL at original size (#1940).
+
+        SSRF guard: the URL comes off the wire and is fetched with session cookies, so its
+        host, and the host its redirects end on, must be one of Google's download hosts.
+        """
         _validate_fife_final_url(url)
-        return await self.download(_full_size_media_url(url), out_path)
+        return await self.download(_full_size_media_url(url), out_path, check_final_host=True)
 
     async def _download_character_slot_image(
         self,

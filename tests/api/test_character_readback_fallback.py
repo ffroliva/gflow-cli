@@ -643,10 +643,11 @@ async def test_character_slot_download_falls_back_to_migrated_url_on_labs_401(
         )
     )
 
-    async def fake_download(name_or_url: str, out_path: Any) -> Any:
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
         if name_or_url == MEDIA0:
             raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
         assert name_or_url == f"{lh3_url}=s0"
+        assert kw == {"check_final_host": True}
         return saved
 
     client.download = AsyncMock(side_effect=fake_download)
@@ -702,7 +703,7 @@ async def test_migrated_media_url_refreshes_when_cache_lacks_media_id(
         return_value=ProjectRead(characters=(), voices=(), media_urls={MEDIA0: fresh_url})
     )
 
-    async def fake_download(name_or_url: str, out_path: Any) -> Any:
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
         if name_or_url == MEDIA0:
             raise AuthExpiredError("Authentication expired: HTTP 401", status=401)
         assert name_or_url == f"{fresh_url}=s0"
@@ -730,7 +731,7 @@ async def test_cached_media_url_failure_falls_through_to_media_id_route(
     client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
     client._last_project_media_urls = (PROJECT, {MEDIA0: stale_url})  # noqa: SLF001
 
-    async def fake_download(name_or_url: str, out_path: Any) -> Any:
+    async def fake_download(name_or_url: str, out_path: Any, **kw: Any) -> Any:
         if name_or_url == f"{stale_url}=s0":
             raise RuntimeError(f"GET {stale_url}=s0 failed: HTTP 403")
         assert name_or_url == MEDIA0
@@ -783,12 +784,12 @@ async def test_off_google_migrated_url_is_never_fetched(
 
 
 def test_full_size_media_url_appends_s0_and_preserves_existing_suffix() -> None:
-    """#1940: bare /asb/ URLs get =s0; existing size suffixes and other URLs stay unchanged."""
+    """#1940: a bare /asb/ URL gets =s0, a sized one has its spec replaced, others stay."""
     from gflow_cli.api._flow_characters import _full_size_media_url
 
     bare = "https://lh3.googleusercontent.com/asb/abc123"
     sized = "https://lh3.googleusercontent.com/asb/abc123=s1024"
     other = "https://example.com/image.jpg"
     assert _full_size_media_url(bare) == f"{bare}=s0"
-    assert _full_size_media_url(sized) == sized
+    assert _full_size_media_url(sized) == f"{bare}=s0"
     assert _full_size_media_url(other) == other
