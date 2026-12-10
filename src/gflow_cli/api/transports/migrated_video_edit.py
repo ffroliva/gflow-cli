@@ -44,6 +44,7 @@ from gflow_cli.api.transports._mc_common import (
     SubmitWatch,
     _select_resolution,
 )
+from gflow_cli.api.transports._mc_page_guards import insert_prompt_text, read_prompt_text
 from gflow_cli.api.transports._mc_settings_pane import CREDIT_QUOTE_LABEL, SETTINGS_PANE
 from gflow_cli.api.transports._mc_upload_video import upload_video_for_mention
 from gflow_cli.api.transports.migrated_composer import (
@@ -641,20 +642,12 @@ async def _select_clip_editor_model(page: Page, model: VideoModel) -> None:
         )
 
 
-#: The prompt box's own text: everything but the attached chips.
-_PROMPT_TEXT_JS = r"""([sel, chips]) => {
-  const box = document.querySelector(sel);
-  if (!box) return null;
-  const copy = box.cloneNode(true);
-  copy.querySelectorAll(chips).forEach(n => n.remove());
-  return copy.textContent;
-}"""
 _CHIP_SELECTORS = f"{MENTION_CHIP}, button.chip-container"
 
 
 async def _prompt_text(page: Page, selector: str) -> str:
-    text = await page.evaluate(_PROMPT_TEXT_JS, [selector, _CHIP_SELECTORS])
-    return " ".join(str(text or "").split())
+    text = await read_prompt_text(page, selector, chip_selectors=_CHIP_SELECTORS)
+    return " ".join((text or "").split())
 
 
 async def _remove_typed_query(page: Page, selector: str, typed: str) -> None:
@@ -735,7 +728,7 @@ async def _prepare_local_edit(
             what="reference image",
         )
     await _caret_to_end(page, MAIN_COMPOSER_SELECTOR)
-    await composer.send_prompt(page, request.prompt, append=True)
+    await composer.send_prompt(page, request.prompt, append=True, selector=MAIN_COMPOSER_SELECTOR)
     await _require_prompt(page, MAIN_COMPOSER_SELECTOR, request.prompt)
     # Flow locks the duration to the attached clip: price the request as it will be sent.
     quoted = await _apply_main_edit_settings(
@@ -765,7 +758,13 @@ async def _prepare_clip_editor_edit(
     await _select_clip_editor_model(page, model)
     await _clear_editor_prompt(page, CLIP_EDITOR_PROMPT)
     await _caret_to_end(page, CLIP_EDITOR_PROMPT)
-    await page.keyboard.insert_text(request.prompt)
+    await insert_prompt_text(
+        page,
+        request.prompt,
+        selector=CLIP_EDITOR_PROMPT,
+        append=False,
+        chip_selectors=_CHIP_SELECTORS,
+    )
     await _require_prompt(page, CLIP_EDITOR_PROMPT, request.prompt)
     # After the model is confirmed and the prompt typed, with every menu closed: the quote
     # prices the request as it will be sent.

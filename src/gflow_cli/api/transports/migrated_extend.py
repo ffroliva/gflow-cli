@@ -52,6 +52,7 @@ from gflow_cli.api.transports._mc_common import (
     guard_promo,
     url_rpcids,
 )
+from gflow_cli.api.transports._mc_page_guards import insert_prompt_text
 from gflow_cli.api.transports._mc_settings_pane import (
     CREDIT_QUOTE_LABEL,
     DURATION_SLIDER,
@@ -915,7 +916,14 @@ async def _prepare_extend_prompt(
     if ref_names:
         await page.locator(EXTEND_PROMPT).first.click(timeout=5000)
         await page.evaluate(_CARET_TO_END_JS, EXTEND_PROMPT)
-    await page.keyboard.insert_text(prompt)
+    await insert_prompt_text(
+        page,
+        prompt,
+        selector=EXTEND_PROMPT,
+        append=bool(ref_names),
+        chip_selectors=EXTEND_MENTION_CHIP,
+        caret_to_end_js=_CARET_TO_END_JS,
+    )
 
 
 # --- input validation & upload preparation -----------------------------------
