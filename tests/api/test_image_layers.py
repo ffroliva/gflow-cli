@@ -917,3 +917,166 @@ async def test_save_svg_layers_keeps_names_that_differ_only_in_case_apart(tmp_pa
     names = [layer.filename.casefold() for layer in res.layers]
     assert len(set(names)) == 2
     assert [layer.path.read_bytes() for layer in res.layers if layer.path] == [b"one", b"two"]
+
+
+class _LayerSurfaceHost(MediaEditSurface):
+    """MediaEditSurface with the session, upload and page plumbing stubbed out."""
+
+    def __init__(
+        self, *, route: str = "migrated", upload_name: str | None = "up-1", direct: bool = False
+    ) -> None:
+        self.route = route
+        self.upload_name = upload_name
+        self.uploads: list[tuple[str, Path, bool]] = []
+        self.checked_in: list[object] = []
+        self.direct_calls: list[dict[str, Any]] = []
+        self.settings = type("_S", (), {"browser_visibility": "auto"})()
+        outer = self
+
+        class _Transport:
+            pass
+
+        if direct:
+
+            async def _direct(_self: Any, **kwargs: Any) -> str:
+                outer.direct_calls.append(kwargs)
+                return "direct-result"
+
+            _Transport.decompose_image_layers_direct = _direct  # type: ignore[attr-defined]
+            _Transport.generate_svg_layers_direct = _direct  # type: ignore[attr-defined]
+        self.transport = _Transport()
+
+    def served_route(self, *, prefer_migrated: bool) -> str:
+        return self.route
+
+    async def _upload_reference_in_place(
+        self, project_id: str, path: Path, *, headless_auto: bool = False
+    ) -> Any:
+        self.uploads.append((project_id, path, headless_auto))
+        if self.upload_name is None:
+            return None
+        return type("_Ref", (), {"name": f"{self.upload_name}-{path.stem}"})()
+
+    async def _checkout_page(self) -> Any:
+        return "page"
+
+    def _checkin_page(self, page: Any) -> None:
+        self.checked_in.append(page)
+
+    async def _raise_with_incident(self, e: Exception, *, phase: str) -> Any:
+        raise e
+
+
+@pytest.fixture
+def _in_page_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    async def _record(page: Any, **kwargs: Any) -> str:
+        calls.append({"page": page, **kwargs})
+        return "page-result"
+
+    for name in ("decompose_image_layers_in_page", "generate_svg_layers_in_page"):
+        monkeypatch.setattr(f"gflow_cli.api.transports.migrated_image_layers.{name}", _record)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_decompose_uploads_a_local_source_headless_and_runs_in_page(
+    tmp_path: Path, _in_page_calls: list[dict[str, Any]]
+) -> None:
+    host = _LayerSurfaceHost()
+    src = tmp_path / "subject.png"
+    src.write_bytes(_make_png(4, 4))
+
+    result = await host.decompose_image_layers(
+        src, project_id="proj-1", prompt="split", out_dir=tmp_path / "o"
+    )
+
+    assert result == "page-result"
+    assert host.uploads == [("proj-1", src, True)]
+    assert _in_page_calls[0]["source_media_id"] == "up-1-subject"
+    assert _in_page_calls[0]["prompt"] == "split"
+    assert host.checked_in == ["page"]
+
+
+@pytest.mark.asyncio
+async def test_svg_infers_aspect_from_a_portrait_base_and_resolves_every_input(
+    tmp_path: Path, _in_page_calls: list[dict[str, Any]]
+) -> None:
+    host = _LayerSurfaceHost()
+    base = tmp_path / "base.png"
+    base.write_bytes(_make_png(9, 16))
+
+    await host.generate_svg_layers(
+        "poster",
+        project_id="proj-1",
+        base_image=base,
+        references=("11111111-2222-3333-4444-555555555555",),
+        out_dir=tmp_path / "o",
+        embed=True,
+    )
+
+    call = _in_page_calls[0]
+    assert call["aspect"] is Aspect.PORTRAIT
+    assert call["base_media_id"] == "up-1-base"
+    assert call["reference_media_ids"] == ("11111111-2222-3333-4444-555555555555",)
+    assert call["embed"] is True
+
+
+@pytest.mark.asyncio
+async def test_svg_without_a_base_defaults_to_landscape(
+    tmp_path: Path, _in_page_calls: list[dict[str, Any]]
+) -> None:
+    await _LayerSurfaceHost().generate_svg_layers("poster", project_id="p", out_dir=tmp_path)
+    assert _in_page_calls[0]["aspect"] is Aspect.LANDSCAPE
+    assert _in_page_calls[0]["base_media_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_layer_ops_go_direct_when_the_transport_offers_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, _in_page_calls: list[dict[str, Any]]
+) -> None:
+    async def _direct_only(_host: Any, **kwargs: Any) -> Any:
+        return await kwargs["direct"](None)
+
+    monkeypatch.setattr("gflow_cli.api._flow_media_edit.run_with_retry", _direct_only)
+    host = _LayerSurfaceHost(direct=True)
+
+    assert await host.decompose_image_layers("m-1", project_id="p", out_dir=tmp_path) == (
+        "direct-result"
+    )
+    assert await host.generate_svg_layers("poster", project_id="p", out_dir=tmp_path) == (
+        "direct-result"
+    )
+    assert host.direct_calls[0]["source_media_id"] == "m-1"
+    assert host.direct_calls[1]["prompt"] == "poster"
+    assert _in_page_calls == []
+
+
+@pytest.mark.asyncio
+async def test_layer_ops_refuse_when_flow_host_is_switched_to_labs(tmp_path: Path) -> None:
+    host = _LayerSurfaceHost(route="labs")
+    with pytest.raises(FlowHostMigratedError, match="GFLOW_CLI_FLOW_HOST"):
+        await host.decompose_image_layers("m-1", project_id="p", out_dir=tmp_path)
+    with pytest.raises(FlowHostMigratedError) as caught:
+        await host.generate_svg_layers("poster", project_id="p", out_dir=tmp_path)
+    assert caught.value.charged == "no"
+
+
+@pytest.mark.asyncio
+async def test_layer_upload_unavailable_is_refused_before_anything_is_sent(tmp_path: Path) -> None:
+    src = tmp_path / "subject.png"
+    src.write_bytes(_make_png(4, 4))
+    with pytest.raises(FlowHostMigratedError, match="upload in place") as caught:
+        await _LayerSurfaceHost(upload_name=None).decompose_image_layers(
+            src, project_id="p", out_dir=tmp_path
+        )
+    assert caught.value.charged == "no"
+
+
+def test_labs_only_refusal_names_only_a_labs_reason() -> None:
+    check = MediaEditSurface._labs_only_refusal("layers")  # pyright: ignore[reportPrivateUsage]
+    assert check("mint_failure") is None
+    refusal = check("served_labs")
+    assert isinstance(refusal, FlowHostMigratedError)
+    assert refusal.charged == "no"
