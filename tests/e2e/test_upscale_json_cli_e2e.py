@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from gflow_cli.config import get_settings, reset_settings
+from tests.e2e.conftest import skip_if_1080p_refused_on_plan
 
 if TYPE_CHECKING:
     from tests.e2e._redacted_env import RedactedEnv
@@ -99,6 +100,7 @@ def test_upscale_json_prints_the_saved_result(
         # Flow does not offer this scale for the item: the failure is the JSON error, exit 22.
         assert payload["status"] == "fail"
         assert payload["error"]["exit_code"] == 22
+        skip_if_1080p_refused_on_plan(payload["error"])  # the account, not this item
     else:
         pytest.skip(f"Flow offered {scale} for none of {_TRIES} catalogued {kind} items")
     assert proc.returncode == 0, f"exit {proc.returncode}: {proc.stdout[-2000:]}"

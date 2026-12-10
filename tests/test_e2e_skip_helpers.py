@@ -6,10 +6,20 @@ import subprocess
 
 import pytest
 
-from gflow_cli.errors import FlowHostMigratedError, WireFormatError
+from gflow_cli.api.transports.batchexecute import UNUSUAL_ACTIVITY_REASON
+from gflow_cli.api.transports.migrated_video_upscale import (
+    _unavailable_error as _menu_unavailable_error,  # pyright: ignore[reportPrivateUsage]
+)
+from gflow_cli.errors import (
+    FlowHostMigratedError,
+    UpscaleUnavailableError,
+    WafRejectionError,
+    WireFormatError,
+)
 from tests.e2e.conftest import (
     MODEL_ACCESS_DENIED,
     NANO_PRO_NOT_OFFERED,
+    skip_if_1080p_refused_on_plan,
     skip_if_nano_pro_unavailable,
     skip_if_run_refused_model,
     skip_on_migrated_host,
@@ -116,3 +126,38 @@ def test_a_picker_miss_that_may_be_drift_is_not_skipped(offered: str) -> None:
         skip_if_nano_pro_unavailable(True, _PICKER + offered)
     except pytest.skip.Exception:
         pytest.fail(f"skipped a picker miss that may be selector drift: {offered!r}")
+
+
+_DIRECT = f"Flow refused the 1080p upscale of m ({MODEL_ACCESS_DENIED}, gRPC 7)"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UpscaleUnavailableError(detail=_DIRECT, route="batchexecute:p0UkFb"),
+        _menu_unavailable_error("1080p"),
+    ],
+    ids=["direct_model_access_denied", "menu_disabled_on_plan"],
+)
+def test_a_named_1080p_plan_refusal_skips(error: UpscaleUnavailableError) -> None:
+    with pytest.raises(pytest.skip.Exception):
+        skip_if_1080p_refused_on_plan(error.to_problem_details())
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        None,
+        WafRejectionError(detail=f"{UNUSUAL_ACTIVITY_REASON} twice; 1080p").to_problem_details(),
+        UpscaleUnavailableError(
+            detail="Flow refused the 1080p upscale of m (PUBLIC_ERROR_X, gRPC 9)", route="r"
+        ).to_problem_details(),
+        _menu_unavailable_error("4k").to_problem_details(),
+    ],
+    ids=["success", "unusual_activity", "other_refusal", "other_scale"],
+)
+def test_anything_else_does_not_skip(problem: object) -> None:
+    try:
+        skip_if_1080p_refused_on_plan(problem)
+    except pytest.skip.Exception:
+        pytest.fail(f"skipped a problem that is not a named 1080p plan refusal: {problem!r}")

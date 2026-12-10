@@ -11,7 +11,8 @@ workflow id and aspect. So, over the CLI and the MCP tool:
 
 "No browser" is asserted from the result (``visibility`` is null) and, for the CLI, from the
 log: ``direct.upscale_browserless`` present, ``client.persistent_context_launch`` absent. The
-balance must not change. 4K is never sent.
+balance must not change. 4K is never sent. A 1080p case skips when Flow names its refusal of
+1080p for the account's plan (exit 22), never on an exit-10 unusual-activity refusal alone.
 
     GFLOW_CLI_E2E_PROFILE=<profile> uv run pytest -m e2e_auth -o faulthandler_timeout=0 \\
         tests/e2e/test_upscale_browserless_e2e.py -v
@@ -30,6 +31,7 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._visibility import OUTER_VISIBILITY
+from tests.e2e.conftest import skip_if_1080p_refused_on_plan
 from tests.e2e.test_direct_upscale_scales_e2e import (
     _CASES,
     _balance,
@@ -37,6 +39,7 @@ from tests.e2e.test_direct_upscale_scales_e2e import (
     _gflow,
     _real_rows,
     _seed,
+    _skip_if_refused_on_plan,
 )
 
 if TYPE_CHECKING:
@@ -55,6 +58,7 @@ def _cli(env: RedactedEnv, media_id: str, project_id: str, scale: str, out: Path
         *("video", "upscale", media_id, "--scale", scale, "--json"),
         *("--project", project_id, "--out", str(out)),
     )
+    _skip_if_refused_on_plan(proc)
     assert proc.returncode == 0, f"exit {proc.returncode}: {proc.stderr[-2000:]}"
     return json.loads(proc.stdout), proc.stderr
 
@@ -276,6 +280,8 @@ def _mcp(env: RedactedEnv, monkeypatch: pytest.MonkeyPatch, row: Any, scale: str
         )
     )
     reset_settings()
+    if result.get("status") != "ok":
+        skip_if_1080p_refused_on_plan(result.get("error"))
     assert result.get("status") == "ok", result
     return result
 

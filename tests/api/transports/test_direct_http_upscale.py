@@ -39,7 +39,9 @@ from gflow_cli.data.recorder import OperationRecorder
 from gflow_cli.data.repository import DataRepository
 from gflow_cli.data.store import DataStore
 from gflow_cli.errors import (
+    GFlowError,
     NetworkError,
+    RateLimitError,
     UiModeUnavailableError,
     UpscaleUnavailableError,
     WafRejectionError,
@@ -814,6 +816,104 @@ async def test_named_refusal_before_render_is_not_charged(tmp_path: Path) -> Non
     err = info.value
     assert (err.charged, err.resolved_next_action(), err.retryable) == ("no", "none", False)
     assert "PUBLIC_ERROR_MODEL_ACCESS_DENIED, gRPC 7" in err.detail
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scale", ["1080p", "4k"])
+async def test_resource_exhausted_is_a_rate_limit_not_a_refusal(tmp_path: Path, scale: str) -> None:
+    """gRPC 8 is Flow's throttle, as on the image upscale: not "scale not offered", nothing
+    accepted, wait and rerun. Neither resent nor sent to the menu, which hits the same window."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_RESOURCE_EXHAUSTED", code=8)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(RateLimitError) as info:
+        await _upscale(client, menu, tmp_path, scale=scale)
+
+    assert info.value.charged == "no"
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_4k_credit_shortfall_is_not_a_throttle(tmp_path: Path) -> None:
+    """gRPC 8 naming ``INSUFFICIENT_CREDITS`` is a shortfall, not a throttle: waiting does
+    not fix it. It stays Flow refusing the item, so the menu reads 4K's quote, as before."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_INSUFFICIENT_CREDITS", code=8)])
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert target.read_bytes() == b"menu-bytes"
+    assert flow.count("p0UkFb") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_transient_grpc_code_with_no_scale_is_a_free_retry(tmp_path: Path) -> None:
+    """With no ``--scale``, a transient code is still a free retry, not a menu export of
+    another scale: the menu runs only after Flow refused the item itself."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_BACKEND", code=14)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(GFlowError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    assert (info.value.charged, info.value.resolved_next_action()) == ("no", "retry")
+    assert "rerun" in (info.value.remediation_hint or "")
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_http_429_on_the_submit_is_a_rate_limit(tmp_path: Path) -> None:
+    """HTTP 429 opens the same throttle window as gRPC 8."""
+    _catalog()
+    flow = _happy()
+    flow.http_errors["p0UkFb"] = 429
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(RateLimitError) as info:
+        await _upscale(client, menu, tmp_path)
+
+    assert (info.value.charged, info.value.status) == ("no", 429)
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [13, 14])
+async def test_a_transient_grpc_code_at_1080p_is_a_free_retry(tmp_path: Path, code: int) -> None:
+    """INTERNAL / UNAVAILABLE with a reason is transient, not exit 22; a 1080p upscale spends
+    nothing and a rerun polls any record Flow made, so it is ``charged: no``, retryable."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_BACKEND", code=code)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(GFlowError) as info:
+        await _upscale(client, menu, tmp_path, scale="1080p")
+
+    err = info.value
+    assert not isinstance(err, UpscaleUnavailableError)
+    assert (err.charged, err.resolved_next_action(), err.retryable) == ("no", "retry", True)
+    assert flow.count("p0UkFb") == 1
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_transient_grpc_code_at_4k_stays_a_reconcile(tmp_path: Path) -> None:
+    """4K bills credits and is unmeasured: a transient code after the send keeps reconcile."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_BACKEND", code=13)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(GFlowError) as info:
+        await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert not isinstance(info.value, UpscaleUnavailableError)
+    assert info.value.resolved_next_action() == "reconcile"
     assert flow.count("p0UkFb") == 1
     menu.assert_not_awaited()
 

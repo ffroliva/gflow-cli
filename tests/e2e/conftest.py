@@ -46,7 +46,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import ParamSpec
+from typing import ParamSpec, cast
 
 import pytest
 
@@ -380,6 +380,29 @@ def skip_labs_composer_check(entries: list[dict[str, object]], check: str) -> No
     """
     if any(str(e.get("event", "")).startswith("migrated.") for e in entries):
         pytest.skip(f"{check} is logged only by the labs composer; Flow served flow.google.com")
+
+
+#: Flow naming its refusal of 1080p video export on the account's plan (2026-12-10): the
+#: direct ``p0UkFb`` reply's gRPC 7, and the download menu's disabled 1080p item.
+_PLAN_REFUSALS = (MODEL_ACCESS_DENIED, "disabled on your account plan")
+
+
+def skip_if_1080p_refused_on_plan(error: object) -> None:
+    """Skip a 1080p video upscale that Flow refused by name on the account's plan.
+
+    ``error`` is the problem a ``--json`` run or the MCP tool returned (``None`` on success).
+    Only an exit-22 refusal naming the plan skips. ``UNUSUAL_ACTIVITY`` (exit 10) is Flow's
+    generic anti-abuse answer, which a headless token also gets on such an account, so it
+    stays a failure: it is not evidence about the plan.
+    """
+    if not isinstance(error, dict):
+        return
+    problem = cast("dict[str, object]", error)
+    if not str(problem.get("type", "")).endswith("/upscale-unavailable"):
+        return
+    text = " ".join(f"{problem.get('detail', '')} {problem.get('remediation_hint', '')}".split())
+    if "1080p" in text and any(reason in text for reason in _PLAN_REFUSALS):
+        pytest.skip(f"Flow does not offer 1080p video export on this account's plan: {text}")
 
 
 # --- /about landing: a missing precondition, not a failure (#888) --------------------
