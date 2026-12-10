@@ -452,7 +452,9 @@ def _newfrontend_images(text: str, request: "GenerateImageRequest") -> list["Gen
                 prompt=request.prompt,
                 model_name_type=None,
                 aspect_ratio=request.aspect.value,
-                fife_url=u,
+                # The bare /asb/ token 302-redirects to =s512 (a 512px preview); =s0 asks
+                # for the original, so the delivered image is the real generated size.
+                fife_url=(u + "=s0"),
                 dimensions=dims,
             )
         )
