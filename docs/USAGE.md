@@ -364,6 +364,60 @@ Notes:
 - The result is saved as `<output_dir>/images/<YYYY-MM-DD>/<mediaId>_<scale>.<ext>`
   (extension matches the returned format — usually `.jpg`).
 
+## `gflow image layers`
+
+Split one flat image (a local file path or an existing Flow media UUID) into full-canvas
+layers (Layer 0 inpainted background plus transparent RGBA PNGs) in a single request on
+`flow.google.com` (`b7qELb` followed by `as29s`; Nano Banana 3 Image Extract, 0 Veo credits,
+requires a paid Google AI plan).
+
+```text
+gflow image layers SOURCE [--prompt TEXT] [--project ID] [--out-dir DIR]
+  [--profile NAME] [--browser-visibility auto|headless|headed] [--json]
+```
+
+Examples:
+
+```bash
+gflow image layers ./character.png --project <projectId> --out-dir ./layers
+gflow image layers ./eye.png --prompt "Separate background, iris, eyelashes" --json
+```
+
+Notes:
+
+- **Paid Google AI plan required** on `flow.google.com`; accounts on `labs.google` exit `36`
+  (`FlowHostMigratedError`).
+- When `--out-dir` is omitted, layers are written under
+  `<output_dir>/layers/<YYYYMMDD-HHMMSS>_<stem>/` as `layer_00_background.<ext>`,
+  `layer_01_fg1.png`, etc.
+
+## `gflow image svg`
+
+Generate a structured layered SVG (`NY6MHc`, Nano Banana 3 SVG Editor) on `flow.google.com`
+with semantic `<g>` groups, editable `<text>`, and aligned RGBA PNG companion layers
+(0 Veo credits, requires a paid Google AI plan). Supports text-to-SVG as well as optional
+base (`--image`) and reference (`--ref`) inputs up to 14 combined images.
+
+```text
+gflow image svg PROMPT [--aspect 1:1|9:16|16:9|3:4|4:3] [--image SOURCE] [--ref SOURCE ...]
+  [--embed/--no-embed] [--project ID] [--out-dir DIR] [--profile NAME]
+  [--browser-visibility auto|headless|headed] [--json]
+```
+
+Examples:
+
+```bash
+gflow image svg "TOKYO COFFEE minimalist poster" --aspect 3:4 --out-dir ./svg
+gflow image svg "Separate iris and lashes" --image ./eye.png --embed --json
+```
+
+Notes:
+
+- When `--aspect` is omitted and `--image` is a local file, gflow infers the closest aspect
+  ratio automatically (defaulting to `16:9` for text-only or UUID inputs).
+- By default, companion PNG/JPEG layers are saved beside `<id>_layered.svg`; pass `--embed`
+  to inline them as base64 `data:` URIs inside a single self-contained SVG file.
+
 ## `gflow voice tts`
 
 Create a local narration track from text with the keyless Edge provider or Gemini TTS. The
@@ -3590,7 +3644,7 @@ The table below is the default (legacy) set. `GFLOW_CLI_EXIT_CODES=2` opts in to
 | `33` | — (`gflow doctor` verdict) | Doctor found warn/fail findings — a successful diagnosis, not an error class | Review the report; see [`gflow doctor`](#gflow-doctor) |
 | `34` | `SyncPartialError`    | `gflow data sync` failed on some projects but succeeded on others — completed writes stay committed | Retryable: re-run the same command; it resumes with what is still nameless (see [`gflow data sync`](#gflow-data-sync)) |
 | `35` | `ExtendUnavailableError` | No Veo extend model is orderable for this account and aspect — the extend family is tier-gated and there is no square variant — or, on flow.google.com, Flow shows the Extend menu item disabled for the account (beside a plan-upgrade link; a plan upgrade or a top-up may clear it, #1334). **Never auto-retry**: neither clears on its own. |
-| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
+| `36` | `FlowHostMigratedError` | Flow served the project from `flow.google.com` and the request could not be represented by the migrated composer, or `GFLOW_CLI_FLOW_HOST=labs.google` disabled it. Supported today: `video t2v`; `video i2v` from local start/end frames or catalogued image UUIDs in the same `--project` (#1542); local-file `video r2v`; `image t2i`; local-file `image i2i`; `gflow run --config` rows referencing an earlier row (`batch:N`) or a local file; `image i2i --ref <uuid>` of an image the catalog records in the same `--project` (#995); `image upscale`; `image layers`; `image svg`; `video upscale` (served here only); and single-segment `video extend`. Images and `video r2v` may tag a character by name (`@Name` on images, or `--reference-entity` with `--reference-entity-name`, #723); a character on `video t2v`/`i2v` (#716), cross-project/un-captioned UUID frames or image references, r2v UUID references, an entity id without a name, instructions, Imagen 4 and `image batch` remain unsupported. On an agent-only composer ([#799](https://github.com/ffroliva/gflow-cli/issues/799)), generation is limited to `image t2i` and `video t2v` (one 9:16 or 16:9 clip), and a request it cannot take first gets up to three free page reloads (`migrated.agent_only_reload`, #1142). Not selector drift (23) | **Not retryable** after gflow's own reloads. Use one of the supported forms, or the REST surface (`gflow project list`, `gflow data …`); follow #639 for the remaining matrix |
 | `37` | `InsufficientCreditsError` | The account's balance is short **for the model it asked for**, so Flow **replaced** the submit control with its `Insufficient credits warning` instead of disabling it. Short, not necessarily empty: measured 2026-09-07, an account holding **50** credits requesting `--model veo-quality` (**100**) rendered the warning. Recognised by the warning's class, so it does not depend on the UI language ([#745](https://github.com/ffroliva/gflow-cli/issues/745)). Explicitly **not** selector drift (23): reporting it as drift told users to file a frontend bug over a credit shortfall. For a video planned for the direct route, when the direct balance read is on (`GFLOW_CLI_WIRE_READS`), a zero balance is refused with this code **before anything is sent**, with a hint that names the empty balance ([#1632](https://github.com/ffroliva/gflow-cli/issues/1632)) | Check the balance with `gflow credits user`, then pick a cheaper `--model` (`veo-lite` costs 10), top up, or wait for the allowance to reset. Nothing was submitted, so no credit was spent. `gflow image` draws on a separate daily quota and may still work |
 | `38` | `FlowAccountChooserError` | The post-migration hop landed on Google's account chooser and the profile's recorded account (`.gflow_account`) could not be selected automatically (row absent, click-through did not return to the editor, or `--account` mismatch, which also marks the profile so later runs refuse it until a login signs in as the required account) | **Not retryable**: run `gflow auth login --profile <name> --account <email>`, naming the account the profile is meant to hold, and complete the chooser manually while signed in as that account (re-run it if the chooser offers a different session) |
 | `39` | `FlowAccessUnavailableError` | Flow loaded and routed to its own "you don't have access" screen (`<flow-pinhole-unavailable-screen>`): this Google account cannot open Flow (age, country, or a plan some features need). Detected by component, not by URL — the hop is client-side (`flow.google.com/` answers 200) and the path varies (`/unavailable`, `/u/8/unavailable`). Explicitly **not** auth expiry (3/8) and **not** selector drift (23): nothing expired and nothing drifted | **Not retryable, and signing in again cannot change it.** Flow needs an age-verified account (18 or older) in a supported country; a Google AI or qualifying Workspace plan is needed only for some features — check which applies at [Google's eligibility page](https://support.google.com/flow/answer/16353333) and open https://flow.google.com in a browser on this account to confirm |
