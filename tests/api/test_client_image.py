@@ -29,7 +29,7 @@ from gflow_cli.api.client import FlowApiClient, FlowApiError
 from gflow_cli.api.dto import GeneratedImage
 from gflow_cli.api.image import Aspect, GenerateImageRequest
 from gflow_cli.config import Settings
-from gflow_cli.errors import ContentPolicyError, WafRejectionError, WireFormatError
+from gflow_cli.errors import ContentPolicyError, GFlowError, WafRejectionError, WireFormatError
 
 # Realistic mock response distilled from samples/captured/06_batchGenerateImages.json
 _FAKE_FIFE_URL = "https://flow-content.google/image/abc-123?Expires=1778380305&Signature=XYZ"
@@ -1016,6 +1016,58 @@ class TestDownloadImageHosts:
                 _make_image(fife_url="https://flow.google.com/asb/opaque=s0"), out
             )
         assert not out.exists()
+
+    async def test_an_lh3_asb_status_reply_url_is_accepted(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        """#1954: the iFxMud status reply names the image on lh3.googleusercontent.com/asb/."""
+        self._serve(client)
+        out = tmp_path / "out.png"
+        await client.download_image(
+            _make_image(fife_url="https://lh3.googleusercontent.com/asb/AbC_d-9=s0"), out
+        )
+        assert out.exists()
+
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://lh3.googleusercontent.com/a/avatar=s0",  # same host, not the /asb/ path
+            "https://lh3.googleusercontent.com/asbx/opaque",  # prefix lookalike
+            "https://lh4.googleusercontent.com/asb/opaque",  # sibling host
+            "https://storage.googleusercontent.com/asb/opaque",  # any other user-content host
+            "https://lh3.googleusercontent.com.evil.net/asb/opaque",  # confusable suffix
+            "http://lh3.googleusercontent.com/asb/opaque",  # http scheme
+        ],
+    )
+    async def test_googleusercontent_is_allowed_only_for_lh3_asb(
+        self, client: FlowApiClient, tmp_path: Path, bad_url: str
+    ) -> None:
+        get_mock = self._serve(client)
+        with pytest.raises(ValueError):
+            await client.download_image(_make_image(fife_url=bad_url), tmp_path / "out.png")
+        get_mock.assert_not_called()
+
+    async def test_an_asb_token_never_reaches_the_error_route(
+        self, client: FlowApiClient, tmp_path: Path
+    ) -> None:
+        """The /asb/ token is the capability to fetch the image, like a signed query."""
+
+        async def forbidden(url, **kwargs):
+            resp = MagicMock()
+            resp.url, resp.status = url, 403
+            resp.text = AsyncMock(return_value="forbidden")
+            resp.body = AsyncMock(return_value=b"")
+            return resp
+
+        client._page.request.get = AsyncMock(side_effect=forbidden)
+        with pytest.raises(GFlowError) as info:
+            await client.download_image(
+                _make_image(fife_url="https://lh3.googleusercontent.com/asb/SECRETTOKEN=s0"),
+                tmp_path / "out.png",
+            )
+        assert "SECRETTOKEN" not in info.value.route
+        assert "SECRETTOKEN" not in str(info.value)
+        assert "/asb/<redacted>" in info.value.route
 
 
 class TestImageGenerationTransportTelemetry:

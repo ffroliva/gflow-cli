@@ -41,6 +41,11 @@ pytestmark = pytest.mark.e2e
 _PROJECT_ENV = "GFLOW_CLI_E2E_PROJECT"
 _PROMPT = "a teal origami crane on a wooden table, slow push in"
 _POLL_TIMEOUT_S = 600.0
+# ogiZ0b serves flow-content.google; the Z9cAtf/iFxMud wire serves lh3 /asb/ (#1954).
+_IMAGE_URL_PREFIXES = (
+    "https://flow-content.google/image/",
+    "https://lh3.googleusercontent.com/asb/",
+)
 
 
 def _project_id() -> str:
@@ -591,7 +596,7 @@ async def test_e2e_t2i_runs_on_a_moved_account(
         image = await client.generate_image(project_id=project, req=req)
 
     assert image.media_name and image.workflow_id
-    assert image.fife_url.startswith("https://flow-content.google/image/")
+    assert image.fife_url.startswith(_IMAGE_URL_PREFIXES)
     assert image.dimensions[0] > 0 and image.dimensions[1] > 0
     _assert_image_route(install_log_capture, image.route)
     events = [str(e.get("event")) for e in install_log_capture.entries]
@@ -781,7 +786,7 @@ async def test_e2e_t2i_binds_nano2_lite_on_the_migrated_host(
             pytest.skip("profile is not on the migrated host")
         image = await client.generate_image(project_id=project, req=req)
 
-    assert image.media_name and image.fife_url.startswith("https://flow-content.google/image/")
+    assert image.media_name and image.fife_url.startswith(_IMAGE_URL_PREFIXES)
     picks = _selected(
         install_log_capture,
         "migrated.image_model_selected",
@@ -843,7 +848,7 @@ async def test_e2e_t2i_binds_nano3_on_the_migrated_host(
             pytest.skip("profile is not on the migrated host")
         image = await client.generate_image(project_id=project, req=req)
 
-    assert image.media_name and image.fife_url.startswith("https://flow-content.google/image/")
+    assert image.media_name and image.fife_url.startswith(_IMAGE_URL_PREFIXES)
     picks = _selected(
         install_log_capture,
         "migrated.image_model_selected",

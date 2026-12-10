@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`image t2i` / `image i2i` no longer time out on accounts Flow serves its newer image
+  wire ([#1954](https://github.com/ffroliva/gflow-cli/issues/1954),
+  [#1955](https://github.com/ffroliva/gflow-cli/issues/1955),
+  [#1957](https://github.com/ffroliva/gflow-cli/issues/1957)).** Since about 2026-12-10
+  02:20 UTC, Flow submits images on some flow.google.com accounts with `Z9cAtf` and
+  delivers the finished image on `iFxMud` status replies instead of `ogiZ0b`. Runs through
+  Flow's UI waited for `ogiZ0b`, exited 9 after 180 s ("no ogiZ0b image result") and did not
+  download an image Flow had already made. The UI path now accepts either wire, through the
+  CLI, MCP `gflow_generate_image` and `gflow serve`. A status reply counts only after this
+  run's own `Z9cAtf` submit and only for media that were not on the project grid before it.
+  An image-to-image submit that does not carry every attached reference is raised, naming
+  the finished media, as on `ogiZ0b`. If fewer images arrive than were asked for, the run
+  returns the ones Flow finished. The image download accepts `lh3.googleusercontent.com`
+  only for `/asb/` paths, and an `/asb/` token no longer appears in error routes. Based on
+  a contribution in [#1956](https://github.com/ffroliva/gflow-cli/pull/1956).
+
 ### Documentation
 
 - **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (Português do Brasil)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.
