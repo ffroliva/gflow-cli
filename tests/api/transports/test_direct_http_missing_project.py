@@ -237,7 +237,9 @@ async def test_create_to_direct_submit_skips_ngnc2_even_across_path_aliases(
 ) -> None:
     prof_real = tmp_path / "prof_alias"
     prof_real.mkdir()
-    prof_alias = prof_real / "."  # distinct Path instance/syntax for the same directory
+    (tmp_path / "other").mkdir()
+    prof_alias = tmp_path / "other" / ".." / "prof_alias"  # unequal Path, same directory
+    assert prof_alias != prof_real
 
     client = FlowApiClient(
         profile_dir=prof_alias, settings=Settings(home=tmp_path, flow_host="flow.google.com")
