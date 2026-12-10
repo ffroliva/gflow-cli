@@ -370,7 +370,7 @@ def _flow_refused(outcome: SubmitOutcome, *, scale: str) -> TypeGuard[Indetermin
         and outcome.status == 200
         and bool(outcome.reasons)
         and (outcome.code != _INVALID_ARGUMENT or scale == "4k")
-        and outcome.code != _RESOURCE_EXHAUSTED
+        and not _throttled(outcome)
         and outcome.code not in _TRANSIENT
         and UNUSUAL_ACTIVITY_REASON not in outcome.reasons
     )
@@ -383,7 +383,7 @@ def _throttled_or_transient(ended: DirectAttemptEnded, source: UpscaleSource) ->
     outcome = ended.outcome
     if not isinstance(outcome, Indeterminate):
         return None
-    if outcome.status == 429 or (outcome.status == 200 and outcome.code == _RESOURCE_EXHAUSTED):
+    if _throttled(outcome):
         return RateLimitError(
             detail=f"Flow throttled the {source.scale} upscale of {source.media_id} "
             f"({outcome.cause})",
@@ -396,7 +396,18 @@ def _throttled_or_transient(ended: DirectAttemptEnded, source: UpscaleSource) ->
     if not transient or source.scale == "4k" or ended.error is None:
         return None
     ended.error.charged, ended.error.next_action, ended.error.retryable = "no", "retry", True
+    ended.error.remediation_hint = (
+        f"Flow failed transiently; a {source.scale} upscale spends no credits, so rerun it."
+    )
     return ended.error
+
+
+def _throttled(outcome: Indeterminate) -> bool:
+    """HTTP 429, or gRPC 8 that is not a credit shortfall (waiting does not fix that one)."""
+    if outcome.status == 429:
+        return True
+    shortfall = any("INSUFFICIENT_CREDITS" in reason for reason in outcome.reasons)
+    return outcome.status == 200 and outcome.code == _RESOURCE_EXHAUSTED and not shortfall
 
 
 def _unavailable(source: UpscaleSource, why: str | None, *, route: str) -> UpscaleUnavailableError:

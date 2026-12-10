@@ -838,6 +838,36 @@ async def test_resource_exhausted_is_a_rate_limit_not_a_refusal(tmp_path: Path, 
 
 
 @pytest.mark.asyncio
+async def test_a_4k_credit_shortfall_is_not_a_throttle(tmp_path: Path) -> None:
+    """gRPC 8 naming ``INSUFFICIENT_CREDITS`` is a shortfall, not a throttle: waiting does
+    not fix it. It stays Flow refusing the item, so the menu reads 4K's quote, as before."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_INSUFFICIENT_CREDITS", code=8)])
+    client, menu = _client(tmp_path, flow)
+
+    target = await _upscale(client, menu, tmp_path, scale="4k")
+
+    assert target.read_bytes() == b"menu-bytes"
+    assert flow.count("p0UkFb") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_transient_grpc_code_with_no_scale_is_a_free_retry(tmp_path: Path) -> None:
+    """With no ``--scale``, a transient code is still a free retry, not a menu export of
+    another scale: the menu runs only after Flow refused the item itself."""
+    _catalog()
+    flow = _happy(p0UkFb=[_errors("p0UkFb", "PUBLIC_ERROR_BACKEND", code=14)])
+    client, menu = _client(tmp_path, flow)
+
+    with pytest.raises(GFlowError) as info:
+        await _upscale(client, menu, tmp_path, scale=None)
+
+    assert (info.value.charged, info.value.resolved_next_action()) == ("no", "retry")
+    assert "rerun" in (info.value.remediation_hint or "")
+    menu.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_http_429_on_the_submit_is_a_rate_limit(tmp_path: Path) -> None:
     """HTTP 429 opens the same throttle window as gRPC 8."""
     _catalog()
