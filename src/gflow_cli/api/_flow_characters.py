@@ -426,6 +426,7 @@ class CharacterSurface(MediaEditSurface):
         if read is None:
             read = await self._read_migrated_project(project_id)
             self._fresh_project_read = None
+        self._last_project_media_urls = (project_id, read.media_urls)
         if media_id := read.primary_media_ids.get(workflow_id):
             return media_id
         if not wait:
@@ -459,6 +460,7 @@ class CharacterSurface(MediaEditSurface):
                 continue
             finally:
                 self._fresh_project_read = None
+            self._last_project_media_urls = (project_id, read.media_urls)
             if media_id := read.primary_media_ids.get(workflow_id):
                 return media_id
         logger.warning(
@@ -574,23 +576,70 @@ class CharacterSurface(MediaEditSurface):
         # JFIF. Re-probe before assuming either way for a new media kind.
         local_path: AnyPath | None = None
         if media_id:
+            local_path = await self._download_character_slot_image(
+                project_id=project_id,
+                entity_id=entity_id,
+                slot=image_reference_index,
+                media_id=media_id,
+            )
+        return workflow_id, media_id, local_path
+
+    async def _migrated_media_url(self, project_id: str, media_id: str) -> str | None:
+        """Resolve *media_id*'s authorized HTTPS URL from ``Zzl0ze`` (#1940)."""
+        cached = getattr(self, "_last_project_media_urls", None)
+        if cached is not None and cached[0] == project_id:
+            return cached[1].get(media_id)
+        read = self._take_fresh_read(project_id)
+        if read is None:
+            read = await self._read_migrated_project(project_id)
+            self._fresh_project_read = None
+        self._last_project_media_urls = (project_id, read.media_urls)
+        return read.media_urls.get(media_id)
+
+    async def _download_character_slot_image(
+        self,
+        *,
+        project_id: str,
+        entity_id: str,
+        slot: int,
+        media_id: str,
+    ) -> AnyPath | None:
+        """Download a character slot image, falling back to ``Zzl0ze`` on labs 401/404 (#1940)."""
+        try:
+            out_path = character_output_path(
+                self.settings.output_dir,
+                entity_id=entity_id,
+                slot=slot,
+            )
+            cached = getattr(self, "_last_project_media_urls", None)
+            if cached is not None and cached[0] == project_id:
+                if migrated_url := cached[1].get(media_id):
+                    return await self.download(migrated_url, out_path)
             try:
-                local_path = await self.download(
-                    media_id,
-                    character_output_path(
-                        self.settings.output_dir,
-                        entity_id=entity_id,
-                        slot=image_reference_index,
-                    ),
-                )
-            except Exception:  # noqa: BLE001 - a missing file never loses the ids
+                return await self.download(media_id, out_path)
+            except (AuthExpiredError, WireFormatError) as exc:
+                refused = self._labs_project_route_refused(
+                    exc, event="character.media_labs_route_refused"
+                ) or (self.settings.flow_host == "flow.google.com" and exc.status in (401, 404))
+                if not refused:
+                    raise
+                if migrated_url := await self._migrated_media_url(project_id, media_id):
+                    return await self.download(migrated_url, out_path)
                 logger.warning(
                     "character.result_read_back_download_failed",
                     entity_id=entity_id,
-                    slot=image_reference_index,
-                    exc_info=True,
+                    slot=slot,
+                    reason="migrated_media_url_missing",
                 )
-        return workflow_id, media_id, local_path
+                return None
+        except Exception:  # noqa: BLE001 - a missing file never loses the ids
+            logger.warning(
+                "character.result_read_back_download_failed",
+                entity_id=entity_id,
+                slot=slot,
+                exc_info=True,
+            )
+            return None
 
     async def _generate_character_image_impl(
         self,
