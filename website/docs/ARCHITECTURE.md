@@ -573,6 +573,11 @@ used only where it is strictly necessary.
   a headed one, so `_flow_media_edit` runs the refusal retry and the menu fallback headed under
   `auto`. The download menu stays headed (no image upscale scale is in `HEADLESS_UI_SURFACES`);
   `upscale_visibility` decides the launch for the CLI and the MCP tool.
+- **Image layers and layered SVG go direct** (`direct_http/_image_layers.py`): `b7qELb` and
+  `NY6MHc` with an `IMAGE_GENERATION` token minted headless, and an in-page headless fallback
+  (`migrated_image_layers.py`) under a configured proxy or `ui_automation`. The success path was
+  measured on a paid-plan account by the contributor; an account without the plan is refused
+  with `PUBLIC_ERROR_MODEL_ACCESS_DENIED` (exit 11, `charged: no`).
 - **Video upscale of a catalogued clip goes direct** (`choose_upscale_route`,
   `direct_http/_upscale.py`; [spike](https://github.com/ffroliva/gflow-cli/blob/develop/docs/superpowers/spikes/2026-12-07-direct-video-upscale-scales.md)):
   1080p and 720p-of-360p through `p0UkFb` with a per-scale upsampler key, the 720p original

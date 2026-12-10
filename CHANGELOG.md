@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.117.0] — 2026-12-10
+
 ### Added
 
 - **Nano Banana 3 single-request image layer decomposition (`gflow image layers` /
@@ -19,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headless `IMAGE_GENERATION` reCAPTCHA mint and includes an in-page headless fallback under a
   configured proxy or `ui_automation`. Requires a paid Google AI plan (Pro/Ultra) and spends 0
   Veo credits; on an account without one, Flow refuses the call
-  (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits 11 with nothing charged.
+  (`PUBLIC_ERROR_MODEL_ACCESS_DENIED`) and the command exits 11 with nothing charged. Based
+  on a contribution in [#1953](https://github.com/ffroliva/gflow-cli/pull/1953).
 
 ### Changed
 
@@ -50,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns the ones Flow finished. The image download accepts `lh3.googleusercontent.com`
   only for `/asb/` paths, and an `/asb/` token no longer appears in error routes. Based on
   a contribution in [#1956](https://github.com/ffroliva/gflow-cli/pull/1956).
+  **Verification:** the `Z9cAtf`/`iFxMud` path is not live-verified, because no account
+  available to the maintainers is served that wire; it is covered by offline tests built
+  from the reported traffic. The existing `ogiZ0b` path was verified live on this release.
 
 - **A prompt no longer goes missing when Flow's late "What's new" or promo dialog takes
   keyboard focus ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** On
@@ -57,16 +63,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `video extend`, `video edit` and `character create`. When the prompt did not land, it
   closes the dialog, returns to the same prompt box and types the prompt once more, keeping
   attached references and line breaks. If the box still holds something else, the command
-  stops with exit 23 before that prompt is submitted.
+  stops with exit 23 before that prompt is submitted. Based on a contribution in
+  [#1951](https://github.com/ffroliva/gflow-cli/pull/1951).
 
-- **Character slot images download when the labs media route refuses ([#1940](https://github.com/ffroliva/gflow-cli/issues/1940)).** Reading back a character slot after `gflow character create` (and its MCP twin) fetched the image only through `media.getMediaUrlRedirect` on labs.google, which can answer HTTP 401 for an image generated on flow.google.com; the ids were kept but no file was written. The slot image is now fetched at original size (`=s0`) from the media URL in the project's own `Zzl0ze` read, first from the read already made and again from a new read after a labs 401 or 404. The URL is fetched only from Google's hosts. When no URL is available the character ids are still returned and the image path is empty, as before.
+- **Character slot images download when the labs media route refuses ([#1940](https://github.com/ffroliva/gflow-cli/issues/1940)).** Reading back a character slot after `gflow character create` (and its MCP twin) fetched the image only through `media.getMediaUrlRedirect` on labs.google, which can answer HTTP 401 for an image generated on flow.google.com; the ids were kept but no file was written. The slot image is now fetched at original size (`=s0`) from the media URL in the project's own `Zzl0ze` read, first from the read already made and again from a new read after a labs 401 or 404. The URL is fetched only from Google's hosts. When no URL is available the character ids are still returned and the image path is empty, as before. Based on a contribution in [#1952](https://github.com/ffroliva/gflow-cli/pull/1952).
 
 - **A video upscale that Flow refuses before rendering now reports `charged: no`.** When Flow refused a direct `p0UkFb` upscale by name (for example `PUBLIC_ERROR_MODEL_ACCESS_DENIED`), the exit-22 error reported `charged: maybe`, which suggests a reconcile. Flow accepted nothing, so the error now reports `charged: no`, as the image upscale's refusal already did. The exit code, `next_action: none` and the hint are unchanged.
 - **A throttled or transiently failing direct video upscale is no longer reported as "scale not offered".** Flow's throttle on a `p0UkFb` upscale (gRPC 8 `RESOURCE_EXHAUSTED`, or HTTP 429) exited 22 or asked for a reconcile; it is now a rate limit (exit 4, `charged: no`), as on the image upscale, and is neither resent nor retried through the download menu. A gRPC 8 that names `INSUFFICIENT_CREDITS` is not a throttle and still goes to the download menu at 4K. A transient error (gRPC 13 `INTERNAL` or 14 `UNAVAILABLE`) on a 1080p or 720p upscale, which spends no credits, is now `charged: no`, `next_action: retry`, also with no `--scale` (it no longer falls back to a menu export of another scale); a rerun reads the derived record first and polls one that exists and has not failed, so it submits again only when Flow holds no usable record. A transient error on a 4K upscale still asks for a reconcile.
 
 ### Documentation
 
-- **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (Português do Brasil)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.
+- **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (pt-BR)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.
 
 ## [0.116.0] — 2026-12-09
 
@@ -8878,7 +8885,8 @@ shell-script template that branches on these codes.
 
 First skeleton. Not functional end-to-end yet.
 
-[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...HEAD
+[Unreleased]: https://github.com/ffroliva/gflow-cli/compare/v0.117.0...HEAD
+[0.117.0]: https://github.com/ffroliva/gflow-cli/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/ffroliva/gflow-cli/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/ffroliva/gflow-cli/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/ffroliva/gflow-cli/compare/v0.113.0...v0.114.0
