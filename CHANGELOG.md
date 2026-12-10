@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A successful create now records the project as found for the rest of the process, so the
   direct route sends the submit (`ogiZ0b`) without that read. Contributed by @deepslit.
 
+### Fixed
+
+- **A prompt no longer goes missing when Flow's late "What's new" or promo dialog takes
+  keyboard focus ([#1939](https://github.com/ffroliva/gflow-cli/issues/1939)).** On
+  flow.google.com, gflow now reads the prompt box back after typing in the composer,
+  `video extend`, `video edit` and `character create`. When the prompt did not land, it
+  closes the dialog, returns to the same prompt box and types the prompt once more, keeping
+  attached references and line breaks. If the box still holds something else, the command
+  stops with exit 23 before that prompt is submitted.
+
 ### Documentation
 
 - **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (Português do Brasil)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.
