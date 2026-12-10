@@ -26,7 +26,12 @@ import pytest
 from gflow_cli.config import reset_settings
 from gflow_cli.mcp import tools as mcp_tools
 from tests.e2e._redacted_env import RedactedEnv
-from tests.e2e.conftest import skip_if_nano_pro_unavailable
+from tests.e2e.conftest import (
+    NANO_PRO,
+    skip_if_model_access_denied,
+    skip_if_nano_pro_unavailable,
+    skip_if_run_refused_model,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -100,8 +105,8 @@ def test_a_newly_measured_model_is_generated_by_the_direct_transport(
 ) -> None:
     """#1549 / #1922: nano-pro (GEM_PIX_2), nano2-lite (HARBOR_SEAL), and nano3 go direct."""
     proc = _t2i(e2e_env, tmp_path / "model.jpg", "--model", model)
-    if model == "nano-pro":
-        _skip_if_nano_pro_unavailable(proc)
+    if model == "nano-pro":  # direct path: only the wire's refusal may skip, never a UI miss
+        skip_if_run_refused_model(proc, NANO_PRO)
     assert proc.returncode == 0, f"gflow image t2i failed (exit {proc.returncode})"
     _saved(tmp_path / "model.jpg")
     assert _image_transports(e2e_env) == ["direct_http"]
@@ -144,7 +149,8 @@ def test_mcp_nano_pro_portrait_goes_direct(
         )
     )
 
-    skip_if_nano_pro_unavailable(result["status"] != "completed", json.dumps(result))
+    if result["status"] != "completed":  # direct path: only the wire's refusal may skip
+        skip_if_model_access_denied(json.dumps(result), NANO_PRO)
     assert result["status"] == "completed", result
     assert _image_transports(e2e_env) == ["direct_http"]
 
