@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Character slot images download when the labs media route refuses ([#1940](https://github.com/ffroliva/gflow-cli/issues/1940)).** Reading back a character slot after `gflow character create` (and its MCP twin) fetched the image only through `media.getMediaUrlRedirect` on labs.google, which can answer HTTP 401 for an image generated on flow.google.com; the ids were kept but no file was written. The slot image is now fetched at original size (`=s0`) from the media URL in the project's own `Zzl0ze` read, first from the read already made and again from a new read after a labs 401 or 404. The URL is fetched only from Google's hosts. When no URL is available the character ids are still returned and the image path is empty, as before.
+
 ### Documentation
 
 - **Brazilian Portuguese README.** `README.pt-BR.md` translates the README into Brazilian Portuguese. `README.md`, `README.zh-CN.md` and the new file link to each other, the root-document and link audits cover it, and the tests that keep the MCP tool count, the model aliases and the browser-mode table equal to their sources now check it too. `pyproject.toml` lists it under `[project.urls]` as `Documentation (Português do Brasil)` and gains the `Natural Language :: Portuguese (Brazilian)` classifier.

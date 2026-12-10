@@ -14,6 +14,9 @@ from urllib.parse import quote
 import structlog
 
 from gflow_cli.api import routes
+from gflow_cli.api._flow_generation import (
+    _validate_fife_final_url,  # pyright: ignore[reportPrivateUsage]
+)
 from gflow_cli.api._flow_media_edit import MediaEditSurface
 from gflow_cli.api._flow_session import _APPLICATION_JSON, JsonObject  # pyright: ignore[reportPrivateUsage]
 from gflow_cli.api._flow_workspace import (
@@ -41,6 +44,7 @@ from gflow_cli.services.catalog_sync import ZZL0ZE_LARGEST_MEASURED
 from gflow_cli.storage import AnyPath
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from gflow_cli.api.transports.migrated_character import CreatedCharacter, ProjectRead
@@ -94,6 +98,8 @@ class CharacterSurface(MediaEditSurface):
 
     #: The last ``Zzl0ze`` read, kept for the media-id lookup that follows a read-back (#1811).
     _fresh_project_read: tuple[str, ProjectRead] | None = None
+    #: Media id -> URL from the last ``Zzl0ze`` read, tried before the labs media route (#1940).
+    _last_project_media_urls: tuple[str, Mapping[str, str]] | None = None
 
     # --- Character entity API (issue #145) -----------------------------------
 
@@ -582,11 +588,10 @@ class CharacterSurface(MediaEditSurface):
         # let a CDN hiccup cost the user a generation they already spent quota
         # on — a failed fetch degrades to `None`, it does not raise.
         #
-        # `media.getMediaUrlRedirect` is a labs route, and migrated_composer
-        # records it 404-ing for a migrated media id. That was measured on a
-        # VIDEO id and does not generalise: probed live 2026-09-06 against this
-        # path's own portrait id, it answered HTTP 200 with 696 767 bytes of
-        # JFIF. Re-probe before assuming either way for a new media kind.
+        # `media.getMediaUrlRedirect` is a labs route. It answered HTTP 200 for this
+        # path's portrait id on 2026-09-06, but a live character-create e2e later saw
+        # it answer 401 (#1940), so the URL from the project's own `Zzl0ze` read is
+        # tried first and again after a labs refusal.
         local_path: AnyPath | None = None
         if media_id:
             local_path = await self._download_character_slot_image(
@@ -597,21 +602,19 @@ class CharacterSurface(MediaEditSurface):
             )
         return workflow_id, media_id, local_path
 
-    async def _migrated_media_url(
-        self, project_id: str, media_id: str, *, refresh: bool = False
-    ) -> str | None:
-        """Resolve *media_id*'s authorized HTTPS URL from ``Zzl0ze`` (#1940)."""
-        if not refresh:
-            cached = getattr(self, "_last_project_media_urls", None)
-            if cached is not None and cached[0] == project_id:
-                if url := cached[1].get(media_id):
-                    return url
+    async def _migrated_media_url(self, project_id: str, media_id: str) -> str | None:
+        """Resolve *media_id*'s authorized HTTPS URL from a ``Zzl0ze`` read (#1940)."""
         read = self._take_fresh_read(project_id)
         if read is None:
             read = await self._read_migrated_project(project_id)
             self._fresh_project_read = None
         self._last_project_media_urls = (project_id, read.media_urls)
         return read.media_urls.get(media_id)
+
+    async def _download_migrated(self, url: str, out_path: Path) -> AnyPath:
+        """Fetch a ``Zzl0ze`` media URL at original size, only from Google's hosts (SSRF)."""
+        _validate_fife_final_url(url)
+        return await self.download(_full_size_media_url(url), out_path)
 
     async def _download_character_slot_image(
         self,
@@ -628,14 +631,12 @@ class CharacterSurface(MediaEditSurface):
                 entity_id=entity_id,
                 slot=slot,
             )
-            cached_failed = False
-            cached = getattr(self, "_last_project_media_urls", None)
+            cached = self._last_project_media_urls
             if cached is not None and cached[0] == project_id:
                 if migrated_url := cached[1].get(media_id):
                     try:
-                        return await self.download(_full_size_media_url(migrated_url), out_path)
+                        return await self._download_migrated(migrated_url, out_path)
                     except Exception as exc:  # noqa: BLE001 - fall through to media-ID route
-                        cached_failed = True
                         logger.warning(
                             "character.cached_media_url_download_failed",
                             entity_id=entity_id,
@@ -650,11 +651,9 @@ class CharacterSurface(MediaEditSurface):
                 ) or (self.settings.flow_host == "flow.google.com" and exc.status in (401, 404))
                 if not refused:
                     raise
-                if migrated_url := await self._migrated_media_url(
-                    project_id, media_id, refresh=cached_failed
-                ):
+                if migrated_url := await self._migrated_media_url(project_id, media_id):
                     try:
-                        return await self.download(_full_size_media_url(migrated_url), out_path)
+                        return await self._download_migrated(migrated_url, out_path)
                     except Exception as dl_exc:  # noqa: BLE001 - never log signed URLs
                         logger.warning(
                             "character.result_read_back_download_failed",

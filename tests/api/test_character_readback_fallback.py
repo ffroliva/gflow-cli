@@ -750,6 +750,38 @@ async def test_cached_media_url_failure_falls_through_to_media_id_route(
     assert stale_url not in str(logs)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cached", [False, True])
+async def test_off_google_migrated_url_is_never_fetched(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    cached: bool,
+) -> None:
+    """#1940: a Zzl0ze URL outside Google's hosts is refused before the cookie-bearing GET."""
+    from gflow_cli.api.transports.migrated_character import ProjectRead
+    from gflow_cli.errors import AuthExpiredError
+
+    evil = "https://169.254.169.254.example/asb/token"
+    client = _served_host_client(monkeypatch, tmp_path, flow_host="auto", listing=AsyncMock())
+    client.get_character = AsyncMock(return_value=_character(workflow_ids=(WF0,), thumb=MEDIA0))
+    if cached:
+        client._last_project_media_urls = (PROJECT, {MEDIA0: evil})  # noqa: SLF001
+    client._read_migrated_project = AsyncMock(  # noqa: SLF001
+        return_value=ProjectRead(characters=(), voices=(), media_urls={MEDIA0: evil})
+    )
+    client.download = AsyncMock(
+        side_effect=AuthExpiredError("Authentication expired: HTTP 401", status=401)
+    )
+
+    wf, media, path = await client._generate_character_image_impl(  # noqa: SLF001
+        project_id=PROJECT, entity_id=ENTITY, req=REQ, image_reference_index=0
+    )
+
+    assert (wf, media, path) == (WF0, MEDIA0, None)
+    fetched = [call.args[0] for call in client.download.await_args_list]
+    assert fetched == [MEDIA0]
+
+
 def test_full_size_media_url_appends_s0_and_preserves_existing_suffix() -> None:
     """#1940: bare /asb/ URLs get =s0; existing size suffixes and other URLs stay unchanged."""
     from gflow_cli.api._flow_characters import _full_size_media_url
