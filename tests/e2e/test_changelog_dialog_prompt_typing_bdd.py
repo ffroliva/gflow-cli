@@ -135,7 +135,7 @@ def _then_dismissed(world: dict[str, Any]) -> None:
 @then("the main composer holds both lines of the prompt")
 def _then_replace(world: dict[str, Any]) -> None:
     assert world["dom"]["found"] is True
-    assert " ".join(world["dom"]["text"].split()) == "line one line two"
+    assert world["dom"]["text"] == "line one\n\nline two"
 
 
 @given(
@@ -176,7 +176,7 @@ def _then_extend_chip(world: dict[str, Any]) -> None:
 @then("the extend box holds the multiline prompt without chip leakage")
 def _then_extend_text(world: dict[str, Any]) -> None:
     assert world["dom"]["found"] is True
-    assert " ".join(world["dom"]["text"].split()) == "pan left fade out"
+    assert world["dom"]["text"] == "pan left\nfade out"
 
 
 @given(

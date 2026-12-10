@@ -327,6 +327,7 @@ def test_remaining_append_text_preserves_original_whitespace_and_newlines() -> N
     prompt = "show  first\n\nnext  "
     assert _remaining_append_text(prompt, "\u00a0", " show") == "  first\n\nnext  "
     assert _remaining_append_text(prompt, "\u00a0", " show ") == " first\n\nnext  "
+    assert _remaining_append_text("\npan left", " ", " \n") == "pan left"
     assert _expected_prompt("body", "intro", append=True) == "introbody"
 
 

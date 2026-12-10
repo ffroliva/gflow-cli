@@ -218,10 +218,10 @@ def _remaining_append_text(prompt: str, raw_before: str | None, raw_after: str) 
     raw_b = raw_before or ""
     before_norm = " ".join(raw_b.split())
     after_norm = " ".join(raw_after.split())
-    if raw_after == raw_b or after_norm == before_norm:
-        return prompt
     if raw_after.startswith(raw_b) and prompt.startswith(raw_tail := raw_after[len(raw_b) :]):
         return prompt[len(raw_tail) :]
+    if after_norm == before_norm:
+        return prompt
     if before_norm and not after_norm.startswith(before_norm):
         return ""
     tail_norm = after_norm[len(before_norm) :].lstrip() if before_norm else after_norm
