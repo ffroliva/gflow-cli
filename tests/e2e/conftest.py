@@ -331,8 +331,8 @@ def until_retired(model: VideoModel) -> pytest.MarkDecorator:
     )
 
 
-#: Flow's refusal when the account is not entitled to a model or tool (gRPC 7). An
-#: account limit, so the test cannot pass on this profile however healthy gflow is.
+#: Flow's refusal of a model or tool on an account limit (gRPC 7): no plan entitlement,
+#: or a spent daily allowance (LIVE_VERIFICATION_v0.116.0). Not a gflow failure.
 MODEL_ACCESS_DENIED = "PUBLIC_ERROR_MODEL_ACCESS_DENIED"
 
 
