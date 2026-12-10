@@ -7,8 +7,6 @@ bodies are unchanged.
 from __future__ import annotations
 
 import asyncio
-import base64
-import re
 import time
 from dataclasses import replace as _dataclass_replace
 from datetime import date
@@ -367,21 +365,6 @@ class GenerationSurface(WorkspaceSurface):
                 trusted Google host (SSRF guard).
         """
         _validate_fife_url(image.fife_url)
-        # Migrated flow.google.com images are served from an opaque /asb/ render that Google
-        # recompresses (~340KB JPEG at full pixels). Flow's own Download menu ("original size")
-        # hands a signed flow-content.google original (~2MB at the same pixels). Prefer that;
-        # on any failure fall through to the /asb/ URL exactly as before (no regression).
-        if "/asb/" in image.fife_url:
-            try:
-                original = await self._download_original_from_download_menu(image, out_path)
-                if original is not None:
-                    return original
-            except Exception as exc:  # noqa: BLE001 - any failure must fall back, never break download
-                logger.warning(
-                    "image.download.original_menu_failed",
-                    media_id=image.media_name,
-                    error=str(exc),
-                )
         # Strip query string before logging — signed CDN URLs carry
         # bearer-style tokens (Signature=, Expires=) that must not
         # leak via str(exc) or log lines. See docs/SECURITY.md.
@@ -440,96 +423,6 @@ class GenerationSurface(WorkspaceSurface):
         target = adjust_key_extension(target, body)
         await write_asset_async(target, body)
         return target
-
-    async def _download_original_from_download_menu(
-        self, image: GeneratedImage, out_path: Path
-    ) -> AnyPath | None:
-        """Original-quality bytes for a migrated /asb/ image via Flow's own Download menu.
-
-        Uses the page Flow already has open (it sits on ``/project/<pid>/edit/...`` after
-        generation), finds the tile whose ``/asb/`` token matches this image's, opens its
-        download menu and clicks the "original size" item, capturing the blob Flow hands to
-        its download link (the ~2MB original). Returns ``None`` when it cannot (caller then
-        falls back to the /asb/ URL).
-        """
-        from gflow_cli.api.transports.migrated_upscale import (  # noqa: PLC0415 - cycle
-            install_capture_hooks,
-            restore_capture_hooks,
-        )
-
-        url = str(image.fife_url)
-        if "/asb/" not in url:
-            return None
-        token = url.split("/asb/", 1)[1].split("=", 1)[0]
-        if not token:
-            return None
-
-        page = await self._checkout_page()
-        try:
-            project_id = getattr(image, "project_id", None)
-            if not project_id:
-                project_match = re.search(r"/project/([0-9a-fA-F-]{36})", page.url or "")
-                project_id = project_match.group(1) if project_match else None
-            if not project_id:
-                return None
-            tile = page.locator(f'img[data-media-id][src*="{token}"]').first
-            try:
-                await tile.wait_for(state="visible", timeout=8_000)
-            except Exception:  # noqa: BLE001 - editor view: load the grid first
-                await page.goto(
-                    f"https://flow.google.com/project/{project_id}",
-                    wait_until="domcontentloaded",
-                    timeout=60_000,
-                )
-                await page.wait_for_timeout(4_000)
-                tile = page.locator(f'img[data-media-id][src*="{token}"]').first
-                await tile.wait_for(state="visible", timeout=15_000)
-            await tile.click(force=True)
-            await page.wait_for_timeout(1_500)
-
-            download_btn = page.locator(
-                'button:has(mat-icon:text-is("download")), button:has(.google-symbols:text-is("download"))'
-            ).first
-            await download_btn.click(timeout=10_000)
-            await page.wait_for_timeout(500)
-
-            items = page.locator('[role="menuitem"]')
-            await items.first.wait_for(state="visible", timeout=5_000)
-            count = await items.count()
-            pick = 0
-            for i in range(count):
-                text = (await items.nth(i).inner_text()).lower()
-                if ("original" in text) or ("原始" in text) or ("tamanho original" in text):
-                    pick = i
-                    break
-
-            await install_capture_hooks(page, "image")
-            captured: str | None = None
-            try:
-                await items.nth(pick).click()
-                for _ in range(60):
-                    captured = await page.evaluate("() => window._gflowCapturedBase64")
-                    if captured:
-                        break
-                    await asyncio.sleep(0.5)
-            finally:
-                await restore_capture_hooks(page)
-            if not captured:
-                return None
-            body = base64.b64decode(captured)
-
-            storage_uri = self.settings.storage_uri
-            if storage_uri:
-                key = _storage_key_from_path(out_path, self.settings.output_dir)
-                target: AnyPath = storage_path(storage_uri, self.settings.output_dir, key)
-            else:
-                target = out_path
-            target = adjust_key_extension(target, body)
-            await write_asset_async(target, body)
-            logger.info("image.download.original_menu", media_id=image.media_name, bytes=len(body))
-            return target
-        finally:
-            self._checkin_page(page)
 
     async def download_video(self, media_id: str, out_path: Path) -> Path:
         """Download a generated video by media ID to disk.
