@@ -286,3 +286,14 @@ async def test_a_lost_status_submit_body_is_recovered_from_the_new_grid_tile() -
     images = await MigratedComposer().submit_images_and_observe(page, _request())
 
     assert [i.media_name for i in images] == [new_tile]
+
+
+async def test_an_unreadable_status_submit_body_does_not_report_its_references_missing() -> None:
+    """An undecodable body proves nothing about the references, after a billed run."""
+    page = _page(_z9_reply(PROJECT), _status("ifx_done"), submit_body="")
+
+    images = await MigratedComposer().submit_images_and_observe(
+        page, _request(), reference_ids=(REF,)
+    )
+
+    assert images[0].media_name == MEDIA

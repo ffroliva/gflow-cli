@@ -14,7 +14,7 @@ import re
 import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import unquote_plus, urlsplit
+from urllib.parse import urlsplit
 
 import structlog
 
@@ -511,11 +511,11 @@ def _status_submit_problem(body: str, expected_ids: Sequence[str]) -> str | None
 
     Its body layout is not measured, so the check is only that every reference and
     character id the run attached appears in it: an id missing from the body cannot
-    have reached Flow.
+    have reached Flow. An empty ``body`` is one Playwright could not decode, which
+    proves nothing either way.
     """
-    decoded = unquote_plus(body)
-    missing = [i for i in expected_ids if i not in decoded]
-    if not missing:
+    missing = [i for i in expected_ids if i not in body]
+    if not body or not missing:
         return None
     return (
         f"the {IMAGE_STATUS_SUBMIT_RPC} image submit does not carry "
